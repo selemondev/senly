@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "incremental": true,
+    "noErrorTruncation": true,
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "types": ["node", "bun"],
+    // Keeps generated declarations and output isolated,
+    // preventing linters, test runners, and file watchers
+    // from unnecessarily processing them.
+    "outDir": "${configDir}/node_modules/.cache/ts/out",
+    // Improves performance by letting TypeScript recheck only what changed.
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tsbuildinfo",
+    // Improves developer UX by making “Go to definition” open the actual .ts
+    // implementation instead of a generated .d.ts declaration.
+    "customConditions": ["dev-source"]
+  },
+  "exclude": ["**/dist/**", "**/node_modules/**"]
+}
