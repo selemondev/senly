@@ -1,1 +1,1 @@
-biome check --staged --error-on-warnings
+biome check --staged --no-errors-on-unmatched --error-on-warnings
