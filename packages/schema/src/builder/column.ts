@@ -146,8 +146,8 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 		column,
 		notNull: () => next({ nullable: false }),
 		nullable: () => {
-			// `.primaryKey().nullable()` used to type-check and produce
-			// `primaryKey: true, nullable: true`.
+			// The capability type hides this chain, but JavaScript and erased callers
+			// still need the runtime guard to preserve primary-key non-nullability.
 			if (column.primaryKey) {
 				throw new Error(
 					`nullable_primary_key: column "${column.name}" is already a primary key. A primary-key column is never nullable on either target — drop .nullable() or .primaryKey().`,

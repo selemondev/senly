@@ -378,15 +378,8 @@ const applyExtension = (
 			table.ownership.columns[propertyName] = pluginOwner(pluginName);
 			continue;
 		}
-		// Any redeclaration of a column a plugin does not own is an error; only
-		// the DIAGNOSTIC differs by shape. Identical shape → `unsafe_column_override`
-		// (why redeclare what is already there?); different shape →
-		// `conflicting_column_definition`. Note the deliberate asymmetry with the
-		// table level, where two IDENTICAL definitions merge silently — a table has
-		// no single owner, a column does (SPEC `C-1`; the second condition used to
-		// be written as a dead `if (!sameColumn(...))` after the first branch's
-		// `continue`, suggesting the author expected identical redeclarations to be
-		// a silent no-op — they are not, by design of the ownership model).
+		// Tables can merge definitions across owners, but each column has one owner.
+		// Reject every column redeclaration; its shape selects only the diagnostic.
 		if (sameColumn(existing, column)) {
 			issues.push({
 				level: "error",
@@ -505,14 +498,9 @@ const applyExtension = (
 		if (extra.kind === "check")
 			appendExtra(table.checks, table.ownership.checks, extra, "check");
 		if (extra.kind === "mutation_guard") {
-			// A mutation guard decides which DML the database accepts on a table it
-			// is attached to — a security control, and one a table may declare at
-			// most once. `extend` targets a table someone ELSE owns, so honouring a
-			// guard here would let a plugin silently redefine (or newly impose) that
-			// control on core data. The loop used to drop it with no issue raised at
-			// all, which is the worst of both: the guarantee was advertised by the
-			// DSL and absent from the compiled schema. Reject it loudly instead —
-			// guards belong on the table's own definition (`plugin.tables`).
+			// Mutation guards control accepted DML. An extending plugin must not
+			// change the owning table's security policy, so guards belong in
+			// `plugin.tables`, not `extend`.
 			issues.push({
 				level: "error",
 				code: "plugin_mutation_guard_unsupported",
@@ -620,9 +608,6 @@ const columnByPhysicalName = (
 	name: string,
 ): ColumnIR | undefined =>
 	Object.values(table.columns).find((column) => column.name === name);
-
-// `compatibleForeignKeyColumns` is imported from `./validators/schema.js` —
-// the single copy (SPEC `C-5`).
 
 const isColumnRefArray = (
 	value: AnyColumnRef | readonly AnyColumnRef[],
@@ -787,6 +772,11 @@ const markOwnershipRecordOrphaned = (
 		]),
 	);
 
+/**
+ * Return an immutable schema copy that marks one removed plugin's artifacts as
+ * orphaned. The function preserves every artifact and appends one warning so a
+ * caller can reconcile ownership without an implicit destructive change.
+ */
 export const markPluginArtifactsOrphaned = (
 	schema: SchemaIR,
 	pluginName: string,
@@ -832,6 +822,11 @@ export const markPluginArtifactsOrphaned = (
 		],
 	});
 
+/**
+ * Compose tables and plugins into immutable schema IR. Resolves deferred
+ * foreign keys, validates structure and portability, and throws `SchemaError`
+ * when any error-level issue remains.
+ */
 export const buildSchema = <
 	TTables extends Record<string, TableBuilder | TableIR> = Record<
 		string,
@@ -1021,9 +1016,8 @@ export const buildSchema = <
 	// The pin is compared LEXICOGRAPHICALLY against each refusal's `since`,
 	// which is only sound for real ISO calendar dates.
 	validateSchemaVersion(schemaVersion, issues);
-	// A pinned compile drops refusals newer than the pin (SPEC DES-01). Authoring
-	// (no version) keeps them all. Baseline validation is never a versioned
-	// refusal, so it is never filtered.
+	// A pinned compile drops refusals newer than the pin. Authoring keeps every
+	// refusal. Baseline validation is never versioned and therefore never filtered.
 	const gated = filterVersionedRefusals(issues, schemaVersion);
 	schema.issues = gated;
 	throwOnErrors(gated);

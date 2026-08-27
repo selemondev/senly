@@ -1,0 +1,47 @@
+{
+  "id": "auto-typ-003-pg",
+  "finding": "EXP-010 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "Smallest generated schema with a PostgreSQL-illegal enum label (over 63 bytes / NAMEDATALEN). Originally proved MySQL accepted it while PostgreSQL failed on CREATE TYPE \u2014 the first statement it emits, so the whole artifact died. RESOLVED by a byte-length check. Input kept; proves the refusal.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_batch_2907",
+        "name": "t_batch_2907",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_party_2448",
+            "name": "c_party_2448",
+            "type": "enum",
+            "enumValues": [
+              "Zoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+              "DELTA1",
+              "GAMMA2"
+            ],
+            "enumName": "c_party_2448_kind",
+            "default": {
+              "kind": "literal",
+              "value": "Zoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo"
+            }
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "invalid_enum_value_length"
+    }
+  ]
+}
