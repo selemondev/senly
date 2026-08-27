@@ -15,7 +15,7 @@ export interface NotInLiveDatabase {
 export interface RefusalRule {
 	/** The `SchemaIssue.code` this rule governs. */
 	code: string;
-	/** SPEC finding id. */
+	/** Tracking identifier for the finding that introduced this refusal. */
 	spec: string;
 	/**
 	 * The version this refusal takes effect from, ISO date. A pin before this is

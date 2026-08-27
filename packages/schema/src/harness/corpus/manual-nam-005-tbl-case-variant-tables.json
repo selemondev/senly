@@ -1,0 +1,46 @@
+{
+  "id": "manual-nam-005-tbl-case-variant-tables",
+  "finding": "EXP-007 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "note": "Two tables differing only in case. Originally recorded because the outcome depended on the MySQL server's lower_case_table_names \u2014 portable on Linux (0), fatal on macOS/Windows (1/2) \u2014 which made the schema's validity a property of the developer's laptop. RESOLVED by identifier_case_collision. Input kept; it now proves the refusal fires.",
+  "spec": {
+    "tables": [
+      {
+        "key": "Ledger",
+        "name": "Ledger",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      },
+      {
+        "key": "ledger",
+        "name": "ledger",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "identifier_case_collision"
+    }
+  ]
+}

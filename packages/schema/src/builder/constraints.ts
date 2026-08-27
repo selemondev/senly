@@ -224,17 +224,16 @@ export function check(
 }
 
 /**
- * `column > 0`. **NULL behaviour**: a NULL column passes (the predicate
- * evaluates to NULL, which a CHECK constraint accepts on both targets). If the
- * column is nullable and NULL should not satisfy the rule, either make the
- * column `notNull()` or say what you mean with {@link positiveWhenPresent}.
+ * `column > 0`. A NULL value evaluates to NULL, which a CHECK accepts on both
+ * targets. If NULL must not satisfy the rule, use `notNull()` or
+ * {@link positiveWhenPresent}.
  */
 export const positive = (name: string, column: AnyColumnRef): CheckIR =>
 	makeCheck(name, gt(asExpression(column), 0), { invariant: "positive" });
 
 /**
- * `column >= 0`. **NULL behaviour**: a NULL column passes — same reasoning as
- * {@link positive}. See {@link nonNegativeWhenPresent} for the explicit form.
+ * `column >= 0`. A NULL value passes for the same reason as {@link positive}.
+ * See {@link nonNegativeWhenPresent} for the explicit form.
  */
 export const nonNegative = (name: string, column: AnyColumnRef): CheckIR =>
 	makeCheck(name, gte(asExpression(column), 0), { invariant: "non_negative" });
@@ -258,8 +257,8 @@ export const nonNegativeWhenPresent = (
 	});
 
 /**
- * `start < end`. **NULL behaviour**: by default either side may be NULL (the
- * predicate passes); pass `nullable: false` to require both present.
+ * `start < end`. By default, either side can be NULL and the predicate passes.
+ * If both values are required, pass `nullable: false`.
  */
 export const dateRange = (
 	name: string,

@@ -127,8 +127,7 @@ export const renderColumnType = (
 	);
 };
 
-/* ────────────────────────── MySQL index portability ──────────────────────────
- *
+/**
  * InnoDB caps an index key at 3072 bytes and refuses to index a BLOB/TEXT
  * column without a prefix length. PostgreSQL has neither limit.
  *
@@ -166,11 +165,9 @@ export const MYSQL_UNBOUNDED_KEY_TYPES = new Set([
  */
 export const mysqlKeyBytes = (column: ColumnIR | undefined): number | null => {
 	if (!column) return null;
-	// An ENUM is stored as its internal index number — "1 or 2 bytes, depending
-	// on the number of enumeration values" — not as the member text, so it costs
-	// a key far less than the `varchar(n)` this used to render it as. Checked
-	// before the rendered type, whose `enum('A','B')` text would otherwise fall
-	// through to the unknown-type branch and claim the entire key budget.
+	// ENUM storage uses a 1- or 2-byte internal index, not the member text.
+	// Handle it before rendered-type parsing so `enum(...)` does not consume the
+	// unknown-type fallback's full key budget.
 	if (column.type === "enum" && !column.array && column.enumValues?.length) {
 		return column.enumValues.length <= 255 ? 1 : 2;
 	}
@@ -318,10 +315,9 @@ export interface MysqlEnumDomainCheck {
  * default mode the same insert fails as `1265 (01000)` — and SQLSTATE class 01
  * is a WARNING class. Strict mode is the only thing promoting it to an error.
  *
- * That makes the enum domain the one guarantee in `CLOSING.md` §1 that any
- * application connection could switch off for itself, at any time, long after
- * the migration ran. A precondition checked at migrate time cannot close it,
- * because the setting is not fixed at migrate time.
+ * Any connection can disable ENUM enforcement after migration because
+ * `sql_mode` is session-scoped. A migration-time precondition cannot preserve
+ * the domain.
  *
  * A CHECK is not `sql_mode`-dependent. Measured in the same relaxed session:
  *

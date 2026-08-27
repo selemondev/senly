@@ -1,0 +1,42 @@
+{
+  "id": "auto-det-004",
+  "finding": "EXP-005 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1601241492,
+  "note": "Smallest generated schema carrying a bigint literal default. It originally proved that equivalence could throw on bigint. Complete IR equivalence now uses deep strict equality, while stable() remains the one total canonical-key function for validated fragments. The input stays as a regression and must reach emitted DDL.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_invoice_7495",
+        "name": "t_invoice_7495",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_ledger_880",
+            "name": "c_ledger_880",
+            "type": "bigint",
+            "default": {
+              "kind": "literal",
+              "value": {
+                "bigint": "78"
+              }
+            }
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    }
+  ]
+}

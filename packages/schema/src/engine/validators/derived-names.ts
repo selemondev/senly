@@ -1,17 +1,9 @@
 /**
- * ## The rule
+ * Derived names must fit each database limit without truncation. PostgreSQL
+ * silently truncates names after 63 bytes, which can collapse distinct names
+ * into one object. MySQL rejects identifiers longer than 64 characters.
  *
- * A derived name must fit its target's limit **as written**. PostgreSQL
- * truncates at 63 bytes silently — "longer names can be written in commands,
- * but they will be truncated"
- * (https://www.postgresql.org/docs/current/sql-syntax-lexical.html) — so an
- * over-long derived name creates an object under a name nobody chose, and two
- * of them can quietly become one. MySQL's limit is 64 characters and it errors
- * (1059) (https://dev.mysql.com/doc/refman/8.4/en/identifier-length.html).
- *
- * This is the same standard `validateIdentifier` already applies to names an
- * author writes; the only reason derived names escaped it is that nothing was
- * looking at them.
+ * Validation applies the same limits to authored and derived names.
  */
 
 import type { SchemaIssue, TableIR } from "@/engine/ir";
@@ -22,11 +14,8 @@ import { IDENTIFIER_MAX_LENGTH } from "./identifiers";
 export const MYSQL_IDENTIFIER_LIMIT = 64;
 
 /**
- * Sanitise a derived MySQL identifier.
- *
- * Kept as the single definition of what `sql.ts` used to call
- * `mysqlIdentifier`. It no longer truncates: truncation is the defect, so the
- * length is now a validated property rather than something quietly imposed.
+ * Sanitize a derived MySQL identifier without truncating it. Validation rejects
+ * over-limit results because truncation can make distinct names collide.
  */
 export const mysqlDerivedIdentifier = (name: string): string =>
 	name.replace(/[^a-zA-Z0-9_]/g, "_");

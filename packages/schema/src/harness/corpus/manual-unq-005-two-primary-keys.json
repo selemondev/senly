@@ -1,0 +1,47 @@
+{
+  "id": "manual-unq-005-two-primary-keys",
+  "finding": "EXP-009 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "note": "The join-table shape: two columns declaring primaryKey(). Originally emitted two inline `primary key` clauses, invalid DDL on both targets. RESOLVED: renderCreateTable now emits a single composite `PRIMARY KEY (tenant_id, user_id)`. Input kept; it now proves valid composite-PK DDL is emitted on both targets.",
+  "spec": {
+    "tables": [
+      {
+        "key": "tenant_users",
+        "name": "tenant_users",
+        "columns": [
+          {
+            "property": "tenantId",
+            "name": "tenant_id",
+            "type": "bigint",
+            "primaryKey": true
+          },
+          {
+            "property": "userId",
+            "name": "user_id",
+            "type": "bigint",
+            "primaryKey": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    },
+    {
+      "kind": "emits",
+      "dialect": "postgres",
+      "contains": "primary key (\"tenant_id\", \"user_id\")"
+    },
+    {
+      "kind": "emits",
+      "dialect": "mysql",
+      "contains": "primary key (`tenant_id`, `user_id`)"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "auto-div-017-upd",
+  "finding": "EXP-012 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1651574349,
+  "note": "Smallest schema with `on update cascade` on a column a CHECK reads. The compiler now emits an ordinary-DML MySQL trigger so the CHECK remains enforced and transitive updates continue to fire triggers.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_ledger_6318",
+        "name": "t_ledger_6318",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "fk_payout_3527",
+            "name": "fkc_note_9935",
+            "type": "bigint",
+            "notNull": true
+          }
+        ],
+        "checks": [
+          {
+            "name": "chk_claim_2723",
+            "kind": "nonNegative",
+            "column": "fk_payout_3527"
+          }
+        ],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [
+          {
+            "name": "fk_c_batch_7137",
+            "columns": ["fk_payout_3527"],
+            "targetTable": "t_hold_5566",
+            "targetColumns": ["id"],
+            "onDelete": "restrict",
+            "onUpdate": "cascade"
+          }
+        ]
+      },
+      {
+        "key": "t_hold_5566",
+        "name": "t_hold_5566",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "dialect": "mysql",
+      "kind": "emits",
+      "contains": "before update"
+    },
+    {
+      "dialect": "mysql",
+      "kind": "emits",
+      "contains": "set `fkc_note_9935` = new.`id`"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "auto-expr-001",
+  "finding": "EXP-011 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1601241492,
+  "note": "Smallest generated schema containing an empty and()/or(), which rendered as nothing and produced `check ()` \u2014 a syntax error failing the whole CREATE TABLE on both targets. RESOLVED by empty_expression. Input kept; proves the refusal.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_invoice_7495zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz_sib2",
+        "name": "t_invoice_7495zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz_sib2",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [
+          {
+            "name": "chk_order_7264",
+            "kind": "exclusiveFields",
+            "require": [],
+            "forbid": []
+          }
+        ],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "empty_expression"
+    }
+  ]
+}
