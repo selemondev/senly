@@ -12,7 +12,10 @@
     "url": "git+https://github.com/selemondev/senly/packages/schema.git"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "@types/pg": "^8.11.10",
+    "mysql2": "^3.23.2",
+    "pg": "^8.21.0"
   },
   "peerDependencies": {
     "typescript": "^5"

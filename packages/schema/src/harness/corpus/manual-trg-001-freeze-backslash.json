@@ -1,0 +1,58 @@
+{
+  "id": "manual-trg-001-freeze-backslash",
+  "finding": "EXP-001 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "note": "A freezeWhen value containing a backslash. Generated MySQL artifacts establish NO_BACKSLASH_ESCAPES before DDL, so both dialects use SQL-standard quote doubling and preserve the same literal bytes.",
+  "spec": {
+    "tables": [
+      {
+        "key": "payments",
+        "name": "payments",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "status",
+            "name": "status",
+            "type": "enum",
+            "enumValues": ["OK", "DO\\NE"],
+            "enumName": "payment_status",
+            "length": 5
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [],
+        "guard": {
+          "kind": "freezeWhen",
+          "column": "status",
+          "values": ["DO\\NE"]
+        }
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    },
+    {
+      "kind": "emits_trigger",
+      "dialect": "mysql",
+      "contains": "old.`status` in ('DO\\NE')"
+    },
+    {
+      "kind": "emits_trigger",
+      "dialect": "postgres",
+      "contains": "old.\"status\" in ('DO\\NE')"
+    },
+    {
+      "kind": "emits",
+      "dialect": "mysql",
+      "contains": "'DO\\NE'"
+    }
+  ]
+}
