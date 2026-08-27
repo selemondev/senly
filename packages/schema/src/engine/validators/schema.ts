@@ -1,9 +1,10 @@
+import { utf8ByteLength } from "../../internal/utf8.js";
 import {
 	expressionColumns,
 	mysqlColumnHasDomainCheck,
 	mysqlKeyBytes,
 	simplifyMysqlPredicate,
-} from "@/engine/generators/mysql-emulation";
+} from "../generators/mysql-emulation.js";
 import type {
 	ColumnIR,
 	ExpressionIR,
@@ -11,24 +12,20 @@ import type {
 	MutationGuardIR,
 	SchemaIssue,
 	TableIR,
-} from "@/engine/ir";
-import {
-	isPortableSqlText,
-	parsePortableRegexPattern,
-} from "@/engine/patterns";
-import { utf8ByteLength } from "@/internal/utf8";
-import { validateDerivedNames } from "./derived-names";
+} from "../ir.js";
+import { isPortableSqlText, parsePortableRegexPattern } from "../patterns.js";
+import { validateDerivedNames } from "./derived-names.js";
 import {
 	tableExpressionRoots,
 	validateExpressionArity,
 	validateExpressionGraphs,
-} from "./expression-structure";
+} from "./expression-structure.js";
 import {
 	isDangerousObjectKey,
 	truncateIdentifier,
 	validateIdentifier,
-} from "./identifiers";
-import { stable } from "./stable";
+} from "./identifiers.js";
+import { stable } from "./stable.js";
 
 const PLAIN_DECIMAL = /^-?(\d+)(?:\.(\d+))?$/;
 const INTEGER_MIN = -2_147_483_648;
