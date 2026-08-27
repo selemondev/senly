@@ -31,14 +31,13 @@ The harness generates adversarial schemas and write sequences. It compares expec
 
 ## Usage
 
-The examples below form one portable billing schema. The root entry point defines schemas. The engine entry point compiles and renders them.
+The examples below form one portable workspace schema. The root entry point defines schemas. The engine entry point compiles and renders them.
 
 ### Define tables, constraints, and row types
 
 The object key is the TypeScript property name. The string passed to each column builder is the physical database name.
 
 ```ts
-// schema.ts
 import {
   and,
   column,
@@ -54,130 +53,134 @@ import {
   type InferSelect,
 } from "@senly/schema";
 
-export const organizations = defineTable(
-  "organizations",
+export const workspaces = defineTable(
+  "workspaces",
   {
     id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
     slug: column.string("slug", { length: 80 }).notNull(),
     name: column.string("name", { length: 160 }).notNull(),
     createdAt: column.timestamptz("created_at").notNull().defaultNow(),
   },
-  (table) => [unique("organizations_slug_key").on(table.slug)],
+  (table) => [unique("workspaces_slug_key").on(table.slug)],
 );
 
-export const customers = defineTable(
-  "customers",
+export const members = defineTable(
+  "members",
   {
     id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    organizationId: column.uuid("organization_id").notNull(),
+    workspaceId: column.uuid("workspace_id").notNull(),
     email: column.string("email", { length: 320 }).notNull(),
-    status: column
-      .enum("status", ["active", "suspended"] as const, {
-        enumName: "customer_status",
+    role: column
+      .enum("role", ["owner", "editor", "viewer"] as const, {
+        enumName: "member_role",
       })
-      .notNull()
-      .default("active"),
+      .notNull(),
     displayName: column.string("display_name", { length: 120 }),
-    profile: column.json("profile").$type<{ locale: string }>(),
+    preferences: column
+      .json("preferences")
+      .$type<{ theme: "light" | "dark" }>(),
     createdAt: column.timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
-    foreignKey("customers_organization_fk")
-      .columns(table.organizationId)
-      .references((schema) => schema.organizations!.id!)
+    foreignKey("members_workspace_fk")
+      .columns(table.workspaceId)
+      .references((schema) => schema.workspaces!.id!)
       .onDelete("restrict"),
-    unique("customers_organization_id_key").on(
-      table.organizationId,
-      table.id,
-    ),
-    unique("customers_organization_email_key").on(
-      table.organizationId,
-      table.email,
-    ),
-    index("customers_organization_idx").on(table.organizationId),
+    unique("members_workspace_id_key").on(table.workspaceId, table.id),
+    unique("members_workspace_email_key").on(table.workspaceId, table.email),
+    index("members_workspace_idx").on(table.workspaceId),
   ],
 );
 
-export const paymentIntents = defineTable(
-  "payment_intents",
+export const documents = defineTable(
+  "documents",
   {
     id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    organizationId: column.uuid("organization_id").notNull(),
-    customerId: column.uuid("customer_id").notNull(),
-    amountMinor: column.bigint("amount_minor").notNull(),
-    currency: column
-      .enum("currency", ["KES", "UGX"] as const, {
-        enumName: "currency_code",
-      })
-      .notNull(),
+    workspaceId: column.uuid("workspace_id").notNull(),
+    authorId: column.uuid("author_id").notNull(),
+    revision: column.integer("revision").notNull().default(1),
+    title: column.string("title", { length: 200 }).notNull(),
     status: column
-      .enum("status", ["pending", "succeeded", "failed"] as const, {
-        enumName: "payment_status",
+      .enum("status", ["draft", "published", "archived"] as const, {
+        enumName: "document_status",
       })
       .notNull()
-      .default("pending"),
-    providerReference: column.string("provider_reference", { length: 128 }),
-    succeededAt: column.timestamptz("succeeded_at"),
+      .default("draft"),
+    externalReference: column.string("external_reference", { length: 128 }),
+    publishedAt: column.timestamptz("published_at"),
     deleted: column.boolean("deleted").notNull().default(false),
     createdAt: column.timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
-    foreignKey("payment_intents_organization_fk")
-      .columns(table.organizationId)
-      .references((schema) => schema.organizations!.id!)
+    foreignKey("documents_workspace_fk")
+      .columns(table.workspaceId)
+      .references((schema) => schema.workspaces!.id!)
       .onDelete("restrict"),
-    foreignKey("payment_intents_customer_fk")
-      .columns(table.organizationId, table.customerId)
+    foreignKey("documents_author_fk")
+      .columns(table.workspaceId, table.authorId)
       .references((schema) => [
-        schema.customers!.organizationId!,
-        schema.customers!.id!,
+        schema.members!.workspaceId!,
+        schema.members!.id!,
       ])
       .onDelete("restrict"),
-    positive("payment_intents_amount_positive", table.amountMinor),
-    requiredWhen("payment_intents_success_fields", {
-      when: table.status.eq("succeeded"),
-      require: [table.providerReference, table.succeededAt],
+    positive("documents_revision_positive", table.revision),
+    requiredWhen("documents_published_at_required", {
+      when: table.status.ne("draft"),
+      require: table.publishedAt,
     }),
-    unique("payment_intents_active_provider_key")
-      .on(table.organizationId, table.providerReference)
+    unique("documents_active_external_reference_key")
+      .on(table.workspaceId, table.externalReference)
       .when(
-        and(table.deleted.eq(false), table.providerReference.isNotNull()),
+        and(table.deleted.eq(false), table.externalReference.isNotNull()),
       ),
-    index("payment_intents_customer_idx").on(table.customerId),
+    index("documents_author_idx").on(table.authorId),
   ],
 );
 
-export const payouts = defineTable(
-  "payouts",
+export const accessReviews = defineTable(
+  "access_reviews",
   {
     id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    organizationId: column.uuid("organization_id").notNull(),
-    amountMinor: column.bigint("amount_minor").notNull(),
+    workspaceId: column.uuid("workspace_id").notNull(),
+    subjectMemberId: column.uuid("subject_member_id").notNull(),
     status: column
-      .enum("status", ["pending", "succeeded", "failed"] as const, {
-        enumName: "payout_status",
+      .enum("status", ["pending", "approved", "rejected"] as const, {
+        enumName: "access_review_status",
       })
       .notNull()
       .default("pending"),
+    decidedAt: column.timestamptz("decided_at"),
     createdAt: column.timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
-    foreignKey("payouts_organization_fk")
-      .columns(table.organizationId)
-      .references((schema) => schema.organizations!.id!)
+    foreignKey("access_reviews_workspace_fk")
+      .columns(table.workspaceId)
+      .references((schema) => schema.workspaces!.id!)
       .onDelete("restrict"),
-    positive("payouts_amount_positive", table.amountMinor),
-    freezeWhen(table.status, ["succeeded", "failed"]),
+    foreignKey("access_reviews_subject_fk")
+      .columns(table.workspaceId, table.subjectMemberId)
+      .references((schema) => [
+        schema.members!.workspaceId!,
+        schema.members!.id!,
+      ])
+      .onDelete("restrict"),
+    requiredWhen("access_reviews_decided_at_required", {
+      when: table.status.ne("pending"),
+      require: table.decidedAt,
+    }),
+    index("access_reviews_subject_idx").on(table.subjectMemberId),
+    freezeWhen(table.status, ["approved", "rejected"]),
   ],
 );
 
-export type Customer = InferSelect<typeof customers>;
-export type NewCustomer = InferInsert<typeof customers>;
-export type StoredCustomer = InferPhysicalSelect<typeof customers>;
+export type Member = InferSelect<typeof members>;
+export type NewMember = InferInsert<typeof members>;
+export type StoredMember = InferPhysicalSelect<typeof members>;
 
-export const newCustomer: NewCustomer = {
-  organizationId: "01965f4c-7c53-7000-8000-000000000001",
+export const newMember: NewMember = {
+  workspaceId: "01965f4c-7c53-7000-8000-000000000001",
   email: "owner@example.com",
+  role: "owner",
 };
 ```
 
@@ -187,16 +190,15 @@ export const newCustomer: NewCustomer = {
 
 Foreign-key resolvers run after the complete schema graph exists. The non-null assertions identify tables and columns that this schema declares.
 
-The conditional unique constraint applies only to active rows with a provider reference. MySQL and PostgreSQL use different mechanisms but enforce the same rule.
+The conditional unique constraint applies only to active documents with an external reference. MySQL and PostgreSQL use different mechanisms but enforce the same rule.
 
-`freezeWhen` permits the transition into a terminal status. It rejects later updates, deletes, and truncation attempts for that table.
+`freezeWhen` permits an access review to enter a terminal decision. It rejects later updates, deletes, and truncation attempts for that table.
 
 ### Create plugins
 
 A plugin can contribute tables, extend existing tables, or do both.
 
 ```ts
-// plugins.ts
 import {
   column,
   definePlugin,
@@ -206,14 +208,15 @@ import {
   unique,
 } from "@senly/schema";
 
-export const auditPlugin = definePlugin({
-  name: "audit",
+export const activityPlugin = definePlugin({
+  name: "activity",
   tables: (schema) => ({
-    auditEvents: schema.table(
-      "audit_events",
+    activityEvents: schema.table(
+      "activity_events",
       {
         id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-        customerId: column.uuid("customer_id").notNull(),
+        workspaceId: column.uuid("workspace_id").notNull(),
+        memberId: column.uuid("member_id").notNull(),
         action: column.string("action", { length: 80 }).notNull(),
         externalReference: column.string("external_reference", { length: 128 }),
         payload: column
@@ -223,12 +226,20 @@ export const auditPlugin = definePlugin({
         occurredAt: column.timestamptz("occurred_at").notNull().defaultNow(),
       },
       (table) => [
-        foreignKey("audit_events_customer_fk")
-          .columns(table.customerId)
-          .references((tables) => tables.customers!.id!)
+        foreignKey("activity_events_workspace_fk")
+          .columns(table.workspaceId)
+          .references((tables) => tables.workspaces!.id!)
           .onDelete("restrict"),
-        index("audit_events_customer_idx").on(table.customerId),
-        unique("audit_events_external_reference_key").on(
+        foreignKey("activity_events_member_fk")
+          .columns(table.workspaceId, table.memberId)
+          .references((tables) => [
+            tables.members!.workspaceId!,
+            tables.members!.id!,
+          ])
+          .onDelete("restrict"),
+        index("activity_events_member_idx").on(table.memberId),
+        unique("activity_events_external_reference_key").on(
+          table.workspaceId,
           table.externalReference,
         ),
         immutable(),
@@ -236,19 +247,19 @@ export const auditPlugin = definePlugin({
     ),
   }),
   extend: (schema) => ({
-    customers: schema.extendTable("customers", {
+    members: schema.extendTable("members", {
       columns: {
-        auditReference: column.string("audit_reference", { length: 64 }),
+        activityReference: column.string("activity_reference", { length: 64 }),
       },
     }),
   }),
 });
 
-export const auditIntegrityPlugin = definePlugin({
-  name: "audit_integrity",
-  dependsOn: ["audit"] as const,
+export const activityIntegrityPlugin = definePlugin({
+  name: "activity_integrity",
+  dependsOn: ["activity"] as const,
   extend: (schema) => ({
-    audit_events: schema.extendTable("audit_events", {
+    activity_events: schema.extendTable("activity_events", {
       columns: {
         signature: column.string("signature", { length: 128 }),
       },
@@ -268,29 +279,28 @@ The outer key in an `extend` record names the physical target table. Mutation gu
 Pass application tables and plugins to `buildSchema`. Apply schema DDL before mutation-guard DDL.
 
 ```ts
-// compile.ts
 import {
   buildSchema,
   generateSQL,
   generateTriggers,
   SchemaError,
 } from "@senly/schema/engine";
-import { auditIntegrityPlugin, auditPlugin } from "./plugins.js";
+import { activityIntegrityPlugin, activityPlugin } from "./plugins.js";
 import {
-  customers,
-  organizations,
-  paymentIntents,
-  payouts,
+  accessReviews,
+  documents,
+  members,
+  workspaces,
 } from "./schema.js";
 
 export const schema = buildSchema({
   tables: {
-    organizations,
-    customers,
-    paymentIntents,
-    payouts,
+    workspaces,
+    members,
+    documents,
+    accessReviews,
   },
-  plugins: [auditPlugin, auditIntegrityPlugin] as const,
+  plugins: [activityPlugin, activityIntegrityPlugin] as const,
 });
 
 export const postgresDDL = generateSQL({
@@ -318,8 +328,8 @@ export const mysqlGuardScript = mysqlGuards.join("\n\n");
 export const compileSchema = () => {
   try {
     return buildSchema({
-      tables: { organizations, customers, paymentIntents, payouts },
-      plugins: [auditPlugin, auditIntegrityPlugin] as const,
+      tables: { workspaces, members, documents, accessReviews },
+      plugins: [activityPlugin, activityIntegrityPlugin] as const,
     });
   } catch (error) {
     if (error instanceof SchemaError) {
