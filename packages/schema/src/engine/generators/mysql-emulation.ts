@@ -136,7 +136,6 @@ export const renderColumnType = (
  * portable without changing accepted writes. A unique index is a constraint;
  * prefixing or hashing would weaken exact equality. The compiler refuses a
  * unique key that cannot fit in full.
-
  */
 
 /** InnoDB's hard maximum index key length, in bytes (DYNAMIC row format). */
@@ -150,13 +149,6 @@ export const MYSQL_INDEX_PREFIX_CHARS = 191;
  * MySQL types that have no bounded length and therefore cannot be a whole
  * index key part — InnoDB refuses to index them without a prefix length
  * (`ER_BLOB_KEY_WITHOUT_LENGTH`). See {@link mysqlKeyBytes}.
- *
- * Deliberately a SEPARATE set from the expression-default types in `sql.ts`,
- * whose members happen to coincide today. The two answer different questions,
- * and sharing one set meant that adding a type to the DEFAULT rule silently
- * changed how indexes were planned. `geometry` there is the case that proves
- * it: MySQL rejects a literal default on it, but it is spatially indexable and
- * is not a member here.
  */
 export const MYSQL_UNBOUNDED_KEY_TYPES = new Set([
 	"json",
@@ -358,9 +350,7 @@ export interface MysqlEnumDomainCheck {
  * Exported as a descriptor rather than as SQL text because there are TWO MySQL
  * artifacts and both must carry these: the SQL generator's `schema.sql`, and
  * the drizzle schema that `drizzle-kit` turns into the migrations which
- * actually build the database. Emitting the CHECK in only one of them would
- * recreate the exact "two generated artifacts, two different databases,
- * nothing failing" divergence that `renderMysqlEnumType` documents.
+ * actually build the database.
  */
 export const mysqlEnumDomainChecks = (table: TableIR): MysqlEnumDomainCheck[] =>
 	mysqlEnumCheckedColumns(table).map((column) => ({
