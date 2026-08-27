@@ -16,8 +16,8 @@ import type {
 	SchemaReferenceResult,
 	TableRef,
 	UniqueIR,
-} from "@/engine/ir";
-import { immutableSnapshot } from "@/internal/snapshot";
+} from "../engine/ir.js";
+import { immutableSnapshot } from "../internal/snapshot.js";
 import {
 	and,
 	asExpression,
@@ -28,7 +28,7 @@ import {
 	lt,
 	ne,
 	or,
-} from "./expressions";
+} from "./expressions.js";
 
 type NonEmptyColumnRefs = readonly [AnyColumnRef, ...AnyColumnRef[]];
 

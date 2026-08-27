@@ -1,5 +1,5 @@
-import type { ColumnIR, TableIR } from "@/engine/ir";
-import { sameSnapshotValue } from "@/internal/snapshot";
+import { sameSnapshotValue } from "../../internal/snapshot.js";
+import type { ColumnIR, TableIR } from "../ir.js";
 
 export const sameColumn = (left: ColumnIR, right: ColumnIR): boolean =>
 	sameSnapshotValue(left, right);

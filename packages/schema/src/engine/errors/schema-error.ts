@@ -1,4 +1,4 @@
-import type { SchemaIssue } from "../ir";
+import type { SchemaIssue } from "../ir.js";
 
 export class SchemaError extends Error {
 	readonly issues: SchemaIssue[];

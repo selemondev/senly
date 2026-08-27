@@ -3,7 +3,7 @@ import type {
 	ColumnIR,
 	ExpressionIR,
 	ExpressionValue,
-} from "@/engine/ir";
+} from "../engine/ir.js";
 
 type PrimitiveForColumn<TColumn extends ColumnIR> =
 	TColumn["type"] extends "integer"

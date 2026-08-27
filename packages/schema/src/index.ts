@@ -1,6 +1,5 @@
 /**
- * Authoring entry point for `@senly/schema`. It exposes builders and
- * author-facing types while keeping compiler, IR, and generator modules out of
- * the declaration surface.
+ * Schema-authoring entry point for `@senly/schema`. Compiler and generator
+ * consumers use `@senly/schema/engine`.
  */
-export * from "./builder/index";
+export * from "./builder/index.js";

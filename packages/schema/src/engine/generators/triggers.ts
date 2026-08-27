@@ -1,4 +1,4 @@
-import { toSchemaIR } from "@/engine/compiler";
+import { toSchemaIR } from "../compiler.js";
 import type {
 	Dialect,
 	MutationGuardIR,
@@ -6,19 +6,19 @@ import type {
 	PrintResult,
 	SchemaInput,
 	TableIR,
-} from "@/engine/ir";
+} from "../ir.js";
 import {
 	guardFunctionName,
 	guardTriggerName,
-} from "@/engine/validators/derived-names";
-import { quoteIdentifier } from "@/engine/validators/identifiers";
+} from "../validators/derived-names.js";
+import { quoteIdentifier } from "../validators/identifiers.js";
 import {
 	assertDialect,
 	requiredSessionSQL,
 	scalarLiteral,
 	stringLiteral,
-} from "./literals";
-import { renderMysqlTruncateGuard } from "./sql";
+} from "./literals.js";
+import { renderMysqlTruncateGuard } from "./sql.js";
 
 export interface GenerateTriggersInput {
 	dialect: Dialect;

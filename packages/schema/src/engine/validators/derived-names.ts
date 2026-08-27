@@ -6,9 +6,9 @@
  * Validation applies the same limits to authored and derived names.
  */
 
-import type { SchemaIssue, TableIR } from "@/engine/ir";
-import { utf8ByteLength } from "@/internal/utf8";
-import { IDENTIFIER_MAX_LENGTH } from "./identifiers";
+import { utf8ByteLength } from "../../internal/utf8.js";
+import type { SchemaIssue, TableIR } from "../ir.js";
+import { IDENTIFIER_MAX_LENGTH } from "./identifiers.js";
 
 /** MySQL identifiers are capped at 64 characters. */
 export const MYSQL_IDENTIFIER_LIMIT = 64;
