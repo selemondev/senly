@@ -1,4 +1,4 @@
-import type { Dialect, SchemaIssue } from "../ir.js";
+import type { Dialect, SchemaIssue } from "@/engine/ir";
 
 const identifierPattern = /^[A-Za-z][A-Za-z0-9_]*$/;
 const unsafeIdentifierPattern = /['";`().\s-]/;
