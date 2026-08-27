@@ -183,7 +183,7 @@ const expressionColumnsOf = (expression: ExpressionIR): string[] => [
  * with that prefix either collides with a derived one (claimColumn's raw
  * throw, a duplicate trigger) or is silently excluded from the oracle's drift
  * comparison, which filters `senly_*` emulation columns by prefix
- * (`harness/oracle/observed.ts`)..
+ * (`harness/oracle/observed.ts`).
  */
 const validateReservedPrefix = (
 	issues: SchemaIssue[],
@@ -1213,17 +1213,10 @@ const validatePortableConstructs = (
 		const authoredCheckColumns = new Set(
 			table.checks.flatMap((check) => [...expressionColumns(check.expression)]),
 		);
-		// MySQL lowers a partial unique to a STORED generated column whose
-		// expression reads the predicate's columns. InnoDB refuses a native
-		// referential action on any column a generated column reads, exactly as it
-		// does for CHECK constraints — but the old conflict scan looked only at
-		// authored checks and domain-check columns, so a self-referential writing
-		// action on an emulation-read column compiled cleanly and died on
-		// `ALTER TABLE ... ADD CONSTRAINT` (2026-08-21 audit, S-002; proven
-		// against MySQL 9.7: "Cannot add foreign key constraint", FK silently
-		// missing after the partial apply). The generator's own simplification is
-		// reused so validation and generation can never disagree about what the
-		// generated column reads.
+		// MySQL lowers a partial unique to a stored generated column that reads
+		// predicate columns. InnoDB refuses native referential actions on those
+		// columns, as it does for CHECK inputs. Reuse the generator simplification
+		// so validation and generation agree on the read set.
 		const emulationReads = new Set<string>();
 		for (const partial of table.uniques) {
 			if (!partial.where) continue;

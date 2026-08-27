@@ -1,0 +1,37 @@
+{
+  "id": "auto-lower-002",
+  "finding": "EXP-004-adjacent (RESOLVED by-design 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "onUpdateNow is a runtime marker. The DDL correctly omits ON UPDATE CURRENT_TIMESTAMP so database behavior cannot overwrite a value supplied by the caller.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_party_6002",
+        "name": "t_party_6002",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_order_768_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "name": "c_order_768_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "type": "timestamptz",
+            "onUpdateNow": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    }
+  ]
+}

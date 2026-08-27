@@ -1,0 +1,38 @@
+{
+  "id": "auto-lower-001",
+  "finding": "EXP-004-adjacent (RESOLVED by-design 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1601241492,
+  "note": "defaultUuidV7 is a runtime default. The DDL correctly omits a database default because neither target provides one portable UUIDv7 function.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_invoice_7495",
+        "name": "t_invoice_7495",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_ledger_8269",
+            "name": "c_ledger_8269",
+            "type": "uuid",
+            "unique": true,
+            "defaultUuidV7": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    }
+  ]
+}
