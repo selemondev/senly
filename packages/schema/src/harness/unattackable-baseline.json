@@ -1,0 +1,19 @@
+{
+  "runs": 800,
+  "measured": "2026-08-17",
+  "maxPercent": 4.3,
+  "groups": {
+    "cannot NULL the NOT NULL column …": {
+      "max": 378,
+      "why": "A true limit, and it costs nothing. The invariant is that the column is never NULL; the database itself guarantees it, so no violating row can be constructed to attack with."
+    },
+    "a second row colliding on \"…\" also collides on \"…\", so the attack would not isolate this constraint": {
+      "max": 362,
+      "why": "The generated schema is over-constrained, not the harness under-powered: two unique keys share a column, so any row that violates one violates the other and the rejection does not identify which constraint fired. Raised 332 → 361 on 2026-08-05: partial-unique attacks now carry SOLVED predicate witnesses (2026-08-05 solver honesty fix), and a solved assignment is constant across both rows — so a second unique key over a predicate-read column now collides where variant-luck rows used to slip past. That is the correct trade: the attacks it lost were proving the wrong thing. Raised 361 → 362 on 2026-08-17 after the well-formed generator stopped producing invalid decimal defaults and self-referential requiredWhen checks; the fixed 800-seed corpus shifted by one true collision while total unattackable reach remained below 4.3%. Recovering these cases needs satisfy-with-avoid witnesses (a second row satisfying the predicate with DIFFERENT values where the predicate allows a range); a per-constraint session with other constraints deferred is the deeper fix, PostgreSQL-only."
+    },
+    "no non-key column to UPDATE": {
+      "max": 23,
+      "why": "A true limit. Every column participates in a key, so there is no column an UPDATE could touch without changing the key it is supposed to leave alone. Raised 22 → 23 on 2026-08-17 after the well-formed generator stopped producing invalid decimal defaults and self-referential requiredWhen checks; the fixed 800-seed corpus contains one additional all-key table while total unattackable reach remains below 4.3%."
+    }
+  }
+}

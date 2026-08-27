@@ -7,10 +7,9 @@ import type {
 } from "@/engine/ir";
 
 /**
- * Declare a schema plugin: a named unit that contributes tables and/or extends
- * existing tables. This is the entry point third-party authors use to ship
- * schema alongside a Senly plugin. The returned value is the plugin definition
- * itself, the compiler consumes it at `buildSchema`.
+ * Declare a named schema contribution with optional dependencies, tables, and
+ * extensions. The compiler orders dependencies and validates artifact
+ * ownership when it consumes the returned definition.
  */
 export const definePlugin = <
 	const TName extends string,

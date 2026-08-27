@@ -1,0 +1,47 @@
+{
+  "id": "auto-typ-010",
+  "finding": "EXP-008 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "Smallest generated schema with a foreign key between mismatched integer widths. Originally proved compatibleForeignKeyColumns blesses integer -> id, which PostgreSQL accepts and MySQL rejects with ER_FK_INCOMPATIBLE_COLUMNS. RESOLVED by unportable_foreign_key_width. Input kept; it now proves the refusal fires.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_party_1655",
+        "name": "t_party_1655",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "fk_ledger_8007",
+            "name": "fkc_invoice_261",
+            "type": "integer",
+            "notNull": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [
+          {
+            "name": "fk_c_note_4144_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "columns": ["fk_ledger_8007"],
+            "targetTable": "t_party_1655",
+            "targetColumns": ["id"],
+            "onDelete": "cascade",
+            "onUpdate": "cascade"
+          }
+        ]
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "unportable_foreign_key_width"
+    }
+  ]
+}

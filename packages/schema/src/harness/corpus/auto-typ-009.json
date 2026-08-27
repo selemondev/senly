@@ -1,0 +1,43 @@
+{
+  "id": "auto-typ-009",
+  "finding": "EXP-002 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "Smallest generated schema with an inline .unique() whose MySQL index key exceeds InnoDB's 3072 bytes. Originally proved the inline path bypasses the prefix+SHA-256 repair a table-level unique() gets, so MySQL rejected the CREATE TABLE while PostgreSQL accepted it. RESOLVED by unportable_inline_unique. Input kept; it now proves the refusal fires.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_line_9704",
+        "name": "t_line_9704",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_invoice_7035_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "name": "c_invoice_7035_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "type": "string",
+            "length": 1388,
+            "default": {
+              "kind": "literal",
+              "value": "seed"
+            },
+            "unique": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "unportable_inline_unique"
+    }
+  ]
+}

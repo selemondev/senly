@@ -1,0 +1,38 @@
+{
+  "id": "auto-typ-004-key",
+  "finding": "EXP-004 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "Smallest generated schema with an autoIncrement column leading no key. Originally proved MySQL rejects the CREATE TABLE while PostgreSQL emits no sequence at all and the inferred insert type still marks the column optional. RESOLVED by invalid_auto_increment_column. Input kept.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_batch_2907",
+        "name": "t_batch_2907",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_party_6508",
+            "name": "c_party_6508",
+            "type": "integer",
+            "autoIncrement": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "invalid_auto_increment_column"
+    }
+  ]
+}
