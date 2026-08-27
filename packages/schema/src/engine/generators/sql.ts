@@ -1,5 +1,5 @@
-import { toSchemaIR } from "@/engine/compiler";
-import { SchemaError } from "@/engine/errors/schema-error";
+import { toSchemaIR } from "../compiler.js";
+import { SchemaError } from "../errors/schema-error.js";
 import type {
 	ColumnIR,
 	DefaultValue,
@@ -9,11 +9,8 @@ import type {
 	ReferentialAction,
 	SchemaInput,
 	TableIR,
-} from "@/engine/ir";
-import {
-	escapeLikeLiteral,
-	parsePortableRegexPattern,
-} from "@/engine/patterns";
+} from "../ir.js";
+import { escapeLikeLiteral, parsePortableRegexPattern } from "../patterns.js";
 import {
 	MYSQL_IDENTIFIER_LIMIT,
 	mysqlForeignKeyTriggerName,
@@ -22,15 +19,15 @@ import {
 	mysqlTruncateGuardConstraintName,
 	mysqlTruncateGuardTableName,
 	portableDomainCheckName,
-} from "@/engine/validators/derived-names";
-import { quoteIdentifier } from "@/engine/validators/identifiers";
+} from "../validators/derived-names.js";
+import { quoteIdentifier } from "../validators/identifiers.js";
 import {
 	assertDialect,
 	requiredSessionSQL,
 	scalarLiteral,
 	stringLiteral,
-} from "./literals";
-import type { MysqlKeyPart } from "./mysql-emulation";
+} from "./literals.js";
+import type { MysqlKeyPart } from "./mysql-emulation.js";
 import {
 	expressionColumns,
 	MYSQL_INDEX_PREFIX_CHARS,
@@ -38,10 +35,10 @@ import {
 	mysqlKeyParts,
 	renderColumnType,
 	simplifyMysqlPredicate,
-} from "./mysql-emulation";
+} from "./mysql-emulation.js";
 
-export type { MysqlEnumDomainCheck } from "./mysql-emulation";
-export { mysqlEnumDomainChecks } from "./mysql-emulation";
+export type { MysqlEnumDomainCheck } from "./mysql-emulation.js";
+export { mysqlEnumDomainChecks } from "./mysql-emulation.js";
 
 export interface GenerateSQLInput {
 	dialect: Dialect;

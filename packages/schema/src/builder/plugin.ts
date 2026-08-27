@@ -4,7 +4,7 @@ import type {
 	SchemaPlugin,
 	TableBuilder,
 	TableExtension,
-} from "@/engine/ir";
+} from "../engine/ir.js";
 
 /**
  * Declare a named schema contribution with optional dependencies, tables, and

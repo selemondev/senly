@@ -32,9 +32,9 @@ export type {
 	TableExtension,
 	TableExtraInput,
 	TableRef,
-} from "@/engine/ir";
-export * from "./column";
-export * from "./constraints";
+} from "../engine/ir.js";
+export * from "./column.js";
+export * from "./constraints.js";
 export {
 	and,
 	asExpression,
@@ -54,6 +54,6 @@ export {
 	notInArray,
 	or,
 	val,
-} from "./expressions";
-export * from "./plugin";
-export * from "./table";
+} from "./expressions.js";
+export * from "./plugin.js";
+export * from "./table.js";

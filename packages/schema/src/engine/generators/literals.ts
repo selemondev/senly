@@ -6,8 +6,8 @@
  * `NO_BACKSLASH_ESCAPES`, so both dialects use SQL-standard quote doubling and
  * a backslash always denotes a backslash in authored data.
  */
-import type { Dialect } from "@/engine/ir";
-import { isPortableSqlText } from "@/engine/patterns";
+import type { Dialect } from "../ir.js";
+import { isPortableSqlText } from "../patterns.js";
 export const assertDialect = (value: unknown): void => {
 	if (value !== "postgres" && value !== "mysql") {
 		throw new Error(
