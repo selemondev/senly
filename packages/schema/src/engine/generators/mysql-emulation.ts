@@ -4,10 +4,10 @@
  * validators. Keeping one descriptor prevents paths from deriving
  * different database shapes.
  */
-import type { ColumnIR, ExpressionIR, TableIR } from "@/engine/ir";
-import { mysqlEnumCheckName } from "@/engine/validators/derived-names";
-import { quoteIdentifier } from "@/engine/validators/identifiers";
-import { stringLiteral } from "./literals";
+import type { ColumnIR, ExpressionIR, TableIR } from "../ir.js";
+import { mysqlEnumCheckName } from "../validators/derived-names.js";
+import { quoteIdentifier } from "../validators/identifiers.js";
+import { stringLiteral } from "./literals.js";
 
 /** Every column name an expression reads. */
 export const expressionColumns = (

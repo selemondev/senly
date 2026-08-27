@@ -1,5 +1,5 @@
-import { toColumnIR } from "@/builder/column";
-import { defineTable, makeTableRef } from "@/builder/table";
+import { toColumnIR } from "../builder/column.js";
+import { defineTable, makeTableRef } from "../builder/table.js";
 import {
 	immutableSnapshot,
 	isImmutableSnapshot,

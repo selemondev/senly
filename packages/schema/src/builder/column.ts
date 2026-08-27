@@ -5,8 +5,8 @@ import type {
 	DefaultColumnPatch,
 	DefaultValueForColumn,
 	MergeColumn,
-} from "@/engine/ir";
-import { immutableSnapshot } from "@/internal/snapshot";
+} from "../engine/ir.js";
+import { immutableSnapshot } from "../internal/snapshot.js";
 
 const COLUMN_BUILDER = Symbol("column-builder");
 
