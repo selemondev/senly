@@ -1,4 +1,4 @@
-import type { ExpressionIR, SchemaIssue, TableIR } from "../ir";
+import type { ExpressionIR, SchemaIssue, TableIR } from "../ir.js";
 
 export interface TableExpressionRoot {
 	expression: ExpressionIR;

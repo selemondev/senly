@@ -6,7 +6,7 @@
 
 A schema can be valid on one database and unsafe or unsupported on another. This package rejects known incompatibilities before SQL reaches either database.
 
-The package is for Senly contributors who build the shared schema layer. It is private and available as a workspace package.
+The package is for TypeScript applications that define schemas for both supported databases. Its root export contains the schema-authoring API.
 
 ## What it does
 
@@ -19,7 +19,7 @@ The package currently provides:
 - Trigger generation for mutation guards and MySQL emulation.
 - A property, regression, and live-database conformance harness.
 
-It does not provide migrations, runtime queries, an ORM, or a published package API.
+It does not provide migrations, runtime queries, or an ORM.
 
 ## How it works
 
@@ -31,12 +31,13 @@ The harness generates adversarial schemas and write sequences. It compares expec
 
 ## Usage
 
-Import the authoring surface from the workspace package:
+Use the root entry point for declarations and the engine entry point for compilation:
 
 ```ts
 import { column, defineTable, unique } from "@senly/schema";
+import { buildSchema, generateSQL } from "@senly/schema/engine";
 
-export const accounts = defineTable(
+const accounts = defineTable(
   "accounts",
   {
     id: column.id(),
@@ -44,6 +45,9 @@ export const accounts = defineTable(
   },
   (table) => [unique("accounts_email_key").on(table.email)],
 );
+
+const schema = buildSchema({ tables: { accounts } });
+const statements = generateSQL({ dialect: "postgres", schema }).sql;
 ```
 
 ## Development
@@ -65,6 +69,20 @@ bun run format
 
 The full test command uses Docker when it is available. Set `SENLY_SCHEMA_ORACLE=0` to skip live PostgreSQL and MySQL tests.
 
+## Build and package
+
+Run these commands from `packages/schema`:
+
+```bash
+bun run build
+bun run pack:dry-run
+bun run publish:dry-run
+```
+
+The Bun bundler emits one Node-compatible ESM bundle with a linked source map. TypeScript emits the declaration tree into `dist`.
+
+`pack:dry-run` lists the package files without creating a tarball. `publish:dry-run` runs validation and simulates publication without uploading.
+
 ## Configuration
 
 The harness accepts these environment variables:
@@ -80,12 +98,14 @@ The harness accepts these environment variables:
 - Validation rejects non-portable shapes instead of emitting SQL with different behavior on each database.
 - The IR is immutable so generators and validators observe the same schema state.
 - MySQL emulation rules are shared by validation and generation to prevent drift.
+- The manifest omits `sideEffects` because Bun 1.3.14 emits an invalid engine barrel when automatic barrel optimization is enabled. Re-add it only after both entry-point smoke tests pass with an upgraded Bun.
+- The `dev-source` condition gives TypeScript direct source navigation. Runtime resolution still uses `dist`, and the source allowlist excludes the harness.
 - The conformance harness keeps regression inputs as committed data.
 
 ## Limitations
 
-- The package entry point exposes authoring builders and types. Compiler, IR, and generator modules remain internal.
-- The package is private and cannot be installed as a supported dependency.
+- The published package is ESM-only and requires Node.js 24 or later.
+- Compiler, IR, and generator exports are available only from `@senly/schema/engine`.
 - Live test execution requires Docker and uses configured PostgreSQL and MySQL release lines.
 
 ## Related documentation

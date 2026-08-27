@@ -15,9 +15,9 @@ import type {
 	TableExtraIR,
 	TableIR,
 	TableRef,
-} from "@/engine/ir";
-import { immutableSnapshot } from "@/internal/snapshot";
-import { toColumnIR } from "./column";
+} from "../engine/ir.js";
+import { immutableSnapshot } from "../internal/snapshot.js";
+import { toColumnIR } from "./column.js";
 import {
 	eq,
 	gt,
@@ -31,7 +31,7 @@ import {
 	matches,
 	ne,
 	notInArray,
-} from "./expressions";
+} from "./expressions.js";
 
 export const makeTableRef = <
 	TColumns extends Record<string, ColumnIR>,
