@@ -1,0 +1,46 @@
+{
+  "id": "auto-trg-001",
+  "finding": "EXP-001 + EXP-006 (both RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1869683396,
+  "note": "Originally the smallest generated schema exercising the trigger emitter's private literal escaper (TRG-001). Its guarded table name is 55 characters, so after EXP-006 the derived senly_guard_*_truncate name overflows PostgreSQL's 63 and the schema is now refused outright. Input kept: it exercises both fixes at once, and the refusal is the outer one. The manual-trg-001-freeze-backslash corpus case preserves the backslash-escaping regression.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_invoice_2066_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "name": "t_invoice_2066_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_tier_8566",
+            "name": "c_tier_8566",
+            "type": "enum",
+            "enumValues": ["DELTA0", "BETA1", "GAMMA2", "OMEGA3"],
+            "enumName": "c_tier_8566_kind",
+            "notNull": true,
+            "unique": true
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [],
+        "guard": {
+          "kind": "freezeWhen",
+          "column": "c_tier_8566",
+          "values": ["DELTA0\\X"]
+        }
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "derived_identifier_too_long"
+    }
+  ]
+}

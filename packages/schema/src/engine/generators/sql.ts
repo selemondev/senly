@@ -357,8 +357,7 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
 		return `${parts.join(" ")};`;
 	});
 
-/* ─────────────── MySQL referential-action portability ───────────────
- *
+/**
  * MySQL refuses a `SET NULL` / `CASCADE` referential action on a column that a
  * generated column (`ER_CANNOT_ADD_FOREIGN`) or a CHECK constraint
  * (`ER_CHECK_CONSTRAINT_CLAUSE_USING_FK_REFER_ACTION_COLUMN`) reads, because
@@ -372,7 +371,7 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
  * the children have already been nulled/removed, so the delete succeeds exactly
  * as it would under a native action — and, because the write is an ordinary
  * `UPDATE`/`DELETE`, generated columns recompute and CHECK constraints are
- * evaluated, which is precisely Postgres' behaviour and what a native MySQL
+ * evaluated, which is precisely PostgreSQL's behavior and what a native MySQL
  * action would have skipped.
  *
  * Every MySQL `CASCADE` and `SET NULL` delete action is emitted through this
@@ -648,18 +647,8 @@ const renderIndexes = (dialect: Dialect, table: TableIR): string[] => {
 };
 
 /**
- * `CREATE TYPE ... AS ENUM` for every named enum a Postgres column references,
- * emitted before the tables that use it.
- *
- * Without these the file referenced enum types nothing had declared, so it
- * failed on the FIRST table and created zero of them — the whole artifact was
- * unexecutable while still being offered as a CLI output target.
- *
- * MySQL has no standalone enum type: it declares the members inline in the
- * column (`enum('A','B')`, see {@link renderMysqlEnumType}), so it needs
- * nothing here. This comment used to claim that while `renderColumnType` was
- * in fact emitting `varchar` for MySQL enums — the divergence it was asserting
- * had been handled.
+ * Emit the sentinel table that makes MySQL reject `TRUNCATE` on a table with a
+ * delete mutation guard. Throws when the table has no candidate key.
  */
 export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	const guard = table.mutationGuard;
@@ -710,6 +699,10 @@ export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	];
 };
 
+/**
+ * Emit named enum types before PostgreSQL tables reference them. MySQL declares
+ * enum members inline and needs no standalone type statements.
+ */
 const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
 	if (dialect !== "postgres") return [];
 
@@ -731,6 +724,10 @@ const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
 	});
 };
 
+/**
+ * Compile schema input and emit ordered DDL statements for one dialect. Throws
+ * for an unsupported dialect or an invalid schema.
+ */
 export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 	assertDialect(input.dialect);
 	const schema = toSchemaIR(input.schema);

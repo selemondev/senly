@@ -1,0 +1,57 @@
+{
+  "id": "auto-nam-005-col",
+  "finding": "EXP-007 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1601241492,
+  "note": "Smallest generated schema with two columns differing only in case. Originally proved the physical-name check compares case-sensitively, so PostgreSQL created both and MySQL rejected the table with ER_DUP_FIELDNAME. RESOLVED by identifier_case_collision. Input kept; it now proves the refusal fires.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_invoice_7495",
+        "name": "t_invoice_7495",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_ledger_880",
+            "name": "c_ledger_880",
+            "type": "bigint",
+            "default": {
+              "kind": "literal",
+              "value": {
+                "bigint": "78"
+              }
+            }
+          },
+          {
+            "property": "c_ledger_880_alt",
+            "name": "C_LEDGER_880",
+            "type": "bigint",
+            "default": {
+              "kind": "literal",
+              "value": {
+                "bigint": "78"
+              }
+            },
+            "unique": false,
+            "indexed": false,
+            "primaryKey": false
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "identifier_case_collision"
+    }
+  ]
+}

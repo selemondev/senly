@@ -1,0 +1,53 @@
+{
+  "id": "auto-unq-007",
+  "finding": "EXP-006 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1920016253,
+  "note": "Two guarded tables whose names agree on their first 51 characters, so both derive the same senly_guard_* function name once PostgreSQL truncates to 63 and CREATE OR REPLACE FUNCTION makes the second overwrite the first. RESOLVED by validators/derived-names.ts, which holds derived names to the same length rule the package already applied to authored ones. Input kept; it now proves the refusal fires instead of proving the collision.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_tier_851_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "name": "t_tier_851_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [],
+        "guard": {
+          "kind": "immutable"
+        }
+      },
+      {
+        "key": "t_tier_851_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_sib2",
+        "name": "t_tier_851_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_sib2",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": [],
+        "guard": {
+          "kind": "immutable"
+        }
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compile_throws",
+      "contains": "derived_identifier_too_long"
+    }
+  ]
+}

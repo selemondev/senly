@@ -1,0 +1,42 @@
+{
+  "id": "auto-div-009-enum",
+  "finding": "EXP-013 (RESOLVED 2026-08-03)",
+  "discovered": "2026-08-03",
+  "seed": 1584463873,
+  "note": "Smallest generated schema with an enum column that had no enumName. Originally proved PostgreSQL fell through to varchar (accepting any value, sorting lexically) while MySQL emitted a real enum(...) \u2014 one target enforcing the domain and the other not. RESOLVED at the source: column.enum derives enumName, so the bad state is unrepresentable. Input kept; it now proves PostgreSQL emits a CREATE TYPE for the column.",
+  "spec": {
+    "tables": [
+      {
+        "key": "t_batch_2907",
+        "name": "t_batch_2907",
+        "columns": [
+          {
+            "property": "id",
+            "name": "id",
+            "type": "id"
+          },
+          {
+            "property": "c_ledger_5580",
+            "name": "c_ledger_5580",
+            "type": "enum",
+            "enumValues": ["GAMMA0", "BETA1", "OMEGA2", "ALPHA3"]
+          }
+        ],
+        "checks": [],
+        "indexes": [],
+        "uniques": [],
+        "foreignKeys": []
+      }
+    ]
+  },
+  "expectations": [
+    {
+      "kind": "compiles"
+    },
+    {
+      "kind": "emits",
+      "dialect": "postgres",
+      "contains": "create type"
+    }
+  ]
+}
