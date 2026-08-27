@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "types": ["node", "bun", "vitest/globals"]
+  },
+  "include": [
+    "vitest.config.ts",
+    "apps/**/*.test.ts",
+    "apps/**/*.test.tsx",
+    "apps/**/*.spec.ts",
+    "apps/**/*.spec.tsx",
+    "packages/**/*.test.ts",
+    "packages/**/*.test.tsx",
+    "packages/**/*.spec.ts",
+    "packages/**/*.spec.tsx"
+  ]
+}
