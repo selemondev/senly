@@ -6,7 +6,7 @@
 
 A schema can be valid on one database and unsafe or unsupported on another. This package rejects known incompatibilities before SQL reaches either database.
 
-The package is for Senly contributors who build the shared schema layer. It is private and does not have a supported public entry point.
+The package is for Senly contributors who build the shared schema layer. It is private and available as a workspace package.
 
 ## What it does
 
@@ -28,6 +28,23 @@ Builder objects expose immutable IR snapshots. `buildSchema` composes tables and
 The SQL generators consume schema IR. They emit PostgreSQL or MySQL DDL and lower behavior that MySQL cannot represent directly.
 
 The harness generates adversarial schemas and write sequences. It compares expected behavior with generated artifacts and live database results.
+
+## Usage
+
+Import the authoring surface from the workspace package:
+
+```ts
+import { column, defineTable, unique } from "@senly/schema";
+
+export const accounts = defineTable(
+  "accounts",
+  {
+    id: column.id(),
+    email: column.string("email", { length: 320 }).notNull(),
+  },
+  (table) => [unique("accounts_email_key").on(table.email)],
+);
+```
 
 ## Development
 
@@ -67,7 +84,7 @@ The harness accepts these environment variables:
 
 ## Limitations
 
-- `index.ts` does not export the builder or compiler API.
+- The package entry point exposes authoring builders and types. Compiler, IR, and generator modules remain internal.
 - The package is private and cannot be installed as a supported dependency.
 - Live test execution requires Docker and uses configured PostgreSQL and MySQL release lines.
 
