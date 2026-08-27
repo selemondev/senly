@@ -31,24 +31,314 @@ The harness generates adversarial schemas and write sequences. It compares expec
 
 ## Usage
 
-Use the root entry point for declarations and the engine entry point for compilation:
+The examples below form one portable billing schema. The root entry point defines schemas. The engine entry point compiles and renders them.
+
+### Define tables, constraints, and row types
+
+The object key is the TypeScript property name. The string passed to each column builder is the physical database name.
 
 ```ts
-import { column, defineTable, unique } from "@senly/schema";
-import { buildSchema, generateSQL } from "@senly/schema/engine";
+// schema.ts
+import {
+  and,
+  column,
+  defineTable,
+  foreignKey,
+  freezeWhen,
+  index,
+  positive,
+  requiredWhen,
+  unique,
+  type InferInsert,
+  type InferPhysicalSelect,
+  type InferSelect,
+} from "@senly/schema";
 
-const accounts = defineTable(
-  "accounts",
+export const organizations = defineTable(
+  "organizations",
   {
-    id: column.id(),
-    email: column.string("email", { length: 320 }).notNull(),
+    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+    slug: column.string("slug", { length: 80 }).notNull(),
+    name: column.string("name", { length: 160 }).notNull(),
+    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
   },
-  (table) => [unique("accounts_email_key").on(table.email)],
+  (table) => [unique("organizations_slug_key").on(table.slug)],
 );
 
-const schema = buildSchema({ tables: { accounts } });
-const statements = generateSQL({ dialect: "postgres", schema }).sql;
+export const customers = defineTable(
+  "customers",
+  {
+    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+    organizationId: column.uuid("organization_id").notNull(),
+    email: column.string("email", { length: 320 }).notNull(),
+    status: column
+      .enum("status", ["active", "suspended"] as const, {
+        enumName: "customer_status",
+      })
+      .notNull()
+      .default("active"),
+    displayName: column.string("display_name", { length: 120 }),
+    profile: column.json("profile").$type<{ locale: string }>(),
+    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey("customers_organization_fk")
+      .columns(table.organizationId)
+      .references((schema) => schema.organizations!.id!)
+      .onDelete("restrict"),
+    unique("customers_organization_id_key").on(
+      table.organizationId,
+      table.id,
+    ),
+    unique("customers_organization_email_key").on(
+      table.organizationId,
+      table.email,
+    ),
+    index("customers_organization_idx").on(table.organizationId),
+  ],
+);
+
+export const paymentIntents = defineTable(
+  "payment_intents",
+  {
+    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+    organizationId: column.uuid("organization_id").notNull(),
+    customerId: column.uuid("customer_id").notNull(),
+    amountMinor: column.bigint("amount_minor").notNull(),
+    currency: column
+      .enum("currency", ["KES", "UGX"] as const, {
+        enumName: "currency_code",
+      })
+      .notNull(),
+    status: column
+      .enum("status", ["pending", "succeeded", "failed"] as const, {
+        enumName: "payment_status",
+      })
+      .notNull()
+      .default("pending"),
+    providerReference: column.string("provider_reference", { length: 128 }),
+    succeededAt: column.timestamptz("succeeded_at"),
+    deleted: column.boolean("deleted").notNull().default(false),
+    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey("payment_intents_organization_fk")
+      .columns(table.organizationId)
+      .references((schema) => schema.organizations!.id!)
+      .onDelete("restrict"),
+    foreignKey("payment_intents_customer_fk")
+      .columns(table.organizationId, table.customerId)
+      .references((schema) => [
+        schema.customers!.organizationId!,
+        schema.customers!.id!,
+      ])
+      .onDelete("restrict"),
+    positive("payment_intents_amount_positive", table.amountMinor),
+    requiredWhen("payment_intents_success_fields", {
+      when: table.status.eq("succeeded"),
+      require: [table.providerReference, table.succeededAt],
+    }),
+    unique("payment_intents_active_provider_key")
+      .on(table.organizationId, table.providerReference)
+      .when(
+        and(table.deleted.eq(false), table.providerReference.isNotNull()),
+      ),
+    index("payment_intents_customer_idx").on(table.customerId),
+  ],
+);
+
+export const payouts = defineTable(
+  "payouts",
+  {
+    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+    organizationId: column.uuid("organization_id").notNull(),
+    amountMinor: column.bigint("amount_minor").notNull(),
+    status: column
+      .enum("status", ["pending", "succeeded", "failed"] as const, {
+        enumName: "payout_status",
+      })
+      .notNull()
+      .default("pending"),
+    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey("payouts_organization_fk")
+      .columns(table.organizationId)
+      .references((schema) => schema.organizations!.id!)
+      .onDelete("restrict"),
+    positive("payouts_amount_positive", table.amountMinor),
+    freezeWhen(table.status, ["succeeded", "failed"]),
+  ],
+);
+
+export type Customer = InferSelect<typeof customers>;
+export type NewCustomer = InferInsert<typeof customers>;
+export type StoredCustomer = InferPhysicalSelect<typeof customers>;
+
+export const newCustomer: NewCustomer = {
+  organizationId: "01965f4c-7c53-7000-8000-000000000001",
+  email: "owner@example.com",
+};
 ```
+
+`InferSelect` and `InferInsert` use the property keys from the table definition. `InferPhysicalSelect` uses physical database names.
+
+`runtimeDefaultUuidV7()` marks a value that an application adapter supplies. It does not create a database default.
+
+Foreign-key resolvers run after the complete schema graph exists. The non-null assertions identify tables and columns that this schema declares.
+
+The conditional unique constraint applies only to active rows with a provider reference. MySQL and PostgreSQL use different mechanisms but enforce the same rule.
+
+`freezeWhen` permits the transition into a terminal status. It rejects later updates, deletes, and truncation attempts for that table.
+
+### Create plugins
+
+A plugin can contribute tables, extend existing tables, or do both.
+
+```ts
+// plugins.ts
+import {
+  column,
+  definePlugin,
+  foreignKey,
+  immutable,
+  index,
+  unique,
+} from "@senly/schema";
+
+export const auditPlugin = definePlugin({
+  name: "audit",
+  tables: (schema) => ({
+    auditEvents: schema.table(
+      "audit_events",
+      {
+        id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+        customerId: column.uuid("customer_id").notNull(),
+        action: column.string("action", { length: 80 }).notNull(),
+        externalReference: column.string("external_reference", { length: 128 }),
+        payload: column
+          .json("payload")
+          .$type<Record<string, unknown>>()
+          .notNull(),
+        occurredAt: column.timestamptz("occurred_at").notNull().defaultNow(),
+      },
+      (table) => [
+        foreignKey("audit_events_customer_fk")
+          .columns(table.customerId)
+          .references((tables) => tables.customers!.id!)
+          .onDelete("restrict"),
+        index("audit_events_customer_idx").on(table.customerId),
+        unique("audit_events_external_reference_key").on(
+          table.externalReference,
+        ),
+        immutable(),
+      ],
+    ),
+  }),
+  extend: (schema) => ({
+    customers: schema.extendTable("customers", {
+      columns: {
+        auditReference: column.string("audit_reference", { length: 64 }),
+      },
+    }),
+  }),
+});
+
+export const auditIntegrityPlugin = definePlugin({
+  name: "audit_integrity",
+  dependsOn: ["audit"] as const,
+  extend: (schema) => ({
+    audit_events: schema.extendTable("audit_events", {
+      columns: {
+        signature: column.string("signature", { length: 128 }),
+      },
+    }),
+  }),
+});
+```
+
+Plugin names must be unique. Every dependency must exist, and dependency cycles are rejected.
+
+The `tables` and `extend` callbacks return plain records synchronously. An extension can add columns and constraints, but it cannot redefine an existing column.
+
+The outer key in an `extend` record names the physical target table. Mutation guards belong to the plugin that owns the table.
+
+### Compile the schema and generate artifacts
+
+Pass application tables and plugins to `buildSchema`. Apply schema DDL before mutation-guard DDL.
+
+```ts
+// compile.ts
+import {
+  buildSchema,
+  generateSQL,
+  generateTriggers,
+  SchemaError,
+} from "@senly/schema/engine";
+import { auditIntegrityPlugin, auditPlugin } from "./plugins.js";
+import {
+  customers,
+  organizations,
+  paymentIntents,
+  payouts,
+} from "./schema.js";
+
+export const schema = buildSchema({
+  tables: {
+    organizations,
+    customers,
+    paymentIntents,
+    payouts,
+  },
+  plugins: [auditPlugin, auditIntegrityPlugin] as const,
+});
+
+export const postgresDDL = generateSQL({
+  dialect: "postgres",
+  schema,
+}).sql;
+
+export const postgresGuards = generateTriggers({
+  dialect: "postgres",
+  schema,
+}).sql;
+
+export const mysqlDDL = generateSQL({
+  dialect: "mysql",
+  schema,
+}).sql;
+
+export const mysqlGuards = generateTriggers({
+  dialect: "mysql",
+  schema,
+}).sql;
+
+export const mysqlGuardScript = mysqlGuards.join("\n\n");
+
+export const compileSchema = () => {
+  try {
+    return buildSchema({
+      tables: { organizations, customers, paymentIntents, payouts },
+      plugins: [auditPlugin, auditIntegrityPlugin] as const,
+    });
+  } catch (error) {
+    if (error instanceof SchemaError) {
+      for (const issue of error.issues) {
+        console.error(issue.code, issue.table, issue.column, issue.message);
+      }
+    }
+    throw error;
+  }
+};
+```
+
+`generateSQL` returns ordered SQL statements for either dialect. `generateTriggers` returns PostgreSQL statements or MySQL client-script fragments.
+
+Apply every `generateSQL` statement first. Then apply PostgreSQL guard statements in order.
+
+For MySQL, join the guard fragments as shown above and execute the result with the `mysql` client or another client that supports `DELIMITER`. Do not pass `delimiter $$` or `delimiter ;` to a normal driver query method.
+
+Both artifact groups start with the required session configuration. The package generates SQL but does not connect to a database or run migrations.
 
 ## Development
 
@@ -79,7 +369,7 @@ bun run pack:dry-run
 bun run publish:dry-run
 ```
 
-The Bun bundler emits one Node-compatible ESM bundle with a linked source map. TypeScript emits the declaration tree into `dist`.
+The Bun bundler emits two Node-compatible ESM entry points and shared chunks with linked source maps. TypeScript emits the declaration tree into `dist`.
 
 `pack:dry-run` lists the package files without creating a tarball. `publish:dry-run` runs validation and simulates publication without uploading.
 
@@ -99,6 +389,7 @@ The harness accepts these environment variables:
 - The IR is immutable so generators and validators observe the same schema state.
 - MySQL emulation rules are shared by validation and generation to prevent drift.
 - The manifest omits `sideEffects` because Bun 1.3.14 emits an invalid engine barrel when automatic barrel optimization is enabled. Re-add it only after both entry-point smoke tests pass with an upgraded Bun.
+- Bun code splitting keeps both entry points on one builder module. Separate bundles duplicate the private column-builder symbol and break plugin callbacks that use root builders.
 - The `dev-source` condition gives TypeScript direct source navigation. Runtime resolution still uses `dist`, and the source allowlist excludes the harness.
 - The conformance harness keeps regression inputs as committed data.
 
