@@ -2,8 +2,8 @@ import type {
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
-} from "./index";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script";
+} from "./index.js";
+import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
 
 interface UpstashRedisClient {
 	get<T = unknown>(key: string): Promise<T | null>;
@@ -22,7 +22,7 @@ interface UpstashRedisClient {
 
 export const upstashAdapter = (
 	config: RedisClientConfig<UpstashRedisClient>,
-): RedisClient => {
+): RedisClient<UpstashRedisClient> => {
 	const { client, keyPrefix = "senly:" } = config;
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;

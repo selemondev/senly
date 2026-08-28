@@ -1,7 +1,7 @@
 {
   "name": "@senly/redis",
   "version": "0.0.0",
-  "description": "Provider-neutral Redis adapter contracts for Senly.",
+  "description": "Provider-neutral Redis contracts and client adapters for Senly.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -16,21 +16,43 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./ioredis-adapter": {
+      "dev-source": {
+        "types": "./src/ioredis-adapter.ts",
+        "default": "./dist/ioredis-adapter.js"
+      },
+      "types": "./dist/ioredis-adapter.d.ts",
+      "import": "./dist/ioredis-adapter.js",
+      "default": "./dist/ioredis-adapter.js"
+    },
+    "./upstash-adapter": {
+      "dev-source": {
+        "types": "./src/upstash-adapter.ts",
+        "default": "./dist/upstash-adapter.js"
+      },
+      "types": "./dist/upstash-adapter.d.ts",
+      "import": "./dist/upstash-adapter.js",
+      "default": "./dist/upstash-adapter.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "src",
+    "src/index.ts",
+    "src/ioredis-adapter.ts",
+    "src/upstash-adapter.ts",
+    "src/rate-limit-script.ts",
     "LICENSE"
   ],
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target node --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/ioredis-adapter.ts ./src/upstash-adapter.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "check": "bun run lint && bun run typecheck",
+    "test": "vitest run --config ../../vitest.config.ts src",
+    "check": "bun run lint && bun run typecheck && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
@@ -63,6 +85,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
   }
 }
