@@ -6,11 +6,10 @@ export type RedisCommand = readonly [
 ];
 
 /**
- * Client-neutral command boundary for Redis-backed Senly features.
+ * Executes raw Redis commands without coupling Senly to a client library.
  *
- * Adapters preserve command order and binary arguments. The application owns
- * the underlying client's connection lifecycle. Client and Redis failures
- * reject the returned promise.
+ * The caller owns the connection lifecycle. Implementations must preserve
+ * argument order and binary values and reject command failures.
  */
 export interface RedisAdapter {
 	sendCommand<TResult = unknown>(command: RedisCommand): Promise<TResult>;
