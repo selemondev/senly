@@ -45,6 +45,8 @@
     "bench:json": "vitest bench --config ../../vitest.config.ts --run --no-file-parallelism --maxWorkers=1 --outputJson benchmark-results/schema-core.json bench",
     "bench:analyze": "bun bench/analyze-scaling.ts benchmark-results/schema-core.json",
     "bench:scaling": "bun run bench:json && bun run bench:analyze",
+    "profile:build": "bun build ./bench/profile-1600.ts --outdir ./benchmark-results --target node --format esm --sourcemap=linked --packages external",
+    "profile:core": "bun run profile:build && node --expose-gc ./benchmark-results/profile-1600.js",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts src/harness/tests",

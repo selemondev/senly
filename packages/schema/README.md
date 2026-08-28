@@ -350,6 +350,108 @@ For MySQL, join the guard fragments as shown above and execute the result with t
 
 Both artifact groups start with the required session configuration. The package generates SQL but does not connect to a database or run migrations.
 
+### Compile once and reuse
+
+`buildSchema` validates, clones, and freezes the complete graph. Call it once during application startup, build, or migration preparation.
+
+Export the compiled schema and reuse it for every generator call. Do not compile inside request handlers or other repeated application paths.
+
+Compiler outputs use a private weak trust cache, so generators can reuse them without another full validation pass. Frozen hand-built IR still receives full validation.
+
+## Performance review
+
+### What profiling found
+
+The generators accept table definitions or compiled `SchemaIR`. They call `toSchemaIR` so untrusted input receives full validation.
+
+Before this change, `toSchemaIR` validated an object before it checked whether the object was an immutable compiler result.
+
+Each generator therefore repeated table validation, portability checks, issue filtering, and a complete immutability traversal.
+
+CPU profiles showed that `toSchemaIR` and validation dominated generator time. SQL and trigger rendering used a much smaller share.
+
+### Compilation flow before and after
+
+```mermaid
+flowchart TD
+  subgraph Before
+    A1[Author tables and plugins] --> B1[buildSchema]
+    B1 --> C1[Resolve plugins and foreign keys]
+    C1 --> D1[Validate structure and portability]
+    D1 --> E1[Freeze immutable SchemaIR]
+    E1 --> F1[generateSQL or generateTriggers]
+    F1 --> G1[toSchemaIR]
+    G1 --> H1[Validate the complete graph again]
+    H1 --> I1[Traverse the graph to confirm immutability]
+    I1 --> J1[Render the artifact]
+  end
+
+  subgraph After
+    A2[Author tables and plugins] --> B2[buildSchema]
+    B2 --> C2[Resolve plugins and foreign keys]
+    C2 --> D2[Validate structure and portability]
+    D2 --> E2[Freeze immutable SchemaIR]
+    E2 --> F2[Register exact identity in a private WeakSet]
+    F2 --> G2[generateSQL or generateTriggers]
+    G2 --> H2{Trusted compiler identity?}
+    H2 -- Yes --> I2[Render immediately]
+    H2 -- No --> J2[Run full validation]
+    J2 --> I2
+  end
+```
+
+The fast path trusts identity, not immutability alone. A caller can freeze invalid hand-built IR, so every unregistered object still receives full validation.
+
+The trust registry is a `WeakSet`. It does not keep compiled schemas alive after application code releases them.
+
+### Timing before and after
+
+These results use the same deterministic 1,600-table fixture on an Apple M2 with Node.js 24.20.0.
+
+| Operation | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| `buildSchema` | 136.981 ms | 131.728 ms | No material change |
+| PostgreSQL SQL | 102.970 ms | 13.010 ms | About 87% |
+| MySQL SQL | 112.725 ms | 21.488 ms | About 81% |
+| PostgreSQL triggers | 90.794 ms | 0.427 ms | About 99.5% |
+| MySQL triggers | 90.828 ms | 0.594 ms | About 99.3% |
+| Complete pipeline | 539.128 ms | 166.876 ms | About 69% |
+
+`buildSchema` remained stable because the optimization does not change compilation. The generator reductions come from removing repeated validation.
+
+### Allocation sampling
+
+V8 allocation sampling includes objects collected during the workload. The values are estimates, not exact byte counts.
+
+| Operation | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| `buildSchema` | 778 MiB | 783 MiB | No material change |
+| PostgreSQL SQL | 597 MiB | 79 MiB | About 87% |
+| MySQL SQL | 632 MiB | 119 MiB | About 81% |
+| PostgreSQL triggers | 512 MiB | 2.7 MiB | About 99.5% |
+| MySQL triggers | 511 MiB | 3.4 MiB | About 99.3% |
+| Complete pipeline | 1,995 MiB | 662 MiB | About 67% |
+
+After garbage collection, the live 1,600-table results used 10.81 MiB for compiled IR and 3.27–6.84 MiB for generated SQL.
+
+Trigger results used less than 0.3 MiB per dialect. Most workloads retained approximately zero heap after their results were released.
+
+MySQL SQL retained about 2.67 MiB after release in this profile. One local observation is not enough to classify that memory as a leak.
+
+### Safety properties
+
+- Only the exact object returned by the local `buildSchema` enters the trust registry.
+- Hand-built, frozen, cloned, deserialized, and cross-module schemas use the full validation path.
+- Compiler output remains immutable.
+- The trust registry uses weak references and does not create a permanent schema cache.
+- The optimization does not change SQL, trigger behavior, error codes, or public API signatures.
+
+### Remaining performance work
+
+`cloneAndFreeze` remains the main compilation cost. Identifier checks and SQL rendering now dominate generator profiles.
+
+The manual benchmark workflow targets a fixed self-hosted runner and uploads reports when that runner is available. Timing thresholds remain disabled until enough runs establish normal variance.
+
 ## Development
 
 Run these commands from the repository root:
@@ -389,15 +491,27 @@ Run the benchmark and compare linear, `n log n`, quadratic, and exponential mode
 bun run bench:scaling
 ```
 
+Profile CPU time and allocation sampling for the 1,600-table fixture:
+
+```bash
+bun run profile:core
+```
+
+The profiler writes CPU profiles, allocation profiles, heap deltas, and a JSON summary to `benchmark-results`.
+
 The suite measures compilation, PostgreSQL and MySQL generation, mutation-guard generation, and the complete pipeline.
 
 It uses deterministic fixtures with 25, 50, 100, 200, 400, 800, and 1,600 tables. Fixture construction and precompilation happen outside the timed generator cases.
 
 Vitest reports throughput, mean duration, percentiles, sample count, and relative margin of error. The scaling analysis reports the empirical power and normalized model error.
 
-The JSON report is local and ignored by Git.
+The JSON and profiling reports are local and ignored by Git.
 
 Benchmarks report a baseline only. They do not run during `bun run test` and do not fail CI on timing thresholds.
+
+The manual `Schema benchmark` workflow targets `[self-hosted, linux, x64, schema-benchmark]`. This label must identify one fixed runner with Node.js 24.
+
+The workflow uploads benchmark and profile reports for comparison. Add a regression threshold only after that runner has enough baseline history to establish normal variance.
 
 ## Build and package
 
