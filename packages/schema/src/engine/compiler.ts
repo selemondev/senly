@@ -36,6 +36,12 @@ import {
 	validateTables,
 } from "./validators/schema.js";
 
+/**
+ * Only compiler outputs enter this set. Frozen hand-built IR must still pass
+ * full validation before a generator can consume it.
+ */
+const trustedCompiledSchemas = new WeakSet<object>();
+
 export interface BuildSchemaInput<
 	TTables extends Record<string, TableBuilder | TableIR> = Record<
 		string,
@@ -178,6 +184,7 @@ const validateSchemaVersion = (
 
 export const toSchemaIR = (schema: SchemaInput): SchemaIR => {
 	if (!isSchemaIR(schema)) return buildSchema({ tables: schema });
+	if (trustedCompiledSchemas.has(schema)) return schema;
 
 	throwOnErrors(canonicalSchemaShapeIssues(schema));
 	const issues = [...schema.issues];
@@ -1021,5 +1028,7 @@ export const buildSchema = <
 	const gated = filterVersionedRefusals(issues, schemaVersion);
 	schema.issues = gated;
 	throwOnErrors(gated);
-	return immutableSnapshot(schema);
+	const compiled = immutableSnapshot(schema);
+	trustedCompiledSchemas.add(compiled);
+	return compiled;
 };
