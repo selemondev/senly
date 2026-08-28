@@ -1,7 +1,7 @@
 {
   "name": "@senly/std-env",
   "version": "0.0.0",
-  "description": "Runtime-neutral environment variable contracts for Senly.",
+  "description": "Runtime-neutral environment access and Senly configuration helpers.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -21,6 +21,7 @@
   "files": [
     "dist",
     "src/index.ts",
+    "src/env.ts",
     "LICENSE"
   ],
   "scripts": {
@@ -30,7 +31,8 @@
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "check": "bun run lint && bun run typecheck",
+    "test": "vitest run --config ../../vitest.config.ts src",
+    "check": "bun run lint && bun run typecheck && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
@@ -64,6 +66,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
   }
 }
