@@ -1,0 +1,96 @@
+import type {
+	RateLimitConsumeResult,
+	RedisClient,
+	RedisClientConfig,
+} from "./index";
+import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script";
+
+interface UpstashRedisClient {
+	get<T = unknown>(key: string): Promise<T | null>;
+	set<T = unknown>(
+		key: string,
+		value: T,
+		options?: { px?: number; ex?: number; nx?: boolean },
+	): Promise<"OK" | T | null>;
+	del(...keys: string[]): Promise<number>;
+	eval<T = unknown>(
+		script: string,
+		keys: string[],
+		args: unknown[],
+	): Promise<T>;
+}
+
+export const upstashAdapter = (
+	config: RedisClientConfig<UpstashRedisClient>,
+): RedisClient => {
+	const { client, keyPrefix = "senly:" } = config;
+
+	const prefixKey = (key: string) => `${keyPrefix}${key}`;
+	return {
+		prefixKey,
+
+		async get<T>(key: string): Promise<T | null> {
+			return client.get<T>(prefixKey(key));
+		},
+
+		async set<T>(key: string, value: T, ttlMs?: number): Promise<void> {
+			const prefixedKey = prefixKey(key);
+
+			if (ttlMs) {
+				await client.set(prefixedKey, value, { px: ttlMs });
+			} else {
+				await client.set(prefixedKey, value);
+			}
+		},
+		async setIfAbsent<T>(
+			key: string,
+			value: T,
+			ttlMs: number,
+		): Promise<boolean> {
+			const result = await client.set(prefixKey(key), value, {
+				px: ttlMs,
+				nx: true,
+			});
+			return result === "OK";
+		},
+
+		async del(key: string): Promise<void> {
+			await client.del(prefixKey(key));
+		},
+		async delIfValue<T>(key: string, value: T): Promise<boolean> {
+			const result = await client.eval<number>(
+				`
+        if redis.call("get", KEYS[1]) == ARGV[1] then
+          return redis.call("del", KEYS[1])
+        end
+        return 0
+        `,
+				[prefixKey(key)],
+				[value],
+			);
+			return result === 1;
+		},
+
+		async consume(
+			key: string,
+			maxRequests: number,
+			windowSeconds: number,
+		): Promise<RateLimitConsumeResult> {
+			const now = Date.now();
+			const windowMs = windowSeconds * 1000;
+			const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
+			const prefixedKey = prefixKey(key);
+
+			const [admitted, count, remaining, reset] = await client.eval<
+				[number, number, number, number]
+			>(
+				RATE_LIMIT_CONSUME_SCRIPT,
+				[prefixedKey],
+				[now, windowMs, maxRequests, member],
+			);
+
+			return { admitted: admitted === 1, count, remaining, reset };
+		},
+		getRawClient: () => client,
+	};
+};
