@@ -1,0 +1,69 @@
+{
+  "name": "@senly/std-env",
+  "version": "0.0.0",
+  "description": "Runtime-neutral environment variable contracts for Senly.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src/index.ts",
+    "LICENSE"
+  ],
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts --outdir ./dist --target node --format esm --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json",
+    "lint": "biome check . --error-on-warnings",
+    "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "check": "bun run lint && bun run typecheck",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "senly",
+    "environment",
+    "env",
+    "runtime",
+    "typescript"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/std-env"
+  },
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.10",
+    "@types/bun": "^1.4.0",
+    "typescript": "7.0.2"
+  }
+}
