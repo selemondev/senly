@@ -1,6 +1,10 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/index.ts"],
+  "include": [
+    "src/index.ts",
+    "src/ioredis-adapter.ts",
+    "src/upstash-adapter.ts"
+  ],
   "exclude": ["src/**/*.test.ts"],
   "compilerOptions": {
     "composite": false,
