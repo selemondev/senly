@@ -373,30 +373,52 @@ CPU profiles showed that `toSchemaIR` and validation dominated generator time. S
 ### Compilation flow before and after
 
 ```mermaid
-flowchart TD
-  subgraph Before
-    A1[Author tables and plugins] --> B1[buildSchema]
-    B1 --> C1[Resolve plugins and foreign keys]
-    C1 --> D1[Validate structure and portability]
-    D1 --> E1[Freeze immutable SchemaIR]
-    E1 --> F1[generateSQL or generateTriggers]
-    F1 --> G1[toSchemaIR]
-    G1 --> H1[Validate the complete graph again]
-    H1 --> I1[Traverse the graph to confirm immutability]
-    I1 --> J1[Render the artifact]
+sequenceDiagram
+  participant App as Application
+  participant Compiler
+  participant Validator
+  participant Trust as Trust registry
+  participant Generator
+
+  rect rgb(255, 242, 242)
+    Note over App,Generator: Before: compiled schemas repeated the full validation cycle
+    App->>Compiler: buildSchema(tables, plugins)
+    Compiler->>Compiler: Resolve plugins and foreign keys
+    Compiler->>Validator: Validate structure and portability
+    Validator-->>Compiler: Valid schema
+    Compiler->>Compiler: Freeze immutable SchemaIR
+    Compiler-->>App: Compiled SchemaIR
+    App->>Generator: generateSQL(schema) or generateTriggers(schema)
+    Generator->>Compiler: toSchemaIR(schema)
+    Compiler->>Validator: Validate the complete graph again
+    Validator-->>Compiler: Same valid schema
+    Compiler->>Compiler: Traverse the graph to confirm immutability
+    Compiler-->>Generator: Same SchemaIR
+    Generator-->>App: Rendered artifact
   end
 
-  subgraph After
-    A2[Author tables and plugins] --> B2[buildSchema]
-    B2 --> C2[Resolve plugins and foreign keys]
-    C2 --> D2[Validate structure and portability]
-    D2 --> E2[Freeze immutable SchemaIR]
-    E2 --> F2[Register exact identity in a private WeakSet]
-    F2 --> G2[generateSQL or generateTriggers]
-    G2 --> H2{Trusted compiler identity?}
-    H2 -- Yes --> I2[Render immediately]
-    H2 -- No --> J2[Run full validation]
-    J2 --> I2
+  rect rgb(240, 255, 244)
+    Note over App,Generator: After: exact compiler outputs use the trusted fast path
+    App->>Compiler: buildSchema(tables, plugins)
+    Compiler->>Compiler: Resolve plugins and foreign keys
+    Compiler->>Validator: Validate structure and portability
+    Validator-->>Compiler: Valid schema
+    Compiler->>Compiler: Freeze immutable SchemaIR
+    Compiler->>Trust: Register exact SchemaIR identity
+    Compiler-->>App: Trusted compiled SchemaIR
+    App->>Generator: generateSQL(schema) or generateTriggers(schema)
+    Generator->>Compiler: toSchemaIR(schema)
+    Compiler->>Trust: Is this exact identity trusted?
+    alt Trusted compiler output
+      Trust-->>Compiler: Yes
+      Compiler-->>Generator: Reuse SchemaIR immediately
+    else Untrusted, cloned, or hand-built input
+      Trust-->>Compiler: No
+      Compiler->>Validator: Run full validation
+      Validator-->>Compiler: Validated SchemaIR
+      Compiler-->>Generator: Validated SchemaIR
+    end
+    Generator-->>App: Rendered artifact
   end
 ```
 
@@ -547,11 +569,11 @@ The harness accepts these environment variables:
 - The `dev-source` condition gives TypeScript direct source navigation. Runtime resolution still uses `dist`, and the source allowlist excludes the harness.
 - The conformance harness keeps regression inputs as committed data.
 
-## Limitations
+## Runtime and development requirements
 
-- The published package is ESM-only and requires Node.js 24 or later.
-- Compiler, IR, and generator exports are available only from `@senly/schema/engine`.
-- Live test execution requires Docker and uses configured PostgreSQL and MySQL release lines.
+- Published artifacts use ESM and support Node.js 24 or later.
+- Schema authors import from `@senly/schema`. Toolchain code imports compiler, IR, and generator exports from `@senly/schema/engine`.
+- Live database tests use Docker and the configured PostgreSQL and MySQL release lines.
 
 ## Related documentation
 

@@ -68,10 +68,10 @@ Live tests use `postgres:18-alpine` and `mysql:9.7`. The harness starts temporar
 - Tests live in one directory so test discovery and ownership remain explicit.
 - Docker access is optional. The suite reports why live tests were skipped.
 
-## Limitations
+## Scope and test environment
 
-- The semantic oracle supports the constraint subset used by differential cases. It does not model every trigger behavior.
-- Live tests do not run when Docker is unavailable or `SENLY_SCHEMA_ORACLE=0` is set.
+- The semantic oracle models the constraint subset used by differential cases. Live tests cover trigger and engine-specific behavior.
+- Live database tests run when Docker is available and `SENLY_SCHEMA_ORACLE` is not `0`.
 - Generated cases supplement explicit regression cases. They do not replace them.
 
 ## Related documentation

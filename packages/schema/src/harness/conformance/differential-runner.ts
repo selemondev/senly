@@ -43,7 +43,7 @@ export type Observer = "plan" | "oracle" | "postgres" | "mysql";
 export interface DifferentialVerdict {
 	observer: Observer;
 	verdict?: Verdict;
-	/** Why the observer could not decide (oracle limitation, runtime error). */
+	/** Why the observer could not decide (outside oracle scope or runtime error). */
 	error?: string;
 }
 
