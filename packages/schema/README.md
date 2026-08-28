@@ -372,55 +372,69 @@ CPU profiles showed that `toSchemaIR` and validation dominated generator time. S
 
 ### Compilation flow before and after
 
+#### Before: every generator repeated validation
+
 ```mermaid
 sequenceDiagram
   participant App as Application
   participant Compiler
   participant Validator
-  participant Trust as Trust registry
   participant Generator
 
-  rect rgb(255, 242, 242)
-    Note over App,Generator: Before: compiled schemas repeated the full validation cycle
-    App->>Compiler: buildSchema(tables, plugins)
-    Compiler->>Compiler: Resolve plugins and foreign keys
-    Compiler->>Validator: Validate structure and portability
-    Validator-->>Compiler: Valid schema
-    Compiler->>Compiler: Freeze immutable SchemaIR
-    Compiler-->>App: Compiled SchemaIR
-    App->>Generator: generateSQL(schema) or generateTriggers(schema)
-    Generator->>Compiler: toSchemaIR(schema)
-    Compiler->>Validator: Validate the complete graph again
-    Validator-->>Compiler: Same valid schema
-    Compiler->>Compiler: Traverse the graph to confirm immutability
-    Compiler-->>Generator: Same SchemaIR
-    Generator-->>App: Rendered artifact
-  end
+  App->>Compiler: buildSchema(tables, plugins)
+  Compiler->>Compiler: Resolve the schema graph
+  Compiler->>Validator: Validate structure and portability
+  Validator-->>Compiler: Valid
+  Compiler->>Compiler: Freeze SchemaIR
+  Compiler-->>App: Immutable SchemaIR
 
-  rect rgb(240, 255, 244)
-    Note over App,Generator: After: exact compiler outputs use the trusted fast path
-    App->>Compiler: buildSchema(tables, plugins)
-    Compiler->>Compiler: Resolve plugins and foreign keys
-    Compiler->>Validator: Validate structure and portability
-    Validator-->>Compiler: Valid schema
-    Compiler->>Compiler: Freeze immutable SchemaIR
-    Compiler->>Trust: Register exact SchemaIR identity
-    Compiler-->>App: Trusted compiled SchemaIR
-    App->>Generator: generateSQL(schema) or generateTriggers(schema)
-    Generator->>Compiler: toSchemaIR(schema)
-    Compiler->>Trust: Is this exact identity trusted?
-    alt Trusted compiler output
-      Trust-->>Compiler: Yes
-      Compiler-->>Generator: Reuse SchemaIR immediately
-    else Untrusted, cloned, or hand-built input
-      Trust-->>Compiler: No
-      Compiler->>Validator: Run full validation
-      Validator-->>Compiler: Validated SchemaIR
-      Compiler-->>Generator: Validated SchemaIR
-    end
-    Generator-->>App: Rendered artifact
-  end
+  App->>Generator: Generate an artifact
+  Generator->>Compiler: toSchemaIR(schema)
+  Compiler->>Validator: Validate the complete graph again
+  Validator-->>Compiler: Valid again
+  Compiler->>Compiler: Confirm that the graph is immutable
+  Compiler-->>Generator: Same SchemaIR
+  Generator-->>App: Rendered artifact
 ```
+
+#### After: trusted compiler output takes the fast path
+
+```mermaid
+sequenceDiagram
+  participant App as Application
+  participant Compiler
+  participant Trust as Trust registry
+  participant Validator
+  participant Generator
+
+  App->>Compiler: buildSchema(tables, plugins)
+  Compiler->>Compiler: Resolve the schema graph
+  Compiler->>Validator: Validate structure and portability
+  Validator-->>Compiler: Valid
+  Compiler->>Compiler: Freeze SchemaIR
+  Compiler->>Trust: Register exact object identity
+  Compiler-->>App: Trusted SchemaIR
+
+  App->>Generator: Generate an artifact
+  Generator->>Compiler: toSchemaIR(schema)
+  Compiler->>Trust: Is this exact object trusted?
+  alt Exact local buildSchema output
+    Trust-->>Compiler: Yes
+    Compiler-->>Generator: Reuse immediately
+  else Any other schema object
+    Trust-->>Compiler: No
+    Compiler->>Validator: Run full validation
+    Validator-->>Compiler: Validated SchemaIR
+    Compiler-->>Generator: Validated SchemaIR
+  end
+  Generator-->>App: Rendered artifact
+```
+
+| Input path | Compilation | Generation |
+| --- | --- | --- |
+| Before this change | Validate and freeze | Validate again, confirm immutability, then render |
+| Trusted compiler output | Validate, freeze, and register identity | Check identity, then render |
+| Any other schema object | Not applicable | Run full validation, then render |
 
 The fast path trusts identity, not immutability alone. A caller can freeze invalid hand-built IR, so every unregistered object still receives full validation.
 
