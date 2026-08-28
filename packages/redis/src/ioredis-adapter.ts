@@ -2,8 +2,8 @@ import type {
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
-} from "./index";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script";
+} from "./index.js";
+import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
 
 interface IORedisClient {
 	get(key: string): Promise<string | null>;
@@ -26,7 +26,7 @@ interface IORedisClient {
 
 export const ioRedisAdapter = (
 	config: RedisClientConfig<IORedisClient>,
-): RedisClient => {
+): RedisClient<IORedisClient> => {
 	const { client, keyPrefix = "senly:" } = config;
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;
