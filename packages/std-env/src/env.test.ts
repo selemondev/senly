@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+	ENV,
+	env,
+	getBooleanEnvVar,
+	getEnvVar,
+	isDevelopment,
+	isProductionEnv,
+	isTest,
+} from "./env.js";
+
+const originalEnvironment = { ...process.env };
+
+afterEach(() => {
+	for (const key of Object.keys(process.env)) {
+		if (!(key in originalEnvironment)) delete process.env[key];
+	}
+	Object.assign(process.env, originalEnvironment);
+});
+
+describe("env", () => {
+	it("reads, writes, enumerates, and deletes runtime variables", () => {
+		const key = "SENLY_STD_ENV_PROXY_TEST";
+
+		env[key] = "value";
+
+		expect(env[key]).toBe("value");
+		expect(process.env[key]).toBe("value");
+		expect(Object.keys(env)).toContain(key);
+
+		delete env[key];
+		expect(env[key]).toBeUndefined();
+	});
+});
+
+describe("environment helpers", () => {
+	it("returns variables, fallbacks, and parsed booleans", () => {
+		const key = "SENLY_STD_ENV_VALUE_TEST";
+
+		delete process.env[key];
+		expect(getEnvVar(key)).toBeUndefined();
+		expect(getEnvVar(key, "fallback")).toBe("fallback");
+		expect(getBooleanEnvVar(key, false)).toBe(false);
+
+		process.env[key] = "FALSE";
+		expect(getBooleanEnvVar(key)).toBe(false);
+
+		process.env[key] = "yes";
+		expect(getBooleanEnvVar(key)).toBe(true);
+	});
+
+	it("reads runtime mode changes live", () => {
+		process.env.NODE_ENV = "production";
+		expect(isProductionEnv()).toBe(true);
+		expect(isDevelopment()).toBe(false);
+
+		process.env.NODE_ENV = "development";
+		expect(isProductionEnv()).toBe(false);
+		expect(isDevelopment()).toBe(true);
+
+		process.env.NODE_ENV = "test";
+		expect(isTest()).toBe(true);
+	});
+
+	it("exposes Senly defaults and live integration variables", () => {
+		delete process.env.NODE_ENV;
+		delete process.env.PACKAGE_VERSION;
+		process.env.SENLY_URL = "https://example.test";
+
+		expect(ENV.NODE_ENV).toBe("development");
+		expect(ENV.PACKAGE_VERSION).toBe("0.0.0");
+		expect(ENV.SENLY_URL).toBe("https://example.test");
+	});
+});
