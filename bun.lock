@@ -48,6 +48,15 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/std-env": {
+      "name": "@senly/std-env",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+      },
+    },
   },
   "packages": {
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
@@ -151,6 +160,8 @@
     "@senly/redis": ["@senly/redis@workspace:packages/redis"],
 
     "@senly/schema": ["@senly/schema@workspace:packages/schema"],
+
+    "@senly/std-env": ["@senly/std-env@workspace:packages/std-env"],
 
     "@simple-libs/child-process-utils": ["@simple-libs/child-process-utils@2.0.0", "", { "dependencies": { "@simple-libs/stream-utils": "^2.0.0" } }, "sha512-dvNoRKLijXnD0XoJAz94pbNuB5GQgDr55UhpSPhffDkTT0Cmcqh9jSCOtwfT2d4H6MI9E7c4SgtMuJXZ6F3c6A=="],
 
