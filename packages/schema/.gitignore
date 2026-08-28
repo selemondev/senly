@@ -10,6 +10,9 @@ dist
 coverage
 *.lcov
 
+# local benchmark reports
+benchmark-results
+
 # logs
 logs
 _.log

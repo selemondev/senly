@@ -369,6 +369,36 @@ bun run format
 
 The full test command uses Docker when it is available. Set `SENLY_SCHEMA_ORACLE=0` to skip live PostgreSQL and MySQL tests.
 
+## Benchmarks
+
+Run the core schema benchmark from `packages/schema`:
+
+```bash
+bun run bench
+```
+
+Write the same report as JSON:
+
+```bash
+bun run bench:json
+```
+
+Run the benchmark and compare linear, `n log n`, quadratic, and exponential models:
+
+```bash
+bun run bench:scaling
+```
+
+The suite measures compilation, PostgreSQL and MySQL generation, mutation-guard generation, and the complete pipeline.
+
+It uses deterministic fixtures with 25, 50, 100, 200, 400, 800, and 1,600 tables. Fixture construction and precompilation happen outside the timed generator cases.
+
+Vitest reports throughput, mean duration, percentiles, sample count, and relative margin of error. The scaling analysis reports the empirical power and normalized model error.
+
+The JSON report is local and ignored by Git.
+
+Benchmarks report a baseline only. They do not run during `bun run test` and do not fail CI on timing thresholds.
+
 ## Build and package
 
 Run these commands from `packages/schema`:
