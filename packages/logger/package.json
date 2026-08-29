@@ -6,6 +6,7 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "sideEffects": false,
   "exports": {
     ".": {
       "dev-source": {
@@ -15,6 +16,69 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./drains": {
+      "dev-source": {
+        "types": "./src/drains.ts",
+        "default": "./dist/drains.js"
+      },
+      "types": "./dist/drains.d.ts",
+      "import": "./dist/drains.js",
+      "default": "./dist/drains.js"
+    },
+    "./enrichers": {
+      "dev-source": {
+        "types": "./src/enrichers.ts",
+        "default": "./dist/enrichers.js"
+      },
+      "types": "./dist/enrichers.d.ts",
+      "import": "./dist/enrichers.js",
+      "default": "./dist/enrichers.js"
+    },
+    "./fields": {
+      "dev-source": {
+        "types": "./src/fields.ts",
+        "default": "./dist/fields.js"
+      },
+      "types": "./dist/fields.d.ts",
+      "import": "./dist/fields.js",
+      "default": "./dist/fields.js"
+    },
+    "./redact": {
+      "dev-source": {
+        "types": "./src/redact.ts",
+        "default": "./dist/redact.js"
+      },
+      "types": "./dist/redact.d.ts",
+      "import": "./dist/redact.js",
+      "default": "./dist/redact.js"
+    },
+    "./runtime": {
+      "dev-source": {
+        "types": "./src/logger.ts",
+        "default": "./dist/logger.js"
+      },
+      "types": "./dist/logger.d.ts",
+      "import": "./dist/logger.js",
+      "default": "./dist/logger.js"
+    },
+    "./sampling": {
+      "dev-source": {
+        "types": "./src/sampling.ts",
+        "default": "./dist/sampling.js"
+      },
+      "types": "./dist/sampling.d.ts",
+      "import": "./dist/sampling.js",
+      "default": "./dist/sampling.js"
+    },
+    "./stream": {
+      "dev-source": {
+        "types": "./src/stream.ts",
+        "default": "./dist/stream.js"
+      },
+      "types": "./dist/stream.d.ts",
+      "import": "./dist/stream.js",
+      "default": "./dist/stream.js"
     },
     "./package.json": "./package.json"
   },
@@ -28,12 +92,13 @@
     "src/redact.ts",
     "src/sampling.ts",
     "src/stream.ts",
+    "README.md",
     "LICENSE"
   ],
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target node --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/drains.ts ./src/enrichers.ts ./src/fields.ts ./src/logger.ts ./src/redact.ts ./src/sampling.ts ./src/stream.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external && bun -e 'await Bun.write(\"./dist/index.js\", Bun.file(\"./src/index.runtime.js\"))'",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -66,6 +131,7 @@
     "url": "git+https://github.com/selemondev/senly.git",
     "directory": "packages/logger"
   },
+  "homepage": "https://github.com/selemondev/senly/tree/main/packages/logger#readme",
   "bugs": {
     "url": "https://github.com/selemondev/senly/issues"
   },
