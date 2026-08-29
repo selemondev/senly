@@ -16,6 +16,13 @@ export interface Logger {
 	error(message: string, context?: LogContext): void;
 }
 
+export type { RedactionConfig } from "./redact.js";
+export {
+	ensureGlobalRegExp,
+	redactLogValue,
+	redactStringValue,
+} from "./redact.js";
+
 export type { SamplingConfig } from "./sampling.js";
 export { shouldKeepLog } from "./sampling.js";
 
