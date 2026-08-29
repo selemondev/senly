@@ -1,4 +1,12 @@
-export type LogContext = Readonly<Record<string, unknown>>;
+import type { LogFieldInput } from "./fields.js";
+
+export type {
+	LogFieldInput,
+	LogFields,
+	LogLevel,
+	LogOutcome,
+} from "./fields.js";
+export type LogContext = Readonly<LogFieldInput>;
 
 /** Provider-neutral structured logging surface used by Senly. */
 export interface Logger {
