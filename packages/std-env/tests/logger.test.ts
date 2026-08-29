@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createLogger, shouldPublishLog } from "./logger.js";
+import { createLogger, shouldPublishLog } from "../src/logger.js";
 
 afterEach(() => {
 	vi.restoreAllMocks();
