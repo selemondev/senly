@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "include": ["src/index.ts"],
-  "exclude": ["src/**/*.test.ts"],
+  "exclude": ["tests"],
   "compilerOptions": {
     "composite": false,
     "incremental": true,
