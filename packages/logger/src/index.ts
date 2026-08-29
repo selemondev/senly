@@ -16,6 +16,27 @@ export interface Logger {
 	error(message: string, context?: LogContext): void;
 }
 
+export type {
+	DrainPipelineOptions,
+	LogDrain,
+	LogDrainErrorHandler,
+	LogDrainRecord,
+	LogEnricher,
+	LoggerOptions,
+	PublicLogger,
+} from "./logger.js";
+export {
+	createAppLogger,
+	createLogContext,
+	createPaymentLog,
+	createProviderLog,
+	createRequestLog,
+	createWorkerLog,
+	flushRuntimeLogs,
+	initRuntimeLogger,
+	RuntimeLogger,
+} from "./logger.js";
+
 export type { RedactionConfig } from "./redact.js";
 export {
 	ensureGlobalRegExp,
