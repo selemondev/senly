@@ -1,7 +1,7 @@
 {
   "name": "@senly/std-env",
   "version": "0.0.0",
-  "description": "Runtime-neutral environment, configuration, and terminal capability helpers for Senly.",
+  "description": "Runtime-neutral environment, configuration, terminal, and logging helpers for Senly.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -23,6 +23,7 @@
     "src/index.ts",
     "src/env.ts",
     "src/color-depth.ts",
+    "src/logger.ts",
     "LICENSE"
   ],
   "scripts": {
