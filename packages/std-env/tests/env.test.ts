@@ -7,7 +7,7 @@ import {
 	isDevelopment,
 	isProductionEnv,
 	isTest,
-} from "./env.js";
+} from "../src/env.js";
 
 const originalEnvironment = { ...process.env };
 
