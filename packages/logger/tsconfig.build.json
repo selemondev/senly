@@ -1,6 +1,15 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/index.ts"],
+  "include": [
+    "src/index.ts",
+    "src/drains.ts",
+    "src/enrichers.ts",
+    "src/fields.ts",
+    "src/logger.ts",
+    "src/redact.ts",
+    "src/sampling.ts",
+    "src/stream.ts"
+  ],
   "exclude": ["tests"],
   "compilerOptions": {
     "composite": false,
