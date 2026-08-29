@@ -1,5 +1,7 @@
 import type { LogFieldInput } from "./fields.js";
 
+export { createEnricher, createRuntimeEnricher } from "./enrichers.js";
+
 export type {
 	LogFieldInput,
 	LogFields,
