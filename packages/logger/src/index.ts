@@ -7,3 +7,18 @@ export interface Logger {
 	warn(message: string, context?: LogContext): void;
 	error(message: string, context?: LogContext): void;
 }
+
+export type {
+	LogStream,
+	LogStreamFilter,
+	LogStreamListener,
+	LogStreamOptions,
+} from "./stream.js";
+export {
+	createLogStream,
+	createStream,
+	getDefaultLogStream,
+	getRecentLogs,
+	setDefaultLogStream,
+	subscribeToLogs,
+} from "./stream.js";
