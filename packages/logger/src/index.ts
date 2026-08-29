@@ -1,8 +1,6 @@
+import { createConsoleDrain, createDrain } from "./drains.js";
+import { createEnricher, createRuntimeEnricher } from "./enrichers.js";
 import type { LogFieldInput } from "./fields.js";
-
-export { createConsoleDrain, createDrain } from "./drains.js";
-
-export { createEnricher, createRuntimeEnricher } from "./enrichers.js";
 
 export type {
 	LogFieldInput,
@@ -29,7 +27,8 @@ export type {
 	LoggerOptions,
 	PublicLogger,
 } from "./logger.js";
-export {
+
+import {
 	createAppLogger,
 	createLogContext,
 	createPaymentLog,
@@ -42,14 +41,16 @@ export {
 } from "./logger.js";
 
 export type { RedactionConfig } from "./redact.js";
-export {
+
+import {
 	ensureGlobalRegExp,
 	redactLogValue,
 	redactStringValue,
 } from "./redact.js";
 
 export type { SamplingConfig } from "./sampling.js";
-export { shouldKeepLog } from "./sampling.js";
+
+import { shouldKeepLog } from "./sampling.js";
 
 export type {
 	LogStream,
@@ -57,7 +58,8 @@ export type {
 	LogStreamListener,
 	LogStreamOptions,
 } from "./stream.js";
-export {
+
+import {
 	createLogStream,
 	createStream,
 	getDefaultLogStream,
@@ -65,3 +67,29 @@ export {
 	setDefaultLogStream,
 	subscribeToLogs,
 } from "./stream.js";
+
+export {
+	createAppLogger,
+	createConsoleDrain,
+	createDrain,
+	createEnricher,
+	createLogContext,
+	createLogStream,
+	createPaymentLog,
+	createProviderLog,
+	createRequestLog,
+	createRuntimeEnricher,
+	createStream,
+	createWorkerLog,
+	ensureGlobalRegExp,
+	flushRuntimeLogs,
+	getDefaultLogStream,
+	getRecentLogs,
+	initRuntimeLogger,
+	RuntimeLogger,
+	redactLogValue,
+	redactStringValue,
+	setDefaultLogStream,
+	shouldKeepLog,
+	subscribeToLogs,
+};
