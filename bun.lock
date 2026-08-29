@@ -20,6 +20,7 @@
       "name": "@senly/logger",
       "version": "0.0.0",
       "dependencies": {
+        "@senly/std-env": "workspace:*",
         "evlog": "^2.27.1",
       },
       "devDependencies": {
