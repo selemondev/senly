@@ -21,6 +21,7 @@
   "files": [
     "dist",
     "src/index.ts",
+    "src/drains.ts",
     "src/fields.ts",
     "src/enrichers.ts",
     "src/logger.ts",
