@@ -16,6 +16,16 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/email": {
+      "name": "@senly/email",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+        "vitest": "^4.1.11",
+      },
+    },
     "packages/logger": {
       "name": "@senly/logger",
       "version": "0.0.0",
@@ -160,6 +170,8 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.2.6", "", { "os": "win32", "cpu": "x64" }, "sha512-np8iZSLfXlAD4kWhiyq/u0Yt8oZDtRQ8lGhQaCXo2rl37KNjeU0GjJuwr4P3oeZ++ROfofsKNBqR5LTO8aXyWQ=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
+
+    "@senly/email": ["@senly/email@workspace:packages/email"],
 
     "@senly/logger": ["@senly/logger@workspace:packages/logger"],
 
