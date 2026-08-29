@@ -5,7 +5,7 @@
     "src/ioredis-adapter.ts",
     "src/upstash-adapter.ts"
   ],
-  "exclude": ["src/**/*.test.ts"],
+  "exclude": ["tests"],
   "compilerOptions": {
     "composite": false,
     "incremental": true,
