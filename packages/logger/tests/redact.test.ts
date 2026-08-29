@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+	ensureGlobalRegExp,
+	redactLogValue,
+	redactStringValue,
+} from "../src/redact.js";
+
+describe("redactStringValue", () => {
+	it("masks credentials, cards, phones, and every custom pattern match", () => {
+		const value = [
+			"Bearer short",
+			"eyJabcd.efgh.ijkl",
+			"4111 1111 1111 1111",
+			"+123456789012345",
+			"secret secret",
+		].join(" ");
+
+		const redacted = redactStringValue(value, {
+			patterns: [/secret/],
+			redactPhoneNumbers: true,
+		});
+
+		expect(redacted).toContain("Bearer ***");
+		expect(redacted).toContain("eyJ***.***");
+		expect(redacted).toContain("****1111");
+		expect(redacted).toContain("****345");
+		expect(redacted.match(/\[redacted\]/g)).toHaveLength(2);
+	});
+
+	it("adds the global flag without changing other regular expression flags", () => {
+		const pattern = ensureGlobalRegExp(/secret/i);
+
+		expect(pattern.global).toBe(true);
+		expect(pattern.ignoreCase).toBe(true);
+	});
+});
+
+describe("redactLogValue", () => {
+	it("redacts sensitive keys without case sensitivity and keeps the input unchanged", () => {
+		const input = {
+			AUTHORIZATION: "Bearer abcdefghijkl",
+			CustomSecret: "hidden",
+			"api-key": "kebab-key",
+			"customer-email": "customer@example.test",
+			customer_Email: "customer@example.test",
+			nested: { apiKey: "key", safe: "visible" },
+			payload: { private: true },
+		};
+
+		const redacted = redactLogValue(input, {
+			keys: ["customsecret"],
+			redactEmails: true,
+		});
+
+		expect(redacted).toEqual({
+			AUTHORIZATION: "[redacted]",
+			CustomSecret: "[redacted]",
+			"api-key": "[redacted]",
+			"customer-email": "[redacted]",
+			customer_Email: "[redacted]",
+			nested: { apiKey: "[redacted]", safe: "visible" },
+			payload: "[redacted]",
+		});
+		expect(input.nested.apiKey).toBe("key");
+	});
+
+	it("preserves object identity when no value changes", () => {
+		const input = { safe: "visible", when: new Date(0) };
+
+		expect(redactLogValue(input)).toBe(input);
+		expect(redactLogValue(input.when)).toBe(input.when);
+	});
+
+	it("marks circular references instead of recursing indefinitely", () => {
+		const input: Record<string, unknown> = { password: "secret" };
+		input.self = input;
+
+		expect(redactLogValue(input)).toEqual({
+			password: "[redacted]",
+			self: "[Circular]",
+		});
+	});
+
+	it("redacts URL credentials, query keys, and serialization-hook output", () => {
+		const url = new URL(
+			"https://user:password@example.test/path?access-token=secret&safe=visible",
+		);
+		const serialized = {
+			toJSON: () => ({ password: "secret", safe: "visible" }),
+		};
+
+		expect(redactLogValue(url)).toBe(
+			"https://example.test/path?access-token=%5Bredacted%5D&safe=visible",
+		);
+		expect(redactLogValue(serialized)).toEqual({
+			password: "[redacted]",
+			safe: "visible",
+		});
+	});
+
+	it("stops traversal at the configured maximum depth", () => {
+		const input = { one: { two: { password: "secret" } } };
+
+		expect(redactLogValue(input, { maxDepth: 2 })).toEqual({
+			one: { two: "[MaxDepth]" },
+		});
+	});
+
+	it("respects explicit redaction opt-outs", () => {
+		const input = { password: "secret" };
+
+		expect(redactLogValue(input, { enabled: false })).toBe(input);
+		expect(redactStringValue("Bearer short", { enabled: false })).toBe(
+			"Bearer short",
+		);
+		expect(
+			redactLogValue("Bearer abcdefghijkl", {
+				redactValuePatterns: false,
+			}),
+		).toBe("Bearer abcdefghijkl");
+		expect(
+			redactStringValue("Bearer abcdefghijkl", {
+				redactValuePatterns: false,
+			}),
+		).toBe("Bearer abcdefghijkl");
+	});
+});
