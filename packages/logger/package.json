@@ -21,6 +21,7 @@
   "files": [
     "dist",
     "src/index.ts",
+    "src/fields.ts",
     "src/stream.ts",
     "LICENSE"
   ],
