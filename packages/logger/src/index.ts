@@ -16,6 +16,9 @@ export interface Logger {
 	error(message: string, context?: LogContext): void;
 }
 
+export type { SamplingConfig } from "./sampling.js";
+export { shouldKeepLog } from "./sampling.js";
+
 export type {
 	LogStream,
 	LogStreamFilter,
