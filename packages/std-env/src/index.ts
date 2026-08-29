@@ -11,5 +11,18 @@ export {
 	isTest,
 	nodeENV,
 } from "./env.js";
+export type {
+	InternalLogger,
+	LoggerOptions,
+	LogHandlerParams,
+	LogLevel,
+} from "./logger.js";
+export {
+	createLogger,
+	levels,
+	logger,
+	shouldPublishLog,
+	TTY_COLORS,
+} from "./logger.js";
 
 export type Environment = Readonly<Record<string, string | undefined>>;
