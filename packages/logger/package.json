@@ -1,7 +1,7 @@
 {
   "name": "@senly/logger",
   "version": "0.0.0",
-  "description": "Provider-neutral structured logging contracts, sampling, and in-process event streams for Senly.",
+  "description": "Provider-neutral structured logging contracts, redaction, sampling, and event streams for Senly.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -22,6 +22,7 @@
     "dist",
     "src/index.ts",
     "src/fields.ts",
+    "src/redact.ts",
     "src/sampling.ts",
     "src/stream.ts",
     "LICENSE"
