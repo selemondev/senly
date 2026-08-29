@@ -1,7 +1,7 @@
 {
   "name": "@senly/logger",
   "version": "0.0.0",
-  "description": "Structured runtime logging, redaction, sampling, and event streams for Senly.",
+  "description": "Structured runtime logging with enrichment, redaction, sampling, and event streams for Senly.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -22,6 +22,7 @@
     "dist",
     "src/index.ts",
     "src/fields.ts",
+    "src/enrichers.ts",
     "src/logger.ts",
     "src/redact.ts",
     "src/sampling.ts",
