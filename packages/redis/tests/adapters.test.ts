@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ioRedisAdapter } from "./ioredis-adapter.js";
-import { upstashAdapter } from "./upstash-adapter.js";
+import { ioRedisAdapter } from "../src/ioredis-adapter.js";
+import { upstashAdapter } from "../src/upstash-adapter.js";
 
 describe("ioRedisAdapter", () => {
 	it("normalizes ioredis storage and atomic operations", async () => {
