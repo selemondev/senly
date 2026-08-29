@@ -1,3 +1,4 @@
+export { getColorDepth } from "./color-depth.js";
 export type { EnvObject } from "./env.js";
 export {
 	ENV,
