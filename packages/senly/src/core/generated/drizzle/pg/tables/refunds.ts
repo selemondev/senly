@@ -1,0 +1,129 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+/* source-hash refunds: sha256:6a2e3420d730ec4b */
+
+import { sql } from "drizzle-orm";
+import {
+	check,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid,
+	varchar,
+} from "drizzle-orm/pg-core";
+import { uuidv7 } from "uuidv7";
+import {
+	currencyType,
+	providerType,
+	refundReason,
+	refundStatus,
+} from "../enums";
+import { customerSchema } from "./customers";
+import { paymentIntentSchema } from "./invoices__payment-intents";
+import { transactionSchema } from "./transactions";
+
+export const refundSchema: any = pgTable(
+	"refunds",
+	{
+		id: uuid("id")
+			.primaryKey()
+			.notNull()
+			.$defaultFn(() => uuidv7()),
+		paymentIntentId: uuid("payment_intent_id").notNull(),
+		transactionId: uuid("transaction_id"),
+		customerId: uuid("customer_id").notNull(),
+		amount: integer("amount").notNull(),
+		currency: currencyType("currency").notNull().default("KES"),
+		reason: refundReason("reason").notNull().default("OTHER"),
+		status: refundStatus("status").notNull().default("PENDING"),
+		paymentProvider: providerType("payment_provider")
+			.notNull()
+			.default("DARAJA"),
+		providerReference: varchar("provider_reference", { length: 255 }),
+		providerMetadata: jsonb("provider_metadata"),
+		idempotencyKey: varchar("idempotency_key", { length: 255 }),
+		failureReason: text("failure_reason"),
+		description: text("description"),
+		metadata: jsonb("metadata"),
+		succeededAt: timestamp("succeeded_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		failedAt: timestamp("failed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		canceledAt: timestamp("canceled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.paymentIntentId],
+			foreignColumns: [paymentIntentSchema.id],
+			name: "refunds_payment_intent_id_payment_intents_id_fk_0",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.transactionId],
+			foreignColumns: [transactionSchema.id],
+			name: "refunds_transaction_id_transactions_id_fk_1",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.customerId],
+			foreignColumns: [customerSchema.id],
+			name: "refunds_customer_id_customers_id_fk_2",
+		}).onDelete("restrict"),
+		index("refunds_payment_intent_idx").on(table.paymentIntentId),
+		index("refunds_customer_idx").on(table.customerId, table.createdAt),
+		index("refunds_status_idx").on(table.status, table.createdAt),
+		uniqueIndex("refunds_idempotency_key_idx")
+			.on(table.idempotencyKey)
+			.where(sql.raw('"idempotency_key" IS NOT NULL')),
+		uniqueIndex("refunds_provider_reference_idx")
+			.on(table.providerReference)
+			.where(sql.raw('"provider_reference" IS NOT NULL')),
+		uniqueIndex("refunds_in_flight_idx")
+			.on(table.paymentIntentId)
+			.where(sql.raw("\"status\" IN ('PENDING', 'PROCESSING')")),
+		check("refunds_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"refunds_succeeded_at_check",
+			sql.raw(
+				'(("status" = \'SUCCEEDED\') != true) OR (("succeeded_at" IS NOT NULL))',
+			),
+		),
+		check(
+			"refunds_failed_at_check",
+			sql.raw(
+				'(("status" = \'FAILED\') != true) OR (("failed_at" IS NOT NULL))',
+			),
+		),
+		check(
+			"refunds_canceled_at_check",
+			sql.raw(
+				'(("status" = \'CANCELED\') != true) OR (("canceled_at" IS NOT NULL))',
+			),
+		),
+	],
+);

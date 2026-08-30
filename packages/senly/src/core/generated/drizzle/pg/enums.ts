@@ -1,0 +1,229 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+
+import { pgEnum } from "drizzle-orm/pg-core";
+
+export const agentIdentityStatus = pgEnum("agent_identity_status", [
+	"ACTIVE",
+	"REVOKED",
+]);
+
+export const productType = pgEnum("product_type", ["good", "service"]);
+
+export const currencyType = pgEnum("currency_type", ["KES"]);
+
+export const priceType = pgEnum("price_type", [
+	"ONE_TIME",
+	"RECURRING",
+	"METERED",
+]);
+
+export const modelType = pgEnum("model_type", [
+	"FLAT",
+	"PER_UNIT",
+	"TIERED",
+	"VOLUME",
+	"PACKAGE",
+]);
+
+export const billingIntervalType = pgEnum("billing_interval_type", [
+	"DAY",
+	"WEEK",
+	"MONTH",
+	"YEAR",
+]);
+
+export const usageAggregationType = pgEnum("usage_aggregation_type", [
+	"COUNT",
+	"SUM",
+	"MAX",
+	"LAST_DURING_PERIOD",
+	"LAST_EVER",
+]);
+
+export const providerType = pgEnum("provider_type", ["DARAJA"]);
+
+export const discountType = pgEnum("discount_type", [
+	"PERCENTAGE",
+	"FIXED_AMOUNT",
+]);
+
+export const discountDuration = pgEnum("discount_duration", [
+	"ONCE",
+	"FOREVER",
+	"REPEATING",
+]);
+
+export const subscriptionStatusType = pgEnum("subscription_status_type", [
+	"INCOMPLETE",
+	"INCOMPLETE_EXPIRED",
+	"TRIALING",
+	"ACTIVE",
+	"PAST_DUE",
+	"CANCELED",
+	"UNPAID",
+	"PAUSED",
+]);
+
+export const collectionMethodType = pgEnum("collection_method_type", [
+	"CHARGE_AUTOMATICALLY",
+	"SEND_INVOICE",
+]);
+
+export const invoiceStatus = pgEnum("invoice_status", [
+	"DRAFT",
+	"OPEN",
+	"PAID",
+	"VOID",
+	"UNCOLLECTIBLE",
+]);
+
+export const webhookEventShape = pgEnum("webhook_event_shape", [
+	"snapshot",
+	"thin",
+]);
+
+export const webhookEventStatus = pgEnum("webhook_event_status", [
+	"PENDING",
+	"PROCESSING",
+	"SUCCEEDED",
+	"FAILED",
+	"RETRYING",
+]);
+
+export const webhookTrigger = pgEnum("webhook_trigger", [
+	"SYSTEM",
+	"MANUAL",
+	"RETRY",
+]);
+
+export const checkoutSession = pgEnum("checkout_session", [
+	"PAYMENT",
+	"SUBSCRIPTION",
+]);
+
+export const checkoutSessionStatus = pgEnum("checkout_session_status", [
+	"OPEN",
+	"COMPLETE",
+	"EXPIRED",
+]);
+
+export const paymentIntentStatus = pgEnum("payment_intent_status", [
+	"REQUIRES_CONFIRMATION",
+	"PROCESSING",
+	"REQUIRES_ACTION",
+	"SUCCEEDED",
+	"FAILED",
+	"CANCELED",
+]);
+
+export const transactionType = pgEnum("transaction_type", [
+	"PAYMENT",
+	"REFUND",
+]);
+
+export const transactionStatus = pgEnum("transaction_status", [
+	"PENDING",
+	"COMPLETED",
+	"FAILED",
+	"REVERSED",
+]);
+
+export const agentQuoteStatus = pgEnum("agent_quote_status", [
+	"OPEN",
+	"ACCEPTED",
+	"EXPIRED",
+	"CANCELED",
+]);
+
+export const agentOrderStatus = pgEnum("agent_order_status", [
+	"REQUIRES_APPROVAL",
+	"APPROVED",
+	"CHECKOUT_CREATED",
+	"COMPLETED",
+	"CANCELED",
+	"EXPIRED",
+	"REJECTED",
+]);
+
+export const auditAction = pgEnum("audit_action", [
+	"CREATE",
+	"UPDATE",
+	"DELETE",
+	"CANCEL",
+]);
+
+export const auditActor = pgEnum("audit_actor", ["PROVIDER", "SYSTEM", "API"]);
+
+export const subscriptionScheduleStatus = pgEnum(
+	"subscription_schedule_status",
+	["PENDING", "COMPLETED", "CANCELED", "FAILED"],
+);
+
+export const refundReason = pgEnum("refund_reason", [
+	"REQUESTED_BY_CUSTOMER",
+	"DUPLICATE",
+	"FRAUDULENT",
+	"OTHER",
+]);
+
+export const refundStatus = pgEnum("refund_status", [
+	"PENDING",
+	"PROCESSING",
+	"SUCCEEDED",
+	"FAILED",
+	"CANCELED",
+]);
+
+export const ledgerAccount = pgEnum("ledger_account", [
+	"MPESA_CLEARING",
+	"CUSTOMER_RECEIVABLE",
+	"REVENUE",
+	"REFUNDS_PAYABLE",
+	"CREDITS_LIABILITY",
+	"VAT_PAYABLE",
+]);
+
+export const ledgerDirection = pgEnum("ledger_direction", ["DEBIT", "CREDIT"]);
+
+export const benefitType = pgEnum("benefit_type", [
+	"CUSTOM",
+	"CREDITS",
+	"LICENSE_KEYS",
+	"FEATURE_FLAG",
+	"FILE_DOWNLOADS",
+	"DISCORD",
+	"GITHUB_REPOSITORY",
+	"SLACK_CONNECT",
+]);
+
+export const benefitGrantStatus = pgEnum("benefit_grant_status", [
+	"PENDING",
+	"GRANTED",
+	"REVOKED",
+	"FAILED",
+]);
+
+export const licenseKeyStatus = pgEnum("license_key_status", [
+	"GRANTED",
+	"REVOKED",
+	"DISABLED",
+]);
+
+export const seatStatus = pgEnum("seat_status", ["ASSIGNED", "REVOKED"]);
+
+export const benefitFulfillmentProvider = pgEnum(
+	"benefit_fulfillment_provider",
+	["DISCORD", "GITHUB_REPOSITORY", "SLACK_CONNECT"],
+);
+
+export const benefitFulfillmentStatus = pgEnum("benefit_fulfillment_status", [
+	"PENDING",
+	"DELIVERED",
+	"FAILED",
+]);
+
+export const benefitOauthProvider = pgEnum("benefit_oauth_provider", [
+	"DISCORD",
+	"GITHUB_REPOSITORY",
+]);
