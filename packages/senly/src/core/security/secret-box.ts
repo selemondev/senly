@@ -104,6 +104,9 @@ export const openSecret = (sealed: string, masterSecret: string): string => {
 		throw new Error("secret-box: unrecognised or malformed sealed envelope");
 	}
 	const [, ivPart, tagPart, ctPart] = parts;
+	if (ivPart === undefined || tagPart === undefined || ctPart === undefined) {
+		throw new Error("secret-box: unrecognised or malformed sealed envelope");
+	}
 	const iv = Buffer.from(ivPart, "base64url");
 	const tag = Buffer.from(tagPart, "base64url");
 	const ciphertext = Buffer.from(ctPart, "base64url");

@@ -2787,10 +2787,10 @@ export const createInternalAdapter = (
 			const sortedFinite = [...finiteTiers].sort((a, b) => a.up_to! - b.up_to!);
 
 			for (let i = 0; i < sortedFinite.length; i++) {
-				if (sortedFinite[i].up_to! <= 0) {
+				if (sortedFinite[i]!.up_to! <= 0) {
 					throw new Error("up_to must be positive");
 				}
-				if (i > 0 && sortedFinite[i].up_to === sortedFinite[i - 1].up_to) {
+				if (i > 0 && sortedFinite[i]!.up_to === sortedFinite[i - 1]!.up_to) {
 					throw new Error("Duplicate up_to values not allowed");
 				}
 			}
@@ -2877,10 +2877,10 @@ export const createInternalAdapter = (
 			const sortedFinite = [...finiteTiers].sort((a, b) => a.up_to! - b.up_to!);
 
 			for (let i = 0; i < sortedFinite.length; i++) {
-				if (sortedFinite[i].up_to! <= 0) {
+				if (sortedFinite[i]!.up_to! <= 0) {
 					throw new Error("up_to must be positive");
 				}
-				if (i > 0 && sortedFinite[i].up_to === sortedFinite[i - 1].up_to) {
+				if (i > 0 && sortedFinite[i]!.up_to === sortedFinite[i - 1]!.up_to) {
 					throw new Error("Duplicate up_to values not allowed");
 				}
 			}
@@ -3804,7 +3804,7 @@ export const createInternalAdapter = (
 				}
 
 				// 5. Handle trial period - can come from request or price default
-				const firstPrice = priceMap.get(subscription.items[0].price_id)!;
+				const firstPrice = priceMap.get(subscription.items[0]!.price_id)!;
 				const trialDays =
 					subscription.trial_period_days ??
 					firstPrice.trial_period_days ??
@@ -5008,10 +5008,10 @@ export const createInternalAdapter = (
 			}
 
 			const price = await findOne("prices", [
-				{ field: "id", value: items[0].price_id },
+				{ field: "id", value: items[0]!.price_id },
 			]);
 			if (!price) {
-				throw new Error(`Price ${items[0].price_id} not found`);
+				throw new Error(`Price ${items[0]!.price_id} not found`);
 			}
 
 			const newStart = new Date(periodEnd);

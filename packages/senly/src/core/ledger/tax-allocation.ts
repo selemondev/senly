@@ -44,7 +44,8 @@ export const largestRemainderSplit = (
 		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
 	const result = quotas.map((quota) => quota.base);
 	for (let unit = 0; unit < leftover; unit += 1) {
-		result[byRemainder[unit].index] += 1;
+		const index = byRemainder[unit]!.index;
+		result[index] = result[index]! + 1;
 	}
 	return result;
 };
@@ -83,7 +84,7 @@ export const captureTaxPortion = ({
 	return largestRemainderSplit(gross, [
 		invoiceTotal - invoiceTax,
 		invoiceTax,
-	])[1];
+	])[1]!;
 };
 
 /**
@@ -121,7 +122,7 @@ export const refundTaxPortion = ({
 	const proportional = largestRemainderSplit(refundAmount, [
 		capturedGross - capturedTax,
 		capturedTax,
-	])[1];
+	])[1]!;
 	// Never leave more un-booked VAT than the gross that will remain after this
 	// refund — otherwise a later, smaller refund would owe more tax than its own
 	// gross and fail assertTaxWithinGross. Draining at least this much preserves
