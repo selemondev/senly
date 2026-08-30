@@ -21,7 +21,7 @@
   },
   "files": [
     "dist",
-    "src/index.ts",
+    "src",
     "LICENSE"
   ],
   "scripts": {
@@ -63,14 +63,37 @@
     "url": "https://github.com/selemondev/senly/issues"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1085.0",
+    "@aws-sdk/s3-request-presigner": "^3.1085.0",
+    "@better-fetch/fetch": "^1.1.21",
+    "@senly/email": "workspace:*",
     "@senly/errors": "workspace:*",
+    "@senly/logger": "workspace:*",
+    "@senly/machines": "workspace:*",
+    "@senly/redis": "workspace:*",
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
-    "@senly/webhooks": "workspace:*"
+    "@senly/std-env": "workspace:*",
+    "@senly/webhooks": "workspace:*",
+    "better-call": "^1.3.5",
+    "bullmq": "^5.76.10",
+    "defu": "^6.1.7",
+    "drizzle-orm": "^0.45.2",
+    "evlog": "^2.17.0",
+    "ioredis": "^5.10.1",
+    "kysely": "^0.28.17",
+    "mysql2": "^3.23.2",
+    "opossum": "^9.0.0",
+    "pg": "^8.21.0",
+    "uuidv7": "^1.2.1",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
+    "@types/opossum": "^8.1.9",
+    "@types/pg": "^8.20.0",
+    "fast-check": "^4.8.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"
   }
