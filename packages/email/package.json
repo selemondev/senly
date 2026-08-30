@@ -64,9 +64,49 @@
     "url": "https://github.com/selemondev/senly/issues"
   },
   "devDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1121.0",
     "@biomejs/biome": "2.5.10",
+    "@sendgrid/mail": "^8.1.6",
     "@types/bun": "^1.4.0",
+    "@types/nodemailer": "^8.0.1",
+    "inboundemail": "^0.20.0",
+    "mailersend": "^3.2.0",
+    "nodemailer": "^9.0.6",
+    "postmark": "^5.1.0",
+    "resend": "^6.25.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1121.0",
+    "@sendgrid/mail": "^8.1.6",
+    "inboundemail": "^0.20.0",
+    "mailersend": "^3.2.0",
+    "nodemailer": "^9.0.6",
+    "postmark": "^5.1.0",
+    "resend": "^6.25.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-sesv2": {
+      "optional": true
+    },
+    "@sendgrid/mail": {
+      "optional": true
+    },
+    "inboundemail": {
+      "optional": true
+    },
+    "mailersend": {
+      "optional": true
+    },
+    "nodemailer": {
+      "optional": true
+    },
+    "postmark": {
+      "optional": true
+    },
+    "resend": {
+      "optional": true
+    }
   }
 }
