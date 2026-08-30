@@ -119,6 +119,22 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/senly": {
+      "name": "senly",
+      "version": "0.0.0",
+      "dependencies": {
+        "@senly/errors": "workspace:*",
+        "@senly/schema": "workspace:*",
+        "@senly/shared": "workspace:*",
+        "@senly/webhooks": "workspace:*",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+        "vitest": "^4.1.11",
+      },
+    },
     "packages/shared": {
       "name": "@senly/shared",
       "version": "0.0.0",
@@ -724,6 +740,8 @@
     "selderee": ["selderee@0.11.0", "", { "dependencies": { "parseley": "^0.12.0" } }, "sha512-5TF+l7p4+OsnP8BCCvSyZiSPc4x4//p5uPwK8TCnVPJYRmU2aYKMpOXvw8zM5a5JvuuCGN1jmsMwuU2W02ukfA=="],
 
     "semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
+
+    "senly": ["senly@workspace:packages/senly"],
 
     "set-cookie-parser": ["set-cookie-parser@3.1.2", "", {}, "sha512-5/r/lTwbJ3zQ+qwdUFZYeRNqda7P5HD8zQKqlSjdGt1/S0cjLAphHusj4Y58ahDtWn/g32xrIS58/ikOvwl0Lw=="],
 
