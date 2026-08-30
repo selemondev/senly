@@ -1,0 +1,51 @@
+{
+  "name": "@senly/errors",
+  "version": "0.1.0",
+  "description": "Framework errors, error codes, typed error helpers, and the provider error registry for Senly.",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "lint": "biome check . --error-on-warnings",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./types": {
+      "types": "./src/types/index.ts",
+      "default": "./src/types/index.ts"
+    },
+    "./shared": {
+      "types": "./src/shared/index.ts",
+      "default": "./src/shared/index.ts"
+    },
+    "./utils": {
+      "types": "./src/utils.ts",
+      "default": "./src/utils.ts"
+    },
+    "./base-error-codes": {
+      "types": "./src/base-error-codes.ts",
+      "default": "./src/base-error-codes.ts"
+    }
+  },
+  "dependencies": {
+    "@senly/shared": "workspace:*",
+    "better-call": "^1.3.5",
+    "zod": "^4.4.3"
+  },
+  "files": [
+    "src"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.5.10",
+    "@types/bun": "^1.4.0",
+    "typescript": "7.0.2"
+  },
+  "keywords": [
+    "senly",
+    "errors"
+  ],
+  "license": "MIT"
+}
