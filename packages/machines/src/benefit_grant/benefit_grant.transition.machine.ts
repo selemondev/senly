@@ -8,7 +8,6 @@ const BENEFIT_GRANT_ERROR_MAP: Record<
 	string,
 	{ message: string; code: string }
 > = {
-	// GRANT_SUCCEEDED errors
 	[`GRANT_SUCCEEDED:${BenefitGrantStatus.GRANTED}`]: {
 		message: "Benefit grant has already been granted",
 		code: "BENEFIT_GRANT_ALREADY_GRANTED",
@@ -22,7 +21,6 @@ const BENEFIT_GRANT_ERROR_MAP: Record<
 		code: "BENEFIT_GRANT_ALREADY_REVOKED",
 	},
 
-	// GRANT_FAILED errors
 	[`GRANT_FAILED:${BenefitGrantStatus.GRANTED}`]: {
 		message: "Benefit grant has already been granted — cannot mark as failed",
 		code: "BENEFIT_GRANT_ALREADY_GRANTED",
@@ -36,13 +34,11 @@ const BENEFIT_GRANT_ERROR_MAP: Record<
 		code: "BENEFIT_GRANT_ALREADY_REVOKED",
 	},
 
-	// REVOKE errors
 	[`REVOKE:${BenefitGrantStatus.REVOKED}`]: {
 		message: "Benefit grant has already been revoked",
 		code: "BENEFIT_GRANT_ALREADY_REVOKED",
 	},
 
-	// RETRY errors
 	[`RETRY:${BenefitGrantStatus.PENDING}`]: {
 		message: "Benefit grant has not failed — cannot retry",
 		code: "BENEFIT_GRANT_NOT_FAILED",
@@ -56,7 +52,6 @@ const BENEFIT_GRANT_ERROR_MAP: Record<
 		code: "BENEFIT_GRANT_NOT_FAILED",
 	},
 
-	// REGRANT errors
 	[`REGRANT:${BenefitGrantStatus.PENDING}`]: {
 		message: "Benefit grant has not been revoked — cannot regrant",
 		code: "BENEFIT_GRANT_NOT_REVOKED",

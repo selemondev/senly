@@ -23,7 +23,6 @@ describe("transitionBenefitFulfillment", () => {
 				type: "RETRY",
 			}),
 		).toBe(BenefitFulfillmentStatus.PENDING);
-		// A retry that lands after a prior failure promotes FAILED -> DELIVERED.
 		expect(
 			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
 				type: "DELIVER_SUCCEEDED",

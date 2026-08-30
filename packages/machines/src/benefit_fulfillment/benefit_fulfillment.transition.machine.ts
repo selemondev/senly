@@ -8,14 +8,11 @@ const BENEFIT_FULFILLMENT_ERROR_MAP: Record<
 	string,
 	{ message: string; code: string }
 > = {
-	// DELIVER_SUCCEEDED errors
 	[`DELIVER_SUCCEEDED:${BenefitFulfillmentStatus.DELIVERED}`]: {
 		message: "Benefit fulfillment has already been delivered",
 		code: "BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
 	},
-	// Note: DELIVER_SUCCEEDED from FAILED is LEGAL (a retry landed) — no error.
 
-	// DELIVER_FAILED errors
 	[`DELIVER_FAILED:${BenefitFulfillmentStatus.DELIVERED}`]: {
 		message: "Benefit fulfillment is already delivered — cannot mark as failed",
 		code: "BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
@@ -25,7 +22,6 @@ const BENEFIT_FULFILLMENT_ERROR_MAP: Record<
 		code: "BENEFIT_FULFILLMENT_ALREADY_FAILED",
 	},
 
-	// RETRY errors
 	[`RETRY:${BenefitFulfillmentStatus.PENDING}`]: {
 		message: "Benefit fulfillment has not failed — cannot retry",
 		code: "BENEFIT_FULFILLMENT_NOT_FAILED",
@@ -35,7 +31,6 @@ const BENEFIT_FULFILLMENT_ERROR_MAP: Record<
 		code: "BENEFIT_FULFILLMENT_NOT_FAILED",
 	},
 
-	// REDELIVER errors
 	[`REDELIVER:${BenefitFulfillmentStatus.PENDING}`]: {
 		message: "Benefit fulfillment is not delivered — cannot redeliver",
 		code: "BENEFIT_FULFILLMENT_NOT_DELIVERED",
