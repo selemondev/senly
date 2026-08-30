@@ -8,7 +8,6 @@ const CHECKOUT_SESSION_ERROR_MAP: Record<
 	string,
 	{ message: string; code: string }
 > = {
-	// COMPLETE errors
 	[`COMPLETE:${CheckoutSessionStatus.COMPLETE}`]: {
 		message: "Checkout session has already been completed",
 		code: "CHECKOUT_SESSION_ALREADY_COMPLETE",
@@ -18,7 +17,6 @@ const CHECKOUT_SESSION_ERROR_MAP: Record<
 		code: "CHECKOUT_SESSION_EXPIRED",
 	},
 
-	// EXPIRE errors
 	[`EXPIRE:${CheckoutSessionStatus.COMPLETE}`]: {
 		message: "Checkout session has already been completed and cannot expire",
 		code: "CHECKOUT_SESSION_ALREADY_COMPLETE",

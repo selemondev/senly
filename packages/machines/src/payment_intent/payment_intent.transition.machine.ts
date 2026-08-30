@@ -8,7 +8,6 @@ const PAYMENT_INTENT_ERROR_MAP: Record<
 	string,
 	{ message: string; code: string }
 > = {
-	// CONFIRM errors
 	[`CONFIRM:${PaymentIntentStatus.PROCESSING}`]: {
 		message:
 			"Payment intent is already being processed. Wait for the provider to respond.",
