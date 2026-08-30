@@ -10,11 +10,10 @@ describe("defineEmailAdapter", () => {
 		const adapter = { send };
 		const defined = defineEmailAdapter(adapter);
 		const message = {
-			from: { email: "billing@example.test", name: "Billing" },
 			html: "<p>Your receipt is ready.</p>",
 			subject: "Your receipt",
 			text: "Your receipt is ready.",
-			to: [{ email: "customer@example.test" }],
+			to: ["customer@example.test"],
 		} as const;
 
 		await expect(defined.send(message)).resolves.toEqual({
