@@ -1,4 +1,4 @@
-import type { LoggerOptions, PublicSamplingConfig } from "@senly/logger";
+import type { LoggerOptions } from "@senly/logger";
 import {
 	createAppLogger,
 	createRequestLog,
@@ -6,28 +6,13 @@ import {
 } from "@senly/logger";
 import { isProductionEnv, isTest } from "@senly/std-env";
 
-const mapPublicSampling = (sampling: PublicSamplingConfig | undefined) =>
-	sampling
-		? {
-				rates: sampling.rates,
-				keep: sampling.keep?.map((rule) => ({
-					statusCode: rule.status,
-					durationMs: rule.duration,
-					level: rule.level,
-					outcome: rule.outcome,
-					domain: rule.domain,
-					provider: rule.provider,
-				})),
-			}
-		: undefined;
-
 export const initRuntimeLogging = async (
 	service: string,
 	logger?: LoggerOptions,
 ) => {
 	await initRuntimeLogger(service, {
 		silent: isProductionEnv() || isTest(),
-		sampling: mapPublicSampling(logger?.sampling),
+		sampling: logger?.sampling,
 		drain: logger?.drain,
 		onDrainError: logger?.onDrainError,
 		redact: logger?.redact,

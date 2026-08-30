@@ -882,7 +882,7 @@ export function createPaymentEndpoint<
 			}
 
 			const responseSchema = resolveResponseSchemaForVersion(
-				ctx.context.options.version!,
+				ctx.context.options!.version!,
 				options,
 			);
 

@@ -246,7 +246,7 @@ const toDrizzleTable = (dialect: Dialect, table: CanonicalTableIR): TableIR => {
 				table.name,
 			);
 		}
-		const local = localColumn.name;
+		const local = localColumn!.name;
 		if (referencesByColumn.has(local)) {
 			fail(
 				"DRIZZLE_IR_DUPLICATE_FOREIGN_KEY",
@@ -257,7 +257,7 @@ const toDrizzleTable = (dialect: Dialect, table: CanonicalTableIR): TableIR => {
 		}
 		referencesByColumn.set(local, {
 			table: foreignKey.references.table,
-			column: targetColumn,
+			column: targetColumn!,
 			onDelete: referentialAction(foreignKey.onDelete),
 			onUpdate: referentialAction(foreignKey.onUpdate),
 		});

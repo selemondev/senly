@@ -95,7 +95,7 @@ export const getWebhookRetryDelay = (
 	jitter = 0.25,
 ): number => {
 	const index = Math.min(attempt, WEBHOOK_RETRY_SCHEDULE_SECONDS.length - 1);
-	const baseDelayMs = WEBHOOK_RETRY_SCHEDULE_SECONDS[index] * 1000;
+	const baseDelayMs = WEBHOOK_RETRY_SCHEDULE_SECONDS[index]! * 1000;
 
 	if (baseDelayMs === 0) return 0;
 

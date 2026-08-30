@@ -158,7 +158,7 @@ export const terminalMonotonicity: Invariant = {
 
 		for (const [key, objectTransitions] of byObject) {
 			const ordered = [...objectTransitions].sort((a, b) => a.seq - b.seq);
-			const terminals = TERMINAL_STATES[ordered[0].objectType];
+			const terminals = TERMINAL_STATES[ordered[0]!.objectType];
 			let reachedTerminalAtSeq: number | null = null;
 			for (const transition of ordered) {
 				if (terminals.has(transition.from)) {

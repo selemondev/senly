@@ -68,7 +68,7 @@ const scheduledAtFor = (
 	index: number,
 ): number =>
 	index < REMINDER_STAGES.length
-		? dueDate + REMINDER_STAGES[index].offsetDays * SECONDS_PER_DAY
+		? dueDate + REMINDER_STAGES[index]!.offsetDays * SECONDS_PER_DAY
 		: graceAt;
 
 /**
@@ -96,7 +96,7 @@ export const planDunningAction = (input: {
 	// Highest reminder stage whose scheduled time has already arrived.
 	let dueIndex = -1;
 	for (let i = 0; i < REMINDER_STAGES.length; i++) {
-		if (now >= dueDate + REMINDER_STAGES[i].offsetDays * SECONDS_PER_DAY) {
+		if (now >= dueDate + REMINDER_STAGES[i]!.offsetDays * SECONDS_PER_DAY) {
 			dueIndex = i;
 		}
 	}
@@ -115,7 +115,7 @@ export const planDunningAction = (input: {
 	const attemptCountAfter = dueIndex + 1;
 	return {
 		kind: "remind",
-		stage: REMINDER_STAGES[dueIndex].stage,
+		stage: REMINDER_STAGES[dueIndex]!.stage,
 		attemptCount: attemptCountAfter,
 		nextAttemptAt: scheduledAtFor(dueDate, graceAt, attemptCountAfter),
 	};

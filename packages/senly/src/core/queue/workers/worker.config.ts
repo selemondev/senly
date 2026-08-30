@@ -1175,7 +1175,7 @@ const buildArrearsEmailBody = (args: {
 const buildEmailContent = (
 	type: EmailJobData["type"],
 	data: EmailJobData["data"],
-): { subject: string; html: string; text?: string } => {
+): { subject: string; html: string; text: string } => {
 	switch (type) {
 		case "invoice.finalized": {
 			const payload = data as Extract<
