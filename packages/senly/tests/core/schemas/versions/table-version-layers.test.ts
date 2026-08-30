@@ -1,0 +1,352 @@
+import { column, defineTable, foreignKey } from "@senly/schema";
+import type { SchemaIR } from "@senly/schema/engine";
+import { buildSchema, toSchemaIR } from "@senly/schema/engine";
+import { describe, expect, it } from "vitest";
+import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
+import type { TableVersionLayer } from "@/core/schema-registry";
+import {
+	compileSchemaAtVersion,
+	compileSenlySchemaAtVersion,
+	defineTableVersionManifest,
+	resolveSenlyTablesAtVersion,
+	resolveTablesAtVersion,
+} from "@/core/schema-registry";
+
+const canonical = (value: unknown): string => JSON.stringify(value);
+
+const compiledTablesByName = (schema: SchemaIR) =>
+	new Map(schema.tables.map((table) => [table.name, table]));
+
+const requireTable = (tables: SchemaIR["tables"], name: string) => {
+	const table = tables.find((candidate) => candidate.name === name);
+	if (!table) throw new Error(`Missing compiled table '${name}'`);
+	return table;
+};
+
+describe("the running pin", () => {
+	it("resolves to the exact table set of the authoritative definition", () => {
+		const resolved = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION);
+		const resolvedSchema = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const authoritativeSchema = toSchemaIR(senlySchema);
+
+		expect(Object.keys(resolved.tables).length).toBe(48);
+		expect(resolvedSchema.tables.length).toBe(
+			authoritativeSchema.tables.length,
+		);
+
+		const authoritativeByName = compiledTablesByName(authoritativeSchema);
+		for (const table of resolvedSchema.tables) {
+			const authoritative = authoritativeByName.get(table.name);
+			expect(authoritative).toBeDefined();
+			expect(canonical(table)).toBe(canonical(authoritative));
+		}
+	});
+});
+
+describe("the single release", () => {
+	it("records every table as sourced from 2026-08-27", () => {
+		const resolved = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION);
+		for (const sourceVersion of Object.values(
+			resolved.sourceVersionByTableName,
+		)) {
+			expect(sourceVersion).toBe("2026-08-27");
+		}
+	});
+
+	it("compiles clean under CURRENT portability rules (no grandfathering)", () => {
+		expect(() =>
+			buildSchema({
+				tables: resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION).tables,
+			}),
+		).not.toThrow();
+	});
+
+	it("the METERED price branch exists (F-1)", () => {
+		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const prices = requireTable(compiled.tables, "prices");
+		const recurringCheck = prices.checks.find(
+			(check) => check.name === "price_recurring_fields_check",
+		);
+		expect(canonical(recurringCheck)).toContain("METERED");
+	});
+
+	it("refunds freeze on SUCCEEDED and credits are immutable (F-2)", () => {
+		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		const refunds = requireTable(compiled.tables, "refunds");
+		expect(refunds.mutationGuard).toBeDefined();
+		expect(canonical(refunds.mutationGuard)).toContain("SUCCEEDED");
+		const credits = requireTable(compiled.tables, "customer_meter_credits");
+		expect(credits.mutationGuard).toBeDefined();
+		expect(canonical(credits.mutationGuard)).toContain("immutable");
+	});
+
+	it("updatedAt is runtime-maintained on the four money tables (F-3)", () => {
+		const compiled = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
+		for (const tableName of [
+			"payment_intents",
+			"transactions",
+			"subscriptions",
+			"payment_receipts",
+		]) {
+			const table = requireTable(compiled.tables, tableName);
+			expect(table.columns.updatedAt?.onUpdate).toEqual({
+				kind: "runtime_now",
+			});
+		}
+	});
+});
+
+const parentsTable = defineTable("parents", {
+	id: column.uuid("id").primaryKey(),
+	label: column.text("label").notNull(),
+});
+
+const childrenTable = defineTable(
+	"children",
+	{
+		id: column.uuid("id").primaryKey(),
+		parentId: column.uuid("parent_id").notNull(),
+	},
+	(table) => ({
+		childrenParentFk: foreignKey("children_parent_id_parents_id_fk")
+			.columns(table.parentId)
+			.references((schema) => schema.parentsTable.id),
+	}),
+);
+
+const baseLayer: TableVersionLayer = {
+	manifest: defineTableVersionManifest({
+		version: "2026-01-10",
+		added: ["parents", "children"],
+	}),
+	tables: { parentsTable, childrenTable },
+};
+
+describe("overlay resolution across layers", () => {
+	const changedParentsTable = defineTable("parents", {
+		id: column.uuid("id").primaryKey(),
+		label: column.text("label").notNull(),
+		note: column.text("note"),
+	});
+
+	const changeLayer: TableVersionLayer = {
+		manifest: defineTableVersionManifest({
+			version: "2026-02-01",
+			changed: ["parents"],
+		}),
+		tables: { parentsTable: changedParentsTable },
+	};
+
+	it("newest definition wins; unchanged tables resolve to the earlier layer", () => {
+		const resolved = resolveTablesAtVersion(
+			[baseLayer, changeLayer],
+			"2026-02-01",
+		);
+		expect(resolved.sourceVersionByTableName).toEqual({
+			parents: "2026-02-01",
+			children: "2026-01-10",
+		});
+
+		const compiled = compileSchemaAtVersion(
+			[baseLayer, changeLayer],
+			"2026-02-01",
+		);
+		const parents = requireTable(compiled.tables, "parents");
+		expect(Object.keys(parents.columns)).toContain("note");
+	});
+
+	it("a pin between releases resolves downward", () => {
+		const resolved = resolveTablesAtVersion(
+			[baseLayer, changeLayer],
+			"2026-01-20",
+		);
+		expect(resolved.sourceVersionByTableName.parents).toBe("2026-01-10");
+	});
+
+	it("layer order in the registry does not matter", () => {
+		const resolved = resolveTablesAtVersion(
+			[changeLayer, baseLayer],
+			"2026-02-01",
+		);
+		expect(resolved.sourceVersionByTableName.parents).toBe("2026-02-01");
+	});
+
+	it("removed tables disappear from that version onward", () => {
+		const removalLayer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-03-01",
+				removed: ["children"],
+			}),
+			tables: {},
+		};
+		const resolved = resolveTablesAtVersion(
+			[baseLayer, removalLayer],
+			"2026-03-01",
+		);
+		expect(Object.keys(resolved.tables)).toEqual(["parentsTable"]);
+
+		const earlierPin = resolveTablesAtVersion(
+			[baseLayer, removalLayer],
+			"2026-01-10",
+		);
+		expect(Object.keys(earlierPin.tables).sort()).toEqual([
+			"childrenTable",
+			"parentsTable",
+		]);
+	});
+
+	it("renamed tables resolve under the new name with dependents intact", () => {
+		const renameLayer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-03-01",
+				renamed: [{ from: "parents", to: "guardians" }],
+			}),
+			tables: {},
+		};
+		const compiled = compileSchemaAtVersion(
+			[baseLayer, renameLayer],
+			"2026-03-01",
+		);
+		const tableNames = compiled.tables.map((table) => table.name).sort();
+		expect(tableNames).toEqual(["children", "guardians"]);
+
+		const children = requireTable(compiled.tables, "children");
+		expect(children.foreignKeys[0]?.references.table).toBe("guardians");
+	});
+});
+
+describe("release validation", () => {
+	const expectResolutionError = (
+		layers: readonly TableVersionLayer[],
+		version: string,
+		messagePart: string,
+	) => {
+		expect(() => resolveTablesAtVersion(layers, version)).toThrow(messagePart);
+	};
+
+	it("rejects a table file the manifest does not declare", () => {
+		const undeclared: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				changed: [],
+			}),
+			tables: { parentsTable },
+		};
+		expectResolutionError(
+			[baseLayer, undeclared],
+			"2026-02-01",
+			"does not declare",
+		);
+	});
+
+	it("rejects a declared table with no definition", () => {
+		const missing: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				changed: ["parents"],
+			}),
+			tables: {},
+		};
+		expectResolutionError(
+			[baseLayer, missing],
+			"2026-02-01",
+			"provides no definition",
+		);
+	});
+
+	it("rejects changing a table that no earlier version defines", () => {
+		const phantom = defineTable("phantoms", {
+			id: column.uuid("id").primaryKey(),
+		});
+		const layer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				changed: ["phantoms"],
+			}),
+			tables: { phantom },
+		};
+		expectResolutionError(
+			[baseLayer, layer],
+			"2026-02-01",
+			"does not exist in any earlier version",
+		);
+	});
+
+	it("rejects adding a table that already exists", () => {
+		const layer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				added: ["parents"],
+			}),
+			tables: { parentsTable },
+		};
+		expectResolutionError([baseLayer, layer], "2026-02-01", "already exists");
+	});
+
+	it("rejects removing a table that does not exist", () => {
+		const layer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				removed: ["phantoms"],
+			}),
+			tables: {},
+		};
+		expectResolutionError(
+			[baseLayer, layer],
+			"2026-02-01",
+			"does not exist in any earlier version",
+		);
+	});
+
+	it("rejects a no-op change (identical to the previous version)", () => {
+		const identicalParents = defineTable("parents", {
+			id: column.uuid("id").primaryKey(),
+			label: column.text("label").notNull(),
+		});
+		const layer: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-01",
+				changed: ["parents"],
+			}),
+			tables: { parentsTable: identicalParents },
+		};
+		expectResolutionError([baseLayer, layer], "2026-02-01", "no-op");
+	});
+
+	it("rejects two releases on the same date", () => {
+		const duplicate: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-01-10",
+				added: [],
+			}),
+			tables: {},
+		};
+		expectResolutionError(
+			[baseLayer, duplicate],
+			"2026-01-10",
+			"more than once",
+		);
+	});
+
+	it("rejects a release with a non-zero-padded date", () => {
+		const badDate: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-7-3",
+				changed: [],
+			}),
+			tables: {},
+		};
+		expectResolutionError([baseLayer, badDate], "2026-02-01", "zero-padded");
+	});
+
+	it("rejects a release with a calendar-invalid date", () => {
+		const badDate: TableVersionLayer = {
+			manifest: defineTableVersionManifest({
+				version: "2026-02-31",
+				changed: [],
+			}),
+			tables: {},
+		};
+		expectResolutionError([baseLayer, badDate], "2026-02-28", "zero-padded");
+	});
+});
