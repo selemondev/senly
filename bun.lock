@@ -64,6 +64,7 @@
         "@biomejs/biome": "2.5.10",
         "@types/bun": "^1.4.0",
         "typescript": "7.0.2",
+        "vitest": "^4.1.11",
       },
     },
     "packages/logger": {
@@ -125,6 +126,7 @@
         "@biomejs/biome": "2.5.10",
         "@types/bun": "^1.4.0",
         "typescript": "7.0.2",
+        "vitest": "^4.1.11",
       },
     },
     "packages/std-env": {
@@ -148,6 +150,7 @@
         "@biomejs/biome": "2.5.10",
         "@types/bun": "^1.4.0",
         "typescript": "7.0.2",
+        "vitest": "^4.1.11",
       },
     },
   },
