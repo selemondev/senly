@@ -1,7 +1,15 @@
 import { TransactionStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
-import type { LocalTransactionView, ProviderTransactionView } from ".";
-import { DiscrepancyKind, isDiscrepancy, RepairStrategy, reconcile } from ".";
+import type {
+	LocalTransactionView,
+	ProviderTransactionView,
+} from "@/core/reconciliation";
+import {
+	DiscrepancyKind,
+	isDiscrepancy,
+	RepairStrategy,
+	reconcile,
+} from "@/core/reconciliation";
 
 const providerView = (
 	overrides: Partial<ProviderTransactionView> = {},
