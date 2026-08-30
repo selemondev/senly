@@ -1,6 +1,15 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/index.ts"],
+  "include": [
+    "src/index.ts",
+    "src/aws-ses-adapter/index.ts",
+    "src/inbound-adapter/index.ts",
+    "src/mailersend-adapter/index.ts",
+    "src/nodemailer-adapter/index.ts",
+    "src/postmark-adapter/index.ts",
+    "src/resend-adapter/index.ts",
+    "src/sendgrid-adapter/index.ts"
+  ],
   "exclude": ["tests"],
   "compilerOptions": {
     "composite": false,
