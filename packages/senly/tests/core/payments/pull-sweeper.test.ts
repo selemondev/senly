@@ -75,7 +75,7 @@ describe("sweepPulledTransactions", () => {
 		const summary = await sweepPulledTransactions({
 			pageSize: 3,
 			pullPage: async () => pages.shift() ?? page([], { empty: true }),
-			recover: async (t) => outcomes[t.transaction_id],
+			recover: async (t) => outcomes[t.transaction_id]!,
 		});
 		expect(summary).toMatchObject({
 			transactions: 3,

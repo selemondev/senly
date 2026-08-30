@@ -139,8 +139,8 @@ describe("DarajaProvider.initiate", () => {
 		await daraja.initiate({ queues }, intent());
 
 		expect(added).toHaveLength(1);
-		expect(added[0].name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
-		const data = (added[0].data as { data: Record<string, unknown> }).data;
+		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
+		const data = (added[0]!.data as { data: Record<string, unknown> }).data;
 		expect(data.payment_intent_id).toBe("pi_1");
 		expect(data.provider).toBe(PaymentProviders.DARAJA);
 		expect(data.phone_number).toBe("+254700000000");
@@ -153,7 +153,7 @@ describe("DarajaProvider.initiate", () => {
 		const ref = async (i: PaymentIntentResponse) => {
 			const { queues, added } = captureQueues();
 			await daraja.initiate({ queues }, i);
-			return (added[0].data as { data: { account_reference: string } }).data
+			return (added[0]!.data as { data: { account_reference: string } }).data
 				.account_reference;
 		};
 
@@ -174,7 +174,7 @@ describe("initiateProviderPayment", () => {
 		const { queues, added } = captureQueues();
 		await initiateProviderPayment(queues, intent());
 		expect(added).toHaveLength(1);
-		expect(added[0].name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
+		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
 	});
 
 	test("throws for an unregistered provider", async () => {
