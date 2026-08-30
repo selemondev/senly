@@ -1,0 +1,39 @@
+/**
+ * Version snapshot: 2026-08-27
+ * Table: customers
+ *
+ * Source of truth for `customerSchema` at the pre-production 2026-08-27 baseline.
+ */
+import { and, column, defineTable, index, unique } from "@senly/schema";
+
+export const customerSchema = defineTable(
+	"customers",
+	{
+		id: column.uuid("id").primaryKey(),
+		paymentMethodId: column.text("payment_method_id"),
+		phoneNumber: column.string("phone_number", { length: 20 }),
+		firstName: column.string("first_name", { length: 255 }).notNull(),
+		lastName: column.text("last_name"),
+		email: column.string("email", { length: 255 }).notNull(),
+		metadata: column.json("metadata"),
+		externalId: column.string("external_id", { length: 255 }),
+		deleted: column.boolean("deleted").default(false).notNull(),
+		deletedAt: column.timestamptz("deleted_at"),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+	},
+	(table) => ({
+		customerFirstNameIdxIndex: index("customer_first_name_idx").on(
+			table.firstName,
+		),
+		customerPhoneNumberIdxUnique: unique("customer_phone_number_idx")
+			.on(table.phoneNumber)
+			.when(and(table.phoneNumber.isNotNull(), table.deleted.eq(false))),
+		customerEmailIdxUnique: unique("customer_email_idx")
+			.on(table.email)
+			.when(table.deleted.eq(false)),
+		customerExternalIdIdxUnique: unique("customer_external_id_idx")
+			.on(table.externalId)
+			.when(and(table.externalId.isNotNull(), table.deleted.eq(false))),
+	}),
+);
