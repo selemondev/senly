@@ -137,6 +137,15 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/webhooks": {
+      "name": "@senly/webhooks",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+      },
+    },
   },
   "packages": {
     "@aws-sdk/client-sesv2": ["@aws-sdk/client-sesv2@3.1121.0", "", { "dependencies": { "@aws-sdk/core": "^3.977.9", "@aws-sdk/credential-provider-node": "^3.972.81", "@aws-sdk/signature-v4-multi-region": "^3.996.46", "@aws-sdk/types": "^3.974.5", "@smithy/core": "^3.33.3", "@smithy/fetch-http-handler": "^5.7.2", "@smithy/node-http-handler": "^4.11.3", "@smithy/types": "^4.17.2", "tslib": "^2.6.2" } }, "sha512-Vk7tHo7TPBlR5MmvpfR4XXNL5uld/5uWHNBceUArtQrzhwNaxt/5ANp45JETZfLH9VDoaX3bTmoHeSMOWc0Ldg=="],
@@ -298,6 +307,8 @@
     "@senly/shared": ["@senly/shared@workspace:packages/shared"],
 
     "@senly/std-env": ["@senly/std-env@workspace:packages/std-env"],
+
+    "@senly/webhooks": ["@senly/webhooks@workspace:packages/webhooks"],
 
     "@simple-libs/child-process-utils": ["@simple-libs/child-process-utils@2.0.0", "", { "dependencies": { "@simple-libs/stream-utils": "^2.0.0" } }, "sha512-dvNoRKLijXnD0XoJAz94pbNuB5GQgDr55UhpSPhffDkTT0Cmcqh9jSCOtwfT2d4H6MI9E7c4SgtMuJXZ6F3c6A=="],
 
