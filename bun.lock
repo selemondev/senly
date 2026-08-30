@@ -80,6 +80,21 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/machines": {
+      "name": "@senly/machines",
+      "version": "0.1.0",
+      "dependencies": {
+        "@senly/errors": "workspace:*",
+        "@senly/shared": "workspace:*",
+        "xstate": "^5.31.1",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+        "vitest": "^4.1.11",
+      },
+    },
     "packages/redis": {
       "name": "@senly/redis",
       "version": "0.0.0",
@@ -273,6 +288,8 @@
     "@senly/errors": ["@senly/errors@workspace:packages/errors"],
 
     "@senly/logger": ["@senly/logger@workspace:packages/logger"],
+
+    "@senly/machines": ["@senly/machines@workspace:packages/machines"],
 
     "@senly/redis": ["@senly/redis@workspace:packages/redis"],
 
@@ -743,6 +760,8 @@
     "why-is-node-running": ["why-is-node-running@2.3.0", "", { "dependencies": { "siginfo": "^2.0.0", "stackback": "0.0.2" }, "bin": { "why-is-node-running": "cli.js" } }, "sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w=="],
 
     "wrap-ansi": ["wrap-ansi@9.0.2", "", { "dependencies": { "ansi-styles": "^6.2.1", "string-width": "^7.0.0", "strip-ansi": "^7.1.0" } }, "sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww=="],
+
+    "xstate": ["xstate@5.32.6", "", {}, "sha512-WfA8WNrh6r9osuGwVm+aIPM4jmMW2LKHV1Yv9thYpOtL4HVF/kobh95K/O8v2jDCpDmP2EoY+6uvuqHXCZ6ZLw=="],
 
     "xtend": ["xtend@4.0.2", "", {}, "sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ=="],
 
