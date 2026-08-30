@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused the checkout-session ID request schema for retrieve and expire operations.
- * - Kept the validation contract unchanged.
- */
-
 import { CheckoutSessionMode, CheckoutSessionStatus } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

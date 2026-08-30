@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared integer schemas across price-tier payloads.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 import { publicIdSchema } from "@/core/utils/public-id";
 

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small duplicated object-literal pattern in event listing.
- * - Kept route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";

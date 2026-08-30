@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed two small top-level helper functions to shorter equivalents.
- * - Kept worker configuration behavior unchanged.
- */
-
 import type { EmailAdapter } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";

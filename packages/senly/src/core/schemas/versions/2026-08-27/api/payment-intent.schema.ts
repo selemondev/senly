@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared phone-number, metadata, and timestamp schemas across payment-intent payloads.
- * - Kept the validation contract unchanged.
- */
-
 import {
 	Currency,
 	PaymentIntentStatus,

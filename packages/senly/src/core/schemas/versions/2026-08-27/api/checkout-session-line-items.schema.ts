@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused the shared quantity schema across create and response payloads.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 import { publicIdSchema } from "@/core/utils/public-id";
 

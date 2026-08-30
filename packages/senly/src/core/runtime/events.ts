@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed simple wrapper functions to shorter equivalents.
- * - Kept runtime event emission and SSE serialization behavior unchanged.
- */
 export interface SenlyRuntimeEvent<T = unknown> {
 	id: string;
 	type: string;

@@ -1,10 +1,6 @@
 import { SenlyError } from "@senly/errors";
 import type { SenlyDBSchema } from "./db.interface";
 
-/**
- * Refactor notes:
- * - Reduced the model lookup to a single return path without changing resolution behavior.
- */
 export const initGetDefaultModelName =
 	({ schema }: { schema: SenlyDBSchema }) =>
 	(model: string) => {

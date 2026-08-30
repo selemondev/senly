@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Switched `Status` to a type-only import.
- */
-
 import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";

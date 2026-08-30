@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused a shared integer schema for repeated numeric fields.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 import { publicIdSchema } from "@/core/utils/public-id";
 

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared metadata and transform-quantity schemas across price payloads.
- * - Kept the validation contract unchanged.
- */
-
 import {
 	BillingInterval,
 	Currency,

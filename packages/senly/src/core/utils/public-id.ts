@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated prefixed-ID regex/message construction into tiny helpers.
- * - Kept validation behavior and error messages unchanged.
- */
 import * as z from "zod";
 
 const prefixedIdMessage = (prefix: string) =>

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared ID request and integer/timestamp schemas across webhook-delivery payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { WebHookStatus, WebHookTrigger } from "@senly/shared";
 import * as z from "zod";
 import { publicIdSchema } from "@/core/utils/public-id";

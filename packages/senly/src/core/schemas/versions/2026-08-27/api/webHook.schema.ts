@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared HTTPS URL, ID request, and timestamp schemas across webhook payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { EventsEnum, WebhookEventShape } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

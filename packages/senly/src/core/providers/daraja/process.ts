@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed a few tiny parse helpers to direct single-expression exports.
- * - Kept Daraja callback parsing and processing behavior unchanged.
- */
-
 import {
 	InvoiceStatus,
 	PaymentProviders,

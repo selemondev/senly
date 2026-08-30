@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level helper function to a shorter equivalent.
- * - Kept price-tier route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,

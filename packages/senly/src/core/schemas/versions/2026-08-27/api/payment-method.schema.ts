@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared phone-number and metadata schemas across payment-method payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { PaymentProviders, Providers } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated metadata, currency, ID request, and integer schemas into shared constants.
- * - Kept the invoice item schema contract unchanged.
- */
-
 import { Currency } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced import volume by switching shared dependencies used only as types to `import type`.
- */
-
 import { createLogContext } from "@senly/logger";
 import type { EventsEnum } from "@senly/shared";
 import { stripPrefix } from "@/core/db/utils";
