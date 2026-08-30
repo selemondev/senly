@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type {
 	StorageAdapter,
 	StoragePutInput,
@@ -24,7 +25,7 @@ export const memoryStorageAdapter = (): StorageAdapter & {
 	const store = new Map<string, { body: Uint8Array; contentType?: string }>();
 
 	const toBytes = (body: StoragePutInput["body"]): Uint8Array => {
-		if (body instanceof Uint8Array) return Uint8Array.from(body);
+		if (body instanceof Uint8Array) return Buffer.from(body);
 		// ReadableStream is not materialised by the fake — tests pass Buffers.
 		throw new Error(
 			"memoryStorageAdapter: pass a Buffer or Uint8Array (streams unsupported in the fake)",

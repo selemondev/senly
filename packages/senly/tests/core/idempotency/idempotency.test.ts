@@ -3,17 +3,17 @@ import {
 	IdempotencyOwnershipLostError,
 } from "@senly/errors";
 import { describe, expect, test } from "vitest";
-import { buildDarajaStkEventFingerprint } from "@/core/providers/daraja/idempotency";
-import type {
-	IdempotencyRecord,
-	IdempotencyRecordStatus,
-} from "@/core/types/context";
 import {
 	acquireIdempotencyRecord,
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
-} from ".";
+} from "@/core/idempotency";
+import { buildDarajaStkEventFingerprint } from "@/core/providers/daraja/idempotency";
+import type {
+	IdempotencyRecord,
+	IdempotencyRecordStatus,
+} from "@/core/types/context";
 
 class FakeIdempotencyAdapter {
 	records = new Map<string, IdempotencyRecord>();

@@ -1,7 +1,7 @@
 import { APIError } from "better-call";
 import { describe, expect, test } from "vitest";
+import { createPaymentEndpoint } from "@/core/api";
 import { customerCreateSchema } from "@/core/schemas";
-import { createPaymentEndpoint } from ".";
 
 describe("versioned endpoint validation", () => {
 	test("rejects invalid current-version request bodies before handlers run", async () => {

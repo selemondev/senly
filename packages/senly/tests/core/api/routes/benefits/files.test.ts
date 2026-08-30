@@ -140,8 +140,10 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 
 		// The bytes landed in storage under a namespaced, uuid-bearing key.
 		expect(storage.size()).toBe(1);
-		expect(body.storage_key).toStartWith(`benefits/${FILE_BENEFIT_ID}/`);
-		expect(body.storage_key).toEndWith("/asset.zip");
+		expect(body.storage_key.startsWith(`benefits/${FILE_BENEFIT_ID}/`)).toBe(
+			true,
+		);
+		expect(body.storage_key.endsWith("/asset.zip")).toBe(true);
 		expect(storage.read(body.storage_key)?.toString()).toBe("zip-bytes-here");
 		expect(created).toHaveLength(1);
 	});
@@ -184,7 +186,7 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 		// Display name is the original, untouched.
 		expect(body.filename).toBe("Q3 Report (final).pdf");
 		// Storage key segment is sanitized (no spaces/parens) — never injects path.
-		expect(body.storage_key).toEndWith("/Q3_Report__final_.pdf");
+		expect(body.storage_key.endsWith("/Q3_Report__final_.pdf")).toBe(true);
 		expect(body.storage_key).not.toContain(" ");
 	});
 });
