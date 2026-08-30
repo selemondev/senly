@@ -9,7 +9,7 @@ import {
 	runWithEndpointContext,
 	runWithRequestState,
 } from "../context";
-import type { PaymentContext } from "../types/context";
+import type { PaymentContext, RequestStateWeakMap } from "../types/context";
 import { isAPIErrorWithHeaders } from "../utils/is-api-error";
 import type { PaymentEndpoint } from ".";
 
@@ -202,7 +202,7 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 				return run();
 			}
 
-			const store = new WeakMap();
+			const store: RequestStateWeakMap = new WeakMap<object, unknown>();
 			return runWithRequestState(store, run);
 		};
 

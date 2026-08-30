@@ -58,7 +58,7 @@ export const postLedgerGroup = async (
 		);
 	}
 
-	const firstCurrency = legs[0].currency ?? Currency.KES;
+	const firstCurrency = legs[0]!.currency ?? Currency.KES;
 	let debitTotal = 0;
 	let creditTotal = 0;
 

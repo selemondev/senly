@@ -215,7 +215,7 @@ export const drizzleAdapter = (
 					const res = await db
 						.select()
 						.from(schemaModel)
-						.where(eq(schemaModel.id, data.id))
+						.where(eq(schemaModel.id!, data.id))
 						.limit(1)
 						.execute();
 					return toPhysicalRow(schemaModel, res[0] ?? null);
@@ -229,7 +229,7 @@ export const drizzleAdapter = (
 				const res = await db
 					.select()
 					.from(schemaModel)
-					.where(eq(schemaModel.id, insertId))
+					.where(eq(schemaModel.id!, insertId))
 					.limit(1)
 					.execute();
 				return toPhysicalRow(schemaModel, res[0] ?? null);

@@ -26,7 +26,7 @@ import {
 	WebHookTrigger,
 } from "@senly/shared";
 import z from "zod";
-import type { SenlyDBSchema } from "../core/types/db/db.interface";
+import type { SenlyDBSchema } from "@/core/types/db/db.interface";
 import { mergeCanonicalTableMetadata } from "./canonical-table-metadata";
 
 const dateOutputValidator = { output: z.date() };
