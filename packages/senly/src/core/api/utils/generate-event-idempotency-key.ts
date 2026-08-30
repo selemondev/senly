@@ -1,0 +1,63 @@
+import { randomBytes } from "node:crypto";
+import { EventsEnum } from "@senly/shared";
+import { stripPrefix } from "@/core/db/utils";
+
+const ONE_TIME_EVENTS = new Set<EventsEnum>([
+	EventsEnum.CUSTOMER_CREATED,
+	EventsEnum.AGENT_IDENTITY_CREATED,
+	EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
+	EventsEnum.AGENT_QUOTE_CREATED,
+	EventsEnum.AGENT_ORDER_CREATED,
+	EventsEnum.PAYMENT_METHOD_CREATED,
+	EventsEnum.PAYMENT_INTENT_CREATED,
+	EventsEnum.TRANSACTION_CREATED,
+	EventsEnum.PRODUCT_CREATED,
+	EventsEnum.PRICE_CREATED,
+	EventsEnum.SUBSCRIPTION_CREATED,
+	EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+	EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED,
+	EventsEnum.USAGE_RECORD_CREATED,
+	EventsEnum.INVOICE_CREATED,
+	EventsEnum.INVOICE_ITEM_CREATED,
+	EventsEnum.CHECKOUT_SESSION_CREATED,
+	EventsEnum.WEBHOOK_ENDPOINT_CREATED,
+	EventsEnum.WEBHOOK_DELIVERY_CREATED,
+	EventsEnum.EVENT_CREATED,
+	EventsEnum.AUDIT_LOG_CREATED,
+	EventsEnum.CUSTOMER_DELETED,
+	EventsEnum.PAYMENT_METHOD_DELETED,
+	EventsEnum.PRODUCT_DELETED,
+	EventsEnum.PRICE_DELETED,
+	EventsEnum.SUBSCRIPTION_DELETED,
+	EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+	EventsEnum.INVOICE_DELETED,
+	EventsEnum.INVOICE_ITEM_DELETED,
+	EventsEnum.WEBHOOK_ENDPOINT_DELETED,
+	EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+	EventsEnum.PAYMENT_INTENT_CANCELED,
+	EventsEnum.TRANSACTION_SUCCEEDED,
+	EventsEnum.TRANSACTION_REVERSED,
+	EventsEnum.SUBSCRIPTION_SCHEDULE_RELEASED,
+	EventsEnum.SUBSCRIPTION_SCHEDULE_COMPLETED,
+	EventsEnum.INVOICE_PAID,
+	EventsEnum.INVOICE_VOIDED,
+	EventsEnum.INVOICE_FINALIZED,
+	EventsEnum.CHECKOUT_SESSION_COMPLETED,
+	EventsEnum.CHECKOUT_SESSION_EXPIRED,
+	EventsEnum.PAYMENT_METHOD_ATTACHED,
+	EventsEnum.PAYMENT_METHOD_DETACHED,
+]);
+
+export const generateEventIdempotencyKey = (
+	eventType: EventsEnum,
+	objectId: string,
+): string => {
+	const canonicalObjectId = stripPrefix(objectId);
+
+	if (ONE_TIME_EVENTS.has(eventType)) {
+		return `${eventType}:${canonicalObjectId}`;
+	}
+
+	const nonce = randomBytes(8).toString("hex");
+	return `${eventType}:${canonicalObjectId}:${nonce}`;
+};
