@@ -1,0 +1,385 @@
+export enum Product {
+	GOOD = "good",
+	SERVICE = "service",
+}
+
+export enum Currency {
+	KES = "KES",
+}
+
+export enum PauseBehavior {
+	KEEP_AS_DRAFT = "KEEP_AS_DRAFT",
+	VOID = "VOID",
+	MARK_UNCOLLECTIBLE = "MARK_UNCOLLECTIBLE",
+}
+
+export enum ProrationBehavior {
+	CREATE_PRORATIONS = "CREATE_PRORATIONS",
+	NONE = "NONE",
+	ALWAYS_INVOICE = "ALWAYS_INVOICE",
+}
+
+export const PaymentProviders = {
+	DARAJA: "DARAJA",
+} as const;
+
+export type PaymentProvider =
+	(typeof PaymentProviders)[keyof typeof PaymentProviders];
+
+export const DEFAULT_PAYMENT_PROVIDER = PaymentProviders.DARAJA;
+
+export const Providers = PaymentProviders;
+export type Providers = PaymentProvider;
+
+export enum AgentIdentityStatus {
+	ACTIVE = "ACTIVE",
+	REVOKED = "REVOKED",
+}
+
+export enum AgentQuoteStatus {
+	OPEN = "OPEN",
+	ACCEPTED = "ACCEPTED",
+	EXPIRED = "EXPIRED",
+	CANCELED = "CANCELED",
+}
+
+export enum AgentOrderStatus {
+	REQUIRES_APPROVAL = "REQUIRES_APPROVAL",
+	APPROVED = "APPROVED",
+	CHECKOUT_CREATED = "CHECKOUT_CREATED",
+	COMPLETED = "COMPLETED",
+	REJECTED = "REJECTED",
+	CANCELED = "CANCELED",
+	EXPIRED = "EXPIRED",
+}
+
+export enum Price {
+	ONE_TIME = "ONE_TIME",
+	RECURRING = "RECURRING",
+	METERED = "METERED",
+}
+
+export enum Model {
+	FLAT = "FLAT",
+	PER_UNIT = "PER_UNIT",
+	TIERED = "TIERED",
+	VOLUME = "VOLUME",
+	PACKAGE = "PACKAGE",
+}
+
+export enum BillingInterval {
+	DAY = "DAY",
+	WEEK = "WEEK",
+	MONTH = "MONTH",
+	YEAR = "YEAR",
+}
+
+export enum UsageAggregation {
+	COUNT = "COUNT",
+	SUM = "SUM",
+	MAX = "MAX",
+	LAST_DURING_PERIOD = "LAST_DURING_PERIOD",
+	LAST_EVER = "LAST_EVER",
+}
+
+export enum TransformQuantityRound {
+	UP = "UP",
+	DOWN = "DOWN",
+	NEAREST = "NEAREST",
+}
+
+export enum Discount {
+	PERCENTAGE = "PERCENTAGE",
+	FIXED_AMOUNT = "FIXED_AMOUNT",
+}
+
+export enum DiscountDuration {
+	ONCE = "ONCE",
+	FOREVER = "FOREVER",
+	REPEATING = "REPEATING",
+}
+
+export enum SubscriptionStatus {
+	INCOMPLETE = "INCOMPLETE",
+	INCOMPLETE_EXPIRED = "INCOMPLETE_EXPIRED",
+	TRIALING = "TRIALING",
+	ACTIVE = "ACTIVE",
+	PAST_DUE = "PAST_DUE",
+	CANCELED = "CANCELED",
+	UNPAID = "UNPAID",
+	PAUSED = "PAUSED",
+}
+
+export enum CollectionMethod {
+	CHARGE_AUTOMATICALLY = "CHARGE_AUTOMATICALLY",
+	SEND_INVOICE = "SEND_INVOICE",
+}
+
+export enum UsageAction {
+	INCREMENT = "INCREMENT",
+	SET = "SET",
+}
+
+export enum InvoiceStatus {
+	DRAFT = "DRAFT",
+	OPEN = "OPEN",
+	PAID = "PAID",
+	VOID = "VOID",
+	UNCOLLECTIBLE = "UNCOLLECTIBLE",
+}
+
+export enum EventsEnum {
+	CUSTOMER_CREATED = "customer.created",
+	CUSTOMER_UPDATED = "customer.updated",
+	CUSTOMER_DELETED = "customer.deleted",
+
+	DISCOUNT_CREATED = "discount.created",
+	DISCOUNT_UPDATED = "discount.updated",
+	DISCOUNT_DELETED = "discount.deleted",
+	DISCOUNT_REDEEMED = "discount.redeemed",
+	DISCOUNT_EXPIRED = "discount.expired",
+	DISCOUNT_MAX_USES_REACHED = "discount.max_uses_reached",
+
+	PAYMENT_METHOD_CREATED = "payment_method.created",
+	PAYMENT_METHOD_UPDATED = "payment_method.updated",
+	PAYMENT_METHOD_DELETED = "payment_method.deleted",
+	PAYMENT_METHOD_ATTACHED = "payment_method.attached",
+	PAYMENT_METHOD_DETACHED = "payment_method.detached",
+
+	PAYMENT_INTENT_CREATED = "payment_intent.created",
+	PAYMENT_INTENT_UPDATED = "payment_intent.updated",
+	PAYMENT_INTENT_SUCCEEDED = "payment_intent.succeeded",
+	PAYMENT_INTENT_FAILED = "payment_intent.failed",
+	PAYMENT_INTENT_CANCELED = "payment_intent.canceled",
+
+	TRANSACTION_CREATED = "transaction.created",
+	TRANSACTION_UPDATED = "transaction.updated",
+	TRANSACTION_SUCCEEDED = "transaction.succeeded",
+	TRANSACTION_FAILED = "transaction.failed",
+	TRANSACTION_REVERSED = "transaction.reversed",
+
+	PRODUCT_CREATED = "product.created",
+	PRODUCT_UPDATED = "product.updated",
+	PRODUCT_DELETED = "product.deleted",
+
+	PRICE_CREATED = "price.created",
+	PRICE_UPDATED = "price.updated",
+	PRICE_DELETED = "price.deleted",
+
+	SUBSCRIPTION_CREATED = "subscription.created",
+	SUBSCRIPTION_UPDATED = "subscription.updated",
+	SUBSCRIPTION_DELETED = "subscription.deleted",
+	SUBSCRIPTION_CANCELED = "subscription.canceled",
+	SUBSCRIPTION_TRIAL_WILL_END = "subscription.trial_will_end",
+	SUBSCRIPTION_PAUSED = "subscription.paused",
+	SUBSCRIPTION_RESUMED = "subscription.resumed",
+
+	SUBSCRIPTION_ITEM_CREATED = "subscription_item.created",
+	SUBSCRIPTION_ITEM_UPDATED = "subscription_item.updated",
+	SUBSCRIPTION_ITEM_DELETED = "subscription_item.deleted",
+
+	SUBSCRIPTION_SEAT_ASSIGNED = "subscription_seat.assigned",
+	SUBSCRIPTION_SEAT_REVOKED = "subscription_seat.revoked",
+
+	SUBSCRIPTION_SCHEDULE_CREATED = "subscription_schedule.created",
+	SUBSCRIPTION_SCHEDULE_UPDATED = "subscription_schedule.updated",
+	SUBSCRIPTION_SCHEDULE_RELEASED = "subscription_schedule.released",
+	SUBSCRIPTION_SCHEDULE_COMPLETED = "subscription_schedule.completed",
+
+	USAGE_RECORD_CREATED = "usage_record.created",
+
+	INVOICE_CREATED = "invoice.created",
+	INVOICE_UPDATED = "invoice.updated",
+	INVOICE_DELETED = "invoice.deleted",
+	INVOICE_FINALIZED = "invoice.finalized",
+	INVOICE_PAID = "invoice.paid",
+	INVOICE_PAYMENT_FAILED = "invoice.payment_failed",
+	INVOICE_VOIDED = "invoice.voided",
+	INVOICE_MARKED_UNCOLLECTIBLE = "invoice.marked_uncollectible",
+	INVOICE_SENT = "invoice.sent",
+	INVOICE_ITEM_CREATED = "invoice_item.created",
+	INVOICE_ITEM_UPDATED = "invoice_item.updated",
+	INVOICE_ITEM_DELETED = "invoice_item.deleted",
+
+	CHECKOUT_SESSION_CREATED = "checkout_session.created",
+	CHECKOUT_SESSION_COMPLETED = "checkout_session.completed",
+	CHECKOUT_SESSION_EXPIRED = "checkout_session.expired",
+	CHECKOUT_SESSION_UPDATED = "checkout_session.updated",
+
+	AGENT_IDENTITY_CREATED = "agent_identity.created",
+	AGENT_IDENTITY_UPDATED = "agent_identity.updated",
+	AGENT_AUTHORIZATION_POLICY_CREATED = "agent_authorization_policy.created",
+	AGENT_AUTHORIZATION_POLICY_UPDATED = "agent_authorization_policy.updated",
+	AGENT_QUOTE_CREATED = "agent_quote.created",
+	AGENT_QUOTE_UPDATED = "agent_quote.updated",
+	AGENT_ORDER_CREATED = "agent_order.created",
+	AGENT_ORDER_UPDATED = "agent_order.updated",
+
+	WEBHOOK_ENDPOINT_CREATED = "webhook_endpoint.created",
+	WEBHOOK_ENDPOINT_UPDATED = "webhook_endpoint.updated",
+	WEBHOOK_ENDPOINT_DELETED = "webhook_endpoint.deleted",
+	WEBHOOK_DELIVERY_CREATED = "webhook_delivery.created",
+	WEBHOOK_DELIVERY_UPDATED = "webhook_delivery.updated",
+
+	EVENT_CREATED = "event.created",
+
+	AUDIT_LOG_CREATED = "audit_log.created",
+
+	REFUND_CREATED = "refund.created",
+	REFUND_PROCESSING = "refund.processing",
+	REFUND_SUCCEEDED = "refund.succeeded",
+	REFUND_FAILED = "refund.failed",
+	REFUND_CANCELED = "refund.canceled",
+
+	BENEFIT_CREATED = "benefit.created",
+	BENEFIT_UPDATED = "benefit.updated",
+	BENEFIT_DELETED = "benefit.deleted",
+
+	BENEFIT_GRANT_GRANTED = "benefit_grant.granted",
+	BENEFIT_GRANT_FAILED = "benefit_grant.failed",
+	BENEFIT_GRANT_REVOKED = "benefit_grant.revoked",
+
+	BENEFIT_FULFILLMENT_DELIVERED = "benefit_fulfillment.delivered",
+	BENEFIT_FULFILLMENT_FAILED = "benefit_fulfillment.failed",
+}
+
+export enum WebHookStatus {
+	PENDING = "PENDING",
+	PROCESSING = "PROCESSING",
+	SUCCEEDED = "SUCCEEDED",
+	FAILED = "FAILED",
+	RETRYING = "RETRYING",
+}
+
+export enum WebHookTrigger {
+	SYSTEM = "SYSTEM",
+	MANUAL = "MANUAL",
+	RETRY = "RETRY",
+}
+
+export enum WebhookEventShape {
+	SNAPSHOT = "snapshot",
+	THIN = "thin",
+}
+
+export enum CheckoutSessionMode {
+	PAYMENT = "PAYMENT",
+	SUBSCRIPTION = "SUBSCRIPTION",
+}
+
+export enum CheckoutSessionStatus {
+	OPEN = "OPEN",
+	COMPLETE = "COMPLETE",
+	EXPIRED = "EXPIRED",
+}
+
+export enum PaymentIntentStatus {
+	REQUIRES_CONFIRMATION = "REQUIRES_CONFIRMATION",
+	PROCESSING = "PROCESSING",
+	REQUIRES_ACTION = "REQUIRES_ACTION",
+	SUCCEEDED = "SUCCEEDED",
+	FAILED = "FAILED",
+	CANCELED = "CANCELED",
+}
+
+export enum Transaction {
+	PAYMENT = "PAYMENT",
+	REFUND = "REFUND",
+}
+
+export enum TransactionStatus {
+	PENDING = "PENDING",
+	COMPLETED = "COMPLETED",
+	FAILED = "FAILED",
+	REVERSED = "REVERSED",
+}
+
+export enum SubscriptionScheduleStatus {
+	PENDING = "PENDING",
+	COMPLETED = "COMPLETED",
+	CANCELED = "CANCELED",
+	FAILED = "FAILED",
+}
+
+export enum AuditAction {
+	CREATE = "CREATE",
+	UPDATE = "UPDATE",
+	DELETE = "DELETE",
+	CANCEL = "CANCEL",
+}
+
+export enum AuditActor {
+	PROVIDER = "PROVIDER",
+	SYSTEM = "SYSTEM",
+	API = "API",
+}
+
+export enum RefundReason {
+	REQUESTED_BY_CUSTOMER = "REQUESTED_BY_CUSTOMER",
+	DUPLICATE = "DUPLICATE",
+	FRAUDULENT = "FRAUDULENT",
+	OTHER = "OTHER",
+}
+
+export enum RefundStatus {
+	PENDING = "PENDING",
+	PROCESSING = "PROCESSING",
+	SUCCEEDED = "SUCCEEDED",
+	FAILED = "FAILED",
+	CANCELED = "CANCELED",
+}
+
+export enum LedgerAccount {
+	MPESA_CLEARING = "MPESA_CLEARING",
+	CUSTOMER_RECEIVABLE = "CUSTOMER_RECEIVABLE",
+	REVENUE = "REVENUE",
+	REFUNDS_PAYABLE = "REFUNDS_PAYABLE",
+	CREDITS_LIABILITY = "CREDITS_LIABILITY",
+	/** Tax collected on behalf of KRA — a liability of the merchant, never revenue. */
+	VAT_PAYABLE = "VAT_PAYABLE",
+}
+
+export enum LedgerDirection {
+	DEBIT = "DEBIT",
+	CREDIT = "CREDIT",
+}
+
+export enum BenefitType {
+	CUSTOM = "CUSTOM",
+	CREDITS = "CREDITS",
+	LICENSE_KEYS = "LICENSE_KEYS",
+	FEATURE_FLAG = "FEATURE_FLAG",
+	FILE_DOWNLOADS = "FILE_DOWNLOADS",
+	DISCORD = "DISCORD",
+	GITHUB_REPOSITORY = "GITHUB_REPOSITORY",
+	SLACK_CONNECT = "SLACK_CONNECT",
+}
+
+export enum BenefitGrantStatus {
+	PENDING = "PENDING",
+	GRANTED = "GRANTED",
+	REVOKED = "REVOKED",
+	FAILED = "FAILED",
+}
+
+// Delivery state for benefits whose fulfillment is external and asynchronous
+// (Discord/GitHub/Slack). Distinct from BenefitGrantStatus, which tracks the
+// billing *entitlement*: a grant can be GRANTED (owed) while its fulfillment is
+// still PENDING (invite not yet delivered). Local benefits (credits, license
+// keys) have no fulfillment row — delivery is atomic with the grant.
+export enum BenefitFulfillmentStatus {
+	PENDING = "PENDING",
+	DELIVERED = "DELIVERED",
+	FAILED = "FAILED",
+}
+
+export enum LicenseKeyStatus {
+	GRANTED = "GRANTED",
+	REVOKED = "REVOKED",
+	DISABLED = "DISABLED",
+}
+
+export enum SeatStatus {
+	ASSIGNED = "ASSIGNED",
+	REVOKED = "REVOKED",
+}
