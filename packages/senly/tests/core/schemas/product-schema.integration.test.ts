@@ -48,10 +48,10 @@ const skipMysqlLive = mysqlUnavailableReason();
 const compileProductSchema = (): SchemaIR =>
 	compileSenlySchemaAtVersion(PRODUCT_VERSION);
 
-describe(`real product schema — ${PRODUCT_VERSION} (48 tables)`, () => {
-	it("resolves all 48 tables and compiles with zero error issues", () => {
+describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
+	it("resolves all 49 tables and compiles with zero error issues", () => {
 		const resolved = resolveSenlyTablesAtVersion(PRODUCT_VERSION);
-		assert.equal(Object.keys(resolved.tables).length, 48);
+		assert.equal(Object.keys(resolved.tables).length, 49);
 
 		const ir = compileProductSchema();
 		const errors = ir.issues.filter((issue) => issue.level === "error");
@@ -87,7 +87,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (48 tables)`, () => {
 			await kit?.teardown();
 		}, 30_000);
 
-		it("applies the product DDL + trigger layer and reports exactly the 48 tables", async () => {
+		it("applies the product DDL + trigger layer and reports exactly the 49 tables", async () => {
 			const schema = compileProductSchema();
 			await kit.pool.query("drop schema public cascade; create schema public");
 			const ddl = generateSQL({ dialect: "postgres", schema }).sql.join("\n");
@@ -124,7 +124,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (48 tables)`, () => {
 			await kit?.teardown();
 		}, 30_000);
 
-		it("applies the product DDL + trigger layer and reports exactly the 48 tables", async () => {
+		it("applies the product DDL + trigger layer and reports exactly the 49 tables", async () => {
 			kit = await createMySQLHarness();
 			const schema = compileProductSchema();
 			const ddl = generateSQL({ dialect: "mysql", schema }).sql;

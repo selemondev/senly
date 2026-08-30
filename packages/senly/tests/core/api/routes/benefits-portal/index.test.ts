@@ -236,7 +236,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as { url: string };
-		expect(body.url).toStartWith("memory://");
+		expect(body.url.startsWith("memory://")).toBe(true);
 		// 5-minute TTL + download filename are threaded through to the adapter.
 		expect(body.url).toContain("ttl=300");
 		expect(body.url).toContain("filename=asset.zip");
