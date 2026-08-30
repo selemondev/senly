@@ -1,0 +1,114 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+/* source-hash payment_receipts: sha256:4a415604c55595fa */
+
+import { sql } from "drizzle-orm";
+import {
+	boolean,
+	check,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	timestamp,
+	uniqueIndex,
+	uuid,
+	varchar,
+} from "drizzle-orm/pg-core";
+import { uuidv7 } from "uuidv7";
+import { currencyType, providerType } from "../enums";
+import {
+	invoiceSchema,
+	paymentIntentSchema,
+} from "./invoices__payment-intents";
+import { transactionSchema } from "./transactions";
+
+export const paymentReceiptSchema: any = pgTable(
+	"payment_receipts",
+	{
+		id: uuid("id")
+			.primaryKey()
+			.notNull()
+			.$defaultFn(() => uuidv7()),
+		paymentProvider: providerType("payment_provider")
+			.notNull()
+			.default("DARAJA"),
+		providerTransactionId: varchar("provider_transaction_id", {
+			length: 255,
+		}).notNull(),
+		paymentReference: varchar("payment_reference", { length: 255 }).notNull(),
+		amount: integer("amount").notNull(),
+		currency: currencyType("currency").notNull().default("KES"),
+		providerTransactionTime: varchar("provider_transaction_time", {
+			length: 14,
+		}).notNull(),
+		providerRecordedAt: timestamp("provider_recorded_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		receiverAccountId: varchar("receiver_account_id", { length: 50 }).notNull(),
+		receiverReference: varchar("receiver_reference", { length: 255 }),
+		accountBalanceSnapshot: varchar("account_balance_snapshot", {
+			length: 255,
+		}),
+		externalReference: varchar("external_reference", { length: 255 }),
+		payerPhoneNumber: varchar("payer_phone_number", { length: 255 }).notNull(),
+		normalizedPayerPhoneNumber: varchar("normalized_payer_phone_number", {
+			length: 20,
+		}),
+		payerPhoneNumberIsMasked: boolean("payer_phone_number_is_masked")
+			.notNull()
+			.default(false),
+		payerFirstName: varchar("payer_first_name", { length: 255 }),
+		payerMiddleName: varchar("payer_middle_name", { length: 255 }),
+		payerLastName: varchar("payer_last_name", { length: 255 }),
+		matchedInvoiceId: uuid("matched_invoice_id"),
+		paymentIntentId: uuid("payment_intent_id"),
+		transactionRecordId: uuid("transaction_record_id"),
+		rawPayload: jsonb("raw_payload").notNull(),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.matchedInvoiceId],
+			foreignColumns: [invoiceSchema.id],
+			name: "payment_receipts_matched_invoice_id_invoices_id_fk_0",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.paymentIntentId],
+			foreignColumns: [paymentIntentSchema.id],
+			name: "payment_receipts_payment_intent_id_payment_intents_id_fk_1",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.transactionRecordId],
+			foreignColumns: [transactionSchema.id],
+			name: "payment_receipts_transaction_record_id_transactions_id_fk_2",
+		}).onDelete("set null"),
+		index("payment_receipts_payment_reference_idx").on(table.paymentReference),
+		index("payment_receipts_invoice_idx").on(table.matchedInvoiceId),
+		index("payment_receipts_payment_intent_idx").on(table.paymentIntentId),
+		index("payment_receipts_transaction_record_idx").on(
+			table.transactionRecordId,
+		),
+		uniqueIndex("payment_receipts_provider_transaction_idx").on(
+			table.paymentProvider,
+			table.providerTransactionId,
+		),
+		check("payment_receipts_amount_check", sql.raw('"amount" > 0')),
+	],
+);

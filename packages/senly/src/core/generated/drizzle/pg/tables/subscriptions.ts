@@ -1,0 +1,147 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+/* source-hash subscriptions: sha256:3907018c4a7b5345 */
+
+import { sql } from "drizzle-orm";
+import {
+	boolean,
+	check,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	timestamp,
+	uuid,
+} from "drizzle-orm/pg-core";
+import { uuidv7 } from "uuidv7";
+import { collectionMethodType, subscriptionStatusType } from "../enums";
+import { customerSchema } from "./customers";
+import { discountSchema } from "./discounts";
+import { paymentMethodSchema } from "./payment-methods";
+
+export const subscriptionSchema: any = pgTable(
+	"subscriptions",
+	{
+		id: uuid("id")
+			.primaryKey()
+			.notNull()
+			.$defaultFn(() => uuidv7()),
+		customerId: uuid("customer_id").notNull(),
+		paymentMethodId: uuid("payment_method_id"),
+		discountId: uuid("discount_id"),
+		status: subscriptionStatusType("status").notNull().default("INCOMPLETE"),
+		currentPeriodStart: timestamp("current_period_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		currentPeriodEnd: timestamp("current_period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+		trialStart: timestamp("trial_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		trialEnd: timestamp("trial_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+		canceledAt: timestamp("canceled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		cancelAt: timestamp("cancel_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		collectionMethod: collectionMethodType("collection_method")
+			.notNull()
+			.default("CHARGE_AUTOMATICALLY"),
+		daysUntilDue: integer("days_until_due"),
+		endedAt: timestamp("ended_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		pendingProrationAdjustment: integer("pending_proration_adjustment")
+			.notNull()
+			.default(0),
+		metadata: jsonb("metadata"),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		pausedAt: timestamp("paused_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		resumesAt: timestamp("resumes_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.customerId],
+			foreignColumns: [customerSchema.id],
+			name: "subscriptions_customer_id_customers_id_fk_0",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.paymentMethodId],
+			foreignColumns: [paymentMethodSchema.id],
+			name: "subscriptions_payment_method_id_payment_methods_id_fk_1",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.discountId],
+			foreignColumns: [discountSchema.id],
+			name: "subscriptions_discount_id_discounts_id_fk_2",
+		}).onDelete("set null"),
+		index("subscriptions_customer_status_idx").on(
+			table.customerId,
+			table.status,
+		),
+		index("subscriptions_resumes_at_idx").on(table.resumesAt, table.status),
+		index("subscriptions_status_idx").on(table.status),
+		index("subscriptions_period_end_idx").on(
+			table.currentPeriodEnd,
+			table.status,
+		),
+		index("subscriptions_trial_end_idx").on(table.trialEnd, table.status),
+		check(
+			"subscriptions_collection_method_days_check",
+			sql.raw(
+				'(("collection_method" = \'SEND_INVOICE\') AND ("days_until_due" IS NOT NULL) AND ("days_until_due" > 0)) OR ("collection_method" = \'CHARGE_AUTOMATICALLY\')',
+			),
+		),
+		check(
+			"subscriptions_period_range_check",
+			sql.raw('"current_period_start" < "current_period_end"'),
+		),
+		check(
+			"subscriptions_trial_range_check",
+			sql.raw(
+				'("trial_start" IS NULL) OR ("trial_end" IS NULL) OR ("trial_start" < "trial_end")',
+			),
+		),
+	],
+);
