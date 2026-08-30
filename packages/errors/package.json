@@ -3,49 +3,111 @@
   "version": "0.1.0",
   "description": "Framework errors, error codes, typed error helpers, and the provider error registry for Senly.",
   "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "sideEffects": false,
-  "scripts": {
-    "lint": "biome check . --error-on-warnings",
-    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json"
-  },
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./types": {
-      "types": "./src/types/index.ts",
-      "default": "./src/types/index.ts"
+      "dev-source": {
+        "types": "./src/types/index.ts",
+        "default": "./dist/types/index.js"
+      },
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/types/index.js",
+      "default": "./dist/types/index.js"
     },
     "./shared": {
-      "types": "./src/shared/index.ts",
-      "default": "./src/shared/index.ts"
+      "dev-source": {
+        "types": "./src/shared/index.ts",
+        "default": "./dist/shared/index.js"
+      },
+      "types": "./dist/shared/index.d.ts",
+      "import": "./dist/shared/index.js",
+      "default": "./dist/shared/index.js"
     },
     "./utils": {
-      "types": "./src/utils.ts",
-      "default": "./src/utils.ts"
+      "dev-source": {
+        "types": "./src/utils.ts",
+        "default": "./dist/utils.js"
+      },
+      "types": "./dist/utils.d.ts",
+      "import": "./dist/utils.js",
+      "default": "./dist/utils.js"
     },
     "./base-error-codes": {
-      "types": "./src/base-error-codes.ts",
-      "default": "./src/base-error-codes.ts"
-    }
+      "dev-source": {
+        "types": "./src/base-error-codes.ts",
+        "default": "./dist/base-error-codes.js"
+      },
+      "types": "./dist/base-error-codes.d.ts",
+      "import": "./dist/base-error-codes.js",
+      "default": "./dist/base-error-codes.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts ./src/types/index.ts ./src/shared/index.ts ./src/utils.ts ./src/base-error-codes.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json",
+    "lint": "biome check . --error-on-warnings",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "check": "bun run lint && bun run check-types",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "publish:dry-run": "bun publish --dry-run",
+    "prepublishOnly": "bun run check",
+    "prepack": "bun run build"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "senly",
+    "errors",
+    "error-codes",
+    "provider-errors",
+    "typescript"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/errors"
+  },
+  "homepage": "https://github.com/selemondev/senly/tree/main/packages/errors#readme",
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
   },
   "dependencies": {
     "@senly/shared": "workspace:*",
     "better-call": "^1.3.5",
     "zod": "^4.4.3"
   },
-  "files": [
-    "src"
-  ],
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
     "typescript": "7.0.2"
-  },
-  "keywords": [
-    "senly",
-    "errors"
-  ],
-  "license": "MIT"
+  }
 }
