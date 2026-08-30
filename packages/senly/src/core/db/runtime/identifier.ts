@@ -114,7 +114,6 @@ export const uniqueIdentifier = (
 	preferred: string,
 	used: Set<string>,
 ): string => {
-	// First check if preferred is already a valid identifier (before normalizing)
 	let base = isValidJsIdentifier(preferred)
 		? preferred
 		: toCamelIdentifier(preferred);

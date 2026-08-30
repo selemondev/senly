@@ -37,8 +37,6 @@ const SlugSchema = z
 		message: "slug must be lowercase alphanumerics separated by single hyphens",
 	});
 
-// --- Per-type properties (validated with a discriminated union on create) ---
-
 export const customBenefitPropertiesSchema = z
 	.object({ note: z.string().max(1000).optional() })
 	.strict();
@@ -125,8 +123,6 @@ export type BenefitTypeName = keyof typeof benefitPropertiesSchemas;
 // rather than the request body (so a discriminated union cannot be used).
 export const benefitPropertiesSchemaFor = (type: BenefitTypeName) =>
 	benefitPropertiesSchemas[type];
-
-// --- Requests ---
 
 const NameSchema = z.string().min(1).max(255);
 const DescriptionSchema = z.string().max(2000);
@@ -231,8 +227,6 @@ export const benefitListSchema = z
 export const productBenefitAttachSchema = z.object({
 	benefit_id: BenefitIdSchema,
 });
-
-// --- Responses ---
 
 export const benefitResponseSchema = z.object({
 	id: BenefitIdSchema,
