@@ -63,13 +63,13 @@ export const licenseKeySchema = defineTable(
 			"license_keys_benefit_grant_id_benefit_grants_id_fk_0",
 		)
 			.columns(table.benefitGrantId)
-			.references((schema) => schema.benefitGrantSchema.id)
+			.references((schema) => schema.benefitGrantSchema!.id!)
 			.onDelete("restrict"),
 		licenseKeysCustomerIdCustomersIdFk1ForeignKey: foreignKey(
 			"license_keys_customer_id_customers_id_fk_1",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

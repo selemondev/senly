@@ -85,18 +85,18 @@ export const agentQuoteSchema = defineTable(
 			"agent_quotes_agent_identity_id_agent_identities_id_fk_0",
 		)
 			.columns(table.agentIdentityId)
-			.references((schema) => schema.agentIdentitySchema.id)
+			.references((schema) => schema.agentIdentitySchema!.id!)
 			.onDelete("restrict"),
 		agentQuotesAuthorizationPolicyIdAgentAuthorizationPoliciesIdFk1ForeignKey:
 			foreignKey("agent_quotes_authorization_policy_id_fk")
 				.columns(table.authorizationPolicyId)
-				.references((schema) => schema.agentAuthorizationPolicySchema.id)
+				.references((schema) => schema.agentAuthorizationPolicySchema!.id!)
 				.onDelete("restrict"),
 		agentQuotesCustomerIdCustomersIdFk2ForeignKey: foreignKey(
 			"agent_quotes_customer_id_customers_id_fk_2",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

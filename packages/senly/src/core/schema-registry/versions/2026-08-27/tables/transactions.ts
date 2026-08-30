@@ -81,13 +81,13 @@ export const transactionSchema = defineTable(
 			"transactions_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		transactionsPaymentIntentIdPaymentIntentsIdFk1ForeignKey: foreignKey(
 			"transactions_payment_intent_id_payment_intents_id_fk_1",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

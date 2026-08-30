@@ -43,19 +43,19 @@ export const customerMeterCreditConsumptionSchema = defineTable(
 			"customer_meter_credit_consumptions_customer_fk",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditConsumptionsMeterFk: foreignKey(
 			"customer_meter_credit_consumptions_meter_fk",
 		)
 			.columns(table.meterId)
-			.references((schema) => schema.meterSchema.id)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditConsumptionsInvoiceFk: foreignKey(
 			"customer_meter_credit_consumptions_invoice_fk",
 		)
 			.columns(table.invoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditConsumptionsImmutable: immutable(),
 	}),

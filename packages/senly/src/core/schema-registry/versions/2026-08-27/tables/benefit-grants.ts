@@ -73,25 +73,25 @@ export const benefitGrantSchema = defineTable(
 			"benefit_grants_benefit_id_benefits_id_fk_0",
 		)
 			.columns(table.benefitId)
-			.references((schema) => schema.benefitSchema.id)
+			.references((schema) => schema.benefitSchema!.id!)
 			.onDelete("restrict"),
 		benefitGrantsCustomerIdCustomersIdFk1ForeignKey: foreignKey(
 			"benefit_grants_customer_id_customers_id_fk_1",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		benefitGrantsSubscriptionIdSubscriptionsIdFk2ForeignKey: foreignKey(
 			"benefit_grants_subscription_id_subscriptions_id_fk_2",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
 		benefitGrantsPaymentIntentIdPaymentIntentsIdFk3ForeignKey: foreignKey(
 			"benefit_grants_payment_intent_id_payment_intents_id_fk_3",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

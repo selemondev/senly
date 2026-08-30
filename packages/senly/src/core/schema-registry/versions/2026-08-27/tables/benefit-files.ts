@@ -40,7 +40,7 @@ export const benefitFileSchema = defineTable(
 			"benefit_files_benefit_id_benefits_id_fk_0",
 		)
 			.columns(table.benefitId)
-			.references((schema) => schema.benefitSchema.id)
+			.references((schema) => schema.benefitSchema!.id!)
 			.onDelete("cascade"),
 	}),
 );

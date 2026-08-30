@@ -125,19 +125,19 @@ export const subscriptionSchema = defineTable(
 			"subscriptions_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		subscriptionsPaymentMethodIdPaymentMethodsIdFk1ForeignKey: foreignKey(
 			"subscriptions_payment_method_id_payment_methods_id_fk_1",
 		)
 			.columns(table.paymentMethodId)
-			.references((schema) => schema.paymentMethodSchema.id)
+			.references((schema) => schema.paymentMethodSchema!.id!)
 			.onDelete("set_null"),
 		subscriptionsDiscountIdDiscountsIdFk2ForeignKey: foreignKey(
 			"subscriptions_discount_id_discounts_id_fk_2",
 		)
 			.columns(table.discountId)
-			.references((schema) => schema.discountSchema.id)
+			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

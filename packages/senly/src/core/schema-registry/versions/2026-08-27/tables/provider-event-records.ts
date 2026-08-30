@@ -45,12 +45,12 @@ export const providerEventRecordSchema = defineTable(
 		providerEventRecordsPaymentIntentIdPaymentIntentsIdFk0ForeignKey:
 			foreignKey("provider_event_records_payment_intent_id_fk")
 				.columns(table.paymentIntentId)
-				.references((schema) => schema.paymentIntentSchema.id)
+				.references((schema) => schema.paymentIntentSchema!.id!)
 				.onDelete("restrict"),
 		providerEventRecordsCheckoutSessionIdCheckoutSessionsIdFk1ForeignKey:
 			foreignKey("provider_event_records_checkout_session_id_fk")
 				.columns(table.checkoutSessionId)
-				.references((schema) => schema.checkoutSessionSchema.id)
+				.references((schema) => schema.checkoutSessionSchema!.id!)
 				.onDelete("restrict"),
 		providerEventRecordsUndeletable: undeletable(),
 	}),

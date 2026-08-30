@@ -91,19 +91,19 @@ export const checkoutSessionSchema = defineTable(
 			"checkout_sessions_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		checkoutSessionsPaymentIntentIdPaymentIntentsIdFk1ForeignKey: foreignKey(
 			"checkout_sessions_payment_intent_id_payment_intents_id_fk_1",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("set_null"),
 		checkoutSessionsSubscriptionIdSubscriptionsIdFk2ForeignKey: foreignKey(
 			"checkout_sessions_subscription_id_subscriptions_id_fk_2",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

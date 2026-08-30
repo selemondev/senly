@@ -53,24 +53,24 @@ export const invoiceLineItemSchema = defineTable(
 			"invoice_line_items_invoice_id_invoices_id_fk_0",
 		)
 			.columns(table.invoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("restrict"),
 		invoiceLineItemsSubscriptionItemIdSubscriptionItemsIdFk1ForeignKey:
 			foreignKey("invoice_line_items_subscription_item_id_fk")
 				.columns(table.subscriptionItemId)
-				.references((schema) => schema.subscriptionItemSchema.id)
+				.references((schema) => schema.subscriptionItemSchema!.id!)
 				.onDelete("set_null"),
 		invoiceLineItemsPriceIdPricesIdFk2ForeignKey: foreignKey(
 			"invoice_line_items_price_id_prices_id_fk_2",
 		)
 			.columns(table.priceId)
-			.references((schema) => schema.priceSchema.id)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("set_null"),
 		invoiceLineItemsDiscountIdDiscountsIdFk3ForeignKey: foreignKey(
 			"invoice_line_items_discount_id_discounts_id_fk_3",
 		)
 			.columns(table.discountId)
-			.references((schema) => schema.discountSchema.id)
+			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

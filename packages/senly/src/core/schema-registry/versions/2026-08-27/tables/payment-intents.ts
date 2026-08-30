@@ -122,19 +122,19 @@ export const paymentIntentSchema = defineTable(
 			"payment_intents_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		paymentIntentsSubscriptionIdSubscriptionsIdFk1ForeignKey: foreignKey(
 			"payment_intents_subscription_id_subscriptions_id_fk_1",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
 		paymentIntentsInvoiceIdInvoicesIdFk2ForeignKey: foreignKey(
 			"payment_intents_invoice_id_invoices_id_fk_2",
 		)
 			.columns(table.invoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		paymentIntentTerminalFreeze: freezeWhen(table.status, [
 			"SUCCEEDED",

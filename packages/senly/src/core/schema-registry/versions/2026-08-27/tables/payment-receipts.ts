@@ -94,19 +94,19 @@ export const paymentReceiptSchema = defineTable(
 			"payment_receipts_matched_invoice_id_invoices_id_fk_0",
 		)
 			.columns(table.matchedInvoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		paymentReceiptsPaymentIntentIdPaymentIntentsIdFk1ForeignKey: foreignKey(
 			"payment_receipts_payment_intent_id_payment_intents_id_fk_1",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("set_null"),
 		paymentReceiptsTransactionRecordIdTransactionsIdFk2ForeignKey: foreignKey(
 			"payment_receipts_transaction_record_id_transactions_id_fk_2",
 		)
 			.columns(table.transactionRecordId)
-			.references((schema) => schema.transactionSchema.id)
+			.references((schema) => schema.transactionSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

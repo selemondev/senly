@@ -99,19 +99,19 @@ export const refundSchema = defineTable(
 			"refunds_payment_intent_id_payment_intents_id_fk_0",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("restrict"),
 		refundsTransactionIdTransactionsIdFk1ForeignKey: foreignKey(
 			"refunds_transaction_id_transactions_id_fk_1",
 		)
 			.columns(table.transactionId)
-			.references((schema) => schema.transactionSchema.id)
+			.references((schema) => schema.transactionSchema!.id!)
 			.onDelete("set_null"),
 		refundsCustomerIdCustomersIdFk2ForeignKey: foreignKey(
 			"refunds_customer_id_customers_id_fk_2",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		// A settled refund is money history: nothing legitimately mutates it
 		// afterwards. Same terminal-state backstop payment_intents has always

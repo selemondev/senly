@@ -53,7 +53,7 @@ export const priceTierSchema = defineTable(
 			"price_tiers_price_id_prices_id_fk_0",
 		)
 			.columns(table.priceId)
-			.references((schema) => schema.priceSchema.id)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("cascade"),
 	}),
 );
