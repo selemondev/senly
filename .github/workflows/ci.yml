@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, type-check, and commitlint
+    name: Lint, type-check, build, test, and commitlint
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -38,8 +38,17 @@ jobs:
       - name: Lint
         run: bun run lint
 
-      - name: Type-check
+      - name: Type-check root
         run: bun run typecheck
+
+      - name: Type-check packages
+        run: bun run check-types
+
+      - name: Build packages
+        run: bun run build
+
+      - name: Test packages
+        run: bun run test
 
       - name: Lint commits
         if: github.event_name == 'pull_request'
