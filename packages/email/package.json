@@ -17,17 +17,88 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./aws-ses-adapter": {
+      "dev-source": {
+        "types": "./src/aws-ses-adapter/index.ts",
+        "default": "./dist/aws-ses-adapter/index.js"
+      },
+      "types": "./dist/aws-ses-adapter/index.d.ts",
+      "import": "./dist/aws-ses-adapter/index.js",
+      "default": "./dist/aws-ses-adapter/index.js"
+    },
+    "./inbound-adapter": {
+      "dev-source": {
+        "types": "./src/inbound-adapter/index.ts",
+        "default": "./dist/inbound-adapter/index.js"
+      },
+      "types": "./dist/inbound-adapter/index.d.ts",
+      "import": "./dist/inbound-adapter/index.js",
+      "default": "./dist/inbound-adapter/index.js"
+    },
+    "./mailersend-adapter": {
+      "dev-source": {
+        "types": "./src/mailersend-adapter/index.ts",
+        "default": "./dist/mailersend-adapter/index.js"
+      },
+      "types": "./dist/mailersend-adapter/index.d.ts",
+      "import": "./dist/mailersend-adapter/index.js",
+      "default": "./dist/mailersend-adapter/index.js"
+    },
+    "./nodemailer-adapter": {
+      "dev-source": {
+        "types": "./src/nodemailer-adapter/index.ts",
+        "default": "./dist/nodemailer-adapter/index.js"
+      },
+      "types": "./dist/nodemailer-adapter/index.d.ts",
+      "import": "./dist/nodemailer-adapter/index.js",
+      "default": "./dist/nodemailer-adapter/index.js"
+    },
+    "./postmark-adapter": {
+      "dev-source": {
+        "types": "./src/postmark-adapter/index.ts",
+        "default": "./dist/postmark-adapter/index.js"
+      },
+      "types": "./dist/postmark-adapter/index.d.ts",
+      "import": "./dist/postmark-adapter/index.js",
+      "default": "./dist/postmark-adapter/index.js"
+    },
+    "./resend-adapter": {
+      "dev-source": {
+        "types": "./src/resend-adapter/index.ts",
+        "default": "./dist/resend-adapter/index.js"
+      },
+      "types": "./dist/resend-adapter/index.d.ts",
+      "import": "./dist/resend-adapter/index.js",
+      "default": "./dist/resend-adapter/index.js"
+    },
+    "./sendgrid-adapter": {
+      "dev-source": {
+        "types": "./src/sendgrid-adapter/index.ts",
+        "default": "./dist/sendgrid-adapter/index.js"
+      },
+      "types": "./dist/sendgrid-adapter/index.d.ts",
+      "import": "./dist/sendgrid-adapter/index.js",
+      "default": "./dist/sendgrid-adapter/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "src/index.ts",
+    "src/utils.ts",
+    "src/aws-ses-adapter",
+    "src/inbound-adapter",
+    "src/mailersend-adapter",
+    "src/nodemailer-adapter",
+    "src/postmark-adapter",
+    "src/resend-adapter",
+    "src/sendgrid-adapter",
     "LICENSE"
   ],
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target node --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/inbound-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -64,9 +135,49 @@
     "url": "https://github.com/selemondev/senly/issues"
   },
   "devDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1121.0",
     "@biomejs/biome": "2.5.10",
+    "@sendgrid/mail": "^8.1.6",
     "@types/bun": "^1.4.0",
+    "@types/nodemailer": "^8.0.1",
+    "inboundemail": "^0.20.0",
+    "mailersend": "^3.2.0",
+    "nodemailer": "^9.0.6",
+    "postmark": "^5.1.0",
+    "resend": "^6.25.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-sesv2": "^3.1121.0",
+    "@sendgrid/mail": "^8.1.6",
+    "inboundemail": "^0.20.0",
+    "mailersend": "^3.2.0",
+    "nodemailer": "^9.0.6",
+    "postmark": "^5.1.0",
+    "resend": "^6.25.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-sesv2": {
+      "optional": true
+    },
+    "@sendgrid/mail": {
+      "optional": true
+    },
+    "inboundemail": {
+      "optional": true
+    },
+    "mailersend": {
+      "optional": true
+    },
+    "nodemailer": {
+      "optional": true
+    },
+    "postmark": {
+      "optional": true
+    },
+    "resend": {
+      "optional": true
+    }
   }
 }
