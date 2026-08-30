@@ -1,0 +1,182 @@
+import type { EmailAdapter } from "@senly/email";
+import { SenlyError } from "@senly/errors";
+import { isDevelopment } from "@senly/std-env";
+import { getAdapter } from "@/core/db/adapters/get-adapter";
+import { createEndpointTree } from "../api";
+import { toPaymentEndpoints } from "../api/payment-endpoints";
+import { createProviderCircuitBreakers } from "../circuit-breaker";
+import { resolveSenlyPlugins } from "../plugins/runtime";
+import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { BASE_URLS, getToken } from "../providers/daraja/constant";
+import { createQueues } from "../queue/queues/queue.config";
+import { registerScheduledJobs } from "../queue/scheduler";
+import { createWorkers } from "../queue/workers/worker.config";
+import { initializeRedis } from "../redis";
+import { resolveQueueConnection } from "../redis/queue-connection";
+import { createRateLimiters } from "../redis/rate-limit";
+import { initRuntimeLogging } from "../runtime/logging";
+import type { PaymentContext } from "../types/context";
+import type { SenlyOptions } from "../types/init";
+import { initFetch } from "../utils/fetch";
+import type { ApiVersion } from "../utils/version";
+import { createPaymentContext } from "./create-payment-context";
+
+/**
+ * Refactor notes:
+ * - Removed an unused BullMQ import.
+ */
+const wrapPluginRoutes = (
+	routes: NonNullable<PaymentContext["plugins"][number]["rpcEndpoints"]>,
+	ctx: PaymentContext,
+): SenlyWrappedEndpointTree => toPaymentEndpoints(routes, ctx);
+
+const isEndpoint = (
+	value: unknown,
+): value is {
+	path: string;
+	options?: {
+		method?: string | string[] | undefined;
+	};
+} => typeof value === "function" && value !== null && "path" in value;
+
+const getRouteMethods = (method: string | string[] | undefined) =>
+	Array.isArray(method) ? method : [method ?? "GET"];
+
+const collectRouteSignatures = (
+	input: Record<string, unknown>,
+	owner: string,
+	seen: Map<string, string>,
+) => {
+	for (const value of Object.values(input)) {
+		if (isEndpoint(value)) {
+			for (const method of getRouteMethods(value.options?.method)) {
+				const signature = `${method.toUpperCase()} ${value.path}`;
+				const existing = seen.get(signature);
+
+				if (existing) {
+					throw new SenlyError(
+						`Plugin route collision detected for '${signature}' between '${existing}' and '${owner}'.`,
+					);
+				}
+
+				seen.set(signature, owner);
+			}
+			continue;
+		}
+
+		if (typeof value === "object" && value !== null) {
+			collectRouteSignatures(value as Record<string, unknown>, owner, seen);
+		}
+	}
+};
+
+export const init = async <Options extends SenlyOptions>(
+	options: Options,
+): Promise<PaymentContext<Options>> => {
+	// Runtime logging first — synchronously, before any adapter/redis work can
+	// emit, so early records are routed, sampled, and silenced per env.
+	await initRuntimeLogging(options.appName || "Senly", options.logger);
+
+	// 1. Redis first
+	const redisConnection = initializeRedis(options.redis);
+
+	// 2. Database adapter
+	const adapter = await getAdapter(options);
+
+	// 3. Context
+	const ctx = await createPaymentContext(adapter, options);
+	const runtimeCtx = ctx as unknown as PaymentContext;
+
+	const queueConnection = resolveQueueConnection(
+		redisConnection.getRawClient(),
+		options.queueConnection,
+	);
+	if (!queueConnection) {
+		throw new SenlyError(
+			"Background queues require a BullMQ-compatible Redis connection. " +
+				"The configured Redis adapter cannot supply one (a REST-only adapter " +
+				"such as Upstash has no ioredis-compatible connection). Provide an " +
+				"explicit `queueConnection` via createSenly({ queueConnection }), or " +
+				"use the ioRedis adapter so its connection is reused.",
+		);
+	}
+
+	initFetch({
+		baseURL: isDevelopment() ? BASE_URLS["sandbox"] : BASE_URLS["production"],
+		getToken,
+	});
+
+	const internalQueues = createQueues({
+		connection: queueConnection,
+		prefix: "senly",
+	});
+	ctx.internalQueues = internalQueues;
+	ctx.queueConnection = queueConnection;
+
+	// The tunnel is a plugin (apps/server/src/plugins/tunnel). It announces
+	// its public URL on the runtime bus; core mirrors it onto the context so
+	// provider clients (Daraja callback registration) can consume it without
+	// knowing about the plugin.
+	ctx.runtimeEvents.subscribe((event) => {
+		if (event.type === "tunnel.connected") {
+			const url = (event.data as { url?: string } | null)?.url;
+			if (typeof url === "string" && url.length > 0) {
+				ctx.tunnelURL = url;
+			}
+		}
+	});
+
+	const routeSignatures = new Map<string, string>();
+	collectRouteSignatures(
+		createEndpointTree(createRateLimiters()) as Record<string, unknown>,
+		"core",
+		routeSignatures,
+	);
+	const resolvedPlugins = await resolveSenlyPlugins(ctx, routeSignatures);
+
+	ctx.pluginApiNamespaces = Object.fromEntries(
+		resolvedPlugins.map((plugin) => [
+			plugin.namespace,
+			plugin.rpcEndpoints
+				? wrapPluginRoutes(plugin.rpcEndpoints, runtimeCtx)
+				: {},
+		]),
+	);
+
+	const { createDarajaClient } = await import("../providers/daraja/client");
+	const darajaClient = createDarajaClient({
+		baseURL: ctx.baseURL,
+		tunnelURL: ctx.tunnelURL,
+	});
+	createWorkers({
+		context: runtimeCtx,
+		connection: queueConnection,
+		prefix: "senly",
+		adapter: runtimeCtx.adapter,
+		internalAdapter: ctx.internalAdapter,
+		apiVersion: ctx.version as ApiVersion,
+		darajaClient,
+		breakers: createProviderCircuitBreakers(),
+		queues: internalQueues,
+		webhookSecret: ctx.secret,
+		emailAdapter: options.email as EmailAdapter | undefined,
+	});
+
+	// Register the recurring/repeatable job schedulers (dunning, refund, ledger
+	// conservation, benefit-fulfillment sweeps, …) once the workers that consume
+	// them exist. Previously this only ran in tests, so none of the scheduled
+	// sweeps fired at runtime. `upsertJobScheduler` is idempotent, so re-running
+	// init re-upserts harmlessly (no double-registration). Best-effort: a Redis
+	// hiccup here must not tear down workers that already started successfully —
+	// the schedulers self-heal on the next boot.
+	try {
+		await registerScheduledJobs(internalQueues);
+	} catch (error) {
+		ctx.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{ details: { operation: "register_scheduled_jobs" } },
+		);
+	}
+
+	return ctx as PaymentContext<Options>;
+};
