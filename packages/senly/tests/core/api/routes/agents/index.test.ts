@@ -1,0 +1,1254 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	AgentOrderStatus,
+	BenefitGrantStatus,
+	BenefitType,
+	CheckoutSessionStatus,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	Price,
+	Product,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import * as z from "zod";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	approveAgentOrder,
+	createAgentAuthorizationPolicy,
+	createAgentIdentity,
+	createAgentOrder,
+	createAgentOrderCheckoutSession,
+	createAgentQuote,
+	listAgentOrderApprovals,
+	rejectAgentOrder,
+	updateAgentAuthorizationPolicy,
+} from "@/core/api/routes/agents/index";
+import {
+	cancelPaymentIntent,
+	confirmPaymentIntent,
+} from "@/core/api/routes/payment-intents";
+import { stripPrefix } from "@/core/db/utils";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import {
+	agentAuthorizationPolicyResponseSchema,
+	agentIdentityResponseSchema,
+	agentOrderApprovalListResponseSchema,
+	agentOrderResponseSchema,
+	agentQuoteResponseSchema,
+	CheckoutSessionResponseSchema,
+	customerCreateSchema,
+	paymentMethodCreateRequestSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const invoke = async (
+	endpoint: unknown,
+	context: PaymentContext,
+	input: {
+		body?: Record<string, unknown>;
+		method?: "GET" | "POST";
+		params?: Record<string, string>;
+		headers?: Record<string, string>;
+	},
+): Promise<Response> => {
+	// Better Call's concrete endpoint type is intentionally erased by the
+	// heterogeneous endpoint tree. Direct tests restore only its call shape.
+	const direct = endpoint as DirectEndpoint;
+	return (await direct({
+		...input,
+		context,
+		request: new Request("https://merchant.example.com", {
+			method: input.method ?? "POST",
+			headers: input.headers,
+		}),
+		asResponse: true,
+	})) as Response;
+};
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+const checkoutResultSchema = z.object({
+	order: agentOrderResponseSchema,
+	checkout_session: CheckoutSessionResponseSchema,
+});
+
+describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+	let emittedEvents: Array<{ type?: string }>;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		emittedEvents = [];
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: {
+				emit: <T>(value: T) => {
+					emittedEvents.push(value as { type?: string });
+					return value;
+				},
+			},
+			internalQueues: {
+				payment: {
+					add: async () => ({}),
+				},
+			},
+			requestId: "agent-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	});
+
+	const createPendingOrder = async (options?: {
+		requiredApprovals?: number;
+		approvalWindowMinutes?: number;
+	}) => {
+		const suffix = `${Date.now()}-${crypto.randomUUID()}`;
+		const customer = await kit.internalAdapter.createCustomer(
+			customerCreateSchema.parse({
+				email: `approval-${suffix}@example.com`,
+				first_name: "Approval",
+				phone_number: "+254700000000",
+			}),
+		);
+		const paymentMethod = await kit.internalAdapter.createPaymentMethod(
+			paymentMethodCreateRequestSchema.parse({
+				customer_id: customer.id,
+				phone_number: "+254700000000",
+				provider: PaymentProviders.DARAJA,
+			}),
+		);
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Approval product ${suffix}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 200,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			}),
+		);
+		const identity = agentIdentityResponseSchema.parse(
+			await (
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: `Approval agent ${suffix}` },
+				})
+			).json(),
+		);
+		const policy = agentAuthorizationPolicyResponseSchema.parse(
+			await (
+				await invoke(createAgentAuthorizationPolicy(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						name: `Approval policy ${suffix}`,
+						max_amount: 1_000,
+						required_approvals: options?.requiredApprovals ?? 1,
+						approval_window_minutes: options?.approvalWindowMinutes ?? 60,
+					},
+				})
+			).json(),
+		);
+		const quote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						customer_id: customer.id,
+						authorization_policy_id: policy.id,
+						line_items: [{ price_id: price.id, quantity: 1 }],
+					},
+				})
+			).json(),
+		);
+		const order = agentOrderResponseSchema.parse(
+			await (
+				await invoke(createAgentOrder(rateLimiters), context, {
+					body: { quote_id: quote.id },
+				})
+			).json(),
+		);
+		return { customer, paymentMethod, identity, policy, quote, order };
+	};
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	test("requires human approval before provider-matched checkout", async () => {
+		await kit.reset();
+		emittedEvents.length = 0;
+		const customer = await kit.internalAdapter.createCustomer(
+			customerCreateSchema.parse({
+				email: `agent-${Date.now()}@example.com`,
+				first_name: "Ada",
+				last_name: "Lovelace",
+				phone_number: "+254700000000",
+			}),
+		);
+		const paymentMethod = await kit.internalAdapter.createPaymentMethod(
+			paymentMethodCreateRequestSchema.parse({
+				customer_id: customer.id,
+				phone_number: "+254700000000",
+				provider: PaymentProviders.DARAJA,
+			}),
+		);
+		const cancellationRaceIntent =
+			await kit.internalAdapter.createPaymentIntent({
+				amount: 100,
+				currency: Currency.KES,
+				phone_number: "+254700000000",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+		let injectedConfirmation = false;
+		const racingInternalAdapter: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			updatePaymentIntentStatusIfCurrent: async (
+				paymentIntentId,
+				expectedStatuses,
+				update,
+			) => {
+				if (
+					paymentIntentId === cancellationRaceIntent.id &&
+					!injectedConfirmation
+				) {
+					injectedConfirmation = true;
+					await kit.pool.query(
+						"update payment_intents set status = $1 where id = $2",
+						[
+							PaymentIntentStatus.PROCESSING,
+							stripPrefix(cancellationRaceIntent.id),
+						],
+					);
+				}
+				return kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					paymentIntentId,
+					expectedStatuses,
+					update,
+				);
+			},
+		};
+		const cancellationRaceError = await expectApiError(() =>
+			invoke(
+				cancelPaymentIntent(rateLimiters),
+				{
+					...context,
+					internalAdapter: racingInternalAdapter,
+				} as PaymentContext,
+				{
+					params: { id: cancellationRaceIntent.id },
+					body: {},
+				},
+			),
+		);
+		expect(cancellationRaceError.errorCode).toBe(
+			"PAYMENT_INTENT_STATUS_CHANGED",
+		);
+		const intentAfterCancellationRace =
+			await kit.internalAdapter.findPaymentIntentById(
+				cancellationRaceIntent.id,
+			);
+		expect(intentAfterCancellationRace?.status).toBe(
+			PaymentIntentStatus.PROCESSING,
+		);
+		expect(intentAfterCancellationRace?.metadata).not.toHaveProperty(
+			"canceled_from_status",
+		);
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Agent product ${Date.now()}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 200,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			}),
+		);
+		const benefit = await kit.internalAdapter.createBenefit({
+			type: BenefitType.CUSTOM,
+			name: `Agent benefit ${Date.now()}`,
+			slug: `agent-benefit-${Date.now()}`,
+			properties: {},
+		});
+		await kit.pool.query(
+			"insert into product_benefits (id, product_id, benefit_id) values ($1, $2, $3)",
+			[1, stripPrefix(product.id), stripPrefix(benefit.id)],
+		);
+		const termsBenefit = await kit.internalAdapter.createBenefit({
+			type: BenefitType.LICENSE_KEYS,
+			name: `Agent terms benefit ${Date.now()}`,
+			slug: `agent-terms-benefit-${Date.now()}`,
+			properties: { prefix: "OLD" },
+		});
+		await kit.pool.query(
+			"insert into product_benefits (id, product_id, benefit_id) values ($1, $2, $3)",
+			[3, stripPrefix(product.id), stripPrefix(termsBenefit.id)],
+		);
+
+		const identity = agentIdentityResponseSchema.parse(
+			await (
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Purchasing agent" },
+				})
+			).json(),
+		);
+		const policy = agentAuthorizationPolicyResponseSchema.parse(
+			await (
+				await invoke(createAgentAuthorizationPolicy(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						name: "Purchase policy",
+						max_amount: 1_000,
+					},
+				})
+			).json(),
+		);
+		const quote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						customer_id: customer.id,
+						authorization_policy_id: policy.id,
+						line_items: [{ price_id: price.id, quantity: 2 }],
+					},
+				})
+			).json(),
+		);
+		expect(quote.provider).toBe(PaymentProviders.DARAJA);
+		expect(quote.approval_required).toBe(true);
+
+		const order = agentOrderResponseSchema.parse(
+			await (
+				await invoke(createAgentOrder(rateLimiters), context, {
+					body: { quote_id: quote.id },
+				})
+			).json(),
+		);
+		expect(order.status).toBe(AgentOrderStatus.REQUIRES_APPROVAL);
+		const orderRetryResponse = await invoke(
+			createAgentOrder(rateLimiters),
+			context,
+			{
+				body: { quote_id: quote.id },
+			},
+		);
+		expect(orderRetryResponse.status).toBe(200);
+		const retriedOrder = agentOrderResponseSchema.parse(
+			await orderRetryResponse.json(),
+		);
+		expect(retriedOrder.id).toBe(order.id);
+		const checkoutInput = {
+			payment_method_id: paymentMethod.id,
+			success_url: "/success",
+			cancel_url: "/cancel",
+		};
+		const preApprovalError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(preApprovalError.errorCode).toBe("AGENT_ORDER_NOT_APPROVED");
+
+		const approved = agentOrderResponseSchema.parse(
+			await (
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+					},
+				})
+			).json(),
+		);
+		expect(approved.status).toBe(AgentOrderStatus.APPROVED);
+		expect(approved.approved_by_type).toBe("human");
+		expect(approved.approved_by_id).toBe("operator-1");
+		await invoke(updateAgentAuthorizationPolicy(rateLimiters), context, {
+			params: { id: policy.id },
+			body: { active: false },
+		});
+		const inactivePolicyError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(inactivePolicyError.errorCode).toBe(
+			"AGENT_AUTHORIZATION_POLICY_INACTIVE",
+		);
+		await invoke(updateAgentAuthorizationPolicy(rateLimiters), context, {
+			params: { id: policy.id },
+			body: { active: true },
+		});
+
+		const first = checkoutResultSchema.parse(
+			await (
+				await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: order.id },
+					body: checkoutInput,
+				})
+			).json(),
+		);
+		expect(first.order.checkout_session_id).toBe(first.checkout_session.id);
+		expect(first.order.payment_intent_id).toBe(
+			first.checkout_session.payment_intent_id,
+		);
+		const paymentIntentId = first.order.payment_intent_id;
+		if (!paymentIntentId) throw new Error("Agent order has no payment intent");
+		const paymentIntent =
+			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
+		expect(paymentIntent?.provider).toBe(PaymentProviders.DARAJA);
+
+		const second = checkoutResultSchema.parse(
+			await (
+				await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: order.id },
+					body: checkoutInput,
+				})
+			).json(),
+		);
+		expect(second.checkout_session.id).toBe(first.checkout_session.id);
+		expect(second.order.id).toBe(first.order.id);
+		await kit.pool.query(
+			"update checkout_sessions set metadata = metadata - '_senly_benefit_ids' where id = $1",
+			[stripPrefix(first.checkout_session.id)],
+		);
+		const legacyOpenSession = await kit.internalAdapter.findCheckoutSessionById(
+			first.checkout_session.id,
+		);
+		expect(legacyOpenSession?.metadata).not.toHaveProperty(
+			"_senly_benefit_ids",
+		);
+		const termsGrant = await kit.internalAdapter.createBenefitGrant({
+			benefit_id: termsBenefit.id,
+			customer_id: customer.id,
+			payment_intent_id: paymentIntentId,
+			properties: { prefix: "OLD" },
+		});
+		const failedTermsGrant =
+			await kit.internalAdapter.updateBenefitGrantStatusIfCurrent(
+				termsGrant.id,
+				[BenefitGrantStatus.PENDING],
+				{
+					status: BenefitGrantStatus.FAILED,
+					error: "forced terms retry",
+				},
+			);
+		expect(failedTermsGrant?.status).toBe(BenefitGrantStatus.FAILED);
+		await kit.internalAdapter.updateBenefit(termsBenefit.id, {
+			properties: { prefix: "NEW" },
+		});
+
+		const confirmation = await invoke(
+			confirmPaymentIntent(rateLimiters),
+			context,
+			{
+				params: { id: paymentIntentId },
+				body: {},
+				headers: { "idempotency-key": `agent-confirm-${Date.now()}` },
+			},
+		);
+		expect(confirmation.status).toBe(200);
+		const processing =
+			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
+		expect(processing?.status).toBe(PaymentIntentStatus.PROCESSING);
+		const expiredSession = await kit.internalAdapter.expireCheckoutSession(
+			first.checkout_session.id,
+		);
+		expect(expiredSession?.status).toBe(CheckoutSessionStatus.EXPIRED);
+		const unsettledPaymentError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(unsettledPaymentError.errorCode).toBe(
+			"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+		);
+		const canceledWhileProcessing = await invoke(
+			cancelPaymentIntent(rateLimiters),
+			context,
+			{
+				params: { id: paymentIntentId },
+				body: {},
+			},
+		);
+		expect(canceledWhileProcessing.status).toBe(200);
+		const unverifiedCancellationError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(unverifiedCancellationError.errorCode).toBe(
+			"AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED",
+		);
+		const restoredProcessingIntent =
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntentId,
+				[PaymentIntentStatus.CANCELED],
+				{
+					status: PaymentIntentStatus.PROCESSING,
+					canceled_at: null,
+				},
+			);
+		expect(restoredProcessingIntent?.status).toBe(
+			PaymentIntentStatus.PROCESSING,
+		);
+		await kit.internalAdapter.updateCheckoutSession(first.checkout_session.id, {
+			status: CheckoutSessionStatus.OPEN,
+		});
+		const providerTransactionId = `agent-txn-${Date.now()}`;
+		const callback: PaymentCallbackJobData = {
+			provider: PaymentProviders.DARAJA,
+			provider_account_id: "600000",
+			payment_intent_id: paymentIntentId,
+			provider_transaction_id: providerTransactionId,
+			provider_event_id: `agent-event-${Date.now()}`,
+			provider_event_payload_hash: `agent-hash-${Date.now()}`,
+			result_code: 0,
+			result_description: "Processed",
+			amount: order.total_amount,
+			raw_callback: {},
+		};
+		let transactionCalls = 0;
+		const rollbackAfterCheckoutAdapter: typeof kit.adapter = {
+			...kit.adapter,
+			transaction: async (callback) => {
+				transactionCalls += 1;
+				if (transactionCalls !== 2) {
+					return kit.adapter.transaction(callback);
+				}
+				return kit.adapter.transaction(async (transaction) => {
+					await callback(transaction);
+					throw new Error("forced checkout completion rollback");
+				});
+			},
+		};
+		emittedEvents.length = 0;
+		await expect(
+			handlePaymentCallbackDurable(
+				callback,
+				context,
+				kit.internalAdapter,
+				rollbackAfterCheckoutAdapter,
+				DEFAULT_VERSION,
+			),
+		).rejects.toThrow("forced checkout completion rollback");
+		expect(
+			emittedEvents.some((event) => event.type === "agent_order.updated"),
+		).toBe(false);
+
+		await handlePaymentCallbackDurable(
+			callback,
+			context,
+			kit.internalAdapter,
+			kit.adapter,
+			DEFAULT_VERSION,
+		);
+		const succeededPaymentIntent =
+			await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
+		expect(succeededPaymentIntent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+		const completedSession =
+			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(order.id);
+		expect(completedSession?.status).toBe(CheckoutSessionStatus.COMPLETE);
+		const completedOrder = await kit.internalAdapter.findAgentOrderById(
+			order.id,
+		);
+		expect(completedOrder?.status).toBe(AgentOrderStatus.COMPLETED);
+		const grantedBenefit = await kit.internalAdapter.findBenefitGrantByScope(
+			benefit.id,
+			customer.id,
+			null,
+		);
+		expect(grantedBenefit?.status).toBe(BenefitGrantStatus.GRANTED);
+		const termsLicenseKeys = await kit.internalAdapter.findLicenseKeysByGrant(
+			termsGrant.id,
+		);
+		expect(termsLicenseKeys).toHaveLength(1);
+		expect(termsLicenseKeys[0]?.display_key.startsWith("OLD-")).toBe(true);
+		if (!grantedBenefit) throw new Error("Agent benefit was not granted");
+		const failedBenefit =
+			await kit.internalAdapter.updateBenefitGrantStatusIfCurrent(
+				grantedBenefit.id,
+				[BenefitGrantStatus.GRANTED],
+				{
+					status: BenefitGrantStatus.FAILED,
+					error: "forced retry",
+				},
+			);
+		expect(failedBenefit?.status).toBe(BenefitGrantStatus.FAILED);
+		await handlePaymentCallbackDurable(
+			callback,
+			context,
+			kit.internalAdapter,
+			kit.adapter,
+			DEFAULT_VERSION,
+		);
+		const retriedBenefit = await kit.internalAdapter.findBenefitGrantByScope(
+			benefit.id,
+			customer.id,
+			null,
+		);
+		expect(retriedBenefit?.status).toBe(BenefitGrantStatus.GRANTED);
+		const lateBenefit = await kit.internalAdapter.createBenefit({
+			type: BenefitType.CUSTOM,
+			name: `Late agent benefit ${Date.now()}`,
+			slug: `late-agent-benefit-${Date.now()}`,
+			properties: {},
+		});
+		await kit.pool.query(
+			"insert into product_benefits (id, product_id, benefit_id) values ($1, $2, $3)",
+			[2, stripPrefix(product.id), stripPrefix(lateBenefit.id)],
+		);
+		await handlePaymentCallbackDurable(
+			callback,
+			context,
+			kit.internalAdapter,
+			kit.adapter,
+			DEFAULT_VERSION,
+		);
+		const retroactiveGrant = await kit.internalAdapter.findBenefitGrantByScope(
+			lateBenefit.id,
+			customer.id,
+			null,
+		);
+		expect(retroactiveGrant).toBeNull();
+
+		await kit.internalAdapter.updateAgentOrder(order.id, {
+			status: AgentOrderStatus.CHECKOUT_CREATED,
+		});
+		let rejectRepairAudit = true;
+		const failingAuditInternalAdapter: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			createAuditLog: async (input) => {
+				if (rejectRepairAudit && input.object_type === "agent_order") {
+					rejectRepairAudit = false;
+					throw new Error("forced repair audit rollback");
+				}
+				return kit.internalAdapter.createAuditLog(input);
+			},
+		};
+		await expect(
+			handlePaymentCallbackDurable(
+				callback,
+				context,
+				failingAuditInternalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			),
+		).rejects.toThrow("forced repair audit rollback");
+		const orderAfterRepairRollback =
+			await kit.internalAdapter.findAgentOrderById(order.id);
+		expect(orderAfterRepairRollback?.status).toBe(
+			AgentOrderStatus.CHECKOUT_CREATED,
+		);
+		await handlePaymentCallbackDurable(
+			callback,
+			context,
+			kit.internalAdapter,
+			kit.adapter,
+			DEFAULT_VERSION,
+		);
+		const repairedCompleteOrder = await kit.internalAdapter.findAgentOrderById(
+			order.id,
+		);
+		expect(repairedCompleteOrder?.status).toBe(AgentOrderStatus.COMPLETED);
+
+		await kit.internalAdapter.updateCheckoutSession(first.checkout_session.id, {
+			status: CheckoutSessionStatus.OPEN,
+		});
+		await kit.pool.query(
+			"delete from events where type = $1 and object_id = $2",
+			["checkout_session.completed", stripPrefix(first.checkout_session.id)],
+		);
+		await kit.internalAdapter.updateAgentOrder(order.id, {
+			status: AgentOrderStatus.CHECKOUT_CREATED,
+		});
+		await handlePaymentCallbackDurable(
+			callback,
+			context,
+			kit.internalAdapter,
+			kit.adapter,
+			DEFAULT_VERSION,
+		);
+		const reconciledSession =
+			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(order.id);
+		expect(reconciledSession?.status).toBe(CheckoutSessionStatus.COMPLETE);
+		const reconciledOrder = await kit.internalAdapter.findAgentOrderById(
+			order.id,
+		);
+		expect(reconciledOrder?.status).toBe(AgentOrderStatus.COMPLETED);
+		const expiredQuote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						customer_id: customer.id,
+						authorization_policy_id: policy.id,
+						line_items: [{ price_id: price.id, quantity: 1 }],
+					},
+				})
+			).json(),
+		);
+		await kit.pool.query(
+			"update agent_quotes set expires_at = now() - interval '1 minute' where id = $1",
+			[stripPrefix(expiredQuote.id)],
+		);
+		const acceptedExpiredQuote = await kit.internalAdapter.acceptOpenAgentQuote(
+			expiredQuote.id,
+		);
+		expect(acceptedExpiredQuote).toBeNull();
+	});
+
+	test("requires distinct approval attestations before checkout", async () => {
+		await kit.reset();
+		const { order, paymentMethod } = await createPendingOrder({
+			requiredApprovals: 2,
+		});
+		expect(order.required_approvals).toBe(2);
+		expect(order.approval_count).toBe(0);
+
+		const firstApproval = agentOrderResponseSchema.parse(
+			await (
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+						metadata: { role: "manager" },
+					},
+				})
+			).json(),
+		);
+		expect(firstApproval.status).toBe(AgentOrderStatus.REQUIRES_APPROVAL);
+		expect(firstApproval.approval_count).toBe(1);
+
+		const duplicateApproval = agentOrderResponseSchema.parse(
+			await (
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+					},
+				})
+			).json(),
+		);
+		expect(duplicateApproval.approval_count).toBe(1);
+
+		const checkoutInput = {
+			payment_method_id: paymentMethod.id,
+			success_url: "/success",
+			cancel_url: "/cancel",
+		};
+		const pendingApprovalError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(pendingApprovalError.errorCode).toBe("AGENT_ORDER_NOT_APPROVED");
+
+		const firstApprovalList = agentOrderApprovalListResponseSchema.parse(
+			await (
+				await invoke(listAgentOrderApprovals(rateLimiters), context, {
+					method: "GET",
+					params: { id: order.id },
+				})
+			).json(),
+		);
+		expect(firstApprovalList.data).toHaveLength(1);
+		expect(firstApprovalList.data[0]?.approved_by_id).toBe("operator-1");
+		expect(firstApprovalList.data[0]?.metadata).toEqual({ role: "manager" });
+
+		const approved = agentOrderResponseSchema.parse(
+			await (
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-2",
+					},
+				})
+			).json(),
+		);
+		expect(approved.status).toBe(AgentOrderStatus.APPROVED);
+		expect(approved.approval_count).toBe(2);
+		expect(approved.approved_by_id).toBe("operator-2");
+
+		const approvalList = agentOrderApprovalListResponseSchema.parse(
+			await (
+				await invoke(listAgentOrderApprovals(rateLimiters), context, {
+					method: "GET",
+					params: { id: order.id },
+				})
+			).json(),
+		);
+		expect(approvalList.data).toHaveLength(2);
+
+		const checkoutResponse = await invoke(
+			createAgentOrderCheckoutSession(rateLimiters),
+			context,
+			{
+				params: { id: order.id },
+				body: checkoutInput,
+			},
+		);
+		expect(checkoutResponse.status).toBe(201);
+	});
+
+	test("serializes concurrent distinct and duplicate approvals", async () => {
+		await kit.reset();
+		const { order } = await createPendingOrder({ requiredApprovals: 2 });
+		const approvalResponses = await Promise.all(
+			["operator-1", "operator-2"].map((approvedById) =>
+				invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: approvedById,
+					},
+				}),
+			),
+		);
+		expect(approvalResponses.every((response) => response.status === 200)).toBe(
+			true,
+		);
+		const completedApprovalOrder = await kit.internalAdapter.findAgentOrderById(
+			order.id,
+		);
+		expect(completedApprovalOrder?.status).toBe(AgentOrderStatus.APPROVED);
+		expect(completedApprovalOrder?.approval_count).toBe(2);
+		const approvals = await kit.internalAdapter.listAgentOrderApprovals(
+			order.id,
+		);
+		expect(approvals.data).toHaveLength(2);
+
+		await kit.reset();
+		const duplicateCase = await createPendingOrder();
+		const duplicateResponses = await Promise.all(
+			[1, 2].map(() =>
+				invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: duplicateCase.order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+					},
+				}),
+			),
+		);
+		expect(
+			duplicateResponses.every((response) => response.status === 200),
+		).toBe(true);
+		const duplicateOrder = await kit.internalAdapter.findAgentOrderById(
+			duplicateCase.order.id,
+		);
+		expect(duplicateOrder?.approval_count).toBe(1);
+		const duplicateApprovals =
+			await kit.internalAdapter.listAgentOrderApprovals(duplicateCase.order.id);
+		expect(duplicateApprovals.data).toHaveLength(1);
+	});
+
+	test("records rejection without creating a payment", async () => {
+		await kit.reset();
+		const { order, paymentMethod } = await createPendingOrder();
+		const rejected = agentOrderResponseSchema.parse(
+			await (
+				await invoke(rejectAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						rejected_by_type: "human",
+						rejected_by_id: "operator-3",
+						reason: "Incorrect quantity",
+					},
+				})
+			).json(),
+		);
+		expect(rejected.status).toBe(AgentOrderStatus.REJECTED);
+		expect(rejected.rejection_reason).toBe("Incorrect quantity");
+		expect(rejected.rejected_by_id).toBe("operator-3");
+		expect(rejected.payment_intent_id).toBeNull();
+		const rejectionRetry = agentOrderResponseSchema.parse(
+			await (
+				await invoke(rejectAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						rejected_by_type: "human",
+						rejected_by_id: "operator-3",
+						reason: "Incorrect quantity",
+					},
+				})
+			).json(),
+		);
+		expect(rejectionRetry.id).toBe(rejected.id);
+		expect(rejectionRetry.status).toBe(AgentOrderStatus.REJECTED);
+
+		const approvalError = await expectApiError(() =>
+			invoke(approveAgentOrder(rateLimiters), context, {
+				params: { id: order.id },
+				body: {
+					approved_by_type: "human",
+					approved_by_id: "operator-4",
+				},
+			}),
+		);
+		expect(approvalError.errorCode).toBe("AGENT_ORDER_APPROVAL_NOT_REQUIRED");
+
+		const checkoutError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: order.id },
+				body: {
+					payment_method_id: paymentMethod.id,
+					success_url: "/success",
+					cancel_url: "/cancel",
+				},
+			}),
+		);
+		expect(checkoutError.errorCode).toBe("AGENT_ORDER_NOT_APPROVED");
+		expect(
+			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(order.id),
+		).toBeNull();
+	});
+
+	test("expires approval windows before approval and checkout", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder({ approvalWindowMinutes: 1 });
+		await kit.pool.query(
+			"update agent_orders set approval_expires_at = now() - interval '1 minute' where id = $1",
+			[stripPrefix(pending.order.id)],
+		);
+		const expiredApprovalError = await expectApiError(() =>
+			invoke(approveAgentOrder(rateLimiters), context, {
+				params: { id: pending.order.id },
+				body: {
+					approved_by_type: "human",
+					approved_by_id: "operator-1",
+				},
+			}),
+		);
+		expect(expiredApprovalError.errorCode).toBe("AGENT_ORDER_APPROVAL_EXPIRED");
+		const expiredPendingOrder = await kit.internalAdapter.findAgentOrderById(
+			pending.order.id,
+		);
+		expect(expiredPendingOrder?.status).toBe(AgentOrderStatus.EXPIRED);
+
+		await kit.reset();
+		const ready = await createPendingOrder({ approvalWindowMinutes: 1 });
+		const approved = agentOrderResponseSchema.parse(
+			await (
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: ready.order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+					},
+				})
+			).json(),
+		);
+		expect(approved.status).toBe(AgentOrderStatus.APPROVED);
+		await kit.pool.query(
+			"update agent_orders set approval_expires_at = now() - interval '1 minute' where id = $1",
+			[stripPrefix(ready.order.id)],
+		);
+		const expiredCheckoutError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: ready.order.id },
+				body: {
+					payment_method_id: ready.paymentMethod.id,
+					success_url: "/success",
+					cancel_url: "/cancel",
+				},
+			}),
+		);
+		expect(expiredCheckoutError.errorCode).toBe("AGENT_ORDER_APPROVAL_EXPIRED");
+		const expiredApprovedOrder = await kit.internalAdapter.findAgentOrderById(
+			ready.order.id,
+		);
+		expect(expiredApprovedOrder?.status).toBe(AgentOrderStatus.EXPIRED);
+		expect(
+			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(
+				ready.order.id,
+			),
+		).toBeNull();
+	});
+
+	test("rechecks approval deadlines at locked commit points", async () => {
+		await kit.reset();
+		const approvalCase = await createPendingOrder();
+		let approvalLockObserved = false;
+		const lateApprovalAdapter: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			updateAgentOrderIfStatus: async (
+				orderId,
+				expectedStatuses,
+				update,
+				conditions,
+			) => {
+				const result = await kit.internalAdapter.updateAgentOrderIfStatus(
+					orderId,
+					expectedStatuses,
+					update,
+					conditions,
+				);
+				if (
+					!approvalLockObserved &&
+					update.status === AgentOrderStatus.REQUIRES_APPROVAL
+				) {
+					approvalLockObserved = true;
+					return result
+						? {
+								...result,
+								approval_expires_at: Math.floor(Date.now() / 1000) - 1,
+							}
+						: result;
+				}
+				return result;
+			},
+		};
+		const lateApprovalError = await expectApiError(() =>
+			invoke(
+				approveAgentOrder(rateLimiters),
+				{ ...context, internalAdapter: lateApprovalAdapter } as PaymentContext,
+				{
+					params: { id: approvalCase.order.id },
+					body: {
+						approved_by_type: "human",
+						approved_by_id: "operator-1",
+					},
+				},
+			),
+		);
+		expect(lateApprovalError.errorCode).toBe("AGENT_ORDER_APPROVAL_EXPIRED");
+		expect(
+			await kit.internalAdapter.countAgentOrderApprovals(approvalCase.order.id),
+		).toBe(0);
+
+		await kit.reset();
+		const rejectionCase = await createPendingOrder();
+		let rejectionLockObserved = false;
+		const lateRejectionAdapter: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			updateAgentOrderIfStatus: async (
+				orderId,
+				expectedStatuses,
+				update,
+				conditions,
+			) => {
+				const result = await kit.internalAdapter.updateAgentOrderIfStatus(
+					orderId,
+					expectedStatuses,
+					update,
+					conditions,
+				);
+				if (
+					!rejectionLockObserved &&
+					update.status === AgentOrderStatus.REQUIRES_APPROVAL
+				) {
+					rejectionLockObserved = true;
+					return result
+						? {
+								...result,
+								approval_expires_at: Math.floor(Date.now() / 1000) - 1,
+							}
+						: result;
+				}
+				return result;
+			},
+		};
+		const lateRejectionError = await expectApiError(() =>
+			invoke(
+				rejectAgentOrder(rateLimiters),
+				{ ...context, internalAdapter: lateRejectionAdapter } as PaymentContext,
+				{
+					params: { id: rejectionCase.order.id },
+					body: {
+						rejected_by_type: "human",
+						rejected_by_id: "operator-1",
+						reason: "Too late",
+					},
+				},
+			),
+		);
+		expect(lateRejectionError.errorCode).toBe("AGENT_ORDER_APPROVAL_EXPIRED");
+		const expiredRejectionOrder = await kit.internalAdapter.findAgentOrderById(
+			rejectionCase.order.id,
+		);
+		expect(expiredRejectionOrder?.status).toBe(AgentOrderStatus.EXPIRED);
+
+		await kit.reset();
+		const checkoutCase = await createPendingOrder();
+		await invoke(approveAgentOrder(rateLimiters), context, {
+			params: { id: checkoutCase.order.id },
+			body: {
+				approved_by_type: "human",
+				approved_by_id: "operator-1",
+			},
+		});
+		let checkoutTransitionObserved = false;
+		const lateCheckoutAdapter: typeof kit.internalAdapter = {
+			...kit.internalAdapter,
+			updateAgentOrderIfStatus: async (
+				orderId,
+				expectedStatuses,
+				update,
+				conditions,
+			) => {
+				let effectiveConditions = conditions;
+				if (
+					!checkoutTransitionObserved &&
+					update.status === AgentOrderStatus.CHECKOUT_CREATED
+				) {
+					checkoutTransitionObserved = true;
+					effectiveConditions = {
+						approval_expires_after: checkoutCase.order.approval_expires_at + 1,
+					};
+				}
+				return kit.internalAdapter.updateAgentOrderIfStatus(
+					orderId,
+					expectedStatuses,
+					update,
+					effectiveConditions,
+				);
+			},
+		};
+		const lateCheckoutError = await expectApiError(() =>
+			invoke(
+				createAgentOrderCheckoutSession(rateLimiters),
+				{ ...context, internalAdapter: lateCheckoutAdapter } as PaymentContext,
+				{
+					params: { id: checkoutCase.order.id },
+					body: {
+						payment_method_id: checkoutCase.paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				},
+			),
+		);
+		expect(lateCheckoutError.errorCode).toBe("AGENT_ORDER_APPROVAL_EXPIRED");
+		expect(
+			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(
+				checkoutCase.order.id,
+			),
+		).toBeNull();
+		const expiredCheckoutOrder = await kit.internalAdapter.findAgentOrderById(
+			checkoutCase.order.id,
+		);
+		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
+	});
+
+	test("rejects a policy owned by another agent", async () => {
+		await kit.reset();
+		const firstIdentity = agentIdentityResponseSchema.parse(
+			await (
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Policy owner" },
+				})
+			).json(),
+		);
+		const secondIdentity = agentIdentityResponseSchema.parse(
+			await (
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Other agent" },
+				})
+			).json(),
+		);
+		const policy = agentAuthorizationPolicyResponseSchema.parse(
+			await (
+				await invoke(createAgentAuthorizationPolicy(rateLimiters), context, {
+					body: {
+						agent_identity_id: firstIdentity.id,
+						name: "Owner policy",
+						max_amount: 1_000,
+					},
+				})
+			).json(),
+		);
+		const customer = await kit.internalAdapter.createCustomer(
+			customerCreateSchema.parse({
+				email: `agent-mismatch-${Date.now()}@example.com`,
+				first_name: "Mismatch",
+			}),
+		);
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Mismatch product ${Date.now()}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 10,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			}),
+		);
+
+		const error = await expectApiError(() =>
+			invoke(createAgentQuote(rateLimiters), context, {
+				body: {
+					agent_identity_id: secondIdentity.id,
+					customer_id: customer.id,
+					authorization_policy_id: policy.id,
+					line_items: [{ price_id: price.id, quantity: 1 }],
+				},
+			}),
+		);
+		expect(error.errorCode).toBe("AGENT_AUTHORIZATION_POLICY_MISMATCH");
+	});
+});
