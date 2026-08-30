@@ -68,7 +68,8 @@
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "check": "bun run lint && bun run check-types",
+    "test": "vitest run --config ../../vitest.config.ts tests",
+    "check": "bun run lint && bun run check-types && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
@@ -108,6 +109,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
   }
 }

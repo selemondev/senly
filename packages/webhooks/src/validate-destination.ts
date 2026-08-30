@@ -23,14 +23,18 @@ const isIPv4Private = (address: string) => {
 };
 
 const isIPv6Private = (address: string) => {
-	const normalized = address.toLowerCase();
+	const normalized = new URL(`http://[${address}]`).hostname
+		.slice(1, -1)
+		.toLowerCase();
+	const firstHextet = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
 
 	return (
 		normalized === "::1" ||
 		normalized === "::" ||
+		normalized.startsWith("::ffff:") ||
 		normalized.startsWith("fc") ||
 		normalized.startsWith("fd") ||
-		normalized.startsWith("fe80:")
+		(firstHextet & 0xffc0) === 0xfe80
 	);
 };
 
@@ -74,7 +78,14 @@ export const validateWebhookDestinationUrl = async (rawUrl: string) => {
 		);
 	}
 
-	const hostname = url.hostname.toLowerCase();
+	const parsedHostname = url.hostname.toLowerCase();
+	const unwrappedHostname =
+		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
+			? parsedHostname.slice(1, -1)
+			: parsedHostname;
+	const hostname = unwrappedHostname.endsWith(".")
+		? unwrappedHostname.slice(0, -1)
+		: unwrappedHostname;
 	if (
 		BLOCKED_HOSTNAMES.has(hostname) ||
 		hostname.endsWith(".localhost") ||
