@@ -161,42 +161,42 @@ export const agentOrderSchema = defineTable(
 			"agent_orders_quote_id_agent_quotes_id_fk_0",
 		)
 			.columns(table.quoteId)
-			.references((schema) => schema.agentQuoteSchema.id)
+			.references((schema) => schema.agentQuoteSchema!.id!)
 			.onDelete("restrict"),
 		agentOrdersAgentIdentityIdAgentIdentitiesIdFk1ForeignKey: foreignKey(
 			"agent_orders_agent_identity_id_agent_identities_id_fk_1",
 		)
 			.columns(table.agentIdentityId)
-			.references((schema) => schema.agentIdentitySchema.id)
+			.references((schema) => schema.agentIdentitySchema!.id!)
 			.onDelete("restrict"),
 		agentOrdersAuthorizationPolicyIdAgentAuthorizationPoliciesIdFk2ForeignKey:
 			foreignKey("agent_orders_authorization_policy_id_fk")
 				.columns(table.authorizationPolicyId)
-				.references((schema) => schema.agentAuthorizationPolicySchema.id)
+				.references((schema) => schema.agentAuthorizationPolicySchema!.id!)
 				.onDelete("restrict"),
 		agentOrdersCustomerIdCustomersIdFk3ForeignKey: foreignKey(
 			"agent_orders_customer_id_customers_id_fk_3",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		agentOrdersCheckoutSessionIdCheckoutSessionsIdFk4ForeignKey: foreignKey(
 			"agent_orders_checkout_session_id_checkout_sessions_id_fk_4",
 		)
 			.columns(table.checkoutSessionId)
-			.references((schema) => schema.checkoutSessionSchema.id)
+			.references((schema) => schema.checkoutSessionSchema!.id!)
 			.onDelete("set_null"),
 		agentOrdersPaymentIntentIdPaymentIntentsIdFk5ForeignKey: foreignKey(
 			"agent_orders_payment_intent_id_payment_intents_id_fk_5",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("set_null"),
 		agentOrdersInvoiceIdInvoicesIdFk6ForeignKey: foreignKey(
 			"agent_orders_invoice_id_invoices_id_fk_6",
 		)
 			.columns(table.invoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

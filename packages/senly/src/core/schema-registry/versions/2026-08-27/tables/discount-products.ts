@@ -22,13 +22,13 @@ export const discountProductSchema = defineTable(
 			"discount_products_discount_id_discounts_id_fk_0",
 		)
 			.columns(table.discountId)
-			.references((schema) => schema.discountSchema.id)
+			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("cascade"),
 		discountProductsProductIdProductsIdFk1ForeignKey: foreignKey(
 			"discount_products_product_id_products_id_fk_1",
 		)
 			.columns(table.productId)
-			.references((schema) => schema.productSchema.id)
+			.references((schema) => schema.productSchema!.id!)
 			.onDelete("cascade"),
 	}),
 );

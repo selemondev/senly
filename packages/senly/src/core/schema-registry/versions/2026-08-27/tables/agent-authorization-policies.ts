@@ -59,7 +59,7 @@ export const agentAuthorizationPolicySchema = defineTable(
 		agentAuthorizationPoliciesAgentIdentityIdAgentIdentitiesIdFk0ForeignKey:
 			foreignKey("agent_auth_policies_agent_identity_id_fk")
 				.columns(table.agentIdentityId)
-				.references((schema) => schema.agentIdentitySchema.id)
+				.references((schema) => schema.agentIdentitySchema!.id!)
 				.onDelete("cascade"),
 	}),
 );

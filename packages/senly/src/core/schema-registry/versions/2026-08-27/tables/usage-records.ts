@@ -48,13 +48,13 @@ export const usageRecordSchema = defineTable(
 			"usage_records_subscription_id_subscriptions_id_fk_0",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("restrict"),
 		usageRecordsSubscriptionItemIdSubscriptionItemsIdFk1ForeignKey: foreignKey(
 			"usage_records_subscription_item_id_subscription_items_id_fk_1",
 		)
 			.columns(table.subscriptionItemId)
-			.references((schema) => schema.subscriptionItemSchema.id)
+			.references((schema) => schema.subscriptionItemSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

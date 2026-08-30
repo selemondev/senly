@@ -38,7 +38,7 @@ export const productSchema = defineTable(
 			"products_default_price_id_prices_id_fk_0",
 		)
 			.columns(table.defaultPriceId)
-			.references((schema) => schema.priceSchema.id)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

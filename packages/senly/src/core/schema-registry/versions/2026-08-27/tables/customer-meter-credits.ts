@@ -39,19 +39,19 @@ export const customerMeterCreditSchema = defineTable(
 			"customer_meter_credits_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditsMeterIdMetersIdFk1ForeignKey: foreignKey(
 			"customer_meter_credits_meter_id_meters_id_fk_1",
 		)
 			.columns(table.meterId)
-			.references((schema) => schema.meterSchema.id)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditsBenefitGrantIdBenefitGrantsIdFk2ForeignKey: foreignKey(
 			"customer_meter_credits_benefit_grant_id_benefit_grants_id_fk_2",
 		)
 			.columns(table.benefitGrantId)
-			.references((schema) => schema.benefitGrantSchema.id)
+			.references((schema) => schema.benefitGrantSchema!.id!)
 			.onDelete("set_null"),
 		// Credits are granted units of liability: inserted when a grant wins its
 		// CAS, never revised. immutable() makes that a database guarantee rather

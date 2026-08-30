@@ -68,7 +68,7 @@ export const ledgerEntrySchema = defineTable(
 			"ledger_entries_transaction_id_transactions_id_fk_0",
 		)
 			.columns(table.transactionId)
-			.references((schema) => schema.transactionSchema.id)
+			.references((schema) => schema.transactionSchema!.id!)
 			.onDelete("restrict"),
 		ledgerEntriesImmutable: immutable(),
 	}),

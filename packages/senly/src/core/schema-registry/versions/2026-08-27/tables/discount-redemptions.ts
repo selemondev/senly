@@ -35,25 +35,25 @@ export const discountRedemptionSchema = defineTable(
 			"discount_redemptions_discount_id_discounts_id_fk_0",
 		)
 			.columns(table.discountId)
-			.references((schema) => schema.discountSchema.id)
+			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("restrict"),
 		discountRedemptionsCustomerIdCustomersIdFk1ForeignKey: foreignKey(
 			"discount_redemptions_customer_id_customers_id_fk_1",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		discountRedemptionsInvoiceIdInvoicesIdFk2ForeignKey: foreignKey(
 			"discount_redemptions_invoice_id_invoices_id_fk_2",
 		)
 			.columns(table.invoiceId)
-			.references((schema) => schema.invoiceSchema.id)
+			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
 		discountRedemptionsSubscriptionIdSubscriptionsIdFk3ForeignKey: foreignKey(
 			"discount_redemptions_subscription_id_subscriptions_id_fk_3",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

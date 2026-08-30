@@ -35,13 +35,13 @@ export const checkoutSessionLineItemSchema = defineTable(
 		checkoutSessionLineItemsSessionIdCheckoutSessionsIdFk0ForeignKey:
 			foreignKey("checkout_session_line_items_session_id_fk")
 				.columns(table.sessionId)
-				.references((schema) => schema.checkoutSessionSchema.id)
+				.references((schema) => schema.checkoutSessionSchema!.id!)
 				.onDelete("cascade"),
 		checkoutSessionLineItemsPriceIdPricesIdFk1ForeignKey: foreignKey(
 			"checkout_session_line_items_price_id_prices_id_fk_1",
 		)
 			.columns(table.priceId)
-			.references((schema) => schema.priceSchema.id)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

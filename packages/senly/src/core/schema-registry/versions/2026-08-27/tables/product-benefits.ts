@@ -22,13 +22,13 @@ export const productBenefitSchema = defineTable(
 			"product_benefits_product_id_products_id_fk_0",
 		)
 			.columns(table.productId)
-			.references((schema) => schema.productSchema.id)
+			.references((schema) => schema.productSchema!.id!)
 			.onDelete("cascade"),
 		productBenefitsBenefitIdBenefitsIdFk1ForeignKey: foreignKey(
 			"product_benefits_benefit_id_benefits_id_fk_1",
 		)
 			.columns(table.benefitId)
-			.references((schema) => schema.benefitSchema.id)
+			.references((schema) => schema.benefitSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );
