@@ -1,0 +1,86 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+/* source-hash invoice_line_items: sha256:566b92cd58f49ad0 */
+
+import { sql } from "drizzle-orm";
+import {
+	bigint,
+	check,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	text,
+	timestamp,
+	uuid,
+} from "drizzle-orm/pg-core";
+import { currencyType } from "../enums";
+import { discountSchema } from "./discounts";
+import { invoiceSchema } from "./invoices__payment-intents";
+import { priceSchema } from "./prices__products";
+import { subscriptionItemSchema } from "./subscription-items";
+
+export const invoiceLineItemSchema: any = pgTable(
+	"invoice_line_items",
+	{
+		id: bigint("id", { mode: "number" }).primaryKey().notNull(),
+		invoiceId: uuid("invoice_id").notNull(),
+		subscriptionItemId: uuid("subscription_item_id"),
+		priceId: uuid("price_id"),
+		discountId: uuid("discount_id"),
+		description: text("description").notNull(),
+		quantity: integer("quantity").notNull(),
+		unitAmount: integer("unit_amount").notNull(),
+		amount: integer("amount").notNull(),
+		discountAmount: integer("discount_amount").notNull().default(0),
+		taxAmount: integer("tax_amount").notNull().default(0),
+		currency: currencyType("currency").notNull().default("KES"),
+		periodStart: timestamp("period_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		periodEnd: timestamp("period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		metadata: jsonb("metadata"),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.invoiceId],
+			foreignColumns: [invoiceSchema.id],
+			name: "invoice_line_items_invoice_id_invoices_id_fk_0",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.subscriptionItemId],
+			foreignColumns: [subscriptionItemSchema.id],
+			name: "invoice_line_items_subscription_item_id_fk",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.priceId],
+			foreignColumns: [priceSchema.id],
+			name: "invoice_line_items_price_id_prices_id_fk_2",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.discountId],
+			foreignColumns: [discountSchema.id],
+			name: "invoice_line_items_discount_id_discounts_id_fk_3",
+		}).onDelete("set null"),
+		index("invoice_line_items_invoice_idx").on(table.invoiceId),
+		index("invoice_line_items_subscription_item_idx").on(
+			table.subscriptionItemId,
+		),
+		index("invoice_line_items_price_idx").on(table.priceId),
+		check("invoice_line_items_quantity_check", sql.raw('"quantity" > 0')),
+	],
+);

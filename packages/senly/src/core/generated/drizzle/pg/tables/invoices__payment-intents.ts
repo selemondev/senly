@@ -1,0 +1,280 @@
+/* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
+/* eslint-disable */
+/* source-hash invoices: sha256:b86aad0d73509944 */
+/* source-hash payment_intents: sha256:33906d708cf2ef96 */
+
+import { sql } from "drizzle-orm";
+import {
+	boolean,
+	check,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid,
+	varchar,
+} from "drizzle-orm/pg-core";
+import { uuidv7 } from "uuidv7";
+import {
+	collectionMethodType,
+	currencyType,
+	invoiceStatus,
+	paymentIntentStatus,
+	providerType,
+} from "../enums";
+import { customerSchema } from "./customers";
+import { paymentMethodSchema } from "./payment-methods";
+import { subscriptionSchema } from "./subscriptions";
+
+export const invoiceSchema: any = pgTable(
+	"invoices",
+	{
+		id: uuid("id")
+			.primaryKey()
+			.notNull()
+			.$defaultFn(() => uuidv7()),
+		number: varchar("number", { length: 20 }).notNull(),
+		paymentIntentId: uuid("payment_intent_id"),
+		customerId: uuid("customer_id").notNull(),
+		subscriptionId: uuid("subscription_id"),
+		paymentMethodId: uuid("payment_method_id"),
+		status: invoiceStatus("status").notNull().default("DRAFT"),
+		subtotal: integer("subtotal").notNull().default(0),
+		tax: integer("tax").notNull().default(0),
+		discount: integer("discount").notNull().default(0),
+		total: integer("total").notNull().default(0),
+		amountPaid: integer("amount_paid").notNull().default(0),
+		amountDue: integer("amount_due").notNull().default(0),
+		currency: currencyType("currency").notNull().default("KES"),
+		periodStart: timestamp("period_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		periodEnd: timestamp("period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		dueDate: timestamp("due_date", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		collectionMethod: collectionMethodType("collection_method")
+			.notNull()
+			.default("CHARGE_AUTOMATICALLY"),
+		autoAdvance: boolean("auto_advance").notNull().default(true),
+		attemptCount: integer("attempt_count").notNull().default(0),
+		nextPaymentAttempt: timestamp("next_payment_attempt", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		customerName: varchar("customer_name", { length: 255 }),
+		customerEmail: varchar("customer_email", { length: 255 }),
+		customerPhone: varchar("customer_phone", { length: 20 }),
+		paymentToken: varchar("payment_token", { length: 255 }),
+		description: text("description"),
+		metadata: jsonb("metadata"),
+		finalizedAt: timestamp("finalized_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		paidAt: timestamp("paid_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		voidedAt: timestamp("voided_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		markedUncollectibleAt: timestamp("marked_uncollectible_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}).notNull(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.paymentIntentId],
+			foreignColumns: [paymentIntentSchema.id],
+			name: "invoices_payment_intent_id_payment_intents_id_fk",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.customerId],
+			foreignColumns: [customerSchema.id],
+			name: "invoices_customer_id_customers_id_fk_0",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.subscriptionId],
+			foreignColumns: [subscriptionSchema.id],
+			name: "invoices_subscription_id_subscriptions_id_fk_1",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.paymentMethodId],
+			foreignColumns: [paymentMethodSchema.id],
+			name: "invoices_payment_method_id_payment_methods_id_fk_2",
+		}).onDelete("set null"),
+		index("invoices_customer_status_idx").on(table.customerId, table.status),
+		index("invoices_payment_intent_idx").on(table.paymentIntentId),
+		index("invoices_subscription_idx").on(table.subscriptionId),
+		index("invoices_status_idx").on(table.status),
+		index("invoices_due_date_idx").on(table.dueDate, table.status),
+		index("invoices_next_attempt_idx").on(
+			table.nextPaymentAttempt,
+			table.status,
+		),
+		uniqueIndex("invoices_number_idx").on(table.number),
+		uniqueIndex("invoices_payment_token_idx")
+			.on(table.paymentToken)
+			.where(sql.raw('"payment_token" IS NOT NULL')),
+		uniqueIndex("invoices_subscription_period_idx")
+			.on(table.subscriptionId, table.periodStart)
+			.where(
+				sql.raw(
+					'("subscription_id" IS NOT NULL) AND ("period_start" IS NOT NULL) AND ("status" != \'VOID\')',
+				),
+			),
+		check("invoices_subtotal_non_negative_check", sql.raw('"subtotal" >= 0')),
+		check("invoices_tax_non_negative_check", sql.raw('"tax" >= 0')),
+		check("invoices_discount_non_negative_check", sql.raw('"discount" >= 0')),
+		check("invoices_total_non_negative_check", sql.raw('"total" >= 0')),
+		check(
+			"invoices_amount_due_non_negative_check",
+			sql.raw('"amount_due" >= 0'),
+		),
+		check(
+			"invoices_amount_paid_check",
+			sql.raw('("amount_paid" >= 0) AND ("amount_paid" <= "total")'),
+		),
+		check(
+			"invoices_period_range_check",
+			sql.raw(
+				'("period_start" IS NULL) OR ("period_end" IS NULL) OR ("period_start" < "period_end")',
+			),
+		),
+	],
+);
+
+export const paymentIntentSchema: any = pgTable(
+	"payment_intents",
+	{
+		id: uuid("id")
+			.primaryKey()
+			.notNull()
+			.$defaultFn(() => uuidv7()),
+		customerId: uuid("customer_id").notNull(),
+		amount: integer("amount").notNull(),
+		currency: currencyType("currency").notNull().default("KES"),
+		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
+		paymentProvider: providerType("payment_provider")
+			.notNull()
+			.default("DARAJA"),
+		status: paymentIntentStatus("status")
+			.notNull()
+			.default("REQUIRES_CONFIRMATION"),
+		subscriptionId: uuid("subscription_id"),
+		invoiceId: uuid("invoice_id"),
+		providerTransactionId: varchar("provider_transaction_id", { length: 255 }),
+		providerMetadata: jsonb("provider_metadata"),
+		idempotencyKey: varchar("idempotency_key", { length: 255 }),
+		description: text("description"),
+		lastError: jsonb("last_error"),
+		metadata: jsonb("metadata"),
+		completedAt: timestamp("completed_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		canceledAt: timestamp("canceled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		createdAt: timestamp("created_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		})
+			.notNull()
+			.defaultNow(),
+	},
+	(table) => [
+		foreignKey({
+			columns: [table.customerId],
+			foreignColumns: [customerSchema.id],
+			name: "payment_intents_customer_id_customers_id_fk_0",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.subscriptionId],
+			foreignColumns: [subscriptionSchema.id],
+			name: "payment_intents_subscription_id_subscriptions_id_fk_1",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.invoiceId],
+			foreignColumns: [invoiceSchema.id],
+			name: "payment_intents_invoice_id_invoices_id_fk_2",
+		}).onDelete("set null"),
+		index("payment_intent_customer_idx").on(table.customerId),
+		index("payment_intent_status_idx").on(table.status, table.createdAt),
+		index("payment_intent_invoice_idx").on(table.invoiceId),
+		index("payment_intent_subscription_idx").on(table.subscriptionId),
+		index("payment_intent_customer_status_idx").on(
+			table.customerId,
+			table.status,
+		),
+		uniqueIndex("payment_intent_idempotency_key_idx")
+			.on(table.idempotencyKey)
+			.where(sql.raw('"idempotency_key" IS NOT NULL')),
+		uniqueIndex("payment_intent_provider_transaction_idx")
+			.on(table.providerTransactionId)
+			.where(sql.raw('"provider_transaction_id" IS NOT NULL')),
+		uniqueIndex("payment_intent_open_invoice_idx")
+			.on(table.invoiceId)
+			.where(
+				sql.raw(
+					"(\"invoice_id\" IS NOT NULL) AND (\"status\" IN ('REQUIRES_CONFIRMATION', 'PROCESSING', 'REQUIRES_ACTION'))",
+				),
+			),
+		check("payment_intent_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"payment_intent_completed_at_check",
+			sql.raw(
+				'(("status" = \'SUCCEEDED\') != true) OR (("completed_at" IS NOT NULL))',
+			),
+		),
+		check(
+			"payment_intent_canceled_at_check",
+			sql.raw(
+				'(("status" = \'CANCELED\') != true) OR (("canceled_at" IS NOT NULL))',
+			),
+		),
+	],
+);
