@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Removed a dead commented-out rate-limit options block.
- * - Removed the now-unused `RateLimiters` import.
- */
-
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
 import type { ConnectionOptions } from "bullmq";

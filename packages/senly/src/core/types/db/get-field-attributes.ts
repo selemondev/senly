@@ -5,11 +5,6 @@ import { initGetDefaultFieldName } from "./get-default-field-name";
 import { initGetDefaultModelName } from "./get-default-model-name";
 import { initGetIdField } from "./get-id-field";
 
-/**
- * Refactor notes:
- * - Collapsed the field-attribute resolver to the minimal equivalent form.
- * - Kept the synthetic `id` field injection behavior unchanged.
- */
 export const initGetFieldAttributes = ({
 	schema,
 	options,

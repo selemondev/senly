@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated where-clause normalization into small helpers.
- * - Removed repeated nested awaits around adapter context resolution.
- * - Kept adapter operation behavior unchanged.
- */
 import { getCurrentAdapter } from "@/core/context";
 import type {
 	DBAdapter,

@@ -1,7 +1,3 @@
-/**
- * Refactor notes:
- * - Switched the Daraja client dependency to a type-only import.
- */
 import type { createDarajaClient } from "../client";
 
 export type TokenData = {

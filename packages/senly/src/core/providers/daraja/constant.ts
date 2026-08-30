@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Dropped the redundant return-await wrapper in token resolution.
- * - Kept token caching and refresh behavior unchanged.
- */
-
 import { Buffer } from "node:buffer";
 import { ApiError } from "@senly/errors";
 import { ENV } from "@senly/std-env";

@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed the final branch of the async-local-storage loader.
- * - Kept polyfill behavior unchanged.
- */
 import type { AsyncLocalStorage } from "node:async_hooks";
 
 /**

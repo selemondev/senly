@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level helper function to a shorter equivalent.
- * - Kept invoice route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import { transitionInvoice } from "@senly/machines/invoice/invoice.transition.machine";
 import type { InvoiceStatus } from "@senly/shared";

@@ -1,10 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { APIError as BaseAPIError } from "better-call";
 
-/**
- * Refactor notes:
- * - Reduced the API-error type guard to the minimal equivalent form.
- */
 type APIErrorWithHeaders = {
 	statusCode: number;
 	headers?: HeadersInit;
