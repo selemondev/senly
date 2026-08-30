@@ -126,8 +126,6 @@ export interface SchemaIR {
 	readonly plugins: readonly PluginMeta[];
 }
 
-// --- toDrizzleIR — lower the canonical IR to the Drizzle compile target -----
-
 export interface ToDrizzleIROptions {
 	/** Target dialect; check/predicate expressions are rendered against it. */
 	dialect: Dialect;
