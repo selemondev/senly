@@ -1,0 +1,1206 @@
+/**
+ * Refactor notes:
+ * - Reduced a small top-level helper function to a shorter equivalent.
+ * - Kept subscription-item route behavior unchanged.
+ */
+
+import { ApiError } from "@senly/errors";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import type {
+	SenlyApiEventMeta,
+	SenlyErrorEventMeta,
+	SenlyRequestEventMeta,
+} from "@/core/api/utils/event-schema";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	errorSchema,
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { getDurationMs } from "@/core/api/utils/request-timing";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import type {
+	SubscriptionItemCreateRequest,
+	SubscriptionItemDeleteResponse,
+	SubscriptionItemListRequest,
+	SubscriptionItemsResponse,
+	SubscriptionItemUpdateRequest,
+	SubscriptionResponse,
+} from "@/core/schemas";
+import {
+	subscriptionItemCreateSchema,
+	subscriptionItemListSchema,
+	subscriptionItemUpdateSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+type SubscriptionItemRouteContext = {
+	context: PaymentContext & { requestId?: string };
+	request?: Request;
+};
+
+const getSubscriptionItemRequestMeta = (
+	ctx: SubscriptionItemRouteContext,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+): SenlyRequestEventMeta => {
+	return {
+		requestId: ctx.context.requestId ?? null,
+		method: ctx.request?.method ?? null,
+		route,
+		statusCode,
+		durationMs: getDurationMs(startedAt),
+		userAgent: ctx.request?.headers.get("user-agent") ?? null,
+		forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
+		realIp: ctx.request?.headers.get("x-real-ip") ?? null,
+	};
+};
+
+const getSubscriptionItemApiEventMeta = (
+	event?: {
+		id: string;
+		type: string;
+		object_type?: string | null;
+		object_id?: string | null;
+		api_version?: string | null;
+	} | null,
+): SenlyApiEventMeta | null =>
+	event
+		? {
+				id: event.id,
+				type: event.type,
+				objectType: event.object_type ?? null,
+				objectId: event.object_id ?? null,
+				apiVersion: event.api_version ?? null,
+			}
+		: null;
+
+const getSubscriptionItemErrorMeta = (error: unknown): SenlyErrorEventMeta => {
+	if (error instanceof ApiError) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: error.errorCode,
+			statusCode: Number(error.statusCode),
+		};
+	}
+
+	if (error instanceof Error) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: "INTERNAL_SERVER_ERROR",
+			statusCode: 500,
+		};
+	}
+
+	return {
+		name: "Error",
+		message: String(error),
+		code: "INTERNAL_SERVER_ERROR",
+		statusCode: 500,
+	};
+};
+
+const emitSubscriptionItemFailure = (
+	ctx: SubscriptionItemRouteContext,
+	options: {
+		type: string;
+		route: string;
+		startedAt: number;
+		error: unknown;
+		itemId?: string | null;
+		input?: Record<string, unknown>;
+	},
+) => {
+	const errorMeta = getSubscriptionItemErrorMeta(options.error);
+
+	emitEvent(ctx.context, {
+		type: options.type,
+		data: buildEventData({
+			domain: "subscription_item",
+			action: options.type.replace(/^subscription_item\./, ""),
+			outcome: "failed",
+			resource: options.itemId ? { id: options.itemId } : null,
+			request: getSubscriptionItemRequestMeta(
+				ctx,
+				options.route,
+				options.startedAt,
+				errorMeta.statusCode,
+			),
+			details: {
+				input: options.input ?? null,
+			},
+			error: errorMeta,
+		}),
+	});
+};
+
+const ensureSubscriptionModifiable = (subscription: SubscriptionResponse) => {
+	if (subscription.status !== "ACTIVE" && subscription.status !== "TRIALING") {
+		throw new ApiError(
+			`Subscription '${subscription.id}' is '${subscription.status}' and cannot be modified`,
+			"SUBSCRIPTION_NOT_ACTIVE",
+			400,
+		);
+	}
+};
+
+const ensureRecurringActivePrice = async (
+	ctx: SubscriptionItemRouteContext,
+	priceId: string,
+) => {
+	const price = await ctx.context.internalAdapter.findPriceById(priceId);
+
+	if (!price) {
+		throw new ApiError(`Price '${priceId}' not found`, "PRICE_NOT_FOUND", 404);
+	}
+
+	if (!price.active) {
+		throw new ApiError(
+			`Price '${priceId}' is not active`,
+			"PRICE_NOT_ACTIVE",
+			400,
+		);
+	}
+
+	if (!["RECURRING", "METERED"].includes(price.type)) {
+		throw new ApiError(
+			`Price '${priceId}' has no recurring billing cadence. Subscription items require recurring or metered prices.`,
+			"PRICE_NOT_RECURRING",
+			400,
+		);
+	}
+
+	if (!price.billing_interval) {
+		throw new ApiError(
+			`Price '${priceId}' is missing billing interval`,
+			"PRICE_NOT_RECURRING",
+			400,
+		);
+	}
+
+	return price;
+};
+
+const ensureSubscriptionItemCadence = (
+	subscription: SubscriptionResponse,
+	candidatePrice: Awaited<ReturnType<typeof ensureRecurringActivePrice>>,
+	currentItemId?: string,
+) => {
+	const siblingItem = currentItemId
+		? subscription.items.find((item) => item.id !== currentItemId)
+		: null;
+	const currentItem = currentItemId
+		? subscription.items.find((item) => item.id === currentItemId)
+		: null;
+	const referenceItem = siblingItem ?? currentItem ?? subscription.items[0];
+
+	if (!referenceItem) {
+		return;
+	}
+
+	const referencePrice = referenceItem.price;
+	const referenceIntervalCount = referencePrice.billing_interval_count ?? 1;
+	const candidateIntervalCount = candidatePrice.billing_interval_count ?? 1;
+
+	if (
+		referencePrice.billing_interval !== candidatePrice.billing_interval ||
+		referenceIntervalCount !== candidateIntervalCount
+	) {
+		throw new ApiError(
+			`Price '${candidatePrice.id}' billing interval does not match the subscription cadence`,
+			"PRICE_BILLING_INTERVAL_MISMATCH",
+			400,
+		);
+	}
+};
+
+export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_items",
+		{
+			method: "POST",
+			operationId: "createSubscriptionItem",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: subscriptionItemCreateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as SubscriptionItemCreateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										subscription_id: {
+											type: "string",
+											format: "uuid",
+										},
+										price_id: {
+											type: "string",
+											format: "uuid",
+										},
+										quantity: {
+											type: "integer",
+											minimum: 1,
+											default: 1,
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												oneOf: [{ type: "string" }, { type: "number" }],
+											},
+										},
+									},
+									required: ["subscription_id", "price_id"],
+								},
+							},
+						},
+					},
+					responses: {
+						"201": {
+							description: "Subscription item created successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/SubscriptionItem",
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_NOT_RECURRING",
+										"PRICE_NOT_ACTIVE",
+										"SUBSCRIPTION_NOT_ACTIVE",
+										"PRICE_BILLING_INTERVAL_MISMATCH",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Resource not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_NOT_FOUND",
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/subscription_items";
+			const { subscription_id, price_id, quantity, metadata } = ctx.body;
+
+			try {
+				const subscription =
+					await ctx.context.internalAdapter.findSubscriptionById(
+						subscription_id,
+					);
+
+				if (!subscription) {
+					throw new ApiError(
+						`No subscription found with id: '${subscription_id}'`,
+						"SUBSCRIPTION_NOT_FOUND",
+						404,
+					);
+				}
+
+				ensureSubscriptionModifiable(subscription);
+
+				const price = await ensureRecurringActivePrice(ctx, price_id);
+				ensureSubscriptionItemCadence(subscription, price);
+
+				const { result, event } =
+					await atomicStateChange<SubscriptionItemsResponse>(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: () =>
+								ctx.context.internalAdapter.createSubscriptionItem({
+									subscription_id,
+									price_id,
+									quantity: quantity ?? 1,
+									metadata,
+								}),
+							event: (item) => ({
+								type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+								data: { subscription_item: item },
+								object_type: "subscription_item",
+								object_id: item.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+									item.id,
+								),
+							}),
+							afterEvent: async ({ result: item, event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.CREATE,
+									actor_type: AuditActor.API,
+									object_type: "subscription_item",
+									object_id: item.id,
+									changes: { after: item },
+									api_version: event.api_version,
+									ip_address:
+										ctx.request?.headers.get("x-forwarded-for") ??
+										ctx.request?.headers.get("x-real-ip") ??
+										undefined,
+									user_agent:
+										ctx.request?.headers.get("user-agent") ?? undefined,
+									metadata: { request_id: ctx.context.requestId },
+								});
+							},
+						},
+					);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "subscription_item.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "subscription_item.created",
+							data: buildEventData({
+								domain: "subscription_item",
+								action: "created",
+								resource: result,
+								request: getSubscriptionItemRequestMeta(
+									ctx,
+									route,
+									startedAt,
+									201,
+								),
+								apiEvent: getSubscriptionItemApiEventMeta(event),
+								related: {
+									subscription: {
+										id: subscription.id,
+										status: subscription.status,
+									},
+									price: {
+										id: price.id,
+										billing_interval: price.billing_interval,
+										billing_interval_count: price.billing_interval_count,
+									},
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				emitSubscriptionItemFailure(ctx, {
+					type: "subscription_item.create_failed",
+					route,
+					startedAt,
+					error,
+					input: ctx.body,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_items/:id",
+		{
+			method: "GET",
+			operationId: "retrieveSubscriptionItem",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					description: "Retrieve a subscription item by its ID.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Subscription item retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/SubscriptionItem",
+									},
+								},
+							},
+						},
+						"404": {
+							description: "Subscription item not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_ITEM_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/subscription_items/:id";
+
+			try {
+				const { id } = ctx.params;
+				const item =
+					await ctx.context.internalAdapter.findSubscriptionItemById(id);
+
+				if (!item) {
+					throw new ApiError(
+						`No subscription item found with id: '${id}'`,
+						"SUBSCRIPTION_ITEM_NOT_FOUND",
+						404,
+					);
+				}
+
+				emitEvent(ctx.context, {
+					type: "subscription_item.retrieved",
+					data: buildEventData({
+						domain: "subscription_item",
+						action: "retrieved",
+						resource: item,
+						request: getSubscriptionItemRequestMeta(ctx, route, startedAt, 200),
+					}),
+				});
+
+				return ctx.json(item, { status: 200 });
+			} catch (error) {
+				emitSubscriptionItemFailure(ctx, {
+					type: "subscription_item.retrieve_failed",
+					route,
+					startedAt,
+					error,
+					itemId: ctx.params.id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_items/:id",
+		{
+			method: "PUT",
+			operationId: "updateSubscriptionItem",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			body: subscriptionItemUpdateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as SubscriptionItemUpdateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										price_id: {
+											type: "string",
+											format: "uuid",
+										},
+										quantity: {
+											type: "integer",
+											minimum: 1,
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												oneOf: [{ type: "string" }, { type: "number" }],
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Subscription item updated successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/SubscriptionItem",
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_NOT_RECURRING",
+										"PRICE_NOT_ACTIVE",
+										"SUBSCRIPTION_NOT_ACTIVE",
+										"PRICE_BILLING_INTERVAL_MISMATCH",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Resource not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_ITEM_NOT_FOUND",
+										"SUBSCRIPTION_NOT_FOUND",
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/subscription_items/:id";
+			const { id } = ctx.params;
+			const { price_id, quantity, metadata } = ctx.body;
+
+			try {
+				const existing =
+					await ctx.context.internalAdapter.findSubscriptionItemById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No subscription item found with id: '${id}'`,
+						"SUBSCRIPTION_ITEM_NOT_FOUND",
+						404,
+					);
+				}
+
+				const subscription =
+					await ctx.context.internalAdapter.findSubscriptionById(
+						existing.subscription_id,
+					);
+
+				if (!subscription) {
+					throw new ApiError(
+						`No subscription found with id: '${existing.subscription_id}'`,
+						"SUBSCRIPTION_NOT_FOUND",
+						404,
+					);
+				}
+
+				ensureSubscriptionModifiable(subscription);
+
+				let nextPrice = null;
+				if (price_id) {
+					nextPrice = await ensureRecurringActivePrice(ctx, price_id);
+					ensureSubscriptionItemCadence(subscription, nextPrice, existing.id);
+				}
+
+				const previousAttributes: Record<string, unknown> = {};
+				if (price_id !== undefined) {
+					previousAttributes.price_id = existing.price_id;
+				}
+				if (quantity !== undefined) {
+					previousAttributes.quantity = existing.quantity;
+				}
+				if (metadata !== undefined) {
+					previousAttributes.metadata = existing.metadata;
+				}
+
+				const { result, event } =
+					await atomicStateChange<SubscriptionItemsResponse>(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: () =>
+								ctx.context.internalAdapter.updateSubscriptionItem(id, {
+									price_id,
+									quantity,
+									metadata,
+								}),
+							event: (item) => ({
+								type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+								data: {
+									subscription_item: item,
+									previous_attributes: previousAttributes,
+								},
+								object_type: "subscription_item",
+								object_id: item.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+									item.id,
+								),
+							}),
+							afterEvent: async ({ result: item, event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.UPDATE,
+									actor_type: AuditActor.API,
+									object_type: "subscription_item",
+									object_id: item.id,
+									changes: {
+										before: previousAttributes,
+										after: item,
+									},
+									api_version: event.api_version,
+									ip_address:
+										ctx.request?.headers.get("x-forwarded-for") ??
+										ctx.request?.headers.get("x-real-ip") ??
+										undefined,
+									user_agent:
+										ctx.request?.headers.get("user-agent") ?? undefined,
+									metadata: { request_id: ctx.context.requestId },
+								});
+							},
+						},
+					);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "subscription_item.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "subscription_item.updated",
+							data: buildEventData({
+								domain: "subscription_item",
+								action: "updated",
+								resource: result,
+								request: getSubscriptionItemRequestMeta(
+									ctx,
+									route,
+									startedAt,
+									200,
+								),
+								apiEvent: getSubscriptionItemApiEventMeta(event),
+								details: {
+									previousAttributes,
+									nextPrice: nextPrice
+										? {
+												id: nextPrice.id,
+												billing_interval: nextPrice.billing_interval,
+												billing_interval_count:
+													nextPrice.billing_interval_count,
+											}
+										: null,
+								},
+								related: {
+									subscription: {
+										id: subscription.id,
+										status: subscription.status,
+									},
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitSubscriptionItemFailure(ctx, {
+					type: "subscription_item.update_failed",
+					route,
+					startedAt,
+					error,
+					itemId: id,
+					input: ctx.body,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_items/:id",
+		{
+			method: "DELETE",
+			operationId: "deleteSubscriptionItem",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			metadata: {
+				openapi: openapi({
+					description:
+						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Subscription item deleted successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											id: { type: "string" },
+											object: {
+												type: "string",
+												enum: ["subscription_item"],
+											},
+											deleted: { type: "boolean", enum: [true] },
+										},
+										required: ["id", "object", "deleted"],
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Cannot delete the last item",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LAST_ITEM",
+										"SUBSCRIPTION_NOT_ACTIVE",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Subscription item not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_ITEM_NOT_FOUND",
+										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/subscription_items/:id";
+
+			try {
+				const { id } = ctx.params;
+				const existing =
+					await ctx.context.internalAdapter.findSubscriptionItemById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No subscription item found with id: '${id}'`,
+						"SUBSCRIPTION_ITEM_NOT_FOUND",
+						404,
+					);
+				}
+
+				const subscription =
+					await ctx.context.internalAdapter.findSubscriptionById(
+						existing.subscription_id,
+					);
+
+				if (!subscription) {
+					throw new ApiError(
+						`No subscription found with id: '${existing.subscription_id}'`,
+						"SUBSCRIPTION_NOT_FOUND",
+						404,
+					);
+				}
+
+				ensureSubscriptionModifiable(subscription);
+
+				const { result, event } =
+					await atomicStateChange<SubscriptionItemDeleteResponse>(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: async () => {
+								const siblingItems =
+									await ctx.context.internalAdapter.findSubscriptionItemsBySubscription(
+										existing.subscription_id,
+									);
+
+								if (siblingItems.length <= 1) {
+									throw new ApiError(
+										"Cannot delete the last item on a subscription. Cancel the subscription instead.",
+										"LAST_ITEM",
+										400,
+									);
+								}
+
+								return ctx.context.internalAdapter.deleteSubscriptionItem(id);
+							},
+							event: () => ({
+								type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+								data: {
+									subscription_item: {
+										id: existing.id,
+										object: "subscription_item" as const,
+										deleted: true as const,
+									},
+								},
+								object_type: "subscription_item",
+								object_id: id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+									id,
+								),
+							}),
+							afterEvent: async ({ event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.DELETE,
+									actor_type: AuditActor.API,
+									object_type: "subscription_item",
+									object_id: id,
+									changes: { before: existing },
+									api_version: event.api_version,
+									ip_address:
+										ctx.request?.headers.get("x-forwarded-for") ??
+										ctx.request?.headers.get("x-real-ip") ??
+										undefined,
+									user_agent:
+										ctx.request?.headers.get("user-agent") ?? undefined,
+									metadata: { request_id: ctx.context.requestId },
+								});
+							},
+						},
+					);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "subscription_item.delete",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "subscription_item.deleted",
+							data: buildEventData({
+								domain: "subscription_item",
+								action: "deleted",
+								resource: result,
+								request: getSubscriptionItemRequestMeta(
+									ctx,
+									route,
+									startedAt,
+									200,
+								),
+								apiEvent: getSubscriptionItemApiEventMeta(event),
+								details: {
+									previous: existing,
+								},
+								related: {
+									subscription: {
+										id: subscription.id,
+										status: subscription.status,
+									},
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitSubscriptionItemFailure(ctx, {
+					type: "subscription_item.delete_failed",
+					route,
+					startedAt,
+					error,
+					itemId: ctx.params.id,
+				});
+				// Usage records reference subscription items with onDelete: restrict, so
+				// deleting an item that has recorded usage surfaces a raw FK violation.
+				// Map it to a clean 409 instead of leaking the constraint name.
+				const message = error instanceof Error ? error.message : String(error);
+				if (
+					message.includes(
+						"usage_records_subscription_item_id_subscription_items_id_fk_1",
+					) ||
+					message.includes(
+						"usage_records_subscription_id_subscriptions_id_fk_0",
+					)
+				) {
+					throw new ApiError(
+						"Subscription item has recorded usage and cannot be deleted",
+						"SUBSCRIPTION_ITEM_HAS_USAGE",
+						409,
+					);
+				}
+				throw error;
+			}
+		},
+	);
+
+export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_items",
+		{
+			method: "GET",
+			operationId: "listSubscriptionItems",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: subscriptionItemListSchema,
+			metadata: {
+				$Infer: {
+					query: {} as SubscriptionItemListRequest,
+				},
+				openapi: openapi({
+					description:
+						"List subscription items. Must filter by subscription_id.",
+					parameters: [
+						{
+							name: "subscription_id",
+							in: "query",
+							required: true,
+							schema: {
+								type: "string",
+								format: "uuid",
+							},
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: "10",
+							},
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+						{
+							name: "price_id",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "A paginated list of subscription items",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											object: { type: "string", enum: ["list"] },
+											data: {
+												type: "array",
+												items: {
+													$ref: "#/components/schemas/SubscriptionItem",
+												},
+											},
+											has_more: { type: "boolean" },
+											url: { type: "string" },
+										},
+										required: ["object", "data", "has_more", "url"],
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Missing required parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"MISSING_SUBSCRIPTION_ID",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/subscription_items";
+			const {
+				subscription_id,
+				price_id,
+				limit,
+				starting_after,
+				ending_before,
+			} = ctx.query;
+
+			try {
+				if (!subscription_id) {
+					throw new ApiError(
+						"subscription_id is required when listing subscription items",
+						"MISSING_SUBSCRIPTION_ID",
+						400,
+					);
+				}
+
+				const items = await ctx.context.internalAdapter.listSubscriptionItems(
+					limit,
+					starting_after,
+					ending_before,
+					{ subscription_id, price_id },
+				);
+
+				emitEvent(ctx.context, {
+					type: "subscription_item.listed",
+					data: buildEventData({
+						domain: "subscription_item",
+						action: "listed",
+						request: getSubscriptionItemRequestMeta(ctx, route, startedAt, 200),
+						details: {
+							filters: {
+								subscription_id,
+								price_id,
+								limit,
+								starting_after,
+								ending_before,
+							},
+							summary: {
+								count: items.data.length,
+								hasMore: items.has_more,
+							},
+						},
+					}),
+				});
+
+				return ctx.json(items, { status: 200 });
+			} catch (error) {
+				emitSubscriptionItemFailure(ctx, {
+					type: "subscription_item.list_failed",
+					route,
+					startedAt,
+					error,
+					input: {
+						subscription_id,
+						price_id,
+						limit,
+						starting_after,
+						ending_before,
+					},
+				});
+				throw error;
+			}
+		},
+	);

@@ -1,0 +1,199 @@
+import type { InternalQueues } from "../types/queues.interface";
+import { enqueueWebhookReconciliation } from "./queues/jobs";
+/**
+ * Registers all recurring/repeatable jobs.
+ * Call once after queue initialization.
+ *
+ * These are cron-like jobs that BullMQ manages —
+ * they fire on schedule and enqueue work into the appropriate queue.
+ */
+export const registerScheduledJobs = async (
+	queues: InternalQueues,
+): Promise<void> => {
+	await queues.webhook.upsertJobScheduler(
+		"webhook-reconcile-pending",
+		{
+			every: 60_000,
+		},
+		{
+			name: "reconcile-pending-webhooks",
+			data: { type: "reconcile_pending" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await enqueueWebhookReconciliation(queues).catch(() => null);
+
+	await queues.subscription.upsertJobScheduler(
+		"subscription-renewal-check",
+		{
+			every: 60_000,
+		},
+		{
+			name: "check-renewals",
+			data: { type: "renewal_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.subscription.upsertJobScheduler(
+		"subscription-trial-end-check",
+		{
+			every: 60_000,
+		},
+		{
+			name: "check-trial-ends",
+			data: { type: "trial_end_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.invoice.upsertJobScheduler(
+		"invoice-auto-finalize-check",
+		{
+			every: 5 * 60_000,
+		},
+		{
+			name: "check-auto-finalize",
+			data: { type: "auto_finalize_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.invoice.upsertJobScheduler(
+		"invoice-dunning-sweep",
+		{
+			every: 15 * 60_000,
+		},
+		{
+			name: "sweep-arrears-invoices",
+			data: { type: "invoice_dunning_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.payment.upsertJobScheduler(
+		"payment-status-poll",
+		{
+			every: 30_000,
+		},
+		{
+			name: "poll-stuck-payments",
+			data: { type: "status_poll" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.payment.upsertJobScheduler(
+		"refund-status-sweep",
+		{
+			every: 5 * 60_000,
+		},
+		{
+			name: "sweep-stale-refunds",
+			data: { type: "refund_status_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	// Inbound-C2B recovery sweep — opt-in. Only scheduled when a Pull nominated
+	// number is configured, so deployments without Pull access aren't polled.
+	if (process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim()) {
+		await queues.payment.upsertJobScheduler(
+			"pull-recovery-sweep",
+			{
+				every: 10 * 60_000,
+			},
+			{
+				name: "sweep-pulled-transactions",
+				data: { type: "pull_recovery_sweep" },
+				opts: {
+					removeOnComplete: true,
+					removeOnFail: { count: 100 },
+				},
+			},
+		);
+	}
+
+	await queues.payment.upsertJobScheduler(
+		"ledger-conservation-check",
+		{
+			every: 5 * 60_000,
+		},
+		{
+			name: "check-ledger-conservation",
+			data: { type: "ledger_conservation_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.subscription.upsertJobScheduler(
+		"dunning-retry-check",
+		{
+			every: 15 * 60_000,
+		},
+		{
+			name: "check-dunning-retries",
+			data: { type: "dunning_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.subscription.upsertJobScheduler(
+		"benefit-fulfillment-sweep",
+		{
+			every: 15 * 60_000,
+		},
+		{
+			name: "sweep-pending-benefit-fulfillments",
+			data: { type: "benefit_fulfillment_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+};
+
+export const removeScheduledJobs = async (
+	queues: InternalQueues,
+): Promise<void> => {
+	await queues.webhook.removeJobScheduler("webhook-reconcile-pending");
+	await queues.subscription.removeJobScheduler("subscription-renewal-check");
+	await queues.subscription.removeJobScheduler("subscription-trial-end-check");
+	await queues.subscription.removeJobScheduler("dunning-retry-check");
+	await queues.subscription.removeJobScheduler("benefit-fulfillment-sweep");
+	await queues.invoice.removeJobScheduler("invoice-auto-finalize-check");
+	await queues.invoice.removeJobScheduler("invoice-dunning-sweep");
+	await queues.payment.removeJobScheduler("payment-status-poll");
+	await queues.payment.removeJobScheduler("refund-status-sweep");
+	await queues.payment.removeJobScheduler("pull-recovery-sweep");
+	await queues.payment.removeJobScheduler("ledger-conservation-check");
+};

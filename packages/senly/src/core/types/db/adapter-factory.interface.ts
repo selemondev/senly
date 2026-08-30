@@ -1,0 +1,146 @@
+/**
+ * Refactor notes:
+ * - Removed the unused createAsIsTransaction helper.
+ * - Dropped redundant return-await wrappers in the adapter pass-through methods.
+ * - Kept adapter behavior unchanged.
+ */
+
+import { SenlyError } from "@senly/errors";
+import { getTables } from "@/core/db/get-tables";
+import type { SenlyOptions } from "../init";
+import type {
+	DBAdapter,
+	DBTransactionAdapter,
+	RequiredWhere,
+	Where,
+} from "./adapter";
+import type { CustomAdapter, SenlyDBSchema } from "./db.interface";
+
+export interface AdapterFactoryConfig {
+	adapterId: string;
+	adapterName?: string;
+	supportsNumericIds?: boolean | undefined;
+	supportsUUIDs?: boolean | undefined;
+	supportsJSON?: boolean | undefined;
+	supportsDates?: boolean | undefined;
+	supportsBooleans?: boolean | undefined;
+	supportsArrays?: boolean | undefined;
+	transaction?:
+		| false
+		| (<R>(callback: (trx: DBTransactionAdapter) => Promise<R>) => Promise<R>);
+}
+
+export interface AdapterFactoryOptions {
+	config: AdapterFactoryConfig;
+	adapter: AdapterFactoryCreator;
+}
+
+export type AdapterFactoryCreator = (context: {
+	options: SenlyOptions;
+	schema: SenlyDBSchema;
+}) => CustomAdapter;
+
+export type AdapterFactory = (options: SenlyOptions) => DBAdapter<SenlyOptions>;
+
+const normalizeWhere = (where: Where[]): RequiredWhere[] => {
+	return where.map((w) => {
+		const { field, value, operator = "eq", connector = "AND" } = w;
+
+		if (operator === "in" && !Array.isArray(value)) {
+			throw new SenlyError("Value must be an array when using 'in' operator");
+		}
+
+		return { field, value, operator, connector } satisfies RequiredWhere;
+	});
+};
+
+export const createAdapterFactory =
+	({
+		adapter: createAdapter,
+		config: cfg,
+	}: AdapterFactoryOptions): AdapterFactory =>
+	(options: SenlyOptions): DBAdapter => {
+		const schema = getTables();
+		const adapterInstance = createAdapter({ options, schema });
+		const transactionFn = cfg.transaction || null;
+
+		const adapter: DBAdapter = {
+			id: cfg.adapterId,
+			options: { adapterConfig: cfg, ...(adapterInstance.options ?? {}) },
+
+			transaction: async (cb) => {
+				if (transactionFn) return transactionFn(cb);
+				return cb(adapter);
+			},
+
+			create: async ({ data, model, forceAllowId = false }) => {
+				const input = { ...data };
+				if (!forceAllowId && "id" in input && input.id !== undefined) {
+					(input as { id?: unknown }).id = undefined;
+				}
+				return adapterInstance.create({ data: input, model });
+			},
+
+			findOne: async ({ model, where, select }) => {
+				return adapterInstance.findOne({
+					model,
+					where: normalizeWhere(where),
+					select,
+				});
+			},
+
+			findMany: async ({ model, where, limit = 100, sortBy, offset }) => {
+				return adapterInstance.findMany({
+					model,
+					where: where ? normalizeWhere(where) : undefined,
+					limit,
+					sortBy,
+					offset,
+				});
+			},
+
+			update: async ({ model, where, update }) => {
+				return adapterInstance.update({
+					model,
+					where: normalizeWhere(where),
+					update,
+				});
+			},
+
+			updateMany: async ({ model, where, update }) => {
+				return adapterInstance.updateMany({
+					model,
+					where: normalizeWhere(where),
+					update,
+				});
+			},
+
+			delete: async ({ model, where }) => {
+				await adapterInstance.delete({ model, where: normalizeWhere(where) });
+			},
+
+			deleteMany: async ({ model, where }) => {
+				return adapterInstance.deleteMany({
+					model,
+					where: normalizeWhere(where),
+				});
+			},
+
+			count: async ({ model, where }) => {
+				return adapterInstance.count({
+					model,
+					where: where ? normalizeWhere(where) : undefined,
+				});
+			},
+
+			countBy: async ({ model, where, groupBy }) => {
+				return adapterInstance.countBy({
+					model,
+					where: where ? normalizeWhere(where) : undefined,
+					groupBy,
+				});
+			},
+		};
+
+		return adapter;
+	};

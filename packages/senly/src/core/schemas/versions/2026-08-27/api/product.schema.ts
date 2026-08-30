@@ -1,0 +1,189 @@
+/**
+ * Refactor notes:
+ * - Reused shared marketing-feature, package-dimensions, and transform-quantity schemas.
+ * - Kept the validation contract unchanged.
+ */
+
+import {
+	BillingInterval,
+	Currency,
+	Model,
+	Price,
+	Product,
+	TransformQuantityRound,
+	UsageAggregation,
+} from "@senly/shared";
+import * as z from "zod";
+import { metadataSchema } from "@/core/utils/metadata";
+import { priceResponseSchema } from "./price.schema";
+
+const MetadataSchema = metadataSchema;
+const SenlyProductIdSchema = z.string().regex(/^prod_[0-9a-f-]+$/i);
+const SenlyPriceIdSchema = z.string().regex(/^price_[0-9a-f-]+$/i);
+const SenlyMeterIdSchema = z.string().regex(/^mtr_[0-9a-f-]+$/i);
+const CurrencySchema = z.enum(Object.values(Currency) as [string, ...string[]]);
+const PriceTypeSchema = z.enum(Object.values(Price) as [string, ...string[]]);
+const PricingModelSchema = z.enum(
+	Object.values(Model) as [string, ...string[]],
+);
+const BillingIntervalSchema = z.enum(
+	Object.values(BillingInterval) as [string, ...string[]],
+);
+const UsageAggregationSchema = z.enum(
+	Object.values(UsageAggregation) as [string, ...string[]],
+);
+const ProductTypeSchema = z.enum(
+	Object.values(Product) as [string, ...string[]],
+);
+const TransformQuantityRoundSchema = z
+	.enum(Object.values(TransformQuantityRound) as [string, ...string[]])
+	.default(TransformQuantityRound.UP);
+const TransformQuantitySchema = z.object({
+	divide_by: z.number().positive(),
+	round: TransformQuantityRoundSchema,
+});
+const MarketingFeatureSchema = z.object({ name: z.string() });
+const PackageDimensionsSchema = z.object({
+	height: z.number().positive(),
+	length: z.number().positive(),
+	weight: z.number().positive(),
+	width: z.number().positive(),
+});
+const PackageDimensionsResponseSchema = z.object({
+	height: z.number(),
+	length: z.number(),
+	weight: z.number(),
+	width: z.number(),
+});
+
+export const defaultPriceDataSchema = z
+	.object({
+		unit_amount: z.number().int().min(0),
+		currency: CurrencySchema.default(Currency.KES),
+		type: PriceTypeSchema.default(Price.ONE_TIME),
+		pricing_model: PricingModelSchema.default(Model.FLAT),
+		meter_id: SenlyMeterIdSchema.optional(),
+		billing_interval: BillingIntervalSchema.optional(),
+		billing_interval_count: z.number().int().positive().optional(),
+		trial_period_days: z.number().int().min(0).optional(),
+		usage_aggregation: UsageAggregationSchema.optional(),
+		transform_quantity: TransformQuantitySchema.optional(),
+		metadata: MetadataSchema.optional(),
+	})
+	.refine(
+		(data) =>
+			data.type === Price.METERED
+				? data.meter_id !== undefined
+				: data.meter_id === undefined,
+		{ message: "meter_id is required only for METERED prices" },
+	)
+	.refine(
+		(data) =>
+			![Price.RECURRING, Price.METERED].includes(data.type as Price) ||
+			(data.billing_interval && data.billing_interval_count),
+		{
+			message:
+				"billing_interval and billing_interval_count required for recurring and metered prices",
+		},
+	);
+
+export const productCreateRequestSchema = z.object({
+	name: z.string().min(1).max(255),
+	description: z.string().optional(),
+	images: z.array(z.url()).optional(),
+	type: ProductTypeSchema.default(Product.SERVICE),
+	active: z.boolean().default(true),
+	metadata: MetadataSchema.optional(),
+	marketing_features: z.array(MarketingFeatureSchema).optional(),
+	package_dimensions: PackageDimensionsSchema.optional(),
+	shippable: z.boolean().optional(),
+	url: z.url().optional(),
+	default_price_data: defaultPriceDataSchema.optional(),
+	tax: z.number().positive().optional(),
+});
+
+export const productRetrieveRequestSchema = z.object({
+	id: SenlyProductIdSchema,
+});
+
+export const productUpdateRequestSchema = z
+	.object({
+		name: z.string().min(1).max(255).optional(),
+		description: z.string().optional(),
+		images: z.array(z.url()).optional(),
+		type: ProductTypeSchema.optional(),
+		active: z.boolean().optional(),
+		metadata: MetadataSchema.optional(),
+		marketing_features: z.array(MarketingFeatureSchema).optional(),
+		package_dimensions: PackageDimensionsSchema.nullable().optional(),
+		shippable: z.boolean().optional(),
+		default_price: SenlyPriceIdSchema.optional(),
+		default_price_data: defaultPriceDataSchema.optional(),
+		url: z.url().nullable().optional(),
+	})
+	.refine((data) => !(data.default_price && data.default_price_data), {
+		message: "default_price and default_price_data are mutually exclusive",
+	})
+	.refine((data) => Object.values(data).some((val) => val !== undefined), {
+		message: "At least one field must be provided",
+	});
+
+export const productDeleteRequestSchema = z.object({
+	id: SenlyProductIdSchema,
+});
+
+export const productListRequestSchema = z
+	.object({
+		active: z.boolean().optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: SenlyProductIdSchema.optional(),
+		ending_before: SenlyProductIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
+export const productResponseSchema = z.object({
+	id: SenlyProductIdSchema,
+	object: z.literal("product"),
+	name: z.string(),
+	description: z.string().nullable(),
+	type: ProductTypeSchema.nullable(),
+	images: z.array(z.string()),
+	active: z.boolean(),
+	metadata: MetadataSchema,
+	marketing_features: z.array(MarketingFeatureSchema).nullable(),
+	package_dimensions: PackageDimensionsResponseSchema.nullable(),
+	shippable: z.boolean(),
+	url: z.string().nullable(),
+	default_price: priceResponseSchema.nullable(),
+	deleted: z.boolean(),
+	deleted_at: z.number().int().nullable(),
+	created_at: z.number().int(),
+	updated_at: z.number().int().nullable(),
+});
+
+export const productListResponseSchema = z.object({
+	object: z.literal("list"),
+	data: z.array(productResponseSchema),
+	has_more: z.boolean(),
+	url: z.string(),
+});
+
+export const productDeleteResponseSchema = z.object({
+	id: SenlyProductIdSchema,
+	object: z.literal("product"),
+	deleted: z.literal(true),
+});
+
+export type DefaultPriceData = z.infer<typeof defaultPriceDataSchema>;
+export type ProductCreateRequest = z.infer<typeof productCreateRequestSchema>;
+export type ProductRetrieveRequest = z.infer<
+	typeof productRetrieveRequestSchema
+>;
+export type ProductUpdateRequest = z.infer<typeof productUpdateRequestSchema>;
+export type ProductDeleteRequest = z.infer<typeof productDeleteRequestSchema>;
+export type ProductListRequest = z.infer<typeof productListRequestSchema>;
+export type ProductResponse = z.infer<typeof productResponseSchema>;
+export type ProductListResponse = z.infer<typeof productListResponseSchema>;
+export type ProductDeleteResponse = z.infer<typeof productDeleteResponseSchema>;

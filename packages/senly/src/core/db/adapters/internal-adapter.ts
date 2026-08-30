@@ -1,0 +1,9652 @@
+/**
+ * Refactor notes:
+ * - Collapsed repeated customer row-to-response mapping into one helper.
+ * - Removed redundant transaction-wrapper awaits in a few adapter methods.
+ * - Kept the customer adapter behavior and response shapes unchanged.
+ */
+
+import { ApiError, CodedError } from "@senly/errors";
+import type {
+	AuditAction,
+	AuditActor,
+	BillingInterval,
+	CheckoutSessionMode,
+	Currency,
+	Discount,
+	Price,
+	Product,
+	Providers,
+	RefundReason,
+	UsageAggregation,
+} from "@senly/shared";
+import {
+	AgentQuoteStatus,
+	BenefitFulfillmentStatus,
+	CheckoutSessionStatus,
+	CollectionMethod,
+	EventsEnum,
+	InvoiceStatus,
+	Model,
+	PauseBehavior,
+	PaymentIntentStatus,
+	PaymentProviders,
+	ProrationBehavior,
+	RefundStatus,
+	SubscriptionScheduleStatus,
+	SubscriptionStatus,
+	WebHookStatus,
+	WebHookTrigger,
+	WebhookEventShape,
+} from "@senly/shared";
+import { uuidv7 } from "uuidv7";
+import { runWithTransaction } from "@/core/context";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type {
+	AgentAuthorizationPolicyResponse,
+	AgentIdentityCreateRequest,
+	AgentIdentityResponse,
+	AgentLineItemSnapshot,
+	AgentOrderApprovalListResponse,
+	AgentOrderApprovalResponse,
+	AgentOrderResponse,
+	AgentQuoteResponse,
+	AuditLogResponse,
+	BenefitFileResponse,
+	BenefitFulfillmentResponse,
+	BenefitGrantResponse,
+	BenefitListResponse,
+	BenefitOauthLinkResponse,
+	BenefitResponse,
+	CheckoutSessionResponse,
+	CustomerCreate,
+	CustomerDeleteResponse,
+	CustomerListResponse,
+	CustomerResponse,
+	CustomerUpdate,
+	DiscountCreateRequest,
+	DiscountRedemptionListResponse,
+	DiscountRedemptionResponse,
+	DiscountResponse,
+	DiscountUpdateRequest,
+	InvoiceCreateRequest,
+	InvoiceItemCreateRequest,
+	InvoiceItemsResponse,
+	InvoiceItemUpdateRequest,
+	InvoiceResponse,
+	LicenseKeyActivationListResponse,
+	LicenseKeyActivationResponse,
+	LicenseKeyListResponse,
+	LicenseKeyResponse,
+	MeterCreate,
+	MeterListResponse,
+	MeterResponse,
+	MeterUpdate,
+	MeterUsageResponse,
+	PaymentIntentResponse,
+	PaymentMethodCreateRequest,
+	PaymentMethodListResponse,
+	PaymentMethodResponse,
+	PriceDeleteResponse,
+	PriceListResponse,
+	PriceResponse,
+	PriceTierCreateRequest,
+	PriceTierListResponse,
+	PriceTierResponse,
+	PriceUpdateRequest,
+	ProductBenefitResponse,
+	ProductCreateRequest,
+	ProductDeleteResponse,
+	ProductListResponse,
+	ProductResponse,
+	ProductUpdateRequest,
+	RefundResponse,
+	SubscriptionCancelRequest,
+	SubscriptionCreateRequest,
+	SubscriptionItemResponse,
+	SubscriptionListResponse,
+	SubscriptionPauseRequest,
+	SubscriptionResponse,
+	SubscriptionResumeRequest,
+	SubscriptionScheduleResponse,
+	SubscriptionSeatListResponse,
+	SubscriptionSeatResponse,
+	SubscriptionUpdateRequest,
+	TransactionResponse,
+	UsageEventCreate,
+	UsageEventListResponse,
+	UsageEventResponse,
+	UsageRecordResponse,
+	WebhookDeliveryResponse,
+	WebhookEndpointCreateRequest,
+	WebhookEndpointResponse,
+} from "@/core/schemas";
+import {
+	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
+	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
+	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+} from "@/core/subscriptions/proration";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type {
+	DbAgentAuthorizationPolicy,
+	DbAgentIdentity,
+	DbAgentOrder,
+	DbAgentOrderApproval,
+	DbAgentQuote,
+	DbAuditLog,
+	DbBenefit,
+	DbBenefitFile,
+	DbBenefitFulfillment,
+	DbBenefitGrant,
+	DbBenefitOauthLink,
+	DbCheckoutSession,
+	DbCheckoutSessionLineItem,
+	DbCustomer,
+	DbCustomerInsert,
+	DbCustomerMeterCreditBalance,
+	DbDiscount,
+	DbDiscountRedemption,
+	DbEvent,
+	DbIdempotencyRecord,
+	DbInvoice,
+	DbInvoiceLineItem,
+	DbLicenseKey,
+	DbLicenseKeyActivation,
+	DbMeter,
+	DbPaymentIntent,
+	DbPaymentMethod,
+	DbPaymentReceipt,
+	DbPrice,
+	DbPriceInsert,
+	DbPriceTier,
+	DbProduct,
+	DbProviderEventRecord,
+	DbRefund,
+	DbSubscription,
+	DbSubscriptionItem,
+	DbSubscriptionSchedule,
+	DbSubscriptionSeat,
+	DbTransaction,
+	DbUsageEvent,
+	DbUsageRecord,
+	DbWebhookDelivery,
+	DbWebhookEndpoint,
+} from "@/core/types/db/schema/db";
+import type { SenlyOptions } from "@/core/types/init";
+import {
+	buildCheckoutSessionPath,
+	buildCheckoutSessionUrl,
+	generateCheckoutSessionPublicToken,
+	generatePublicToken,
+	normalizeCheckoutBasePath,
+	normalizeCheckoutBaseUrl,
+} from "@/core/utils/checkout-links";
+import type { Metadata } from "@/core/utils/metadata";
+import { getAdapterOperations } from "../hooks";
+import {
+	addPrefix,
+	generateInvoiceNumber,
+	stripPrefix,
+	toUnix,
+} from "../utils";
+import { createTransactionMethods } from "./internal/transactions";
+
+type UnknownRecord = Record<string, unknown>;
+
+type EventDataMap = {
+	[EventsEnum.AGENT_IDENTITY_CREATED]: {
+		agent_identity: AgentIdentityResponse;
+	};
+	[EventsEnum.AGENT_IDENTITY_UPDATED]: {
+		agent_identity: AgentIdentityResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED]: {
+		agent_authorization_policy: AgentAuthorizationPolicyResponse;
+	};
+	[EventsEnum.AGENT_AUTHORIZATION_POLICY_UPDATED]: {
+		agent_authorization_policy: AgentAuthorizationPolicyResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.AGENT_QUOTE_CREATED]: {
+		agent_quote: AgentQuoteResponse;
+	};
+	[EventsEnum.AGENT_QUOTE_UPDATED]: {
+		agent_quote: AgentQuoteResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.AGENT_ORDER_CREATED]: {
+		agent_order: AgentOrderResponse;
+	};
+	[EventsEnum.AGENT_ORDER_UPDATED]: {
+		agent_order: AgentOrderResponse;
+		previous_attributes: UnknownRecord;
+	};
+
+	[EventsEnum.CUSTOMER_CREATED]: { customer: CustomerResponse };
+	[EventsEnum.CUSTOMER_UPDATED]: {
+		customer: CustomerResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.CUSTOMER_DELETED]: {
+		customer: { id: string; object: "customer"; deleted: true };
+	};
+
+	[EventsEnum.DISCOUNT_CREATED]: { discount: DiscountResponse };
+	[EventsEnum.DISCOUNT_UPDATED]: {
+		discount: DiscountResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.DISCOUNT_DELETED]: {
+		discount: { id: string; object: "discount"; deleted: true };
+	};
+	[EventsEnum.DISCOUNT_REDEEMED]: {
+		discount: DiscountResponse;
+		discount_redemption: DiscountRedemptionResponse;
+	};
+	[EventsEnum.DISCOUNT_EXPIRED]: { discount: DiscountResponse };
+	[EventsEnum.DISCOUNT_MAX_USES_REACHED]: { discount: DiscountResponse };
+
+	[EventsEnum.PAYMENT_METHOD_CREATED]: {
+		payment_method: PaymentMethodResponse;
+	};
+	[EventsEnum.PAYMENT_METHOD_UPDATED]: {
+		payment_method: PaymentMethodResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.PAYMENT_METHOD_DELETED]: {
+		payment_method: { id: string; object: "payment_method"; deleted: true };
+	};
+	[EventsEnum.PAYMENT_METHOD_ATTACHED]: {
+		payment_method: PaymentMethodResponse;
+		customer_id: string;
+	};
+	[EventsEnum.PAYMENT_METHOD_DETACHED]: {
+		payment_method: PaymentMethodResponse;
+	};
+
+	[EventsEnum.PAYMENT_INTENT_CREATED]: {
+		payment_intent: PaymentIntentResponse;
+	};
+	[EventsEnum.PAYMENT_INTENT_UPDATED]: {
+		payment_intent: PaymentIntentResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.PAYMENT_INTENT_SUCCEEDED]: {
+		payment_intent: PaymentIntentResponse;
+	};
+	[EventsEnum.PAYMENT_INTENT_FAILED]: {
+		payment_intent: PaymentIntentResponse;
+		error: { code: string; message: string };
+	};
+	[EventsEnum.PAYMENT_INTENT_CANCELED]: {
+		payment_intent: PaymentIntentResponse;
+	};
+
+	[EventsEnum.REFUND_CREATED]: { refund: RefundResponse };
+	[EventsEnum.REFUND_PROCESSING]: {
+		refund: RefundResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.REFUND_SUCCEEDED]: { refund: RefundResponse };
+	[EventsEnum.REFUND_FAILED]: {
+		refund: RefundResponse;
+		error: { code: string; message: string };
+	};
+	[EventsEnum.REFUND_CANCELED]: { refund: RefundResponse };
+
+	[EventsEnum.BENEFIT_CREATED]: { benefit: BenefitResponse };
+	[EventsEnum.BENEFIT_UPDATED]: {
+		benefit: BenefitResponse;
+		previous_attributes?: Partial<BenefitResponse>;
+	};
+	[EventsEnum.BENEFIT_DELETED]: {
+		benefit: { id: string; object: "benefit"; deleted: true };
+	};
+	[EventsEnum.BENEFIT_GRANT_GRANTED]: { benefit_grant: BenefitGrantResponse };
+	[EventsEnum.BENEFIT_GRANT_FAILED]: {
+		benefit_grant: BenefitGrantResponse;
+		error: { message: string };
+	};
+	[EventsEnum.BENEFIT_GRANT_REVOKED]: { benefit_grant: BenefitGrantResponse };
+	[EventsEnum.BENEFIT_FULFILLMENT_DELIVERED]: {
+		benefit_fulfillment: BenefitFulfillmentResponse;
+	};
+	[EventsEnum.BENEFIT_FULFILLMENT_FAILED]: {
+		benefit_fulfillment: BenefitFulfillmentResponse;
+		error?: { message: string };
+	};
+
+	[EventsEnum.TRANSACTION_CREATED]: { transaction: TransactionResponse };
+	[EventsEnum.TRANSACTION_UPDATED]: {
+		transaction: TransactionResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.TRANSACTION_SUCCEEDED]: { transaction: TransactionResponse };
+	[EventsEnum.TRANSACTION_FAILED]: {
+		transaction: TransactionResponse;
+		error: { code: string; message: string };
+	};
+	[EventsEnum.TRANSACTION_REVERSED]: { transaction: TransactionResponse };
+
+	[EventsEnum.PRODUCT_CREATED]: { product: ProductResponse };
+	[EventsEnum.PRODUCT_UPDATED]: {
+		product: ProductResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.PRODUCT_DELETED]: {
+		product: { id: string; object: "product"; deleted: true };
+	};
+
+	[EventsEnum.PRICE_CREATED]: { price: PriceResponse };
+	[EventsEnum.PRICE_UPDATED]: {
+		price: PriceResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.PRICE_DELETED]: {
+		price: { id: string; object: "price"; deleted: true };
+	};
+
+	[EventsEnum.SUBSCRIPTION_CREATED]: { subscription: SubscriptionResponse };
+	[EventsEnum.SUBSCRIPTION_UPDATED]: {
+		subscription: SubscriptionResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.SUBSCRIPTION_DELETED]: {
+		subscription: { id: string; object: "subscription"; deleted: true };
+	};
+	[EventsEnum.SUBSCRIPTION_TRIAL_WILL_END]: {
+		subscription: SubscriptionResponse;
+		trial_end: number;
+	};
+	[EventsEnum.SUBSCRIPTION_PAUSED]: { subscription: SubscriptionResponse };
+	[EventsEnum.SUBSCRIPTION_RESUMED]: { subscription: SubscriptionResponse };
+	[EventsEnum.SUBSCRIPTION_CANCELED]: {
+		subscription: SubscriptionResponse;
+	};
+
+	[EventsEnum.SUBSCRIPTION_ITEM_CREATED]: {
+		subscription_item: SubscriptionItemResponse;
+	};
+	[EventsEnum.SUBSCRIPTION_ITEM_UPDATED]: {
+		subscription_item: SubscriptionItemResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.SUBSCRIPTION_ITEM_DELETED]: {
+		subscription_item: {
+			id: string;
+			object: "subscription_item";
+			deleted: true;
+		};
+	};
+
+	[EventsEnum.SUBSCRIPTION_SEAT_ASSIGNED]: {
+		subscription_seat: SubscriptionSeatResponse;
+	};
+	[EventsEnum.SUBSCRIPTION_SEAT_REVOKED]: {
+		subscription_seat: SubscriptionSeatResponse;
+	};
+
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED]: {
+		subscription_schedule: SubscriptionScheduleResponse;
+	};
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED]: {
+		subscription_schedule: SubscriptionScheduleResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_RELEASED]: {
+		subscription_schedule: SubscriptionScheduleResponse;
+	};
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_COMPLETED]: {
+		subscription_schedule: SubscriptionScheduleResponse;
+	};
+
+	[EventsEnum.USAGE_RECORD_CREATED]: { usage_record: UsageRecordResponse };
+
+	[EventsEnum.INVOICE_CREATED]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_UPDATED]: {
+		invoice: InvoiceResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.INVOICE_DELETED]: {
+		invoice: { id: string; object: "invoice"; deleted: true };
+	};
+	[EventsEnum.INVOICE_FINALIZED]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_PAID]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_PAYMENT_FAILED]: {
+		invoice: InvoiceResponse;
+		error: { code: string; message: string };
+	};
+	[EventsEnum.INVOICE_VOIDED]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_SENT]: { invoice: InvoiceResponse };
+
+	[EventsEnum.INVOICE_ITEM_CREATED]: { invoice_item: InvoiceItemsResponse };
+	[EventsEnum.INVOICE_ITEM_UPDATED]: {
+		invoice_item: InvoiceItemsResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.INVOICE_ITEM_DELETED]: {
+		invoice_item: { id: string; object: "line_item"; deleted: true };
+	};
+
+	[EventsEnum.CHECKOUT_SESSION_CREATED]: {
+		checkout_session: CheckoutSessionResponse;
+	};
+	[EventsEnum.CHECKOUT_SESSION_COMPLETED]: {
+		checkout_session: CheckoutSessionResponse;
+	};
+	[EventsEnum.CHECKOUT_SESSION_EXPIRED]: {
+		checkout_session: CheckoutSessionResponse;
+	};
+	[EventsEnum.CHECKOUT_SESSION_UPDATED]: {
+		checkout_session: CheckoutSessionResponse;
+		previous_attributes: UnknownRecord;
+	};
+
+	[EventsEnum.WEBHOOK_ENDPOINT_CREATED]: {
+		webhook_endpoint: WebhookEndpointResponse;
+	};
+	[EventsEnum.WEBHOOK_ENDPOINT_UPDATED]: {
+		webhook_endpoint: WebhookEndpointResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.WEBHOOK_ENDPOINT_DELETED]: {
+		webhook_endpoint: { id: string; object: "webhook_endpoint"; deleted: true };
+	};
+
+	[EventsEnum.WEBHOOK_DELIVERY_CREATED]: {
+		webhook_delivery: WebhookDeliveryResponse;
+	};
+	[EventsEnum.WEBHOOK_DELIVERY_UPDATED]: {
+		webhook_delivery: WebhookDeliveryResponse;
+	};
+
+	[EventsEnum.EVENT_CREATED]: { event: EventResponse };
+
+	[EventsEnum.AUDIT_LOG_CREATED]: { audit_log: AuditLogResponse };
+};
+
+const calculateRemainingPeriodRatio = (
+	periodStart: Date | null | undefined,
+	periodEnd: Date | null | undefined,
+	now: Date = new Date(),
+): number => {
+	if (!periodStart || !periodEnd) {
+		return 0;
+	}
+
+	const startMs = periodStart.getTime();
+	const endMs = periodEnd.getTime();
+	const nowMs = now.getTime();
+
+	if (endMs <= startMs || nowMs >= endMs) {
+		return 0;
+	}
+
+	if (nowMs <= startMs) {
+		return 1;
+	}
+
+	return Math.max(0, Math.min(1, (endMs - nowMs) / (endMs - startMs)));
+};
+
+const calculateDbSubscriptionItemsSubtotal = (
+	items: DbSubscriptionItem[],
+	priceMap: Map<string, DbPrice>,
+): number => {
+	return items.reduce((total, item) => {
+		const price = priceMap.get(item.price_id);
+		return total + (price?.unit_amount ?? 0) * item.quantity;
+	}, 0);
+};
+
+type CoreEventType = EventsEnum;
+type EventType = CoreEventType | (string & {});
+type EventDataFor<T extends EventType> = T extends CoreEventType
+	? EventDataMap[T]
+	: Record<string, unknown>;
+
+export type CreateEventInput<T extends EventType = EventType> = {
+	type: T;
+	data: EventDataFor<T>;
+	object_type?: string;
+	object_id?: string;
+	api_version: string;
+	idempotency_key?: string;
+	request_id?: string;
+	delivery_count?: number;
+	successful_deliveries?: number;
+	failed_deliveries?: number;
+};
+
+type EventResponse<T extends EventType = EventType> = {
+	id: string;
+	object: "event";
+	type: T;
+	data: EventDataFor<T>;
+	object_type: string | null;
+	object_id: string | null;
+	api_version: string;
+	idempotency_key: string;
+	delivery_count: number;
+	last_delivered_at: number | null;
+	last_delivery_status: string | null;
+	successful_deliveries: number;
+	failed_deliveries: number;
+	request_id: string | null;
+	created_at: number;
+};
+
+type Discount_Response = {
+	times_redeemed: number;
+	valid: boolean;
+} & DbDiscount;
+const customerResponse = (
+	result: DbCustomer,
+	defaultPaymentMethodId: string | null,
+) => ({
+	id: addPrefix("customers", result.id),
+	object: "customer" as const,
+	email: result.email,
+	first_name: result.first_name,
+	last_name: result.last_name ?? null,
+	phone_number: result.phone_number ?? null,
+	external_id: result.external_id ?? null,
+	default_payment_method: defaultPaymentMethodId
+		? addPrefix("payment_methods", defaultPaymentMethodId)
+		: null,
+	metadata: result.metadata as Metadata,
+	deleted: result.deleted,
+	deleted_at: toUnix(result.deleted_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const mapCustomerResponse = (customer: DbCustomer | null) =>
+	customer
+		? customerResponse(customer, customer.payment_method_id ?? null)
+		: null;
+
+const productResponse = (
+	result: DbProduct,
+	defaultPrice: PriceResponse | null,
+) => ({
+	id: addPrefix("products", result.id),
+	object: "product" as const,
+	name: result.name,
+	description: result.description,
+	type: result.type,
+	images: result.images,
+	active: result.active,
+	metadata: result.metadata as Metadata,
+	marketing_features: result.marketing_features,
+	package_dimensions: result.package_dimensions,
+	shippable: result.shippable,
+	url: result.url,
+	default_price: defaultPrice,
+	deleted: result.deleted,
+	deleted_at: result.deleted_at
+		? Math.floor(result.deleted_at.getTime() / 1000)
+		: null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const priceResponse = (result: DbPrice) => ({
+	id: addPrefix("prices", result.id),
+	object: "price" as const,
+	product_id: addPrefix("products", result.product_id),
+	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
+	unit_amount: result.unit_amount,
+	currency: result.currency,
+	model: result.model,
+	type: result.type,
+	pricing_model: result.model,
+	billing_interval: result.billing_interval,
+	billing_interval_count: result.billing_interval_count,
+	trial_period_days: result.trial_period_days,
+	usage_aggregation: result.usage_aggregation,
+	active: result.active,
+	archived_at: toUnix(result.archived_at),
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	transform_quantity: {
+		divide_by: result.transform_quantity_divide_by,
+		round: result.transform_quantity_round,
+	},
+	updated_at: toUnix(result.updated_at),
+});
+
+const priceTierResponse = (result: DbPriceTier) => ({
+	id: result.id,
+	object: "price_tier" as const,
+	price_id: addPrefix("prices", result.price_id),
+	up_to: result.up_to ?? null,
+	unit_amount: result.unit_amount,
+	flat_amount: result.flat_amount,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const subscriptionItemResponse = (
+	result: DbSubscriptionItem,
+	price: DbPrice,
+) => ({
+	id: addPrefix("subscription_items", result.id),
+	object: "subscription_item" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	price: priceResponse(price),
+	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
+	quantity: result.quantity,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const subscriptionItemBasicResponse = (result: DbSubscriptionItem) => ({
+	id: addPrefix("subscription_items", result.id),
+	object: "subscription_item" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	price_id: addPrefix("prices", result.price_id),
+	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
+	quantity: result.quantity,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const subscriptionSeatResponse = (
+	result: DbSubscriptionSeat,
+): SubscriptionSeatResponse => ({
+	id: addPrefix("subscription_seats", result.id),
+	object: "subscription_seat" as const,
+	subscription_item_id: addPrefix(
+		"subscription_items",
+		result.subscription_item_id,
+	),
+	external_seat_id: result.external_seat_id,
+	status: result.status,
+	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
+	revoked_at: toUnix(result.revoked_at),
+	metadata: (result.metadata ?? {}) as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const subscriptionResponse = (
+	result: DbSubscription,
+	items: DbSubscriptionItem[],
+	prices: DbPrice[],
+) => {
+	const itemResponses = items
+		.map((item) => {
+			const price = prices.find((p) => p.id === item.price_id);
+			if (!price) return null;
+			return subscriptionItemResponse(item, price);
+		})
+		.filter((item): item is NonNullable<typeof item> => item !== null);
+
+	return {
+		id: addPrefix("subscriptions", result.id),
+		object: "subscription" as const,
+		customer_id: addPrefix("customers", result.customer_id),
+		payment_method_id: result.payment_method_id
+			? addPrefix("payment_methods", result.payment_method_id)
+			: null,
+		discount_id: result.discount_id
+			? addPrefix("discounts", result.discount_id)
+			: null,
+		status: result.status as string,
+		items: itemResponses,
+		current_period_start: Math.floor(
+			result.current_period_start.getTime() / 1000,
+		),
+		current_period_end: Math.floor(result.current_period_end.getTime() / 1000),
+		trial_start: toUnix(result.trial_start),
+		trial_end: toUnix(result.trial_end),
+		cancel_at_period_end: result.cancel_at_period_end,
+		canceled_at: toUnix(result.canceled_at),
+		cancel_at: toUnix(result.cancel_at),
+		collection_method: result.collection_method as string,
+		days_until_due: result.days_until_due,
+		ended_at: toUnix(result.ended_at),
+		metadata: result.metadata as Metadata,
+		paused_at: toUnix(result.paused_at),
+		resumes_at: toUnix(result.resumes_at),
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+	};
+};
+
+const subscriptionScheduleResponse = (result: DbSubscriptionSchedule) => ({
+	id: addPrefix("subscription_schedules", result.id),
+	object: "subscription_schedule" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	customer_id: addPrefix("customers", result.customer_id),
+	status: result.status,
+	scheduled_at: Math.floor(result.scheduled_at.getTime() / 1000),
+	new_price_id: result.new_price_id
+		? addPrefix("prices", result.new_price_id)
+		: null,
+	new_quantity: result.new_quantity,
+	new_payment_method_id: result.new_payment_method_id
+		? addPrefix("payment_methods", result.new_payment_method_id)
+		: null,
+	cancel_at_scheduled_time: result.cancel_at_scheduled_time,
+	executed_at: toUnix(result.executed_at),
+	failed_at: toUnix(result.failed_at),
+	error: result.error,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const invoiceResponse = (result: DbInvoice) => ({
+	id: addPrefix("invoices", result.id),
+	object: "invoice" as const,
+	number: result.number,
+	customer_id: addPrefix("customers", result.customer_id),
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	payment_method_id: result.payment_method_id
+		? addPrefix("payment_methods", result.payment_method_id)
+		: null,
+	payment_intent_id: result.payment_intent_id
+		? addPrefix("payment_intents", result.payment_intent_id)
+		: null,
+	status: result.status,
+	currency: result.currency,
+	subtotal: result.subtotal,
+	tax: result.tax,
+	discount: result.discount,
+	total: result.total,
+	amount_paid: result.amount_paid,
+	amount_due: result.amount_due,
+	period_start: toUnix(result.period_start),
+	period_end: toUnix(result.period_end),
+	period: {
+		start: toUnix(result.period_start),
+		end: toUnix(result.period_end),
+	},
+	lines: [],
+	due_date: toUnix(result.due_date),
+	collection_method: result.collection_method,
+	auto_advance: result.auto_advance,
+	attempt_count: result.attempt_count,
+	next_payment_attempt: toUnix(result.next_payment_attempt),
+	customer_name: result.customer_name,
+	customer_email: result.customer_email,
+	customer_phone: result.customer_phone,
+	description: result.description,
+	metadata: result.metadata as Metadata,
+	finalized_at: toUnix(result.finalized_at),
+	paid_at: toUnix(result.paid_at),
+	voided_at: toUnix(result.voided_at),
+	marked_uncollectible_at: toUnix(result.marked_uncollectible_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const lineItemResponse = (result: DbInvoiceLineItem) => ({
+	id: addPrefix("invoice_line_items", result.id.toString()),
+	object: "invoice_item" as const,
+	invoice_id: addPrefix("invoices", result.invoice_id),
+	price_id: result.price_id
+		? addPrefix("prices", result.price_id)
+		: result.price_id,
+	description: result.description,
+	quantity: result.quantity,
+	unit_amount: result.unit_amount,
+	amount: result.amount,
+	currency: result.currency,
+	discount_amount: result.discount_amount,
+	tax_amount: result.tax_amount,
+	invoice_period_start: toUnix(result.period_start),
+	invoice_period_end: toUnix(result.period_end),
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
+	id: addPrefix("invoice_line_items", result.id.toString()),
+	object: "invoice_item" as const,
+	price_id: result.price_id ? addPrefix("prices", result.price_id) : null,
+	description: result.description,
+	quantity: result.quantity,
+	unit_amount: result.unit_amount,
+	amount: result.amount,
+	currency: result.currency,
+	period: {
+		start: toUnix(result.period_start),
+		end: toUnix(result.period_end),
+	},
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: null,
+});
+
+type InvoiceLineItemFinder = (
+	model: "invoice_line_items",
+	where?: Where[],
+) => Promise<DbInvoiceLineItem[]>;
+
+const buildInvoiceResponseWithLines = async (
+	result: DbInvoice,
+	findManyFn: InvoiceLineItemFinder,
+) => {
+	const invoice = invoiceResponse(result);
+	const lineItems = await findManyFn("invoice_line_items", [
+		{ field: "invoice_id", value: result.id },
+	]);
+
+	return {
+		...invoice,
+		lines: lineItems.map(invoiceEmbeddedLineItemResponse),
+	};
+};
+
+const buildInvoiceResponsesWithLines = async (
+	results: DbInvoice[],
+	findManyFn: InvoiceLineItemFinder,
+) => {
+	if (results.length === 0) return [];
+
+	const invoiceIds = results.map((invoice) => invoice.id);
+	const lineItems = await findManyFn("invoice_line_items", [
+		{ field: "invoice_id", value: invoiceIds, operator: "in" },
+	]);
+
+	const lineItemsByInvoiceId = new Map<
+		string,
+		Array<ReturnType<typeof invoiceEmbeddedLineItemResponse>>
+	>();
+
+	for (const lineItem of lineItems) {
+		const existing = lineItemsByInvoiceId.get(lineItem.invoice_id) ?? [];
+		existing.push(invoiceEmbeddedLineItemResponse(lineItem));
+		lineItemsByInvoiceId.set(lineItem.invoice_id, existing);
+	}
+
+	return results.map((result) => ({
+		...invoiceResponse(result),
+		lines: lineItemsByInvoiceId.get(result.id) ?? [],
+	}));
+};
+
+const paymentIntentResponse = (result: DbPaymentIntent) => ({
+	id: addPrefix("payment_intents", result.id),
+	object: "payment_intent" as const,
+	amount: result.amount,
+	currency: result.currency,
+	customer_id: addPrefix("customers", result.customer_id),
+	phone_number: result.phone_number,
+	provider: result.payment_provider,
+	status: result.status,
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	invoice_id: result.invoice_id
+		? addPrefix("invoices", result.invoice_id)
+		: null,
+	provider_transaction_id: result.provider_transaction_id,
+	provider_metadata: result.provider_metadata,
+	idempotency_key: result.idempotency_key,
+	description: result.description,
+	last_error: result.last_error,
+	metadata: result.metadata as Metadata,
+	completed_at: toUnix(result.completed_at),
+	canceled_at: toUnix(result.canceled_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const refundResponse = (result: DbRefund): RefundResponse => ({
+	id: addPrefix("refunds", result.id),
+	object: "refund" as const,
+	payment_intent_id: addPrefix("payment_intents", result.payment_intent_id),
+	transaction_id: result.transaction_id
+		? addPrefix("transactions", result.transaction_id)
+		: null,
+	customer_id: addPrefix("customers", result.customer_id),
+	amount: result.amount,
+	currency: result.currency,
+	reason: result.reason,
+	status: result.status,
+	provider: result.payment_provider,
+	provider_reference: result.provider_reference,
+	provider_metadata: result.provider_metadata,
+	idempotency_key: result.idempotency_key,
+	failure_reason: result.failure_reason,
+	description: result.description,
+	metadata: (result.metadata ?? {}) as Metadata,
+	succeeded_at: toUnix(result.succeeded_at),
+	failed_at: toUnix(result.failed_at),
+	canceled_at: toUnix(result.canceled_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const benefitResponse = (result: DbBenefit): BenefitResponse => ({
+	id: addPrefix("benefits", result.id),
+	object: "benefit" as const,
+	type: result.type,
+	name: result.name,
+	slug: result.slug,
+	description: result.description,
+	properties: (result.properties ?? {}) as Record<string, unknown>,
+	active: result.active,
+	metadata: (result.metadata ?? null) as Metadata | null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const benefitGrantResponse = (
+	result: DbBenefitGrant,
+): BenefitGrantResponse => ({
+	id: addPrefix("benefit_grants", result.id),
+	object: "benefit_grant" as const,
+	benefit_id: addPrefix("benefits", result.benefit_id),
+	customer_id: addPrefix("customers", result.customer_id),
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	payment_intent_id: result.payment_intent_id
+		? addPrefix("payment_intents", result.payment_intent_id)
+		: null,
+	status: result.status,
+	granted_at: toUnix(result.granted_at),
+	revoked_at: toUnix(result.revoked_at),
+	properties: (result.properties ?? {}) as Record<string, unknown>,
+	error: result.error,
+	metadata: (result.metadata ?? null) as Metadata | null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const benefitFulfillmentResponse = (
+	result: DbBenefitFulfillment,
+): BenefitFulfillmentResponse => ({
+	id: addPrefix("benefit_fulfillments", result.id),
+	object: "benefit_fulfillment" as const,
+	benefit_grant_id: addPrefix("benefit_grants", result.benefit_grant_id),
+	provider: result.provider,
+	status: result.status,
+	external_ref: result.external_ref,
+	attempts: result.attempts,
+	last_error: result.last_error,
+	delivered_at: toUnix(result.delivered_at),
+	metadata: (result.metadata ?? null) as Metadata | null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const benefitFileResponse = (result: DbBenefitFile): BenefitFileResponse => ({
+	id: addPrefix("benefit_files", result.id),
+	object: "benefit_file" as const,
+	benefit_id: addPrefix("benefits", result.benefit_id),
+	storage_key: result.storage_key,
+	filename: result.filename,
+	// `size` is a BIGINT column read with drizzle `mode: "number"`, so it is
+	// already a JS number here and returned as-is.
+	size: result.size,
+	content_type: result.content_type,
+	checksum: result.checksum,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+// INTERNAL response: includes access/refresh tokens. Only ever returned to the
+// server-side OAuth broker + fulfillment plugins, never to a customer/API
+// surface (use the portal-safe DTO for that).
+const benefitOauthLinkResponse = (
+	result: DbBenefitOauthLink,
+): BenefitOauthLinkResponse => ({
+	id: addPrefix("benefit_oauth_links", result.id),
+	object: "benefit_oauth_link" as const,
+	customer_id: addPrefix("customers", result.customer_id),
+	provider: result.provider,
+	external_id: result.external_id,
+	external_username: result.external_username,
+	access_token: result.access_token,
+	refresh_token: result.refresh_token,
+	scopes: result.scopes,
+	expires_at: toUnix(result.expires_at),
+	metadata: (result.metadata ?? null) as Metadata | null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const licenseKeyResponse = (result: DbLicenseKey): LicenseKeyResponse => ({
+	id: addPrefix("license_keys", result.id),
+	object: "license_key" as const,
+	benefit_grant_id: addPrefix("benefit_grants", result.benefit_grant_id),
+	customer_id: addPrefix("customers", result.customer_id),
+	key: result.key,
+	display_key: result.display_key,
+	status: result.status,
+	limit_activations: result.limit_activations,
+	usage: result.usage,
+	limit_usage: result.limit_usage,
+	validations: result.validations,
+	last_validated_at: toUnix(result.last_validated_at),
+	expires_at: toUnix(result.expires_at),
+	metadata: (result.metadata ?? null) as Metadata | null,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const licenseKeyActivationResponse = (
+	result: DbLicenseKeyActivation,
+): LicenseKeyActivationResponse => ({
+	id: addPrefix("license_key_activations", result.id),
+	object: "license_key_activation" as const,
+	license_key_id: addPrefix("license_keys", result.license_key_id),
+	label: result.label,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const paymentMethodResponse = (result: DbPaymentMethod) => ({
+	id: addPrefix("payment_methods", result.id),
+	object: "payment_method" as const,
+	customer_id: result.customer_id
+		? addPrefix("customers", result.customer_id)
+		: null,
+	phone_number: result.phone_number,
+	provider: result.payment_provider,
+	is_default: result.is_default,
+	metadata: result.metadata as PaymentMethodResponse["metadata"],
+	deleted: result.deleted,
+	last_used_at: toUnix(result.last_used_at),
+	deleted_at: toUnix(result.deleted_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const transactionResponse = (result: DbTransaction) => ({
+	id: addPrefix("transactions", result.id),
+	object: "transaction" as const,
+	customer_id: addPrefix("customers", result.customer_id),
+	payment_intent_id: addPrefix("payment_intents", result.payment_intent_id),
+	amount: result.amount,
+	type: result.type,
+	status: result.status,
+	payment_provider: result.payment_provider,
+	provider_reference: result.provider_reference,
+	provider_metadata: result.provider_metadata as UnknownRecord | null,
+	description: result.description,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
+	id: result.id,
+	provider: result.payment_provider,
+	provider_transaction_id: result.provider_transaction_id,
+	payment_reference: result.payment_reference,
+	amount: result.amount,
+	provider_transaction_time: result.provider_transaction_time,
+	provider_recorded_at: toUnix(result.provider_recorded_at)!,
+	receiver_account_id: result.receiver_account_id,
+	receiver_reference: result.receiver_reference,
+	account_balance_snapshot: result.account_balance_snapshot,
+	external_reference: result.external_reference,
+	payer_phone_number: result.payer_phone_number,
+	normalized_payer_phone_number: result.normalized_payer_phone_number,
+	payer_phone_number_is_masked: result.payer_phone_number_is_masked,
+	payer_first_name: result.payer_first_name,
+	payer_middle_name: result.payer_middle_name,
+	payer_last_name: result.payer_last_name,
+	matched_invoice_id: result.matched_invoice_id,
+	payment_intent_id: result.payment_intent_id,
+	transaction_record_id: result.transaction_record_id,
+	raw_payload: result.raw_payload as Record<string, unknown>,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const idempotencyRecordResponse = (result: DbIdempotencyRecord) => ({
+	id: result.id,
+	scope: result.scope,
+	key: result.key,
+	request_hash: result.request_hash,
+	status: result.status as "pending" | "completed" | "failed" | "expired",
+	response_body: result.response_body,
+	response_status: result.response_status,
+	error_body: result.error_body,
+	locked_until: result.locked_until ? result.locked_until.getTime() : null,
+	completed_at: toUnix(result.completed_at),
+	failed_at: toUnix(result.failed_at),
+	expires_at: toUnix(result.expires_at)!,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const providerEventRecordResponse = (result: DbProviderEventRecord) => ({
+	id: result.id,
+	provider: result.provider,
+	provider_account_id: result.provider_account_id,
+	event_id: result.event_id,
+	event_type: result.event_type,
+	payment_intent_id: result.payment_intent_id,
+	checkout_session_id: result.checkout_session_id,
+	raw_payload: result.raw_payload,
+	payload_hash: result.payload_hash,
+	status: result.status as "processing" | "processed" | "ignored" | "failed",
+	processed_at: toUnix(result.processed_at),
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const agentIdentityResponse = (
+	result: DbAgentIdentity,
+): AgentIdentityResponse => ({
+	id: addPrefix("agent_identities", result.id),
+	object: "agent_identity",
+	name: result.name,
+	external_id: result.external_id,
+	status: result.status,
+	metadata: result.metadata as Metadata,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const agentAuthorizationPolicyResponse = (
+	result: DbAgentAuthorizationPolicy,
+): AgentAuthorizationPolicyResponse => ({
+	id: addPrefix("agent_authorization_policies", result.id),
+	object: "agent_authorization_policy",
+	agent_identity_id: addPrefix("agent_identities", result.agent_identity_id),
+	name: result.name,
+	active: result.active,
+	max_amount: result.max_amount,
+	allowed_providers: result.allowed_providers as Providers[],
+	required_approvals: result.required_approvals,
+	approval_window_minutes: result.approval_window_minutes,
+	metadata: result.metadata as Metadata,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const agentLineItemResponse = (
+	lineItem: AgentLineItemSnapshot,
+): AgentLineItemSnapshot => ({
+	...lineItem,
+	price_id: addPrefix("prices", lineItem.price_id),
+	product_id: addPrefix("products", lineItem.product_id),
+});
+
+const agentLineItemStorage = (
+	lineItem: AgentLineItemSnapshot,
+): AgentLineItemSnapshot => ({
+	...lineItem,
+	price_id: stripPrefix(lineItem.price_id),
+	product_id: stripPrefix(lineItem.product_id),
+});
+
+const agentQuoteResponse = (result: DbAgentQuote): AgentQuoteResponse => ({
+	id: addPrefix("agent_quotes", result.id),
+	object: "agent_quote",
+	agent_identity_id: addPrefix("agent_identities", result.agent_identity_id),
+	authorization_policy_id: addPrefix(
+		"agent_authorization_policies",
+		result.authorization_policy_id,
+	),
+	customer_id: addPrefix("customers", result.customer_id),
+	mode: result.mode,
+	provider: result.provider,
+	currency: result.currency,
+	status: result.status,
+	total_amount: result.total_amount,
+	approval_required: result.approval_required,
+	line_items: (result.line_items as AgentLineItemSnapshot[]).map(
+		agentLineItemResponse,
+	),
+	expires_at: toUnix(result.expires_at)!,
+	accepted_at: toUnix(result.accepted_at),
+	metadata: result.metadata as Metadata,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const agentOrderResponse = (result: DbAgentOrder): AgentOrderResponse => ({
+	id: addPrefix("agent_orders", result.id),
+	object: "agent_order",
+	quote_id: addPrefix("agent_quotes", result.quote_id),
+	agent_identity_id: addPrefix("agent_identities", result.agent_identity_id),
+	authorization_policy_id: addPrefix(
+		"agent_authorization_policies",
+		result.authorization_policy_id,
+	),
+	customer_id: addPrefix("customers", result.customer_id),
+	mode: result.mode,
+	provider: result.provider,
+	currency: result.currency,
+	status: result.status,
+	total_amount: result.total_amount,
+	approval_required: result.approval_required,
+	required_approvals: result.required_approvals,
+	approval_count: result.approval_count,
+	approval_expires_at: toUnix(result.approval_expires_at)!,
+	line_items: (result.line_items as AgentLineItemSnapshot[]).map(
+		agentLineItemResponse,
+	),
+	approved_at: toUnix(result.approved_at),
+	approved_by_type: result.approved_by_type,
+	approved_by_id: result.approved_by_id,
+	rejected_at: toUnix(result.rejected_at),
+	rejected_by_type: result.rejected_by_type,
+	rejected_by_id: result.rejected_by_id,
+	rejection_reason: result.rejection_reason,
+	checkout_session_id: result.checkout_session_id
+		? addPrefix("checkout_sessions", result.checkout_session_id)
+		: null,
+	payment_intent_id: result.payment_intent_id
+		? addPrefix("payment_intents", result.payment_intent_id)
+		: null,
+	invoice_id: result.invoice_id
+		? addPrefix("invoices", result.invoice_id)
+		: null,
+	metadata: result.metadata as Metadata,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+const agentOrderApprovalResponse = (
+	result: DbAgentOrderApproval,
+): AgentOrderApprovalResponse => ({
+	id: addPrefix("agent_order_approvals", result.id),
+	object: "agent_order_approval",
+	agent_order_id: addPrefix("agent_orders", result.agent_order_id),
+	approved_by_type: "human",
+	approved_by_id: result.approved_by_id,
+	metadata: result.metadata as Metadata,
+	created_at: toUnix(result.created_at)!,
+});
+
+const eventResponse = <T extends EventType = EventType>(result: DbEvent) => ({
+	id: addPrefix("events", result.id),
+	object: "event" as const,
+	type: result.type as T,
+	data: result.data as EventDataFor<T>,
+	object_type: result.object_type,
+	object_id: result.object_id,
+	api_version: result.api_version,
+	idempotency_key: result.idempotency_key,
+	delivery_count: result.delivery_count,
+	last_delivered_at: toUnix(result.last_delivered_at),
+	last_delivery_status: result.last_delivery_status,
+	successful_deliveries: result.successful_deliveries,
+	failed_deliveries: result.failed_deliveries,
+	request_id: result.request_id,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const webhookEventPayload = <T extends EventType>(
+	event: EventResponse<T>,
+	shape: WebhookEventShape,
+) => {
+	const effectiveShape =
+		shape === WebhookEventShape.THIN && event.object_type && event.object_id
+			? WebhookEventShape.THIN
+			: WebhookEventShape.SNAPSHOT;
+
+	return {
+		id: event.id,
+		object: event.object,
+		type: event.type,
+		...(effectiveShape === WebhookEventShape.SNAPSHOT
+			? { data: event.data }
+			: {}),
+		object_type: event.object_type,
+		object_id: event.object_id,
+		api_version: event.api_version,
+		request_id: event.request_id,
+		created_at: event.created_at,
+	};
+};
+
+const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
+	if (
+		expected === null ||
+		typeof expected !== "object" ||
+		Array.isArray(expected)
+	) {
+		return Object.is(expected, actual);
+	}
+	if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+		return false;
+	}
+	return Object.entries(expected).every(([key, value]) =>
+		isJsonSubset(value, (actual as Record<string, unknown>)[key]),
+	);
+};
+
+const meterPropertyValue = (event: DbUsageEvent, property: string): number => {
+	let value: unknown = event.properties;
+	for (const segment of property.split(".")) {
+		if (value === null || typeof value !== "object" || Array.isArray(value)) {
+			throw new Error(
+				`Usage event ${event.id} is missing numeric property '${property}'`,
+			);
+		}
+		value = (value as Record<string, unknown>)[segment];
+	}
+	if (!Number.isSafeInteger(value) || (value as number) < 0) {
+		throw new Error(
+			`Usage event ${event.id} property '${property}' must be a non-negative safe integer`,
+		);
+	}
+	return value as number;
+};
+
+const aggregateUsageEvents = (
+	meter: DbMeter,
+	events: DbUsageEvent[],
+): number => {
+	const matching = meter.filter
+		? events.filter((event) => isJsonSubset(meter.filter, event.properties))
+		: events;
+	if (meter.aggregation === "COUNT") return matching.length;
+
+	const property = meter.aggregation_property;
+	if (!property) {
+		throw new Error(`Meter ${meter.id} requires aggregation_property`);
+	}
+	const values = matching.map((event) => meterPropertyValue(event, property));
+	if (values.length === 0) return 0;
+
+	switch (meter.aggregation) {
+		case "SUM":
+			return values.reduce((sum, value) => sum + value, 0);
+		case "MAX":
+			return values.reduce((maximum, value) => Math.max(maximum, value), 0);
+		case "LAST_DURING_PERIOD":
+		case "LAST_EVER":
+			return values[values.length - 1] ?? 0;
+		default:
+			return 0;
+	}
+};
+
+const transformedUsageQuantity = (price: DbPrice, quantity: number): number => {
+	const divideBy = price.transform_quantity_divide_by;
+	if (!divideBy) return quantity;
+	const divided = quantity / divideBy;
+	return price.transform_quantity_round === "DOWN"
+		? Math.floor(divided)
+		: Math.ceil(divided);
+};
+
+const meteredLineAmount = (
+	price: DbPrice,
+	rawQuantity: number,
+	tiers: DbPriceTier[],
+): { quantity: number; unitAmount: number; amount: number } => {
+	const quantity = transformedUsageQuantity(price, rawQuantity);
+	const unitAmount = price.unit_amount ?? 0;
+	if (quantity === 0) return { quantity: 0, unitAmount, amount: 0 };
+
+	if (price.model === "FLAT") {
+		return { quantity: 1, unitAmount, amount: unitAmount };
+	}
+	if (price.model === "PER_UNIT" || price.model === "PACKAGE") {
+		return { quantity, unitAmount, amount: unitAmount * quantity };
+	}
+
+	const ordered = [...tiers].sort(
+		(left, right) => (left.up_to ?? Infinity) - (right.up_to ?? Infinity),
+	);
+	if (price.model === "VOLUME") {
+		const tier = ordered.find(
+			(candidate) => candidate.up_to === null || quantity <= candidate.up_to,
+		);
+		if (!tier) throw new Error(`Price ${price.id} has no volume tier`);
+		return {
+			quantity,
+			unitAmount: tier.unit_amount,
+			amount: tier.unit_amount * quantity + tier.flat_amount,
+		};
+	}
+
+	let previousLimit = 0;
+	let remaining = quantity;
+	let amount = 0;
+	for (const tier of ordered) {
+		if (remaining === 0) break;
+		const capacity =
+			tier.up_to === null ? remaining : tier.up_to - previousLimit;
+		const units = Math.min(remaining, capacity);
+		if (units > 0) {
+			amount += tier.unit_amount * units + tier.flat_amount;
+			remaining -= units;
+		}
+		if (tier.up_to !== null) previousLimit = tier.up_to;
+	}
+	if (remaining > 0) throw new Error(`Price ${price.id} has incomplete tiers`);
+	return { quantity, unitAmount: 0, amount };
+};
+
+const meterResponse = (result: DbMeter): MeterResponse => ({
+	id: addPrefix("meters", result.id),
+	object: "meter",
+	name: result.name,
+	slug: result.slug,
+	event_name: result.event_name,
+	filter: (result.filter ?? null) as Metadata | null,
+	aggregation: result.aggregation,
+	aggregation_property: result.aggregation_property,
+	active: result.active,
+	metadata: (result.metadata ?? {}) as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const usageEventResponse = (result: DbUsageEvent): UsageEventResponse => ({
+	id: addPrefix("usage_events", result.id),
+	object: "meter_event",
+	external_customer_id: result.external_customer_id,
+	customer_id: result.customer_id
+		? addPrefix("customers", result.customer_id)
+		: null,
+	event_name: result.name,
+	properties: result.properties as Metadata,
+	idempotency_key: result.idempotency_key,
+	timestamp: Math.floor(result.timestamp.getTime() / 1000),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const usageRecordResponse = (result: DbUsageRecord) => ({
+	id: addPrefix("usage_records", result.id),
+	object: "usage_record" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	subscription_item_id: addPrefix(
+		"subscription_items",
+		result.subscription_item_id,
+	),
+	quantity: result.quantity,
+	recorded_at: Math.floor(result.recorded_at.getTime() / 1000),
+	idempotency_key: result.idempotency_key,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const discountResponse = (result: Discount_Response) => ({
+	id: addPrefix("discounts", result.id),
+	object: "discount" as const,
+	code: result.code,
+	name: result.name ?? null,
+	description: result.description ?? null,
+	type: result.type as Discount,
+	value: result.value,
+	minimum_amount: result.minimum_amount,
+	maximum_discount_amount: result.maximum_discount_amount,
+	max_uses: result.max_uses ?? null,
+	max_uses_per_customer: result.max_uses_per_customer,
+	times_redeemed: result.times_redeemed,
+	duration: result.duration,
+	duration_in_months: result.duration_in_months ?? null,
+	starts_at: result.starts_at
+		? Math.floor(result.starts_at.getTime() / 1000)
+		: null,
+	expires_at: result.expires_at
+		? Math.floor(result.expires_at.getTime() / 1000)
+		: null,
+	applies_to_all_products: result.applies_to_all_products,
+	applies_to_all_prices: result.applies_to_all_prices,
+	applies_to_all_customers: result.applies_to_all_customers,
+	first_time_customer_only: result.first_time_customer_only,
+	active: result.active,
+	valid: result.valid,
+	metadata: result.metadata as DiscountResponse["metadata"],
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const discountRedemptionResponse = (result: DbDiscountRedemption) => ({
+	id: addPrefix("discount_redemptions", result.id),
+	object: "discount_redemption" as const,
+	discount_id: addPrefix("discounts", result.discount_id),
+	customer_id: addPrefix("customers", result.customer_id),
+	invoice_id: result.invoice_id
+		? addPrefix("invoices", result.invoice_id)
+		: null,
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	discount_amount: result.discount_amount,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const checkoutSessionLineItemResponse = (
+	result: DbCheckoutSessionLineItem,
+) => ({
+	id: result.id,
+	object: "checkout_session_line_item" as const,
+	session_id: addPrefix("checkout_sessions", result.session_id),
+	price_id: addPrefix("prices", result.price_id),
+	quantity: result.quantity,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const checkoutSessionResponse = (
+	result: DbCheckoutSession,
+	lineItems: DbCheckoutSessionLineItem[] = [],
+) => {
+	const checkoutLink = result.public_token
+		? {
+				token: result.public_token,
+				path: result.checkout_path as string,
+				url: result.checkout_url as string,
+			}
+		: null;
+
+	return {
+		id: addPrefix("checkout_sessions", result.id),
+		object: "checkout_session" as const,
+		mode: result.mode,
+		customer_id: addPrefix("customers", result.customer_id),
+		customer_email: result.customer_email,
+		public_token: result.public_token,
+		status: result.status,
+		url: result.checkout_url,
+		checkout_link: checkoutLink,
+		success_url: result.success_url,
+		cancel_url: result.cancel_url,
+		payment_intent_id: result.payment_intent_id
+			? addPrefix("payment_intents", result.payment_intent_id)
+			: null,
+		subscription_id: result.subscription_id
+			? addPrefix("subscriptions", result.subscription_id)
+			: null,
+		line_items: lineItems.map(checkoutSessionLineItemResponse),
+		expires_at: Math.floor(result.expires_at.getTime() / 1000),
+		completed_at: toUnix(result.completed_at),
+		metadata: result.metadata as Metadata,
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+	};
+};
+
+const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
+	id: addPrefix("webhook_endpoints", result.id),
+	object: "webhook_endpoint" as const,
+	url: result.url,
+	description: result.description,
+	enabled_events: result.enabled_events,
+	is_active: result.is_active,
+	event_shape: result.event_shape,
+	api_version: result.api_version,
+	metadata: result.metadata as Metadata,
+	deleted: result.deleted,
+	deleted_at: toUnix(result.deleted_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({
+	id: addPrefix("webhook_deliveries", result.id),
+	object: "webhook_delivery" as const,
+	endpoint_id: addPrefix("webhook_endpoints", result.endpoint_id),
+	event_id: addPrefix("events", result.event_id),
+	url: result.url,
+	payload: result.payload as Record<string, unknown>,
+	headers: result.headers,
+	status_code: result.status_code as number | null,
+	response_body: result.response_body,
+	response_time_ms: result.response_time_ms,
+	error: result.error,
+	status: result.status,
+	attempts: result.attempts,
+	next_retry_at: toUnix(result.next_retry_at),
+	delivered_at: toUnix(result.delivered_at),
+	trigger: result.trigger,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+const auditLogResponse = (result: DbAuditLog) => ({
+	id: addPrefix("audit_logs", result.id),
+	object: "audit_log" as const,
+	action: result.action,
+	actor_type: result.actor_type,
+	actor_id: result.actor_id ?? null,
+	object_type: result.object_type,
+	object_id: result.object_id,
+	changes: result.changes as {
+		before?: UnknownRecord;
+		after?: UnknownRecord;
+	} | null,
+	ip_address: result.ip_address ?? null,
+	user_agent: result.user_agent ?? null,
+	api_version: result.api_version ?? null,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const calculatePeriodEnd = (
+	start: Date,
+	interval: string,
+	count: number,
+): Date => {
+	const end = new Date(start);
+
+	switch (interval) {
+		case "DAY":
+			end.setDate(end.getDate() + count);
+			break;
+		case "WEEK":
+			end.setDate(end.getDate() + count * 7);
+			break;
+		case "MONTH":
+			end.setMonth(end.getMonth() + count);
+			break;
+		case "YEAR":
+			end.setFullYear(end.getFullYear() + count);
+			break;
+	}
+
+	return end;
+};
+
+const createTimestampPair = () => {
+	const now = new Date();
+	return {
+		created_at: now,
+		updated_at: now,
+	};
+};
+
+// Default number of days until a SEND_INVOICE invoice is due, applied at
+// create/finalize when the caller did not specify `days_until_due`.
+const DEFAULT_DUE_DAYS = 7;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const addDaysToDate = (from: Date, days: number): Date =>
+	new Date(from.getTime() + days * MS_PER_DAY);
+
+export const createInternalAdapter = (
+	adapter: DBAdapter<SenlyOptions>,
+): InternalAdapter => {
+	const {
+		create,
+		update,
+		count,
+		countBy,
+		findMany,
+		remove,
+		removeMany,
+		findOne,
+	} = getAdapterOperations(adapter);
+
+	// Atomically shift the `pending_proration_adjustment` accumulator (KES minor
+	// units) by `deltaMinorUnits`. The generic `update` helper cannot express
+	// `SET col = col + :delta`, so this is an optimistic compare-and-set on the
+	// value we read, guarded in the WHERE clause and retried on a lost race —
+	// the same pattern as `incrementEventDeliveryCounters`. Because every caller
+	// only shifts the column by its own delta (never an absolute write), a
+	// concurrent add is never erased: the loser simply re-reads and re-applies
+	// its delta on top of the winner's value. Returns the resulting value.
+	const adjustPendingProration = async (
+		subscriptionId: string,
+		deltaMinorUnits: number,
+	): Promise<number> => {
+		const maxAttempts = 5;
+		for (let attempt = 0; attempt < maxAttempts; attempt++) {
+			const current = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!current) {
+				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+			if (deltaMinorUnits === 0) {
+				return current.pending_proration_adjustment;
+			}
+			const nextValue = current.pending_proration_adjustment + deltaMinorUnits;
+			const result = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{
+						field: "pending_proration_adjustment",
+						value: current.pending_proration_adjustment,
+					},
+				],
+				{ pending_proration_adjustment: nextValue },
+			);
+			if (result) return result.pending_proration_adjustment;
+		}
+		throw new Error(
+			`Subscription ${subscriptionId} pending proration accumulator contended after ${maxAttempts} attempts`,
+		);
+	};
+
+	const usageEventsForMeter = async (
+		meter: DbMeter,
+		customerId: string,
+		periodStart: Date,
+		periodEnd: Date,
+	): Promise<DbUsageEvent[]> => {
+		const filters: Where[] = [
+			{ field: "customer_id", value: customerId },
+			{ field: "name", value: meter.event_name },
+			{ field: "timestamp", value: periodEnd, operator: "lt" },
+		];
+		if (meter.aggregation !== "LAST_EVER") {
+			filters.push({
+				field: "timestamp",
+				value: periodStart,
+				operator: "gte",
+			});
+		}
+
+		// Freeze the UUIDv7 upper bound before paging. Events created after this
+		// point are excluded from this invoice snapshot. The id keyset prevents
+		// concurrent inserts from shifting or duplicating pages.
+		const latest = await findMany("usage_events", filters, {
+			limit: 1,
+			sortBy: { field: "id", direction: "desc" },
+		});
+		const maximumId = latest[0]?.id;
+		if (!maximumId) return [];
+
+		const stableFilters: Where[] = [
+			...filters,
+			{ field: "id", value: maximumId, operator: "lte" },
+		];
+		const events: DbUsageEvent[] = [];
+		const pageSize = 1000;
+		let lastId: string | undefined;
+		for (;;) {
+			const page = await findMany(
+				"usage_events",
+				lastId
+					? [...stableFilters, { field: "id", value: lastId, operator: "gt" }]
+					: stableFilters,
+				{
+					limit: pageSize,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			events.push(...page);
+			if (page.length < pageSize) {
+				return events.sort(
+					(left, right) =>
+						left.timestamp.getTime() - right.timestamp.getTime() ||
+						left.id.localeCompare(right.id),
+				);
+			}
+			lastId = page[page.length - 1]?.id;
+			if (!lastId) return events;
+		}
+	};
+
+	const measuredMeterUsage = async (
+		meter: DbMeter,
+		customerId: string,
+		periodStart: Date,
+		periodEnd: Date,
+	): Promise<number> => {
+		if (periodEnd <= periodStart) {
+			throw new Error("Meter usage period_end must be after period_start");
+		}
+		return aggregateUsageEvents(
+			meter,
+			await usageEventsForMeter(meter, customerId, periodStart, periodEnd),
+		);
+	};
+
+	const adjustMeterCreditBalance = async (
+		customerId: string,
+		meterId: string,
+		delta: number,
+	): Promise<DbCustomerMeterCreditBalance> => {
+		for (let attempt = 0; attempt < 5; attempt++) {
+			const balance = await findOne("customer_meter_credit_balances", [
+				{ field: "customer_id", value: customerId },
+				{ field: "meter_id", value: meterId },
+			]);
+			if (!balance) {
+				if (delta < 0) {
+					throw new Error("Insufficient meter credits");
+				}
+				return create("customer_meter_credit_balances", {
+					customer_id: customerId,
+					meter_id: meterId,
+					available: delta,
+					updated_at: new Date(),
+				});
+			}
+
+			const available = balance.available + delta;
+			if (available < 0) throw new Error("Insufficient meter credits");
+			const updated = await update(
+				"customer_meter_credit_balances",
+				[
+					{ field: "id", value: balance.id },
+					{ field: "available", value: balance.available },
+				],
+				{ available, updated_at: new Date() },
+			);
+			if (updated) return updated;
+		}
+		throw new Error("Meter credit balance changed concurrently");
+	};
+
+	const consumeMeterCreditsForInvoice = async (
+		customerId: string,
+		meterId: string,
+		invoiceId: string,
+		requested: number,
+	): Promise<number> => {
+		if (requested <= 0) return 0;
+		const idempotencyKey = `meter-credit:${invoiceId}:${meterId}`;
+		const existing = await findOne("customer_meter_credit_consumptions", [
+			{ field: "idempotency_key", value: idempotencyKey },
+		]);
+		if (existing) return existing.amount;
+
+		const balance = await findOne("customer_meter_credit_balances", [
+			{ field: "customer_id", value: customerId },
+			{ field: "meter_id", value: meterId },
+		]);
+		const consumed = Math.min(requested, balance?.available ?? 0);
+		if (consumed === 0) return 0;
+
+		await adjustMeterCreditBalance(customerId, meterId, -consumed);
+		await create("customer_meter_credit_consumptions", {
+			customer_id: customerId,
+			meter_id: meterId,
+			invoice_id: invoiceId,
+			amount: consumed,
+			idempotency_key: idempotencyKey,
+		});
+		return consumed;
+	};
+
+	const validateMeteredPrice = async (
+		type: string,
+		meterId: string | null | undefined,
+		aggregation: string | null | undefined,
+	): Promise<void> => {
+		if (type !== "METERED") return;
+		if (!meterId) throw new Error("METERED prices require meter_id");
+		const meter = await findOne("meters", [{ field: "id", value: meterId }]);
+
+		if (!meter) throw new Error(`Meter ${meterId} not found`);
+		if (!meter.active) throw new Error(`Meter ${meterId} is inactive`);
+		if (aggregation && meter.aggregation !== aggregation) {
+			throw new Error(
+				`Price usage_aggregation ${aggregation} does not match meter aggregation ${meter.aggregation}`,
+			);
+		}
+	};
+	const requireDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
+		const invoice = await findOne("invoices", [
+			{ field: "id", value: invoiceId },
+		]);
+		if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+		if (invoice.status !== InvoiceStatus.DRAFT) {
+			throw new Error(`Invoice ${invoiceId} is not a draft`);
+		}
+		return invoice;
+	};
+	return {
+		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
+			const timestamps = createTimestampPair();
+			const result = await create("agent_identities", {
+				name: identity.name,
+				external_id: identity.external_id,
+				metadata: identity.metadata ?? {},
+				...timestamps,
+			});
+			return agentIdentityResponse(result);
+		},
+
+		findAgentIdentityById: async (agentIdentityId: string) => {
+			const result = await findOne("agent_identities", [
+				{ field: "id", value: agentIdentityId },
+			]);
+			if (!result) return null;
+			return agentIdentityResponse(result);
+		},
+
+		updateAgentIdentity: async (agentIdentityId, data) => {
+			const result = await update(
+				"agent_identities",
+				[{ field: "id", value: agentIdentityId }],
+				{
+					...data,
+					...(data.external_id === null ? { external_id: null } : {}),
+				},
+			);
+			if (!result)
+				throw new Error(`Agent identity ${agentIdentityId} not found`);
+			return agentIdentityResponse(result);
+		},
+
+		listAgentIdentities: async (
+			limit,
+			starting_after,
+			ending_before,
+			where,
+		) => {
+			const filters: Where[] = [];
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const results = await findMany("agent_identities", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(agentIdentityResponse),
+				has_more: hasMore,
+				url: "/v1/agents/identities",
+			};
+		},
+
+		createAgentAuthorizationPolicy: async (policy) => {
+			const timestamps = createTimestampPair();
+			const result = await create("agent_authorization_policies", {
+				agent_identity_id: stripPrefix(policy.agent_identity_id),
+				name: policy.name,
+				active: policy.active ?? true,
+				max_amount: policy.max_amount,
+				allowed_providers: policy.allowed_providers ?? [
+					PaymentProviders.DARAJA,
+				],
+				required_approvals: policy.required_approvals ?? 1,
+				approval_window_minutes: policy.approval_window_minutes ?? 1440,
+				metadata: policy.metadata ?? {},
+				...timestamps,
+			});
+			return agentAuthorizationPolicyResponse(result);
+		},
+
+		findAgentAuthorizationPolicyById: async (policyId) => {
+			const result = await findOne("agent_authorization_policies", [
+				{ field: "id", value: policyId },
+			]);
+			if (!result) return null;
+			return agentAuthorizationPolicyResponse(result);
+		},
+
+		updateAgentAuthorizationPolicy: async (policyId, data) => {
+			const result = await update(
+				"agent_authorization_policies",
+				[{ field: "id", value: policyId }],
+				data,
+			);
+			if (!result)
+				throw new Error(`Agent authorization policy ${policyId} not found`);
+			return agentAuthorizationPolicyResponse(result);
+		},
+
+		listAgentAuthorizationPolicies: async (
+			limit,
+			starting_after,
+			ending_before,
+			where,
+		) => {
+			const filters: Where[] = [];
+			if (where?.agent_identity_id) {
+				filters.push({
+					field: "agent_identity_id",
+					value: where.agent_identity_id,
+				});
+			}
+			if (where?.active !== undefined) {
+				filters.push({ field: "active", value: where.active });
+			}
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const results = await findMany("agent_authorization_policies", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(agentAuthorizationPolicyResponse),
+				has_more: hasMore,
+				url: "/v1/agents/policies",
+			};
+		},
+
+		createCustomer: async (
+			customer: CustomerCreate,
+		): Promise<CustomerResponse> => {
+			const id = customer.id ?? uuidv7();
+			const timestamps = createTimestampPair();
+
+			const result = await create("customers", {
+				id,
+				email: customer.email.toLowerCase(),
+				first_name: customer.first_name,
+				last_name: customer.last_name,
+				phone_number: customer.phone_number,
+				external_id: customer.external_id ?? null,
+				metadata: customer.metadata ?? {},
+				...timestamps,
+			});
+			return customerResponse(result, null);
+		},
+
+		findCustomerById: async (
+			customerId: string,
+		): Promise<CustomerResponse | null> => {
+			return mapCustomerResponse(
+				await findOne("customers", [
+					{ field: "id", value: customerId },
+					{ field: "deleted", value: false },
+				]),
+			);
+		},
+
+		findCustomerByEmail: async (email: string) => {
+			return mapCustomerResponse(
+				await findOne("customers", [
+					{ field: "email", value: email.trim().toLowerCase() },
+					{ field: "deleted", value: false },
+				]),
+			);
+		},
+
+		findCustomerByPhone: async (phoneNumber: string) => {
+			return mapCustomerResponse(
+				await findOne("customers", [
+					{ field: "phone_number", value: phoneNumber },
+					{ field: "deleted", value: false },
+				]),
+			);
+		},
+
+		updateCustomer: async (
+			customerId: string,
+			data: CustomerUpdate,
+		): Promise<CustomerResponse> => {
+			const patch: Partial<DbCustomerInsert> = {};
+			if (data.first_name !== undefined) patch.first_name = data.first_name;
+			if (data.last_name !== undefined) patch.last_name = data.last_name;
+			if (data.email !== undefined) patch.email = data.email.toLowerCase();
+			if (data.phone_number !== undefined)
+				patch.phone_number = data.phone_number;
+			if (data.external_id !== undefined) patch.external_id = data.external_id;
+			if (data.metadata !== undefined) patch.metadata = data.metadata;
+
+			return runWithTransaction(adapter, async () => {
+				if (data.default_payment_method !== undefined) {
+					const methodId = stripPrefix(data.default_payment_method);
+					// Verify it belongs to this customer
+					const method = await findOne("payment_methods", [
+						{ field: "id", value: methodId },
+						{ field: "customer_id", value: customerId },
+						{ field: "deleted", value: false },
+					]);
+					if (!method) throw new Error("Payment method not found");
+
+					patch.payment_method_id = methodId;
+
+					await update(
+						"payment_methods",
+						[
+							{ field: "customer_id", value: customerId },
+							{ field: "is_default", value: true },
+						],
+						{ is_default: false },
+					);
+					await update("payment_methods", [{ field: "id", value: methodId }], {
+						is_default: true,
+					});
+				}
+
+				const response = await update(
+					"customers",
+					[{ field: "id", value: customerId }],
+					patch,
+				);
+				if (!response) throw new Error("Customer not found");
+
+				return customerResponse(response, response.payment_method_id ?? null);
+			});
+		},
+
+		deleteCustomer: async (
+			customerId: string,
+		): Promise<CustomerDeleteResponse> => {
+			// Financial rows are never hard-deleted: customers are soft-deleted so
+			// their payment methods / invoices / subscriptions (restrict FKs) remain
+			// intact. The partial uniques on customers are all `WHERE deleted = false`,
+			// so a soft-deleted row frees up its phone/email/external_id.
+			const deleted = await update(
+				"customers",
+				[
+					{ field: "id", value: customerId },
+					{ field: "deleted", value: false },
+				],
+				{ deleted: true, deleted_at: new Date() },
+			);
+			if (!deleted) throw new Error("Customer not found");
+
+			return {
+				id: addPrefix("customers", customerId),
+				object: "customer",
+				deleted: true,
+			};
+		},
+		listCustomers: async (
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: {
+				email?: string;
+				phone_number?: string;
+				external_id?: string;
+			},
+		): Promise<CustomerListResponse> => {
+			const filters: Where[] = [{ field: "deleted", value: false }];
+			if (where?.email)
+				filters.push({
+					field: "email",
+					value: where.email.trim().toLowerCase(),
+				});
+			if (where?.phone_number)
+				filters.push({ field: "phone_number", value: where.phone_number });
+			if (where?.external_id)
+				filters.push({ field: "external_id", value: where.external_id });
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const data = await findMany("customers", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "id", direction: "desc" },
+			});
+
+			const hasMore = data.length > (limit ?? 10);
+			if (hasMore) data.pop();
+
+			return {
+				object: "list",
+				data: data.map((c) => customerResponse(c, c.payment_method_id ?? null)),
+				has_more: hasMore,
+				url: "/v1/customers",
+			};
+		},
+
+		createProduct: async (
+			product: ProductCreateRequest,
+		): Promise<ProductResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const productTimestamps = createTimestampPair();
+				const createProduct = await create("products", {
+					name: product.name,
+					description: product.description ?? null,
+					type: product.type as Product,
+					images: product.images ?? [],
+					active: product.active,
+					metadata: product.metadata ?? {},
+					marketing_features: product.marketing_features ?? [],
+					package_dimensions: product.package_dimensions ?? null,
+					shippable: product.shippable ?? false,
+					tax: product.tax,
+					url: product.url ?? null,
+					...productTimestamps,
+				});
+
+				let defaultPrice: PriceResponse | null = null;
+				if (product.default_price_data) {
+					const priceTimestamps = createTimestampPair();
+					await validateMeteredPrice(
+						product.default_price_data.type,
+						product.default_price_data.meter_id,
+						product.default_price_data.usage_aggregation,
+					);
+					const createdPrice = await create("prices", {
+						product_id: createProduct.id,
+						meter_id: product.default_price_data.meter_id ?? null,
+						unit_amount: product.default_price_data.unit_amount,
+						currency: product.default_price_data.currency as Currency,
+						type: product.default_price_data.type as Price,
+						model: product.default_price_data.pricing_model as Model,
+						billing_interval: product.default_price_data
+							.billing_interval as BillingInterval,
+						billing_interval_count:
+							product.default_price_data.billing_interval_count ?? undefined,
+						trial_period_days:
+							product.default_price_data.trial_period_days ?? null,
+						usage_aggregation: product.default_price_data
+							.usage_aggregation as UsageAggregation,
+						transform_quantity_divide_by:
+							product.default_price_data.transform_quantity?.divide_by ?? null,
+						transform_quantity_round:
+							product.default_price_data.transform_quantity?.round ?? null,
+						active: product.active ?? true,
+						metadata: product.default_price_data.metadata ?? {},
+						...priceTimestamps,
+					});
+
+					defaultPrice = priceResponse(createdPrice);
+					await update("products", [{ field: "id", value: createProduct.id }], {
+						default_price_id: createdPrice.id,
+					});
+				}
+				return productResponse(createProduct, defaultPrice);
+			});
+		},
+
+		findProductById: async (productId) => {
+			const response = await findOne("products", [
+				{ field: "id", value: productId },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) {
+				return null;
+			}
+
+			const price = await findOne("prices", [
+				{ field: "id", value: response.default_price_id },
+			]);
+			if (!price) {
+				return productResponse(response, null);
+			}
+
+			const defaultPrice = priceResponse(price);
+
+			return productResponse(response, defaultPrice);
+		},
+
+		findProductByName: async (
+			name: string,
+		): Promise<ProductResponse | null> => {
+			const response = await findOne("products", [
+				{ field: "normalized_name", value: name.trim().toLowerCase() },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) {
+				return null;
+			}
+
+			const price = response.default_price_id
+				? await findOne("prices", [
+						{ field: "id", value: response.default_price_id },
+					])
+				: null;
+
+			return productResponse(response, price ? priceResponse(price) : null);
+		},
+
+		updateProduct: async (
+			productId: string,
+			data: ProductUpdateRequest,
+		): Promise<ProductResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const existingProduct = await findOne("products", [
+					{ field: "id", value: productId },
+					{ field: "deleted", value: false },
+				]);
+
+				if (!existingProduct) {
+					throw new Error("Product not found");
+				}
+
+				const patch: Partial<DbProduct> = {};
+				if (data.name !== undefined) patch.name = data.name;
+				if (data.description !== undefined)
+					patch.description = data.description;
+				if (data.type !== undefined) patch.type = data.type as Product;
+				if (data.images !== undefined) patch.images = data.images;
+				if (data.active !== undefined) patch.active = data.active;
+				if (data.metadata !== undefined) patch.metadata = data.metadata;
+				if (data.marketing_features !== undefined)
+					patch.marketing_features = data.marketing_features;
+				if (data.package_dimensions !== undefined)
+					patch.package_dimensions = data.package_dimensions;
+				if (data.shippable !== undefined)
+					patch.shippable = data.shippable ?? false;
+				if (data.url !== undefined) patch.url = data.url;
+
+				if (data.default_price) {
+					const priceId = stripPrefix(data.default_price);
+					const price = await findOne("prices", [
+						{ field: "id", value: priceId },
+						{ field: "product_id", value: productId },
+						{ field: "archived_at", value: null },
+					]);
+					if (!price) throw new Error("Price not found for this product");
+					patch.default_price_id = priceId;
+				}
+
+				if (data.default_price_data) {
+					const priceTimestamps = createTimestampPair();
+					await validateMeteredPrice(
+						data.default_price_data.type,
+						data.default_price_data.meter_id,
+						data.default_price_data.usage_aggregation,
+					);
+					const createdPrice = await create("prices", {
+						product_id: productId,
+						meter_id: data.default_price_data.meter_id ?? null,
+						unit_amount: data.default_price_data.unit_amount,
+						currency: data.default_price_data.currency as Currency,
+						type: data.default_price_data.type as Price,
+						model: data.default_price_data.pricing_model as Model,
+						billing_interval: data.default_price_data
+							.billing_interval as BillingInterval,
+						billing_interval_count:
+							data.default_price_data.billing_interval_count ?? undefined,
+						trial_period_days:
+							data.default_price_data.trial_period_days ?? null,
+						usage_aggregation: data.default_price_data
+							.usage_aggregation as UsageAggregation,
+						transform_quantity_divide_by:
+							data.default_price_data.transform_quantity?.divide_by ?? null,
+						transform_quantity_round:
+							data.default_price_data.transform_quantity?.round ?? null,
+						active: data.active ?? existingProduct.active ?? true,
+						metadata: data.default_price_data.metadata ?? {},
+						...priceTimestamps,
+					});
+
+					patch.default_price_id = createdPrice.id;
+				}
+
+				const updated = await update(
+					"products",
+					[{ field: "id", value: productId }],
+					patch,
+				);
+
+				if (!updated) throw new Error("Product not found");
+
+				if (data.active === false) {
+					await update("prices", [{ field: "product_id", value: productId }], {
+						active: false,
+					});
+				}
+
+				let defaultPrice: PriceResponse | null = null;
+				if (updated.default_price_id) {
+					const price = await findOne("prices", [
+						{ field: "id", value: updated.default_price_id },
+					]);
+					if (price) defaultPrice = priceResponse(price);
+				}
+
+				return productResponse(updated, defaultPrice);
+			});
+		},
+
+		deleteProduct: async (
+			productId: string,
+		): Promise<ProductDeleteResponse> => {
+			await update("products", [{ field: "id", value: productId }], {
+				deleted: true,
+				deleted_at: new Date(),
+			});
+
+			return {
+				id: addPrefix("products", productId),
+				object: "product",
+				deleted: true,
+			};
+		},
+
+		listProducts: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: { active?: boolean },
+		): Promise<ProductListResponse> => {
+			if (starting_after && ending_before) {
+				throw new Error(
+					"Cannot use both starting_after and ending_before. They are mutually exclusive, please either use `starting_after` or `ending_before`",
+				);
+			}
+			const filters: Where[] = [{ field: "deleted", value: false }];
+			if (where?.active !== undefined)
+				filters.push({ field: "active", value: where.active });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const data = await findMany("products", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = data.length > (limit ?? 10);
+			if (hasMore) data.pop();
+
+			const priceIds = data
+				.map((p) => p.default_price_id)
+				.filter((id): id is string => id !== null);
+
+			const prices = priceIds.length
+				? await findMany("prices", [
+						{ field: "id", operator: "in", value: priceIds },
+					])
+				: [];
+
+			const priceMap = new Map(prices.map((p) => [p.id, priceResponse(p)]));
+
+			return {
+				object: "list",
+				data: data.map((p) =>
+					productResponse(
+						p,
+						p.default_price_id
+							? (priceMap.get(p.default_price_id) ?? null)
+							: null,
+					),
+				),
+				has_more: hasMore,
+				url: "/v1/products",
+			};
+		},
+		findActiveProducts: async (): Promise<ProductResponse[]> => {
+			const products = await findMany("products", [
+				{ field: "deleted", value: false },
+				{ field: "active", value: true },
+			]);
+
+			if (products.length === 0) return [];
+
+			const priceIds = products
+				.map((p) => p.default_price_id)
+				.filter((id): id is string => id !== null);
+
+			const prices = priceIds.length
+				? await findMany("prices", [
+						{ field: "id", operator: "in", value: priceIds },
+					])
+				: [];
+
+			const priceMap = new Map(prices.map((p) => [p.id, priceResponse(p)]));
+
+			return products.map((p) =>
+				productResponse(
+					p,
+					p.default_price_id
+						? (priceMap.get(p.default_price_id) ?? null)
+						: null,
+				),
+			);
+		},
+
+		createPrice: async (price) => {
+			const timestamps = createTimestampPair();
+			await validateMeteredPrice(
+				price.type,
+				price.meter_id,
+				price.usage_aggregation,
+			);
+			const response = await create("prices", {
+				product_id: price.product_id,
+				meter_id: price.meter_id ?? null,
+				currency: price.currency as Currency,
+				type: price.type as DbPriceInsert["type"],
+				model: (price.pricing_model ?? undefined) as
+					| DbPriceInsert["model"]
+					| undefined,
+				active: price.active,
+				unit_amount: price.unit_amount ?? 0,
+				billing_interval:
+					(price.billing_interval as BillingInterval) ?? undefined,
+				billing_interval_count: price.billing_interval_count ?? undefined,
+				trial_period_days: price.trial_period_days ?? null,
+				usage_aggregation: (price.usage_aggregation ?? null) as
+					| DbPriceInsert["usage_aggregation"]
+					| undefined,
+				transform_quantity_divide_by:
+					price.transform_quantity?.divide_by ?? null,
+				transform_quantity_round: price.transform_quantity?.round ?? null,
+				metadata: price.metadata ?? {},
+				...timestamps,
+			});
+
+			return priceResponse(response);
+		},
+
+		findPriceById: async (
+			priceId: string,
+			options?: { includeArchived?: boolean },
+		): Promise<PriceResponse | null> => {
+			const filters: Where[] = [{ field: "id", value: priceId }];
+
+			if (!options?.includeArchived) {
+				filters.push({ field: "archived_at", value: null });
+			}
+
+			const response = await findOne("prices", filters);
+
+			if (!response) {
+				return null;
+			}
+
+			return priceResponse(response);
+		},
+		updatePrice: async (
+			priceId: string,
+			data: PriceUpdateRequest,
+		): Promise<PriceResponse> => {
+			const patch: Partial<DbPriceInsert> = {};
+
+			if (data.active !== undefined) patch.active = data.active;
+			if (data.metadata !== undefined) patch.metadata = data.metadata;
+
+			const updated = await update(
+				"prices",
+				[{ field: "id", value: priceId }],
+				patch,
+			);
+
+			if (!updated) {
+				throw new Error("Price not found");
+			}
+
+			return priceResponse(updated);
+		},
+
+		archivePrice: async (priceId: string): Promise<PriceDeleteResponse> => {
+			return runWithTransaction(adapter, async () => {
+				await update("prices", [{ field: "id", value: priceId }], {
+					archived_at: new Date(),
+					active: false,
+				});
+				await update(
+					"products",
+					[{ field: "default_price_id", value: priceId }],
+					{
+						default_price_id: null,
+					},
+				);
+				return {
+					id: addPrefix("prices", priceId),
+					object: "price",
+					deleted: true,
+				};
+			});
+		},
+		listPrices: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: {
+				product_id?: string;
+				active?: boolean;
+				currency?: string;
+				type?: string;
+				pricing_model?: string;
+			},
+		): Promise<PriceListResponse> => {
+			if (starting_after && ending_before) {
+				throw new Error(
+					"Cannot use both starting_after and ending_before. They are mutually exclusive, please either use `starting_after` or `ending_before`",
+				);
+			}
+			const filters: Where[] = [{ field: "archived_at", value: null }];
+
+			if (where?.product_id) {
+				filters.push({ field: "product_id", value: where.product_id });
+			}
+			if (where?.active !== undefined) {
+				filters.push({ field: "active", value: where.active });
+			}
+			if (where?.currency) {
+				filters.push({ field: "currency", value: where.currency });
+			}
+			if (where?.type) {
+				filters.push({ field: "type", value: where.type });
+			}
+			if (where?.pricing_model) {
+				filters.push({ field: "model", value: where.pricing_model });
+			}
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const rows = await findMany("prices", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = rows.length > (limit ?? 10);
+			if (hasMore) rows.pop();
+
+			return {
+				object: "list",
+				data: rows.map((price) => priceResponse(price)),
+				has_more: hasMore,
+				url: "/v1/prices",
+			};
+		},
+
+		findPricesByProduct: async (
+			productId: string,
+		): Promise<PriceResponse[]> => {
+			const prices = await findMany("prices", [
+				{ field: "product_id", value: productId },
+				{ field: "archived_at", value: null },
+			]);
+
+			return prices.map((price) => priceResponse(price));
+		},
+
+		findActivePricesByProduct: async (
+			productId: string,
+		): Promise<PriceResponse[]> => {
+			const prices = await findMany("prices", [
+				{ field: "product_id", value: productId },
+				{ field: "archived_at", value: null },
+				{ field: "active", value: true },
+			]);
+
+			return prices.map((price) => priceResponse(price));
+		},
+
+		findProductsByIds: async (ids: string[]): Promise<ProductResponse[]> => {
+			if (ids.length === 0) return [];
+
+			const products = await findMany("products", [
+				{ field: "id", operator: "in", value: ids },
+				{ field: "deleted", value: false },
+			]);
+
+			const priceIds = products
+				.map((product) => product.default_price_id)
+				.filter((id): id is string => id !== null);
+			const prices = priceIds.length
+				? await findMany("prices", [
+						{ field: "id", operator: "in", value: priceIds },
+					])
+				: [];
+			const priceMap = new Map(
+				prices.map((price) => [price.id, priceResponse(price)]),
+			);
+
+			return products.map((product) =>
+				productResponse(
+					product,
+					product.default_price_id
+						? (priceMap.get(product.default_price_id) ?? null)
+						: null,
+				),
+			);
+		},
+
+		findPricesByIds: async (ids: string[]): Promise<PriceResponse[]> => {
+			if (ids.length === 0) return [];
+
+			const prices = await findMany("prices", [
+				{ field: "id", operator: "in", value: ids },
+				{ field: "archived_at", value: null },
+			]);
+
+			return prices.map((price) => priceResponse(price));
+		},
+
+		findCustomersByIds: async (ids: string[]): Promise<CustomerResponse[]> => {
+			if (ids.length === 0) return [];
+
+			const customers = await findMany("customers", [
+				{ field: "id", operator: "in", value: ids },
+			]);
+
+			return customers.map((customer) =>
+				customerResponse(customer, customer.payment_method_id ?? null),
+			);
+		},
+
+		createPriceTier: async (
+			priceId: string,
+			tier: { up_to: number | null; unit_amount: number; flat_amount: number },
+		): Promise<PriceTierResponse> => {
+			const price = await findOne("prices", [{ field: "id", value: priceId }]);
+
+			if (!price) {
+				throw new Error(`Price not found: ${priceId}`);
+			}
+
+			if (![Model.TIERED, Model.VOLUME].includes(price.model)) {
+				throw new Error(
+					"Price tiers only allowed for TIERED or VOLUME pricing models",
+				);
+			}
+
+			const response = await create("price_tiers", {
+				price_id: priceId,
+				up_to: tier.up_to,
+				unit_amount: tier.unit_amount,
+				flat_amount: tier.flat_amount,
+			});
+
+			return priceTierResponse(response);
+		},
+
+		createPriceTiers: async (
+			priceId: string,
+			tiers: PriceTierCreateRequest[],
+		): Promise<PriceTierResponse[]> => {
+			const price = await findOne("prices", [{ field: "id", value: priceId }]);
+
+			if (!price) {
+				throw new Error(`Price not found: ${priceId}`);
+			}
+
+			if (![Model.TIERED, Model.VOLUME].includes(price.model as Model)) {
+				throw new Error(
+					"Price tiers only allowed for TIERED or VOLUME pricing models",
+				);
+			}
+
+			if (tiers.length === 0) {
+				throw new Error("At least one tier is required");
+			}
+
+			const finiteTiers = tiers.filter(
+				(t) => t.up_to !== null && t.up_to !== undefined,
+			);
+			const infiniteTiers = tiers.filter(
+				(t) => t.up_to === null || t.up_to === undefined,
+			);
+
+			if (infiniteTiers.length !== 1) {
+				throw new Error(
+					"Exactly one tier must have up_to: null (the final tier)",
+				);
+			}
+
+			const sortedFinite = [...finiteTiers].sort((a, b) => a.up_to! - b.up_to!);
+
+			for (let i = 0; i < sortedFinite.length; i++) {
+				if (sortedFinite[i]!.up_to! <= 0) {
+					throw new Error("up_to must be positive");
+				}
+				if (i > 0 && sortedFinite[i]!.up_to === sortedFinite[i - 1]!.up_to) {
+					throw new Error("Duplicate up_to values not allowed");
+				}
+			}
+
+			const sortedTiers = [...sortedFinite, ...infiniteTiers];
+
+			return runWithTransaction(adapter, async () => {
+				const created: PriceTierResponse[] = [];
+
+				for (const tier of sortedTiers) {
+					const result = await create("price_tiers", {
+						price_id: priceId,
+						up_to: tier.up_to ?? null,
+						unit_amount: tier.unit_amount,
+						flat_amount: tier.flat_amount ?? 0,
+					});
+
+					created.push(priceTierResponse(result));
+				}
+
+				return created;
+			});
+		},
+
+		findPriceTiersByPrice: async (
+			priceId: string,
+		): Promise<PriceTierListResponse> => {
+			const data = await findMany(
+				"price_tiers",
+				[{ field: "price_id", value: priceId }],
+				{
+					sortBy: { field: "up_to", direction: "asc" },
+				},
+			);
+
+			const sortedData = [...data].sort((a, b) => {
+				if (a.up_to === null && b.up_to === null) return 0;
+				if (a.up_to === null) return 1;
+				if (b.up_to === null) return -1;
+				return a.up_to - b.up_to;
+			});
+
+			return {
+				object: "list" as const,
+				data: sortedData.map((tier) => priceTierResponse(tier)),
+				price_id: priceId,
+			};
+		},
+
+		deletePriceTiersByPrice: async (priceId: string): Promise<void> => {
+			await removeMany("price_tiers", [{ field: "price_id", value: priceId }]);
+		},
+		replacePriceTiers: async (
+			priceId: string,
+			tiers: PriceTierCreateRequest[],
+		): Promise<PriceTierResponse[]> => {
+			const price = await findOne("prices", [{ field: "id", value: priceId }]);
+
+			if (!price) {
+				throw new Error(`Price not found: ${priceId}`);
+			}
+
+			if (![Model.TIERED, Model.VOLUME].includes(price.model as Model)) {
+				throw new Error(
+					"Price tiers only allowed for TIERED or VOLUME pricing models",
+				);
+			}
+
+			if (tiers.length === 0) {
+				throw new Error("At least one tier is required");
+			}
+
+			const finiteTiers = tiers.filter(
+				(t) => t.up_to !== null && t.up_to !== undefined,
+			);
+			const infiniteTiers = tiers.filter(
+				(t) => t.up_to === null || t.up_to === undefined,
+			);
+
+			if (infiniteTiers.length !== 1) {
+				throw new Error("Exactly one tier must have up_to: null");
+			}
+
+			const sortedFinite = [...finiteTiers].sort((a, b) => a.up_to! - b.up_to!);
+
+			for (let i = 0; i < sortedFinite.length; i++) {
+				if (sortedFinite[i]!.up_to! <= 0) {
+					throw new Error("up_to must be positive");
+				}
+				if (i > 0 && sortedFinite[i]!.up_to === sortedFinite[i - 1]!.up_to) {
+					throw new Error("Duplicate up_to values not allowed");
+				}
+			}
+
+			const sortedTiers = [...sortedFinite, ...infiniteTiers];
+
+			return runWithTransaction(adapter, async () => {
+				await removeMany("price_tiers", [
+					{ field: "price_id", value: priceId },
+				]);
+
+				const created: PriceTierResponse[] = [];
+				for (const tier of sortedTiers) {
+					const result = await create("price_tiers", {
+						price_id: priceId,
+						up_to: tier.up_to ?? null,
+						unit_amount: tier.unit_amount,
+						flat_amount: tier.flat_amount ?? 0,
+					});
+					created.push(priceTierResponse(result));
+				}
+				return created;
+			});
+		},
+
+		createPaymentMethod: async (
+			method: PaymentMethodCreateRequest,
+		): Promise<PaymentMethodResponse> => {
+			const timestamps = createTimestampPair();
+			const existingMethods = await findMany("payment_methods", [
+				{ field: "customer_id", value: method.customer_id },
+				{ field: "deleted", value: false },
+			]);
+			const response = await create("payment_methods", {
+				customer_id: method.customer_id,
+				phone_number: method.phone_number,
+				payment_provider: method.provider as Providers,
+				is_default: !existingMethods.length ? true : false,
+				metadata: method.metadata ?? {},
+				deleted: false,
+				...timestamps,
+			});
+
+			if (response.is_default) {
+				await update(
+					"customers",
+					[{ field: "id", value: method.customer_id }],
+					{ payment_method_id: response.id },
+				);
+			}
+
+			return paymentMethodResponse(response);
+		},
+
+		findPaymentMethodById: async (methodId) => {
+			const response = await findOne("payment_methods", [
+				{ field: "id", value: methodId },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) return null;
+
+			return paymentMethodResponse(response);
+		},
+
+		findPaymentMethodByCustomerPhone: async (customerId, phoneNumber) => {
+			const response = await findOne("payment_methods", [
+				{ field: "customer_id", value: customerId },
+				{ field: "phone_number", value: phoneNumber },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) return null;
+
+			return paymentMethodResponse(response);
+		},
+
+		updatePaymentMethod: async (
+			methodId: string,
+			data: { metadata?: Metadata | undefined },
+		): Promise<PaymentMethodResponse> => {
+			const response = await update(
+				"payment_methods",
+				[{ field: "id", value: methodId }],
+				data.metadata !== undefined ? { metadata: data.metadata } : {},
+			);
+
+			if (!response) {
+				throw new Error(`Payment method not found: ${methodId}`);
+			}
+
+			return paymentMethodResponse(response);
+		},
+
+		attachPaymentMethod: async (
+			methodId: string,
+			data: { customer_id: string },
+		): Promise<PaymentMethodResponse> => {
+			const existingMethods = await findMany("payment_methods", [
+				{ field: "customer_id", value: data.customer_id },
+				{ field: "deleted", value: false },
+			]);
+
+			// CAS: only attach a method that is still detached and live. A lost race
+			// (already attached to someone, or deleted) yields 0 rows → throw so the
+			// route can map it to a 409 conflict.
+			const response = await update(
+				"payment_methods",
+				[
+					{ field: "id", value: methodId },
+					{ field: "customer_id", value: null },
+					{ field: "deleted", value: false },
+				],
+				{
+					customer_id: data.customer_id,
+					is_default: existingMethods.length === 0,
+				},
+			);
+
+			if (!response) {
+				// The method was concurrently attached elsewhere or deleted between the
+				// route's pre-check and this CAS. Signal a conflict (route maps to 409).
+				throw new Error("PAYMENT_METHOD_NOT_ATTACHABLE");
+			}
+
+			if (response.is_default) {
+				await update("customers", [{ field: "id", value: data.customer_id }], {
+					payment_method_id: response.id,
+				});
+			}
+
+			return paymentMethodResponse(response);
+		},
+
+		detachPaymentMethod: async (
+			methodId: string,
+		): Promise<PaymentMethodResponse> => {
+			const existing = await findOne("payment_methods", [
+				{ field: "id", value: methodId },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!existing) {
+				throw new Error("Payment method not found");
+			}
+
+			const response = await update(
+				"payment_methods",
+				[{ field: "id", value: methodId }],
+				{
+					customer_id: null,
+					is_default: false,
+				},
+			);
+
+			if (!response) {
+				throw new Error("Payment method not found");
+			}
+
+			if (existing.is_default && existing.customer_id) {
+				const next = await findMany(
+					"payment_methods",
+					[
+						{ field: "customer_id", value: existing.customer_id },
+						{ field: "deleted", value: false },
+						{ field: "id", value: methodId, operator: "ne" },
+					],
+					{
+						limit: 1,
+						sortBy: { field: "created_at", direction: "desc" },
+					},
+				);
+
+				// Guard the promotion: the candidate could have been detached/deleted
+				// concurrently. 0 rows → fall back to clearing the customer's default
+				// pointer rather than pointing at a now-invalid method.
+				const promoted =
+					next.length > 0
+						? await update(
+								"payment_methods",
+								[
+									{ field: "id", value: next[0]!.id },
+									{ field: "deleted", value: false },
+								],
+								{ is_default: true },
+							)
+						: null;
+
+				await update(
+					"customers",
+					[{ field: "id", value: existing.customer_id }],
+					{ payment_method_id: promoted ? promoted.id : null },
+				);
+			}
+
+			return paymentMethodResponse(response);
+		},
+
+		deletePaymentMethod: async (methodId: string) => {
+			const method = await findOne("payment_methods", [
+				{ field: "id", value: methodId },
+				{ field: "deleted", value: false },
+			]);
+			if (!method) throw new Error("Payment method not found");
+
+			await update("payment_methods", [{ field: "id", value: methodId }], {
+				deleted: true,
+				deleted_at: new Date(),
+				is_default: false,
+			});
+
+			if (method.is_default) {
+				const next = await findMany(
+					"payment_methods",
+					[
+						{ field: "customer_id", value: method.customer_id },
+						{ field: "deleted", value: false },
+					],
+					{
+						limit: 1,
+						sortBy: { field: "created_at", direction: "desc" },
+					},
+				);
+
+				// Guard the promotion: the candidate must still be live and belong to
+				// this customer. 0 rows → clear the customer's default pointer.
+				const promoted =
+					next.length > 0
+						? await update(
+								"payment_methods",
+								[
+									{ field: "id", value: next[0]!.id },
+									{ field: "deleted", value: false },
+									{ field: "customer_id", value: method.customer_id },
+								],
+								{ is_default: true },
+							)
+						: null;
+
+				await update(
+					"customers",
+					[{ field: "id", value: method.customer_id }],
+					{ payment_method_id: promoted ? promoted.id : null },
+				);
+			}
+
+			return {
+				id: addPrefix("payment_methods", methodId),
+				object: "payment_method",
+				deleted: true,
+			};
+		},
+
+		listPaymentMethods: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: { customer_id?: string; provider?: Providers },
+		): Promise<PaymentMethodListResponse> => {
+			const pageSize = limit ?? 10;
+
+			const filters: Where[] = [{ field: "deleted", value: false }];
+
+			if (where?.customer_id) {
+				filters.push({ field: "customer_id", value: where.customer_id });
+			}
+			if (where?.provider) {
+				filters.push({ field: "payment_provider", value: where.provider });
+			}
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const rows = await findMany("payment_methods", filters, {
+				limit: pageSize + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = rows.length > pageSize;
+			if (hasMore) rows.pop();
+
+			return {
+				object: "list",
+				data: rows.map((pm) => paymentMethodResponse(pm)),
+				has_more: hasMore,
+				url: "/v1/payment_methods",
+			};
+		},
+
+		findPaymentMethodsByCustomer: async (customerId) => {
+			const response = await findMany("payment_methods", [
+				{ field: "customer_id", value: customerId },
+				{ field: "deleted", value: false },
+			]);
+			return response.length
+				? response.map((rp) => paymentMethodResponse(rp))
+				: [];
+		},
+
+		updatePaymentMethodLastUsed: async (
+			methodId: string,
+		): Promise<PaymentMethodResponse> => {
+			const response = await update(
+				"payment_methods",
+				[{ field: "id", value: methodId }],
+				{ last_used_at: new Date() },
+			);
+
+			if (!response) {
+				throw new Error("Payment method not found");
+			}
+
+			return paymentMethodResponse(response);
+		},
+
+		createDiscount: async (
+			discount: DiscountCreateRequest,
+		): Promise<DiscountResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const timestamps = createTimestampPair();
+				const {
+					product_ids,
+					price_ids,
+					customer_ids,
+					starts_at,
+					expires_at,
+					metadata,
+					...row
+				} = discount;
+
+				const response = await create("discounts", {
+					...row,
+					deleted: false,
+					starts_at:
+						starts_at === undefined ? undefined : new Date(starts_at * 1000),
+					expires_at:
+						expires_at === undefined ? undefined : new Date(expires_at * 1000),
+					metadata: metadata ?? {},
+					...timestamps,
+				});
+
+				for (const product_id of product_ids ?? []) {
+					await create("discount_products", {
+						discount_id: response.id,
+						product_id,
+					});
+				}
+
+				for (const price_id of price_ids ?? []) {
+					await create("discount_prices", {
+						discount_id: response.id,
+						price_id,
+					});
+				}
+
+				for (const customer_id of customer_ids ?? []) {
+					await create("discount_customers", {
+						discount_id: response.id,
+						customer_id,
+					});
+				}
+				const nowMs = Date.now();
+				const valid =
+					(response.active ?? true) === true &&
+					(response.deleted ?? false) === false &&
+					(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
+					(response.expires_at ? response.expires_at.getTime() > nowMs : true);
+
+				return discountResponse({
+					...response,
+					valid: valid,
+					times_redeemed: 0,
+				});
+			});
+		},
+
+		findDiscountById: async (
+			discountId: string,
+		): Promise<DiscountResponse | null> => {
+			const response = await findOne("discounts", [
+				{ field: "id", value: discountId },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) return null;
+
+			const times_redeemed = await count("discount_redemptions", [
+				{ field: "discount_id", value: response.id },
+			]);
+
+			const nowMs = Date.now();
+			const valid =
+				(response.active ?? true) === true &&
+				(response.deleted ?? false) === false &&
+				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
+				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
+
+			return discountResponse({
+				...response,
+				valid: valid,
+				times_redeemed: times_redeemed,
+			});
+		},
+
+		findDiscountByCode: async (
+			code: string,
+		): Promise<DiscountResponse | null> => {
+			const response = await findOne("discounts", [
+				{ field: "normalized_code", value: code.trim().toUpperCase() },
+				{ field: "deleted", value: false },
+			]);
+
+			if (!response) return null;
+
+			const times_redeemed = await count("discount_redemptions", [
+				{ field: "discount_id", value: response.id },
+			]);
+
+			const nowMs = Date.now();
+			const valid =
+				(response.active ?? true) === true &&
+				(response.deleted ?? false) === false &&
+				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
+				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
+
+			return discountResponse({
+				...response,
+				valid: valid,
+				times_redeemed: times_redeemed,
+			});
+		},
+
+		updateDiscount: async (
+			discountId: string,
+			data: DiscountUpdateRequest,
+		): Promise<DiscountResponse> => {
+			const patch: {
+				updated_at: Date;
+				name?: string | null;
+				description?: string | null;
+				active?: boolean;
+				metadata?: Metadata;
+			} = {
+				updated_at: new Date(),
+			};
+
+			if (data.name !== undefined) patch.name = data.name ?? null;
+			if (data.description !== undefined)
+				patch.description = data.description ?? null;
+			if (data.active !== undefined) patch.active = data.active;
+			if (data.metadata !== undefined) patch.metadata = data.metadata;
+
+			const response = await update(
+				"discounts",
+				[{ field: "id", value: discountId }],
+				patch,
+			);
+
+			if (!response) {
+				throw new Error("Discount not found");
+			}
+
+			const times_redeemed = await count("discount_redemptions", [
+				{ field: "discount_id", value: response.id },
+			]);
+
+			const nowMs = Date.now();
+			const valid =
+				response.deleted === false &&
+				response.active === true &&
+				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
+				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
+
+			return discountResponse({
+				...response,
+				valid: valid,
+				times_redeemed: times_redeemed,
+			});
+		},
+
+		deleteDiscount: async (
+			discountId: string,
+		): Promise<{ id: string; object: "discount"; deleted: true }> => {
+			const response = await update(
+				"discounts",
+				[{ field: "id", value: discountId }],
+				{ deleted: true, deleted_at: new Date() },
+			);
+
+			if (!response) {
+				throw new Error("Discount not found");
+			}
+
+			return {
+				id: addPrefix("discounts", response.id),
+				object: "discount",
+				deleted: true,
+			};
+		},
+
+		listDiscounts: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: { code?: string; active?: boolean },
+		): Promise<{
+			object: "list";
+			data: DiscountResponse[];
+			has_more: boolean;
+			url: string;
+		}> => {
+			const filters: Where[] = [{ field: "deleted", value: false }];
+
+			if (where?.code) {
+				filters.push({
+					field: "normalized_code",
+					value: where.code.trim().toUpperCase(),
+				});
+			}
+			if (where?.active !== undefined) {
+				filters.push({ field: "active", value: where.active });
+			}
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const rows = await findMany("discounts", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = rows.length > (limit ?? 10);
+			if (hasMore) rows.pop();
+
+			const ids = rows.map((d) => d.id);
+
+			const redemptionCounts =
+				ids.length === 0
+					? []
+					: await countBy("discount_redemptions", "discount_id", [
+							{ field: "discount_id", operator: "in", value: ids },
+						]);
+
+			const countsById = new Map(
+				redemptionCounts.map((r) => [String(r.key), r.count]),
+			);
+
+			const nowMs = Date.now();
+
+			const data = rows.map((discount) => {
+				const times_redeemed = countsById.get(discount.id) ?? 0;
+
+				const valid =
+					discount.deleted === false &&
+					discount.active === true &&
+					(discount.starts_at ? discount.starts_at.getTime() <= nowMs : true) &&
+					(discount.expires_at ? discount.expires_at.getTime() > nowMs : true);
+
+				return discountResponse({
+					...discount,
+					valid: valid,
+					times_redeemed: times_redeemed,
+				}) satisfies DiscountResponse;
+			});
+
+			return {
+				object: "list",
+				data,
+				has_more: hasMore,
+				url: "/v1/discounts",
+			};
+		},
+
+		addDiscountProducts: async (
+			discountId: string,
+			productIds: string[],
+		): Promise<void> => {
+			const uniqueProductIds = Array.from(new Set(productIds));
+
+			await runWithTransaction(adapter, async () => {
+				for (const productId of uniqueProductIds) {
+					await create("discount_products", {
+						discount_id: discountId,
+						product_id: productId,
+					});
+				}
+			});
+		},
+
+		removeDiscountProducts: async (discountId, productIds) => {
+			for (const productId of productIds) {
+				await remove("discount_products", [
+					{ field: "discount_id", value: discountId },
+					{ field: "product_id", value: productId },
+				]);
+			}
+		},
+
+		findDiscountProductIds: async (discountId) => {
+			const results = await findMany("discount_products", [
+				{ field: "discount_id", value: discountId },
+			]);
+			return results.map((r) => r?.product_id);
+		},
+
+		addDiscountPrices: async (
+			discountId: string,
+			priceIds: string[],
+		): Promise<void> => {
+			for (const priceId of priceIds) {
+				await create("discount_prices", {
+					discount_id: discountId,
+					price_id: priceId,
+				});
+			}
+		},
+
+		removeDiscountPrices: async (discountId, priceIds) => {
+			for (const priceId of priceIds) {
+				await remove("discount_prices", [
+					{ field: "discount_id", value: discountId },
+					{ field: "price_id", value: priceId },
+				]);
+			}
+		},
+
+		findDiscountPriceIds: async (discountId) => {
+			const results = await findMany<"discount_prices">("discount_prices", [
+				{ field: "discount_id", value: discountId },
+			]);
+
+			return results.map((record) => record.price_id);
+		},
+
+		addDiscountCustomers: async (
+			discountId: string,
+			customerIds: string[],
+		): Promise<void> => {
+			for (const customerId of customerIds) {
+				await create("discount_customers", {
+					discount_id: discountId,
+					customer_id: customerId,
+				});
+			}
+		},
+
+		removeDiscountCustomers: async (discountId, customerIds) => {
+			for (const customerId of customerIds) {
+				await remove("discount_customers", [
+					{ field: "discount_id", value: discountId },
+					{ field: "customer_id", value: customerId },
+				]);
+			}
+		},
+
+		findDiscountCustomerIds: async (discountId) => {
+			const results = await findMany("discount_customers", [
+				{ field: "discount_id", value: discountId },
+			]);
+
+			return results.map((record) => record.customer_id as string);
+		},
+
+		createDiscountRedemption: async (
+			redemption,
+		): Promise<DiscountRedemptionResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const discount = await findOne("discounts", [
+					{ field: "id", value: redemption.discount_id },
+					{ field: "deleted", value: false },
+				]);
+
+				if (!discount) {
+					throw new Error("Discount not found");
+				}
+
+				const now = Date.now();
+				const isActive = discount.active === true;
+				const hasStarted = discount.starts_at
+					? discount.starts_at.getTime() <= now
+					: true;
+				const notExpired = discount.expires_at
+					? discount.expires_at.getTime() > now
+					: true;
+
+				if (!isActive || !hasStarted || !notExpired) {
+					throw new Error("Discount is not valid");
+				}
+
+				// Take a row lock on the discount so concurrent redemptions
+				// serialize before counting — the count-then-insert below has no
+				// unique-constraint backstop.
+				await update("discounts", [{ field: "id", value: discount.id }], {
+					updated_at: new Date(),
+				});
+
+				if (discount.max_uses !== null) {
+					const totalRedemptions = await count("discount_redemptions", [
+						{ field: "discount_id", value: discount.id },
+					]);
+
+					if (totalRedemptions >= discount.max_uses) {
+						throw new Error("Discount has reached maximum uses");
+					}
+				}
+
+				if (discount.max_uses_per_customer !== null) {
+					const customerRedemptions = await count("discount_redemptions", [
+						{ field: "discount_id", value: discount.id },
+						{ field: "customer_id", value: redemption.customer_id },
+					]);
+
+					if (customerRedemptions >= discount.max_uses_per_customer) {
+						throw new Error(
+							"Customer has reached maximum uses for this discount",
+						);
+					}
+				}
+
+				const response = await create("discount_redemptions", {
+					discount_id: redemption.discount_id,
+					customer_id: redemption.customer_id,
+					invoice_id: redemption.invoice_id ?? null,
+					subscription_id: redemption.subscription_id ?? null,
+					discount_amount: redemption.discount_amount,
+				});
+
+				return discountRedemptionResponse(response);
+			});
+		},
+
+		findDiscountRedemptionById: async (redemptionId) => {
+			const response = await findOne("discount_redemptions", [
+				{ field: "id", value: redemptionId },
+			]);
+			if (!response) return null;
+			return discountRedemptionResponse(response);
+		},
+
+		listDiscountRedemptions: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: {
+				discount_id?: string;
+				customer_id?: string;
+				invoice_id?: string;
+				subscription_id?: string;
+			},
+		): Promise<DiscountRedemptionListResponse> => {
+			const filters: Where[] = [];
+			if (where?.discount_id)
+				filters.push({ field: "discount_id", value: where.discount_id });
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.invoice_id)
+				filters.push({ field: "invoice_id", value: where.invoice_id });
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const data = await findMany("discount_redemptions", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = data.length > (limit ?? 10);
+			if (hasMore) data.pop();
+			return {
+				object: "list",
+				data: data.map((redemption) => discountRedemptionResponse(redemption)),
+				has_more: hasMore,
+				url: "/v1/discount_redemptions",
+			};
+		},
+
+		countDiscountRedemptions: async (discountId, customerId) => {
+			const filters: Where[] = [{ field: "discount_id", value: discountId }];
+			if (customerId) filters.push({ field: "customer_id", value: customerId });
+			const response = await count("discount_redemptions", filters);
+			return response;
+		},
+
+		createSubscription: async (
+			subscription: SubscriptionCreateRequest,
+		): Promise<SubscriptionResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const now = new Date();
+
+				if (!subscription.items.length) {
+					throw new Error("At least one item is required");
+				}
+
+				// 1. Validate and fetch all prices - ensure they're all recurring with same interval
+				const priceMap = new Map<string, DbPrice>();
+				const productMap = new Map<string, DbProduct>();
+				let billingInterval: string | null = null;
+				let billingIntervalCount: number | null = null;
+
+				for (const item of subscription.items) {
+					const price = await findOne("prices", [
+						{ field: "id", value: item.price_id },
+					]);
+
+					if (!price) {
+						throw new Error(`Price ${item.price_id} not found`);
+					}
+
+					if (price.archived_at) {
+						throw new Error(`Price ${item.price_id} is archived`);
+					}
+
+					if (!price.active) {
+						throw new Error(`Price ${item.price_id} is not active`);
+					}
+
+					// Subscriptions require a recurring billing cadence.
+					if (!["RECURRING", "METERED"].includes(price.type)) {
+						throw new Error(
+							`Price ${item.price_id} has no recurring billing cadence. ` +
+								`Use checkout sessions with mode 'payment' or payment intents for one-time purchases.`,
+						);
+					}
+
+					if (!price.billing_interval) {
+						throw new Error(
+							`Recurring price ${item.price_id} is missing billing_interval`,
+						);
+					}
+
+					// Ensure consistent billing intervals across all items
+					if (billingInterval === null) {
+						billingInterval = price.billing_interval;
+						billingIntervalCount = price.billing_interval_count ?? 1;
+					} else if (
+						price.billing_interval !== billingInterval ||
+						(price.billing_interval_count ?? 1) !== billingIntervalCount
+					) {
+						throw new Error(
+							`All subscription items must have the same billing interval. ` +
+								`Expected ${billingInterval} every ${billingIntervalCount}, ` +
+								`but price ${item.price_id} has ${price.billing_interval} every ${price.billing_interval_count ?? 1}`,
+						);
+					}
+
+					priceMap.set(item.price_id, price);
+
+					// Fetch associated product if not already cached
+					if (!productMap.has(price.product_id)) {
+						const product = await findOne("products", [
+							{ field: "id", value: price.product_id },
+							{ field: "deleted", value: false },
+						]);
+						if (product) {
+							productMap.set(price.product_id, product);
+						}
+					}
+				}
+
+				// 2. Validate customer exists
+				const customer = await findOne("customers", [
+					{ field: "id", value: subscription.customer_id },
+				]);
+
+				if (!customer) {
+					throw new Error(`Customer ${subscription.customer_id} not found`);
+				}
+
+				const effectivePaymentMethodId =
+					subscription.payment_method_id ?? customer.payment_method_id ?? null;
+
+				// 3. Validate payment method if provided
+				if (effectivePaymentMethodId) {
+					const paymentMethod = await findOne("payment_methods", [
+						{ field: "id", value: effectivePaymentMethodId },
+						{ field: "deleted", value: false },
+					]);
+
+					if (!paymentMethod) {
+						throw new Error(
+							`Payment method ${effectivePaymentMethodId} not found`,
+						);
+					}
+
+					if (paymentMethod.customer_id !== subscription.customer_id) {
+						throw new Error(
+							`Payment method ${effectivePaymentMethodId} does not belong to customer ${subscription.customer_id}`,
+						);
+					}
+				}
+
+				// 4. Validate collection method requirements
+				if (
+					subscription.collection_method === "SEND_INVOICE" &&
+					!subscription.days_until_due
+				) {
+					throw new Error(
+						"days_until_due is required when collection_method is SEND_INVOICE",
+					);
+				}
+
+				if (
+					subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
+					!effectivePaymentMethodId
+				) {
+					throw new Error(
+						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
+					);
+				}
+
+				// 5. Handle trial period - can come from request or price default
+				const firstPrice = priceMap.get(subscription.items[0]!.price_id)!;
+				const trialDays =
+					subscription.trial_period_days ??
+					firstPrice.trial_period_days ??
+					null;
+
+				const trialEnd = trialDays
+					? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000)
+					: null;
+
+				// 6. Calculate billing period
+				const periodStart = now;
+				const periodEnd = trialEnd
+					? trialEnd
+					: calculatePeriodEnd(
+							periodStart,
+							billingInterval!,
+							billingIntervalCount!,
+						);
+
+				// 7. Determine initial status
+				let initialStatus: SubscriptionStatus;
+				if (trialEnd) {
+					initialStatus = SubscriptionStatus.TRIALING;
+				} else if (subscription.collection_method === "SEND_INVOICE") {
+					// For send_invoice, subscription is active immediately
+					initialStatus = SubscriptionStatus.ACTIVE;
+				} else {
+					// For auto-charge, starts incomplete until first payment succeeds
+					initialStatus = SubscriptionStatus.INCOMPLETE;
+				}
+
+				// 8. Create the subscription record
+				const subscriptionTimestamps = createTimestampPair();
+				const sub = await create("subscriptions", {
+					customer_id: subscription.customer_id,
+					payment_method_id: effectivePaymentMethodId,
+					discount_id: subscription.discount_id ?? null,
+					status: initialStatus,
+					current_period_start: now,
+					current_period_end: periodEnd,
+					trial_start: trialEnd ? now : null,
+					trial_end: trialEnd,
+					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
+					collection_method: subscription.collection_method as CollectionMethod,
+					days_until_due: subscription.days_until_due ?? null,
+					metadata: subscription.metadata ?? {},
+					...subscriptionTimestamps,
+				});
+
+				// 9. Create subscription items
+				const items: DbSubscriptionItem[] = [];
+				for (const item of subscription.items) {
+					const itemTimestamps = createTimestampPair();
+					const created = await create("subscription_items", {
+						subscription_id: sub.id,
+						price_id: item.price_id,
+						meter_id: priceMap.get(item.price_id)?.meter_id ?? null,
+						quantity: item.quantity,
+						metadata: item.metadata ?? {},
+						...itemTimestamps,
+					});
+
+					items.push({
+						id: created.id,
+						subscription_id: created.subscription_id,
+						price_id: created.price_id,
+						quantity: created.quantity,
+						metadata: created.metadata as Metadata,
+						meter_id: created.meter_id,
+						created_at: created.created_at,
+						updated_at: created.updated_at,
+					});
+				}
+
+				// 10. Create first invoice if not trialing
+				if (!trialEnd) {
+					// Calculate subtotal
+					let subtotal = 0;
+					for (const item of subscription.items) {
+						const price = priceMap.get(item.price_id)!;
+						subtotal +=
+							price.type === "METERED"
+								? 0
+								: (price.unit_amount ?? 0) * item.quantity;
+					}
+
+					// Calculate discount if applicable
+					let discountAmount = 0;
+					if (subscription.discount_id) {
+						const discount = await findOne("discounts", [
+							{ field: "id", value: subscription.discount_id },
+							{ field: "deleted", value: false },
+						]);
+
+						if (discount && discount.active) {
+							const nowMs = Date.now();
+							const isStarted = discount.starts_at
+								? discount.starts_at.getTime() <= nowMs
+								: true;
+							const isNotExpired = discount.expires_at
+								? discount.expires_at.getTime() > nowMs
+								: true;
+							const meetsMinimum = subtotal >= (discount.minimum_amount ?? 0);
+
+							if (isStarted && isNotExpired && meetsMinimum) {
+								// Row-lock the discount so concurrent redemptions serialize
+								// before the unbackstopped count-then-insert below.
+								await update(
+									"discounts",
+									[{ field: "id", value: discount.id }],
+									{
+										updated_at: new Date(),
+									},
+								);
+
+								// Check max uses
+								let canUse = true;
+
+								if (discount.max_uses !== null) {
+									const totalRedemptions = await count("discount_redemptions", [
+										{ field: "discount_id", value: discount.id },
+									]);
+									if (totalRedemptions >= discount.max_uses) {
+										canUse = false;
+									}
+								}
+
+								if (canUse && discount.max_uses_per_customer !== null) {
+									const customerRedemptions = await count(
+										"discount_redemptions",
+										[
+											{ field: "discount_id", value: discount.id },
+											{ field: "customer_id", value: subscription.customer_id },
+										],
+									);
+									if (customerRedemptions >= discount.max_uses_per_customer) {
+										canUse = false;
+									}
+								}
+
+								if (canUse) {
+									if (discount.type === "PERCENTAGE") {
+										discountAmount = Math.floor(
+											subtotal * (discount.value / 100),
+										);
+									} else {
+										discountAmount = discount.value;
+									}
+
+									// Cap at maximum discount amount
+									if (discount.maximum_discount_amount) {
+										discountAmount = Math.min(
+											discountAmount,
+											discount.maximum_discount_amount,
+										);
+									}
+
+									// Don't let discount exceed subtotal
+									discountAmount = Math.min(discountAmount, subtotal);
+
+									// Record the redemption
+									await create("discount_redemptions", {
+										discount_id: discount.id,
+										customer_id: subscription.customer_id,
+										subscription_id: sub.id,
+										discount_amount: discountAmount,
+									});
+								}
+							}
+						}
+					}
+
+					// Calculate tax (applied after discount)
+					let taxAmount = 0;
+					for (const item of subscription.items) {
+						const price = priceMap.get(item.price_id)!;
+						const product = productMap.get(price.product_id);
+
+						if (product?.tax && product.tax > 0) {
+							const itemAmount =
+								price.type === "METERED"
+									? 0
+									: (price.unit_amount ?? 0) * item.quantity;
+							// Proportionally distribute discount across items
+							const itemDiscountShare =
+								subtotal > 0 ? (discountAmount * itemAmount) / subtotal : 0;
+							const itemAfterDiscount = itemAmount - itemDiscountShare;
+							taxAmount += Math.floor(itemAfterDiscount * (product.tax / 100));
+						}
+					}
+
+					const total = subtotal - discountAmount + taxAmount;
+
+					// Snapshot customer info for invoice
+					const invoiceTimestamps = createTimestampPair();
+					const invoice = await create("invoices", {
+						number: generateInvoiceNumber(),
+						customer_id: subscription.customer_id,
+						subscription_id: sub.id,
+						payment_method_id: effectivePaymentMethodId,
+						status: InvoiceStatus.DRAFT,
+						subtotal,
+						tax: taxAmount,
+						discount: discountAmount,
+						total,
+						amount_paid: 0,
+						amount_due: total,
+						period_start: now,
+						period_end: periodEnd,
+						due_date:
+							subscription.collection_method === "SEND_INVOICE"
+								? new Date(
+										now.getTime() +
+											(subscription.days_until_due ?? 30) * 24 * 60 * 60 * 1000,
+									)
+								: null,
+						collection_method:
+							subscription.collection_method as CollectionMethod,
+						auto_advance: true,
+						attempt_count: 0,
+						customer_name: `${customer.first_name}${customer.last_name ? ` ${customer.last_name}` : ""}`,
+						customer_email: customer.email,
+						customer_phone: customer.phone_number,
+						metadata: {},
+						...invoiceTimestamps,
+					});
+
+					// Create invoice line items
+					for (const item of subscription.items) {
+						const price = priceMap.get(item.price_id)!;
+						const product = productMap.get(price.product_id);
+
+						const unitAmount = price.unit_amount ?? 0;
+						const amount =
+							price.type === "METERED" ? 0 : unitAmount * item.quantity;
+
+						// Proportionally distribute discount
+						const lineDiscountAmount =
+							subtotal > 0
+								? Math.floor((discountAmount * amount) / subtotal)
+								: 0;
+
+						// Calculate tax for this line
+						const lineTaxAmount =
+							product?.tax && product.tax > 0
+								? Math.floor(
+										(amount - lineDiscountAmount) * (product.tax / 100),
+									)
+								: 0;
+
+						await create("invoice_line_items", {
+							invoice_id: invoice.id,
+							subscription_item_id: items.find(
+								(i) => i.price_id === item.price_id,
+							)?.id,
+							price_id: item.price_id,
+							discount_id: subscription.discount_id ?? null,
+							description: product?.name
+								? `${product.name} (${billingInterval!.toLowerCase()}ly)`
+								: `Subscription item`,
+							quantity: item.quantity,
+							unit_amount: unitAmount,
+							amount,
+							discount_amount: lineDiscountAmount,
+							tax_amount: lineTaxAmount,
+							period_start: now,
+							period_end: periodEnd,
+							metadata: {},
+						});
+					}
+
+					// If auto-charge, finalize invoice and create payment intent
+					if (
+						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
+						total > 0
+					) {
+						// Finalize the invoice
+						await update("invoices", [{ field: "id", value: invoice.id }], {
+							status: InvoiceStatus.OPEN,
+							finalized_at: now,
+						});
+
+						// Get payment method details for phone number
+						const paymentMethod = await findOne("payment_methods", [
+							{ field: "id", value: effectivePaymentMethodId! },
+						]);
+
+						// Create payment intent
+						const paymentIntentTimestamps = createTimestampPair();
+						await create("payment_intents", {
+							customer_id: subscription.customer_id,
+							amount: total,
+							phone_number: paymentMethod!.phone_number,
+							payment_provider: paymentMethod!.payment_provider,
+							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							subscription_id: sub.id,
+							invoice_id: invoice.id,
+							description: `Subscription ${sub.id} - Invoice ${invoice.number}`,
+							metadata: {},
+							...paymentIntentTimestamps,
+						});
+					}
+				}
+
+				const prices = [...priceMap.values()];
+				return subscriptionResponse(sub, items, prices);
+			});
+		},
+
+		findSubscriptionById: async (subscriptionId) => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) return null;
+
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const allPrices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
+			const prices = [...priceMap.values()];
+			return subscriptionResponse(subscription, items, prices);
+		},
+
+		updateSubscription: async (
+			subscriptionId: string,
+			data: SubscriptionUpdateRequest,
+		): Promise<SubscriptionResponse> => {
+			return runWithTransaction(adapter, async () => {
+				const current = await findOne("subscriptions", [
+					{ field: "id", value: subscriptionId },
+				]);
+				if (!current) {
+					throw new Error("Subscription not found");
+				}
+				if (current.status === "CANCELED" || current.ended_at) {
+					throw new Error("Cannot update a canceled subscription");
+				}
+				if (
+					data.collection_method === "SEND_INVOICE" &&
+					!data.days_until_due &&
+					!current.days_until_due
+				) {
+					throw new Error(
+						"days_until_due required when collection_method is SEND_INVOICE",
+					);
+				}
+
+				const existingItems = await findMany("subscription_items", [
+					{ field: "subscription_id", value: subscriptionId },
+				]);
+				const existingPriceIds = [
+					...new Set(existingItems.map((item) => item.price_id)),
+				];
+				const existingPrices = existingPriceIds.length
+					? await findMany("prices", [
+							{ field: "id", value: existingPriceIds, operator: "in" },
+						])
+					: [];
+				const existingPriceMap = new Map(
+					existingPrices.map((price) => [price.id, price]),
+				);
+
+				const effectiveCollectionMethod =
+					data.collection_method ?? current.collection_method;
+				const effectivePaymentMethodId =
+					data.payment_method_id ?? current.payment_method_id;
+
+				if (
+					effectiveCollectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
+					!effectivePaymentMethodId
+				) {
+					throw new Error(
+						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
+					);
+				}
+
+				let nextItems = existingItems;
+				let nextPrices: DbPrice[] = [];
+
+				if (data.items) {
+					if (!data.items.length) {
+						throw new Error("At least one item is required");
+					}
+
+					const currentReferenceItem = existingItems[0];
+					const currentReferencePrice = currentReferenceItem
+						? (existingPriceMap.get(currentReferenceItem.price_id) ?? null)
+						: null;
+
+					let billingInterval: string | null = null;
+					let billingIntervalCount: number | null = null;
+					const priceMap = new Map<string, DbPrice>();
+
+					for (const item of data.items) {
+						const price = await findOne("prices", [
+							{ field: "id", value: item.price_id },
+						]);
+
+						if (!price) {
+							throw new Error(`Price ${item.price_id} not found`);
+						}
+
+						if (price.archived_at) {
+							throw new Error(`Price ${item.price_id} is archived`);
+						}
+
+						if (!price.active) {
+							throw new Error(`Price ${item.price_id} is not active`);
+						}
+
+						if (!["RECURRING", "METERED"].includes(price.type)) {
+							throw new Error(
+								`Price ${item.price_id} has no recurring billing cadence. Subscriptions require recurring or metered prices.`,
+							);
+						}
+
+						if (!price.billing_interval) {
+							throw new Error(
+								`Recurring price ${item.price_id} is missing billing_interval`,
+							);
+						}
+
+						if (
+							currentReferencePrice &&
+							(price.billing_interval !==
+								currentReferencePrice.billing_interval ||
+								(price.billing_interval_count ?? 1) !==
+									(currentReferencePrice.billing_interval_count ?? 1))
+						) {
+							throw new Error(
+								"Updated subscription items must preserve the existing billing interval",
+							);
+						}
+
+						if (billingInterval === null) {
+							billingInterval = price.billing_interval;
+							billingIntervalCount = price.billing_interval_count ?? 1;
+						} else if (
+							price.billing_interval !== billingInterval ||
+							(price.billing_interval_count ?? 1) !== billingIntervalCount
+						) {
+							throw new Error(
+								`All subscription items must have the same billing interval. ` +
+									`Expected ${billingInterval} every ${billingIntervalCount}, ` +
+									`but price ${item.price_id} has ${price.billing_interval} every ${price.billing_interval_count ?? 1}`,
+							);
+						}
+
+						priceMap.set(item.price_id, price);
+					}
+
+					await removeMany("subscription_items", [
+						{ field: "subscription_id", value: subscriptionId },
+					]);
+
+					const recreatedItems: DbSubscriptionItem[] = [];
+					for (const item of data.items) {
+						const itemTimestamps = createTimestampPair();
+						const created = await create("subscription_items", {
+							subscription_id: subscriptionId,
+							price_id: item.price_id,
+							meter_id: priceMap.get(item.price_id)?.meter_id ?? null,
+							quantity: item.quantity,
+							metadata: item.metadata ?? {},
+							...itemTimestamps,
+						});
+
+						recreatedItems.push({
+							id: created.id,
+							subscription_id: created.subscription_id,
+							price_id: created.price_id,
+							quantity: created.quantity,
+							metadata: created.metadata as Metadata,
+							meter_id: created.meter_id,
+							created_at: created.created_at,
+							updated_at: created.updated_at,
+						});
+					}
+
+					nextItems = recreatedItems;
+					nextPrices = [...priceMap.values()];
+				}
+
+				const updated = await update(
+					"subscriptions",
+					[{ field: "id", value: subscriptionId }],
+					{
+						...(data.payment_method_id !== undefined && {
+							payment_method_id: data.payment_method_id,
+						}),
+						...(data.discount_id !== undefined && {
+							discount_id: data.discount_id,
+						}),
+						...(data.cancel_at_period_end !== undefined && {
+							cancel_at_period_end: data.cancel_at_period_end,
+						}),
+						...(data.collection_method !== undefined && {
+							collection_method: data.collection_method as CollectionMethod,
+						}),
+						...(data.days_until_due !== undefined && {
+							days_until_due: data.days_until_due,
+						}),
+						...(data.metadata !== undefined && { metadata: data.metadata }),
+					},
+				);
+
+				if (!updated) {
+					throw new Error("Subscription not found");
+				}
+
+				if (nextPrices.length === 0) {
+					const priceIds = nextItems.map((item) => item.price_id);
+					nextPrices = priceIds.length
+						? await findMany("prices", [
+								{ field: "id", operator: "in", value: priceIds },
+							])
+						: [];
+				}
+
+				if (
+					data.items &&
+					current.status === SubscriptionStatus.ACTIVE &&
+					data.proration_behavior &&
+					data.proration_behavior !== ProrationBehavior.NONE
+				) {
+					const nextPriceMap = new Map(
+						nextPrices.map((price) => [price.id, price]),
+					);
+					const previousSubtotal = calculateDbSubscriptionItemsSubtotal(
+						existingItems,
+						existingPriceMap,
+					);
+					const nextSubtotal = calculateDbSubscriptionItemsSubtotal(
+						nextItems,
+						nextPriceMap,
+					);
+					const ratio = calculateRemainingPeriodRatio(
+						current.current_period_start,
+						current.current_period_end,
+					);
+					const prorationAmount = Math.round(
+						(nextSubtotal - previousSubtotal) * ratio,
+					);
+
+					if (prorationAmount !== 0) {
+						if (
+							data.proration_behavior === ProrationBehavior.CREATE_PRORATIONS
+						) {
+							updated.pending_proration_adjustment =
+								await adjustPendingProration(subscriptionId, prorationAmount);
+						} else if (prorationAmount > 0) {
+							const customer = await findOne("customers", [
+								{ field: "id", value: updated.customer_id },
+							]);
+							if (!customer) {
+								throw new Error(`Customer ${updated.customer_id} not found`);
+							}
+
+							const invoiceTimestamps = createTimestampPair();
+							const invoice = await create("invoices", {
+								number: generateInvoiceNumber(),
+								customer_id: updated.customer_id,
+								subscription_id: subscriptionId,
+								payment_method_id: effectivePaymentMethodId ?? null,
+								status: InvoiceStatus.DRAFT,
+								subtotal: prorationAmount,
+								tax: 0,
+								discount: 0,
+								total: prorationAmount,
+								amount_paid: 0,
+								amount_due: prorationAmount,
+								period_start: current.current_period_start,
+								period_end: current.current_period_end,
+								due_date:
+									effectiveCollectionMethod === CollectionMethod.SEND_INVOICE &&
+									updated.days_until_due
+										? new Date(
+												Date.now() +
+													updated.days_until_due * 24 * 60 * 60 * 1000,
+											)
+										: null,
+								collection_method:
+									effectiveCollectionMethod as CollectionMethod,
+								auto_advance: true,
+								attempt_count: 0,
+								customer_name: `${customer.first_name}${customer.last_name ? ` ${customer.last_name}` : ""}`,
+								customer_email: customer.email,
+								customer_phone: customer.phone_number,
+								description: "Proration adjustment",
+								metadata: {
+									proration_behavior: data.proration_behavior,
+									[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+										SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+								},
+								...invoiceTimestamps,
+							});
+
+							await create("invoice_line_items", {
+								invoice_id: invoice.id,
+								subscription_item_id: null,
+								price_id: null,
+								discount_id: null,
+								description: "Proration adjustment",
+								quantity: 1,
+								unit_amount: prorationAmount,
+								amount: prorationAmount,
+								discount_amount: 0,
+								tax_amount: 0,
+								period_start: current.current_period_start,
+								period_end: current.current_period_end,
+								metadata: {
+									proration_behavior: data.proration_behavior,
+									[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+										SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+								},
+							});
+
+							if (
+								effectiveCollectionMethod ===
+									CollectionMethod.CHARGE_AUTOMATICALLY &&
+								effectivePaymentMethodId
+							) {
+								await update("invoices", [{ field: "id", value: invoice.id }], {
+									status: InvoiceStatus.OPEN,
+									finalized_at: new Date(),
+								});
+
+								const paymentMethod = await findOne("payment_methods", [
+									{ field: "id", value: effectivePaymentMethodId },
+								]);
+
+								if (paymentMethod) {
+									const paymentIntentTimestamps = createTimestampPair();
+									const paymentIntent = await create("payment_intents", {
+										customer_id: updated.customer_id,
+										amount: prorationAmount,
+										phone_number: paymentMethod.phone_number,
+										payment_provider: paymentMethod.payment_provider,
+										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+										subscription_id: subscriptionId,
+										invoice_id: invoice.id,
+										description: `Proration adjustment for subscription ${subscriptionId}`,
+										metadata: {},
+										...paymentIntentTimestamps,
+									});
+
+									await update(
+										"invoices",
+										[{ field: "id", value: invoice.id }],
+										{ payment_intent_id: paymentIntent.id },
+									);
+								}
+							}
+						} else {
+							const pendingInvoices = await findMany(
+								"invoices",
+								[
+									{ field: "subscription_id", value: subscriptionId },
+									{
+										field: "status",
+										value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+										operator: "in",
+									},
+								],
+								{
+									sortBy: { field: "created_at", direction: "desc" },
+									limit: 1,
+								},
+							);
+							const pendingInvoice = pendingInvoices[0];
+							const requestedCredit = Math.abs(prorationAmount);
+							let remainingCredit = requestedCredit;
+
+							if (pendingInvoice && pendingInvoice.amount_due > 0) {
+								const appliedCredit = Math.min(
+									requestedCredit,
+									pendingInvoice.amount_due,
+								);
+
+								await create("invoice_line_items", {
+									invoice_id: pendingInvoice.id,
+									subscription_item_id: null,
+									price_id: null,
+									discount_id: null,
+									description: "Proration credit",
+									quantity: 1,
+									unit_amount: -appliedCredit,
+									amount: -appliedCredit,
+									discount_amount: 0,
+									tax_amount: 0,
+									period_start: current.current_period_start,
+									period_end: current.current_period_end,
+									metadata: {
+										proration_behavior: data.proration_behavior,
+									},
+								});
+
+								await update(
+									"invoices",
+									[{ field: "id", value: pendingInvoice.id }],
+									{
+										subtotal: pendingInvoice.subtotal - appliedCredit,
+										total: pendingInvoice.total - appliedCredit,
+										amount_due: pendingInvoice.amount_due - appliedCredit,
+									},
+								);
+
+								remainingCredit -= appliedCredit;
+							}
+
+							if (remainingCredit > 0) {
+								updated.pending_proration_adjustment =
+									await adjustPendingProration(
+										subscriptionId,
+										-remainingCredit,
+									);
+							}
+						}
+					}
+				}
+
+				return subscriptionResponse(updated, nextItems, nextPrices);
+			});
+		},
+
+		cancelSubscription: async (
+			subscriptionId: string,
+			data?: SubscriptionCancelRequest & {
+				cancel_at?: number;
+			},
+		) => {
+			const current = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!current) throw new Error(`Subscription ${subscriptionId} not found`);
+
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+
+			const priceIds = items.map((i) => i.price_id);
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", operator: "in", value: priceIds },
+						])
+					: [];
+
+			if (!data?.cancel_at_period_end && data?.prorate) {
+				const priceMap = new Map(prices.map((price) => [price.id, price]));
+				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
+				const ratio = calculateRemainingPeriodRatio(
+					current.current_period_start,
+					current.current_period_end,
+				);
+				const requestedCredit = Math.round(subtotal * ratio);
+
+				if (requestedCredit > 0) {
+					const pendingInvoices = await findMany(
+						"invoices",
+						[
+							{ field: "subscription_id", value: subscriptionId },
+							{
+								field: "status",
+								value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+								operator: "in",
+							},
+						],
+						{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+					);
+
+					const availableCreditSink = pendingInvoices[0]?.amount_due ?? 0;
+
+					if (requestedCredit > availableCreditSink) {
+						throw new CodedError(
+							"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit",
+							"PRORATION_CREDIT_NOT_SUPPORTED",
+						);
+					}
+				}
+			}
+
+			let result: DbSubscription | null;
+
+			if (data?.cancel_at_period_end) {
+				result = await update(
+					"subscriptions",
+					[{ field: "id", value: subscriptionId }],
+					{
+						canceled_at: new Date(),
+						cancel_at_period_end: true,
+					},
+				);
+			} else if (data?.cancel_at) {
+				result = await update(
+					"subscriptions",
+					[{ field: "id", value: subscriptionId }],
+					{
+						canceled_at: new Date(),
+						cancel_at: new Date(data.cancel_at * 1000),
+					},
+				);
+			} else {
+				result = await update(
+					"subscriptions",
+					[
+						{ field: "id", value: subscriptionId },
+						{
+							field: "status",
+							value: [
+								SubscriptionStatus.INCOMPLETE,
+								SubscriptionStatus.TRIALING,
+								SubscriptionStatus.ACTIVE,
+								SubscriptionStatus.PAST_DUE,
+								SubscriptionStatus.UNPAID,
+								SubscriptionStatus.PAUSED,
+							],
+							operator: "in",
+						},
+					],
+					{
+						canceled_at: new Date(),
+						status: SubscriptionStatus.CANCELED,
+						ended_at: new Date(),
+					},
+				);
+				if (!result) return null;
+			}
+
+			if (!result) throw new Error(`Subscription ${subscriptionId} not found`);
+
+			if (!data?.cancel_at_period_end && data?.prorate) {
+				const priceMap = new Map(prices.map((price) => [price.id, price]));
+				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
+				const ratio = calculateRemainingPeriodRatio(
+					current.current_period_start,
+					current.current_period_end,
+				);
+				const requestedCredit = Math.round(subtotal * ratio);
+
+				if (requestedCredit > 0) {
+					const pendingInvoices = await findMany(
+						"invoices",
+						[
+							{ field: "subscription_id", value: subscriptionId },
+							{
+								field: "status",
+								value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+								operator: "in",
+							},
+						],
+						{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+					);
+
+					const pendingInvoice = pendingInvoices[0];
+					let remainingCredit = requestedCredit;
+
+					if (pendingInvoice && pendingInvoice.amount_due > 0) {
+						const appliedCredit = Math.min(
+							requestedCredit,
+							pendingInvoice.amount_due,
+						);
+
+						await create("invoice_line_items", {
+							invoice_id: pendingInvoice.id,
+							subscription_item_id: null,
+							price_id: null,
+							discount_id: null,
+							description: "Cancellation proration credit",
+							quantity: 1,
+							unit_amount: -appliedCredit,
+							amount: -appliedCredit,
+							discount_amount: 0,
+							tax_amount: 0,
+							period_start: current.current_period_start,
+							period_end: current.current_period_end,
+							metadata: {
+								cancel_proration: true,
+							},
+						});
+
+						await update(
+							"invoices",
+							[{ field: "id", value: pendingInvoice.id }],
+							{
+								subtotal: pendingInvoice.subtotal - appliedCredit,
+								total: pendingInvoice.total - appliedCredit,
+								amount_due: pendingInvoice.amount_due - appliedCredit,
+							},
+						);
+
+						remainingCredit -= appliedCredit;
+					}
+
+					if (remainingCredit > 0) {
+						throw new CodedError(
+							"Failed to apply the full cancellation proration credit",
+							"PRORATION_CREDIT_NOT_SUPPORTED",
+						);
+					}
+				}
+			}
+
+			return subscriptionResponse(result, items, prices);
+		},
+
+		pauseSubscription: async (
+			subscriptionId: string,
+			data?: SubscriptionPauseRequest,
+		) => {
+			const pauseBehavior =
+				(data?.pause_behavior as PauseBehavior | undefined) ??
+				PauseBehavior.KEEP_AS_DRAFT;
+			const pendingInvoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+					operator: "in",
+				},
+			]);
+
+			if (pauseBehavior === PauseBehavior.KEEP_AS_DRAFT) {
+				for (const invoice of pendingInvoices) {
+					if (invoice.status === InvoiceStatus.OPEN) {
+						await update(
+							"invoices",
+							[
+								{ field: "id", value: invoice.id },
+								{ field: "status", value: InvoiceStatus.OPEN },
+							],
+							{
+								status: InvoiceStatus.DRAFT,
+								finalized_at: null,
+								next_payment_attempt: null,
+							},
+						);
+					}
+				}
+			} else if (pauseBehavior === PauseBehavior.VOID) {
+				for (const invoice of pendingInvoices) {
+					await update(
+						"invoices",
+						[
+							{ field: "id", value: invoice.id },
+							{ field: "status", value: invoice.status },
+						],
+						{
+							status: InvoiceStatus.VOID,
+							voided_at: new Date(),
+						},
+					);
+				}
+			} else if (pauseBehavior === PauseBehavior.MARK_UNCOLLECTIBLE) {
+				for (const invoice of pendingInvoices) {
+					if (invoice.status === InvoiceStatus.OPEN) {
+						await update(
+							"invoices",
+							[
+								{ field: "id", value: invoice.id },
+								{ field: "status", value: InvoiceStatus.OPEN },
+							],
+							{
+								status: InvoiceStatus.UNCOLLECTIBLE,
+								marked_uncollectible_at: new Date(),
+							},
+						);
+					}
+				}
+			}
+
+			const result = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{
+						field: "status",
+						value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+						operator: "in",
+					},
+				],
+				{
+					status: SubscriptionStatus.PAUSED,
+					paused_at: new Date(),
+					resumes_at: data?.resumes_at
+						? new Date(data.resumes_at * 1000)
+						: undefined,
+				},
+			);
+			if (!result) return null;
+
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+
+			const priceIds = items.map((i) => i.price_id);
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", operator: "in", value: priceIds },
+						])
+					: [];
+
+			return subscriptionResponse(result, items, prices);
+		},
+
+		resumeSubscription: async (
+			subscriptionId: string,
+			data?: SubscriptionResumeRequest,
+		) => {
+			const current = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!current) throw new Error(`Subscription ${subscriptionId} not found`);
+
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+
+			const priceIds = items.map((i) => i.price_id);
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", operator: "in", value: priceIds },
+						])
+					: [];
+			const priceMap = new Map(prices.map((price) => [price.id, price]));
+
+			const result = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{ field: "status", value: SubscriptionStatus.PAUSED },
+				],
+				{
+					status: SubscriptionStatus.ACTIVE,
+					paused_at: null,
+					resumes_at: null,
+				},
+			);
+			if (!result) return null;
+
+			if (
+				data?.proration_behavior &&
+				data.proration_behavior !== ProrationBehavior.NONE
+			) {
+				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
+				const ratio = calculateRemainingPeriodRatio(
+					current.current_period_start,
+					current.current_period_end,
+				);
+				const prorationAmount = Math.round(subtotal * ratio);
+
+				if (prorationAmount > 0) {
+					if (data.proration_behavior === ProrationBehavior.CREATE_PRORATIONS) {
+						result.pending_proration_adjustment = await adjustPendingProration(
+							subscriptionId,
+							prorationAmount,
+						);
+					} else {
+						const customer = await findOne("customers", [
+							{ field: "id", value: result.customer_id },
+						]);
+						if (!customer) {
+							throw new Error(`Customer ${result.customer_id} not found`);
+						}
+
+						const invoiceTimestamps = createTimestampPair();
+						const invoice = await create("invoices", {
+							number: generateInvoiceNumber(),
+							customer_id: result.customer_id,
+							subscription_id: subscriptionId,
+							payment_method_id: result.payment_method_id,
+							status: InvoiceStatus.DRAFT,
+							subtotal: prorationAmount,
+							tax: 0,
+							discount: 0,
+							total: prorationAmount,
+							amount_paid: 0,
+							amount_due: prorationAmount,
+							period_start: current.current_period_start,
+							period_end: current.current_period_end,
+							due_date:
+								result.collection_method === CollectionMethod.SEND_INVOICE &&
+								result.days_until_due
+									? new Date(
+											Date.now() + result.days_until_due * 24 * 60 * 60 * 1000,
+										)
+									: null,
+							collection_method: result.collection_method as CollectionMethod,
+							auto_advance: true,
+							attempt_count: 0,
+							customer_name: `${customer.first_name}${customer.last_name ? ` ${customer.last_name}` : ""}`,
+							customer_email: customer.email,
+							customer_phone: customer.phone_number,
+							description: "Proration adjustment on resume",
+							metadata: {
+								proration_behavior: data.proration_behavior,
+								[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+									SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
+							},
+							...invoiceTimestamps,
+						});
+
+						await create("invoice_line_items", {
+							invoice_id: invoice.id,
+							subscription_item_id: null,
+							price_id: null,
+							discount_id: null,
+							description: "Proration adjustment on resume",
+							quantity: 1,
+							unit_amount: prorationAmount,
+							amount: prorationAmount,
+							discount_amount: 0,
+							tax_amount: 0,
+							period_start: current.current_period_start,
+							period_end: current.current_period_end,
+							metadata: {
+								proration_behavior: data.proration_behavior,
+								[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+									SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
+							},
+						});
+
+						if (
+							result.collection_method ===
+								CollectionMethod.CHARGE_AUTOMATICALLY &&
+							result.payment_method_id
+						) {
+							await update("invoices", [{ field: "id", value: invoice.id }], {
+								status: InvoiceStatus.OPEN,
+								finalized_at: new Date(),
+							});
+
+							const paymentMethod = await findOne("payment_methods", [
+								{ field: "id", value: result.payment_method_id },
+							]);
+
+							if (paymentMethod) {
+								const paymentIntentTimestamps = createTimestampPair();
+								const paymentIntent = await create("payment_intents", {
+									customer_id: result.customer_id,
+									amount: prorationAmount,
+									phone_number: paymentMethod.phone_number,
+									payment_provider: paymentMethod.payment_provider,
+									status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+									subscription_id: subscriptionId,
+									invoice_id: invoice.id,
+									description: `Proration adjustment for subscription ${subscriptionId}`,
+									metadata: {},
+									...paymentIntentTimestamps,
+								});
+
+								await update("invoices", [{ field: "id", value: invoice.id }], {
+									payment_intent_id: paymentIntent.id,
+								});
+							}
+						}
+					}
+				}
+			}
+
+			return subscriptionResponse(result, items, prices);
+		},
+
+		advanceSubscriptionPeriod: async (
+			subscriptionId: string,
+			options?: {
+				expectedStatus?: SubscriptionStatus;
+				newStatus?: SubscriptionStatus;
+			},
+		) => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) {
+				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+
+			const periodEnd = subscription.current_period_end;
+			if (!periodEnd) {
+				throw new Error(
+					`Subscription ${subscriptionId} has no current_period_end`,
+				);
+			}
+
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			if (items.length === 0) {
+				throw new Error(`Subscription ${subscriptionId} has no items`);
+			}
+
+			const price = await findOne("prices", [
+				{ field: "id", value: items[0]!.price_id },
+			]);
+			if (!price) {
+				throw new Error(`Price ${items[0]!.price_id} not found`);
+			}
+
+			const newStart = new Date(periodEnd);
+			const newEnd = new Date(periodEnd);
+			const count = price.billing_interval_count ?? 1;
+
+			switch (price.billing_interval) {
+				case "DAY":
+					newEnd.setDate(newEnd.getDate() + count);
+					break;
+				case "WEEK":
+					newEnd.setDate(newEnd.getDate() + 7 * count);
+					break;
+				case "MONTH":
+					newEnd.setMonth(newEnd.getMonth() + count);
+					break;
+				case "YEAR":
+					newEnd.setFullYear(newEnd.getFullYear() + count);
+					break;
+				default:
+					newEnd.setMonth(newEnd.getMonth() + 1);
+			}
+
+			// CAS rollover: only advance if the period boundary we read is still the
+			// current one (and, when given, the status matches). A lost race — a
+			// concurrent or replayed renewal/trial-end job that already advanced —
+			// matches 0 rows and returns null so the caller skips invoice creation.
+			const result = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{ field: "current_period_end", value: periodEnd },
+					...(options?.expectedStatus
+						? [{ field: "status", value: options.expectedStatus }]
+						: []),
+				],
+				{
+					current_period_start: newStart,
+					current_period_end: newEnd,
+					...(options?.newStatus ? { status: options.newStatus } : {}),
+				},
+			);
+
+			if (!result) return null;
+
+			return {
+				current_period_start: Math.floor(newStart.getTime() / 1000),
+				current_period_end: Math.floor(newEnd.getTime() / 1000),
+			};
+		},
+
+		listSubscriptions: async (
+			limit?: number,
+			starting_after?: string,
+			ending_before?: string,
+			where?: {
+				customer_id?: string;
+				status?: string;
+			},
+		): Promise<SubscriptionListResponse> => {
+			const filters: Where[] = [];
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const data = await findMany("subscriptions", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = data.length > (limit ?? 10);
+			if (hasMore) data.pop();
+
+			if (data.length === 0) {
+				return {
+					object: "list",
+					data: [],
+					has_more: false,
+					url: "/v1/subscriptions",
+				};
+			}
+
+			const subscriptionIds = data.map((s) => s.id);
+			const allItems = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(allItems.map((i) => i.price_id))];
+			const allPrices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof allItems>();
+			for (const item of allItems) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			const subscriptions = data.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, allPrices);
+			});
+
+			return {
+				object: "list",
+				data: subscriptions,
+				has_more: hasMore,
+				url: "/v1/subscriptions",
+			};
+		},
+
+		findSubscriptionsByCustomer: async (customerId, status) => {
+			const filters: Where[] = [{ field: "customer_id", value: customerId }];
+			if (status) filters.push({ field: "status", value: status });
+
+			const subscriptions = await findMany("subscriptions", filters);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof items>();
+			for (const item of items) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		findSubscriptionsByPaymentMethod: async (paymentMethodId, status) => {
+			const filters: Where[] = [
+				{ field: "payment_method_id", value: paymentMethodId },
+			];
+			if (status) filters.push({ field: "status", value: status });
+
+			const subscriptions = await findMany("subscriptions", filters);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof items>();
+			for (const item of items) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		findSubscriptionsByPrice: async (priceId, status) => {
+			const items = await findMany("subscription_items", [
+				{ field: "price_id", value: priceId },
+			]);
+
+			if (items.length === 0) {
+				return [];
+			}
+
+			const subscriptionIds = [
+				...new Set(items.map((item) => item.subscription_id)),
+			];
+			const filters: Where[] = [
+				{ field: "id", value: subscriptionIds, operator: "in" },
+			];
+			if (status) {
+				filters.push({ field: "status", value: status });
+			}
+
+			const subscriptions = await findMany("subscriptions", filters);
+			if (!subscriptions.length) {
+				return [];
+			}
+
+			const matchedItems = items.filter((item) =>
+				subscriptions.some(
+					(subscription) => subscription.id === item.subscription_id,
+				),
+			);
+
+			const priceIds = [...new Set(matchedItems.map((item) => item.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof matchedItems>();
+			for (const item of matchedItems) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		createRenewalInvoice: async (
+			subscriptionId: string,
+			usagePeriod?: { start: Date; end: Date },
+		) => {
+			return runWithTransaction(adapter, async () => {
+				const subscription = await findOne("subscriptions", [
+					{ field: "id", value: subscriptionId },
+				]);
+				if (!subscription) {
+					throw new Error(`Subscription ${subscriptionId} not found`);
+				}
+				const customer = await findOne("customers", [
+					{ field: "id", value: subscription.customer_id },
+				]);
+				if (!customer) {
+					throw new Error(`Customer ${subscription.customer_id} not found`);
+				}
+				const items = await findMany("subscription_items", [
+					{ field: "subscription_id", value: subscriptionId },
+				]);
+				const pendingProrationAdjustment =
+					subscription.pending_proration_adjustment;
+				const meterPeriod = usagePeriod ?? {
+					start: subscription.current_period_start,
+					end: subscription.current_period_end,
+				};
+				const lineItemsData: Array<{
+					price_id: string | null;
+					description: string;
+					quantity: number;
+					unit_amount: number;
+					amount: number;
+					period_start: Date;
+					period_end: Date;
+					meter_id?: string;
+					measured_usage?: number;
+					price?: DbPrice;
+					tiers?: DbPriceTier[];
+				}> = [];
+
+				for (const item of items) {
+					const price = await findOne("prices", [
+						{ field: "id", value: item.price_id },
+					]);
+					if (!price) continue;
+
+					if (price.type !== "METERED") {
+						const quantity = item.quantity ?? 1;
+						lineItemsData.push({
+							price_id: price.id,
+							description: `${price.id} × ${quantity}`,
+							quantity,
+							unit_amount: price.unit_amount ?? 0,
+							amount: (price.unit_amount ?? 0) * quantity,
+							period_start: subscription.current_period_start,
+							period_end: subscription.current_period_end,
+						});
+						continue;
+					}
+
+					const meterId = item.meter_id ?? price.meter_id;
+					if (!meterId)
+						throw new Error(`Metered price ${price.id} has no meter`);
+					const meter = await findOne("meters", [
+						{ field: "id", value: meterId },
+					]);
+					if (!meter) throw new Error(`Meter ${meterId} not found`);
+					const measuredUsage = await measuredMeterUsage(
+						meter,
+						subscription.customer_id,
+						meterPeriod.start,
+						meterPeriod.end,
+					);
+					const tiers =
+						price.model === "TIERED" || price.model === "VOLUME"
+							? await findMany("price_tiers", [
+									{ field: "price_id", value: price.id },
+								])
+							: [];
+					const measuredLine = meteredLineAmount(price, measuredUsage, tiers);
+					lineItemsData.push({
+						price_id: price.id,
+						description: `${meter.name}: ${measuredUsage} measured units`,
+						quantity: measuredLine.quantity,
+						unit_amount: measuredLine.unitAmount,
+						amount: measuredLine.amount,
+						period_start: meterPeriod.start,
+						period_end: meterPeriod.end,
+						meter_id: meterId,
+						measured_usage: measuredUsage,
+						price,
+						tiers,
+					});
+				}
+
+				const invoiceTimestamps = createTimestampPair();
+				let invoice: DbInvoice;
+				try {
+					invoice = await create("invoices", {
+						number: generateInvoiceNumber(),
+						customer_id: subscription.customer_id,
+						subscription_id: subscriptionId,
+						payment_method_id: subscription.payment_method_id,
+						status: InvoiceStatus.DRAFT,
+						subtotal: 0,
+						tax: 0,
+						discount: 0,
+						total: 0,
+						amount_paid: 0,
+						amount_due: 0,
+						period_start: subscription.current_period_start,
+						period_end: subscription.current_period_end,
+						collection_method:
+							subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
+						auto_advance: true,
+						customer_name:
+							`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
+						customer_email: customer.email,
+						customer_phone: customer.phone_number,
+						...invoiceTimestamps,
+					});
+				} catch (error) {
+					if (
+						error instanceof Error &&
+						error.message.includes("invoices_subscription_period_idx")
+					) {
+						return null;
+					}
+					throw error;
+				}
+
+				for (const line of lineItemsData) {
+					if (
+						!line.meter_id ||
+						line.measured_usage === undefined ||
+						!line.price
+					) {
+						continue;
+					}
+					const credits = await consumeMeterCreditsForInvoice(
+						subscription.customer_id,
+						line.meter_id,
+						invoice.id,
+						line.measured_usage,
+					);
+					const billableUsage = line.measured_usage - credits;
+					const billableLine = meteredLineAmount(
+						line.price,
+						billableUsage,
+						line.tiers ?? [],
+					);
+					line.quantity = billableLine.quantity;
+					line.unit_amount = billableLine.unitAmount;
+					line.amount = billableLine.amount;
+					line.description = `${line.description}; ${credits} credited; ${billableUsage} billable`;
+				}
+
+				let subtotal = lineItemsData.reduce(
+					(sum, line) => sum + line.amount,
+					0,
+				);
+				let remainingPendingAdjustment = pendingProrationAdjustment;
+				if (pendingProrationAdjustment !== 0) {
+					const appliedAdjustment =
+						pendingProrationAdjustment < 0
+							? Math.max(pendingProrationAdjustment, -subtotal)
+							: pendingProrationAdjustment;
+					if (appliedAdjustment !== 0) {
+						subtotal += appliedAdjustment;
+						remainingPendingAdjustment =
+							pendingProrationAdjustment - appliedAdjustment;
+						lineItemsData.push({
+							price_id: null,
+							description:
+								appliedAdjustment > 0
+									? "Proration adjustment"
+									: "Proration credit",
+							quantity: 1,
+							unit_amount: appliedAdjustment,
+							amount: appliedAdjustment,
+							period_start: subscription.current_period_start,
+							period_end: subscription.current_period_end,
+						});
+					}
+				}
+
+				const updatedInvoice = await update(
+					"invoices",
+					[{ field: "id", value: invoice.id }],
+					{ subtotal, total: subtotal, amount_due: subtotal },
+				);
+				if (!updatedInvoice) throw new Error(`Invoice ${invoice.id} not found`);
+				invoice = updatedInvoice;
+
+				for (const line of lineItemsData) {
+					await create("invoice_line_items", {
+						invoice_id: invoice.id,
+						price_id: line.price_id,
+						description: line.description,
+						quantity: Math.max(1, line.quantity),
+						unit_amount: line.unit_amount,
+						amount: line.amount,
+						discount_amount: 0,
+						tax_amount: 0,
+						period_start: line.period_start,
+						period_end: line.period_end,
+					});
+				}
+
+				const appliedToInvoice =
+					pendingProrationAdjustment - remainingPendingAdjustment;
+				if (appliedToInvoice !== 0) {
+					await adjustPendingProration(subscriptionId, -appliedToInvoice);
+				}
+				return buildInvoiceResponseWithLines(invoice, findMany);
+			});
+		},
+
+		findSubscriptionsDueForRenewal: async (before) => {
+			const subscriptions = await findMany("subscriptions", [
+				{ field: "current_period_end", value: before, operator: "lte" },
+				{ field: "status", value: "ACTIVE" },
+			]);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof items>();
+			for (const item of items) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		findSubscriptionsWithExpiringTrials: async (before) => {
+			const subscriptions = await findMany("subscriptions", [
+				{ field: "trial_end", value: before, operator: "lte" },
+				{ field: "status", value: "TRIALING" },
+			]);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof items>();
+			for (const item of items) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		findSubscriptionsDueForDunning: async (limit) => {
+			// Recovery signal for a dunning chain lost to a crash between an attempt
+			// and scheduleNextDunningAttempt. There is no persisted per-attempt
+			// dunning marker (next_payment_attempt/attempt_count are not written by
+			// the live dunning path), so the only durable state to reconcile from is:
+			// a PAST_DUE subscription that still has an unpaid OPEN invoice.
+			const subscriptions = await findMany(
+				"subscriptions",
+				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
+				{ limit },
+			);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const invoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "status", value: InvoiceStatus.OPEN },
+				{ field: "amount_due", value: 0, operator: "gt" },
+			]);
+
+			// One dunning candidate per subscription (its unpaid OPEN invoice).
+			const bySubscription = new Map<string, (typeof invoices)[number]>();
+			for (const invoice of invoices) {
+				if (!invoice.subscription_id) continue;
+				if (!bySubscription.has(invoice.subscription_id)) {
+					bySubscription.set(invoice.subscription_id, invoice);
+				}
+			}
+
+			return [...bySubscription.entries()].map(([subscriptionId, invoice]) => ({
+				subscription_id: addPrefix("subscriptions", subscriptionId),
+				invoice_id: addPrefix("invoices", invoice.id),
+				attempt_count: invoice.attempt_count,
+			}));
+		},
+
+		findPausedSubscriptionsToResume: async (before) => {
+			const subscriptions = await findMany("subscriptions", [
+				{ field: "resumes_at", value: before, operator: "lte" },
+				{ field: "status", value: "PAUSED" },
+			]);
+			if (!subscriptions.length) return [];
+
+			const subscriptionIds = subscriptions.map((s) => s.id);
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+			]);
+
+			const priceIds = [...new Set(items.map((i) => i.price_id))];
+			const prices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const itemsBySubscription = new Map<string, typeof items>();
+			for (const item of items) {
+				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
+				existing.push(item);
+				itemsBySubscription.set(item.subscription_id, existing);
+			}
+
+			return subscriptions.map((sub) => {
+				const subItems = itemsBySubscription.get(sub.id) ?? [];
+				return subscriptionResponse(sub, subItems, prices);
+			});
+		},
+
+		updateSubscriptionStatus: async (
+			subscriptionId: string,
+			data: {
+				status: SubscriptionStatus;
+				current_period_start?: number;
+				current_period_end?: number;
+				trial_start?: number | null;
+				trial_end?: number | null;
+				canceled_at?: number | null;
+				cancel_at?: number | null;
+				ended_at?: number | null;
+				paused_at?: number | null;
+				resumes_at?: number | null;
+			},
+			expectedPriorStatuses?: SubscriptionStatus[],
+		): Promise<SubscriptionResponse | null> => {
+			const existing = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+
+			if (!existing) {
+				throw new Error("Subscription not found");
+			}
+
+			const updated = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					...(expectedPriorStatuses
+						? [
+								{
+									field: "status",
+									value: expectedPriorStatuses,
+									operator: "in" as const,
+								},
+							]
+						: []),
+				],
+				{
+					status: data.status,
+					...(data.current_period_start !== undefined && {
+						current_period_start: new Date(data.current_period_start * 1000),
+					}),
+					...(data.current_period_end !== undefined && {
+						current_period_end: new Date(data.current_period_end * 1000),
+					}),
+					...(data.trial_start !== undefined && {
+						trial_start: data.trial_start
+							? new Date(data.trial_start * 1000)
+							: null,
+					}),
+					...(data.trial_end !== undefined && {
+						trial_end: data.trial_end ? new Date(data.trial_end * 1000) : null,
+					}),
+					...(data.canceled_at !== undefined && {
+						canceled_at: data.canceled_at
+							? new Date(data.canceled_at * 1000)
+							: null,
+					}),
+					...(data.cancel_at !== undefined && {
+						cancel_at: data.cancel_at ? new Date(data.cancel_at * 1000) : null,
+					}),
+					...(data.ended_at !== undefined && {
+						ended_at: data.ended_at ? new Date(data.ended_at * 1000) : null,
+					}),
+					...(data.paused_at !== undefined && {
+						paused_at: data.paused_at ? new Date(data.paused_at * 1000) : null,
+					}),
+					...(data.resumes_at !== undefined && {
+						resumes_at: data.resumes_at
+							? new Date(data.resumes_at * 1000)
+							: null,
+					}),
+				},
+			);
+
+			if (!updated) {
+				if (expectedPriorStatuses) return null;
+				throw new Error("Failed to update subscription");
+			}
+
+			const subscriptionItems = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+
+			const priceIds = [...new Set(subscriptionItems.map((i) => i.price_id))];
+			const allPrices =
+				priceIds.length > 0
+					? await findMany("prices", [
+							{ field: "id", value: priceIds, operator: "in" },
+						])
+					: [];
+
+			const priceMap = new Map(allPrices.map((p) => [p.id, p]));
+
+			const prices = [...priceMap.values()];
+
+			return subscriptionResponse(updated, subscriptionItems, prices);
+		},
+
+		createSubscriptionItem: async (item: {
+			price_id: string;
+			quantity: number;
+			subscription_id: string;
+			metadata?: Metadata;
+		}) => {
+			const price = await findOne("prices", [
+				{ field: "id", value: item.price_id },
+			]);
+			if (!price) throw new Error(`Price ${item.price_id} not found`);
+			const itemTimestamps = createTimestampPair();
+			const result = await create("subscription_items", {
+				...item,
+				meter_id: price.meter_id,
+				...itemTimestamps,
+			});
+			return subscriptionItemBasicResponse(result);
+		},
+
+		findSubscriptionItemById: async (itemId) => {
+			const item = await findOne("subscription_items", [
+				{ field: "id", value: itemId },
+			]);
+			if (!item) return null;
+			return subscriptionItemBasicResponse(item);
+		},
+
+		updateSubscriptionItem: async (
+			itemId: string,
+			data: {
+				price_id?: string;
+				quantity?: number;
+				metadata?: Metadata;
+			},
+		) => {
+			const price = data.price_id
+				? await findOne("prices", [{ field: "id", value: data.price_id }])
+				: null;
+			if (data.price_id && !price) {
+				throw new Error(`Price ${data.price_id} not found`);
+			}
+			const result = await update(
+				"subscription_items",
+				[{ field: "id", value: itemId }],
+				{
+					...data,
+					...(price ? { meter_id: price.meter_id } : {}),
+				},
+			);
+
+			if (!result) {
+				throw new Error(`Subscription item ${itemId} not found`);
+			}
+
+			return subscriptionItemBasicResponse(result);
+		},
+
+		deleteSubscriptionItem: async (itemId: string) => {
+			const existing = await findOne("subscription_items", [
+				{ field: "id", value: itemId },
+			]);
+			if (!existing) {
+				throw new Error(`Subscription item ${itemId} not found`);
+			}
+			await remove("subscription_items", [{ field: "id", value: itemId }]);
+			return {
+				id: addPrefix("subscription_items", itemId),
+				object: "subscription_item" as const,
+				deleted: true as const,
+			};
+		},
+		listSubscriptionItems: async (
+			limit,
+			starting_after,
+			ending_before,
+			where,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.price_id)
+				filters.push({ field: "price_id", value: where.price_id });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("subscription_items", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(subscriptionItemBasicResponse),
+				has_more: hasMore,
+				url: "/v1/subscription_items",
+			};
+		},
+
+		findSubscriptionItemsBySubscription: async (subscriptionId) => {
+			const result = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			return result.map(subscriptionItemBasicResponse);
+		},
+
+		deleteSubscriptionItemsBySubscription: async (subscriptionId) => {
+			await removeMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+		},
+
+		countAssignedSubscriptionSeats: async (subscriptionItemId) => {
+			return count("subscription_seats", [
+				{ field: "subscription_item_id", value: subscriptionItemId },
+				{ field: "status", value: "ASSIGNED" },
+			]);
+		},
+
+		// Atomically assign a seat while enforcing the capacity invariant
+		// (ASSIGNED seats <= subscription_items.quantity). This runs inside the
+		// caller's DB transaction (see atomicStateChange -> runWithTransaction).
+		//
+		// Race handling is two-layered:
+		//  1. The partial unique index `subscription_seats_assigned_idx` on
+		//     (subscription_item_id, external_seat_id) WHERE status = 'ASSIGNED'
+		//     guarantees the same external_seat_id can never have two live
+		//     ASSIGNED rows — a concurrent duplicate insert fails with 23505,
+		//     surfaced by the route as SEAT_ALREADY_ASSIGNED.
+		//  2. Capacity is enforced by a count -> insert -> serialized recheck:
+		//     we reject up front if already at capacity, insert, then re-count and
+		//     roll back (throw) if our own insert pushed the item over quantity.
+		//     The post-insert recheck closes the window where two transactions
+		//     assigning *different* seats both passed the initial check.
+		assignSubscriptionSeat: async ({
+			subscription_item_id,
+			quantity,
+			external_seat_id,
+			metadata,
+		}: {
+			subscription_item_id: string;
+			quantity: number;
+			external_seat_id: string;
+			metadata?: Metadata;
+		}): Promise<SubscriptionSeatResponse> => {
+			// Serialize concurrent assigners for the same subscription item.
+			//
+			// The count→insert→recount pattern below does NOT close the capacity race
+			// on its own under READ COMMITTED: two transactions assigning *different*
+			// external_seat_ids each read the seat count before the other commits, so
+			// both see room and both insert — exceeding quantity. To make the count
+			// authoritative we take a row-level lock on the parent subscription_items
+			// row first. A plain UPDATE acquires a row-exclusive lock in both Postgres
+			// and MySQL, so a second assigner for the same item blocks here until the
+			// first commits (this method runs inside the route's transaction via
+			// atomicStateChange → runWithTransaction, so the lock is held to commit).
+			// Once past this line the seat count reflects every committed sibling and
+			// the pre-insert check is accurate; the post-insert recount stays as a
+			// belt-and-braces invariant assert. Bumping updated_at is a harmless
+			// no-op write whose only purpose is to acquire the lock.
+			await update(
+				"subscription_items",
+				[{ field: "id", value: subscription_item_id }],
+				{ updated_at: new Date() },
+			);
+
+			const assignedBefore = await count("subscription_seats", [
+				{ field: "subscription_item_id", value: subscription_item_id },
+				{ field: "status", value: "ASSIGNED" },
+			]);
+
+			if (assignedBefore >= quantity) {
+				throw new ApiError(
+					`Seat limit reached: subscription item has ${assignedBefore} of ${quantity} seats assigned`,
+					"SEAT_LIMIT_REACHED",
+					409,
+				);
+			}
+
+			const result = await create("subscription_seats", {
+				subscription_item_id,
+				external_seat_id,
+				status: "ASSIGNED",
+				metadata: metadata ?? {},
+			});
+
+			const assignedAfter = await count("subscription_seats", [
+				{ field: "subscription_item_id", value: subscription_item_id },
+				{ field: "status", value: "ASSIGNED" },
+			]);
+
+			if (assignedAfter > quantity) {
+				throw new ApiError(
+					`Seat limit reached: subscription item has ${assignedAfter} of ${quantity} seats assigned`,
+					"SEAT_LIMIT_REACHED",
+					409,
+				);
+			}
+
+			return subscriptionSeatResponse(result);
+		},
+
+		findSubscriptionSeatById: async (seatId) => {
+			const seat = await findOne("subscription_seats", [
+				{ field: "id", value: seatId },
+			]);
+			if (!seat) return null;
+			return subscriptionSeatResponse(seat);
+		},
+
+		// Compare-and-set ASSIGNED -> REVOKED. The `status = ASSIGNED` guard in the
+		// where clause makes this idempotent-safe: a seat that is already REVOKED
+		// (or missing) yields no updated row, letting the route distinguish
+		// SEAT_NOT_FOUND from SEAT_ALREADY_REVOKED.
+		revokeSubscriptionSeat: async (seatId) => {
+			const result = await update(
+				"subscription_seats",
+				[
+					{ field: "id", value: seatId },
+					{ field: "status", value: "ASSIGNED" },
+				],
+				{ status: "REVOKED", revoked_at: new Date() },
+			);
+			if (!result) return null;
+			return subscriptionSeatResponse(result);
+		},
+
+		listSubscriptionSeats: async (
+			subscriptionItemId,
+			limit,
+			starting_after,
+			ending_before,
+			where,
+		): Promise<SubscriptionSeatListResponse> => {
+			const filters: Where[] = [
+				{ field: "subscription_item_id", value: subscriptionItemId },
+			];
+
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("subscription_seats", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(subscriptionSeatResponse),
+				has_more: hasMore,
+				url: "/v1/subscription_seats",
+			};
+		},
+
+		createInvoice: async (invoice: InvoiceCreateRequest) => {
+			const { days_until_due, ...rest } = invoice;
+			const timestamps = createTimestampPair();
+			// For SEND_INVOICE (email-link collection), stamp a due date at create so
+			// dunning has an anchor. CHARGE_AUTOMATICALLY invoices stay due-date-less.
+			const dueDate =
+				invoice.collection_method === CollectionMethod.SEND_INVOICE
+					? addDaysToDate(
+							timestamps.created_at,
+							days_until_due ?? DEFAULT_DUE_DAYS,
+						)
+					: undefined;
+			const result = await create("invoices", {
+				...rest,
+				number: generateInvoiceNumber(),
+				collection_method: invoice.collection_method as CollectionMethod,
+				metadata: invoice.metadata ?? {},
+				...(dueDate ? { due_date: dueDate } : {}),
+				...timestamps,
+			});
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoiceById: async (invoiceId) => {
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoiceByNumber: async (number) => {
+			const result = await findOne("invoices", [
+				{ field: "number", value: number },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoicePaymentToken: async (invoiceId) => {
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			return result?.payment_token ?? null;
+		},
+
+		findInvoiceByPaymentToken: async (token) => {
+			const result = await findOne("invoices", [
+				{ field: "payment_token", value: token },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		updateInvoice: async (
+			invoiceId: string,
+			data: {
+				description?: string;
+				collection_method?: string;
+				days_until_due?: number;
+				auto_advance?: boolean;
+				metadata?: Metadata;
+				payment_method_id?: string;
+				payment_intent_id?: string;
+			},
+		) => {
+			const { days_until_due, ...rest } = data;
+			const result = await update(
+				"invoices",
+				[{ field: "id", value: invoiceId }],
+				{
+					...rest,
+					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+					collection_method: data.collection_method as
+						| CollectionMethod
+						| undefined,
+				},
+			);
+			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		listInvoices: async (limit, startingAfter, endingBefore, where) => {
+			const filters: Where[] = [];
+
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const results = await findMany("invoices", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: await buildInvoiceResponsesWithLines(results, findMany),
+				has_more: hasMore,
+				url: "/v1/invoices",
+			};
+		},
+
+		findInvoicesDue: async (before) => {
+			const results = await findMany("invoices", [
+				{ field: "due_date", value: before, operator: "lte" },
+				{ field: "status", value: "OPEN" },
+			]);
+			return buildInvoiceResponsesWithLines(results, findMany);
+		},
+
+		findInvoicesForRetry: async (before) => {
+			const results = await findMany("invoices", [
+				{ field: "next_payment_attempt", value: before, operator: "lte" },
+				{ field: "status", value: "OPEN" },
+			]);
+			return buildInvoiceResponsesWithLines(results, findMany);
+		},
+
+		findInvoicesForDunning: async (before, limit) => {
+			// Dunning-sweep candidates: OPEN, SEND_INVOICE invoices whose due_date is
+			// at or before `before`. Callers widen `before` past `now` by the earliest
+			// reminder lead so not-yet-due invoices entering their "upcoming" window
+			// are caught. Filtering collection_method here keeps the scan cheap and
+			// the handler simple (CHARGE_AUTOMATICALLY has its own dunning path). A
+			// NULL due_date is excluded by the `lte` comparison.
+			//
+			// Ordered oldest-due-first and bounded at the DB so a backlog larger than
+			// one batch can't starve later invoices: processing is deterministic FIFO
+			// by due date, and each run makes progress from the front as earlier
+			// invoices settle or reach their grace deadline.
+			const results = await findMany(
+				"invoices",
+				[
+					{ field: "due_date", value: before, operator: "lte" },
+					{ field: "status", value: "OPEN" },
+					{
+						field: "collection_method",
+						value: CollectionMethod.SEND_INVOICE,
+					},
+				],
+				{ limit, sortBy: { field: "due_date", direction: "asc" } },
+			);
+			return buildInvoiceResponsesWithLines(results, findMany);
+		},
+
+		findInvoicesDueForAutoFinalize: async (before) => {
+			// Conservative due criterion: a DRAFT auto-advance invoice is
+			// finalize-due once its next_payment_attempt or period_end has passed.
+			// Two queries merged by id, mirroring findPendingWebhookDeliveries.
+			const dueByAttempt = await findMany("invoices", [
+				{ field: "status", value: InvoiceStatus.DRAFT },
+				{ field: "auto_advance", value: true },
+				{ field: "next_payment_attempt", value: before, operator: "lte" },
+			]);
+			const dueByPeriod = await findMany("invoices", [
+				{ field: "status", value: InvoiceStatus.DRAFT },
+				{ field: "auto_advance", value: true },
+				{ field: "period_end", value: before, operator: "lte" },
+			]);
+
+			const merged = new Map(
+				[...dueByAttempt, ...dueByPeriod].map((invoice) => [
+					invoice.id,
+					invoice,
+				]),
+			);
+
+			return buildInvoiceResponsesWithLines([...merged.values()], findMany);
+		},
+
+		finalizeInvoice: async (invoiceId: string) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return null;
+
+			const finalizedAt = new Date();
+			const isSendInvoice =
+				invoice.collection_method === CollectionMethod.SEND_INVOICE;
+			// SEND_INVOICE invoices are collected via an emailed pay link, so they
+			// need a due date to anchor dunning and a capability token for the hosted
+			// pay page. Anchor the due date to FINALIZATION: set it when missing, and
+			// re-anchor it when it is already stale (a standalone invoice that lingered
+			// in DRAFT past the date stamped at create must not be finalized already-
+			// overdue, or dunning would fire "overdue"/UNCOLLECTIBLE on a freshly
+			// issued invoice). A still-future due_date (subscriptions, promptly
+			// finalized invoices) is left untouched. When re-anchoring, preserve the
+			// caller's chosen interval where derivable, else fall back to the default.
+			const existingDueDate = invoice.due_date
+				? new Date(invoice.due_date)
+				: null;
+			let dueDate: Date | undefined;
+			if (isSendInvoice) {
+				if (!existingDueDate) {
+					dueDate = addDaysToDate(finalizedAt, DEFAULT_DUE_DAYS);
+				} else if (existingDueDate.getTime() <= finalizedAt.getTime()) {
+					const createdAt = invoice.created_at
+						? new Date(invoice.created_at)
+						: null;
+					const intervalMs = createdAt
+						? Math.max(existingDueDate.getTime() - createdAt.getTime(), 0)
+						: 0;
+					dueDate = new Date(
+						finalizedAt.getTime() +
+							(intervalMs > 0 ? intervalMs : DEFAULT_DUE_DAYS * MS_PER_DAY),
+					);
+				}
+			}
+			const paymentToken =
+				isSendInvoice && !invoice.payment_token
+					? generatePublicToken("pay")
+					: undefined;
+
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.DRAFT },
+				],
+				{
+					status: InvoiceStatus.OPEN,
+					finalized_at: finalizedAt,
+					...(dueDate ? { due_date: dueDate } : {}),
+					...(paymentToken ? { payment_token: paymentToken } : {}),
+				},
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		payInvoice: async (
+			invoiceId: string,
+			data?: {
+				payment_method_id?: string;
+				paid_at?: number;
+			},
+		) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+
+			const result = await update(
+				"invoices",
+				[{ field: "id", value: invoiceId }],
+				{
+					status: InvoiceStatus.PAID,
+					amount_paid: invoice.total,
+					amount_due: 0,
+					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+					payment_method_id: data?.payment_method_id,
+				},
+			);
+			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		payInvoiceIfCurrent: async (
+			invoiceId: string,
+			currentStatuses: InvoiceStatus[],
+			data?: {
+				payment_method_id?: string;
+				paid_at?: number;
+			},
+		) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				{
+					status: InvoiceStatus.PAID,
+					amount_paid: invoice.total,
+					amount_due: 0,
+					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+					payment_method_id: data?.payment_method_id,
+				},
+			);
+			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
+		},
+
+		voidInvoice: async (invoiceId: string) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{
+						field: "status",
+						value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+						operator: "in",
+					},
+				],
+				{
+					status: InvoiceStatus.VOID,
+					voided_at: new Date(),
+				},
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		markUncollectible: async (invoiceId: string) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+				],
+				{
+					status: InvoiceStatus.UNCOLLECTIBLE,
+					marked_uncollectible_at: new Date(),
+				},
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		updateInvoicePaymentAttempt: async (
+			invoiceId: string,
+			data: {
+				attempt_count: number;
+				next_payment_attempt?: number | null;
+			},
+		) => {
+			const result = await update(
+				"invoices",
+				[{ field: "id", value: invoiceId }],
+				{
+					attempt_count: data.attempt_count,
+					next_payment_attempt: data.next_payment_attempt
+						? new Date(data.next_payment_attempt * 1000)
+						: null,
+				},
+			);
+			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		createInvoiceItem: async (item: InvoiceItemCreateRequest) => {
+			await requireDraftInvoice(item.invoice_id);
+			const result = await create("invoice_line_items", {
+				invoice_id: item.invoice_id,
+				description: item.description,
+				quantity: item.quantity,
+				unit_amount: item.unit_amount,
+				amount: item.quantity * item.unit_amount,
+				currency: item.currency,
+				price_id: item.price_id,
+				period_start: item.invoice_period_start,
+				period_end: item.invoice_period_end,
+				metadata: item.metadata ?? {},
+			});
+			return lineItemResponse(result);
+		},
+
+		findInvoiceItemById: async (itemId: string) => {
+			const result = await findOne("invoice_line_items", [
+				{ field: "id", value: itemId },
+			]);
+			if (!result) return null;
+			return lineItemResponse(result);
+		},
+
+		updateInvoiceItem: async (
+			itemId: string,
+			data: InvoiceItemUpdateRequest,
+		) => {
+			const normalizedItemId = stripPrefix(itemId);
+			return runWithTransaction(adapter, async () => {
+				// The amount identity moved out of a non-portable database CHECK and
+				// into this authoritative write path. Serialize read→compute→write on
+				// the line row so concurrent quantity and unit-amount updates cannot
+				// each compute from a stale copy of the other field.
+				await update(
+					"invoice_line_items",
+					[{ field: "id", value: normalizedItemId }],
+					{
+						id: BigInt(normalizedItemId),
+					},
+				);
+				const existing = await findOne("invoice_line_items", [
+					{ field: "id", value: normalizedItemId },
+				]);
+				if (!existing) throw new Error(`Invoice line item ${itemId} not found`);
+				await requireDraftInvoice(existing.invoice_id);
+
+				const quantity = data.quantity ?? existing.quantity;
+				const unitAmount = data.unit_amount ?? existing.unit_amount;
+				const amountChanged =
+					data.quantity !== undefined || data.unit_amount !== undefined;
+				const result = await update(
+					"invoice_line_items",
+					[{ field: "id", value: normalizedItemId }],
+					{
+						description: data.description,
+						quantity: data.quantity,
+						unit_amount: data.unit_amount,
+						price_id: data.price_id,
+						currency: data.currency,
+						period_start: data.invoice_period_start,
+						period_end: data.invoice_period_end,
+						metadata: data.metadata,
+						...(amountChanged ? { amount: quantity * unitAmount } : {}),
+					},
+				);
+				if (!result) throw new Error(`Invoice line item ${itemId} not found`);
+				return lineItemResponse(result);
+			});
+		},
+
+		deleteInvoiceItem: async (itemId: string) => {
+			const existing = await findOne("invoice_line_items", [
+				{ field: "id", value: itemId },
+			]);
+			if (!existing) throw new Error(`Invoice line item ${itemId} not found`);
+			await requireDraftInvoice(existing.invoice_id);
+			await remove("invoice_line_items", [{ field: "id", value: itemId }]);
+			return {
+				id: addPrefix("invoice_line_items", itemId),
+				object: "invoice_item" as const,
+				deleted: true as const,
+			};
+		},
+		listInvoiceItems: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						invoice_id?: string;
+						price_id?: string;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.invoice_id)
+				filters.push({ field: "invoice_id", value: where.invoice_id });
+			if (where?.price_id)
+				filters.push({ field: "price_id", value: where.price_id });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("invoice_line_items", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(lineItemResponse),
+				has_more: hasMore,
+				url: "/v1/invoice_line_items",
+			};
+		},
+
+		findInvoiceItemsByInvoice: async (invoiceId: string) => {
+			const results = await findMany("invoice_line_items", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+
+			return results.map(lineItemResponse);
+		},
+
+		deleteInvoiceItemsByInvoice: async (invoiceId: string) => {
+			await removeMany("invoice_line_items", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+		},
+
+		createPaymentIntent: async (intent: {
+			amount: number;
+			currency: Currency.KES;
+			phone_number: string;
+			customer_id: string;
+			provider: Providers;
+			description?: string;
+			subscription_id?: string;
+			invoice_id?: string;
+			idempotency_key?: string;
+			metadata?: Metadata;
+		}) => {
+			const { currency, provider, ...rest } = intent;
+			const timestamps = createTimestampPair();
+
+			const result = await create("payment_intents", {
+				...rest,
+				currency,
+				metadata: intent.metadata ?? {},
+				payment_provider: provider,
+				...timestamps,
+			});
+			return paymentIntentResponse(result);
+		},
+
+		findPaymentIntentById: async (intentId) => {
+			const result = await findOne("payment_intents", [
+				{ field: "id", value: intentId },
+			]);
+
+			if (!result) return null;
+
+			return paymentIntentResponse(result);
+		},
+
+		findPaymentIntentByIdempotencyKey: async (key) => {
+			const result = await findOne("payment_intents", [
+				{ field: "idempotency_key", value: key },
+			]);
+
+			if (!result) return null;
+
+			return paymentIntentResponse(result);
+		},
+
+		findPaymentIntentByProviderTransactionId: async (transactionId) => {
+			const result = await findOne("payment_intents", [
+				{ field: "provider_transaction_id", value: transactionId },
+			]);
+
+			if (!result) return null;
+
+			return paymentIntentResponse(result);
+		},
+
+		updatePaymentIntent: async (
+			intentId: string,
+			data: {
+				amount?: number;
+				phone_number?: string;
+				description?: string;
+				metadata?: Metadata;
+				provider_transaction_id?: string;
+				provider_metadata?: Record<string, unknown>;
+				last_error?: {
+					code: string;
+					message: string;
+					timestamp: string;
+				} | null;
+				completed_at?: Date;
+				canceled_at?: Date;
+			},
+		) => {
+			const result = await update(
+				"payment_intents",
+				[{ field: "id", value: intentId }],
+				data,
+			);
+			if (!result) {
+				throw new Error(`Payment intent ${intentId} not found`);
+			}
+			return paymentIntentResponse(result);
+		},
+
+		updatePaymentIntentIfUpdatable: async (
+			intentId: string,
+			data: {
+				amount?: number;
+				phone_number?: string;
+				description?: string;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await update(
+				"payment_intents",
+				[
+					{ field: "id", value: intentId },
+					{
+						field: "status",
+						value: [
+							PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							PaymentIntentStatus.REQUIRES_ACTION,
+							PaymentIntentStatus.FAILED,
+						],
+						operator: "in",
+					},
+				],
+				data,
+			);
+			return result ? paymentIntentResponse(result) : null;
+		},
+
+		listPaymentIntents: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						customer_id?: string;
+						status?: PaymentIntentStatus;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("payment_intents", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(paymentIntentResponse),
+				has_more: hasMore,
+				url: "/v1/payment_intents",
+			};
+		},
+
+		confirmPaymentIntent: async (paymentIntentId: string) => {
+			const result = await update(
+				"payment_intents",
+				[
+					{ field: "id", value: paymentIntentId },
+					{
+						field: "status",
+						value: [
+							PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							PaymentIntentStatus.REQUIRES_ACTION,
+							PaymentIntentStatus.FAILED,
+						],
+						operator: "in",
+					},
+				],
+				{
+					status: PaymentIntentStatus.PROCESSING,
+				},
+			);
+			return result ? paymentIntentResponse(result) : null;
+		},
+
+		cancelPaymentIntent: async (paymentIntentId: string) => {
+			const result = await update(
+				"payment_intents",
+				[{ field: "id", value: paymentIntentId }],
+				{
+					status: PaymentIntentStatus.CANCELED,
+					canceled_at: new Date(),
+				},
+			);
+			if (!result)
+				throw new Error(`Payment intent ${paymentIntentId} not found`);
+			return paymentIntentResponse(result);
+		},
+
+		findPaymentIntentsByCustomer: async (customerId, status) => {
+			const filters: Where[] = [{ field: "customer_id", value: customerId }];
+			if (status) filters.push({ field: "status", value: status });
+			const results = await findMany("payment_intents", filters);
+			return results.map(paymentIntentResponse);
+		},
+
+		findPaymentIntentsByInvoice: async (invoiceId) => {
+			const results = await findMany("payment_intents", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+			return results.map(paymentIntentResponse);
+		},
+
+		findPaymentIntentsBySubscription: async (subscriptionId) => {
+			const results = await findMany("payment_intents", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			return results.map(paymentIntentResponse);
+		},
+
+		findStalePaymentIntents: async (before, limit) => {
+			const results = await findMany(
+				"payment_intents",
+				[
+					{
+						field: "status",
+						value: [
+							PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							PaymentIntentStatus.PROCESSING,
+							PaymentIntentStatus.REQUIRES_ACTION,
+						],
+						operator: "in",
+					},
+					{ field: "updated_at", value: before, operator: "lte" },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(paymentIntentResponse);
+		},
+
+		updatePaymentIntentStatus: async (
+			intentId: string,
+			data: {
+				status: PaymentIntentStatus;
+				provider_transaction_id?: string;
+				provider_metadata?: Record<string, unknown>;
+				last_error?: {
+					code: string;
+					message: string;
+					timestamp: string;
+				} | null;
+				completed_at?: Date | null;
+				canceled_at?: Date | null;
+			},
+		) => {
+			const result = await update(
+				"payment_intents",
+				[{ field: "id", value: intentId }],
+				data,
+			);
+			if (!result) throw new Error(`Payment intent ${intentId} not found`);
+			return paymentIntentResponse(result);
+		},
+
+		updatePaymentIntentStatusIfCurrent: async (
+			intentId: string,
+			currentStatuses: PaymentIntentStatus[],
+			data: {
+				status: PaymentIntentStatus;
+				metadata?: Metadata;
+				provider_transaction_id?: string;
+				provider_metadata?: Record<string, unknown>;
+				last_error?: {
+					code: string;
+					message: string;
+					timestamp: string;
+				} | null;
+				completed_at?: Date | null;
+				canceled_at?: Date | null;
+			},
+		) => {
+			const result = await update(
+				"payment_intents",
+				[
+					{ field: "id", value: intentId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return result ? paymentIntentResponse(result) : null;
+		},
+
+		createRefund: async (refund: {
+			payment_intent_id: string;
+			customer_id: string;
+			amount: number;
+			currency: Currency.KES;
+			reason?: RefundReason;
+			provider: Providers;
+			description?: string;
+			idempotency_key?: string;
+			metadata?: Metadata;
+		}) => {
+			const { currency, provider, reason, ...rest } = refund;
+			const timestamps = createTimestampPair();
+
+			const result = await create("refunds", {
+				...rest,
+				currency,
+				reason: reason ?? "OTHER",
+				status: RefundStatus.PENDING,
+				payment_provider: provider,
+				metadata: refund.metadata ?? {},
+				...timestamps,
+			});
+			return refundResponse(result);
+		},
+
+		findRefundById: async (refundId: string) => {
+			const result = await findOne("refunds", [
+				{ field: "id", value: refundId },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundByIdempotencyKey: async (key: string) => {
+			const result = await findOne("refunds", [
+				{ field: "idempotency_key", value: key },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundByProviderReference: async (providerReference: string) => {
+			const result = await findOne("refunds", [
+				{ field: "provider_reference", value: providerReference },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
+			const results = await findMany("refunds", [
+				{ field: "payment_intent_id", value: paymentIntentId },
+			]);
+			return results.map(refundResponse);
+		},
+
+		findStaleProcessingRefunds: async (before, limit) => {
+			const results = await findMany(
+				"refunds",
+				[
+					{ field: "status", value: RefundStatus.PROCESSING },
+					{ field: "updated_at", value: before, operator: "lte" },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(refundResponse);
+		},
+
+		updateRefund: async (
+			refundId: string,
+			data: {
+				transaction_id?: string | null;
+				provider_reference?: string | null;
+				provider_metadata?: Record<string, unknown>;
+				failure_reason?: string | null;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await update(
+				"refunds",
+				[{ field: "id", value: refundId }],
+				data,
+			);
+			if (!result) {
+				throw new Error(`Refund ${refundId} not found`);
+			}
+			return refundResponse(result);
+		},
+
+		updateRefundStatusIfCurrent: async (
+			refundId: string,
+			currentStatuses: RefundStatus[],
+			data: {
+				status: RefundStatus;
+				provider_reference?: string | null;
+				provider_metadata?: Record<string, unknown>;
+				failure_reason?: string | null;
+				succeeded_at?: Date | null;
+				failed_at?: Date | null;
+				canceled_at?: Date | null;
+			},
+		) => {
+			const result = await update(
+				"refunds",
+				[
+					{ field: "id", value: refundId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return result ? refundResponse(result) : null;
+		},
+
+		listRefunds: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						payment_intent_id?: string;
+						customer_id?: string;
+						status?: RefundStatus;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.payment_intent_id)
+				filters.push({
+					field: "payment_intent_id",
+					value: where.payment_intent_id,
+				});
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("refunds", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(refundResponse),
+				has_more: hasMore,
+				url: "/v1/refunds",
+			};
+		},
+
+		// ---- Benefits ------------------------------------------------------
+		createBenefit: async (benefit) => {
+			const timestamps = createTimestampPair();
+			const result = await create("benefits", {
+				type: benefit.type,
+				name: benefit.name,
+				slug: benefit.slug,
+				description: benefit.description ?? null,
+				properties: benefit.properties ?? {},
+				active: benefit.active ?? true,
+				metadata: benefit.metadata ?? null,
+				...timestamps,
+			});
+			return benefitResponse(result);
+		},
+
+		findBenefitById: async (benefitId) => {
+			const result = await findOne("benefits", [
+				{ field: "id", value: benefitId },
+				{ field: "deleted", value: false },
+			]);
+			return result ? benefitResponse(result) : null;
+		},
+
+		updateBenefit: async (benefitId, data) => {
+			const result = await update(
+				"benefits",
+				[
+					{ field: "id", value: benefitId },
+					{ field: "deleted", value: false },
+				],
+				data,
+			);
+			if (!result) throw new Error(`Benefit ${benefitId} not found`);
+			return benefitResponse(result);
+		},
+
+		softDeleteBenefit: async (benefitId) => {
+			const result = await update(
+				"benefits",
+				[
+					{ field: "id", value: benefitId },
+					{ field: "deleted", value: false },
+				],
+				{ deleted: true, deleted_at: new Date(), active: false },
+			);
+			return result ? benefitResponse(result) : null;
+		},
+
+		countGrantedGrantsForBenefit: async (benefitId) => {
+			return count("benefit_grants", [
+				{ field: "benefit_id", value: benefitId },
+				{ field: "status", value: "GRANTED" },
+			]);
+		},
+
+		listBenefits: async (limit, starting_after, ending_before, where) => {
+			const filters: Where[] = [{ field: "deleted", value: false }];
+			if (where?.type) filters.push({ field: "type", value: where.type });
+			if (where?.active !== undefined)
+				filters.push({ field: "active", value: where.active });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("benefits", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(benefitResponse),
+				has_more: hasMore,
+				url: "/v1/benefits",
+			} satisfies BenefitListResponse;
+		},
+
+		// ---- Product benefits ----------------------------------------------
+		findProductBenefit: async (productId, benefitId) => {
+			const result = await findOne("product_benefits", [
+				{ field: "product_id", value: productId },
+				{ field: "benefit_id", value: benefitId },
+			]);
+			return result
+				? {
+						product_id: result.product_id,
+						benefit_id: result.benefit_id,
+						created_at: result.created_at,
+					}
+				: null;
+		},
+
+		attachProductBenefit: async (productId, benefitId) => {
+			const created = await create("product_benefits", {
+				product_id: productId,
+				benefit_id: benefitId,
+			});
+			const benefit = await findOne("benefits", [
+				{ field: "id", value: benefitId },
+			]);
+			if (!benefit) throw new Error(`Benefit ${benefitId} not found`);
+			return {
+				object: "product_benefit" as const,
+				product_id: addPrefix("products", created.product_id),
+				benefit_id: addPrefix("benefits", created.benefit_id),
+				benefit: benefitResponse(benefit),
+				created_at: Math.floor(created.created_at.getTime() / 1000),
+			} satisfies ProductBenefitResponse;
+		},
+
+		detachProductBenefit: async (productId, benefitId) => {
+			const existing = await findOne("product_benefits", [
+				{ field: "product_id", value: productId },
+				{ field: "benefit_id", value: benefitId },
+			]);
+			if (!existing) return false;
+			await remove("product_benefits", [{ field: "id", value: existing.id }]);
+			return true;
+		},
+
+		listProductBenefits: async (productId) => {
+			const links = await findMany("product_benefits", [
+				{ field: "product_id", value: productId },
+			]);
+			const data: ProductBenefitResponse[] = [];
+			for (const link of links) {
+				const benefit = await findOne("benefits", [
+					{ field: "id", value: link.benefit_id },
+					{ field: "deleted", value: false },
+				]);
+				if (!benefit) continue;
+				data.push({
+					object: "product_benefit" as const,
+					product_id: addPrefix("products", link.product_id),
+					benefit_id: addPrefix("benefits", link.benefit_id),
+					benefit: benefitResponse(benefit),
+					created_at: Math.floor(link.created_at.getTime() / 1000),
+				});
+			}
+			return {
+				object: "list" as const,
+				data,
+				has_more: false,
+				url: `/v1/products/${addPrefix("products", productId)}/benefits`,
+			};
+		},
+
+		// Active, non-deleted benefits attached to any of the given products,
+		// deduplicated by benefit id. Used by the grant service on purchase.
+		findBenefitsForProducts: async (productIds) => {
+			if (productIds.length === 0) return [];
+			const links = await findMany("product_benefits", [
+				{ field: "product_id", value: productIds, operator: "in" },
+			]);
+			const seen = new Set<string>();
+			const benefits: BenefitResponse[] = [];
+			for (const link of links) {
+				if (seen.has(link.benefit_id)) continue;
+				seen.add(link.benefit_id);
+				const benefit = await findOne("benefits", [
+					{ field: "id", value: link.benefit_id },
+					{ field: "deleted", value: false },
+					{ field: "active", value: true },
+				]);
+				if (benefit) benefits.push(benefitResponse(benefit));
+			}
+			return benefits;
+		},
+
+		// ---- Benefit grants -------------------------------------------------
+		findBenefitGrantById: async (grantId) => {
+			const result = await findOne("benefit_grants", [
+				{ field: "id", value: grantId },
+			]);
+			return result ? benefitGrantResponse(result) : null;
+		},
+
+		findBenefitGrantByScope: async (benefitId, customerId, subscriptionId) => {
+			const filters: Where[] = [
+				{ field: "benefit_id", value: benefitId },
+				{ field: "customer_id", value: customerId },
+			];
+			if (subscriptionId) {
+				filters.push({ field: "subscription_id", value: subscriptionId });
+			} else {
+				filters.push({ field: "subscription_id", value: null });
+			}
+			const result = await findOne("benefit_grants", filters);
+			return result ? benefitGrantResponse(result) : null;
+		},
+		findBenefitGrantsByPaymentIntent: async (paymentIntentId) => {
+			const results = await findMany("benefit_grants", [
+				{ field: "payment_intent_id", value: paymentIntentId },
+			]);
+			return results.map(benefitGrantResponse);
+		},
+
+		createBenefitGrant: async (grant) => {
+			const timestamps = createTimestampPair();
+			const result = await create("benefit_grants", {
+				benefit_id: grant.benefit_id,
+				customer_id: grant.customer_id,
+				subscription_id: grant.subscription_id ?? null,
+				payment_intent_id: grant.payment_intent_id ?? null,
+				status: "PENDING",
+				properties: grant.properties ?? {},
+				metadata: grant.metadata ?? null,
+				...timestamps,
+			});
+			return benefitGrantResponse(result);
+		},
+
+		// Compare-and-set on the grant status. The `status IN (...)` guard makes the
+		// per-type grant action run exactly once: only the transaction that flips
+		// PENDING -> GRANTED wins and performs the credits/license side effect.
+		updateBenefitGrantStatusIfCurrent: async (
+			grantId,
+			currentStatuses,
+			data,
+		) => {
+			const result = await update(
+				"benefit_grants",
+				[
+					{ field: "id", value: grantId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return result ? benefitGrantResponse(result) : null;
+		},
+
+		findGrantedBenefitGrantsForScope: async (customerId, subscriptionId) => {
+			const results = await findMany("benefit_grants", [
+				{ field: "customer_id", value: customerId },
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "status", value: "GRANTED" },
+			]);
+			return results.map(benefitGrantResponse);
+		},
+
+		findGrantedBenefitGrantsByCustomer: async (customerId) => {
+			const results = await findMany("benefit_grants", [
+				{ field: "customer_id", value: customerId },
+				{ field: "status", value: "GRANTED" },
+			]);
+			return results.map(benefitGrantResponse);
+		},
+
+		// ---- Benefit fulfillments ------------------------------------------
+		createBenefitFulfillment: async (input) => {
+			const timestamps = createTimestampPair();
+			const result = await create("benefit_fulfillments", {
+				benefit_grant_id: input.benefit_grant_id,
+				provider: input.provider,
+				status: input.status ?? "PENDING",
+				external_ref: input.external_ref ?? null,
+				attempts: 0,
+				last_error: null,
+				delivered_at:
+					input.status === "DELIVERED" ? timestamps.updated_at : null,
+				metadata: input.metadata ?? null,
+				...timestamps,
+			});
+			return benefitFulfillmentResponse(result);
+		},
+
+		findBenefitFulfillmentByGrantAndProvider: async (grantId, provider) => {
+			const result = await findOne("benefit_fulfillments", [
+				{ field: "benefit_grant_id", value: grantId },
+				{ field: "provider", value: provider },
+			]);
+			return result ? benefitFulfillmentResponse(result) : null;
+		},
+
+		findBenefitFulfillmentsByGrant: async (grantId) => {
+			const results = await findMany("benefit_fulfillments", [
+				{ field: "benefit_grant_id", value: grantId },
+			]);
+			return results.map(benefitFulfillmentResponse);
+		},
+
+		// Join via benefit_grants.customer_id: the fulfillment row itself has no
+		// customer column, so resolve the customer's grants first, then their
+		// fulfillments. Needed by the portal to show delivery status per customer.
+		findBenefitFulfillmentsByCustomer: async (customerId) => {
+			const grants = await findMany("benefit_grants", [
+				{ field: "customer_id", value: customerId },
+			]);
+			if (grants.length === 0) return [];
+			const results = await findMany("benefit_fulfillments", [
+				{
+					field: "benefit_grant_id",
+					value: grants.map((grant) => grant.id),
+					operator: "in",
+				},
+			]);
+			return results.map(benefitFulfillmentResponse);
+		},
+
+		// Stuck-delivery candidates for the fulfillment sweep: PENDING rows whose
+		// last write (`updated_at`) is at or before `staleBefore`. Mirrors
+		// findStaleProcessingRefunds — bounded + ordered oldest-first at the DB so a
+		// backlog larger than one batch drains deterministically across runs rather
+		// than starving the earliest-stuck deliveries.
+		findStalePendingBenefitFulfillments: async (staleBefore, limit) => {
+			const results = await findMany(
+				"benefit_fulfillments",
+				[
+					{ field: "status", value: BenefitFulfillmentStatus.PENDING },
+					{ field: "updated_at", value: staleBefore, operator: "lte" },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(benefitFulfillmentResponse);
+		},
+
+		findStaleRetriableFailedBenefitFulfillments: async (
+			staleBefore,
+			maxAttempts,
+			limit,
+		) => {
+			const results = await findMany(
+				"benefit_fulfillments",
+				[
+					{ field: "status", value: BenefitFulfillmentStatus.FAILED },
+					{ field: "attempts", value: maxAttempts, operator: "lt" },
+					{ field: "updated_at", value: staleBefore, operator: "lte" },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(benefitFulfillmentResponse);
+		},
+
+		// Compare-and-set on fulfillment status. The `status IN (...)` guard makes a
+		// transition (e.g. PENDING -> DELIVERED) apply exactly once. `delivered_at`
+		// is stamped when the patch moves the row to DELIVERED (also satisfies the
+		// DB check that DELIVERED rows carry a delivered_at).
+		updateBenefitFulfillmentStatusIfCurrent: async (
+			fulfillmentId,
+			currentStatuses,
+			patch,
+		) => {
+			const data: Record<string, unknown> = { status: patch.status };
+			if (patch.status === "DELIVERED") data.delivered_at = new Date();
+			if (patch.external_ref !== undefined)
+				data.external_ref = patch.external_ref;
+			if (patch.attempts !== undefined) data.attempts = patch.attempts;
+			if (patch.last_error !== undefined) data.last_error = patch.last_error;
+			if (patch.metadata !== undefined) data.metadata = patch.metadata;
+			const result = await update(
+				"benefit_fulfillments",
+				[
+					{ field: "id", value: fulfillmentId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return result ? benefitFulfillmentResponse(result) : null;
+		},
+
+		// ---- Benefit OAuth links -------------------------------------------
+		// Upsert on the (customer_id, provider) unique pair. The ops layer exposes
+		// no ON CONFLICT primitive, so this is a find-then-update-or-insert: on a
+		// re-link the identity + token fields are refreshed in place.
+		upsertBenefitOauthLink: async (input) => {
+			const mutableFields = {
+				external_id: input.external_id,
+				external_username: input.external_username ?? null,
+				access_token: input.access_token ?? null,
+				refresh_token: input.refresh_token ?? null,
+				scopes: input.scopes ?? null,
+				expires_at: input.expires_at ?? null,
+				metadata: input.metadata ?? null,
+			};
+			const findExisting = () =>
+				findOne("benefit_oauth_links", [
+					{ field: "customer_id", value: input.customer_id },
+					{ field: "provider", value: input.provider },
+				]);
+			const applyUpdate = async (id: string) => {
+				const updated = await update(
+					"benefit_oauth_links",
+					[{ field: "id", value: id }],
+					{ ...mutableFields, updated_at: new Date() },
+				);
+				if (!updated)
+					throw new Error(`Benefit OAuth link ${id} vanished during upsert`);
+				return benefitOauthLinkResponse(updated);
+			};
+
+			const existing = await findExisting();
+			if (existing) return applyUpdate(existing.id);
+
+			try {
+				const timestamps = createTimestampPair();
+				const result = await create("benefit_oauth_links", {
+					customer_id: input.customer_id,
+					provider: input.provider,
+					...mutableFields,
+					...timestamps,
+				});
+				return benefitOauthLinkResponse(result);
+			} catch (error) {
+				// A concurrent connect won the (customer_id, provider) unique index
+				// between our find and insert — re-read and update in place instead of
+				// surfacing the constraint error (mirrors grant-service's scoped-unique
+				// insert race handling).
+				if (isUniqueConstraintViolation(error)) {
+					const raced = await findExisting();
+					if (raced) return applyUpdate(raced.id);
+				}
+				throw error;
+			}
+		},
+
+		findBenefitOauthLink: async (customerId, provider) => {
+			const result = await findOne("benefit_oauth_links", [
+				{ field: "customer_id", value: customerId },
+				{ field: "provider", value: provider },
+			]);
+			return result ? benefitOauthLinkResponse(result) : null;
+		},
+
+		// ---- Benefit files -------------------------------------------------
+		createBenefitFile: async (input) => {
+			const timestamps = createTimestampPair();
+			const result = await create("benefit_files", {
+				benefit_id: input.benefit_id,
+				storage_key: input.storage_key,
+				filename: input.filename,
+				size: input.size,
+				content_type: input.content_type ?? null,
+				checksum: input.checksum ?? null,
+				metadata: input.metadata ?? null,
+				...timestamps,
+			});
+			return benefitFileResponse(result);
+		},
+
+		findBenefitFilesByBenefit: async (benefitId) => {
+			const results = await findMany("benefit_files", [
+				{ field: "benefit_id", value: benefitId },
+			]);
+			return results.map(benefitFileResponse);
+		},
+
+		findBenefitFileById: async (benefitFileId) => {
+			const result = await findOne("benefit_files", [
+				{ field: "id", value: benefitFileId },
+			]);
+			return result ? benefitFileResponse(result) : null;
+		},
+
+		deleteBenefitFile: async (benefitFileId) => {
+			const existing = await findOne("benefit_files", [
+				{ field: "id", value: benefitFileId },
+			]);
+			if (!existing) return false;
+			await remove("benefit_files", [{ field: "id", value: benefitFileId }]);
+			return true;
+		},
+
+		// ---- License keys ---------------------------------------------------
+		createLicenseKey: async (input) => {
+			const timestamps = createTimestampPair();
+			const result = await create("license_keys", {
+				benefit_grant_id: input.benefit_grant_id,
+				customer_id: input.customer_id,
+				key: input.key,
+				display_key: input.display_key,
+				status: "GRANTED",
+				limit_activations: input.limit_activations ?? null,
+				usage: 0,
+				validations: 0,
+				expires_at: input.expires_at ?? null,
+				metadata: input.metadata ?? null,
+				...timestamps,
+			});
+			return licenseKeyResponse(result);
+		},
+
+		findLicenseKeyById: async (licenseKeyId) => {
+			const result = await findOne("license_keys", [
+				{ field: "id", value: licenseKeyId },
+			]);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		findLicenseKeyByKey: async (key) => {
+			const result = await findOne("license_keys", [
+				{ field: "key", value: key },
+			]);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		findLicenseKeysByGrant: async (benefitGrantId) => {
+			const results = await findMany("license_keys", [
+				{ field: "benefit_grant_id", value: benefitGrantId },
+			]);
+			return results.map(licenseKeyResponse);
+		},
+
+		// Compare-and-set GRANTED -> REVOKED for license-key revocation.
+		updateLicenseKeyStatusIfCurrent: async (
+			licenseKeyId,
+			currentStatuses,
+			status,
+		) => {
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				{ status },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		// Merchant management: set only the provided non-status fields. Omitted
+		// fields are left untouched; `null` clears a nullable limit / expiry.
+		// `expires_at` arrives as unix seconds and is stored as a Date (matching
+		// the rest of the codebase); `null` clears it.
+		updateLicenseKey: async (licenseKeyId, input) => {
+			const data: Record<string, unknown> = {};
+			if (input.limit_activations !== undefined)
+				data.limit_activations = input.limit_activations;
+			if (input.limit_usage !== undefined) data.limit_usage = input.limit_usage;
+			if (input.expires_at !== undefined)
+				data.expires_at =
+					input.expires_at === null ? null : new Date(input.expires_at * 1000);
+			if (Object.keys(data).length === 0) {
+				const existing = await findOne("license_keys", [
+					{ field: "id", value: licenseKeyId },
+				]);
+				return existing ? licenseKeyResponse(existing) : null;
+			}
+			const result = await update(
+				"license_keys",
+				[{ field: "id", value: licenseKeyId }],
+				data,
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		// Atomically consume usage. Single conditional compare-and-set:
+		//   SET usage = usage + amount
+		//   WHERE id = ? AND usage = <read value>
+		//     AND (limit_usage IS NULL OR usage + amount <= limit_usage)
+		// The generic `update` helper cannot express `SET col = col + :n`, so we
+		// read the current row, enforce the limit in code, and guard the write on
+		// the exact `usage` we read (the CAS). A concurrent bump changes `usage`,
+		// the guarded update matches no row and returns null (lost race). The
+		// limit being exceeded also returns null. Both cases surface as the
+		// LICENSE_KEY_USAGE_LIMIT soft failure to the caller.
+		incrementLicenseKeyUsage: async (licenseKeyId, amount) => {
+			const current = await findOne("license_keys", [
+				{ field: "id", value: licenseKeyId },
+			]);
+			if (!current) return null;
+			if (
+				current.limit_usage !== null &&
+				current.usage + amount > current.limit_usage
+			) {
+				return null;
+			}
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "usage", value: current.usage },
+				],
+				{ usage: current.usage + amount },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		recordLicenseKeyValidation: async (licenseKeyId) => {
+			const current = await findOne("license_keys", [
+				{ field: "id", value: licenseKeyId },
+			]);
+			if (!current) return null;
+			const result = await update(
+				"license_keys",
+				[{ field: "id", value: licenseKeyId }],
+				{
+					validations: (current.validations ?? 0) + 1,
+					last_validated_at: new Date(),
+				},
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		findLicenseKeyActivationByLabel: async (licenseKeyId, label) => {
+			const result = await findOne("license_key_activations", [
+				{ field: "license_key_id", value: licenseKeyId },
+				{ field: "label", value: label },
+				{ field: "deleted", value: false },
+			]);
+			return result ? licenseKeyActivationResponse(result) : null;
+		},
+
+		countLicenseKeyActivations: async (licenseKeyId) => {
+			return count("license_key_activations", [
+				{ field: "license_key_id", value: licenseKeyId },
+				{ field: "deleted", value: false },
+			]);
+		},
+
+		createLicenseKeyActivation: async (input) => {
+			const timestamps = createTimestampPair();
+			const result = await create("license_key_activations", {
+				license_key_id: input.license_key_id,
+				label: input.label,
+				conditions: {},
+				meta: {},
+				...timestamps,
+			});
+			return licenseKeyActivationResponse(result);
+		},
+
+		listLicenseKeyActivations: async (licenseKeyId) => {
+			const results = await findMany(
+				"license_key_activations",
+				[
+					{ field: "license_key_id", value: licenseKeyId },
+					{ field: "deleted", value: false },
+				],
+				{ sortBy: { field: "created_at", direction: "desc" } },
+			);
+			return {
+				object: "list" as const,
+				data: results.map(licenseKeyActivationResponse),
+				has_more: false,
+				url: "/v1/license_key_activations",
+			} satisfies LicenseKeyActivationListResponse;
+		},
+
+		// Deactivate = soft-delete the activation, freeing an activation slot
+		// (countLicenseKeyActivations excludes deleted rows). Returns false when
+		// the activation is absent or already deleted.
+		deleteLicenseKeyActivation: async (activationId) => {
+			const result = await update(
+				"license_key_activations",
+				[
+					{ field: "id", value: activationId },
+					{ field: "deleted", value: false },
+				],
+				{ deleted: true, deleted_at: new Date() },
+			);
+			return result !== null;
+		},
+
+		listLicenseKeys: async (limit, starting_after, ending_before, where) => {
+			const filters: Where[] = [];
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("license_keys", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(licenseKeyResponse),
+				has_more: hasMore,
+				url: "/v1/license_keys",
+			} satisfies LicenseKeyListResponse;
+		},
+
+		// ---- Metering -------------------------------------------------------
+		createMeter: async (input: MeterCreate): Promise<MeterResponse> => {
+			const timestamps = createTimestampPair();
+			const result = await create("meters", {
+				name: input.name,
+				slug: input.slug,
+				event_name: input.event_name,
+				filter: input.filter ?? null,
+				aggregation: input.aggregation,
+				aggregation_property: input.aggregation_property ?? null,
+				active: input.active,
+				metadata: input.metadata ?? {},
+				...timestamps,
+			});
+			return meterResponse(result);
+		},
+
+		findMeterById: async (meterId: string) => {
+			const result = await findOne("meters", [{ field: "id", value: meterId }]);
+			return result ? meterResponse(result) : null;
+		},
+
+		findMeterBySlug: async (slug: string) => {
+			const result = await findOne("meters", [{ field: "slug", value: slug }]);
+			return result ? meterResponse(result) : null;
+		},
+
+		updateMeter: async (meterId: string, input: MeterUpdate) => {
+			const existing = await findOne("meters", [
+				{ field: "id", value: meterId },
+			]);
+			if (!existing) throw new Error(`Meter ${meterId} not found`);
+			const aggregation = input.aggregation ?? existing.aggregation;
+			const aggregationProperty =
+				input.aggregation_property !== undefined
+					? input.aggregation_property
+					: existing.aggregation_property;
+			if (
+				(aggregation === "COUNT" && aggregationProperty !== null) ||
+				(aggregation !== "COUNT" && !aggregationProperty)
+			) {
+				throw new Error(
+					"COUNT cannot have aggregation_property; all other aggregations require it",
+				);
+			}
+			const result = await update("meters", [{ field: "id", value: meterId }], {
+				name: input.name,
+				event_name: input.event_name,
+				filter: input.filter,
+				aggregation: input.aggregation,
+				aggregation_property: input.aggregation_property,
+				active: input.active,
+				metadata: input.metadata,
+				updated_at: new Date(),
+			});
+			if (!result) throw new Error(`Meter ${meterId} not found`);
+			return meterResponse(result);
+		},
+
+		listMeters: async (
+			limit,
+			startingAfter,
+			endingBefore,
+			where,
+		): Promise<MeterListResponse> => {
+			const filters: Where[] = [];
+			if (where?.active !== undefined) {
+				filters.push({ field: "active", value: where.active });
+			}
+			if (where?.event_name) {
+				filters.push({ field: "event_name", value: where.event_name });
+			}
+			if (startingAfter) {
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			}
+			if (endingBefore) {
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+			}
+			const results = await findMany("meters", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+			return {
+				object: "list",
+				data: results.map(meterResponse),
+				has_more: hasMore,
+				url: "/v1/meters",
+			};
+		},
+
+		createUsageEvent: async (
+			input: UsageEventCreate,
+		): Promise<UsageEventResponse> => {
+			const existing = await findOne("usage_events", [
+				{ field: "idempotency_key", value: input.idempotency_key },
+			]);
+			if (existing) return usageEventResponse(existing);
+
+			const customer = await findOne("customers", [
+				{ field: "external_id", value: input.external_customer_id },
+				{ field: "deleted", value: false },
+			]);
+			if (!customer) {
+				throw new Error(
+					`Customer with external_id '${input.external_customer_id}' not found`,
+				);
+			}
+			const activeMeters = await count("meters", [
+				{ field: "event_name", value: input.event_name },
+				{ field: "active", value: true },
+			]);
+			if (activeMeters === 0) {
+				throw new Error(`No active meter accepts event '${input.event_name}'`);
+			}
+			try {
+				const result = await create("usage_events", {
+					external_customer_id: input.external_customer_id,
+					customer_id: customer.id,
+					name: input.event_name,
+					properties: input.properties,
+					idempotency_key: input.idempotency_key,
+					timestamp: input.timestamp,
+				});
+				return usageEventResponse(result);
+			} catch (error) {
+				if (!isUniqueConstraintViolation(error)) throw error;
+				const raced = await findOne("usage_events", [
+					{ field: "idempotency_key", value: input.idempotency_key },
+				]);
+				if (!raced) throw error;
+				return usageEventResponse(raced);
+			}
+		},
+
+		findUsageEventById: async (eventId: string) => {
+			const result = await findOne("usage_events", [
+				{ field: "id", value: eventId },
+			]);
+			return result ? usageEventResponse(result) : null;
+		},
+
+		listUsageEvents: async (
+			limit,
+			startingAfter,
+			endingBefore,
+			where,
+		): Promise<UsageEventListResponse> => {
+			const filters: Where[] = [];
+			if (where?.customer_id) {
+				filters.push({ field: "customer_id", value: where.customer_id });
+			}
+			if (where?.external_customer_id) {
+				filters.push({
+					field: "external_customer_id",
+					value: where.external_customer_id,
+				});
+			}
+			if (where?.event_name) {
+				filters.push({ field: "name", value: where.event_name });
+			}
+			if (where?.timestamp_gte) {
+				filters.push({
+					field: "timestamp",
+					value: where.timestamp_gte,
+					operator: "gte",
+				});
+			}
+			if (where?.timestamp_lte) {
+				filters.push({
+					field: "timestamp",
+					value: where.timestamp_lte,
+					operator: "lte",
+				});
+			}
+			if (startingAfter) {
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			}
+			if (endingBefore) {
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+			}
+			const results = await findMany("usage_events", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "timestamp", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+			return {
+				object: "list",
+				data: results.map(usageEventResponse),
+				has_more: hasMore,
+				url: "/v1/meter_events",
+			};
+		},
+
+		getMeterUsage: async (
+			meterId,
+			customerId,
+			periodStart,
+			periodEnd,
+		): Promise<MeterUsageResponse> => {
+			const meter = await findOne("meters", [{ field: "id", value: meterId }]);
+			if (!meter) throw new Error(`Meter ${meterId} not found`);
+			const measuredUsage = await measuredMeterUsage(
+				meter,
+				customerId,
+				periodStart,
+				periodEnd,
+			);
+			const balance = await findOne("customer_meter_credit_balances", [
+				{ field: "customer_id", value: customerId },
+				{ field: "meter_id", value: meterId },
+			]);
+			const availableCredits = balance?.available ?? 0;
+			return {
+				object: "meter_usage",
+				meter_id: addPrefix("meters", meter.id),
+				customer_id: addPrefix("customers", customerId),
+				period_start: Math.floor(periodStart.getTime() / 1000),
+				period_end: Math.floor(periodEnd.getTime() / 1000),
+				measured_usage: measuredUsage,
+				available_credits: availableCredits,
+				billable_usage: Math.max(0, measuredUsage - availableCredits),
+			};
+		},
+
+		consumeMeterCredits: async (customerId, meterId, invoiceId, requested) => {
+			return runWithTransaction(adapter, () =>
+				consumeMeterCreditsForInvoice(
+					customerId,
+					meterId,
+					invoiceId,
+					requested,
+				),
+			);
+		},
+
+		insertCustomerMeterCredit: async (input) => {
+			for (let attempt = 0; attempt < 5; attempt++) {
+				try {
+					return await runWithTransaction(adapter, async () => {
+						const result = await create("customer_meter_credits", {
+							customer_id: input.customer_id,
+							meter_id: input.meter_id,
+							amount: input.amount,
+							benefit_grant_id: input.benefit_grant_id ?? null,
+							description: input.description ?? null,
+						});
+						await adjustMeterCreditBalance(
+							input.customer_id,
+							input.meter_id,
+							input.amount,
+						);
+						return { id: addPrefix("customer_meter_credits", result.id) };
+					});
+				} catch (error) {
+					if (!isUniqueConstraintViolation(error) || attempt === 4) throw error;
+				}
+			}
+			throw new Error("Meter credit grant retry exhausted");
+		},
+
+		...createTransactionMethods({
+			ops: { create, findOne, findMany, update },
+			transactionResponse,
+			createTimestampPair,
+		}),
+
+		createPaymentReceipt: async (receipt) => {
+			const timestamps = createTimestampPair();
+			const result = await create("payment_receipts", {
+				payment_provider: receipt.provider,
+				provider_transaction_id: receipt.provider_transaction_id,
+				payment_reference: receipt.payment_reference,
+				amount: receipt.amount,
+				provider_transaction_time: receipt.provider_transaction_time,
+				provider_recorded_at: new Date(receipt.provider_recorded_at * 1000),
+				receiver_account_id: receipt.receiver_account_id,
+				receiver_reference: receipt.receiver_reference,
+				account_balance_snapshot: receipt.account_balance_snapshot,
+				external_reference: receipt.external_reference,
+				payer_phone_number: receipt.payer_phone_number,
+				normalized_payer_phone_number: receipt.normalized_payer_phone_number,
+				payer_phone_number_is_masked: receipt.payer_phone_number_is_masked,
+				payer_first_name: receipt.payer_first_name,
+				payer_middle_name: receipt.payer_middle_name,
+				payer_last_name: receipt.payer_last_name,
+				matched_invoice_id: receipt.matched_invoice_id,
+				payment_intent_id: receipt.payment_intent_id,
+				transaction_record_id: receipt.transaction_record_id,
+				raw_payload: receipt.raw_payload,
+				...timestamps,
+			});
+			return paymentReceiptResponse(result);
+		},
+
+		findPaymentReceiptByProviderTransactionId: async (
+			provider,
+			providerTransactionId,
+		) => {
+			const result = await findOne("payment_receipts", [
+				{ field: "payment_provider", value: provider },
+				{ field: "provider_transaction_id", value: providerTransactionId },
+			]);
+			if (!result) return null;
+			return paymentReceiptResponse(result);
+		},
+
+		updatePaymentReceipt: async (receiptId: string, data) => {
+			const result = await update(
+				"payment_receipts",
+				[{ field: "id", value: receiptId }],
+				data,
+			);
+			if (!result) {
+				throw new Error(`Payment receipt ${receiptId} not found`);
+			}
+			return paymentReceiptResponse(result);
+		},
+
+		createAgentQuote: async (quote) => {
+			const timestamps = createTimestampPair();
+			const result = await create("agent_quotes", {
+				agent_identity_id: quote.agent_identity_id,
+				authorization_policy_id: quote.authorization_policy_id,
+				customer_id: quote.customer_id,
+				mode: quote.mode,
+				currency: quote.currency,
+				provider: quote.provider,
+				status: AgentQuoteStatus.OPEN,
+				total_amount: quote.total_amount,
+				approval_required: quote.approval_required,
+				line_items: quote.line_items.map(agentLineItemStorage),
+				expires_at: new Date(quote.expires_at * 1000),
+				metadata: quote.metadata ?? {},
+				...timestamps,
+			});
+			return agentQuoteResponse(result);
+		},
+
+		findAgentQuoteById: async (quoteId) => {
+			const result = await findOne("agent_quotes", [
+				{ field: "id", value: quoteId },
+			]);
+			if (!result) return null;
+			return agentQuoteResponse(result);
+		},
+
+		acceptOpenAgentQuote: async (quoteId) => {
+			const acceptedAt = new Date();
+			const result = await update(
+				"agent_quotes",
+				[
+					{ field: "id", value: quoteId },
+					{ field: "status", value: AgentQuoteStatus.OPEN },
+					{ field: "expires_at", value: acceptedAt, operator: "gt" },
+				],
+				{
+					status: AgentQuoteStatus.ACCEPTED,
+					accepted_at: acceptedAt,
+				},
+			);
+			if (!result) return null;
+			return agentQuoteResponse(result);
+		},
+
+		expireOpenAgentQuote: async (quoteId) => {
+			const result = await update(
+				"agent_quotes",
+				[
+					{ field: "id", value: quoteId },
+					{ field: "status", value: AgentQuoteStatus.OPEN },
+				],
+				{
+					status: AgentQuoteStatus.EXPIRED,
+				},
+			);
+			if (!result) return null;
+			return agentQuoteResponse(result);
+		},
+
+		updateAgentQuote: async (quoteId, data) => {
+			const { accepted_at, ...rest } = data;
+			const updateData = {
+				...rest,
+				...(accepted_at !== undefined
+					? {
+							accepted_at: accepted_at ? new Date(accepted_at * 1000) : null,
+						}
+					: {}),
+			};
+			const result = await update(
+				"agent_quotes",
+				[{ field: "id", value: quoteId }],
+				updateData,
+			);
+			if (!result) throw new Error(`Agent quote ${quoteId} not found`);
+			return agentQuoteResponse(result);
+		},
+
+		listAgentQuotes: async (limit, starting_after, ending_before, where) => {
+			const filters: Where[] = [];
+			if (where?.agent_identity_id) {
+				filters.push({
+					field: "agent_identity_id",
+					value: where.agent_identity_id,
+				});
+			}
+			if (where?.customer_id) {
+				filters.push({ field: "customer_id", value: where.customer_id });
+			}
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const results = await findMany("agent_quotes", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(agentQuoteResponse),
+				has_more: hasMore,
+				url: "/v1/agents/quotes",
+			};
+		},
+
+		createAgentOrder: async (order) => {
+			const timestamps = createTimestampPair();
+			const result = await create("agent_orders", {
+				quote_id: order.quote_id,
+				agent_identity_id: order.agent_identity_id,
+				authorization_policy_id: order.authorization_policy_id,
+				customer_id: order.customer_id,
+				mode: order.mode,
+				currency: order.currency,
+				provider: order.provider,
+				status: order.status,
+				total_amount: order.total_amount,
+				approval_required: order.approval_required,
+				required_approvals: order.required_approvals,
+				approval_count: 0,
+				approval_expires_at: new Date(order.approval_expires_at * 1000),
+				approved_at:
+					order.approved_at !== undefined && order.approved_at !== null
+						? new Date(order.approved_at * 1000)
+						: null,
+				approved_by_type: order.approved_by_type ?? null,
+				approved_by_id: order.approved_by_id ?? null,
+				line_items: order.line_items.map(agentLineItemStorage),
+				metadata: order.metadata ?? {},
+				...timestamps,
+			});
+			return agentOrderResponse(result);
+		},
+
+		findAgentOrderById: async (orderId) => {
+			const result = await findOne("agent_orders", [
+				{ field: "id", value: orderId },
+			]);
+			if (!result) return null;
+			return agentOrderResponse(result);
+		},
+
+		findAgentOrderByQuoteId: async (quoteId) => {
+			const result = await findOne("agent_orders", [
+				{ field: "quote_id", value: quoteId },
+			]);
+			if (!result) return null;
+			return agentOrderResponse(result);
+		},
+
+		findAgentOrderByCheckoutSessionId: async (checkoutSessionId) => {
+			const result = await findOne("agent_orders", [
+				{ field: "checkout_session_id", value: checkoutSessionId },
+			]);
+			if (!result) return null;
+			return agentOrderResponse(result);
+		},
+
+		updateAgentOrder: async (orderId, data) => {
+			const { approved_at, rejected_at, ...rest } = data;
+			const updateData = {
+				...rest,
+				...(approved_at !== undefined
+					? {
+							approved_at: approved_at ? new Date(approved_at * 1000) : null,
+						}
+					: {}),
+				...(rejected_at !== undefined
+					? {
+							rejected_at: rejected_at ? new Date(rejected_at * 1000) : null,
+						}
+					: {}),
+			};
+			const result = await update(
+				"agent_orders",
+				[{ field: "id", value: orderId }],
+				updateData,
+			);
+			if (!result) throw new Error(`Agent order ${orderId} not found`);
+			return agentOrderResponse(result);
+		},
+
+		updateAgentOrderIfStatus: async (
+			orderId,
+			expectedStatuses,
+			data,
+			conditions,
+		) => {
+			const { approved_at, rejected_at, ...rest } = data;
+			const updateData = {
+				...rest,
+				...(approved_at !== undefined
+					? {
+							approved_at: approved_at ? new Date(approved_at * 1000) : null,
+						}
+					: {}),
+				...(rejected_at !== undefined
+					? {
+							rejected_at: rejected_at ? new Date(rejected_at * 1000) : null,
+						}
+					: {}),
+			};
+			const filters: Where[] = [
+				{ field: "id", value: orderId },
+				{ field: "status", value: expectedStatuses, operator: "in" },
+			];
+			if (conditions?.approval_expires_after !== undefined) {
+				filters.push({
+					field: "approval_expires_at",
+					value: new Date(conditions.approval_expires_after * 1000),
+					operator: "gt",
+				});
+			}
+			const result = await update("agent_orders", filters, updateData);
+			if (!result) return null;
+			return agentOrderResponse(result);
+		},
+
+		listAgentOrders: async (limit, starting_after, ending_before, where) => {
+			const filters: Where[] = [];
+			if (where?.agent_identity_id) {
+				filters.push({
+					field: "agent_identity_id",
+					value: where.agent_identity_id,
+				});
+			}
+			if (where?.customer_id) {
+				filters.push({ field: "customer_id", value: where.customer_id });
+			}
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after) {
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			}
+			if (ending_before) {
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+			}
+
+			const results = await findMany("agent_orders", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(agentOrderResponse),
+				has_more: hasMore,
+				url: "/v1/agents/orders",
+			};
+		},
+		createAgentOrderApproval: async (approval) => {
+			const result = await create("agent_order_approvals", {
+				agent_order_id: approval.agent_order_id,
+				approved_by_type: approval.approved_by_type,
+				approved_by_id: approval.approved_by_id,
+				metadata: approval.metadata ?? {},
+			});
+			return agentOrderApprovalResponse(result);
+		},
+
+		findAgentOrderApprovalByApprover: async (orderId, approvedById) => {
+			const result = await findOne("agent_order_approvals", [
+				{ field: "agent_order_id", value: orderId },
+				{ field: "approved_by_id", value: approvedById },
+			]);
+			return result ? agentOrderApprovalResponse(result) : null;
+		},
+
+		countAgentOrderApprovals: async (orderId) =>
+			count("agent_order_approvals", [
+				{ field: "agent_order_id", value: orderId },
+			]),
+
+		listAgentOrderApprovals: async (orderId) => {
+			const results = await findMany(
+				"agent_order_approvals",
+				[{ field: "agent_order_id", value: orderId }],
+				{ sortBy: { field: "created_at", direction: "desc" } },
+			);
+			return {
+				object: "list",
+				data: results.map(agentOrderApprovalResponse),
+				has_more: false,
+				url: `/v1/agents/orders/${addPrefix("agent_orders", orderId)}/approvals`,
+			} satisfies AgentOrderApprovalListResponse;
+		},
+
+		createUsageRecord: async (record: {
+			subscription_item_id: string;
+			quantity: number;
+			recorded_at?: number;
+			idempotency_key: string;
+			metadata?: Metadata;
+		}) => {
+			const subscriptionItem = await findOne("subscription_items", [
+				{ field: "id", value: record.subscription_item_id },
+			]);
+
+			if (!subscriptionItem) {
+				throw new Error(
+					`Subscription item ${record.subscription_item_id} not found`,
+				);
+			}
+
+			const result = await create("usage_records", {
+				subscription_id: subscriptionItem.subscription_id,
+				subscription_item_id: record.subscription_item_id,
+				quantity: record.quantity,
+				recorded_at: record.recorded_at
+					? new Date(record.recorded_at * 1000)
+					: new Date(),
+				idempotency_key: record.idempotency_key,
+				metadata: record.metadata ?? {},
+			});
+			return usageRecordResponse(result);
+		},
+
+		findUsageRecordById: async (recordId: string) => {
+			const result = await findOne("usage_records", [
+				{ field: "id", value: recordId },
+			]);
+			if (!result) return null;
+			return usageRecordResponse(result);
+		},
+
+		findUsageRecordByIdempotencyKey: async (key: string) => {
+			const result = await findOne("usage_records", [
+				{ field: "idempotency_key", value: key },
+			]);
+			if (!result) return null;
+			return usageRecordResponse(result);
+		},
+
+		listUsageRecords: async (
+			limit: number | undefined,
+			startingAfter: string | undefined,
+			endingBefore: string | undefined,
+			where:
+				| {
+						subscription_id?: string;
+						subscription_item_id?: string;
+						recorded_at_gte?: number;
+						recorded_at_lte?: number;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.subscription_item_id)
+				filters.push({
+					field: "subscription_item_id",
+					value: where.subscription_item_id,
+				});
+			if (where?.recorded_at_gte)
+				filters.push({
+					field: "recorded_at",
+					value: new Date(where.recorded_at_gte * 1000),
+					operator: "gte",
+				});
+			if (where?.recorded_at_lte)
+				filters.push({
+					field: "recorded_at",
+					value: new Date(where.recorded_at_lte * 1000),
+					operator: "lte",
+				});
+			// Keyset pagination that matches the ORDER BY (recorded_at DESC, id DESC).
+			// The cursor is a row, not a bare id, so we resolve it and filter on the
+			// sort key. `(recorded_at < c) OR (recorded_at = c AND id < cid)` is not
+			// expressible as a single AND-only where, so we run the two disjuncts and
+			// merge (mirrors findInvoicesDueForAutoFinalize).
+			const pageSize = limit ?? 10;
+			const sortDesc = { field: "recorded_at", direction: "desc" as const };
+
+			const runCursorPage = async (
+				cursorId: string | undefined,
+				direction: "after" | "before",
+			) => {
+				if (!cursorId) {
+					return findMany("usage_records", filters, {
+						limit: pageSize + 1,
+						sortBy: sortDesc,
+					});
+				}
+				const cursorRow = await findOne("usage_records", [
+					{ field: "id", value: cursorId },
+				]);
+				if (!cursorRow) {
+					return findMany("usage_records", filters, {
+						limit: pageSize + 1,
+						sortBy: sortDesc,
+					});
+				}
+				const boundaryOp = direction === "after" ? "lt" : "gt";
+				const tieOp = direction === "after" ? "lt" : "gt";
+				const byBoundary = await findMany(
+					"usage_records",
+					[
+						...filters,
+						{
+							field: "recorded_at",
+							value: cursorRow.recorded_at,
+							operator: boundaryOp,
+						},
+					],
+					{ limit: pageSize + 1, sortBy: sortDesc },
+				);
+				const byTie = await findMany(
+					"usage_records",
+					[
+						...filters,
+						{ field: "recorded_at", value: cursorRow.recorded_at },
+						{ field: "id", value: cursorRow.id, operator: tieOp },
+					],
+					{ limit: pageSize + 1, sortBy: sortDesc },
+				);
+				const merged = new Map(
+					[...byBoundary, ...byTie].map((row) => [row.id, row]),
+				);
+				return [...merged.values()].sort((a, b) => {
+					const at = a.recorded_at.getTime();
+					const bt = b.recorded_at.getTime();
+					if (at !== bt) return bt - at;
+					return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+				});
+			};
+
+			const paged = startingAfter
+				? await runCursorPage(startingAfter, "after")
+				: endingBefore
+					? await runCursorPage(endingBefore, "before")
+					: await runCursorPage(undefined, "after");
+
+			const hasMore = paged.length > pageSize;
+			const results = hasMore ? paged.slice(0, pageSize) : paged;
+
+			return {
+				object: "list" as const,
+				data: results.map(usageRecordResponse),
+				has_more: hasMore,
+				url: "/v1/usage_records",
+			};
+		},
+
+		findUsageRecordsBySubscriptionItem: async (
+			subscriptionItemId,
+			startDate,
+			endDate,
+		) => {
+			const filters: Where[] = [
+				{ field: "subscription_item_id", value: subscriptionItemId },
+			];
+			if (startDate)
+				filters.push({
+					field: "recorded_at",
+					value: startDate,
+					operator: "gte",
+				});
+			if (endDate)
+				filters.push({ field: "recorded_at", value: endDate, operator: "lte" });
+
+			const results = await findMany("usage_records", filters);
+			return results.map(usageRecordResponse);
+		},
+
+		sumUsageBySubscriptionItem: async (
+			subscriptionItemId,
+			startDate,
+			endDate,
+		) => {
+			const records = await findMany("usage_records", [
+				{ field: "subscription_item_id", value: subscriptionItemId },
+				{ field: "recorded_at", value: startDate, operator: "gte" },
+				{ field: "recorded_at", value: endDate, operator: "lte" },
+			]);
+			return records.reduce((sum: number, r) => sum + r.quantity, 0);
+		},
+
+		createEvent: async <T extends EventType>(
+			event: CreateEventInput<T>,
+		): Promise<EventResponse<T>> => {
+			const result = await create("events", {
+				type: event.type,
+				data: event.data,
+				object_type: event.object_type,
+				object_id: event.object_id,
+				api_version: event.api_version,
+				idempotency_key: event.idempotency_key ?? uuidv7(),
+				request_id: event.request_id,
+				delivery_count: event.delivery_count ?? 0,
+				successful_deliveries: event.successful_deliveries ?? 0,
+				failed_deliveries: event.failed_deliveries ?? 0,
+			});
+			const response = eventResponse(result) as EventResponse<T>;
+			const endpoints = await findMany("webhook_endpoints", [
+				{ field: "is_active", value: true },
+				{ field: "deleted", value: false },
+				{
+					field: "enabled_events",
+					operator: "jsonb_contains",
+					value: event.type,
+				},
+			]);
+
+			await Promise.all(
+				endpoints.map((endpoint) =>
+					create("webhook_deliveries", {
+						endpoint_id: endpoint.id,
+						event_id: result.id,
+						url: endpoint.url,
+						payload: webhookEventPayload(
+							response,
+							endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
+						),
+						trigger: WebHookTrigger.SYSTEM,
+						...createTimestampPair(),
+					}),
+				),
+			);
+
+			return response;
+		},
+
+		findEventById: async (eventId) => {
+			const result = await findOne("events", [{ field: "id", value: eventId }]);
+			if (!result) return null;
+			return eventResponse(result);
+		},
+		findEventByIdempotencyKey: async (key) => {
+			const result = await findOne("events", [
+				{ field: "idempotency_key", value: key },
+			]);
+			if (!result) return null;
+			return eventResponse(result);
+		},
+
+		updateEventDelivery: async (
+			eventId: string,
+			data: {
+				delivery_count?: number;
+				last_delivered_at?: number;
+				last_delivery_status?: string;
+				successful_deliveries?: number;
+				failed_deliveries?: number;
+			},
+		) => {
+			const result = await update("events", [{ field: "id", value: eventId }], {
+				...data,
+				last_delivered_at: data.last_delivered_at
+					? new Date(data.last_delivered_at * 1000)
+					: undefined,
+			});
+			if (!result) throw new Error(`Event ${eventId} not found`);
+			return eventResponse(result);
+		},
+
+		incrementEventDeliveryCounters: async (
+			eventId: string,
+			outcome: { succeeded: boolean; status: string },
+		) => {
+			// The generic update helper cannot express `SET col = col + 1`, so the
+			// increment is an optimistic compare-and-set on delivery_count: read the
+			// counters, write them back guarded by the value we read, retry on a
+			// lost race. N concurrent per-endpoint delivery jobs each land exactly
+			// one increment instead of overwriting each other with absolutes.
+			const maxAttempts = 5;
+			for (let attempt = 0; attempt < maxAttempts; attempt++) {
+				const current = await findOne("events", [
+					{ field: "id", value: eventId },
+				]);
+				if (!current) throw new Error(`Event ${eventId} not found`);
+
+				const result = await update(
+					"events",
+					[
+						{ field: "id", value: eventId },
+						{ field: "delivery_count", value: current.delivery_count },
+					],
+					{
+						delivery_count: current.delivery_count + 1,
+						successful_deliveries:
+							current.successful_deliveries + (outcome.succeeded ? 1 : 0),
+						failed_deliveries:
+							current.failed_deliveries + (outcome.succeeded ? 0 : 1),
+						last_delivered_at: new Date(),
+						last_delivery_status: outcome.status,
+					},
+				);
+				if (result) return eventResponse(result);
+			}
+			throw new Error(
+				`Event ${eventId} delivery counters contended after ${maxAttempts} attempts`,
+			);
+		},
+
+		listEvents: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						type?: string;
+						object_type?: string;
+						object_id?: string;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.type) filters.push({ field: "type", value: where.type });
+			if (where?.object_type)
+				filters.push({ field: "object_type", value: where.object_type });
+			if (where?.object_id)
+				filters.push({ field: "object_id", value: where.object_id });
+			// Keyset pagination aligned with ORDER BY (created_at DESC, id DESC).
+			// Compound-cursor OR is not expressible as an AND-only where, so run the
+			// two disjuncts and merge (mirrors findInvoicesDueForAutoFinalize).
+			const pageSize = limit ?? 10;
+			const sortDesc = { field: "created_at", direction: "desc" as const };
+
+			const runCursorPage = async (
+				cursorId: string | undefined,
+				direction: "after" | "before",
+			) => {
+				if (!cursorId) {
+					return findMany("events", filters, {
+						limit: pageSize + 1,
+						sortBy: sortDesc,
+					});
+				}
+				const cursorRow = await findOne("events", [
+					{ field: "id", value: cursorId },
+				]);
+				if (!cursorRow) {
+					return findMany("events", filters, {
+						limit: pageSize + 1,
+						sortBy: sortDesc,
+					});
+				}
+				const op = direction === "after" ? "lt" : "gt";
+				const byBoundary = await findMany(
+					"events",
+					[
+						...filters,
+						{
+							field: "created_at",
+							value: cursorRow.created_at,
+							operator: op,
+						},
+					],
+					{ limit: pageSize + 1, sortBy: sortDesc },
+				);
+				const byTie = await findMany(
+					"events",
+					[
+						...filters,
+						{ field: "created_at", value: cursorRow.created_at },
+						{ field: "id", value: cursorRow.id, operator: op },
+					],
+					{ limit: pageSize + 1, sortBy: sortDesc },
+				);
+				const merged = new Map(
+					[...byBoundary, ...byTie].map((row) => [row.id, row]),
+				);
+				return [...merged.values()].sort((a, b) => {
+					const at = a.created_at.getTime();
+					const bt = b.created_at.getTime();
+					if (at !== bt) return bt - at;
+					return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+				});
+			};
+
+			const paged = starting_after
+				? await runCursorPage(starting_after, "after")
+				: ending_before
+					? await runCursorPage(ending_before, "before")
+					: await runCursorPage(undefined, "after");
+
+			const hasMore = paged.length > pageSize;
+			const results = hasMore ? paged.slice(0, pageSize) : paged;
+
+			return {
+				object: "list" as const,
+				data: results.map(eventResponse),
+				has_more: hasMore,
+				url: "/v1/events",
+			};
+		},
+
+		createIdempotencyRecord: async (record) => {
+			const result = await create("idempotency_records", {
+				...record,
+				...createTimestampPair(),
+			});
+			return idempotencyRecordResponse(result);
+		},
+
+		findIdempotencyRecord: async (scope, key) => {
+			const result = await findOne("idempotency_records", [
+				{ field: "scope", value: scope },
+				{ field: "key", value: key },
+			]);
+			return result ? idempotencyRecordResponse(result) : null;
+		},
+
+		updateIdempotencyRecord: async (recordId, data) => {
+			const result = await update(
+				"idempotency_records",
+				[{ field: "id", value: recordId }],
+				data,
+			);
+			if (!result) throw new Error(`Idempotency record ${recordId} not found`);
+			return idempotencyRecordResponse(result);
+		},
+
+		updateIdempotencyRecordIfCurrent: async (
+			recordId,
+			currentLockedUntil,
+			data,
+		) => {
+			const result = await update(
+				"idempotency_records",
+				[
+					{ field: "id", value: recordId },
+					{ field: "status", value: "pending" },
+					{ field: "locked_until", value: currentLockedUntil },
+				],
+				data,
+			);
+			return result ? idempotencyRecordResponse(result) : null;
+		},
+
+		createProviderEventRecord: async (record) => {
+			const result = await create("provider_event_records", {
+				...record,
+				...createTimestampPair(),
+			});
+			return providerEventRecordResponse(result);
+		},
+
+		findProviderEventRecord: async (provider, providerAccountId, eventId) => {
+			const result = await findOne("provider_event_records", [
+				{ field: "provider", value: provider },
+				{ field: "provider_account_id", value: providerAccountId },
+				{ field: "event_id", value: eventId },
+			]);
+			return result ? providerEventRecordResponse(result) : null;
+		},
+
+		updateProviderEventRecord: async (recordId, data) => {
+			const result = await update(
+				"provider_event_records",
+				[{ field: "id", value: recordId }],
+				data,
+			);
+			if (!result)
+				throw new Error(`Provider event record ${recordId} not found`);
+			return providerEventRecordResponse(result);
+		},
+
+		createWebhookEndpoint: async (endpoint: WebhookEndpointCreateRequest) => {
+			const timestamps = createTimestampPair();
+			const result = await create("webhook_endpoints", {
+				...endpoint,
+				metadata: endpoint.metadata ?? {},
+				...timestamps,
+			});
+			return webhookEndpointResponse(result);
+		},
+		findWebhookEndpointById: async (endpointId) => {
+			const result = await findOne("webhook_endpoints", [
+				{ field: "id", value: endpointId },
+				{ field: "deleted", value: false },
+			]);
+			if (!result) return null;
+
+			return webhookEndpointResponse(result);
+		},
+
+		findWebhookEndpointsForEvent: async (eventType: string) => {
+			const results = await findMany("webhook_endpoints", [
+				{ field: "is_active", value: true },
+				{ field: "deleted", value: false },
+				{
+					field: "enabled_events",
+					operator: "jsonb_contains",
+					value: eventType,
+				},
+			]);
+			return results.map(webhookEndpointResponse);
+		},
+
+		findWebhookEndpointByUrl: async (url) => {
+			const result = await findOne("webhook_endpoints", [
+				{ field: "url", value: url },
+				{ field: "deleted", value: false },
+			]);
+			if (!result) return null;
+			return webhookEndpointResponse(result);
+		},
+
+		updateWebhookEndpoint: async (endpointId, data) => {
+			const result = await update(
+				"webhook_endpoints",
+				[
+					{ field: "id", value: endpointId },
+					{ field: "deleted", value: false },
+				],
+				{
+					...data,
+					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+					updated_at: new Date(),
+				},
+			);
+			if (!result) return null;
+			return webhookEndpointResponse(result);
+		},
+
+		deleteWebhookEndpoint: async (endpointId) => {
+			return runWithTransaction(adapter, async () => {
+				const pendingDeliveries = await findMany("webhook_deliveries", [
+					{ field: "endpoint_id", value: endpointId },
+					{ field: "status", value: WebHookStatus.PENDING },
+				]);
+
+				for (const delivery of pendingDeliveries) {
+					await update(
+						"webhook_deliveries",
+						[{ field: "id", value: delivery.id }],
+						{
+							status: WebHookStatus.FAILED,
+							error: "Webhook endpoint deleted before delivery",
+							next_retry_at: null,
+						},
+					);
+				}
+
+				const updatedEndpoint = await update(
+					"webhook_endpoints",
+					[
+						{ field: "id", value: endpointId },
+						{ field: "deleted", value: false },
+					],
+					{
+						deleted: true,
+						deleted_at: new Date(),
+					},
+				);
+
+				if (!updatedEndpoint) {
+					return null;
+				}
+
+				return {
+					id: addPrefix("webhook_endpoints", endpointId),
+					object: "webhook_endpoint" as const,
+					deleted: true,
+				};
+			});
+		},
+
+		listWebhookEndpoints: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						type?: EventsEnum;
+						object_type?: string;
+						object_id?: string;
+						is_active?: boolean;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [{ field: "deleted", value: false }];
+			if (where?.is_active !== undefined)
+				filters.push({ field: "is_active", value: where.is_active });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("webhook_endpoints", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(webhookEndpointResponse),
+				has_more: hasMore,
+				url: "/v1/webhook_endpoints",
+			};
+		},
+
+		findActiveWebhookEndpoints: async () => {
+			const results = await findMany("webhook_endpoints", [
+				{ field: "deleted", value: false },
+				{ field: "is_active", value: true },
+			]);
+			return results.map(webhookEndpointResponse);
+		},
+
+		createWebhookDelivery: async (delivery: {
+			endpoint_id: string;
+			event_id: string;
+			url: string;
+			payload: Record<string, unknown>;
+			headers?: Record<string, string>;
+			trigger?: WebHookTrigger;
+		}) => {
+			const timestamps = createTimestampPair();
+			const result = await create("webhook_deliveries", {
+				...delivery,
+				...timestamps,
+			});
+			return webhookDeliveryResponse(result);
+		},
+
+		findWebhookDeliveryById: async (deliveryId) => {
+			const result = await findOne("webhook_deliveries", [
+				{ field: "id", value: deliveryId },
+			]);
+			if (!result) return null;
+			return webhookDeliveryResponse(result);
+		},
+
+		listWebhookDeliveries: async (
+			limit: number | undefined,
+			startingAfter: string | undefined,
+			endingBefore: string | undefined,
+			where:
+				| {
+						endpoint_id?: string;
+						event_id?: string;
+						status?: WebHookStatus;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.endpoint_id)
+				filters.push({ field: "endpoint_id", value: where.endpoint_id });
+			if (where?.event_id)
+				filters.push({ field: "event_id", value: where.event_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const results = await findMany("webhook_deliveries", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(webhookDeliveryResponse),
+				has_more: hasMore,
+				url: "/v1/webhook_deliveries",
+			};
+		},
+
+		findWebhookDeliveriesByEndpoint: async (endpointId) => {
+			const results = await findMany("webhook_deliveries", [
+				{ field: "endpoint_id", value: endpointId },
+			]);
+			return results.map(webhookDeliveryResponse);
+		},
+		findWebhookDeliveriesByEvent: async (eventId) => {
+			const results = await findMany("webhook_deliveries", [
+				{ field: "event_id", value: eventId },
+			]);
+			return results.map(webhookDeliveryResponse);
+		},
+
+		findPendingWebhookDeliveries: async (before) => {
+			const pendingWithoutRetryAt = await findMany("webhook_deliveries", [
+				{ field: "status", value: "PENDING" },
+				{ field: "next_retry_at", value: null },
+			]);
+
+			const pendingReadyToRetry = await findMany("webhook_deliveries", [
+				{ field: "status", value: "PENDING" },
+				{ field: "next_retry_at", value: before, operator: "lte" },
+			]);
+
+			const merged = new Map(
+				[...pendingWithoutRetryAt, ...pendingReadyToRetry].map((delivery) => [
+					delivery.id,
+					delivery,
+				]),
+			);
+
+			return [...merged.values()].map(webhookDeliveryResponse);
+		},
+
+		findStaleProcessingWebhookDeliveries: async (before, limit) => {
+			const results = await findMany(
+				"webhook_deliveries",
+				[
+					{ field: "status", value: "PROCESSING" },
+					{ field: "updated_at", value: before, operator: "lte" },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(webhookDeliveryResponse);
+		},
+
+		updateWebhookDeliveryStatus: async (
+			deliveryId: string,
+			data: {
+				status: WebHookStatus;
+				status_code?: number | null;
+				response_body?: string | null;
+				response_time_ms?: number | null;
+				error?: string | null;
+				attempts?: number;
+				headers?: Record<string, string>;
+				next_retry_at?: number | null;
+				delivered_at?: number | null;
+			},
+		) => {
+			const result = await update(
+				"webhook_deliveries",
+				[{ field: "id", value: deliveryId }],
+				{
+					status: data.status,
+					status_code: data.status_code,
+					response_body: data.response_body,
+					response_time_ms: data.response_time_ms,
+					error: data.error,
+					headers: data.headers,
+					attempts: data.attempts,
+					next_retry_at: data.next_retry_at
+						? new Date(data.next_retry_at * 1000)
+						: data.next_retry_at === null
+							? null
+							: undefined,
+					delivered_at: data.delivered_at
+						? new Date(data.delivered_at * 1000)
+						: data.delivered_at === null
+							? null
+							: undefined,
+				},
+			);
+			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
+			return webhookDeliveryResponse(result);
+		},
+
+		updateWebhookDeliveryStatusIfCurrent: async (
+			deliveryId: string,
+			expectedStatuses: WebHookStatus[],
+			data: {
+				status: WebHookStatus;
+				status_code?: number | null;
+				response_body?: string | null;
+				response_time_ms?: number | null;
+				error?: string | null;
+				attempts?: number;
+				headers?: Record<string, string>;
+				next_retry_at?: number | null;
+				delivered_at?: number | null;
+			},
+		) => {
+			const result = await update(
+				"webhook_deliveries",
+				[
+					{ field: "id", value: deliveryId },
+					{ field: "status", value: expectedStatuses, operator: "in" },
+				],
+				{
+					status: data.status,
+					status_code: data.status_code,
+					response_body: data.response_body,
+					response_time_ms: data.response_time_ms,
+					error: data.error,
+					headers: data.headers,
+					attempts: data.attempts,
+					next_retry_at: data.next_retry_at
+						? new Date(data.next_retry_at * 1000)
+						: data.next_retry_at === null
+							? null
+							: undefined,
+					delivered_at: data.delivered_at
+						? new Date(data.delivered_at * 1000)
+						: data.delivered_at === null
+							? null
+							: undefined,
+				},
+			);
+			return result ? webhookDeliveryResponse(result) : null;
+		},
+
+		retryWebhookDelivery: async (deliveryId: string) => {
+			const result = await update(
+				"webhook_deliveries",
+				[{ field: "id", value: deliveryId }],
+				{
+					status: WebHookStatus.PENDING,
+					next_retry_at: new Date(),
+				},
+			);
+			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
+			return webhookDeliveryResponse(result);
+		},
+
+		createAuditLog: async (log) => {
+			const result = await create("audit_logs", {
+				action: log.action as AuditAction,
+				actor_type: log.actor_type as AuditActor,
+				actor_id: log.actor_id,
+				object_type: log.object_type,
+				object_id: log.object_id,
+				changes: log.changes,
+				ip_address: log.ip_address,
+				user_agent: log.user_agent,
+				api_version: log.api_version,
+				metadata: log.metadata ?? {},
+			});
+			return auditLogResponse(result);
+		},
+		findAuditLogById: async (logId) => {
+			const result = await findOne("audit_logs", [
+				{ field: "id", value: logId },
+			]);
+			if (!result) return null;
+			return auditLogResponse(result);
+		},
+
+		listAuditLogs: async (limit, startingAfter, endingBefore, where) => {
+			const filters: Where[] = [];
+			if (where?.action) filters.push({ field: "action", value: where.action });
+			if (where?.actor_type)
+				filters.push({ field: "actor_type", value: where.actor_type });
+			if (where?.actor_id)
+				filters.push({ field: "actor_id", value: where.actor_id });
+			if (where?.object_type)
+				filters.push({ field: "object_type", value: where.object_type });
+			if (where?.object_id)
+				filters.push({ field: "object_id", value: where.object_id });
+			if (where?.created_gte)
+				filters.push({
+					field: "created_at",
+					value: new Date(where.created_gte * 1000),
+					operator: "gte",
+				});
+			if (where?.created_lte)
+				filters.push({
+					field: "created_at",
+					value: new Date(where.created_lte * 1000),
+					operator: "lte",
+				});
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const results = await findMany("audit_logs", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(auditLogResponse),
+				has_more: hasMore,
+				url: "/v1/audit_logs",
+			};
+		},
+
+		createCheckoutSession: async (session: {
+			mode: string;
+			customer_id: string;
+			customer_email: string;
+			agent_order_id?: string;
+			success_url: string;
+			cancel_url: string;
+			line_items: { price_id: string; quantity: number }[];
+			payment_method_id?: string;
+			metadata?: Metadata;
+			checkout?: {
+				base_url: string;
+				path?: string;
+			};
+		}) => {
+			const expires_at = new Date(Date.now() + 24 * 60 * 60 * 1000);
+			const publicToken = session.checkout
+				? generateCheckoutSessionPublicToken()
+				: null;
+			const checkoutBaseUrl = session.checkout
+				? normalizeCheckoutBaseUrl(session.checkout.base_url)
+				: null;
+			const checkoutBasePath = session.checkout
+				? normalizeCheckoutBasePath(session.checkout.path)
+				: null;
+			const checkoutPath =
+				publicToken && checkoutBasePath
+					? buildCheckoutSessionPath(checkoutBasePath, publicToken)
+					: null;
+			const checkoutUrl =
+				checkoutBaseUrl && checkoutPath
+					? buildCheckoutSessionUrl(checkoutBaseUrl, checkoutPath)
+					: null;
+			const timestamps = createTimestampPair();
+
+			const result = await create("checkout_sessions", {
+				customer_id: session.customer_id,
+				customer_email: session.customer_email,
+				agent_order_id: session.agent_order_id,
+				mode: session.mode as CheckoutSessionMode,
+				success_url: session.success_url,
+				cancel_url: session.cancel_url,
+				public_token: publicToken,
+				checkout_path: checkoutPath,
+				checkout_url: checkoutUrl,
+				expires_at,
+				metadata: session.metadata ?? {},
+				...timestamps,
+			});
+
+			const createdLineItems: DbCheckoutSessionLineItem[] = [];
+			for (const item of session.line_items) {
+				const lineItem = await create("checkout_session_line_items", {
+					session_id: result.id,
+					price_id: item.price_id,
+					quantity: item.quantity,
+				});
+				createdLineItems.push(lineItem);
+			}
+
+			return checkoutSessionResponse(result, createdLineItems);
+		},
+		findCheckoutSessionById: async (sessionId) => {
+			const result = await findOne("checkout_sessions", [
+				{ field: "id", value: sessionId },
+			]);
+			if (!result) return null;
+			return checkoutSessionResponse(result);
+		},
+		findCheckoutSessionByPaymentIntentId: async (paymentIntentId) => {
+			const result = await findOne("checkout_sessions", [
+				{ field: "payment_intent_id", value: paymentIntentId },
+			]);
+			if (!result) return null;
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: result.id },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+		findCheckoutSessionByAgentOrderId: async (agentOrderId) => {
+			const result = await findOne("checkout_sessions", [
+				{ field: "agent_order_id", value: agentOrderId },
+			]);
+			if (!result) return null;
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: result.id },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+		findCheckoutSessionByPublicToken: async (publicToken) => {
+			const result = await findOne("checkout_sessions", [
+				{ field: "public_token", value: publicToken },
+			]);
+			if (!result) return null;
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: result.id },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+
+		updateCheckoutSession: async (
+			sessionId: string,
+			data: {
+				status?: CheckoutSessionStatus;
+				agent_order_id?: string | null;
+				payment_intent_id?: string;
+				subscription_id?: string;
+				completed_at?: number;
+			},
+		) => {
+			const result = await update(
+				"checkout_sessions",
+				[{ field: "id", value: sessionId }],
+				{
+					status: data.status,
+					agent_order_id: data.agent_order_id,
+					payment_intent_id: data.payment_intent_id,
+					subscription_id: data.subscription_id,
+					completed_at: data.completed_at
+						? new Date(data.completed_at * 1000)
+						: undefined,
+				},
+			);
+
+			if (!result) throw new Error(`Checkout session ${sessionId} not found`);
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: sessionId },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+
+		expireCheckoutSession: async (sessionId: string) => {
+			const result = await update(
+				"checkout_sessions",
+				[
+					{ field: "id", value: sessionId },
+					{ field: "status", value: CheckoutSessionStatus.OPEN },
+				],
+				{
+					status: CheckoutSessionStatus.EXPIRED,
+				},
+			);
+
+			if (!result) return null;
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: sessionId },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+
+		completeOpenCheckoutSession: async (
+			sessionId: string,
+			completedAt: number,
+			metadata,
+		) => {
+			const result = await update(
+				"checkout_sessions",
+				[
+					{ field: "id", value: sessionId },
+					{ field: "status", value: CheckoutSessionStatus.OPEN },
+				],
+				{
+					status: CheckoutSessionStatus.COMPLETE,
+					completed_at: new Date(completedAt * 1000),
+					...(metadata ? { metadata } : {}),
+				},
+			);
+
+			if (!result) return null;
+
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: sessionId },
+			]);
+
+			return checkoutSessionResponse(result, lineItems);
+		},
+
+		listCheckoutSessions: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						customer_id?: string;
+						status?: CheckoutSessionStatus;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (starting_after)
+				filters.push({ field: "id", value: starting_after, operator: "gt" });
+			if (ending_before)
+				filters.push({ field: "id", value: ending_before, operator: "lt" });
+
+			const results = await findMany("checkout_sessions", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			const sessionIds = results.map((s) => s.id);
+			const allLineItems =
+				sessionIds.length > 0
+					? await findMany("checkout_session_line_items", [
+							{ field: "session_id", operator: "in", value: sessionIds },
+						])
+					: [];
+
+			const lineItemsBySession = allLineItems.reduce(
+				(acc, item) => {
+					if (!acc[item.session_id]) {
+						acc[item.session_id] = [];
+					}
+					acc[item.session_id].push(item);
+					return acc;
+				},
+				{} as Record<string, DbCheckoutSessionLineItem[]>,
+			);
+
+			const data = results.map((session) =>
+				checkoutSessionResponse(session, lineItemsBySession[session.id] ?? []),
+			);
+
+			return {
+				object: "list" as const,
+				data,
+				has_more: hasMore,
+				url: "/v1/checkout_sessions",
+			};
+		},
+
+		findExpiredCheckoutSessions: async (before) => {
+			const sessions = await findMany("checkout_sessions", [
+				{ field: "status", value: "OPEN" },
+				{ field: "expires_at", value: before, operator: "lte" },
+			]);
+			if (!sessions.length) return [];
+
+			const sessionIds = sessions.map((s) => s.id);
+			const lineItems = await findMany("checkout_session_line_items", [
+				{ field: "session_id", value: sessionIds, operator: "in" },
+			]);
+
+			const lineItemsBySession = new Map<string, typeof lineItems>();
+			for (const item of lineItems) {
+				const existing = lineItemsBySession.get(item.session_id) ?? [];
+				existing.push(item);
+				lineItemsBySession.set(item.session_id, existing);
+			}
+
+			return sessions.map((session) => {
+				const items = lineItemsBySession.get(session.id) ?? [];
+				return checkoutSessionResponse(session, items);
+			});
+		},
+
+		createCheckoutSessionLineItems: async (
+			sessionId: string,
+			lineItems: { price_id: string; quantity: number }[],
+		) => {
+			const created: DbCheckoutSessionLineItem[] = [];
+
+			for (const item of lineItems) {
+				const result = await create("checkout_session_line_items", {
+					session_id: sessionId,
+					price_id: item.price_id,
+					quantity: item.quantity,
+				});
+				created.push(result);
+			}
+
+			return created.map(checkoutSessionLineItemResponse);
+		},
+
+		findCheckoutSessionLineItemsBySession: async (
+			sessionId: string,
+			limit: number | undefined,
+			startingAfter: number | undefined,
+			endingBefore: number | undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (sessionId) filters.push({ field: "session_id", value: sessionId });
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const results = await findMany("checkout_session_line_items", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(checkoutSessionLineItemResponse),
+				has_more: hasMore,
+				session_id: sessionId,
+				url: "/v1/checkout_sessions_line_items",
+			};
+		},
+
+		deleteCheckoutSessionLineItemsBySession: async (sessionId) => {
+			await removeMany("checkout_session_line_items", [
+				{ field: "session_id", value: sessionId },
+			]);
+		},
+
+		replayWebhookDelivery: async (eventId: string, endpointId: string) => {
+			const event = await findOne("events", [{ field: "id", value: eventId }]);
+			if (!event) throw new Error(`Event ${eventId} not found`);
+
+			const endpoint = await findOne("webhook_endpoints", [
+				{ field: "id", value: endpointId },
+			]);
+			if (!endpoint)
+				throw new Error(`Webhook endpoint ${endpointId} not found`);
+
+			const timestamps = createTimestampPair();
+			const result = await create("webhook_deliveries", {
+				endpoint_id: endpointId,
+				event_id: eventId,
+				url: endpoint.url,
+				payload: event.data,
+				status: WebHookStatus.PENDING,
+				trigger: WebHookTrigger.MANUAL,
+				attempts: 0,
+				...timestamps,
+			});
+
+			return webhookDeliveryResponse(result);
+		},
+
+		replayFailedDeliveriesForEndpoint: async (endpointId: string) => {
+			const endpoint = await findOne("webhook_endpoints", [
+				{ field: "id", value: endpointId },
+			]);
+			if (!endpoint)
+				throw new Error(`Webhook endpoint ${endpointId} not found`);
+
+			const failedDeliveries = await findMany("webhook_deliveries", [
+				{ field: "endpoint_id", value: endpointId },
+				{ field: "status", value: WebHookStatus.FAILED },
+			]);
+
+			const replayed: DbWebhookDelivery[] = [];
+
+			for (const delivery of failedDeliveries) {
+				const event = await findOne("events", [
+					{ field: "id", value: delivery.event_id },
+				]);
+				if (!event) continue;
+
+				const timestamps = createTimestampPair();
+				const result = await create("webhook_deliveries", {
+					endpoint_id: endpointId,
+					event_id: delivery.event_id,
+					url: endpoint.url,
+					payload: event.data,
+					status: WebHookStatus.PENDING,
+					trigger: WebHookTrigger.MANUAL,
+					attempts: 0,
+					...timestamps,
+				});
+				replayed.push(result);
+			}
+
+			return {
+				object: "list",
+				data: replayed,
+				replayed_count: replayed.length,
+				endpoint_id: endpointId,
+			};
+		},
+
+		createSubscriptionSchedule: async (schedule: {
+			subscription_id: string;
+			customer_id: string;
+			scheduled_at: number;
+			new_price_id?: string;
+			new_quantity?: number;
+			new_payment_method_id?: string;
+			cancel_at_scheduled_time?: boolean;
+			metadata?: Metadata;
+		}) => {
+			const timestamps = createTimestampPair();
+			const result = await create("subscription_schedules", {
+				subscription_id: schedule.subscription_id,
+				customer_id: schedule.customer_id,
+				scheduled_at: new Date(schedule.scheduled_at * 1000),
+				new_price_id: schedule.new_price_id,
+				new_quantity: schedule.new_quantity,
+				new_payment_method_id: schedule.new_payment_method_id,
+				cancel_at_scheduled_time: schedule.cancel_at_scheduled_time ?? false,
+				status: SubscriptionScheduleStatus.PENDING,
+				metadata: schedule.metadata ?? {},
+				...timestamps,
+			});
+			return subscriptionScheduleResponse(result);
+		},
+
+		findSubscriptionScheduleById: async (scheduleId) => {
+			const result = await findOne("subscription_schedules", [
+				{ field: "id", value: scheduleId },
+			]);
+			if (!result) return null;
+			return subscriptionScheduleResponse(result);
+		},
+
+		updateSubscriptionSchedule: async (
+			scheduleId: string,
+			data: {
+				scheduled_at?: number;
+				new_price_id?: string;
+				new_quantity?: number;
+				new_payment_method_id?: string;
+				cancel_at_scheduled_time?: boolean;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await update(
+				"subscription_schedules",
+				[{ field: "id", value: scheduleId }],
+				{
+					scheduled_at: data.scheduled_at
+						? new Date(data.scheduled_at * 1000)
+						: undefined,
+					new_price_id: data.new_price_id,
+					new_quantity: data.new_quantity,
+					new_payment_method_id: data.new_payment_method_id,
+					cancel_at_scheduled_time: data.cancel_at_scheduled_time,
+					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+				},
+			);
+			if (!result)
+				throw new Error(`Subscription schedule ${scheduleId} not found`);
+			return subscriptionScheduleResponse(result);
+		},
+
+		deleteSubscriptionSchedule: async (scheduleId: string) => {
+			await remove("subscription_schedules", [
+				{ field: "id", value: scheduleId },
+			]);
+
+			return {
+				id: scheduleId,
+				object: "subscription_schedule" as const,
+				deleted: true as const,
+			};
+		},
+
+		listSubscriptionSchedules: async (
+			limit: number | undefined,
+			startingAfter: string | undefined,
+			endingBefore: string | undefined,
+			where:
+				| {
+						subscription_id?: string;
+						status?: SubscriptionScheduleStatus;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (startingAfter)
+				filters.push({ field: "id", value: startingAfter, operator: "gt" });
+			if (endingBefore)
+				filters.push({ field: "id", value: endingBefore, operator: "lt" });
+
+			const results = await findMany("subscription_schedules", filters, {
+				limit: (limit ?? 10) + 1,
+				sortBy: { field: "scheduled_at", direction: "asc" },
+			});
+
+			const hasMore = results.length > (limit ?? 10);
+			if (hasMore) results.pop();
+
+			return {
+				object: "list" as const,
+				data: results.map(subscriptionScheduleResponse),
+				has_more: hasMore,
+				url: "/v1/subscription_schedules",
+			};
+		},
+
+		findSubscriptionSchedulesBySubscription: async (subscriptionId) => {
+			const results = await findMany("subscription_schedules", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			return results.map(subscriptionScheduleResponse);
+		},
+
+		findPendingSubscriptionSchedules: async (before) => {
+			const results = await findMany("subscription_schedules", [
+				{ field: "status", value: "PENDING" },
+				{ field: "scheduled_at", value: before, operator: "lte" },
+			]);
+			return results.map(subscriptionScheduleResponse);
+		},
+
+		cancelSubscriptionSchedule: async (scheduleId: string) => {
+			const result = await update(
+				"subscription_schedules",
+				[{ field: "id", value: scheduleId }],
+				{
+					status: SubscriptionScheduleStatus.CANCELED,
+				},
+			);
+			if (!result)
+				throw new Error(`Subscription schedule ${scheduleId} not found`);
+			return subscriptionScheduleResponse(result);
+		},
+	};
+};

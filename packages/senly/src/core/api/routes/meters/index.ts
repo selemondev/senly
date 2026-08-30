@@ -1,0 +1,274 @@
+import { ApiError } from "@senly/errors";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import type {
+	MeterCreate,
+	MeterList,
+	MeterUpdate,
+	MeterUsageQuery,
+	UsageEventCreate,
+	UsageEventList,
+} from "@/core/schemas";
+import {
+	meterCreateSchema,
+	meterListSchema,
+	meterRetrieveSchema,
+	meterUpdateSchema,
+	meterUsageQuerySchema,
+	usageEventCreateSchema,
+	usageEventListSchema,
+	usageEventRetrieveSchema,
+} from "@/core/schemas";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
+	versionMiddleware,
+	requestIdMiddleware,
+	rateLimiter[limiter],
+];
+const notFound = (message: string, code: string): never => {
+	throw new ApiError(message, code, 404);
+};
+const responses = (description: string, status = "200") => ({
+	[status]: { description, headers: { ...commonHeaders } },
+	"429": rateLimitResponse,
+	"500": internalErrorResponse,
+	"503": serviceUnavailableResponse,
+});
+
+export const createMeter = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters",
+		{
+			method: "POST",
+			operationId: "createMeter",
+			use: use(r, "create"),
+			body: meterCreateSchema,
+			metadata: {
+				$Infer: { body: {} as MeterCreate },
+				openapi: openapi({
+					description: "Create a usage meter.",
+					responses: responses("Meter created", "201"),
+				}),
+			},
+		},
+		async (ctx) =>
+			ctx.json(await ctx.context.internalAdapter.createMeter(ctx.body), {
+				status: 201,
+			}),
+	);
+export const retrieveMeter = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters/:id",
+		{
+			method: "GET",
+			operationId: "retrieveMeter",
+			use: use(r, "read"),
+			params: meterRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					description: "Retrieve a usage meter.",
+					responses: responses("Meter retrieved"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const result = await ctx.context.internalAdapter.findMeterById(
+				ctx.params.id,
+			);
+			if (!result)
+				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			return ctx.json(result);
+		},
+	);
+export const updateMeter = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters/:id",
+		{
+			method: "PUT",
+			operationId: "updateMeter",
+			use: use(r, "update"),
+			params: meterRetrieveSchema,
+			body: meterUpdateSchema,
+			metadata: {
+				$Infer: { body: {} as MeterUpdate },
+				openapi: openapi({
+					description: "Update a usage meter.",
+					responses: responses("Meter updated"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const existing = await ctx.context.internalAdapter.findMeterById(
+				ctx.params.id,
+			);
+			if (!existing)
+				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			return ctx.json(
+				await ctx.context.internalAdapter.updateMeter(ctx.params.id, ctx.body),
+			);
+		},
+	);
+export const listMeters = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters",
+		{
+			method: "GET",
+			operationId: "listMeters",
+			use: use(r, "read"),
+			query: meterListSchema,
+			metadata: {
+				$Infer: { query: {} as MeterList },
+				openapi: openapi({
+					description: "List usage meters.",
+					responses: responses("Meters listed"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const { limit, starting_after, ending_before, active, event_name } =
+				ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.listMeters(
+					limit,
+					starting_after,
+					ending_before,
+					{ active, event_name },
+				),
+			);
+		},
+	);
+export const getMeterUsage = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters/:id/usage",
+		{
+			method: "GET",
+			operationId: "getMeterUsage",
+			use: use(r, "read"),
+			params: meterRetrieveSchema,
+			query: meterUsageQuerySchema,
+			metadata: {
+				$Infer: { query: {} as MeterUsageQuery },
+				openapi: openapi({
+					description: "Calculate customer usage and available credits.",
+					responses: responses("Meter usage calculated"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const meter = await ctx.context.internalAdapter.findMeterById(
+				ctx.params.id,
+			);
+			if (!meter)
+				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			const { customer_id, period_start, period_end } = ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.getMeterUsage(
+					ctx.params.id,
+					customer_id,
+					period_start,
+					period_end,
+				),
+			);
+		},
+	);
+
+export const createMeterEvent = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events",
+		{
+			method: "POST",
+			operationId: "createMeterEvent",
+			use: use(r, "create"),
+			body: usageEventCreateSchema,
+			metadata: {
+				$Infer: { body: {} as UsageEventCreate },
+				openapi: openapi({
+					description: "Record an idempotent meter event.",
+					responses: responses("Meter event recorded", "201"),
+				}),
+			},
+		},
+		async (ctx) =>
+			ctx.json(await ctx.context.internalAdapter.createUsageEvent(ctx.body), {
+				status: 201,
+			}),
+	);
+export const retrieveMeterEvent = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events/:id",
+		{
+			method: "GET",
+			operationId: "retrieveMeterEvent",
+			use: use(r, "read"),
+			params: usageEventRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					description: "Retrieve a meter event.",
+					responses: responses("Meter event retrieved"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const result = await ctx.context.internalAdapter.findUsageEventById(
+				ctx.params.id,
+			);
+			if (!result)
+				notFound(
+					`Meter event ${ctx.params.id} not found`,
+					"METER_EVENT_NOT_FOUND",
+				);
+			return ctx.json(result);
+		},
+	);
+export const listMeterEvents = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events",
+		{
+			method: "GET",
+			operationId: "listMeterEvents",
+			use: use(r, "read"),
+			query: usageEventListSchema,
+			metadata: {
+				$Infer: { query: {} as UsageEventList },
+				openapi: openapi({
+					description: "List meter events.",
+					responses: responses("Meter events listed"),
+				}),
+			},
+		},
+		async (ctx) => {
+			const {
+				limit,
+				starting_after,
+				ending_before,
+				customer_id,
+				external_customer_id,
+				event_name,
+				timestamp_gte,
+				timestamp_lte,
+			} = ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.listUsageEvents(
+					limit,
+					starting_after,
+					ending_before,
+					{
+						customer_id,
+						external_customer_id,
+						event_name,
+						timestamp_gte,
+						timestamp_lte,
+					},
+				),
+			);
+		},
+	);

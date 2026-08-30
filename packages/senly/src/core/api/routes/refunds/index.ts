@@ -1,0 +1,768 @@
+import {
+	ApiError,
+	IdempotencyKeyRequiredError,
+	IdempotencyKeyReuseError,
+} from "@senly/errors";
+import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import type { Providers, RefundReason } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	PaymentIntentStatus,
+	RefundStatus,
+} from "@senly/shared";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { getDurationMs } from "@/core/api/utils/request-timing";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	acquireIdempotencyRecord,
+	completeIdempotencyRecord,
+	failIdempotencyRecord,
+	hashIdempotencyRequest,
+	isUniqueConstraintViolation,
+} from "@/core/idempotency";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
+import type {
+	RefundCancelRequest,
+	RefundCreateRequest,
+	RefundListRequest,
+} from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	refundCancelRequestSchema,
+	refundCreateRequestSchema,
+	refundListRequestSchema,
+	refundProcessRequestSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+type RefundRouteContext = {
+	context: PaymentContext & {
+		requestId?: string;
+		internalQueues?: InternalQueues;
+	};
+	request?: Request;
+};
+
+const getRefundRequestMeta = (
+	ctx: RefundRouteContext,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+) => ({
+	requestId: ctx.context.requestId ?? null,
+	method: ctx.request?.method ?? null,
+	route,
+	statusCode,
+	durationMs: getDurationMs(startedAt),
+	userAgent: ctx.request?.headers.get("user-agent") ?? null,
+	forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
+	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
+});
+
+const getRefundAuditContext = (
+	ctx: RefundRouteContext,
+	apiVersion: string,
+) => ({
+	api_version: apiVersion,
+	ip_address:
+		ctx.request?.headers.get("x-forwarded-for") ??
+		ctx.request?.headers.get("x-real-ip") ??
+		undefined,
+	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	...(ctx.context.requestId
+		? { metadata: { request_id: ctx.context.requestId } }
+		: {}),
+});
+
+const requireRefundQueues = (ctx: RefundRouteContext): InternalQueues => {
+	const queues = ctx.context.internalQueues;
+	if (!queues) {
+		throw new ApiError(
+			"Payment queues are not configured",
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+	}
+	return queues;
+};
+
+// Refund amounts still consuming the original payment's balance.
+const REFUND_CONSUMING_STATUSES = new Set<string>([
+	RefundStatus.SUCCEEDED,
+	RefundStatus.PENDING,
+	RefundStatus.PROCESSING,
+]);
+
+const refundResponseOpenApiSchema = {
+	type: "object" as const,
+	properties: {
+		id: { type: "string" },
+		object: { type: "string", enum: ["refund"] },
+		payment_intent_id: { type: "string" },
+		amount: { type: "integer" },
+		status: {
+			type: "string",
+			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
+		},
+	},
+};
+
+export const createRefund = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/refunds",
+		{
+			method: "POST",
+			operationId: "createRefund",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: refundCreateRequestSchema,
+			metadata: {
+				$Infer: { body: {} as RefundCreateRequest },
+				openapi: openapi({
+					description:
+						"Create a refund for a succeeded payment intent. Requires an " +
+						"Idempotency-Key header. The refund starts in PENDING status and " +
+						"must be processed via POST /refunds/:id/process to trigger the " +
+						"mobile money reversal.",
+					responses: {
+						"201": {
+							description: "Refund created",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: refundResponseOpenApiSchema },
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { payment_intent_id, amount, reason, description, metadata } =
+				ctx.body;
+			let acquiredIdempotencyRecordId: string | null = null;
+			let acquiredIdempotencyLockToken: number | null = null;
+			let idempotencyKey = "";
+
+			try {
+				const intent =
+					await ctx.context.internalAdapter.findPaymentIntentById(
+						payment_intent_id,
+					);
+				if (!intent) {
+					throw new ApiError(
+						`Payment intent ${payment_intent_id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				if (intent.status !== PaymentIntentStatus.SUCCEEDED) {
+					throw new ApiError(
+						`Payment intent ${payment_intent_id} is not SUCCEEDED and cannot be refunded`,
+						"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+						400,
+					);
+				}
+
+				const priorRefunds =
+					await ctx.context.internalAdapter.findRefundsByPaymentIntent(
+						payment_intent_id,
+					);
+				const consumed = priorRefunds
+					.filter((refund) => REFUND_CONSUMING_STATUSES.has(refund.status))
+					.reduce((sum, refund) => sum + refund.amount, 0);
+
+				const refundable = computeRefundableAmount(intent.amount, consumed);
+				const requestedAmount = amount ?? refundable;
+
+				if (requestedAmount <= 0 || requestedAmount > refundable) {
+					throw new ApiError(
+						`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
+						"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+						400,
+					);
+				}
+
+				idempotencyKey =
+					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+				const idempotencyScope = `refund.create:${payment_intent_id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					payment_intent_id,
+					amount: requestedAmount,
+					reason: reason ?? null,
+					description: description ?? null,
+					metadata: metadata ?? null,
+				});
+
+				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+
+				if (idempotency.kind === "completed") {
+					return ctx.json(idempotency.response as Record<string, unknown>, {
+						status: idempotency.record.response_status ?? 201,
+					});
+				}
+				acquiredIdempotencyRecordId = idempotency.record.id;
+				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.createRefund({
+								payment_intent_id,
+								customer_id: intent.customer_id,
+								amount: requestedAmount,
+								currency: intent.currency,
+								reason: reason as RefundReason | undefined,
+								provider: intent.provider as Providers,
+								description,
+								idempotency_key: idempotencyKey,
+								metadata,
+							}),
+						event: (refund) => ({
+							type: EventsEnum.REFUND_CREATED,
+							data: { refund },
+							object_type: "refund",
+							object_id: refund.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.REFUND_CREATED,
+								refund.id,
+							),
+						}),
+						afterEvent: async ({ result: refund, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CREATE,
+								actor_type: AuditActor.API,
+								object_type: "refund",
+								object_id: refund.id,
+								changes: { after: refund },
+								...getRefundAuditContext(ctx, event.api_version),
+							});
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquiredIdempotencyRecordId!,
+								lockToken: acquiredIdempotencyLockToken!,
+								responseBody: refund,
+								responseStatus: 201,
+							});
+						},
+					},
+				);
+				acquiredIdempotencyRecordId = null;
+				acquiredIdempotencyLockToken = null;
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "refund.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "refund.created",
+							data: buildEventData({
+								domain: "refund",
+								action: "created",
+								resource: result,
+								request: getRefundRequestMeta(ctx, "/refunds", startedAt, 201),
+								related: { paymentIntentId: payment_intent_id },
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				// One-in-flight backstop: the partial unique
+				// `refunds_in_flight_idx` rejects a second PENDING/PROCESSING refund
+				// for the same payment intent.
+				if (
+					isUniqueConstraintViolation(error) &&
+					error instanceof Error &&
+					error.message.includes("refunds_in_flight_idx")
+				) {
+					if (acquiredIdempotencyRecordId) {
+						await failIdempotencyRecord(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							errorBody: { message: "refund already in flight" },
+						});
+					}
+					throw new ApiError(
+						`A refund is already in flight for payment intent ${payment_intent_id}`,
+						"REFUND_ALREADY_IN_FLIGHT",
+						409,
+					);
+				}
+
+				if (
+					isUniqueConstraintViolation(error) &&
+					error instanceof Error &&
+					error.message.includes("refunds_idempotency_key_idx")
+				) {
+					// The idempotency scope is per-payment-intent
+					// (`refund.create:${payment_intent_id}`) but the
+					// `refunds.idempotency_key` column unique is global. Only return the
+					// raced refund when it belongs to this request's payment intent.
+					const existing =
+						await ctx.context.internalAdapter.findRefundByIdempotencyKey(
+							idempotencyKey,
+						);
+					const samePaymentIntent =
+						existing != null &&
+						stripPrefix(existing.payment_intent_id) ===
+							stripPrefix(payment_intent_id);
+
+					if (samePaymentIntent) {
+						if (acquiredIdempotencyRecordId) {
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquiredIdempotencyRecordId,
+								lockToken: acquiredIdempotencyLockToken!,
+								responseBody: existing,
+								responseStatus: 201,
+							});
+							acquiredIdempotencyRecordId = null;
+							acquiredIdempotencyLockToken = null;
+						}
+						return ctx.json(existing as Record<string, unknown>, {
+							status: 201,
+						});
+					}
+
+					if (acquiredIdempotencyRecordId) {
+						await failIdempotencyRecord(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							errorBody: { message: "idempotency key already in use" },
+						});
+						acquiredIdempotencyRecordId = null;
+						acquiredIdempotencyLockToken = null;
+					}
+					throw new IdempotencyKeyReuseError(
+						`refund.create:${payment_intent_id}`,
+					);
+				}
+
+				if (acquiredIdempotencyRecordId) {
+					await failIdempotencyRecord(ctx.context, {
+						recordId: acquiredIdempotencyRecordId,
+						lockToken: acquiredIdempotencyLockToken!,
+						errorBody: {
+							message: error instanceof Error ? error.message : String(error),
+						},
+					});
+				}
+				throw error;
+			}
+		},
+	);
+
+export const processRefund = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/refunds/:id/process",
+		{
+			method: "POST",
+			operationId: "processRefund",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: refundProcessRequestSchema,
+			metadata: {
+				openapi: openapi({
+					description:
+						"Process a PENDING refund (or retry a FAILED one). Transitions the " +
+						"refund to PROCESSING and enqueues the provider reversal.",
+					responses: {
+						"200": {
+							description: "Refund processing started",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: refundResponseOpenApiSchema },
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+
+			const existing = await ctx.context.internalAdapter.findRefundById(id);
+			if (!existing) {
+				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+
+			const previousStatus = existing.status;
+			// PENDING → PROCESS, FAILED → RETRY. transitionRefund validates the guard
+			// and raises the appropriate machine error otherwise.
+			const event =
+				existing.status === RefundStatus.FAILED
+					? ({ type: "RETRY" } as const)
+					: ({ type: "PROCESS" } as const);
+			transitionRefund(existing.status as RefundStatus, event);
+
+			const { result, event: stateEvent } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						const transitioned =
+							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
+								id,
+								[RefundStatus.PENDING, RefundStatus.FAILED],
+								{ status: RefundStatus.PROCESSING, failure_reason: null },
+							);
+						if (!transitioned) {
+							const current =
+								await ctx.context.internalAdapter.findRefundById(id);
+							if (current) {
+								transitionRefund(current.status as RefundStatus, event);
+							}
+							throw new ApiError(
+								`Refund ${id} can no longer be processed`,
+								"REFUND_ALREADY_PROCESSING",
+								409,
+							);
+						}
+						return transitioned;
+					},
+					event: (refund) => ({
+						type: EventsEnum.REFUND_PROCESSING,
+						data: {
+							refund,
+							previous_attributes: { status: previousStatus },
+						},
+						object_type: "refund",
+						object_id: id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.REFUND_PROCESSING,
+							`${id}:${previousStatus}`,
+						),
+					}),
+					afterEvent: async ({ event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.UPDATE,
+							actor_type: AuditActor.API,
+							object_type: "refund",
+							object_id: id,
+							changes: {
+								before: { status: previousStatus },
+								after: { status: RefundStatus.PROCESSING },
+							},
+							...getRefundAuditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			await enqueueRefundInitiation(requireRefundQueues(ctx), {
+				refund_id: result.id,
+				provider: result.provider,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+			});
+
+			await runPostCommitEffects(ctx, {
+				event: stateEvent,
+				scope: "refund.processing",
+				task: async () => {
+					emitEvent(ctx.context, {
+						type: "refund.processing",
+						data: buildEventData({
+							domain: "refund",
+							action: "processing",
+							resource: result,
+							request: getRefundRequestMeta(
+								ctx,
+								"/refunds/:id/process",
+								startedAt,
+								200,
+							),
+							details: { previousStatus },
+						}),
+					});
+				},
+			});
+
+			return ctx.json(result, { status: 200 });
+		},
+	);
+
+export const cancelRefund = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/refunds/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelRefund",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: refundCancelRequestSchema,
+			metadata: {
+				$Infer: { body: {} as RefundCancelRequest },
+				openapi: openapi({
+					description:
+						"Cancel a refund. Only PENDING or FAILED refunds can be canceled.",
+					responses: {
+						"200": {
+							description: "Refund canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: refundResponseOpenApiSchema },
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+			const { cancellation_reason } = ctx.body;
+
+			const existing = await ctx.context.internalAdapter.findRefundById(id);
+			if (!existing) {
+				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+
+			const previousStatus = existing.status;
+			transitionRefund(existing.status as RefundStatus, { type: "CANCEL" });
+
+			const { result, event } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						const canceled =
+							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
+								id,
+								[RefundStatus.PENDING, RefundStatus.FAILED],
+								{ status: RefundStatus.CANCELED, canceled_at: new Date() },
+							);
+						if (!canceled) {
+							const current =
+								await ctx.context.internalAdapter.findRefundById(id);
+							if (current) {
+								transitionRefund(current.status as RefundStatus, {
+									type: "CANCEL",
+								});
+							}
+							throw new ApiError(
+								`Refund ${id} can no longer be canceled`,
+								"REFUND_ALREADY_PROCESSING",
+								409,
+							);
+						}
+						return canceled;
+					},
+					event: (refund) => ({
+						type: EventsEnum.REFUND_CANCELED,
+						data: { refund },
+						object_type: "refund",
+						object_id: id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.REFUND_CANCELED,
+							id,
+						),
+					}),
+					afterEvent: async ({ event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.CANCEL,
+							actor_type: AuditActor.API,
+							object_type: "refund",
+							object_id: id,
+							changes: {
+								before: { status: previousStatus },
+								after: {
+									status: RefundStatus.CANCELED,
+									...(cancellation_reason ? { cancellation_reason } : {}),
+								},
+							},
+							...getRefundAuditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: "refund.cancel",
+				task: async () => {
+					emitEvent(ctx.context, {
+						type: "refund.canceled",
+						data: buildEventData({
+							domain: "refund",
+							action: "canceled",
+							resource: result,
+							request: getRefundRequestMeta(
+								ctx,
+								"/refunds/:id/cancel",
+								startedAt,
+								200,
+							),
+							details: {
+								previousStatus,
+								cancellation_reason: cancellation_reason ?? null,
+							},
+						}),
+					});
+				},
+			});
+
+			return ctx.json(result, { status: 200 });
+		},
+	);
+
+export const retrieveRefund = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/refunds/:id",
+		{
+			method: "GET",
+			operationId: "retrieveRefund",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					description: "Retrieve a refund by its ID.",
+					responses: {
+						"200": {
+							description: "Refund retrieved",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": { schema: refundResponseOpenApiSchema },
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+
+			const refund = await ctx.context.internalAdapter.findRefundById(id);
+			if (!refund) {
+				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+
+			emitEvent(ctx.context, {
+				type: "refund.retrieved",
+				data: buildEventData({
+					domain: "refund",
+					action: "retrieved",
+					resource: refund,
+					request: getRefundRequestMeta(ctx, "/refunds/:id", startedAt, 200),
+				}),
+			});
+
+			return ctx.json(refund, { status: 200 });
+		},
+	);
+
+export const listRefunds = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/refunds",
+		{
+			method: "GET",
+			operationId: "listRefunds",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: refundListRequestSchema,
+			metadata: {
+				$Infer: { query: {} as RefundListRequest },
+				openapi: openapi({
+					description:
+						"List refunds, optionally filtered by payment intent, customer, or " +
+						"status. Cursor-paginated, newest first.",
+					responses: {
+						"200": {
+							description: "Refunds retrieved",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const {
+				payment_intent_id,
+				customer_id,
+				status,
+				limit,
+				starting_after,
+				ending_before,
+			} = ctx.query;
+
+			const result = await ctx.context.internalAdapter.listRefunds(
+				limit,
+				starting_after,
+				ending_before,
+				{
+					payment_intent_id,
+					customer_id,
+					status: status as RefundStatus | undefined,
+				},
+			);
+
+			emitEvent(ctx.context, {
+				type: "refund.listed",
+				data: buildEventData({
+					domain: "refund",
+					action: "listed",
+					request: getRefundRequestMeta(ctx, "/refunds", startedAt, 200),
+					details: {
+						filters: {
+							payment_intent_id: payment_intent_id ?? null,
+							customer_id: customer_id ?? null,
+							status: status ?? null,
+							limit,
+						},
+						count: result.data.length,
+						has_more: result.has_more,
+					},
+				}),
+			});
+
+			return ctx.json(result, { status: 200 });
+		},
+	);
