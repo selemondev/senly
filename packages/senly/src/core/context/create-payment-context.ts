@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Removed commented-out dead code from context creation.
- * - Kept payment-context initialization behavior unchanged.
- */
-
 import { ApiError, SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import { env, isDevelopment } from "@senly/std-env";

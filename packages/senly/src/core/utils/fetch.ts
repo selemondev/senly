@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Removed a redundant token wrapper when configuring the shared fetch client.
- * - Kept fetch initialization and call behavior unchanged.
- */
 import { createFetch } from "@better-fetch/fetch";
 
 let _baseFetch: ReturnType<typeof createFetch> | null = null;

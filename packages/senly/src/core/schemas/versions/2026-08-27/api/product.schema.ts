@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared marketing-feature, package-dimensions, and transform-quantity schemas.
- * - Kept the validation contract unchanged.
- */
-
 import {
 	BillingInterval,
 	Currency,

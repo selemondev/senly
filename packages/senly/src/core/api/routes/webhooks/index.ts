@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level conflict helper to a shorter equivalent.
- * - Kept webhook route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 import { commonHeaders } from "@/core/api/constant";

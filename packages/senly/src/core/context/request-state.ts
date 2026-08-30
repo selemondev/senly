@@ -3,10 +3,6 @@ import { getAsyncLocalStorage } from "../hooks";
 import type { RequestStateWeakMap } from "../types/context";
 import { __getSenlyGlobal } from "./global";
 
-/**
- * Refactor notes:
- * - Reduced the async-local-storage accessors to the minimal equivalent form.
- */
 const ensureAsyncStorage = async () => {
 	const senlyGlobal = __getSenlyGlobal();
 	if (!senlyGlobal.context.requestStateAsyncStorage) {

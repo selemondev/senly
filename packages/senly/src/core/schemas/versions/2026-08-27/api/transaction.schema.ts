@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused a shared timestamp integer schema across transaction payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { Providers, Transaction, TransactionStatus } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
