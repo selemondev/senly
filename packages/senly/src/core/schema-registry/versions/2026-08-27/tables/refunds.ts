@@ -1,0 +1,121 @@
+/**
+ * Version snapshot: 2026-08-27
+ * Table: refunds
+ *
+ * Source of truth for `refundSchema` at the pre-production 2026-08-27 baseline.
+ */
+import {
+	column,
+	defineTable,
+	foreignKey,
+	freezeWhen,
+	index,
+	positive,
+	requiredWhen,
+	unique,
+} from "@senly/schema";
+
+export const refundSchema = defineTable(
+	"refunds",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		paymentIntentId: column.uuid("payment_intent_id").notNull(),
+		transactionId: column.uuid("transaction_id"),
+		customerId: column.uuid("customer_id").notNull(),
+		amount: column.integer("amount").notNull(),
+		currency: column
+			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
+			.default("KES")
+			.notNull(),
+		reason: column
+			.enum(
+				"reason",
+				["REQUESTED_BY_CUSTOMER", "DUPLICATE", "FRAUDULENT", "OTHER"] as const,
+				{ enumName: "refund_reason" },
+			)
+			.default("OTHER")
+			.notNull(),
+		status: column
+			.enum(
+				"status",
+				["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"] as const,
+				{ enumName: "refund_status" },
+			)
+			.default("PENDING")
+			.notNull(),
+		paymentProvider: column
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
+			.default("DARAJA")
+			.notNull(),
+		providerReference: column.string("provider_reference", { length: 255 }),
+		providerMetadata: column.json("provider_metadata"),
+		idempotencyKey: column.string("idempotency_key", { length: 255 }),
+		failureReason: column.text("failure_reason"),
+		description: column.text("description"),
+		metadata: column.json("metadata"),
+		succeededAt: column.timestamptz("succeeded_at"),
+		failedAt: column.timestamptz("failed_at"),
+		canceledAt: column.timestamptz("canceled_at"),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+	},
+	(table) => ({
+		refundsPaymentIntentIdxIndex: index("refunds_payment_intent_idx").on(
+			table.paymentIntentId,
+		),
+		refundsCustomerIdxIndex: index("refunds_customer_idx").on(
+			table.customerId,
+			table.createdAt,
+		),
+		refundsStatusIdxIndex: index("refunds_status_idx").on(
+			table.status,
+			table.createdAt,
+		),
+		refundsIdempotencyKeyIdxUnique: unique("refunds_idempotency_key_idx")
+			.on(table.idempotencyKey)
+			.when(table.idempotencyKey.isNotNull()),
+		refundsProviderReferenceIdxUnique: unique("refunds_provider_reference_idx")
+			.on(table.providerReference)
+			.when(table.providerReference.isNotNull()),
+		refundsInFlightIdxUnique: unique("refunds_in_flight_idx")
+			.on(table.paymentIntentId)
+			.when(table.status.in(["PENDING", "PROCESSING"])),
+		refundsAmountCheck: positive("refunds_amount_check", table.amount),
+		refundsSucceededAtCheck: requiredWhen("refunds_succeeded_at_check", {
+			when: table.status.eq("SUCCEEDED"),
+			require: table.succeededAt,
+		}),
+		refundsFailedAtCheck: requiredWhen("refunds_failed_at_check", {
+			when: table.status.eq("FAILED"),
+			require: table.failedAt,
+		}),
+		refundsCanceledAtCheck: requiredWhen("refunds_canceled_at_check", {
+			when: table.status.eq("CANCELED"),
+			require: table.canceledAt,
+		}),
+		refundsPaymentIntentIdPaymentIntentsIdFk0ForeignKey: foreignKey(
+			"refunds_payment_intent_id_payment_intents_id_fk_0",
+		)
+			.columns(table.paymentIntentId)
+			.references((schema) => schema.paymentIntentSchema!.id!)
+			.onDelete("restrict"),
+		refundsTransactionIdTransactionsIdFk1ForeignKey: foreignKey(
+			"refunds_transaction_id_transactions_id_fk_1",
+		)
+			.columns(table.transactionId)
+			.references((schema) => schema.transactionSchema!.id!)
+			.onDelete("set_null"),
+		refundsCustomerIdCustomersIdFk2ForeignKey: foreignKey(
+			"refunds_customer_id_customers_id_fk_2",
+		)
+			.columns(table.customerId)
+			.references((schema) => schema.customerSchema!.id!)
+			.onDelete("restrict"),
+		// A settled refund is money history: nothing legitimately mutates it
+		// afterwards. Same terminal-state backstop payment_intents has always
+		// had (domain.md: "terminal states are strict").
+		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
+	}),
+);

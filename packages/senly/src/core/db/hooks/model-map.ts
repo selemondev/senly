@@ -1,0 +1,357 @@
+// Model type map for Senly's persistence layer — PURE types derived from the
+// generated schema row types. Kept apart from `./index` (which carries the
+// runtime hooks + the adapter contract) so the adapter contract can import
+// ModelMap/ModelName without forming a cycle (adapter <-> db/hooks).
+
+import type {
+	DbAgentAuthorizationPolicy,
+	DbAgentAuthorizationPolicyInsert,
+	DbAgentIdentity,
+	DbAgentIdentityInsert,
+	DbAgentOrder,
+	DbAgentOrderApproval,
+	DbAgentOrderApprovalInsert,
+	DbAgentOrderInsert,
+	DbAgentQuote,
+	DbAgentQuoteInsert,
+	DbAuditLog,
+	DbAuditLogInsert,
+	DbBenefit,
+	DbBenefitFile,
+	DbBenefitFileInsert,
+	DbBenefitFulfillment,
+	DbBenefitFulfillmentInsert,
+	DbBenefitGrant,
+	DbBenefitGrantInsert,
+	DbBenefitInsert,
+	DbBenefitOauthLink,
+	DbBenefitOauthLinkInsert,
+	DbCheckoutSession,
+	DbCheckoutSessionInsert,
+	DbCheckoutSessionLineItem,
+	DbCheckoutSessionLineItemInsert,
+	DbCustomer,
+	DbCustomerInsert,
+	DbCustomerMeterCredit,
+	DbCustomerMeterCreditBalance,
+	DbCustomerMeterCreditBalanceInsert,
+	DbCustomerMeterCreditConsumption,
+	DbCustomerMeterCreditConsumptionInsert,
+	DbCustomerMeterCreditInsert,
+	DbDiscount,
+	DbDiscountCustomer,
+	DbDiscountCustomerInsert,
+	DbDiscountInsert,
+	DbDiscountPrice,
+	DbDiscountPriceInsert,
+	DbDiscountProduct,
+	DbDiscountProductInsert,
+	DbDiscountRedemption,
+	DbDiscountRedemptionInsert,
+	DbEvent,
+	DbEventInsert,
+	DbIdempotencyRecord,
+	DbIdempotencyRecordInsert,
+	DbInvoice,
+	DbInvoiceInsert,
+	DbInvoiceLineItem,
+	DbInvoiceLineItemInsert,
+	DbLedgerEntry,
+	DbLedgerEntryInsert,
+	DbLicenseKey,
+	DbLicenseKeyActivation,
+	DbLicenseKeyActivationInsert,
+	DbLicenseKeyInsert,
+	DbMeter,
+	DbMeterInsert,
+	DbPaymentIntent,
+	DbPaymentIntentInsert,
+	DbPaymentMethod,
+	DbPaymentMethodInsert,
+	DbPaymentReceipt,
+	DbPaymentReceiptInsert,
+	DbPrice,
+	DbPriceInsert,
+	DbPriceTier,
+	DbPriceTierInsert,
+	DbProduct,
+	DbProductBenefit,
+	DbProductBenefitInsert,
+	DbProductInsert,
+	DbProviderEventRecord,
+	DbProviderEventRecordInsert,
+	DbRefund,
+	DbRefundInsert,
+	DbSessionEvent,
+	DbSessionEventInsert,
+	DbSubscription,
+	DbSubscriptionInsert,
+	DbSubscriptionItem,
+	DbSubscriptionItemInsert,
+	DbSubscriptionSchedule,
+	DbSubscriptionScheduleInsert,
+	DbSubscriptionSeat,
+	DbSubscriptionSeatInsert,
+	DbTransaction,
+	DbTransactionInsert,
+	DbUsageEvent,
+	DbUsageEventInsert,
+	DbUsageRecord,
+	DbUsageRecordInsert,
+	DbWebhookDelivery,
+	DbWebhookDeliveryInsert,
+	DbWebhookEndpoint,
+	DbWebhookEndpointInsert,
+} from "@/core/types/db/schema/db";
+
+type DefaultUpdate<TInsert extends Record<string, unknown>> = Partial<TInsert>;
+
+export type ModelMap = {
+	agent_identities: {
+		select: DbAgentIdentity;
+		insert: DbAgentIdentityInsert;
+		update: DefaultUpdate<DbAgentIdentityInsert>;
+	};
+	agent_authorization_policies: {
+		select: DbAgentAuthorizationPolicy;
+		insert: DbAgentAuthorizationPolicyInsert;
+		update: DefaultUpdate<DbAgentAuthorizationPolicyInsert>;
+	};
+	agent_quotes: {
+		select: DbAgentQuote;
+		insert: DbAgentQuoteInsert;
+		update: DefaultUpdate<DbAgentQuoteInsert>;
+	};
+	agent_orders: {
+		select: DbAgentOrder;
+		insert: DbAgentOrderInsert;
+		update: DefaultUpdate<DbAgentOrderInsert>;
+	};
+	agent_order_approvals: {
+		select: DbAgentOrderApproval;
+		insert: DbAgentOrderApprovalInsert;
+		update: DefaultUpdate<DbAgentOrderApprovalInsert>;
+	};
+	customers: {
+		select: DbCustomer;
+		insert: DbCustomerInsert;
+		update: DefaultUpdate<DbCustomerInsert>;
+	};
+	products: {
+		select: DbProduct;
+		insert: DbProductInsert;
+		update: DefaultUpdate<DbProductInsert>;
+	};
+	prices: {
+		select: DbPrice;
+		insert: DbPriceInsert;
+		update: DefaultUpdate<DbPriceInsert>;
+	};
+	price_tiers: {
+		select: DbPriceTier;
+		insert: DbPriceTierInsert;
+		update: DefaultUpdate<DbPriceTierInsert>;
+	};
+	payment_methods: {
+		select: DbPaymentMethod;
+		insert: DbPaymentMethodInsert;
+		update: DefaultUpdate<DbPaymentMethodInsert>;
+	};
+	discounts: {
+		select: DbDiscount;
+		insert: DbDiscountInsert;
+		update: DefaultUpdate<DbDiscountInsert>;
+	};
+	discount_products: {
+		select: DbDiscountProduct;
+		insert: DbDiscountProductInsert;
+		update: DefaultUpdate<DbDiscountProductInsert>;
+	};
+	discount_prices: {
+		select: DbDiscountPrice;
+		insert: DbDiscountPriceInsert;
+		update: DefaultUpdate<DbDiscountPriceInsert>;
+	};
+	discount_customers: {
+		select: DbDiscountCustomer;
+		insert: DbDiscountCustomerInsert;
+		update: DefaultUpdate<DbDiscountCustomerInsert>;
+	};
+	discount_redemptions: {
+		select: DbDiscountRedemption;
+		insert: DbDiscountRedemptionInsert;
+		update: DefaultUpdate<DbDiscountRedemptionInsert>;
+	};
+	subscriptions: {
+		select: DbSubscription;
+		insert: DbSubscriptionInsert;
+		update: DefaultUpdate<DbSubscriptionInsert>;
+	};
+	subscription_items: {
+		select: DbSubscriptionItem;
+		insert: DbSubscriptionItemInsert;
+		update: DefaultUpdate<DbSubscriptionItemInsert>;
+	};
+	subscription_seats: {
+		select: DbSubscriptionSeat;
+		insert: DbSubscriptionSeatInsert;
+		update: DefaultUpdate<DbSubscriptionSeatInsert>;
+	};
+	subscription_schedules: {
+		select: DbSubscriptionSchedule;
+		insert: DbSubscriptionScheduleInsert;
+		update: DefaultUpdate<DbSubscriptionScheduleInsert>;
+	};
+	usage_records: {
+		select: DbUsageRecord;
+		insert: DbUsageRecordInsert;
+		update: DefaultUpdate<DbUsageRecordInsert>;
+	};
+	invoices: {
+		select: DbInvoice;
+		insert: DbInvoiceInsert;
+		update: DefaultUpdate<DbInvoiceInsert>;
+	};
+	invoice_line_items: {
+		select: DbInvoiceLineItem;
+		insert: DbInvoiceLineItemInsert;
+		update: DefaultUpdate<DbInvoiceLineItemInsert>;
+	};
+	events: {
+		select: DbEvent;
+		insert: DbEventInsert;
+		update: DefaultUpdate<DbEventInsert>;
+	};
+	idempotency_records: {
+		select: DbIdempotencyRecord;
+		insert: DbIdempotencyRecordInsert;
+		update: DefaultUpdate<DbIdempotencyRecordInsert>;
+	};
+	provider_event_records: {
+		select: DbProviderEventRecord;
+		insert: DbProviderEventRecordInsert;
+		update: DefaultUpdate<DbProviderEventRecordInsert>;
+	};
+	webhook_endpoints: {
+		select: DbWebhookEndpoint;
+		insert: DbWebhookEndpointInsert;
+		update: DefaultUpdate<DbWebhookEndpointInsert>;
+	};
+	webhook_deliveries: {
+		select: DbWebhookDelivery;
+		insert: DbWebhookDeliveryInsert;
+		update: DefaultUpdate<DbWebhookDeliveryInsert>;
+	};
+	checkout_sessions: {
+		select: DbCheckoutSession;
+		insert: DbCheckoutSessionInsert;
+		update: DefaultUpdate<DbCheckoutSessionInsert>;
+	};
+	checkout_session_line_items: {
+		select: DbCheckoutSessionLineItem;
+		insert: DbCheckoutSessionLineItemInsert;
+		update: DefaultUpdate<DbCheckoutSessionLineItemInsert>;
+	};
+	session_events: {
+		select: DbSessionEvent;
+		insert: DbSessionEventInsert;
+		update: DefaultUpdate<DbSessionEventInsert>;
+	};
+	payment_intents: {
+		select: DbPaymentIntent;
+		insert: DbPaymentIntentInsert;
+		update: DefaultUpdate<DbPaymentIntentInsert>;
+	};
+	refunds: {
+		select: DbRefund;
+		insert: DbRefundInsert;
+		update: DefaultUpdate<DbRefundInsert>;
+	};
+	benefits: {
+		select: DbBenefit;
+		insert: DbBenefitInsert;
+		update: DefaultUpdate<DbBenefitInsert>;
+	};
+	product_benefits: {
+		select: DbProductBenefit;
+		insert: DbProductBenefitInsert;
+		update: DefaultUpdate<DbProductBenefitInsert>;
+	};
+	benefit_grants: {
+		select: DbBenefitGrant;
+		insert: DbBenefitGrantInsert;
+		update: DefaultUpdate<DbBenefitGrantInsert>;
+	};
+	benefit_fulfillments: {
+		select: DbBenefitFulfillment;
+		insert: DbBenefitFulfillmentInsert;
+		update: DefaultUpdate<DbBenefitFulfillmentInsert>;
+	};
+	benefit_oauth_links: {
+		select: DbBenefitOauthLink;
+		insert: DbBenefitOauthLinkInsert;
+		update: DefaultUpdate<DbBenefitOauthLinkInsert>;
+	};
+	benefit_files: {
+		select: DbBenefitFile;
+		insert: DbBenefitFileInsert;
+		update: DefaultUpdate<DbBenefitFileInsert>;
+	};
+	license_keys: {
+		select: DbLicenseKey;
+		insert: DbLicenseKeyInsert;
+		update: DefaultUpdate<DbLicenseKeyInsert>;
+	};
+	license_key_activations: {
+		select: DbLicenseKeyActivation;
+		insert: DbLicenseKeyActivationInsert;
+		update: DefaultUpdate<DbLicenseKeyActivationInsert>;
+	};
+	customer_meter_credits: {
+		select: DbCustomerMeterCredit;
+		insert: DbCustomerMeterCreditInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditInsert>;
+	};
+	meters: {
+		select: DbMeter;
+		insert: DbMeterInsert;
+		update: DefaultUpdate<DbMeterInsert>;
+	};
+	customer_meter_credit_balances: {
+		select: DbCustomerMeterCreditBalance;
+		insert: DbCustomerMeterCreditBalanceInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditBalanceInsert>;
+	};
+	usage_events: {
+		select: DbUsageEvent;
+		insert: DbUsageEventInsert;
+		update: DefaultUpdate<DbUsageEventInsert>;
+	};
+	customer_meter_credit_consumptions: {
+		select: DbCustomerMeterCreditConsumption;
+		insert: DbCustomerMeterCreditConsumptionInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditConsumptionInsert>;
+	};
+	transactions: {
+		select: DbTransaction;
+		insert: DbTransactionInsert;
+		update: DefaultUpdate<DbTransactionInsert>;
+	};
+	ledger_entries: {
+		select: DbLedgerEntry;
+		insert: DbLedgerEntryInsert;
+		update: DefaultUpdate<DbLedgerEntryInsert>;
+	};
+	payment_receipts: {
+		select: DbPaymentReceipt;
+		insert: DbPaymentReceiptInsert;
+		update: DefaultUpdate<DbPaymentReceiptInsert>;
+	};
+	audit_logs: {
+		select: DbAuditLog;
+		insert: DbAuditLogInsert;
+		update: DefaultUpdate<DbAuditLogInsert>;
+	};
+};
+
+export type ModelName = keyof ModelMap;

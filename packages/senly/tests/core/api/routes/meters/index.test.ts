@@ -1,0 +1,172 @@
+import { UsageAggregation } from "@senly/shared";
+import { describe, expect, test } from "vitest";
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	createMeter,
+	createMeterEvent,
+	getMeterUsage,
+	listMeterEvents,
+	listMeters,
+	updateMeter,
+} from "@/core/api/routes/meters/index";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+
+const pass = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: pass,
+	create: pass,
+	update: pass,
+} as unknown as RateLimiters;
+const meterId = "mtr_01923f3a-7c2e-7000-8000-000000000001";
+const meter = { id: meterId, object: "meter" as const };
+const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
+	({
+		options: { version: "2026-08-27" },
+		version: "2026-08-27",
+		baseURL: "https://example.test",
+		internalAdapter: methods,
+		runtimeEvents: { emit: () => undefined },
+	}) as unknown as PaymentContext;
+
+describe("meter routes", () => {
+	test("creates, lists, and updates meters", async () => {
+		let created: unknown;
+		let listed: unknown[] = [];
+		let updated: unknown;
+		const ctx = context({
+			createMeter: async (input) => {
+				created = input;
+				return meter as never;
+			},
+			listMeters: async (...args) => {
+				listed = args;
+				return {
+					object: "list",
+					data: [],
+					has_more: false,
+					url: "/meters",
+				} as never;
+			},
+			findMeterById: async () => meter as never,
+			updateMeter: async (id, input) => {
+				updated = [id, input];
+				return meter as never;
+			},
+		});
+		await createMeter(rateLimiters)({
+			body: {
+				name: "API calls",
+				slug: "api_calls",
+				event_name: "api.call",
+				aggregation: UsageAggregation.COUNT,
+				active: true,
+			},
+			context: ctx,
+			asResponse: true,
+		});
+		expect(created).toMatchObject({ slug: "api_calls", aggregation: "COUNT" });
+		await listMeters(rateLimiters)({
+			query: { limit: 2, starting_after: meterId, active: false },
+			context: ctx,
+			asResponse: true,
+		});
+		expect(listed).toEqual([
+			2,
+			meterId,
+			undefined,
+			{ active: false, event_name: undefined },
+		]);
+		await updateMeter(rateLimiters)({
+			params: { id: meterId },
+			body: { active: false },
+			context: ctx,
+			asResponse: true,
+		});
+		expect(updated).toEqual([meterId, { active: false }]);
+	});
+	test("forwards idempotent event input and date filters", async () => {
+		let eventInput: unknown;
+		let filters: unknown;
+		const ctx = context({
+			createUsageEvent: async (input) => {
+				eventInput = input;
+				return {} as never;
+			},
+			listUsageEvents: async (...args) => {
+				filters = args;
+				return {
+					object: "list",
+					data: [],
+					has_more: false,
+					url: "/meter_events",
+				} as never;
+			},
+		});
+		const timestamp = new Date("2026-01-01T00:00:00Z");
+		await createMeterEvent(rateLimiters)({
+			body: {
+				external_customer_id: "cust",
+				event_name: "api.call",
+				properties: {},
+				idempotency_key: "idem",
+				timestamp,
+			},
+			context: ctx,
+			asResponse: true,
+		});
+		expect(eventInput).toMatchObject({ idempotency_key: "idem", timestamp });
+		const from = new Date("2026-01-01T00:00:00Z");
+		const to = new Date("2026-01-31T00:00:00Z");
+		await listMeterEvents(rateLimiters)({
+			query: {
+				limit: 5,
+				external_customer_id: "cust",
+				timestamp_gte: from,
+				timestamp_lte: to,
+			},
+			context: ctx,
+			asResponse: true,
+		});
+		expect(filters).toEqual([
+			5,
+			undefined,
+			undefined,
+			{
+				customer_id: undefined,
+				external_customer_id: "cust",
+				event_name: undefined,
+				timestamp_gte: from,
+				timestamp_lte: to,
+			},
+		]);
+	});
+	test("forwards usage period as Date values", async () => {
+		let args: unknown[] = [];
+		const ctx = context({
+			findMeterById: async () => meter as never,
+			getMeterUsage: async (...input) => {
+				args = input;
+				return {} as never;
+			},
+		});
+		const start = new Date("2026-01-01T00:00:00Z");
+		const end = new Date("2026-02-01T00:00:00Z");
+		await getMeterUsage(rateLimiters)({
+			params: { id: meterId },
+			query: {
+				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+				period_start: start,
+				period_end: end,
+			},
+			context: ctx,
+			asResponse: true,
+		});
+		expect(args).toEqual([
+			meterId,
+			"cus_01923f3a-7c2e-7000-8000-000000000001",
+			start,
+			end,
+		]);
+	});
+});

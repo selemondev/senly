@@ -1,0 +1,1284 @@
+import { ApiError } from "@senly/errors";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	SubscriptionStatus,
+} from "@senly/shared";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import type { SenlyRequestEventMeta } from "@/core/api/utils/event-schema";
+import {
+	buildEventData,
+	getApiEventMeta,
+	getErrorMeta,
+} from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	errorSchema,
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { getDurationMs } from "@/core/api/utils/request-timing";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import type {
+	CustomerCreate,
+	CustomerDeleteResponse,
+	CustomerList,
+	CustomerListResponse,
+	CustomerResponse,
+	CustomerUpdate,
+} from "@/core/schemas";
+import {
+	customerCreateSchema,
+	customerListSchema,
+	customerUpdateSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+const customerResponseSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		id: {
+			type: "string",
+			description: "Unique customer identifier",
+		},
+		object: {
+			type: "string",
+			enum: ["customer"],
+		},
+		email: {
+			type: "string",
+			format: "email",
+		},
+		first_name: {
+			type: "string",
+		},
+		last_name: {
+			type: "string",
+			nullable: true,
+		},
+		phone_number: {
+			type: "string",
+			nullable: true,
+		},
+		external_id: {
+			type: "string",
+			nullable: true,
+			description: "Customer identifier in an external system",
+		},
+		default_payment_method: {
+			type: "string",
+			nullable: true,
+		},
+		deleted: {
+			type: "boolean",
+		},
+		deleted_at: {
+			type: "integer",
+			nullable: true,
+		},
+		metadata: {
+			type: "object",
+			additionalProperties: {
+				type: "string",
+			},
+		},
+		created_at: {
+			type: "integer",
+			description: "Unix timestamp",
+		},
+		updated_at: {
+			type: "integer",
+			nullable: true,
+			description: "Unix timestamp",
+		},
+	},
+	required: [
+		"id",
+		"object",
+		"email",
+		"first_name",
+		"default_payment_method",
+		"external_id",
+		"deleted",
+		"deleted_at",
+		"created_at",
+	],
+};
+
+const getCustomerEventRequestMeta = (
+	ctx: {
+		context: PaymentContext & { requestId?: string };
+		request?: Request;
+	},
+	route: string,
+	startedAt: number,
+	statusCode: number,
+): SenlyRequestEventMeta => {
+	return {
+		requestId: ctx.context.requestId ?? null,
+		method: ctx.request?.method ?? null,
+		route,
+		statusCode,
+		durationMs: getDurationMs(startedAt),
+		userAgent: ctx.request?.headers.get("user-agent") ?? null,
+		forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
+		realIp: ctx.request?.headers.get("x-real-ip") ?? null,
+	};
+};
+
+const isCustomerUniqueConflict = (
+	error: unknown,
+	key?: "id" | "email" | "phone_number" | "external_id",
+) => {
+	if (!(error instanceof Error)) {
+		return false;
+	}
+
+	const message = error.message.toLowerCase();
+
+	if (key === "id") {
+		return (
+			message.includes("customers_pkey") ||
+			(message.includes("duplicate key") && message.includes("(id)"))
+		);
+	}
+	if (key === "email") return message.includes("customer_email_idx");
+	if (key === "phone_number")
+		return message.includes("customer_phone_number_idx");
+	if (key === "external_id")
+		return message.includes("customer_external_id_idx");
+
+	return (
+		message.includes("duplicate key") || message.includes("unique constraint")
+	);
+};
+
+const emitCustomerFailure = (
+	ctx: {
+		context: PaymentContext & { requestId?: string };
+		request?: Request;
+	},
+	options: {
+		type: string;
+		route: string;
+		startedAt: number;
+		error: unknown;
+		customerId?: string | null;
+		input?: Record<string, unknown>;
+	},
+) => {
+	const errorMeta = getErrorMeta(options.error);
+
+	emitEvent(ctx.context, {
+		type: options.type,
+		data: buildEventData({
+			domain: "customer",
+			action: options.type.replace(/^customer\./, ""),
+			outcome: "failed",
+			resource: options.customerId ? { id: options.customerId } : null,
+			request: getCustomerEventRequestMeta(
+				ctx,
+				options.route,
+				options.startedAt,
+				errorMeta.statusCode,
+			),
+			details: {
+				input: options.input ?? null,
+			},
+			error: errorMeta,
+		}),
+	});
+};
+
+export const createCustomer = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers",
+		{
+			method: "POST",
+			operationId: "createCustomer",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: customerCreateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as CustomerCreate,
+				},
+				openapi: openapi({
+					description: "Create a new customer",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										id: {
+											type: "string",
+											format: "uuid",
+											description: "Optional custom ID (UUIDv7)",
+										},
+										email: {
+											type: "string",
+											format: "email",
+											description: "Customer's email address",
+										},
+										first_name: {
+											type: "string",
+											minLength: 1,
+											maxLength: 50,
+											description: "Customer's first name",
+										},
+										last_name: {
+											type: "string",
+											minLength: 1,
+											maxLength: 50,
+											description: "Customer's last name",
+										},
+										phone_number: {
+											type: "string",
+											pattern: "^\\+254\\d{9}$",
+											description: "Kenyan phone number in E.164 format",
+										},
+										external_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 255,
+											description: "Customer identifier in an external system",
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												type: "string",
+											},
+											description: "Arbitrary key-value pairs",
+										},
+									},
+									required: ["email", "first_name"],
+								},
+							},
+						},
+					},
+					responses: {
+						"201": {
+							description: "Customer created successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: customerResponseSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+										"INVALID_FIELD_TYPE",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Customer with this email, ID, phone number, or external ID already exists",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_ALREADY_EXISTS",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										[
+											"INVALID_EMAIL",
+											"INVALID_PHONE_NUMBER",
+											"FIRST_NAME_REQUIRED",
+											"FIRST_NAME_TOO_LONG",
+											"INVALID_UUID",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const {
+				id,
+				email,
+				first_name,
+				last_name,
+				phone_number,
+				external_id,
+				metadata,
+			} = ctx.body;
+
+			try {
+				const { result, event } = await atomicStateChange<CustomerResponse>(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							return await ctx.context.internalAdapter.createCustomer({
+								id,
+								email,
+								first_name,
+								last_name,
+								phone_number,
+								external_id,
+								metadata,
+							});
+						},
+						event: (customer) => ({
+							type: EventsEnum.CUSTOMER_CREATED,
+							data: { customer },
+							object_type: "customer",
+							object_id: customer.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.CUSTOMER_CREATED,
+								customer.id,
+							),
+						}),
+						afterEvent: async ({ result: customer, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CREATE,
+								actor_type: AuditActor.API,
+								object_type: "customer",
+								object_id: customer.id,
+								changes: { after: customer },
+								api_version: event.api_version,
+								ip_address:
+									ctx.request?.headers.get("x-forwarded-for") ??
+									ctx.request?.headers.get("x-real-ip") ??
+									undefined,
+								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+								metadata: {
+									request_id: ctx.context.requestId,
+								},
+							});
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "customer.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "customer.created",
+							data: buildEventData({
+								domain: "customer",
+								action: "created",
+								resource: result,
+								request: getCustomerEventRequestMeta(
+									ctx,
+									"/customers",
+									startedAt,
+									201,
+								),
+								apiEvent: getApiEventMeta(event),
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				if (isCustomerUniqueConflict(error, "email")) {
+					throw new ApiError(
+						"Customer with this email already exists",
+						"CUSTOMER_ALREADY_EXISTS",
+						409,
+					);
+				}
+				if (isCustomerUniqueConflict(error, "id")) {
+					throw new ApiError(
+						"Customer with this ID already exists",
+						"CUSTOMER_ALREADY_EXISTS",
+						409,
+					);
+				}
+				if (isCustomerUniqueConflict(error, "phone_number")) {
+					throw new ApiError(
+						"Customer with this phone number already exists",
+						"CUSTOMER_ALREADY_EXISTS",
+						409,
+					);
+				}
+				if (isCustomerUniqueConflict(error, "external_id")) {
+					throw new ApiError(
+						"Customer with this external ID already exists",
+						"CUSTOMER_ALREADY_EXISTS",
+						409,
+					);
+				}
+				emitCustomerFailure(ctx, {
+					type: "customer.create_failed",
+					route: "/customers",
+					startedAt,
+					error,
+					input: {
+						id: id ?? null,
+						email,
+						first_name,
+						last_name: last_name ?? null,
+						phone_number: phone_number ?? null,
+						external_id: external_id ?? null,
+						metadata: metadata ?? {},
+					},
+				});
+				throw error;
+			}
+		},
+	);
+
+export const retrieveCustomer = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/:id",
+		{
+			method: "GET",
+			operationId: "retrieveCustomer",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					description: "Retrieve an existing customer by ID",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: {
+								type: "string",
+							},
+							description: "The customer's identifier",
+						},
+					],
+					responses: {
+						"200": {
+							description: "Customer retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: customerResponseSchema,
+								},
+							},
+						},
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+
+			try {
+				const customer = await ctx.context.internalAdapter.findCustomerById(id);
+
+				if (!customer) {
+					throw new ApiError(
+						`No customer found with id: '${id}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
+				emitEvent(ctx.context, {
+					type: "customer.retrieved",
+					data: buildEventData({
+						domain: "customer",
+						action: "retrieved",
+						resource: customer,
+						request: getCustomerEventRequestMeta(
+							ctx,
+							"/customers/:id",
+							startedAt,
+							200,
+						),
+					}),
+				});
+
+				return ctx.json(customer, { status: 200 });
+			} catch (error) {
+				emitCustomerFailure(ctx, {
+					type: "customer.retrieve_failed",
+					route: "/customers/:id",
+					startedAt,
+					error,
+					customerId: id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const updateCustomer = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/:id",
+		{
+			method: "PUT",
+			operationId: "updateCustomer",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			body: customerUpdateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as CustomerUpdate,
+				},
+				openapi: openapi({
+					description:
+						"Update an existing customer. Only the provided fields will be updated.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: {
+								type: "string",
+								description: "The identifier of the customer",
+							},
+						},
+					],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										email: {
+											type: "string",
+											format: "email",
+											description: "Customer's email address",
+										},
+										first_name: {
+											type: "string",
+											minLength: 1,
+											maxLength: 50,
+											description: "Customer's first name",
+										},
+										last_name: {
+											type: "string",
+											minLength: 1,
+											maxLength: 50,
+											description: "Customer's last name",
+										},
+										phone_number: {
+											type: "string",
+											pattern: "^\\+254\\d{9}$",
+											description: "Kenyan phone number in E.164 format",
+										},
+										external_id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 255,
+											nullable: true,
+											description:
+												"Customer identifier in an external system; set null to clear it",
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												type: "string",
+											},
+											description: "Arbitrary key-value pairs",
+										},
+										default_payment_method: {
+											type: "string",
+											description: "Default payment method for the customer",
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Customer updated successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: customerResponseSchema,
+								},
+							},
+						},
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Email, phone number, or external ID already in use by another customer",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"EMAIL_ALREADY_IN_USE",
+										"PHONE_NUMBER_ALREADY_IN_USE",
+										"EXTERNAL_ID_ALREADY_IN_USE",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										[
+											"INVALID_EMAIL",
+											"INVALID_PHONE_NUMBER",
+											"FIRST_NAME_TOO_LONG",
+											"INVALID_UUID",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+			const {
+				email,
+				first_name,
+				last_name,
+				phone_number,
+				default_payment_method,
+				external_id,
+				metadata,
+			} = ctx.body;
+
+			try {
+				const existing = await ctx.context.internalAdapter.findCustomerById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No customer found with id: '${id}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
+				const previous_attributes: Record<string, unknown> = {};
+				if (email !== undefined && email !== existing.email)
+					previous_attributes.email = existing.email;
+				if (first_name !== undefined && first_name !== existing.first_name)
+					previous_attributes.first_name = existing.first_name;
+				if (last_name !== undefined && last_name !== existing.last_name)
+					previous_attributes.last_name = existing.last_name;
+				if (
+					phone_number !== undefined &&
+					phone_number !== existing.phone_number
+				)
+					previous_attributes.phone_number = existing.phone_number;
+				if (
+					default_payment_method !== undefined &&
+					default_payment_method !== existing.default_payment_method
+				)
+					previous_attributes.default_payment_method =
+						existing.default_payment_method;
+				if (external_id !== undefined && external_id !== existing.external_id)
+					previous_attributes.external_id = existing.external_id;
+				if (metadata !== undefined)
+					previous_attributes.metadata = existing.metadata;
+
+				const { result, event } = await atomicStateChange<CustomerResponse>(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () => {
+							return ctx.context.internalAdapter.updateCustomer(id, {
+								email,
+								first_name,
+								last_name,
+								phone_number,
+								default_payment_method,
+								external_id,
+								metadata,
+							});
+						},
+
+						afterEvent: async ({ result: customer, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "customer",
+								object_id: customer.id,
+								changes: {
+									before: previous_attributes,
+									after: customer,
+								},
+								api_version: event.api_version,
+								ip_address:
+									ctx.request?.headers.get("x-forwarded-for") ??
+									ctx.request?.headers.get("x-real-ip") ??
+									undefined,
+								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+								metadata: {
+									request_id: ctx.context.requestId,
+								},
+							});
+						},
+
+						event: (customer) => ({
+							type: EventsEnum.CUSTOMER_UPDATED,
+							data: { customer, previous_attributes },
+							object_type: "customer",
+							object_id: customer.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.CUSTOMER_UPDATED,
+								customer.id,
+							),
+						}),
+					},
+				);
+
+				await runPostCommitEffects(
+					ctx as {
+						context: PaymentContext & { requestId?: string };
+						request?: Request;
+					},
+					{
+						event,
+						scope: "customer.update",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "customer.updated",
+								data: buildEventData({
+									domain: "customer",
+									action: "updated",
+									resource: result,
+									request: getCustomerEventRequestMeta(
+										ctx,
+										"/customers/:id",
+										startedAt,
+										200,
+									),
+									apiEvent: getApiEventMeta(event),
+									details: {
+										previousAttributes: previous_attributes,
+									},
+								}),
+							});
+						},
+					},
+				);
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				if (isCustomerUniqueConflict(error, "email")) {
+					throw new ApiError(
+						"A customer with this email already exists",
+						"EMAIL_ALREADY_IN_USE",
+						409,
+					);
+				}
+				if (isCustomerUniqueConflict(error, "phone_number")) {
+					throw new ApiError(
+						"A customer with this phone number already exists",
+						"PHONE_NUMBER_ALREADY_IN_USE",
+						409,
+					);
+				}
+				if (isCustomerUniqueConflict(error, "external_id")) {
+					throw new ApiError(
+						"This external ID is already in use by another customer",
+						"EXTERNAL_ID_ALREADY_IN_USE",
+						409,
+					);
+				}
+				emitCustomerFailure(ctx, {
+					type: "customer.update_failed",
+					route: "/customers/:id",
+					startedAt,
+					error,
+					customerId: id,
+					input: {
+						email: email ?? null,
+						first_name: first_name ?? null,
+						last_name: last_name ?? null,
+						phone_number: phone_number ?? null,
+						default_payment_method: default_payment_method ?? null,
+						external_id: external_id ?? null,
+						metadata: metadata ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+
+export const deleteCustomer = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/:id",
+		{
+			method: "DELETE",
+			operationId: "deleteCustomer",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					description:
+						"Permanently delete a customer. This cannot be undone. Any active subscriptions on the customer must be canceled first.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: {
+								type: "string",
+								description: "The unique identifier of the customer",
+							},
+						},
+					],
+					responses: {
+						"200": {
+							description: "Customer deleted successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											id: {
+												type: "string",
+											},
+											object: {
+												type: "string",
+												enum: ["customer"],
+											},
+											deleted: {
+												type: "boolean",
+												enum: [true],
+											},
+										},
+										required: ["id", "object", "deleted"],
+									},
+								},
+							},
+						},
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Customer has active subscriptions that must be canceled first",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+
+			try {
+				const existing = await ctx.context.internalAdapter.findCustomerById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No customer found with id: '${id}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
+				const activeSubscriptions =
+					await ctx.context.internalAdapter.findSubscriptionsByCustomer(
+						id,
+						SubscriptionStatus.ACTIVE,
+					);
+
+				if (activeSubscriptions && activeSubscriptions.length > 0) {
+					throw new ApiError(
+						"Cannot delete a customer with active subscriptions. Cancel all subscriptions first.",
+						"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
+						409,
+					);
+				}
+
+				const { result, event } =
+					await atomicStateChange<CustomerDeleteResponse>(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: () => {
+								return ctx.context.internalAdapter.deleteCustomer(id);
+							},
+
+							event: (customer) => ({
+								type: EventsEnum.CUSTOMER_DELETED,
+								data: {
+									customer: {
+										id: customer.id,
+										object: "customer",
+										deleted: true,
+									},
+								},
+								object_type: "customer",
+								object_id: customer.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.CUSTOMER_DELETED,
+									id,
+								),
+							}),
+
+							afterEvent: async ({ event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.DELETE,
+									actor_type: AuditActor.API,
+									object_type: "customer",
+									object_id: id,
+									changes: { before: existing },
+									api_version: event.api_version,
+									ip_address:
+										ctx.request?.headers.get("x-forwarded-for") ??
+										ctx.request?.headers.get("x-real-ip") ??
+										undefined,
+									user_agent:
+										ctx.request?.headers.get("user-agent") ?? undefined,
+									metadata: {
+										request_id: ctx.context.requestId,
+									},
+								});
+							},
+						},
+					);
+
+				await runPostCommitEffects(
+					ctx as {
+						context: PaymentContext & { requestId?: string };
+						request?: Request;
+					},
+					{
+						event,
+						scope: "customer.delete",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "customer.deleted",
+								data: buildEventData({
+									domain: "customer",
+									action: "deleted",
+									resource: existing,
+									request: getCustomerEventRequestMeta(
+										ctx,
+										"/customers/:id",
+										startedAt,
+										200,
+									),
+									apiEvent: getApiEventMeta(event),
+									related: {
+										deletion: result,
+									},
+									details: {
+										subscriptions: {
+											activeCount: activeSubscriptions?.length ?? 0,
+										},
+									},
+								}),
+							});
+						},
+					},
+				);
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitCustomerFailure(ctx, {
+					type: "customer.delete_failed",
+					route: "/customers/:id",
+					startedAt,
+					error,
+					customerId: id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const listCustomers = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers",
+		{
+			method: "GET",
+			operationId: "listCustomers",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: customerListSchema,
+			metadata: {
+				$Infer: {
+					query: {} as CustomerList,
+				},
+				openapi: openapi({
+					description:
+						"List all customers, with optional filtering and cursor-based pagination.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+								description:
+									"Number of customers to return. Between 1 and 100.",
+							},
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								description:
+									"A cursor for pagination. Returns customers created after the given customer ID.",
+							},
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								description:
+									"A cursor for pagination. Returns customers created before the given customer ID.",
+							},
+						},
+						{
+							name: "email",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								format: "email",
+								description: "Filter by exact email address.",
+							},
+						},
+						{
+							name: "phone_number",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								description: "Filter by exact phone number.",
+							},
+						},
+						{
+							name: "external_id",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								minLength: 1,
+								maxLength: 255,
+								description: "Filter by exact external identifier.",
+							},
+						},
+					],
+					responses: {
+						"200": {
+							description: "A paginated list of customers",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											object: {
+												type: "string",
+												enum: ["list"],
+											},
+											data: {
+												type: "array",
+												items: customerResponseSchema,
+											},
+											has_more: {
+												type: "boolean",
+												description:
+													"Whether there are more results beyond this page.",
+											},
+											url: {
+												type: "string",
+												description: "The URL for this list endpoint.",
+											},
+										},
+										required: ["object", "data", "has_more", "url"],
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid query parameters",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_CURSOR",
+										"MUTUALLY_EXCLUSIVE_PARAMS",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const {
+				limit,
+				starting_after,
+				ending_before,
+				email,
+				phone_number,
+				external_id,
+			} = ctx.query;
+
+			try {
+				const customers: CustomerListResponse =
+					await ctx.context.internalAdapter.listCustomers(
+						limit,
+						starting_after,
+						ending_before,
+						{
+							email,
+							phone_number,
+							external_id,
+						},
+					);
+
+				emitEvent(ctx.context, {
+					type: "customer.listed",
+					data: buildEventData({
+						domain: "customer",
+						action: "listed",
+						resource: customers,
+						request: getCustomerEventRequestMeta(
+							ctx,
+							"/customers",
+							startedAt,
+							200,
+						),
+						details: {
+							summary: {
+								count: customers.data.length,
+								hasMore: customers.has_more,
+							},
+							query: {
+								limit: limit ?? null,
+								starting_after: starting_after ?? null,
+								ending_before: ending_before ?? null,
+								email: email ?? null,
+								phone_number: phone_number ?? null,
+								external_id: external_id ?? null,
+							},
+						},
+					}),
+				});
+
+				return ctx.json(customers, { status: 200 });
+			} catch (error) {
+				emitCustomerFailure(ctx, {
+					type: "customer.list_failed",
+					route: "/customers",
+					startedAt,
+					error,
+					input: {
+						limit: limit ?? null,
+						starting_after: starting_after ?? null,
+						ending_before: ending_before ?? null,
+						email: email ?? null,
+						phone_number: phone_number ?? null,
+						external_id: external_id ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
