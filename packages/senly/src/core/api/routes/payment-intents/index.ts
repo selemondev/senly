@@ -1,0 +1,1949 @@
+/**
+ * Refactor notes:
+ * - Reduced a small top-level helper function to a shorter equivalent.
+ * - Kept payment-intent route behavior unchanged.
+ */
+
+import {
+	ApiError,
+	IdempotencyKeyRequiredError,
+	IdempotencyKeyReuseError,
+} from "@senly/errors";
+import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import type { Currency, Providers } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	PaymentIntentStatus,
+	PaymentProviders,
+} from "@senly/shared";
+import * as z from "zod";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	errorSchema,
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { getDurationMs } from "@/core/api/utils/request-timing";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { stripPrefix } from "@/core/db/utils";
+import {
+	acquireIdempotencyRecord,
+	completeIdempotencyRecord,
+	failIdempotencyRecord,
+	hashIdempotencyRequest,
+	isUniqueConstraintViolation,
+	throwForReplay,
+} from "@/core/idempotency";
+import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import {
+	checkStkCallbackToken,
+	extractStkCheckoutRequestId,
+	getCallbackTokenSecret,
+	isStkCallbackBody,
+} from "@/core/providers/daraja/callback-token";
+import { processDarajaCallback } from "@/core/providers/daraja/process";
+import {
+	getTrustedRequestIp,
+	isAllowedDarajaCallbackIp,
+} from "@/core/providers/daraja/utils";
+import type {
+	PaymentIntentCancelRequest,
+	PaymentIntentConfirmRequest,
+	PaymentIntentCreateRequest,
+	PaymentIntentListRequest,
+	PaymentIntentUpdateRequest,
+} from "@/core/schemas";
+import {
+	paymentIntentCancelRequestSchema,
+	paymentIntentConfirmRequestSchema,
+	paymentIntentCreateRequestSchema,
+	paymentIntentListRequestSchema,
+	paymentIntentUpdateRequestSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import type { Metadata } from "@/core/utils/metadata";
+import { createPaymentEndpoint } from "../..";
+
+const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		id: { type: "string", format: "uuid" },
+		object: { type: "string", enum: ["payment_intent"] },
+		amount: { type: "integer" },
+		currency: { type: "string", enum: ["KES"] },
+		customer_id: { type: "string", format: "uuid" },
+		phone_number: { type: "string" },
+		provider: { type: "string", enum: [PaymentProviders.DARAJA] },
+		status: {
+			type: "string",
+			enum: [
+				"REQUIRES_CONFIRMATION",
+				"PROCESSING",
+				"REQUIRES_ACTION",
+				"SUCCEEDED",
+				"FAILED",
+				"CANCELED",
+			],
+		},
+		provider_transaction_id: { type: "string", nullable: true },
+		provider_metadata: { nullable: true },
+		idempotency_key: { type: "string", nullable: true },
+		description: { type: "string", nullable: true },
+		subscription_id: { type: "string", format: "uuid", nullable: true },
+		invoice_id: { type: "string", format: "uuid", nullable: true },
+		last_error: {
+			type: "object",
+			nullable: true,
+			properties: {
+				code: { type: "string" },
+				message: { type: "string" },
+				timestamp: { type: "string" },
+			},
+		},
+		metadata: {
+			type: "object",
+			additionalProperties: { type: "string" },
+		},
+		created_at: { type: "integer", description: "Unix timestamp" },
+		updated_at: { type: "integer", nullable: true },
+		completed_at: { type: "integer", nullable: true },
+		canceled_at: { type: "integer", nullable: true },
+	},
+	required: [
+		"id",
+		"object",
+		"amount",
+		"currency",
+		"customer_id",
+		"phone_number",
+		"provider",
+		"status",
+		"metadata",
+		"created_at",
+	],
+};
+
+const paymentIntentListResponseOpenApiSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		object: { type: "string", enum: ["list"] },
+		data: {
+			type: "array",
+			items: paymentIntentResponseOpenApiSchema,
+		},
+		has_more: {
+			type: "boolean",
+			description: "Whether there are more results available after this page",
+		},
+		url: { type: "string" },
+	},
+	required: ["object", "data", "has_more", "url"],
+};
+
+type PaymentIntentRouteContext = {
+	context: PaymentContext & {
+		requestId?: string;
+		internalQueues?: InternalQueues;
+	};
+	request?: Request;
+};
+
+type PaymentIntentRequestEventMeta = {
+	requestId: string | null;
+	method: string | null;
+	route: string;
+	statusCode: number;
+	durationMs: number;
+	userAgent: string | null;
+	forwardedFor: string | null;
+	realIp: string | null;
+};
+
+type PaymentIntentApiEventMeta = {
+	id: string;
+	type: string;
+	objectType: string | null;
+	objectId: string | null;
+	apiVersion: string;
+};
+
+type PaymentIntentErrorEventMeta = {
+	name: string;
+	message: string;
+	code: string;
+	statusCode: number;
+};
+
+const getPaymentIntentRequestMeta = (
+	ctx: PaymentIntentRouteContext,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+): PaymentIntentRequestEventMeta => {
+	return {
+		requestId: ctx.context.requestId ?? null,
+		method: ctx.request?.method ?? null,
+		route,
+		statusCode,
+		durationMs: getDurationMs(startedAt),
+		userAgent: ctx.request?.headers.get("user-agent") ?? null,
+		forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
+		realIp: ctx.request?.headers.get("x-real-ip") ?? null,
+	};
+};
+
+const getPaymentIntentApiEventMeta = (
+	event?: {
+		id: string;
+		type: string;
+		object_type: string | null;
+		object_id: string | null;
+		api_version: string;
+	} | null,
+): PaymentIntentApiEventMeta | null =>
+	event
+		? {
+				id: event.id,
+				type: event.type,
+				objectType: event.object_type,
+				objectId: event.object_id,
+				apiVersion: event.api_version,
+			}
+		: null;
+
+const getPaymentIntentErrorMeta = (
+	error: unknown,
+): PaymentIntentErrorEventMeta => {
+	if (error instanceof ApiError) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: error.errorCode,
+			statusCode: Number(error.statusCode),
+		};
+	}
+
+	if (error instanceof Error) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: "INTERNAL_SERVER_ERROR",
+			statusCode: 500,
+		};
+	}
+
+	return {
+		name: "Error",
+		message: String(error),
+		code: "INTERNAL_SERVER_ERROR",
+		statusCode: 500,
+	};
+};
+
+const emitPaymentIntentFailure = (
+	ctx: PaymentIntentRouteContext,
+	options: {
+		type: string;
+		route: string;
+		startedAt: number;
+		error: unknown;
+		paymentIntentId?: string | null;
+		input?: Record<string, unknown>;
+	},
+) => {
+	const errorMeta = getPaymentIntentErrorMeta(options.error);
+
+	emitEvent(ctx.context, {
+		type: options.type,
+		data: buildEventData({
+			domain: "payment_intent",
+			action: options.type.replace(/^payment_intent\./, ""),
+			outcome: "failed",
+			resource: options.paymentIntentId
+				? { id: options.paymentIntentId }
+				: null,
+			request: getPaymentIntentRequestMeta(
+				ctx,
+				options.route,
+				options.startedAt,
+				errorMeta.statusCode,
+			),
+			details: {
+				input: options.input ?? null,
+			},
+			error: errorMeta,
+		}),
+	});
+};
+
+const requirePaymentQueues = (
+	ctx: PaymentIntentRouteContext,
+): InternalQueues => {
+	const queues = ctx.context.internalQueues;
+
+	if (!queues) {
+		throw new ApiError(
+			"Payment queues are not configured",
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+	}
+
+	return queues;
+};
+
+const requireApiEvent = (
+	event: PaymentIntentApiEventMeta | null,
+): PaymentIntentApiEventMeta => {
+	if (!event) {
+		throw new Error("Expected payment intent API event to exist");
+	}
+
+	return event;
+};
+
+const getPaymentIntentAuditContext = (
+	ctx: PaymentIntentRouteContext,
+	apiVersion: string,
+) => {
+	return {
+		api_version: apiVersion,
+		ip_address:
+			ctx.request?.headers.get("x-forwarded-for") ??
+			ctx.request?.headers.get("x-real-ip") ??
+			undefined,
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+		...(ctx.context.requestId
+			? { metadata: { request_id: ctx.context.requestId } }
+			: {}),
+	};
+};
+
+const recoverPaymentIntentInitiationFailure = async (
+	ctx: PaymentIntentRouteContext,
+	paymentIntentId: string,
+	error: unknown,
+) => {
+	const message =
+		error instanceof Error
+			? error.message
+			: "Failed to initiate provider payment.";
+
+	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+		paymentIntentId,
+		[PaymentIntentStatus.PROCESSING],
+		{
+			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			last_error: {
+				code: "PAYMENT_INITIATION_FAILED",
+				message,
+				timestamp: new Date().toISOString(),
+			},
+		},
+	);
+};
+
+export const createPaymentIntent = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents",
+		{
+			method: "POST",
+			operationId: "createPaymentIntent",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: paymentIntentCreateRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PaymentIntentCreateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Create a payment intent to initiate a mobile money payment. " +
+						"The payment intent starts in REQUIRES_CONFIRMATION status and must be " +
+						"confirmed via POST /payment_intents/:id/confirm to trigger the STK push.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									required: ["amount", "phone_number", "customer_id"],
+									properties: {
+										amount: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Amount in the smallest currency unit (e.g. cents). Must be positive.",
+										},
+										currency: {
+											type: "string",
+											enum: ["KES"],
+											default: "KES",
+											description:
+												"Three-letter currency code. Currently only KES is supported.",
+										},
+										phone_number: {
+											type: "string",
+											pattern: "^\\+254\\d{9}$",
+											description:
+												"Kenyan phone number in E.164 format (e.g. +254712345678)",
+										},
+										customer_id: {
+											type: "string",
+											format: "uuid",
+											description: "ID of the customer making this payment",
+										},
+										provider: {
+											type: "string",
+											enum: [PaymentProviders.DARAJA],
+											default: PaymentProviders.DARAJA,
+											description: "Mobile money provider to use",
+										},
+										description: {
+											type: "string",
+											description:
+												"Arbitrary description for this payment intent",
+										},
+										subscription_id: {
+											type: "string",
+											format: "uuid",
+											description:
+												"ID of the subscription this payment is for, if applicable",
+										},
+										invoice_id: {
+											type: "string",
+											format: "uuid",
+											description:
+												"ID of the invoice this payment is for, if applicable",
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: { type: "string" },
+											description: "Arbitrary key-value pairs",
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"201": {
+							description: "Payment intent created successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+										"INVALID_FIELD_TYPE",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Referenced resource not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										[
+											"INVALID_AMOUNT",
+											"INVALID_PHONE_NUMBER",
+											"INVALID_UUID",
+											"INVALID_PROVIDER",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const {
+				amount,
+				currency,
+				phone_number,
+				customer_id,
+				provider,
+				description,
+				subscription_id,
+				invoice_id,
+				metadata,
+			} = ctx.body;
+			let acquiredIdempotencyRecordId: string | null = null;
+			let acquiredIdempotencyRequestHash: string | null = null;
+			let acquiredIdempotencyLockToken: number | null = null;
+			let idempotencyKey = "";
+
+			try {
+				const customer =
+					await ctx.context.internalAdapter.findCustomerById(customer_id);
+				if (!customer) {
+					throw new ApiError(
+						`Customer ${customer_id} not found`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
+				if (subscription_id) {
+					const subscription =
+						await ctx.context.internalAdapter.findSubscriptionById(
+							subscription_id,
+						);
+					if (!subscription) {
+						throw new ApiError(
+							`Subscription ${subscription_id} not found`,
+							"SUBSCRIPTION_NOT_FOUND",
+							404,
+						);
+					}
+				}
+
+				if (invoice_id) {
+					const invoice =
+						await ctx.context.internalAdapter.findInvoiceById(invoice_id);
+					if (!invoice) {
+						throw new ApiError(
+							`Invoice ${invoice_id} not found`,
+							"INVOICE_NOT_FOUND",
+							404,
+						);
+					}
+				}
+
+				idempotencyKey =
+					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+				const idempotencyScope = `payment_intent.create:${customer_id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					amount,
+					currency,
+					customer_id,
+					phone_number,
+					provider,
+					description: description ?? null,
+					subscription_id: subscription_id ?? null,
+					invoice_id: invoice_id ?? null,
+					metadata: metadata ?? null,
+				});
+
+				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+
+				if (idempotency.kind === "completed") {
+					return ctx.json(idempotency.response as Record<string, unknown>, {
+						status: idempotency.record.response_status ?? 201,
+					});
+				}
+				throwForReplay(idempotency);
+				acquiredIdempotencyRecordId = idempotency.record.id;
+				acquiredIdempotencyRequestHash = requestHash;
+				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () => {
+							return ctx.context.internalAdapter.createPaymentIntent({
+								amount,
+								currency: currency as Currency,
+								phone_number,
+								customer_id,
+								provider: provider as Providers,
+								description,
+								subscription_id,
+								invoice_id,
+								idempotency_key: idempotencyKey,
+								metadata,
+							});
+						},
+						event: (paymentIntent) => ({
+							type: EventsEnum.PAYMENT_INTENT_CREATED,
+							data: { payment_intent: paymentIntent },
+							object_type: "payment_intent",
+							object_id: paymentIntent.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_CREATED,
+								paymentIntent.id,
+							),
+						}),
+						afterEvent: async ({ result: paymentIntent, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CREATE,
+								actor_type: AuditActor.API,
+								object_type: "payment_intent",
+								object_id: paymentIntent.id,
+								changes: { after: paymentIntent },
+								...getPaymentIntentAuditContext(ctx, event.api_version),
+							});
+							// Runs inside the same transaction, so the intent and its
+							// idempotency completion commit atomically — a crash can't leave
+							// a committed intent behind a pending record a retry re-executes.
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquiredIdempotencyRecordId!,
+								lockToken: acquiredIdempotencyLockToken!,
+								responseBody: paymentIntent,
+								responseStatus: 201,
+							});
+						},
+					},
+				);
+				acquiredIdempotencyRecordId = null;
+				acquiredIdempotencyRequestHash = null;
+				acquiredIdempotencyLockToken = null;
+
+				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "payment_intent.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "payment_intent.created",
+							data: buildEventData({
+								domain: "payment_intent",
+								action: "created",
+								resource: result,
+								request: getPaymentIntentRequestMeta(
+									ctx,
+									"/payment_intents",
+									startedAt,
+									201,
+								),
+								apiEvent,
+								related: {
+									customerId: customer_id,
+									subscriptionId: subscription_id ?? null,
+									invoiceId: invoice_id ?? null,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				// Idempotency backstop: a concurrent replay that took over the pending
+				// record can race us to the `payment_intent_idempotency_key_idx` unique.
+				// Re-read the winner's intent and return it instead of erroring.
+				if (
+					isUniqueConstraintViolation(error) &&
+					error instanceof Error &&
+					error.message.includes("payment_intent_idempotency_key_idx")
+				) {
+					// The idempotency scope is per-customer (`payment_intent.create:${customer_id}`)
+					// but the `payment_intent.idempotency_key` column unique is global. Only return
+					// the raced intent to the customer that actually owns it — otherwise a second
+					// customer reusing the key would receive the first customer's intent.
+					const existing =
+						await ctx.context.internalAdapter.findPaymentIntentByIdempotencyKey(
+							idempotencyKey,
+						);
+					const sameCustomer =
+						existing != null &&
+						stripPrefix(existing.customer_id) === stripPrefix(customer_id);
+
+					if (sameCustomer) {
+						// Complete the pending record we acquired so a later retry of this
+						// scope+key replays the completed response instead of hitting an
+						// in-progress error until expiry. Runs outside a transaction, which
+						// is acceptable for this backstop.
+						if (acquiredIdempotencyRecordId) {
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: acquiredIdempotencyRecordId,
+								lockToken: acquiredIdempotencyLockToken!,
+								responseBody: existing,
+								responseStatus: 201,
+							});
+							acquiredIdempotencyRecordId = null;
+							acquiredIdempotencyRequestHash = null;
+							acquiredIdempotencyLockToken = null;
+						}
+						return ctx.json(existing as Record<string, unknown>, {
+							status: 201,
+						});
+					}
+
+					// Different customer (or the winner is no longer readable): fail the
+					// acquired record and reject without revealing the other intent.
+					if (acquiredIdempotencyRecordId) {
+						await failIdempotencyRecord(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							errorBody: {
+								message: "idempotency key already in use",
+							},
+						});
+						acquiredIdempotencyRecordId = null;
+						acquiredIdempotencyRequestHash = null;
+						acquiredIdempotencyLockToken = null;
+					}
+					throw new IdempotencyKeyReuseError(
+						`payment_intent.create:${customer_id}`,
+					);
+				}
+
+				if (acquiredIdempotencyRecordId && acquiredIdempotencyRequestHash) {
+					await failIdempotencyRecord(ctx.context, {
+						recordId: acquiredIdempotencyRecordId,
+						lockToken: acquiredIdempotencyLockToken!,
+						errorBody: {
+							message: error instanceof Error ? error.message : String(error),
+						},
+					});
+				}
+
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.create_failed",
+					route: "/payment_intents",
+					startedAt,
+					error,
+					input: {
+						amount,
+						currency,
+						phone_number,
+						customer_id,
+						provider,
+						description: description ?? null,
+						subscription_id: subscription_id ?? null,
+						invoice_id: invoice_id ?? null,
+						metadata: metadata ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/:id",
+		{
+			method: "GET",
+			operationId: "retrievePaymentIntent",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					description:
+						"Retrieve a payment intent by its ID. Returns the full payment intent " +
+						"object including current status, provider details, and any errors.",
+					responses: {
+						"200": {
+							description: "Payment intent retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentResponseOpenApiSchema,
+								},
+							},
+						},
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+
+			try {
+				const paymentIntent =
+					await ctx.context.internalAdapter.findPaymentIntentById(id);
+				if (!paymentIntent) {
+					throw new ApiError(
+						`Payment intent ${id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				emitEvent(ctx.context, {
+					type: "payment_intent.retrieved",
+					data: buildEventData({
+						domain: "payment_intent",
+						action: "retrieved",
+						resource: paymentIntent,
+						request: getPaymentIntentRequestMeta(
+							ctx,
+							"/payment_intents/:id",
+							startedAt,
+							200,
+						),
+					}),
+				});
+
+				return ctx.json(paymentIntent, { status: 200 });
+			} catch (error) {
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.retrieve_failed",
+					route: "/payment_intents/:id",
+					startedAt,
+					error,
+					paymentIntentId: id,
+				});
+				throw error;
+			}
+		},
+	);
+export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/:id",
+		{
+			method: "PUT",
+			operationId: "updatePaymentIntent",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			body: paymentIntentUpdateRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PaymentIntentUpdateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Update a payment intent. Only payment intents with status " +
+						"REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED can be updated. " +
+						"Once processing begins or the payment intent reaches a terminal state, it is immutable.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										amount: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Updated amount in the smallest currency unit. Must be positive.",
+										},
+										phone_number: {
+											type: "string",
+											pattern: "^\\+254\\d{9}$",
+											description:
+												"Updated Kenyan phone number in E.164 format",
+										},
+										description: {
+											type: "string",
+											description: "Updated description",
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: { type: "string" },
+											description:
+												"Updated metadata. This replaces the entire metadata object.",
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Payment intent updated successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description:
+								"Invalid request body or payment intent cannot be updated in its current status",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+										"INVALID_FIELD_TYPE",
+										"PAYMENT_INTENT_NOT_UPDATABLE",
+										"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+										"PAYMENT_INTENT_ALREADY_CANCELED",
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										"NO_FIELDS_PROVIDED",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["INVALID_AMOUNT", "INVALID_PHONE_NUMBER"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+			const { amount, phone_number, description, metadata } = ctx.body;
+
+			try {
+				const existing =
+					await ctx.context.internalAdapter.findPaymentIntentById(id);
+				if (!existing) {
+					throw new ApiError(
+						`Payment intent ${id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+					type: "UPDATE",
+				});
+
+				const updateData: {
+					amount?: number;
+					phone_number?: string;
+					description?: string;
+					metadata?: Metadata;
+				} = {};
+				if (amount !== undefined) updateData.amount = amount;
+				if (phone_number !== undefined) updateData.phone_number = phone_number;
+				if (description !== undefined) updateData.description = description;
+				if (metadata !== undefined) updateData.metadata = metadata;
+
+				const previousAttributes: Record<string, unknown> = {};
+				if (amount !== undefined) previousAttributes.amount = existing.amount;
+				if (phone_number !== undefined)
+					previousAttributes.phone_number = existing.phone_number;
+				if (description !== undefined)
+					previousAttributes.description = existing.description;
+				if (metadata !== undefined)
+					previousAttributes.metadata = existing.metadata;
+
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							const updated =
+								await ctx.context.internalAdapter.updatePaymentIntentIfUpdatable(
+									id,
+									updateData,
+								);
+
+							if (!updated) {
+								const current =
+									await ctx.context.internalAdapter.findPaymentIntentById(id);
+								if (current) {
+									transitionPaymentIntent(
+										current.status as PaymentIntentStatus,
+										{ type: "UPDATE" },
+									);
+								}
+								throw new ApiError(
+									`Payment intent ${id} was modified concurrently and can no longer be updated`,
+									"PAYMENT_INTENT_NOT_UPDATABLE",
+									400,
+								);
+							}
+
+							return updated;
+						},
+						event: (paymentIntent) => ({
+							type: EventsEnum.PAYMENT_INTENT_UPDATED,
+							data: {
+								payment_intent: paymentIntent,
+								previous_attributes: previousAttributes,
+							},
+							object_type: "payment_intent",
+							object_id: id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_UPDATED,
+								id,
+							),
+						}),
+						afterEvent: async ({ event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "payment_intent",
+								object_id: id,
+								changes: {
+									before: previousAttributes,
+									after: updateData,
+								},
+								...getPaymentIntentAuditContext(ctx, event.api_version),
+							});
+						},
+					},
+				);
+
+				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "payment_intent.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "payment_intent.updated",
+							data: buildEventData({
+								domain: "payment_intent",
+								action: "updated",
+								resource: result,
+								request: getPaymentIntentRequestMeta(
+									ctx,
+									"/payment_intents/:id",
+									startedAt,
+									200,
+								),
+								apiEvent,
+								details: {
+									previousAttributes,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.update_failed",
+					route: "/payment_intents/:id",
+					startedAt,
+					error,
+					paymentIntentId: id,
+					input: {
+						amount: amount ?? null,
+						phone_number: phone_number ?? null,
+						description: description ?? null,
+						metadata: metadata ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+export const listPaymentIntents = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents",
+		{
+			method: "GET",
+			operationId: "listPaymentIntents",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: paymentIntentListRequestSchema,
+			metadata: {
+				$Infer: {
+					query: {} as PaymentIntentListRequest,
+				},
+				openapi: openapi({
+					description:
+						"List payment intents with optional filtering by customer and status. " +
+						"Results are sorted by creation date descending and support cursor-based pagination.",
+					parameters: [
+						{
+							name: "customer_id",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+							description: "Filter by customer ID",
+						},
+						{
+							name: "status",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: [
+									"REQUIRES_CONFIRMATION",
+									"PROCESSING",
+									"REQUIRES_ACTION",
+									"SUCCEEDED",
+									"FAILED",
+									"CANCELED",
+								],
+							},
+							description: "Filter by payment intent status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: "10",
+							},
+							description: "Number of results to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+							description:
+								"Cursor for forward pagination. Returns results after this payment intent ID.",
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+							description:
+								"Cursor for backward pagination. Returns results before this payment intent ID. " +
+								"Mutually exclusive with starting_after.",
+						},
+					],
+					responses: {
+						"200": {
+							description: "Payment intents retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentListResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid query parameters",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_FIELD_TYPE",
+										"MUTUALLY_EXCLUSIVE_PARAMS",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["INVALID_UUID", "INVALID_LIMIT", "INVALID_STATUS"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { customer_id, status, limit, starting_after, ending_before } =
+				ctx.query;
+
+			try {
+				const result = await ctx.context.internalAdapter.listPaymentIntents(
+					limit,
+					starting_after,
+					ending_before,
+					{
+						customer_id: customer_id,
+						status: status as PaymentIntentStatus,
+					},
+				);
+
+				emitEvent(ctx.context, {
+					type: "payment_intent.listed",
+					data: buildEventData({
+						domain: "payment_intent",
+						action: "listed",
+						request: getPaymentIntentRequestMeta(
+							ctx,
+							"/payment_intents",
+							startedAt,
+							200,
+						),
+						details: {
+							filters: {
+								customer_id: customer_id ?? null,
+								status: status ?? null,
+								limit,
+								starting_after: starting_after ?? null,
+								ending_before: ending_before ?? null,
+							},
+							count: result.data.length,
+							has_more: result.has_more,
+						},
+					}),
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.list_failed",
+					route: "/payment_intents",
+					startedAt,
+					error,
+					input: {
+						customer_id: customer_id ?? null,
+						status: status ?? null,
+						limit,
+						starting_after: starting_after ?? null,
+						ending_before: ending_before ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/:id/confirm",
+		{
+			method: "POST",
+			operationId: "confirmPaymentIntent",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: paymentIntentConfirmRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PaymentIntentConfirmRequest,
+				},
+				openapi: openapi({
+					description:
+						"Confirm a payment intent and trigger the mobile money STK push to the customer's phone. " +
+						"The payment intent must be in REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED status. " +
+						"Optionally override the phone number for this confirmation. " +
+						"After confirmation, the status transitions to PROCESSING.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										phone_number: {
+											type: "string",
+											pattern: "^\\+254\\d{9}$",
+											description:
+												"Optional phone number override for this confirmation. " +
+												"If not provided, uses the phone number from the payment intent.",
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description:
+								"Payment intent confirmed and STK push initiated. Status is now PROCESSING.",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description:
+								"Payment intent cannot be confirmed in its current status",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+										"PAYMENT_INTENT_ALREADY_CANCELED",
+										"INVALID_PHONE_NUMBER",
+										"PAYMENT_PROVIDER_NOT_SUPPORTED",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["INVALID_PHONE_NUMBER"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+			const { phone_number } = ctx.body;
+			let acquiredIdempotencyRecordId: string | null = null;
+			let acquiredIdempotencyLockToken: number | null = null;
+			try {
+				const existing =
+					await ctx.context.internalAdapter.findPaymentIntentById(id);
+				if (!existing) {
+					throw new ApiError(
+						`Payment intent ${id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				const previousStatus = existing.status;
+				const idempotencyKey =
+					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+				const idempotencyScope = `payment_intent.confirm:${id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					payment_intent_id: id,
+					phone_number: phone_number ?? null,
+				});
+
+				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+
+				if (idempotency.kind === "completed") {
+					return ctx.json(idempotency.response as Record<string, unknown>, {
+						status: idempotency.record.response_status ?? 200,
+					});
+				}
+				throwForReplay(idempotency);
+				acquiredIdempotencyRecordId = idempotency.record.id;
+				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+					type: "CONFIRM",
+				});
+
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							if (phone_number) {
+								await ctx.context.internalAdapter.updatePaymentIntent(id, {
+									phone_number,
+								});
+							}
+							const confirmed =
+								await ctx.context.internalAdapter.confirmPaymentIntent(id);
+
+							if (!confirmed) {
+								const current =
+									await ctx.context.internalAdapter.findPaymentIntentById(id);
+								if (current) {
+									transitionPaymentIntent(
+										current.status as PaymentIntentStatus,
+										{ type: "CONFIRM" },
+									);
+								}
+								throw new ApiError(
+									`Payment intent ${id} was confirmed concurrently`,
+									"PAYMENT_INTENT_ALREADY_PROCESSING",
+									409,
+								);
+							}
+
+							return confirmed;
+						},
+						event: (paymentIntent) => ({
+							type: EventsEnum.PAYMENT_INTENT_UPDATED,
+							data: {
+								payment_intent: paymentIntent,
+								previous_attributes: {
+									status: previousStatus,
+									...(phone_number
+										? { phone_number: existing.phone_number }
+										: {}),
+								},
+							},
+							object_type: "payment_intent",
+							object_id: id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_UPDATED,
+								id,
+							),
+						}),
+						afterEvent: async ({ result: paymentIntent, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "payment_intent",
+								object_id: id,
+								changes: {
+									before: {
+										status: previousStatus,
+										...(phone_number
+											? { phone_number: existing.phone_number }
+											: {}),
+									},
+									after: {
+										status: paymentIntent.status,
+										...(phone_number ? { phone_number } : {}),
+									},
+								},
+								...getPaymentIntentAuditContext(ctx, event.api_version),
+							});
+						},
+					},
+				);
+
+				try {
+					await initiateProviderPayment(requirePaymentQueues(ctx), result);
+				} catch (error) {
+					await recoverPaymentIntentInitiationFailure(ctx, id, error);
+					throw error;
+				}
+
+				await completeIdempotencyRecord(ctx.context, {
+					recordId: acquiredIdempotencyRecordId!,
+					lockToken: acquiredIdempotencyLockToken!,
+					responseBody: result,
+					responseStatus: 200,
+				});
+				acquiredIdempotencyRecordId = null;
+				acquiredIdempotencyLockToken = null;
+
+				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "payment_intent.confirm",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "payment_intent.confirmed",
+							data: buildEventData({
+								domain: "payment_intent",
+								action: "confirmed",
+								resource: result,
+								request: getPaymentIntentRequestMeta(
+									ctx,
+									"/payment_intents/:id/confirm",
+									startedAt,
+									200,
+								),
+								apiEvent,
+								details: {
+									previousStatus,
+									phone_number_override: phone_number ?? null,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				if (acquiredIdempotencyRecordId) {
+					await failIdempotencyRecord(ctx.context, {
+						recordId: acquiredIdempotencyRecordId,
+						lockToken: acquiredIdempotencyLockToken!,
+						errorBody: {
+							message: error instanceof Error ? error.message : String(error),
+						},
+					});
+				}
+
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.confirm_failed",
+					route: "/payment_intents/:id/confirm",
+					startedAt,
+					error,
+					paymentIntentId: id,
+					input: {
+						phone_number: phone_number ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelPaymentIntent",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: paymentIntentCancelRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PaymentIntentCancelRequest,
+				},
+				openapi: openapi({
+					description:
+						"Cancel a payment intent. Payment intents can be canceled from " +
+						"REQUIRES_CONFIRMATION, REQUIRES_ACTION, PROCESSING, or FAILED status. " +
+						"Payment intents that have already SUCCEEDED or been CANCELED cannot be canceled. " +
+						"Canceling a PROCESSING payment intent is best-effort: The mobile money " +
+						"provider may still complete the transaction.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										cancellation_reason: {
+											type: "string",
+											description:
+												"Optional reason for cancellation, stored in metadata for auditing",
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description:
+								"Payment intent canceled successfully. Status is now CANCELED.",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: paymentIntentResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description:
+								"Payment intent cannot be canceled in its current status",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+										"PAYMENT_INTENT_ALREADY_CANCELED",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const { id } = ctx.params;
+			const { cancellation_reason } = ctx.body;
+
+			try {
+				const existing =
+					await ctx.context.internalAdapter.findPaymentIntentById(id);
+				if (!existing) {
+					throw new ApiError(
+						`Payment intent ${id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				const previousStatus = existing.status;
+
+				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+					type: "CANCEL",
+				});
+
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							const canceled =
+								await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+									id,
+									[previousStatus as PaymentIntentStatus],
+									{
+										status: PaymentIntentStatus.CANCELED,
+										canceled_at: new Date(),
+										metadata: {
+											...(existing.metadata as Metadata),
+											canceled_from_status: previousStatus,
+											...(cancellation_reason ? { cancellation_reason } : {}),
+										},
+									},
+								);
+
+							if (!canceled) {
+								const current =
+									await ctx.context.internalAdapter.findPaymentIntentById(id);
+								if (!current) {
+									throw new ApiError(
+										`Payment intent ${id} not found`,
+										"PAYMENT_INTENT_NOT_FOUND",
+										404,
+									);
+								}
+								transitionPaymentIntent(current.status as PaymentIntentStatus, {
+									type: "CANCEL",
+								});
+								throw new ApiError(
+									`Payment intent ${id} changed from ${previousStatus} to ${current.status}; retry cancellation`,
+									"PAYMENT_INTENT_STATUS_CHANGED",
+									409,
+								);
+							}
+
+							return canceled;
+						},
+						event: (paymentIntent) => ({
+							type: EventsEnum.PAYMENT_INTENT_CANCELED,
+							data: { payment_intent: paymentIntent },
+							object_type: "payment_intent",
+							object_id: id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_CANCELED,
+								id,
+							),
+						}),
+						afterEvent: async ({ event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CANCEL,
+								actor_type: AuditActor.API,
+								object_type: "payment_intent",
+								object_id: id,
+								changes: {
+									before: { status: previousStatus },
+									after: {
+										status: PaymentIntentStatus.CANCELED,
+										...(cancellation_reason ? { cancellation_reason } : {}),
+									},
+								},
+								...getPaymentIntentAuditContext(ctx, event.api_version),
+							});
+						},
+					},
+				);
+
+				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "payment_intent.cancel",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "payment_intent.canceled",
+							data: buildEventData({
+								domain: "payment_intent",
+								action: "canceled",
+								resource: result,
+								request: getPaymentIntentRequestMeta(
+									ctx,
+									"/payment_intents/:id/cancel",
+									startedAt,
+									200,
+								),
+								apiEvent,
+								details: {
+									previousStatus,
+									cancellation_reason: cancellation_reason ?? null,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.cancel_failed",
+					route: "/payment_intents/:id/cancel",
+					startedAt,
+					error,
+					paymentIntentId: id,
+					input: {
+						cancellation_reason: cancellation_reason ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+
+export const receiveDarajaCallback = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/callback",
+		{
+			method: "POST",
+			operationId: "receiveDarajaCallback",
+			use: [requestIdMiddleware, rateLimiter.create],
+			body: z.unknown(),
+			metadata: {
+				SERVER_ONLY: true,
+				openapi: openapi({
+					description: "Receive asynchronous Daraja callback payloads.",
+					responses: {
+						"200": {
+							description: "Callback accepted successfully",
+							headers: { ...commonHeaders },
+						},
+						"400": {
+							description: "Invalid callback payload",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			try {
+				const requestHeaders = ctx.request?.headers;
+				const clientIp = requestHeaders
+					? getTrustedRequestIp(requestHeaders, {
+							trustedIpHeaders: ctx.context.options.trustedIpHeaders,
+						})
+					: null;
+				if (!clientIp) {
+					throw new ApiError(
+						"Could not determine callback source IP",
+						"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+						403,
+					);
+				}
+
+				if (!isAllowedDarajaCallbackIp(clientIp)) {
+					throw new ApiError(
+						`Forbidden callback source IP: ${clientIp}`,
+						"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
+						403,
+					);
+				}
+
+				// Defense-in-depth on top of the IP allowlist: STK callbacks are
+				// delivered to a per-transaction URL we signed. Enforce that token —
+				// scoped to STK callbacks so the shared route still accepts
+				// transaction-status/reversal/c2b results (which carry no token), and
+				// active only when a callback secret is configured (opt-in).
+				const callbackTokenSecret = getCallbackTokenSecret();
+				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
+					const rawUrl = ctx.request?.url;
+					const callbackToken = rawUrl
+						? new URL(rawUrl).searchParams.get("t")
+						: null;
+					// Bind the token to the intent the body names: resolve the callback's
+					// CheckoutRequestID to our intent and require the token to attest to
+					// that same intent id. This blocks replaying a token minted for one
+					// intent against a forged callback for another.
+					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
+					const boundIntent = checkoutRequestId
+						? await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
+								checkoutRequestId,
+							)
+						: null;
+					if (
+						checkStkCallbackToken(
+							ctx.body,
+							callbackToken,
+							callbackTokenSecret,
+							boundIntent?.id ?? null,
+						)
+					) {
+						throw new ApiError(
+							"Invalid or missing callback token",
+							"DARAJA_CALLBACK_TOKEN_INVALID",
+							403,
+						);
+					}
+				}
+
+				emitEvent(ctx.context, {
+					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.received`,
+					data: buildEventData({
+						domain: PaymentProviders.DARAJA.toLowerCase(),
+						action: "callback.received",
+						resource: {
+							provider: PaymentProviders.DARAJA,
+						},
+						request: {
+							requestId: ctx.context.requestId ?? null,
+							method: ctx.request?.method ?? null,
+							route: "/payment_intents/callback",
+							statusCode: 200,
+							durationMs: getDurationMs(startedAt),
+							userAgent: ctx.request?.headers.get("user-agent") ?? null,
+						},
+						related: {
+							clientIp,
+						},
+					}),
+				});
+
+				const result = await processDarajaCallback(ctx.context, ctx.body);
+
+				emitEvent(ctx.context, {
+					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.processed`,
+					data: buildEventData({
+						domain: PaymentProviders.DARAJA.toLowerCase(),
+						action: "callback.processed",
+						resource: {
+							provider: PaymentProviders.DARAJA,
+						},
+						request: {
+							requestId: ctx.context.requestId ?? null,
+							method: ctx.request?.method ?? null,
+							route: "/payment_intents/callback",
+							statusCode: 200,
+							durationMs: getDurationMs(startedAt),
+							userAgent: ctx.request?.headers.get("user-agent") ?? null,
+						},
+						related: {
+							clientIp,
+						},
+						details: result,
+					}),
+				});
+
+				if (result.kind === "c2b") {
+					return ctx.json(result.validation_response, { status: 200 });
+				}
+
+				return ctx.json(
+					{ ResultCode: 0, ResultDesc: "Accepted" },
+					{ status: 200 },
+				);
+			} catch (error) {
+				emitEvent(ctx.context, {
+					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.failed`,
+					data: buildEventData({
+						domain: PaymentProviders.DARAJA.toLowerCase(),
+						action: "callback.failed",
+						outcome: "failed",
+						request: {
+							requestId: ctx.context.requestId ?? null,
+							method: ctx.request?.method ?? null,
+							route: "/payment_intents/callback",
+							statusCode:
+								error instanceof ApiError ? Number(error.statusCode) : 500,
+							durationMs: getDurationMs(startedAt),
+							userAgent: ctx.request?.headers.get("user-agent") ?? null,
+						},
+						error: getPaymentIntentErrorMeta(error),
+					}),
+				});
+				throw error;
+			}
+		},
+	);

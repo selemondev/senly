@@ -6,6 +6,8 @@
     "emitDeclarationOnly": false,
     "noEmit": true,
     "paths": {
+      "@/core/*": ["./packages/senly/src/core/*"],
+      "@/test-support/*": ["./packages/senly/tests/support/*"],
       "@/*": ["./packages/schema/src/*"]
     },
     "types": ["node", "bun", "vitest/globals"]

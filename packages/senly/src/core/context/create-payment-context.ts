@@ -1,0 +1,270 @@
+/**
+ * Refactor notes:
+ * - Removed commented-out dead code from context creation.
+ * - Kept payment-context initialization behavior unchanged.
+ */
+
+import { ApiError, SenlyError } from "@senly/errors";
+import { EventsEnum } from "@senly/shared";
+import { env, isDevelopment } from "@senly/std-env";
+import defu from "defu";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { getTables } from "@/core/db/get-tables";
+import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
+import { createRuntimeEvents } from "../runtime/events";
+import { createServiceAppLogger } from "../runtime/logging";
+import type { PaymentContext } from "../types/context";
+import type { DBAdapter } from "../types/db/adapter";
+import type { SenlyOptions } from "../types/init";
+import { getBaseURL } from "../utils/url";
+import { DEFAULT_VERSION } from "../utils/version";
+import { getSenlyVersion } from "./global";
+
+const isLoopbackHost = (value: string): boolean => {
+	return (
+		/^localhost(?::[0-9]{1,5})?$/i.test(value) ||
+		/^127(?:\.\d{1,3}){3}(?::[0-9]{1,5})?$/.test(value) ||
+		/^\[::1\](?::[0-9]{1,5})?$/i.test(value) ||
+		/^::1(?::[0-9]{1,5})?$/i.test(value)
+	);
+};
+
+const normalizeTrustedIpHeaders = (
+	headers?: string[],
+): string[] | undefined => {
+	if (!headers) {
+		return undefined;
+	}
+
+	const normalizedHeaders = headers.map((header) =>
+		header.trim().toLowerCase(),
+	);
+
+	for (const header of normalizedHeaders) {
+		if (!header) {
+			throw new SenlyError(
+				"Invalid trustedIpHeaders value. Header names must be non-empty.",
+			);
+		}
+
+		if (!/^[a-z0-9-]+$/.test(header)) {
+			throw new SenlyError(
+				`Invalid trustedIpHeaders value: '${header}'. Expected a valid header name.`,
+			);
+		}
+	}
+
+	return normalizedHeaders;
+};
+
+const validateTrustedOrigin = (origin: string) => {
+	const allowDevelopmentOrigin = isDevelopment();
+
+	if (origin.includes("://")) {
+		const protocolSeparatorIndex = origin.indexOf("://");
+		const protocol = origin.slice(0, protocolSeparatorIndex);
+		const remainder = origin.slice(protocolSeparatorIndex + 3);
+
+		if (
+			protocol !== "https" &&
+			!(allowDevelopmentOrigin && protocol === "http")
+		) {
+			throw new SenlyError(
+				`Invalid trustedOrigins value: '${origin}'. Expected an https origin pattern.`,
+			);
+		}
+
+		if (!remainder || /[/?#]/.test(remainder)) {
+			throw new SenlyError(
+				`Invalid trustedOrigins value: '${origin}'. Paths, queries, and fragments are not allowed.`,
+			);
+		}
+
+		if (!allowDevelopmentOrigin && isLoopbackHost(remainder)) {
+			throw new SenlyError(
+				`Invalid trustedOrigins value: '${origin}'. Local origins are not allowed.`,
+			);
+		}
+
+		return;
+	}
+
+	if (!allowDevelopmentOrigin && isLoopbackHost(origin)) {
+		throw new SenlyError(
+			`Invalid trustedOrigins value: '${origin}'. Local origins are not allowed.`,
+		);
+	}
+
+	if (!/^[a-z0-9*.-]+(?::[0-9]{1,5})?$/i.test(origin)) {
+		throw new SenlyError(
+			`Invalid trustedOrigins value: '${origin}'. Expected an origin or host pattern.`,
+		);
+	}
+};
+
+const normalizeTrustedOrigins = (origins?: string[]): string[] | undefined => {
+	if (!origins) {
+		return undefined;
+	}
+
+	const normalizedOrigins = origins.map((origin) => origin.trim());
+
+	for (const origin of normalizedOrigins) {
+		if (!origin) {
+			throw new SenlyError(
+				"Invalid trustedOrigins value. Origins must be non-empty.",
+			);
+		}
+
+		validateTrustedOrigin(origin);
+	}
+
+	return normalizedOrigins;
+};
+
+const getKnownEventTypes = (
+	pluginEvents: PaymentContext["pluginEvents"],
+): Set<string> => {
+	const known = new Set<string>(Object.values(EventsEnum));
+
+	for (const declaredEvents of Object.values(pluginEvents)) {
+		for (const definition of Object.values(declaredEvents)) {
+			known.add(definition.name);
+		}
+	}
+
+	return known;
+};
+
+const assertKnownEventType = (
+	pluginEvents: PaymentContext["pluginEvents"],
+	eventType: string,
+	param: string,
+) => {
+	if (!getKnownEventTypes(pluginEvents).has(eventType)) {
+		throw new ApiError(
+			`Invalid event type '${eventType}'`,
+			"INVALID_EVENT_TYPE",
+			422,
+			{ param },
+		);
+	}
+};
+
+const assertKnownEventTypes = (
+	pluginEvents: PaymentContext["pluginEvents"],
+	eventTypes: string[],
+	param: string,
+) => {
+	for (const eventType of eventTypes) {
+		assertKnownEventType(pluginEvents, eventType, param);
+	}
+};
+
+export const createPaymentContext = async <Options extends SenlyOptions>(
+	adapter: DBAdapter<Options>,
+	options: Options,
+): Promise<PaymentContext<Options>> => {
+	if (!options.database) {
+		options = defu(options) as Options;
+	}
+	const baseURL = getBaseURL(options.baseURL, options.basePath);
+
+	const envSecret = env.SENLY_WEBHOOK_SECRET || env.WEBHOOK_SECRET;
+
+	options = {
+		...options,
+		version: options.version ?? DEFAULT_VERSION,
+		secret: options.secret ?? envSecret,
+		baseURL: baseURL ? new URL(baseURL).origin : "",
+		basePath: options.basePath || "/api/billing",
+		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),
+		trustedOrigins: normalizeTrustedOrigins(options.trustedOrigins),
+	};
+
+	const tables = getTables();
+	const appLogger = createServiceAppLogger(options);
+
+	if (!baseURL) {
+		appLogger.logWarning(
+			"Base URL could not be determined. Set a valid base URL using the baseURL config option or the SENLY_URL environment variable. Without this, callbacks and webhooks will not work.",
+			{
+				domain: "runtime",
+				action: "base_url.missing",
+				outcome: "degraded",
+			},
+		);
+	}
+
+	const rawInternalAdapter = createInternalAdapter(
+		adapter as unknown as DBAdapter<SenlyOptions>,
+	);
+
+	const ctx: PaymentContext<Options> = {
+		appName: options.appName || "Senly",
+		baseURL: baseURL || "",
+		tunnelURL: "",
+		version: getSenlyVersion(),
+		options,
+		secret: options.secret!,
+		tables,
+		logger: appLogger,
+		storage: options.storage,
+		runtimeEvents: createRuntimeEvents(),
+		adapter,
+		internalAdapter: {
+			...rawInternalAdapter,
+			createEvent: (async (event) => {
+				assertKnownEventType(ctx.pluginEvents, event.type, "type");
+				const created = await rawInternalAdapter.createEvent(event as never);
+				await queuePluginLifecycleHookForEvent(ctx.plugins, created);
+				return created;
+			}) as typeof rawInternalAdapter.createEvent,
+			createWebhookEndpoint: (async (endpoint) => {
+				assertKnownEventTypes(
+					ctx.pluginEvents,
+					endpoint.enabled_events,
+					"enabled_events",
+				);
+				return rawInternalAdapter.createWebhookEndpoint(endpoint);
+			}) as typeof rawInternalAdapter.createWebhookEndpoint,
+			updateWebhookEndpoint: (async (endpointId, data) => {
+				if (data.enabled_events) {
+					assertKnownEventTypes(
+						ctx.pluginEvents,
+						data.enabled_events,
+						"enabled_events",
+					);
+				}
+
+				return rawInternalAdapter.updateWebhookEndpoint(endpointId, data);
+			}) as typeof rawInternalAdapter.updateWebhookEndpoint,
+			findWebhookEndpointsForEvent: (async (eventType) => {
+				assertKnownEventType(ctx.pluginEvents, eventType, "event_type");
+				return rawInternalAdapter.findWebhookEndpointsForEvent(eventType);
+			}) as typeof rawInternalAdapter.findWebhookEndpointsForEvent,
+		},
+		plugins: [],
+		pluginNamespaces: {},
+		pluginApiNamespaces: {},
+		pluginServerNamespaces: {},
+		pluginSchemas: {},
+		pluginEvents: {},
+		pluginEndpoints: {
+			register() {
+				throw new SenlyError("Plugin endpoints are not initialized yet.");
+			},
+			get() {
+				return null;
+			},
+			require() {
+				throw new SenlyError("Plugin endpoints are not initialized yet.");
+			},
+			has() {
+				return false;
+			},
+		},
+	};
+
+	return ctx;
+};

@@ -1,0 +1,112 @@
+/**
+ * Version snapshot: 2026-08-27
+ * Table: payment_receipts
+ *
+ * Source of truth for `paymentReceiptSchema` at the pre-production 2026-08-27 baseline.
+ */
+import {
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	positive,
+	unique,
+} from "@senly/schema";
+
+export const paymentReceiptSchema = defineTable(
+	"payment_receipts",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		paymentProvider: column
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
+			.default("DARAJA")
+			.notNull(),
+		providerTransactionId: column
+			.string("provider_transaction_id", { length: 255 })
+			.notNull(),
+		paymentReference: column
+			.string("payment_reference", { length: 255 })
+			.notNull(),
+		amount: column.integer("amount").notNull(),
+		currency: column
+			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
+			.default("KES")
+			.notNull(),
+		providerTransactionTime: column
+			.string("provider_transaction_time", { length: 14 })
+			.notNull(),
+		providerRecordedAt: column.timestamptz("provider_recorded_at").notNull(),
+		receiverAccountId: column
+			.string("receiver_account_id", { length: 50 })
+			.notNull(),
+		receiverReference: column.string("receiver_reference", { length: 255 }),
+		accountBalanceSnapshot: column.string("account_balance_snapshot", {
+			length: 255,
+		}),
+		externalReference: column.string("external_reference", { length: 255 }),
+		payerPhoneNumber: column
+			.string("payer_phone_number", { length: 255 })
+			.notNull(),
+		normalizedPayerPhoneNumber: column.string("normalized_payer_phone_number", {
+			length: 20,
+		}),
+		payerPhoneNumberIsMasked: column
+			.boolean("payer_phone_number_is_masked")
+			.default(false)
+			.notNull(),
+		payerFirstName: column.string("payer_first_name", { length: 255 }),
+		payerMiddleName: column.string("payer_middle_name", { length: 255 }),
+		payerLastName: column.string("payer_last_name", { length: 255 }),
+		matchedInvoiceId: column.uuid("matched_invoice_id"),
+		paymentIntentId: column.uuid("payment_intent_id"),
+		transactionRecordId: column.uuid("transaction_record_id"),
+		rawPayload: column.json("raw_payload").notNull(),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+	},
+	(table) => ({
+		paymentReceiptsPaymentReferenceIdxIndex: index(
+			"payment_receipts_payment_reference_idx",
+		).on(table.paymentReference),
+		paymentReceiptsInvoiceIdxIndex: index("payment_receipts_invoice_idx").on(
+			table.matchedInvoiceId,
+		),
+		paymentReceiptsPaymentIntentIdxIndex: index(
+			"payment_receipts_payment_intent_idx",
+		).on(table.paymentIntentId),
+		paymentReceiptsTransactionRecordIdxIndex: index(
+			"payment_receipts_transaction_record_idx",
+		).on(table.transactionRecordId),
+		paymentReceiptsProviderTransactionIdxUnique: unique(
+			"payment_receipts_provider_transaction_idx",
+		).on(table.paymentProvider, table.providerTransactionId),
+		paymentReceiptsAmountCheck: positive(
+			"payment_receipts_amount_check",
+			table.amount,
+		),
+		paymentReceiptsMatchedInvoiceIdInvoicesIdFk0ForeignKey: foreignKey(
+			"payment_receipts_matched_invoice_id_invoices_id_fk_0",
+		)
+			.columns(table.matchedInvoiceId)
+			.references((schema) => schema.invoiceSchema!.id!)
+			.onDelete("set_null"),
+		paymentReceiptsPaymentIntentIdPaymentIntentsIdFk1ForeignKey: foreignKey(
+			"payment_receipts_payment_intent_id_payment_intents_id_fk_1",
+		)
+			.columns(table.paymentIntentId)
+			.references((schema) => schema.paymentIntentSchema!.id!)
+			.onDelete("set_null"),
+		paymentReceiptsTransactionRecordIdTransactionsIdFk2ForeignKey: foreignKey(
+			"payment_receipts_transaction_record_id_transactions_id_fk_2",
+		)
+			.columns(table.transactionRecordId)
+			.references((schema) => schema.transactionSchema!.id!)
+			.onDelete("set_null"),
+	}),
+);

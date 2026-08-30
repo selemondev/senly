@@ -1,0 +1,1197 @@
+/**
+ * Refactor notes:
+ * - Reduced a few small top-level helper functions to shorter equivalents.
+ * - Kept price route behavior unchanged.
+ */
+
+import { ApiError } from "@senly/errors";
+import {
+	AuditAction,
+	AuditActor,
+	Currency,
+	EventsEnum,
+	Model,
+	Price,
+	TransformQuantityRound,
+	UsageAggregation,
+} from "@senly/shared";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import type {
+	SenlyApiEventMeta,
+	SenlyErrorEventMeta,
+	SenlyRequestEventMeta,
+} from "@/core/api/utils/event-schema";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	errorSchema,
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { getDurationMs } from "@/core/api/utils/request-timing";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import type {
+	PriceCreateRequest,
+	PriceDeleteResponse,
+	PriceListRequest,
+	PriceResponse,
+	PriceUpdateRequest,
+} from "@/core/schemas";
+import {
+	priceCreateSchema,
+	priceListSchema,
+	priceUpdateSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+const priceCurrencyEnum = Object.values(Currency) as [string, ...string[]];
+const priceTypeEnum = Object.values(Price) as [string, ...string[]];
+const priceModelEnum = Object.values(Model) as [string, ...string[]];
+const usageAggregationEnum = Object.values(UsageAggregation) as [
+	string,
+	...string[],
+];
+const transformQuantityRoundEnum = Object.values(TransformQuantityRound) as [
+	string,
+	...string[],
+];
+
+const toPriceCurrency = (value: string | undefined): Currency | undefined =>
+	value && priceCurrencyEnum.includes(value) ? (value as Currency) : undefined;
+
+const toPriceType = (value: string | undefined): Price | undefined =>
+	value && priceTypeEnum.includes(value) ? (value as Price) : undefined;
+
+const toPriceModel = (value: string | undefined): Model | undefined =>
+	value && priceModelEnum.includes(value) ? (value as Model) : undefined;
+
+const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		id: { type: "string", format: "uuid" },
+		object: { type: "string", enum: ["price"] },
+		product_id: { type: "string", format: "uuid" },
+		meter_id: { type: "string", nullable: true },
+		unit_amount: { type: "integer", nullable: true },
+		currency: { type: "string", enum: priceCurrencyEnum },
+		type: { type: "string", enum: priceTypeEnum },
+		pricing_model: {
+			type: "string",
+			enum: priceModelEnum,
+		},
+		billing_interval: {
+			type: "string",
+			enum: ["DAY", "WEEK", "MONTH", "YEAR"],
+			nullable: true,
+		},
+		billing_interval_count: { type: "integer", nullable: true },
+		trial_period_days: { type: "integer", nullable: true },
+		usage_aggregation: {
+			type: "string",
+			enum: usageAggregationEnum,
+			nullable: true,
+		},
+		transform_quantity: {
+			type: "object",
+			properties: {
+				divide_by: { type: "number", nullable: true },
+				round: {
+					type: "string",
+					enum: transformQuantityRoundEnum,
+					nullable: true,
+				},
+			},
+			required: ["divide_by", "round"],
+		},
+		active: { type: "boolean" },
+		archived_at: { type: "integer", nullable: true },
+		metadata: {
+			type: "object",
+			additionalProperties: {
+				oneOf: [{ type: "string" }, { type: "number" }],
+			},
+		},
+		created_at: { type: "integer" },
+		updated_at: { type: "integer", nullable: true },
+	},
+	required: [
+		"id",
+		"object",
+		"product_id",
+		"meter_id",
+		"unit_amount",
+		"currency",
+		"type",
+		"pricing_model",
+		"billing_interval",
+		"billing_interval_count",
+		"trial_period_days",
+		"usage_aggregation",
+		"transform_quantity",
+		"active",
+		"archived_at",
+		"metadata",
+		"created_at",
+		"updated_at",
+	],
+};
+
+const priceListResponseOpenApiSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		object: { type: "string", enum: ["list"] },
+		data: {
+			type: "array",
+			items: priceResponseOpenApiSchema,
+		},
+		has_more: { type: "boolean" },
+		url: { type: "string" },
+	},
+	required: ["object", "data", "has_more", "url"],
+};
+
+const priceDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		id: { type: "string", format: "uuid" },
+		object: { type: "string", enum: ["price"] },
+		deleted: { type: "boolean", enum: [true] },
+	},
+	required: ["id", "object", "deleted"],
+};
+
+type PriceRouteContext = {
+	context: PaymentContext & { requestId?: string };
+	request?: Request;
+};
+
+const getPriceRequestMeta = (
+	ctx: PriceRouteContext,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+): SenlyRequestEventMeta => {
+	return {
+		requestId: ctx.context.requestId ?? null,
+		method: ctx.request?.method ?? null,
+		route,
+		statusCode,
+		durationMs: getDurationMs(startedAt),
+		userAgent: ctx.request?.headers.get("user-agent") ?? null,
+		forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
+		realIp: ctx.request?.headers.get("x-real-ip") ?? null,
+	};
+};
+
+const getPriceApiEventMeta = (
+	event?: {
+		id: string;
+		type: string;
+		object_type?: string | null;
+		object_id?: string | null;
+		api_version?: string | null;
+	} | null,
+): SenlyApiEventMeta | null =>
+	event
+		? {
+				id: event.id,
+				type: event.type,
+				objectType: event.object_type ?? null,
+				objectId: event.object_id ?? null,
+				apiVersion: event.api_version ?? null,
+			}
+		: null;
+
+const getPriceErrorMeta = (error: unknown): SenlyErrorEventMeta => {
+	if (error instanceof ApiError) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: error.errorCode,
+			statusCode: Number(error.statusCode),
+		};
+	}
+
+	if (error instanceof Error) {
+		return {
+			name: error.name,
+			message: error.message,
+			code: "INTERNAL_SERVER_ERROR",
+			statusCode: 500,
+		};
+	}
+
+	return {
+		name: "Error",
+		message: String(error),
+		code: "INTERNAL_SERVER_ERROR",
+		statusCode: 500,
+	};
+};
+
+const emitPriceFailure = (
+	ctx: PriceRouteContext,
+	options: {
+		type: string;
+		route: string;
+		startedAt: number;
+		error: unknown;
+		priceId?: string | null;
+		input?: Record<string, unknown>;
+	},
+) => {
+	const errorMeta = getPriceErrorMeta(options.error);
+
+	emitEvent(ctx.context, {
+		type: options.type,
+		data: buildEventData({
+			domain: "price",
+			action: options.type.replace(/^price\./, ""),
+			outcome: "failed",
+			resource: options.priceId ? { id: options.priceId } : null,
+			request: getPriceRequestMeta(
+				ctx,
+				options.route,
+				options.startedAt,
+				errorMeta.statusCode,
+			),
+			details: {
+				input: options.input ?? null,
+			},
+			error: errorMeta,
+		}),
+	});
+};
+
+export const createPrice = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/prices",
+		{
+			method: "POST",
+			operationId: "createPrice",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: priceCreateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PriceCreateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Create a new price for a product. Prices define how much and how often to charge.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										product_id: { type: "string", format: "uuid" },
+										meter_id: {
+											type: "string",
+											description: "Meter ID required for METERED prices",
+										},
+										unit_amount: { type: "integer", minimum: 0 },
+										currency: {
+											type: "string",
+											enum: priceCurrencyEnum,
+											default: Currency.KES,
+										},
+										type: {
+											type: "string",
+											enum: priceTypeEnum,
+											default: Price.ONE_TIME,
+										},
+										pricing_model: {
+											type: "string",
+											enum: priceModelEnum,
+											default: Model.FLAT,
+										},
+										billing_interval: {
+											type: "string",
+											enum: ["DAY", "WEEK", "MONTH", "YEAR"],
+										},
+										billing_interval_count: { type: "integer", minimum: 1 },
+										trial_period_days: { type: "integer", minimum: 0 },
+										usage_aggregation: {
+											type: "string",
+											enum: usageAggregationEnum,
+										},
+										active: { type: "boolean", default: true },
+										transform_quantity: {
+											type: "object",
+											properties: {
+												divide_by: {
+													type: "number",
+													exclusiveMinimum: 0,
+												},
+												round: {
+													type: "string",
+													enum: transformQuantityRoundEnum,
+													default: TransformQuantityRound.UP,
+												},
+											},
+											required: ["divide_by"],
+										},
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												oneOf: [{ type: "string" }, { type: "number" }],
+											},
+										},
+									},
+									required: ["product_id"],
+								},
+							},
+						},
+					},
+					responses: {
+						"201": {
+							description: "Price created successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: priceResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRODUCT_NOT_ACTIVE",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Product not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRODUCT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/prices";
+			const {
+				product_id,
+				meter_id,
+				unit_amount,
+				currency,
+				type,
+				pricing_model,
+				billing_interval,
+				billing_interval_count,
+				trial_period_days,
+				usage_aggregation,
+				active,
+				transform_quantity,
+				metadata,
+			} = ctx.body;
+
+			try {
+				const product =
+					await ctx.context.internalAdapter.findProductById(product_id);
+
+				if (!product) {
+					throw new ApiError(
+						`No product found with id: '${product_id}'`,
+						"PRODUCT_NOT_FOUND",
+						404,
+					);
+				}
+
+				if (!product.active) {
+					throw new ApiError(
+						`Product '${product_id}' is not active`,
+						"PRODUCT_NOT_ACTIVE",
+						400,
+					);
+				}
+
+				const { result, event } = await atomicStateChange<PriceResponse>(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.createPrice({
+								product_id,
+								meter_id,
+								unit_amount,
+								currency,
+								type,
+								pricing_model,
+								billing_interval,
+								billing_interval_count,
+								trial_period_days,
+								usage_aggregation,
+								active,
+								transform_quantity,
+								metadata,
+							}),
+						event: (price) => ({
+							type: EventsEnum.PRICE_CREATED,
+							data: { price },
+							object_type: "price",
+							object_id: price.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PRICE_CREATED,
+								price.id,
+							),
+						}),
+						afterEvent: async ({ result: price, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CREATE,
+								actor_type: AuditActor.API,
+								object_type: "price",
+								object_id: price.id,
+								changes: { after: price },
+								api_version: event.api_version,
+								ip_address:
+									ctx.request?.headers.get("x-forwarded-for") ??
+									ctx.request?.headers.get("x-real-ip") ??
+									undefined,
+								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "price.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "price.created",
+							data: buildEventData({
+								domain: "price",
+								action: "created",
+								resource: result,
+								request: getPriceRequestMeta(ctx, route, startedAt, 201),
+								apiEvent: getPriceApiEventMeta(event),
+								related: {
+									product: {
+										id: product.id,
+										name: product.name,
+									},
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				emitPriceFailure(ctx, {
+					type: "price.create_failed",
+					route,
+					startedAt,
+					error,
+					input: ctx.body,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const retrievePrice = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/prices/:id",
+		{
+			method: "GET",
+			operationId: "retrievePrice",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					description: "Retrieve a price by its ID.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Price retrieved successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: priceResponseOpenApiSchema,
+								},
+							},
+						},
+						"404": {
+							description: "Price not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/prices/:id";
+
+			try {
+				const { id } = ctx.params;
+				const price = await ctx.context.internalAdapter.findPriceById(id);
+
+				if (!price) {
+					throw new ApiError(
+						`No price found with id: '${id}'`,
+						"PRICE_NOT_FOUND",
+						404,
+					);
+				}
+
+				emitEvent(ctx.context, {
+					type: "price.retrieved",
+					data: buildEventData({
+						domain: "price",
+						action: "retrieved",
+						resource: price,
+						request: getPriceRequestMeta(ctx, route, startedAt, 200),
+					}),
+				});
+
+				return ctx.json(price, { status: 200 });
+			} catch (error) {
+				emitPriceFailure(ctx, {
+					type: "price.retrieve_failed",
+					route,
+					startedAt,
+					error,
+					priceId: ctx.params.id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const updatePrice = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/prices/:id",
+		{
+			method: "PUT",
+			operationId: "updatePrice",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			body: priceUpdateSchema,
+			metadata: {
+				$Infer: {
+					body: {} as PriceUpdateRequest,
+				},
+				openapi: openapi({
+					description:
+						"Update an existing price. Only active status and metadata can be modified.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										active: { type: "boolean" },
+										metadata: {
+											type: "object",
+											additionalProperties: {
+												oneOf: [{ type: "string" }, { type: "number" }],
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Price updated successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: priceResponseOpenApiSchema,
+								},
+							},
+						},
+						"404": {
+							description: "Price not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"400": {
+							description: "Price cannot be updated",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_ALREADY_ARCHIVED",
+										"PRODUCT_NOT_ACTIVE",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/prices/:id";
+			const { id } = ctx.params;
+			const { active, metadata } = ctx.body;
+
+			try {
+				const existing = await ctx.context.internalAdapter.findPriceById(id, {
+					includeArchived: true,
+				});
+
+				if (!existing) {
+					throw new ApiError(
+						`No price found with id: '${id}'`,
+						"PRICE_NOT_FOUND",
+						404,
+					);
+				}
+
+				if (existing.archived_at) {
+					throw new ApiError(
+						`Price '${id}' is already archived`,
+						"PRICE_ALREADY_ARCHIVED",
+						400,
+					);
+				}
+
+				if (active === true && existing.active !== true) {
+					const product = await ctx.context.internalAdapter.findProductById(
+						existing.product_id,
+					);
+
+					if (!product) {
+						throw new ApiError(
+							`No product found with id: '${existing.product_id}'`,
+							"PRODUCT_NOT_FOUND",
+							404,
+						);
+					}
+
+					if (!product.active) {
+						throw new ApiError(
+							`Product '${existing.product_id}' is not active`,
+							"PRODUCT_NOT_ACTIVE",
+							400,
+						);
+					}
+				}
+
+				const previousAttributes: Record<string, unknown> = {};
+				if (active !== undefined && active !== existing.active) {
+					previousAttributes.active = existing.active;
+				}
+				if (metadata !== undefined) {
+					previousAttributes.metadata = existing.metadata;
+				}
+
+				const { result, event } = await atomicStateChange<PriceResponse>(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.updatePrice(id, {
+								active,
+								metadata,
+							}),
+						event: (price) => ({
+							type: EventsEnum.PRICE_UPDATED,
+							data: { price, previous_attributes: previousAttributes },
+							object_type: "price",
+							object_id: price.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PRICE_UPDATED,
+								price.id,
+							),
+						}),
+						afterEvent: async ({ result: price, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "price",
+								object_id: price.id,
+								changes: {
+									before: previousAttributes,
+									after: price,
+								},
+								api_version: event.api_version,
+								ip_address:
+									ctx.request?.headers.get("x-forwarded-for") ??
+									ctx.request?.headers.get("x-real-ip") ??
+									undefined,
+								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "price.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "price.updated",
+							data: buildEventData({
+								domain: "price",
+								action: "updated",
+								resource: result,
+								request: getPriceRequestMeta(ctx, route, startedAt, 200),
+								apiEvent: getPriceApiEventMeta(event),
+								details: {
+									previousAttributes,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPriceFailure(ctx, {
+					type: "price.update_failed",
+					route,
+					startedAt,
+					error,
+					priceId: id,
+					input: ctx.body,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const archivePrice = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/prices/:id",
+		{
+			method: "DELETE",
+			operationId: "archivePrice",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					description:
+						"Archive a price. Archived prices can no longer be used for new subscriptions or purchases.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: { type: "string", format: "uuid" },
+						},
+					],
+					responses: {
+						"200": {
+							description: "Price archived successfully",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: priceDeleteResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Price already archived",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_ALREADY_ARCHIVED",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Price not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/prices/:id";
+
+			try {
+				const { id } = ctx.params;
+				const existing = await ctx.context.internalAdapter.findPriceById(id, {
+					includeArchived: true,
+				});
+
+				if (!existing) {
+					throw new ApiError(
+						`No price found with id: '${id}'`,
+						"PRICE_NOT_FOUND",
+						404,
+					);
+				}
+
+				if (existing.archived_at) {
+					throw new ApiError(
+						`Price '${id}' is already archived`,
+						"PRICE_ALREADY_ARCHIVED",
+						400,
+					);
+				}
+
+				const { result, event } = await atomicStateChange<PriceDeleteResponse>(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () => ctx.context.internalAdapter.archivePrice(id),
+						event: () => ({
+							type: EventsEnum.PRICE_DELETED,
+							data: {
+								price: { id, object: "price", deleted: true },
+							},
+							object_type: "price",
+							object_id: id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PRICE_DELETED,
+								id,
+							),
+						}),
+						afterEvent: async ({ result: price, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.DELETE,
+								actor_type: AuditActor.API,
+								object_type: "price",
+								object_id: price.id,
+								changes: { before: existing },
+								api_version: event.api_version,
+								ip_address:
+									ctx.request?.headers.get("x-forwarded-for") ??
+									ctx.request?.headers.get("x-real-ip") ??
+									undefined,
+								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "price.archive",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "price.archived",
+							data: buildEventData({
+								domain: "price",
+								action: "archived",
+								resource: result,
+								request: getPriceRequestMeta(ctx, route, startedAt, 200),
+								apiEvent: getPriceApiEventMeta(event),
+								details: {
+									previous: existing,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPriceFailure(ctx, {
+					type: "price.archive_failed",
+					route,
+					startedAt,
+					error,
+					priceId: ctx.params.id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const listPrices = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/prices",
+		{
+			method: "GET",
+			operationId: "listPrices",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: priceListSchema,
+			metadata: {
+				$Infer: {
+					query: {} as PriceListRequest,
+				},
+				openapi: openapi({
+					description: "List all prices with optional filtering.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: "10",
+							},
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+						{
+							name: "product_id",
+							in: "query",
+							required: false,
+							schema: { type: "string", format: "uuid" },
+						},
+						{
+							name: "active",
+							in: "query",
+							required: false,
+							schema: { type: "boolean" },
+						},
+						{
+							name: "currency",
+							in: "query",
+							required: false,
+							schema: { type: "string", enum: priceCurrencyEnum },
+						},
+						{
+							name: "type",
+							in: "query",
+							required: false,
+							schema: { type: "string", enum: priceTypeEnum },
+						},
+						{
+							name: "pricing_model",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: priceModelEnum,
+							},
+						},
+					],
+					responses: {
+						"200": {
+							description: "A paginated list of prices",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: priceListResponseOpenApiSchema,
+								},
+							},
+						},
+						"422": {
+							description: "Validation failed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"validation_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = Date.now();
+			const route = "/prices";
+			const {
+				limit,
+				starting_after,
+				ending_before,
+				product_id,
+				active,
+				currency,
+				type,
+				pricing_model,
+			} = ctx.query;
+
+			try {
+				const resolvedCurrency = toPriceCurrency(currency);
+				const resolvedType = toPriceType(type);
+				const resolvedPricingModel = toPriceModel(pricing_model);
+
+				const result = await ctx.context.internalAdapter.listPrices(
+					limit,
+					starting_after,
+					ending_before,
+					{
+						product_id,
+						active,
+						currency: resolvedCurrency,
+						type: resolvedType,
+						pricing_model: resolvedPricingModel,
+					},
+				);
+
+				emitEvent(ctx.context, {
+					type: "price.listed",
+					data: buildEventData({
+						domain: "price",
+						action: "listed",
+						request: getPriceRequestMeta(ctx, route, startedAt, 200),
+						details: {
+							filters: {
+								product_id,
+								active,
+								currency: resolvedCurrency,
+								type: resolvedType,
+								pricing_model: resolvedPricingModel,
+								limit,
+								starting_after,
+								ending_before,
+							},
+							summary: {
+								count: result.data.length,
+								hasMore: result.has_more,
+							},
+						},
+					}),
+				});
+
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				emitPriceFailure(ctx, {
+					type: "price.list_failed",
+					route,
+					startedAt,
+					error,
+					input: {
+						product_id,
+						active,
+						currency: toPriceCurrency(currency),
+						type: toPriceType(type),
+						pricing_model: toPriceModel(pricing_model),
+						limit,
+						starting_after,
+						ending_before,
+					},
+				});
+				throw error;
+			}
+		},
+	);

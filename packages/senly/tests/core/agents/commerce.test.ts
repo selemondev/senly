@@ -1,0 +1,213 @@
+import { ApiError } from "@senly/errors";
+import type { Providers } from "@senly/shared";
+import { AgentOrderStatus, Currency, PaymentProviders } from "@senly/shared";
+import { describe, expect, test } from "vitest";
+import {
+	buildAgentQuoteSnapshot,
+	evaluateAgentAuthorizationPolicy,
+} from "@/core/agents/commerce";
+import {
+	getAgentApprovalUpdate,
+	getExpiredAgentOrderUpdate,
+	getInitialAgentOrderState,
+	getRejectedAgentOrderUpdate,
+} from "@/core/agents/order-state-machine";
+import {
+	agentAuthorizationPolicyCreateRequestSchema,
+	agentOrderApproveRequestSchema,
+	agentOrderRejectRequestSchema,
+	agentQuoteCreateRequestSchema,
+} from "@/core/schemas";
+import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
+
+const policy = {
+	active: true,
+	max_amount: 10_000,
+	allowed_providers: [PaymentProviders.DARAJA],
+};
+
+const errorCode = (operation: () => unknown): string | undefined => {
+	try {
+		operation();
+		return undefined;
+	} catch (error) {
+		return error instanceof ApiError ? error.errorCode : undefined;
+	}
+};
+
+describe("agent authorization policy", () => {
+	test("defaults the provider allowlist and quote provider to Daraja", () => {
+		const parsedPolicy = agentAuthorizationPolicyCreateRequestSchema.parse({
+			agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
+			name: "Purchasing limit",
+			max_amount: 10_000,
+		});
+		const quote = agentQuoteCreateRequestSchema.parse({
+			agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
+			authorization_policy_id: "agp_01923f3a-7c2e-7000-8000-000000000002",
+			customer_id: "cus_01923f3a-7c2e-7000-8000-000000000004",
+			line_items: [
+				{
+					price_id: "price_01923f3a-7c2e-7000-8000-000000000003",
+					quantity: 1,
+				},
+			],
+		});
+
+		expect(parsedPolicy.allowed_providers).toEqual([PaymentProviders.DARAJA]);
+		expect(quote.provider).toBe(PaymentProviders.DARAJA);
+		expect(parsedPolicy.required_approvals).toBe(1);
+		expect(parsedPolicy.approval_window_minutes).toBe(1440);
+	});
+
+	test("rejects inactive prices", async () => {
+		const context = {
+			internalAdapter: {
+				findPriceById: async () => ({
+					id: "price_01923f3a-7c2e-7000-8000-000000000003",
+					active: false,
+				}),
+			},
+		} as unknown as PaymentContext;
+
+		try {
+			await buildAgentQuoteSnapshot(context, [
+				{
+					price_id: "price_01923f3a-7c2e-7000-8000-000000000003",
+					quantity: 1,
+				},
+			]);
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).errorCode).toBe("PRICE_NOT_ACTIVE");
+			return;
+		}
+		throw new Error("Expected inactive price rejection");
+	});
+
+	test("requires a policy and always requires human approval", () => {
+		expect(
+			errorCode(() =>
+				evaluateAgentAuthorizationPolicy(
+					{
+						totalAmount: 100,
+						currency: Currency.KES,
+						provider: PaymentProviders.DARAJA,
+					},
+					null,
+				),
+			),
+		).toBe("AGENT_AUTHORIZATION_POLICY_REQUIRED");
+
+		expect(
+			evaluateAgentAuthorizationPolicy(
+				{
+					totalAmount: 100,
+					currency: Currency.KES,
+					provider: PaymentProviders.DARAJA,
+				},
+				policy,
+			),
+		).toEqual({ approvalRequired: true });
+		expect(getInitialAgentOrderState().status).toBe(
+			AgentOrderStatus.REQUIRES_APPROVAL,
+		);
+		expect(() =>
+			agentOrderApproveRequestSchema.parse({
+				approved_by_type: "agent",
+				approved_by_id: "agent-1",
+			}),
+		).toThrow();
+	});
+
+	test("counts distinct attestations before approval and supports rejection or expiry", () => {
+		const order = {
+			status: AgentOrderStatus.REQUIRES_APPROVAL,
+			required_approvals: 2,
+		} as AgentOrderRecord;
+
+		expect(
+			getAgentApprovalUpdate(order, {
+				approval_count: 1,
+				approved_by_id: "operator-1",
+			}),
+		).toEqual({ approval_count: 1 });
+		expect(
+			getAgentApprovalUpdate(order, {
+				approval_count: 2,
+				approved_by_id: "operator-2",
+				approved_at: 100,
+			}),
+		).toEqual({
+			status: AgentOrderStatus.APPROVED,
+			approval_count: 2,
+			approved_at: 100,
+			approved_by_type: "human",
+			approved_by_id: "operator-2",
+		});
+		expect(
+			getRejectedAgentOrderUpdate(order, {
+				rejected_by_id: "operator-3",
+				reason: "Incorrect quantity",
+				rejected_at: 101,
+			}),
+		).toEqual({
+			status: AgentOrderStatus.REJECTED,
+			rejected_at: 101,
+			rejected_by_type: "human",
+			rejected_by_id: "operator-3",
+			rejection_reason: "Incorrect quantity",
+		});
+		expect(getExpiredAgentOrderUpdate(order)).toEqual({
+			status: AgentOrderStatus.EXPIRED,
+		});
+		expect(() =>
+			agentOrderRejectRequestSchema.parse({
+				rejected_by_type: "agent",
+				rejected_by_id: "agent-1",
+				reason: "No",
+			}),
+		).toThrow();
+	});
+
+	test("enforces KES, the provider allowlist, and max amount", () => {
+		expect(
+			errorCode(() =>
+				evaluateAgentAuthorizationPolicy(
+					{
+						totalAmount: 100,
+						currency: "USD" as Currency,
+						provider: PaymentProviders.DARAJA,
+					},
+					policy,
+				),
+			),
+		).toBe("AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED");
+
+		expect(
+			errorCode(() =>
+				evaluateAgentAuthorizationPolicy(
+					{
+						totalAmount: 100,
+						currency: Currency.KES,
+						provider: "FUTURE_PROVIDER" as Providers,
+					},
+					policy,
+				),
+			),
+		).toBe("AGENT_POLICY_PROVIDER_NOT_ALLOWED");
+
+		expect(
+			errorCode(() =>
+				evaluateAgentAuthorizationPolicy(
+					{
+						totalAmount: 10_001,
+						currency: Currency.KES,
+						provider: PaymentProviders.DARAJA,
+					},
+					policy,
+				),
+			),
+		).toBe("AGENT_POLICY_MAX_AMOUNT_EXCEEDED");
+	});
+});

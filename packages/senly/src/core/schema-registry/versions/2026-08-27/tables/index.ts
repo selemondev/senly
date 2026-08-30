@@ -1,0 +1,157 @@
+/**
+ * Version snapshot: 2026-08-27 — complete table set at this release.
+ * Aggregates every per-table snapshot into a single map whose keys match
+ * `senlyTables` in db/schema/definition.ts.
+ */
+
+import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
+import { agentIdentitySchema } from "./agent-identities";
+import { agentOrderApprovalSchema } from "./agent-order-approvals";
+import { agentOrderSchema } from "./agent-orders";
+import { agentQuoteSchema } from "./agent-quotes";
+import { auditLogSchema } from "./audit-logs";
+import { benefitFileSchema } from "./benefit-files";
+import { benefitFulfillmentSchema } from "./benefit-fulfillments";
+import { benefitGrantSchema } from "./benefit-grants";
+import { benefitOauthLinkSchema } from "./benefit-oauth-links";
+import { benefitSchema } from "./benefits";
+import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
+import { checkoutSessionSchema } from "./checkout-sessions";
+import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
+import { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
+import { customerMeterCreditSchema } from "./customer-meter-credits";
+import { customerSchema } from "./customers";
+import { discountCustomerSchema } from "./discount-customers";
+import { discountPriceSchema } from "./discount-prices";
+import { discountProductSchema } from "./discount-products";
+import { discountRedemptionSchema } from "./discount-redemptions";
+import { discountSchema } from "./discounts";
+import { eventSchema } from "./events";
+import { idempotencyRecordSchema } from "./idempotency-records";
+import { invoiceLineItemSchema } from "./invoice-line-items";
+import { invoiceSchema } from "./invoices";
+import { ledgerEntrySchema } from "./ledger-entries";
+import { licenseKeyActivationSchema } from "./license-key-activations";
+import { licenseKeySchema } from "./license-keys";
+import { meterSchema } from "./meters";
+import { paymentIntentSchema } from "./payment-intents";
+import { paymentMethodSchema } from "./payment-methods";
+import { paymentReceiptSchema } from "./payment-receipts";
+import { priceTierSchema } from "./price-tiers";
+import { priceSchema } from "./prices";
+import { productBenefitSchema } from "./product-benefits";
+import { productSchema } from "./products";
+import { providerEventRecordSchema } from "./provider-event-records";
+import { refundSchema } from "./refunds";
+import { sessionEventSchema } from "./session-events";
+import { subscriptionItemSchema } from "./subscription-items";
+import { subscriptionScheduleSchema } from "./subscription-schedules";
+import { subscriptionSeatSchema } from "./subscription-seats";
+import { subscriptionSchema } from "./subscriptions";
+import { transactionSchema } from "./transactions";
+import { usageEventSchema } from "./usage-events";
+import { usageRecordSchema } from "./usage-records";
+import { webhookDeliverySchema } from "./webhook-deliveries";
+import { webHookEndpointSchema } from "./webhook-endpoints";
+
+export { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
+export { agentIdentitySchema } from "./agent-identities";
+export { agentOrderApprovalSchema } from "./agent-order-approvals";
+export { agentOrderSchema } from "./agent-orders";
+export { agentQuoteSchema } from "./agent-quotes";
+export { auditLogSchema } from "./audit-logs";
+export { benefitFileSchema } from "./benefit-files";
+export { benefitFulfillmentSchema } from "./benefit-fulfillments";
+export { benefitGrantSchema } from "./benefit-grants";
+export { benefitOauthLinkSchema } from "./benefit-oauth-links";
+export { benefitSchema } from "./benefits";
+export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
+export { checkoutSessionSchema } from "./checkout-sessions";
+export { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
+export { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
+export { customerMeterCreditSchema } from "./customer-meter-credits";
+export { customerSchema } from "./customers";
+export { discountCustomerSchema } from "./discount-customers";
+export { discountPriceSchema } from "./discount-prices";
+export { discountProductSchema } from "./discount-products";
+export { discountRedemptionSchema } from "./discount-redemptions";
+export { discountSchema } from "./discounts";
+export { eventSchema } from "./events";
+export { idempotencyRecordSchema } from "./idempotency-records";
+export { invoiceLineItemSchema } from "./invoice-line-items";
+export { invoiceSchema } from "./invoices";
+export { ledgerEntrySchema } from "./ledger-entries";
+export { licenseKeyActivationSchema } from "./license-key-activations";
+export { licenseKeySchema } from "./license-keys";
+export { meterSchema } from "./meters";
+export { paymentIntentSchema } from "./payment-intents";
+export { paymentMethodSchema } from "./payment-methods";
+export { paymentReceiptSchema } from "./payment-receipts";
+export { priceTierSchema } from "./price-tiers";
+export { priceSchema } from "./prices";
+export { productBenefitSchema } from "./product-benefits";
+export { productSchema } from "./products";
+export { providerEventRecordSchema } from "./provider-event-records";
+export { refundSchema } from "./refunds";
+export { sessionEventSchema } from "./session-events";
+export { subscriptionItemSchema } from "./subscription-items";
+export { subscriptionScheduleSchema } from "./subscription-schedules";
+export { subscriptionSeatSchema } from "./subscription-seats";
+export { subscriptionSchema } from "./subscriptions";
+export { transactionSchema } from "./transactions";
+export { usageEventSchema } from "./usage-events";
+export { usageRecordSchema } from "./usage-records";
+export { webhookDeliverySchema } from "./webhook-deliveries";
+export { webHookEndpointSchema } from "./webhook-endpoints";
+
+export const tables_2026_08_27 = {
+	customerSchema: customerSchema,
+	agentIdentitySchema: agentIdentitySchema,
+	agentAuthorizationPolicySchema: agentAuthorizationPolicySchema,
+	productSchema: productSchema,
+	priceSchema: priceSchema,
+	priceTierSchema: priceTierSchema,
+	paymentMethodSchema: paymentMethodSchema,
+	discountSchema: discountSchema,
+	discountProductSchema: discountProductSchema,
+	discountPriceSchema: discountPriceSchema,
+	discountCustomerSchema: discountCustomerSchema,
+	discountRedemptionSchema: discountRedemptionSchema,
+	subscriptionSchema: subscriptionSchema,
+	subscriptionItemSchema: subscriptionItemSchema,
+	usageRecordSchema: usageRecordSchema,
+	meterSchema: meterSchema,
+	usageEventSchema: usageEventSchema,
+	invoiceSchema: invoiceSchema,
+	invoiceLineItemSchema: invoiceLineItemSchema,
+	eventSchema: eventSchema,
+	idempotencyRecordSchema: idempotencyRecordSchema,
+	webHookEndpointSchema: webHookEndpointSchema,
+	webhookDeliverySchema: webhookDeliverySchema,
+	checkoutSessionSchema: checkoutSessionSchema,
+	checkoutSessionLineItemSchema: checkoutSessionLineItemSchema,
+	sessionEventSchema: sessionEventSchema,
+	paymentIntentSchema: paymentIntentSchema,
+	transactionSchema: transactionSchema,
+	paymentReceiptSchema: paymentReceiptSchema,
+	providerEventRecordSchema: providerEventRecordSchema,
+	agentQuoteSchema: agentQuoteSchema,
+	agentOrderSchema: agentOrderSchema,
+	agentOrderApprovalSchema: agentOrderApprovalSchema,
+	auditLogSchema: auditLogSchema,
+	subscriptionScheduleSchema: subscriptionScheduleSchema,
+	refundSchema: refundSchema,
+	ledgerEntrySchema: ledgerEntrySchema,
+	benefitSchema: benefitSchema,
+	productBenefitSchema: productBenefitSchema,
+	benefitGrantSchema: benefitGrantSchema,
+	licenseKeySchema: licenseKeySchema,
+	licenseKeyActivationSchema: licenseKeyActivationSchema,
+	customerMeterCreditSchema: customerMeterCreditSchema,
+	customerMeterCreditBalanceSchema: customerMeterCreditBalanceSchema,
+	customerMeterCreditConsumptionSchema: customerMeterCreditConsumptionSchema,
+	subscriptionSeatSchema: subscriptionSeatSchema,
+	benefitFulfillmentSchema: benefitFulfillmentSchema,
+	benefitOauthLinkSchema: benefitOauthLinkSchema,
+	benefitFileSchema: benefitFileSchema,
+} as const;

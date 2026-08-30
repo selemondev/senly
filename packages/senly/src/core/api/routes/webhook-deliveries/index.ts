@@ -1,0 +1,151 @@
+import { ApiError } from "@senly/errors";
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	internalErrorResponse,
+	rateLimitResponse,
+} from "@/core/api/utils/openapi-responses";
+import { stripPrefix } from "@/core/db/utils";
+import type { WebhookDeliveryListRequest } from "@/core/schemas";
+import { webhookDeliveryListRequestSchema } from "@/core/schemas";
+import type { RateLimiters } from "@/core/types/redis";
+import { createPaymentEndpoint } from "../..";
+
+const base = (operationId: string, method: "GET" | "POST") => ({
+	method,
+	operationId,
+});
+
+export const retrieveWebhookDelivery = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/webhook-deliveries/:id",
+		{
+			...base("retrieveWebhookDelivery", "GET"),
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					responses: {
+						"200": {
+							description: "Webhook delivery retrieved",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/WebhookDelivery" },
+								},
+							},
+						},
+						"404": { description: "Webhook delivery not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const delivery =
+				await ctx.context.internalAdapter.findWebhookDeliveryById(
+					stripPrefix(ctx.params.id),
+				);
+			if (!delivery)
+				throw new ApiError(
+					`Webhook delivery ${ctx.params.id} not found`,
+					"WEBHOOK_DELIVERY_NOT_FOUND",
+					404,
+				);
+			return ctx.json(delivery, { status: 200 });
+		},
+	);
+
+export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/webhook-deliveries",
+		{
+			...base("listWebhookDeliveries", "GET"),
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: webhookDeliveryListRequestSchema,
+			metadata: {
+				$Infer: { query: {} as WebhookDeliveryListRequest },
+				openapi: openapi({
+					responses: {
+						"200": {
+							description: "Webhook deliveries listed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/WebhookDeliveryList" },
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const {
+				limit,
+				starting_after,
+				ending_before,
+				endpoint_id,
+				event_id,
+				status,
+			} = ctx.query;
+			const result = await ctx.context.internalAdapter.listWebhookDeliveries(
+				limit,
+				starting_after && stripPrefix(starting_after),
+				ending_before && stripPrefix(ending_before),
+				{
+					endpoint_id: endpoint_id && stripPrefix(endpoint_id),
+					event_id: event_id && stripPrefix(event_id),
+					status,
+				},
+			);
+			return ctx.json(result, { status: 200 });
+		},
+	);
+
+export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/webhook-deliveries/:id/replay",
+		{
+			...base("replayWebhookDelivery", "POST"),
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			metadata: {
+				openapi: openapi({
+					responses: {
+						"200": {
+							description: "Webhook delivery queued for replay",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/WebhookDelivery" },
+								},
+							},
+						},
+						"404": { description: "Webhook delivery not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			try {
+				const result = await ctx.context.internalAdapter.retryWebhookDelivery(
+					stripPrefix(ctx.params.id),
+				);
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				if (error instanceof Error && error.message.includes("not found"))
+					throw new ApiError(
+						`Webhook delivery ${ctx.params.id} not found`,
+						"WEBHOOK_DELIVERY_NOT_FOUND",
+						404,
+					);
+				throw error;
+			}
+		},
+	);
