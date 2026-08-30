@@ -38,7 +38,7 @@ export const benefitOauthLinkSchema = defineTable(
 			"benefit_oauth_links_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

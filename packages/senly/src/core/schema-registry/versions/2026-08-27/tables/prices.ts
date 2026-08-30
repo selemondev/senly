@@ -143,13 +143,13 @@ export const priceSchema = defineTable(
 			"prices_product_id_products_id_fk_0",
 		)
 			.columns(table.productId)
-			.references((schema) => schema.productSchema.id)
+			.references((schema) => schema.productSchema!.id!)
 			.onDelete("restrict"),
 		pricesMeterIdMetersIdFk1ForeignKey: foreignKey(
 			"prices_meter_id_meters_id_fk_1",
 		)
 			.columns(table.meterId)
-			.references((schema) => schema.meterSchema.id)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

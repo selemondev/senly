@@ -68,7 +68,7 @@ export const benefitFulfillmentSchema = defineTable(
 			"benefit_fulfillments_benefit_grant_id_benefit_grants_id_fk_0",
 		)
 			.columns(table.benefitGrantId)
-			.references((schema) => schema.benefitGrantSchema.id)
+			.references((schema) => schema.benefitGrantSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

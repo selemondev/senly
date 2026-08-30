@@ -32,7 +32,7 @@ export const licenseKeyActivationSchema = defineTable(
 			"license_key_activations_license_key_id_license_keys_id_fk_0",
 		)
 			.columns(table.licenseKeyId)
-			.references((schema) => schema.licenseKeySchema.id)
+			.references((schema) => schema.licenseKeySchema!.id!)
 			.onDelete("cascade"),
 	}),
 );

@@ -68,13 +68,13 @@ export const webhookDeliverySchema = defineTable(
 			"webhook_deliveries_endpoint_id_webhook_endpoints_id_fk_0",
 		)
 			.columns(table.endpointId)
-			.references((schema) => schema.webHookEndpointSchema.id)
+			.references((schema) => schema.webHookEndpointSchema!.id!)
 			.onDelete("restrict"),
 		webhookDeliveriesEventIdEventsIdFk1ForeignKey: foreignKey(
 			"webhook_deliveries_event_id_events_id_fk_1",
 		)
 			.columns(table.eventId)
-			.references((schema) => schema.eventSchema.id)
+			.references((schema) => schema.eventSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

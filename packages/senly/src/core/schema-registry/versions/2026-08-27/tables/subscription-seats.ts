@@ -49,7 +49,7 @@ export const subscriptionSeatSchema = defineTable(
 		subscriptionSeatsSubscriptionItemIdSubscriptionItemsIdFk0ForeignKey:
 			foreignKey("subscription_seats_subscription_item_id_fk")
 				.columns(table.subscriptionItemId)
-				.references((schema) => schema.subscriptionItemSchema.id)
+				.references((schema) => schema.subscriptionItemSchema!.id!)
 				.onDelete("cascade"),
 	}),
 );

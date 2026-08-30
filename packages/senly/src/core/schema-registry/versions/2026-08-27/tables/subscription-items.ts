@@ -39,19 +39,19 @@ export const subscriptionItemSchema = defineTable(
 			"subscription_items_subscription_id_subscriptions_id_fk_0",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("cascade"),
 		subscriptionItemsPriceIdPricesIdFk1ForeignKey: foreignKey(
 			"subscription_items_price_id_prices_id_fk_1",
 		)
 			.columns(table.priceId)
-			.references((schema) => schema.priceSchema.id)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("restrict"),
 		subscriptionItemsMeterIdMetersIdFk2ForeignKey: foreignKey(
 			"subscription_items_meter_id_meters_id_fk_2",
 		)
 			.columns(table.meterId)
-			.references((schema) => schema.meterSchema.id)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

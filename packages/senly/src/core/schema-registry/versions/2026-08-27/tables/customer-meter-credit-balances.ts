@@ -37,13 +37,13 @@ export const customerMeterCreditBalanceSchema = defineTable(
 			"customer_meter_credit_balances_customer_fk",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		customerMeterCreditBalancesMeterFk: foreignKey(
 			"customer_meter_credit_balances_meter_fk",
 		)
 			.columns(table.meterId)
-			.references((schema) => schema.meterSchema.id)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

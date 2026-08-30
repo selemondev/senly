@@ -28,13 +28,13 @@ export const sessionEventSchema = defineTable(
 			"session_events_session_id_checkout_sessions_id_fk_0",
 		)
 			.columns(table.sessionId)
-			.references((schema) => schema.checkoutSessionSchema.id)
+			.references((schema) => schema.checkoutSessionSchema!.id!)
 			.onDelete("cascade"),
 		sessionEventsEventIdEventsIdFk1ForeignKey: foreignKey(
 			"session_events_event_id_events_id_fk_1",
 		)
 			.columns(table.eventId)
-			.references((schema) => schema.eventSchema.id)
+			.references((schema) => schema.eventSchema!.id!)
 			.onDelete("cascade"),
 	}),
 );

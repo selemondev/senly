@@ -34,7 +34,7 @@ export const agentOrderApprovalSchema = defineTable(
 		),
 		agentOrderApprovalsOrderFk: foreignKey("agent_order_approvals_order_id_fk")
 			.columns(table.agentOrderId)
-			.references((schema) => schema.agentOrderSchema.id)
+			.references((schema) => schema.agentOrderSchema!.id!)
 			.onDelete("restrict"),
 		agentOrderApprovalsImmutable: immutable(),
 	}),

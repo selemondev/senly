@@ -82,7 +82,7 @@ export const invoiceSchema = defineTable(
 			"invoices_payment_intent_id_payment_intents_id_fk",
 		)
 			.columns(table.paymentIntentId)
-			.references((schema) => schema.paymentIntentSchema.id)
+			.references((schema) => schema.paymentIntentSchema!.id!)
 			.onDelete("restrict"),
 		invoicesSubscriptionIdxIndex: index("invoices_subscription_idx").on(
 			table.subscriptionId,
@@ -149,19 +149,19 @@ export const invoiceSchema = defineTable(
 			"invoices_customer_id_customers_id_fk_0",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 		invoicesSubscriptionIdSubscriptionsIdFk1ForeignKey: foreignKey(
 			"invoices_subscription_id_subscriptions_id_fk_1",
 		)
 			.columns(table.subscriptionId)
-			.references((schema) => schema.subscriptionSchema.id)
+			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
 		invoicesPaymentMethodIdPaymentMethodsIdFk2ForeignKey: foreignKey(
 			"invoices_payment_method_id_payment_methods_id_fk_2",
 		)
 			.columns(table.paymentMethodId)
-			.references((schema) => schema.paymentMethodSchema.id)
+			.references((schema) => schema.paymentMethodSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );
