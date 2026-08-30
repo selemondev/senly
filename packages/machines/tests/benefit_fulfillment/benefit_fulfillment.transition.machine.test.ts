@@ -1,0 +1,117 @@
+import { ApiError } from "@senly/errors";
+import { BenefitFulfillmentStatus } from "@senly/shared";
+import { describe, expect, it } from "vitest";
+import {
+	canTransitionBenefitFulfillment,
+	transitionBenefitFulfillment,
+} from "../../src/benefit_fulfillment/benefit_fulfillment.transition.machine.js";
+
+describe("transitionBenefitFulfillment", () => {
+	it("returns the new status for valid transitions", () => {
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.PENDING, {
+				type: "DELIVER_SUCCEEDED",
+			}),
+		).toBe(BenefitFulfillmentStatus.DELIVERED);
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.PENDING, {
+				type: "DELIVER_FAILED",
+			}),
+		).toBe(BenefitFulfillmentStatus.FAILED);
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
+				type: "RETRY",
+			}),
+		).toBe(BenefitFulfillmentStatus.PENDING);
+		// A retry that lands after a prior failure promotes FAILED -> DELIVERED.
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
+				type: "DELIVER_SUCCEEDED",
+			}),
+		).toBe(BenefitFulfillmentStatus.DELIVERED);
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "REDELIVER",
+			}),
+		).toBe(BenefitFulfillmentStatus.PENDING);
+	});
+
+	it("throws ALREADY_DELIVERED for DELIVER_SUCCEEDED in DELIVERED", () => {
+		try {
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "DELIVER_SUCCEEDED",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).errorCode).toBe(
+				"BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
+			);
+		}
+	});
+
+	it("throws ALREADY_FAILED for DELIVER_FAILED in FAILED", () => {
+		try {
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
+				type: "DELIVER_FAILED",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect((error as ApiError).errorCode).toBe(
+				"BENEFIT_FULFILLMENT_ALREADY_FAILED",
+			);
+		}
+	});
+
+	it("throws NOT_FAILED for RETRY in DELIVERED (must REDELIVER)", () => {
+		try {
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "RETRY",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect((error as ApiError).errorCode).toBe(
+				"BENEFIT_FULFILLMENT_NOT_FAILED",
+			);
+		}
+	});
+
+	it("throws NOT_DELIVERED for REDELIVER in FAILED (must RETRY)", () => {
+		try {
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
+				type: "REDELIVER",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect((error as ApiError).errorCode).toBe(
+				"BENEFIT_FULFILLMENT_NOT_DELIVERED",
+			);
+		}
+	});
+
+	it("throws INVALID_STATUS for an unknown status", () => {
+		try {
+			transitionBenefitFulfillment("NONSENSE" as BenefitFulfillmentStatus, {
+				type: "DELIVER_SUCCEEDED",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+		}
+	});
+});
+
+describe("canTransitionBenefitFulfillment", () => {
+	it("is true for legal transitions and false for illegal ones", () => {
+		expect(
+			canTransitionBenefitFulfillment(BenefitFulfillmentStatus.PENDING, {
+				type: "DELIVER_SUCCEEDED",
+			}),
+		).toBe(true);
+		expect(
+			canTransitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "DELIVER_FAILED",
+			}),
+		).toBe(false);
+	});
+});
