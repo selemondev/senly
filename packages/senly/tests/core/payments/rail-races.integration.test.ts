@@ -230,8 +230,6 @@ describe("settlement rail-races (real Postgres)", {
 		}
 	};
 
-	// --- snapshot projection off the real DB -----------------------------------
-
 	const readLedgerLegs = async (): Promise<LedgerLeg[]> => {
 		const { rows } = await kit.pool.query<{
 			entry_group_id: string;
@@ -307,8 +305,6 @@ describe("settlement rail-races (real Postgres)", {
 		return Number(rows[0]?.count ?? "0");
 	};
 
-	// --- 1. DUPLICATE CALLBACK -------------------------------------------------
-
 	it("collapses N identical rail callbacks to exactly one settlement", {
 		skip: concurrencyBlocked,
 	}, async () => {
@@ -361,8 +357,6 @@ describe("settlement rail-races (real Postgres)", {
 		assertInvariants(snapshot);
 	});
 
-	// --- 2. RECONCILIATION vs LIVE CALLBACK ------------------------------------
-
 	it("lets one of a live callback and a poll-recovered result settle, never both", {
 		skip: concurrencyBlocked,
 	}, async () => {
@@ -404,8 +398,6 @@ describe("settlement rail-races (real Postgres)", {
 		assertInvariants(snapshot, [conservation, oneToOneSettlement]);
 	});
 
-	// --- 3. DOUBLE-CHARGE / two initiations for one intent ---------------------
-
 	it("no-ops the CAS loser so a second initiation posts no ledger group", {
 		skip: concurrencyBlocked,
 	}, async () => {
@@ -446,8 +438,6 @@ describe("settlement rail-races (real Postgres)", {
 			[conservation, oneToOneSettlement],
 		);
 	});
-
-	// --- 4. OUT-OF-ORDER: late FAILED must not unseat SUCCEEDED ----------------
 
 	it("keeps a SUCCEEDED intent terminal when a FAILED result arrives after it", async () => {
 		const { intent, invoice } = await seed();

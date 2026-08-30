@@ -29,8 +29,6 @@ const BenefitFulfillmentStatusSchema = z.enum([
 // the `benefit_oauth_provider` DB enum.
 const BenefitOauthProviderSchema = z.enum(["DISCORD", "GITHUB_REPOSITORY"]);
 
-// --- Benefit fulfillment (delivery state for external benefit types) ---
-
 export const benefitFulfillmentResponseSchema = z.object({
 	id: BenefitFulfillmentIdSchema,
 	object: z.literal("benefit_fulfillment"),
@@ -46,8 +44,6 @@ export const benefitFulfillmentResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
-// --- Benefit file (a downloadable artifact attached to a benefit) ---
-
 export const benefitFileResponseSchema = z.object({
 	id: BenefitFileIdSchema,
 	object: z.literal("benefit_file"),
@@ -62,8 +58,6 @@ export const benefitFileResponseSchema = z.object({
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),
 });
-
-// --- Benefit OAuth link (a customer's linked Discord/GitHub identity) ---
 
 // INTERNAL ONLY. This shape carries `access_token`/`refresh_token` and is used
 // solely by the OAuth broker + fulfillment plugins server-side. NEVER return it

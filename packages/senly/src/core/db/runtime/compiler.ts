@@ -52,8 +52,6 @@ const requiredMapValue = <K, V>(map: ReadonlyMap<K, V>, key: K): V => {
 	return value;
 };
 
-// --- naming helpers --------------------------------------------------------
-
 // A table's JS export name is a unique camelCase form of its physical name.
 const tableExportNames = (ir: SchemaIR): Map<string, string> => {
 	const used = new Set<string>();
@@ -93,8 +91,6 @@ const sqlStringLiteral = (value: string): string =>
 
 const enumInList = (col: ColumnIR): string =>
 	(col.enumValues ?? []).map(sqlStringLiteral).join(", ");
-
-// --- shared type decision --------------------------------------------------
 
 type DrizzleColumnBuilder = {
 	primaryKey?: () => DrizzleColumnBuilder;
@@ -145,7 +141,6 @@ interface CoreApi {
 const coreApi = (dialect: Dialect): CoreApi =>
 	(dialect === "postgres" ? pg : mysql) as unknown as CoreApi;
 
-// Build the runtime Drizzle column builder for a single column.
 const runtimeColumn = (
 	dialect: Dialect,
 	col: ColumnIR,
