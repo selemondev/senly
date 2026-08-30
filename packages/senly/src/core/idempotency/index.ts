@@ -1,0 +1,237 @@
+import { createHash } from "node:crypto";
+import {
+	IdempotencyInProgressError,
+	IdempotencyKeyReuseError,
+	IdempotencyOwnershipLostError,
+	IdempotencyRecordExpiredError,
+} from "@senly/errors";
+import type { IdempotencyRecord, InternalAdapter } from "../types/context";
+
+export type IdempotencyAcquireResult =
+	| { kind: "acquired"; record: IdempotencyRecord }
+	| { kind: "completed"; record: IdempotencyRecord; response: unknown }
+	| { kind: "in_progress"; record: IdempotencyRecord }
+	| { kind: "failed"; record: IdempotencyRecord; error: unknown };
+
+export interface IdempotencyStoreContext {
+	internalAdapter: Pick<
+		InternalAdapter,
+		| "createIdempotencyRecord"
+		| "findIdempotencyRecord"
+		| "updateIdempotencyRecord"
+		| "updateIdempotencyRecordIfCurrent"
+	>;
+}
+
+const DEFAULT_LOCK_MS = 5 * 60 * 1000;
+const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+const stableNormalize = (value: unknown): unknown => {
+	if (Array.isArray(value)) return value.map(stableNormalize);
+	if (!value || typeof value !== "object") return value;
+
+	const entries = Object.entries(value as Record<string, unknown>)
+		.filter(([, entryValue]) => entryValue !== undefined)
+		.sort(([left], [right]) => left.localeCompare(right));
+
+	return Object.fromEntries(
+		entries.map(([key, entryValue]) => [key, stableNormalize(entryValue)]),
+	);
+};
+
+export const stableStringify = (value: unknown): string =>
+	JSON.stringify(stableNormalize(value));
+
+export const hashIdempotencyRequest = (params: unknown): string =>
+	createHash("sha256").update(stableStringify(params)).digest("hex");
+export const isUniqueConstraintViolation = (error: unknown): boolean => {
+	const seen = new Set<unknown>();
+	const check = (candidate: unknown): boolean => {
+		if (!candidate || typeof candidate !== "object" || seen.has(candidate)) {
+			return false;
+		}
+		seen.add(candidate);
+		const record = candidate as {
+			code?: string | number;
+			errno?: number;
+			message?: string;
+			cause?: unknown;
+		};
+		const code = String(record.code ?? record.errno ?? "");
+		const message = record.message?.toLowerCase() ?? "";
+
+		if (
+			code === "23505" ||
+			code === "1062" ||
+			code === "ER_DUP_ENTRY" ||
+			code === "SQLITE_CONSTRAINT_UNIQUE" ||
+			message.includes("duplicate") ||
+			message.includes("unique constraint")
+		) {
+			return true;
+		}
+		return record.cause ? check(record.cause) : false;
+	};
+	return check(error);
+};
+
+const parseStoredBody = (body: string | null): unknown => {
+	if (!body) return null;
+	try {
+		return JSON.parse(body);
+	} catch {
+		return body;
+	}
+};
+
+const assertReusableRecord = (
+	record: IdempotencyRecord,
+	requestHash: string,
+): void => {
+	if (record.request_hash !== requestHash) {
+		throw new IdempotencyKeyReuseError(record.scope);
+	}
+
+	if (record.expires_at <= Math.floor(Date.now() / 1000)) {
+		throw new IdempotencyRecordExpiredError(record.scope);
+	}
+};
+
+export const getIdempotencyReplay = async (
+	ctx: IdempotencyStoreContext,
+	params: { scope: string; key: string; requestHash: string },
+): Promise<Exclude<IdempotencyAcquireResult, { kind: "acquired" }> | null> => {
+	const record = await ctx.internalAdapter.findIdempotencyRecord(
+		params.scope,
+		params.key,
+	);
+	if (!record) return null;
+
+	assertReusableRecord(record, params.requestHash);
+
+	if (record.status === "completed") {
+		return {
+			kind: "completed",
+			record,
+			response: parseStoredBody(record.response_body),
+		};
+	}
+
+	if (record.status === "pending") {
+		return { kind: "in_progress", record };
+	}
+
+	if (record.status === "failed") {
+		return {
+			kind: "failed",
+			record,
+			error: parseStoredBody(record.error_body),
+		};
+	}
+
+	throw new IdempotencyRecordExpiredError(record.scope);
+};
+
+export const acquireIdempotencyRecord = async (
+	ctx: IdempotencyStoreContext,
+	params: {
+		scope: string;
+		key: string;
+		requestHash: string;
+		expiresAt?: Date;
+		lockedUntil?: Date;
+	},
+): Promise<IdempotencyAcquireResult> => {
+	const now = Date.now();
+	const lockedUntil = params.lockedUntil ?? new Date(now + DEFAULT_LOCK_MS);
+	try {
+		const record = await ctx.internalAdapter.createIdempotencyRecord({
+			scope: params.scope,
+			key: params.key,
+			request_hash: params.requestHash,
+			status: "pending",
+			locked_until: lockedUntil,
+			expires_at: params.expiresAt ?? new Date(now + DEFAULT_TTL_MS),
+		});
+
+		return { kind: "acquired", record };
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) throw error;
+
+		const replay = await getIdempotencyReplay(ctx, params);
+		if (!replay) throw error;
+		if (
+			replay.kind === "in_progress" &&
+			replay.record.locked_until !== null &&
+			replay.record.locked_until <= now
+		) {
+			const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
+				replay.record.id,
+				new Date(replay.record.locked_until),
+				{
+					status: "pending",
+					locked_until: lockedUntil,
+				},
+			);
+			if (record) return { kind: "acquired", record };
+		}
+		return replay;
+	}
+};
+
+export const completeIdempotencyRecord = async (
+	ctx: IdempotencyStoreContext,
+	params: {
+		recordId: string;
+		/** Full-precision `locked_until` (epoch ms) held by the current owner. */
+		lockToken: number;
+		responseBody: unknown;
+		responseStatus: number;
+	},
+): Promise<IdempotencyRecord> => {
+	const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
+		params.recordId,
+		new Date(params.lockToken),
+		{
+			status: "completed",
+			response_body: stableStringify(params.responseBody),
+			response_status: params.responseStatus,
+			locked_until: null,
+			completed_at: new Date(),
+		},
+	);
+	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
+	return record;
+};
+
+export const failIdempotencyRecord = async (
+	ctx: IdempotencyStoreContext,
+	params: {
+		recordId: string;
+		/** Full-precision `locked_until` (epoch ms) held by the current owner. */
+		lockToken: number;
+		errorBody: unknown;
+	},
+): Promise<IdempotencyRecord> => {
+	const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
+		params.recordId,
+		new Date(params.lockToken),
+		{
+			status: "failed",
+			error_body: stableStringify(params.errorBody),
+			locked_until: null,
+			failed_at: new Date(),
+		},
+	);
+	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
+	return record;
+};
+
+export const throwForReplay = (result: IdempotencyAcquireResult): void => {
+	if (result.kind === "in_progress") {
+		throw new IdempotencyInProgressError(result.record.scope);
+	}
+	if (result.kind === "failed") {
+		throw new IdempotencyInProgressError(result.record.scope);
+	}
+};
