@@ -1,0 +1,152 @@
+/**
+ * Refactor notes:
+ * - Collapsed repeated metadata, currency, ID request, and integer schemas into shared constants.
+ * - Kept the invoice item schema contract unchanged.
+ */
+
+import { Currency } from "@senly/shared";
+import * as z from "zod";
+import { metadataSchema } from "@/core/utils/metadata";
+import { publicIdSchema } from "@/core/utils/public-id";
+
+const InvoiceIdSchema = publicIdSchema("in");
+const PriceIdSchema = publicIdSchema("price");
+const InvoiceLineItemIdSchema = z
+	.string()
+	.regex(/^il_[1-9]\d*$/, "Expected a numeric invoice line-item ID");
+const InvoiceItemMetadataSchema = metadataSchema;
+const CurrencySchema = z.enum(Currency);
+const IntegerSchema = z.number().int();
+const PositiveIntegerSchema = IntegerSchema.min(1);
+const NonNegativeIntegerSchema = IntegerSchema.min(0);
+const InvoiceLineItemIdRequestSchema = z.object({
+	id: InvoiceLineItemIdSchema,
+});
+const hasValidInvoicePeriod = ({
+	invoice_period_start,
+	invoice_period_end,
+}: {
+	invoice_period_start?: Date | null;
+	invoice_period_end?: Date | null;
+}) =>
+	!invoice_period_start ||
+	!invoice_period_end ||
+	invoice_period_start < invoice_period_end;
+
+export const invoiceItemSchema = z.object({
+	invoice_id: InvoiceIdSchema,
+	price_id: PriceIdSchema.optional(),
+
+	description: z.string().optional(),
+
+	quantity: z.number().int().min(1).default(1),
+	unit_amount: NonNegativeIntegerSchema.default(0),
+	amount: NonNegativeIntegerSchema.default(0),
+
+	currency: CurrencySchema.default(Currency.KES),
+
+	invoice_period_start: z.coerce.date().optional(),
+	invoice_period_end: z.coerce.date().optional(),
+
+	invoice_proration: z.boolean().default(false),
+
+	metadata: InvoiceItemMetadataSchema.optional(),
+});
+
+export const invoiceItemCreateSchema = z
+	.object({
+		invoice_id: InvoiceIdSchema,
+		description: z.string().min(1),
+		quantity: PositiveIntegerSchema.default(1),
+		unit_amount: NonNegativeIntegerSchema,
+		price_id: PriceIdSchema.optional(),
+		currency: CurrencySchema.default(Currency.KES),
+		invoice_period_start: z.coerce.date().optional(),
+		invoice_period_end: z.coerce.date().optional(),
+		metadata: InvoiceItemMetadataSchema.optional(),
+	})
+	.refine(hasValidInvoicePeriod, {
+		message: "invoice_period_start must be before invoice_period_end",
+	});
+
+export const invoiceItemUpdateSchema = z
+	.object({
+		price_id: PriceIdSchema.nullable().optional(),
+		description: z.string().min(1).optional(),
+		quantity: PositiveIntegerSchema.optional(),
+		unit_amount: NonNegativeIntegerSchema.optional(),
+		currency: CurrencySchema.optional(),
+		invoice_period_start: z.coerce.date().nullable().optional(),
+		invoice_period_end: z.coerce.date().nullable().optional(),
+		metadata: InvoiceItemMetadataSchema.nullable().optional(),
+	})
+	.refine((data) => Object.values(data).some((val) => val !== undefined), {
+		message: "At least one field must be provided",
+	})
+	.refine(hasValidInvoicePeriod, {
+		message: "invoice_period_start must be before invoice_period_end",
+	});
+
+export const invoiceItemRetrieveSchema = InvoiceLineItemIdRequestSchema;
+
+export const invoiceItemDeleteSchema = InvoiceLineItemIdRequestSchema;
+
+export const invoiceItemListSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: InvoiceLineItemIdSchema.optional(),
+		ending_before: InvoiceLineItemIdSchema.optional(),
+		invoice_id: InvoiceIdSchema.optional(),
+		price_id: PriceIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
+export const invoiceItemsResponseSchema = z.object({
+	id: z.string(),
+	object: z.literal("invoice_item"),
+	invoice_id: InvoiceIdSchema,
+	price_id: PriceIdSchema.nullable(),
+	description: z.string(),
+	quantity: IntegerSchema,
+	unit_amount: IntegerSchema,
+	amount: IntegerSchema,
+	discount_amount: NonNegativeIntegerSchema,
+	tax_amount: NonNegativeIntegerSchema,
+	currency: CurrencySchema,
+	invoice_period_start: IntegerSchema.nullable(),
+	invoice_period_end: IntegerSchema.nullable(),
+	metadata: InvoiceItemMetadataSchema,
+	created_at: IntegerSchema,
+});
+
+export const invoiceItemListResponseSchema = z.object({
+	object: z.literal("list"),
+	data: z.array(invoiceItemsResponseSchema),
+	has_more: z.boolean(),
+	url: z.string(),
+});
+
+export const invoiceItemDeleteResponseSchema = z.object({
+	id: InvoiceLineItemIdSchema,
+	object: z.literal("invoice_item"),
+	deleted: z.literal(true),
+});
+
+export type InvoiceItem = z.infer<typeof invoiceItemSchema>;
+export type InvoiceItemCreateRequest = z.infer<typeof invoiceItemCreateSchema>;
+export type InvoiceItemRetrieveRequest = z.infer<
+	typeof invoiceItemRetrieveSchema
+>;
+export type InvoiceItemUpdateRequest = z.infer<typeof invoiceItemUpdateSchema>;
+export type InvoiceItemDeleteRequest = z.infer<typeof invoiceItemDeleteSchema>;
+export type InvoiceItemListRequest = z.infer<typeof invoiceItemListSchema>;
+
+export type InvoiceItemsResponse = z.infer<typeof invoiceItemsResponseSchema>;
+export type InvoiceItemListResponse = z.infer<
+	typeof invoiceItemListResponseSchema
+>;
+export type InvoiceItemDeleteResponse = z.infer<
+	typeof invoiceItemDeleteResponseSchema
+>;
