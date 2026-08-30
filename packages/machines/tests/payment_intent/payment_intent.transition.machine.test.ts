@@ -16,7 +16,6 @@ describe("transitionPaymentIntent", () => {
 	});
 
 	it("allows a self-transition (UPDATE in REQUIRES_CONFIRMATION) without throwing", () => {
-		// Regression test: self-loops must NOT be treated as invalid.
 		expect(
 			transitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
 				type: "UPDATE",

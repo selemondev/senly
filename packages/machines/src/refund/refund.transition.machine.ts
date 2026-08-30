@@ -5,7 +5,6 @@ import type { RefundEvent } from "./refund.machine";
 import { refundMachine } from "./refund.machine";
 
 const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
-	// PROCESS errors
 	[`PROCESS:${RefundStatus.PROCESSING}`]: {
 		message:
 			"Refund is already being processed. Wait for the provider to respond.",
@@ -24,7 +23,6 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		code: "REFUND_ALREADY_CANCELED",
 	},
 
-	// CANCEL errors
 	[`CANCEL:${RefundStatus.PROCESSING}`]: {
 		message: "Refund is being processed and cannot be canceled",
 		code: "REFUND_ALREADY_PROCESSING",
@@ -38,7 +36,6 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		code: "REFUND_ALREADY_CANCELED",
 	},
 
-	// REFUND_SUCCEEDED errors
 	[`REFUND_SUCCEEDED:${RefundStatus.PENDING}`]: {
 		message: "Refund has not started processing — cannot mark as succeeded",
 		code: "REFUND_NOT_PROCESSING",
@@ -56,7 +53,6 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		code: "REFUND_ALREADY_CANCELED",
 	},
 
-	// REFUND_FAILED errors
 	[`REFUND_FAILED:${RefundStatus.PENDING}`]: {
 		message: "Refund has not started processing — cannot mark as failed",
 		code: "REFUND_NOT_PROCESSING",
@@ -74,7 +70,6 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		code: "REFUND_ALREADY_CANCELED",
 	},
 
-	// RETRY errors
 	[`RETRY:${RefundStatus.PENDING}`]: {
 		message: "Refund has not been processed yet. Use PROCESS instead of RETRY.",
 		code: "REFUND_NOT_FAILED",
