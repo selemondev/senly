@@ -142,6 +142,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@senly/errors": "workspace:*",
+        "@senly/shared": "workspace:*",
       },
       "devDependencies": {
         "@biomejs/biome": "2.5.10",

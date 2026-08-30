@@ -62,7 +62,8 @@
     "url": "https://github.com/selemondev/senly/issues"
   },
   "dependencies": {
-    "@senly/errors": "workspace:*"
+    "@senly/errors": "workspace:*",
+    "@senly/shared": "workspace:*"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
