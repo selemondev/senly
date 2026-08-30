@@ -26,13 +26,7 @@ describe("transitionInvoice", () => {
 		}
 	});
 
-	it("throws the generic INVALID_STATUS_TRANSITION when unmapped", () => {
-		try {
-			transitionInvoice(InvoiceStatus.DRAFT, { type: "VOID" });
-			// VOID from DRAFT is actually valid; use an unmapped-but-invalid combo:
-		} catch {
-			// no-op
-		}
+	it("throws INVOICE_ALREADY_FINALIZED for repeated finalization", () => {
 		try {
 			transitionInvoice(InvoiceStatus.OPEN, { type: "FINALIZE" });
 			throw new Error("expected to throw");
