@@ -1,13 +1,14 @@
-import { createConsoleDrain, createDrain } from "./drains.js";
-import { createEnricher, createRuntimeEnricher } from "./enrichers.js";
 import type { LogFieldInput } from "./fields.js";
 
+export { createConsoleDrain, createDrain } from "./drains.js";
+export { createEnricher, createRuntimeEnricher } from "./enrichers.js";
 export type {
 	LogFieldInput,
 	LogFields,
 	LogLevel,
 	LogOutcome,
 } from "./fields.js";
+
 export type LogContext = Readonly<LogFieldInput>;
 
 /** Provider-neutral structured logging surface used by Senly. */
@@ -27,8 +28,7 @@ export type {
 	LoggerOptions,
 	PublicLogger,
 } from "./logger.js";
-
-import {
+export {
 	createAppLogger,
 	createLogContext,
 	createPaymentLog,
@@ -39,27 +39,21 @@ import {
 	initRuntimeLogger,
 	RuntimeLogger,
 } from "./logger.js";
-
 export type { RedactionConfig } from "./redact.js";
-
-import {
+export {
 	ensureGlobalRegExp,
 	redactLogValue,
 	redactStringValue,
 } from "./redact.js";
-
 export type { SamplingConfig } from "./sampling.js";
-
-import { shouldKeepLog } from "./sampling.js";
-
+export { shouldKeepLog } from "./sampling.js";
 export type {
 	LogStream,
 	LogStreamFilter,
 	LogStreamListener,
 	LogStreamOptions,
 } from "./stream.js";
-
-import {
+export {
 	createLogStream,
 	createStream,
 	getDefaultLogStream,
@@ -67,29 +61,3 @@ import {
 	setDefaultLogStream,
 	subscribeToLogs,
 } from "./stream.js";
-
-export {
-	createAppLogger,
-	createConsoleDrain,
-	createDrain,
-	createEnricher,
-	createLogContext,
-	createLogStream,
-	createPaymentLog,
-	createProviderLog,
-	createRequestLog,
-	createRuntimeEnricher,
-	createStream,
-	createWorkerLog,
-	ensureGlobalRegExp,
-	flushRuntimeLogs,
-	getDefaultLogStream,
-	getRecentLogs,
-	initRuntimeLogger,
-	RuntimeLogger,
-	redactLogValue,
-	redactStringValue,
-	setDefaultLogStream,
-	shouldKeepLog,
-	subscribeToLogs,
-};
