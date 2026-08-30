@@ -1,0 +1,43 @@
+{
+  "name": "@senly/machines",
+  "version": "0.1.0",
+  "description": "XState lifecycle state machines for Senly — payment-intent, subscription, and invoice status transitions.",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "lint": "biome check . --error-on-warnings",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts tests"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./*": {
+      "types": "./src/*.ts",
+      "default": "./src/*.ts"
+    }
+  },
+  "dependencies": {
+    "@senly/shared": "workspace:*",
+    "@senly/errors": "workspace:*",
+    "xstate": "^5.31.1"
+  },
+  "files": [
+    "src"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.5.10",
+    "@types/bun": "^1.4.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
+  },
+  "keywords": [
+    "senly",
+    "state-machine",
+    "xstate",
+    "billing"
+  ],
+  "license": "MIT"
+}
