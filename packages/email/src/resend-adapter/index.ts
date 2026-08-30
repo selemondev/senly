@@ -1,0 +1,80 @@
+import { Resend } from "resend";
+import type {
+	EmailAdapter,
+	EmailAdapterOptions,
+	SendResult,
+} from "../index.js";
+import {
+	createEmailAdapterError,
+	normalizeSendParams,
+	validateEmailAdapterOptions,
+	validateEmailField,
+} from "../utils.js";
+
+const RETRYABLE_RESEND_ERRORS = new Set([
+	"application_error",
+	"internal_server_error",
+	"rate_limit_exceeded",
+]);
+
+const isRetryableResendError = (error: {
+	name: string;
+	statusCode: number | null;
+}): boolean =>
+	error.statusCode === 408 ||
+	error.statusCode === 429 ||
+	(error.statusCode !== null && error.statusCode >= 500) ||
+	RETRYABLE_RESEND_ERRORS.has(error.name);
+
+export interface ResendAdapterOptions extends EmailAdapterOptions {
+	apiKey: string;
+}
+
+export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
+	validateEmailAdapterOptions("Resend", options);
+	validateEmailField("Resend", "apiKey", options.apiKey);
+	const client = new Resend(options.apiKey);
+
+	return {
+		async send(message): Promise<SendResult> {
+			try {
+				const params = normalizeSendParams("Resend", message);
+				const { data, error } = await client.emails.send({
+					from: options.from,
+					to: params.to,
+					subject: params.subject,
+					html: params.html,
+					text: params.text,
+					replyTo:
+						params.replyTo ?? options.replyTo ?? options.brand?.supportEmail,
+					cc: params.cc,
+					bcc: params.bcc,
+				});
+
+				if (error) {
+					const providerError = new Error(error.message);
+					providerError.name = error.name;
+					return createEmailAdapterError(
+						"resend",
+						providerError,
+						isRetryableResendError(error),
+					);
+				}
+				if (!data) {
+					return createEmailAdapterError(
+						"resend",
+						new Error("Resend send returned no data"),
+					);
+				}
+
+				return {
+					id: data.id,
+					provider: "resend",
+					accepted: params.to,
+				};
+			} catch (error) {
+				return createEmailAdapterError("resend", error);
+			}
+		},
+	};
+};
