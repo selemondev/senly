@@ -3679,7 +3679,6 @@ export const createInternalAdapter = (
 					throw new Error("At least one item is required");
 				}
 
-				// 1. Validate and fetch all prices - ensure they're all recurring with same interval
 				const priceMap = new Map<string, DbPrice>();
 				const productMap = new Map<string, DbProduct>();
 				let billingInterval: string | null = null;
@@ -3716,7 +3715,6 @@ export const createInternalAdapter = (
 						);
 					}
 
-					// Ensure consistent billing intervals across all items
 					if (billingInterval === null) {
 						billingInterval = price.billing_interval;
 						billingIntervalCount = price.billing_interval_count ?? 1;
@@ -3733,7 +3731,6 @@ export const createInternalAdapter = (
 
 					priceMap.set(item.price_id, price);
 
-					// Fetch associated product if not already cached
 					if (!productMap.has(price.product_id)) {
 						const product = await findOne("products", [
 							{ field: "id", value: price.product_id },
@@ -3745,7 +3742,6 @@ export const createInternalAdapter = (
 					}
 				}
 
-				// 2. Validate customer exists
 				const customer = await findOne("customers", [
 					{ field: "id", value: subscription.customer_id },
 				]);
@@ -3757,7 +3753,6 @@ export const createInternalAdapter = (
 				const effectivePaymentMethodId =
 					subscription.payment_method_id ?? customer.payment_method_id ?? null;
 
-				// 3. Validate payment method if provided
 				if (effectivePaymentMethodId) {
 					const paymentMethod = await findOne("payment_methods", [
 						{ field: "id", value: effectivePaymentMethodId },
@@ -3777,7 +3772,6 @@ export const createInternalAdapter = (
 					}
 				}
 
-				// 4. Validate collection method requirements
 				if (
 					subscription.collection_method === "SEND_INVOICE" &&
 					!subscription.days_until_due
@@ -3796,7 +3790,6 @@ export const createInternalAdapter = (
 					);
 				}
 
-				// 5. Handle trial period - can come from request or price default
 				const firstPrice = priceMap.get(subscription.items[0]!.price_id)!;
 				const trialDays =
 					subscription.trial_period_days ??
@@ -3807,7 +3800,6 @@ export const createInternalAdapter = (
 					? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000)
 					: null;
 
-				// 6. Calculate billing period
 				const periodStart = now;
 				const periodEnd = trialEnd
 					? trialEnd
@@ -3817,7 +3809,6 @@ export const createInternalAdapter = (
 							billingIntervalCount!,
 						);
 
-				// 7. Determine initial status
 				let initialStatus: SubscriptionStatus;
 				if (trialEnd) {
 					initialStatus = SubscriptionStatus.TRIALING;
@@ -3829,7 +3820,6 @@ export const createInternalAdapter = (
 					initialStatus = SubscriptionStatus.INCOMPLETE;
 				}
 
-				// 8. Create the subscription record
 				const subscriptionTimestamps = createTimestampPair();
 				const sub = await create("subscriptions", {
 					customer_id: subscription.customer_id,
@@ -3847,7 +3837,6 @@ export const createInternalAdapter = (
 					...subscriptionTimestamps,
 				});
 
-				// 9. Create subscription items
 				const items: DbSubscriptionItem[] = [];
 				for (const item of subscription.items) {
 					const itemTimestamps = createTimestampPair();
@@ -3872,9 +3861,7 @@ export const createInternalAdapter = (
 					});
 				}
 
-				// 10. Create first invoice if not trialing
 				if (!trialEnd) {
-					// Calculate subtotal
 					let subtotal = 0;
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
@@ -3884,7 +3871,6 @@ export const createInternalAdapter = (
 								: (price.unit_amount ?? 0) * item.quantity;
 					}
 
-					// Calculate discount if applicable
 					let discountAmount = 0;
 					if (subscription.discount_id) {
 						const discount = await findOne("discounts", [
@@ -3913,7 +3899,6 @@ export const createInternalAdapter = (
 									},
 								);
 
-								// Check max uses
 								let canUse = true;
 
 								if (discount.max_uses !== null) {
@@ -3970,7 +3955,6 @@ export const createInternalAdapter = (
 						}
 					}
 
-					// Calculate tax (applied after discount)
 					let taxAmount = 0;
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
@@ -4025,7 +4009,6 @@ export const createInternalAdapter = (
 						...invoiceTimestamps,
 					});
 
-					// Create invoice line items
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
 						const product = productMap.get(price.product_id);
@@ -4040,7 +4023,6 @@ export const createInternalAdapter = (
 								? Math.floor((discountAmount * amount) / subtotal)
 								: 0;
 
-						// Calculate tax for this line
 						const lineTaxAmount =
 							product?.tax && product.tax > 0
 								? Math.floor(
@@ -4080,12 +4062,10 @@ export const createInternalAdapter = (
 							finalized_at: now,
 						});
 
-						// Get payment method details for phone number
 						const paymentMethod = await findOne("payment_methods", [
 							{ field: "id", value: effectivePaymentMethodId! },
 						]);
 
-						// Create payment intent
 						const paymentIntentTimestamps = createTimestampPair();
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,
@@ -6898,7 +6878,6 @@ export const createInternalAdapter = (
 			};
 		},
 
-		// ---- Benefits ------------------------------------------------------
 		createBenefit: async (benefit) => {
 			const timestamps = createTimestampPair();
 			const result = await create("benefits", {
@@ -6979,7 +6958,6 @@ export const createInternalAdapter = (
 			} satisfies BenefitListResponse;
 		},
 
-		// ---- Product benefits ----------------------------------------------
 		findProductBenefit: async (productId, benefitId) => {
 			const result = await findOne("product_benefits", [
 				{ field: "product_id", value: productId },
@@ -7071,7 +7049,6 @@ export const createInternalAdapter = (
 			return benefits;
 		},
 
-		// ---- Benefit grants -------------------------------------------------
 		findBenefitGrantById: async (grantId) => {
 			const result = await findOne("benefit_grants", [
 				{ field: "id", value: grantId },
@@ -7150,7 +7127,6 @@ export const createInternalAdapter = (
 			return results.map(benefitGrantResponse);
 		},
 
-		// ---- Benefit fulfillments ------------------------------------------
 		createBenefitFulfillment: async (input) => {
 			const timestamps = createTimestampPair();
 			const result = await create("benefit_fulfillments", {
@@ -7268,7 +7244,6 @@ export const createInternalAdapter = (
 			return result ? benefitFulfillmentResponse(result) : null;
 		},
 
-		// ---- Benefit OAuth links -------------------------------------------
 		// Upsert on the (customer_id, provider) unique pair. The ops layer exposes
 		// no ON CONFLICT primitive, so this is a find-then-update-or-insert: on a
 		// re-link the identity + token fields are refreshed in place.
@@ -7331,7 +7306,6 @@ export const createInternalAdapter = (
 			return result ? benefitOauthLinkResponse(result) : null;
 		},
 
-		// ---- Benefit files -------------------------------------------------
 		createBenefitFile: async (input) => {
 			const timestamps = createTimestampPair();
 			const result = await create("benefit_files", {
@@ -7370,7 +7344,6 @@ export const createInternalAdapter = (
 			return true;
 		},
 
-		// ---- License keys ---------------------------------------------------
 		createLicenseKey: async (input) => {
 			const timestamps = createTimestampPair();
 			const result = await create("license_keys", {
@@ -7586,7 +7559,6 @@ export const createInternalAdapter = (
 			} satisfies LicenseKeyListResponse;
 		},
 
-		// ---- Metering -------------------------------------------------------
 		createMeter: async (input: MeterCreate): Promise<MeterResponse> => {
 			const timestamps = createTimestampPair();
 			const result = await create("meters", {

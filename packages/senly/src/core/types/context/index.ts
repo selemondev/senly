@@ -923,7 +923,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<RefundListResponse>;
 
-	// ---- Benefits ----
 	createBenefit(benefit: {
 		type:
 			| "CUSTOM"
@@ -972,7 +971,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<BenefitListResponse>;
 
-	// ---- Product benefits ----
 	findProductBenefit(
 		product_id: string,
 		benefit_id: string,
@@ -992,7 +990,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
 
-	// ---- Benefit grants ----
 	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantByScope(
 		benefit_id: string,
@@ -1031,7 +1028,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 	): Promise<BenefitGrantResponse[]>;
 
-	// ---- Benefit fulfillments (delivery state for external benefit types) ----
 	createBenefitFulfillment(input: {
 		benefit_grant_id: string;
 		provider: BenefitFulfillmentProvider;
@@ -1082,7 +1078,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<BenefitFulfillmentResponse | null>;
 
-	// ---- Benefit OAuth links (customer's linked Discord/GitHub identity) ----
 	// NOTE: the returned shape is INTERNAL and carries access/refresh tokens;
 	// never surface it directly on a customer- or API-facing response.
 	upsertBenefitOauthLink(input: {
@@ -1101,7 +1096,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		provider: BenefitOauthProvider,
 	): Promise<BenefitOauthLinkResponse | null>;
 
-	// ---- Benefit files (downloadable artifacts attached to a benefit) ----
 	createBenefitFile(input: {
 		benefit_id: string;
 		storage_key: string;
@@ -1120,7 +1114,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	// revokes entitlement, since the portal only issues download URLs for rows.
 	deleteBenefitFile(benefit_file_id: string): Promise<boolean>;
 
-	// ---- License keys ----
 	createLicenseKey(input: {
 		benefit_grant_id: string;
 		customer_id: string;
@@ -1188,7 +1181,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<LicenseKeyListResponse>;
 
-	// ---- Metering ----
 	createMeter(input: MeterCreate): Promise<MeterResponse>;
 	findMeterById(meter_id: string): Promise<MeterResponse | null>;
 	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
