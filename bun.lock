@@ -89,6 +89,15 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/shared": {
+      "name": "@senly/shared",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@biomejs/biome": "2.5.10",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+      },
+    },
     "packages/std-env": {
       "name": "@senly/std-env",
       "version": "0.0.0",
@@ -246,6 +255,8 @@
     "@senly/redis": ["@senly/redis@workspace:packages/redis"],
 
     "@senly/schema": ["@senly/schema@workspace:packages/schema"],
+
+    "@senly/shared": ["@senly/shared@workspace:packages/shared"],
 
     "@senly/std-env": ["@senly/std-env@workspace:packages/std-env"],
 
