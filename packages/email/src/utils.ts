@@ -1,0 +1,110 @@
+import type { EmailAdapterOptions, SendParams } from "./index.js";
+import { EmailDeliveryError, SenlyError } from "./index.js";
+
+export interface NormalizedSendParams
+	extends Omit<SendParams, "to" | "cc" | "bcc"> {
+	to: string[];
+	cc?: string[];
+	bcc?: string[];
+}
+
+export const validateEmailField: (
+	provider: string,
+	field: string,
+	value: string | undefined,
+) => asserts value is string = (provider, field, value) => {
+	if (!value?.trim()) {
+		throw new SenlyError(`${provider} email adapter requires ${field}`);
+	}
+};
+
+export const validateEmailAdapterOptions: (
+	provider: string,
+	options: EmailAdapterOptions,
+) => asserts options is EmailAdapterOptions = (provider, options) => {
+	validateEmailField(provider, "from", options.from);
+	if (options.replyTo !== undefined) {
+		validateEmailField(provider, "replyTo", options.replyTo);
+	}
+	if (options.brand?.supportEmail !== undefined) {
+		validateEmailField(
+			provider,
+			"brand.supportEmail",
+			options.brand.supportEmail,
+		);
+	}
+};
+
+const normalizedRecipients = (value: string | readonly string[]): string[] =>
+	(Array.isArray(value) ? value : [value])
+		.map((recipient) => recipient.trim())
+		.filter(Boolean);
+
+export const normalizeEmailRecipients = (
+	provider: string,
+	field: string,
+	value: string | readonly string[],
+): string[] => {
+	const recipients = normalizedRecipients(value);
+	if (recipients.length === 0) {
+		throw new SenlyError(`${provider} email adapter requires ${field}`);
+	}
+	return recipients;
+};
+
+export const normalizeSendParams = (
+	provider: string,
+	params: Readonly<SendParams>,
+): NormalizedSendParams => {
+	validateEmailField(provider, "subject", params.subject);
+	validateEmailField(provider, "html", params.html);
+	validateEmailField(provider, "text", params.text);
+
+	const cc =
+		params.cc === undefined ? undefined : normalizedRecipients(params.cc);
+	const bcc =
+		params.bcc === undefined ? undefined : normalizedRecipients(params.bcc);
+	return {
+		...params,
+		subject: params.subject.trim(),
+		to: normalizeEmailRecipients(provider, "to", params.to),
+		cc: cc?.length ? cc : undefined,
+		bcc: bcc?.length ? bcc : undefined,
+		replyTo: params.replyTo?.trim() || undefined,
+	};
+};
+
+export const serializeEmailRecipients = (
+	value?: readonly string[],
+): string | undefined => (value?.length ? value.join(", ") : undefined);
+
+export const parseSenderAddress = (
+	from: string,
+): { name: string; email: string } => {
+	const match = /^(.+?)\s*<([^<>]+)>$/.exec(from);
+	const name = match?.[1]?.trim();
+	const email = match?.[2]?.trim();
+	return name && email ? { name, email } : { name: "", email: from.trim() };
+};
+
+export const createEmailAdapterError = (
+	provider: string,
+	error: unknown,
+	retryable = true,
+): never => {
+	if (error instanceof EmailDeliveryError) throw error;
+	if (error instanceof SenlyError) {
+		throw new EmailDeliveryError(error.message, {
+			provider,
+			retryable: false,
+			cause: error,
+		});
+	}
+	const message =
+		error instanceof Error ? error.message : `Unknown ${provider} email error`;
+	throw new EmailDeliveryError(message, {
+		provider,
+		retryable,
+		cause: error,
+	});
+};
