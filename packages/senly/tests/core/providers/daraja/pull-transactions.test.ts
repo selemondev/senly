@@ -28,11 +28,11 @@ describe("parsePullTransactionsResponse", () => {
 		expect(parsed.empty).toBe(false);
 		expect(parsed.transactions).toHaveLength(1);
 		const [tx] = parsed.transactions;
-		expect(tx.transaction_id).toBe("yzlyrEsRG1");
-		expect(tx.bill_ref_number).toBe("37207636392");
-		expect(tx.amount).toBe(16800); // 168 shillings -> minor units
-		expect(tx.msisdn).toBe("722000000");
-		expect(tx.transaction_at).not.toBeNull();
+		expect(tx!.transaction_id).toBe("yzlyrEsRG1");
+		expect(tx!.bill_ref_number).toBe("37207636392");
+		expect(tx!.amount).toBe(16800); // 168 shillings -> minor units
+		expect(tx!.msisdn).toBe("722000000");
+		expect(tx!.transaction_at).not.toBeNull();
 	});
 
 	it("treats ResponseCode 1001 as empty, not an error", () => {
@@ -51,7 +51,7 @@ describe("parsePullTransactionsResponse", () => {
 			Response: [{ transactionId: "A1", amount: "10" }],
 		});
 		expect(single.transactions.map((t) => t.transaction_id)).toEqual(["A1"]);
-		expect(single.transactions[0].amount).toBe(1000);
+		expect(single.transactions[0]!.amount).toBe(1000);
 	});
 
 	it("drops a malformed row instead of failing the whole page", () => {

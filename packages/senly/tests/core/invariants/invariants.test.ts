@@ -155,8 +155,8 @@ describe("invariant spec", () => {
 		it("catches an unbalanced group (debits != credits)", () => {
 			const v = checkInvariants({
 				ledgerLegs: [
-					{ ...validLedger[0], amount: 1500 },
-					{ ...validLedger[1], amount: 1400 },
+					{ ...validLedger[0]!, amount: 1500 },
+					{ ...validLedger[1]!, amount: 1400 },
 				],
 			});
 			expect(
@@ -167,22 +167,22 @@ describe("invariant spec", () => {
 			).toBe(true);
 		});
 		it("catches a single-leg group", () => {
-			const v = checkInvariants({ ledgerLegs: [validLedger[0]] });
+			const v = checkInvariants({ ledgerLegs: [validLedger[0]!] });
 			expect(v.some((x) => x.detail.includes("fewer than two legs"))).toBe(
 				true,
 			);
 		});
 		it("catches mixed currencies", () => {
 			const v = checkInvariants({
-				ledgerLegs: [validLedger[0], { ...validLedger[1], currency: "USD" }],
+				ledgerLegs: [validLedger[0]!, { ...validLedger[1]!, currency: "USD" }],
 			});
 			expect(v.some((x) => x.detail.includes("mixes currencies"))).toBe(true);
 		});
 		it("catches a non-integer leg amount", () => {
 			const v = checkInvariants({
 				ledgerLegs: [
-					{ ...validLedger[0], amount: 1500.5 },
-					{ ...validLedger[1], amount: 1500.5 },
+					{ ...validLedger[0]!, amount: 1500.5 },
+					{ ...validLedger[1]!, amount: 1500.5 },
 				],
 			});
 			expect(v.some((x) => x.detail.includes("positive integer"))).toBe(true);
@@ -580,7 +580,7 @@ describe("I10 — tax liability (VAT_PAYABLE is never revenue)", () => {
 		];
 		const violations = taxViolations(legs);
 		expect(violations.length).toBeGreaterThan(0);
-		expect(violations[0].severity).toBe("CRITICAL");
+		expect(violations[0]!.severity).toBe("CRITICAL");
 	});
 
 	it("flags a negative VAT_PAYABLE balance (more tax un-booked than collected)", () => {

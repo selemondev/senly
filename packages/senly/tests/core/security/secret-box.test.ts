@@ -44,8 +44,8 @@ describe("secret-box", () => {
 		const sealed = sealSecret("token", SECRET);
 		const parts = sealed.split(".");
 		// Flip a byte in the ciphertext segment.
-		const ct = Buffer.from(parts[3], "base64url");
-		ct[0] ^= 0x01;
+		const ct = Buffer.from(parts[3]!, "base64url");
+		ct[0] = ct[0]! ^ 0x01;
 		parts[3] = ct.toString("base64url");
 		expect(() => openSecret(parts.join("."), SECRET)).toThrow();
 	});
@@ -53,8 +53,8 @@ describe("secret-box", () => {
 	it("detects tampering with the auth tag", () => {
 		const sealed = sealSecret("token", SECRET);
 		const parts = sealed.split(".");
-		const tag = Buffer.from(parts[2], "base64url");
-		tag[0] ^= 0x01;
+		const tag = Buffer.from(parts[2]!, "base64url");
+		tag[0] = tag[0]! ^ 0x01;
 		parts[2] = tag.toString("base64url");
 		expect(() => openSecret(parts.join("."), SECRET)).toThrow();
 	});

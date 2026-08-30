@@ -50,7 +50,7 @@ describe("oauth-state", () => {
 		);
 		const [encoded, sig] = state.split(".");
 		// Flip a char in the encoded payload.
-		const tampered = `${encoded.slice(0, -1)}${encoded.at(-1) === "A" ? "B" : "A"}.${sig}`;
+		const tampered = `${encoded!.slice(0, -1)}${encoded!.at(-1) === "A" ? "B" : "A"}.${sig}`;
 		expect(verifyOAuthState(tampered, SECRET, NOW)).toBeNull();
 	});
 
