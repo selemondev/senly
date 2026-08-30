@@ -37,9 +37,6 @@ const _loggerOptions = {
 	},
 } satisfies LoggerOptions;
 
-// @ts-expect-error Internal stream controls are not part of the public logger option.
-const _loggerOptionsRejectStream = { stream: false } satisfies LoggerOptions;
-
 // @ts-expect-error Runtime logging is always on, so public logger config has no enabled switch.
 const _loggerOptionsRejectEnabled = { enabled: false } satisfies LoggerOptions;
 
@@ -129,11 +126,11 @@ describe("runtime logging", () => {
 			{
 				redactPhoneNumbers: true,
 			},
-		);
+		) as { authorization: string; phone_number: string; callback: unknown };
 
 		expect(redacted.authorization).toBe("[redacted]");
 		expect(redacted.phone_number).toBe("[redacted]");
-		expect((redacted as any).callback).toBe("[redacted]");
+		expect(redacted.callback).toBe("[redacted]");
 	});
 
 	test("value patterns mask tokens, cards, and phone numbers inside strings", () => {
@@ -161,7 +158,7 @@ describe("runtime logging", () => {
 		const redacted = redactLogValue(
 			{ payment: { settledAt, attempts } },
 			{ redactPhoneNumbers: true },
-		);
+		) as { payment: { settledAt: Date; attempts: Map<string, number> } };
 
 		expect(redacted.payment.settledAt).toBe(settledAt);
 		expect(redacted.payment.attempts).toBe(attempts);
@@ -240,7 +237,7 @@ describe("runtime logging", () => {
 				note: "callback from +254711222333 confirmed",
 			},
 			{ redactPhoneNumbers: true },
-		);
+		) as { note: string };
 
 		expect(redacted.note).toBe("callback from ****333 confirmed");
 	});

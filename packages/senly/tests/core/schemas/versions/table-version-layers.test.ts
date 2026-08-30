@@ -110,7 +110,7 @@ const childrenTable = defineTable(
 	(table) => ({
 		childrenParentFk: foreignKey("children_parent_id_parents_id_fk")
 			.columns(table.parentId)
-			.references((schema) => schema.parentsTable.id),
+			.references((schema) => schema.parentsTable!.id!),
 	}),
 );
 

@@ -33,7 +33,7 @@ export const customerAuthLinksSchema = defineTable(
 			"customer_auth_links_customer_id_fk",
 		)
 			.columns(table.customerId)
-			.references((schema) => schema.customerSchema.id)
+			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

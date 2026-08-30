@@ -115,6 +115,7 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.notEqual(finalizedSend.due_date, null, "due_date must be set");
 
 		const sendRow = await rawInvoice(sendInvoice.number);
+		assert.ok(sendRow);
 		assert.ok(
 			sendRow.payment_token,
 			"SEND_INVOICE must mint a payment_token at finalize",
@@ -133,6 +134,7 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.equal(finalizedAuto.status, InvoiceStatus.OPEN);
 
 		const autoRow = await rawInvoice(autoInvoice.number);
+		assert.ok(autoRow);
 		assert.equal(
 			autoRow.payment_token,
 			null,
@@ -171,6 +173,7 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.ok(finalized);
 
 		const row = await rawInvoice(invoice.number);
+		assert.ok(row);
 		assert.ok(row.due_date, "due_date must still be set");
 		assert.ok(
 			row.due_date.getTime() > afterFinalize,
@@ -193,11 +196,13 @@ describe("arrears email-link collection (real Postgres)", {
 		});
 
 		const beforeRow = await rawInvoice(invoice.number);
+		assert.ok(beforeRow);
 		assert.ok(beforeRow.due_date && beforeRow.due_date.getTime() > Date.now());
 
 		await kit.internalAdapter.finalizeInvoice(invoice.id);
 
 		const afterRow = await rawInvoice(invoice.number);
+		assert.ok(afterRow);
 		assert.equal(
 			afterRow.due_date?.getTime(),
 			beforeRow.due_date?.getTime(),
@@ -267,6 +272,7 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.equal(paid.amount_due, 0);
 
 		const row = await rawInvoice(invoice.number);
+		assert.ok(row);
 		assert.equal(row.status, InvoiceStatus.PAID);
 		assert.equal(row.amount_paid, AMOUNT);
 		assert.equal(row.amount_due, 0);
@@ -360,7 +366,7 @@ describe("arrears email-link collection (real Postgres)", {
 		}
 		// Ordered by due_date ASC.
 		assert.ok(
-			(results[0].due_date ?? 0) <= (results[1].due_date ?? 0),
+			(results[0]!.due_date ?? 0) <= (results[1]!.due_date ?? 0),
 			"results must be ordered oldest-due first",
 		);
 		// The limited slice is the OLDEST-due pair (no earliest-due starvation).
@@ -413,6 +419,7 @@ describe("arrears email-link collection (real Postgres)", {
 		});
 
 		const row = await rawInvoice(invoice.number);
+		assert.ok(row);
 		assert.equal(row.attempt_count, 2);
 		assert.ok(row.next_payment_attempt, "next_payment_attempt must be stored");
 		assert.ok(
@@ -544,7 +551,7 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.equal(enqueued.length, 1, "exactly one email enqueued");
 		// enqueueEmail records the full EmailJobData: { type, to, customer_id,
 		// data: { ...invoice.reminder payload... } }.
-		const emailJob = enqueued[0].data as {
+		const emailJob = enqueued[0]!.data as {
 			type: string;
 			data: { stage?: string; invoice_number?: string };
 		};
@@ -555,6 +562,7 @@ describe("arrears email-link collection (real Postgres)", {
 
 		// Idempotency marker advanced past the "due" stage (index 1 -> count 2).
 		const row = await rawInvoice(invoice.number);
+		assert.ok(row);
 		assert.equal(row.attempt_count, 2);
 
 		// A second immediate sweep is idempotent: no duplicate reminder.

@@ -232,10 +232,10 @@ describe("posting builders", () => {
 		});
 		const { debit, credit } = sumByDirection(group);
 		expect(debit).toBe(credit);
-		expect(group.legs[0].account).toBe(LedgerAccount.MPESA_CLEARING);
-		expect(group.legs[0].direction).toBe(LedgerDirection.DEBIT);
-		expect(group.legs[1].account).toBe(LedgerAccount.REVENUE);
-		expect(group.legs[1].direction).toBe(LedgerDirection.CREDIT);
+		expect(group.legs[0]!.account).toBe(LedgerAccount.MPESA_CLEARING);
+		expect(group.legs[0]!.direction).toBe(LedgerDirection.DEBIT);
+		expect(group.legs[1]!.account).toBe(LedgerAccount.REVENUE);
+		expect(group.legs[1]!.direction).toBe(LedgerDirection.CREDIT);
 		expect(group.transactionId).toBe("txn_1");
 	});
 
@@ -243,20 +243,20 @@ describe("posting builders", () => {
 		const group = refundSettledPosting({ amount: 2000, sourceId: "re_1" });
 		const { debit, credit } = sumByDirection(group);
 		expect(debit).toBe(credit);
-		expect(group.legs[0].account).toBe(LedgerAccount.REVENUE);
-		expect(group.legs[0].direction).toBe(LedgerDirection.DEBIT);
-		expect(group.legs[1].account).toBe(LedgerAccount.MPESA_CLEARING);
-		expect(group.legs[1].direction).toBe(LedgerDirection.CREDIT);
+		expect(group.legs[0]!.account).toBe(LedgerAccount.REVENUE);
+		expect(group.legs[0]!.direction).toBe(LedgerDirection.DEBIT);
+		expect(group.legs[1]!.account).toBe(LedgerAccount.MPESA_CLEARING);
+		expect(group.legs[1]!.direction).toBe(LedgerDirection.CREDIT);
 	});
 
 	it("creditsGrantedPosting is balanced: DEBIT REVENUE / CREDIT CREDITS_LIABILITY", () => {
 		const group = creditsGrantedPosting({ amount: 500, sourceId: "cg_1" });
 		const { debit, credit } = sumByDirection(group);
 		expect(debit).toBe(credit);
-		expect(group.legs[0].account).toBe(LedgerAccount.REVENUE);
-		expect(group.legs[0].direction).toBe(LedgerDirection.DEBIT);
-		expect(group.legs[1].account).toBe(LedgerAccount.CREDITS_LIABILITY);
-		expect(group.legs[1].direction).toBe(LedgerDirection.CREDIT);
+		expect(group.legs[0]!.account).toBe(LedgerAccount.REVENUE);
+		expect(group.legs[0]!.direction).toBe(LedgerDirection.DEBIT);
+		expect(group.legs[1]!.account).toBe(LedgerAccount.CREDITS_LIABILITY);
+		expect(group.legs[1]!.direction).toBe(LedgerDirection.CREDIT);
 	});
 
 	it("builders feed postLedgerGroup without a balance error", async () => {
