@@ -1,0 +1,92 @@
+/**
+ * All Senly error codes.
+ *
+ * Developers can match on these programmatically:
+ * ```ts
+ * try {
+ *   await billing.customers.create({ body: { ... } });
+ * } catch (e) {
+ *   if (e.code === "CUSTOMER_NOT_FOUND") { ... }
+ *   if (e.code === "RATE_LIMIT_EXCEEDED") { ... }
+ * }
+ * ```
+ */
+import { defineErrorCodes } from "./types/error-codes";
+export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
+	INTERNAL_SERVER_ERROR: "An unexpected internal error occurred",
+	INTERNAL_ERROR: "An internal processing error occurred",
+	SERVICE_UNAVAILABLE: "Service is temporarily unavailable",
+	DATABASE_UNAVAILABLE: "Database connection is unavailable",
+	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
+	INVALID_JSON: "Request body contains invalid JSON",
+	INVALID_FIELD_TYPE: "One or more fields have an invalid type",
+	NO_FIELDS_PROVIDED: "Request body must contain at least one field to update",
+	MUTUALLY_EXCLUSIVE_PARAMS:
+		"Two or more mutually exclusive parameters were provided",
+	IDEMPOTENCY_KEY_TOO_LONG:
+		"Idempotency key exceeds the maximum allowed length",
+	INVALID_UUID: "Invalid UUID format",
+	INVALID_LIMIT: "Invalid pagination limit",
+	INVALID_STATUS: "Invalid status value",
+	INVALID_URL: "Invalid URL format",
+	URL_NOT_HTTPS: "Webhook endpoint URL must use HTTPS",
+	INVALID_AMOUNT:
+		"Amount must be a positive integer in the smallest currency unit",
+	INVALID_PHONE_NUMBER: "Invalid phone number format",
+	PHONE_NUMBER_ALREADY_IN_USE:
+		"Phone number is already in use by another customer",
+	INVALID_PROVIDER: "Invalid payment provider. Must be DARAJA",
+	INVALID_API_VERSION: "Invalid API version",
+	INVALID_EVENT_TYPE: "Invalid or unrecognized event type",
+	INVALID_QUANTITY: "Quantity must be a positive integer",
+	INVALID_RECORDED_AT: "Invalid recorded_at timestamp",
+	RECORDED_AT_IN_FUTURE: "recorded_at cannot be in the future",
+	CUSTOMER_NOT_FOUND: "Customer not found",
+	PRODUCT_NOT_FOUND: "Product not found",
+	PRICE_NOT_FOUND: "Price not found",
+	INVALID_PRICING_MODEL:
+		"Price tiers are only supported for TIERED and VOLUME pricing models",
+	INVALID_TIERS: "At least one tier is required",
+	INVALID_TIER_ORDER: "Tiers must be in strictly ascending order by up_to",
+	INVALID_TIER_VALUE:
+		"Tier has an invalid value for up_to, unit_amount, or flat_amount",
+	INVALID_UP_TO: "Invalid up_to value",
+	INVALID_UNIT_AMOUNT: "Invalid unit_amount value",
+	INVALID_FLAT_AMOUNT: "Invalid flat_amount value",
+	MISSING_INFINITY_TIER:
+		"Exactly one tier must have up_to as null (the infinity tier)",
+	MULTIPLE_INFINITY_TIERS: "Only one tier can have up_to as null",
+	DUPLICATE_UP_TO: "Duplicate up_to values are not allowed",
+	TIERS_ALREADY_EXIST:
+		"Price tiers already exist for this price. Use PUT to replace",
+	TIERS_REQUIRED: "At least one tier is required",
+	TIERS_MAX_EXCEEDED: "Maximum number of tiers exceeded",
+	NO_TIERS_FOUND: "No price tiers found for this price",
+	DISCOUNT_NOT_FOUND: "Discount not found",
+	SUBSCRIPTION_NOT_FOUND: "Subscription not found",
+	SUBSCRIPTION_NOT_ACTIVE: "Subscription is not in an active state",
+	SUBSCRIPTION_ITEM_NOT_FOUND: "Subscription item not found",
+	NOT_USAGE_BASED:
+		"This operation is only supported for usage-based subscriptions",
+	INVOICE_NOT_FOUND: "Invoice not found",
+	PAYMENT_INTENT_NOT_FOUND: "Payment intent not found",
+	PAYMENT_INTENT_NOT_UPDATABLE:
+		"Payment intent cannot be updated in its current state",
+	PAYMENT_INTENT_NOT_CONFIRMED: "Payment intent has not been confirmed",
+	PAYMENT_INTENT_ALREADY_PROCESSING: "Payment intent is already processing",
+	PAYMENT_INTENT_ALREADY_SUCCEEDED: "Payment intent has already succeeded",
+	PAYMENT_INTENT_ALREADY_FAILED: "Payment intent has already failed",
+	PAYMENT_INTENT_ALREADY_CANCELED: "Payment intent has already been canceled",
+	PAYMENT_INTENT_ALREADY_REQUIRES_ACTION:
+		"Payment intent already requires action",
+	INVALID_STATUS_TRANSITION:
+		"Invalid status transition for this payment intent",
+	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
+	STK_PUSH_FAILED: "STK push initiation failed",
+	PAYMENT_FAILED: "Payment processing failed",
+	USAGE_RECORD_NOT_FOUND: "Usage record not found",
+	WEBHOOK_ENDPOINT_NOT_FOUND: "Webhook endpoint not found",
+	DUPLICATE_WEBHOOK_URL: "A webhook endpoint with this URL already exists",
+	EVENTS_REQUIRED: "At least one event type is required",
+	EVENT_NOT_FOUND: "Event not found",
+});
