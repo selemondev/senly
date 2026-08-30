@@ -102,7 +102,6 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 	const api = {} as WrappedPaymentEndpoints<E>;
 
 	for (const [key, value] of Object.entries(endpoints)) {
-		// Handle nested endpoint groups (e.g. prices.tiers, checkout.sessions)
 		if (typeof value === "object" && value !== null && !("path" in value)) {
 			api[key as keyof E] = toPaymentEndpoints(
 				value as EndpointTree,

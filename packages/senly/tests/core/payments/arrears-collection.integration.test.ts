@@ -59,8 +59,6 @@ describe("arrears email-link collection (real Postgres)", {
 		await kit.reset();
 	});
 
-	// --- seed helpers ---------------------------------------------------------
-
 	let emailSeq = 0;
 	const seedCustomer = async () => {
 		emailSeq += 1;
@@ -96,8 +94,6 @@ describe("arrears email-link collection (real Postgres)", {
 			[amount, number],
 		);
 	};
-
-	// --- 1. Finalize stamps due_date + payment_token (SEND_INVOICE only) ------
 
 	it("stamps payment_token + due_date on finalize for SEND_INVOICE and neither for CHARGE_AUTOMATICALLY", async () => {
 		const customer = await seedCustomer();
@@ -146,8 +142,6 @@ describe("arrears email-link collection (real Postgres)", {
 			"CHARGE_AUTOMATICALLY takes no SEND_INVOICE due_date stamping",
 		);
 	});
-
-	// --- 2. Fix #2 — re-anchor stale due_date at finalize ---------------------
 
 	it("re-anchors a stale due_date to the future at finalize (never born-overdue)", async () => {
 		const customer = await seedCustomer();
@@ -210,8 +204,6 @@ describe("arrears email-link collection (real Postgres)", {
 		);
 	});
 
-	// --- 3. Token round-trip --------------------------------------------------
-
 	it("round-trips the minted payment token both directions and rejects a bogus one", async () => {
 		const customer = await seedCustomer();
 		const invoice = await kit.internalAdapter.createInvoice({
@@ -232,8 +224,6 @@ describe("arrears email-link collection (real Postgres)", {
 			await kit.internalAdapter.findInvoiceByPaymentToken("pay_does_not_exist");
 		assert.equal(bogus, null, "an unknown token must resolve to null");
 	});
-
-	// --- 4. Settlement to PAID (models the Daraja callback) -------------------
 
 	it("settles a finalized SEND_INVOICE invoice to PAID via payInvoiceIfCurrent", async () => {
 		const AMOUNT = 250_000; // KES 2,500.00 in minor units
@@ -277,8 +267,6 @@ describe("arrears email-link collection (real Postgres)", {
 		assert.equal(row.amount_paid, AMOUNT);
 		assert.equal(row.amount_due, 0);
 	});
-
-	// --- 5. Fix #3 — findInvoicesForDunning ordering + limit + filtering ------
 
 	it("returns only OPEN SEND_INVOICE due invoices, oldest-due first, bounded by limit", async () => {
 		const customer = await seedCustomer();
@@ -378,8 +366,6 @@ describe("arrears email-link collection (real Postgres)", {
 		);
 	});
 
-	// --- 6. State transitions -------------------------------------------------
-
 	it("markUncollectible is a CAS OPEN->UNCOLLECTIBLE and a no-op otherwise", async () => {
 		const customer = await seedCustomer();
 
@@ -427,8 +413,6 @@ describe("arrears email-link collection (real Postgres)", {
 			"stored timestamptz must equal the passed unix seconds * 1000",
 		);
 	});
-
-	// --- 7. Fix #1 — double-charge DB guard -----------------------------------
 
 	it("forbids a second non-terminal payment_intent for one invoice (payment_intent_open_invoice_idx)", async () => {
 		const customer = await seedCustomer();
@@ -495,7 +479,6 @@ describe("arrears email-link collection (real Postgres)", {
 		);
 	});
 
-	// --- 8. OPTIONAL: drive the real dunning sweep (reminder path) -------------
 	//
 	// The reminder branch of handleInvoiceDunningSweep needs only baseURL + a
 	// capturing logger + a fake queues.email.add — no Redis/BullMQ. The

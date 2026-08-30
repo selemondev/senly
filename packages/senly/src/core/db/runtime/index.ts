@@ -9,8 +9,6 @@ export type {
 	DrizzleProvider,
 	PortableSchemaInput,
 } from "./compiler";
-// --- PortableSchemaCompiler ------------------------------------------------
-// Lowers a Schema IR to executable Drizzle objects (or generated source).
 export {
 	compileDrizzleSchema,
 	generateDrizzleSchemaSource,
@@ -34,7 +32,6 @@ export {
 	toCamelIdentifier,
 	uniqueIdentifier,
 } from "./identifier";
-// --- IR validation + identifier helpers ------------------------------------
 export { validateIR } from "./ir-validation";
 export {
 	createMySqlRuntime,
@@ -46,5 +43,4 @@ export {
 	type PostgresRuntimeOptions,
 } from "./postgres-runtime";
 export type { DetectedProvider } from "./provider";
-// --- ProviderResolver ------------------------------------------------------
 export { detectProvider, resolveProvider } from "./provider";

@@ -2724,7 +2724,6 @@ export const handleSubscriptionRenewal = async (
 	// Only renew active subscriptions
 	if (subscription.status !== "ACTIVE") return;
 
-	// Check cancel_at_period_end
 	if (subscription.cancel_at_period_end) {
 		const subscriptionCanceled = await atomicStateChange(
 			adapter,
