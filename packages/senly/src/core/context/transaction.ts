@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Dropped a redundant return-await inside nested transaction reuse.
- * - Kept adapter and hook behavior unchanged.
- */
-
 import type { AsyncLocalStorage } from "../hooks";
 import { getAsyncLocalStorage } from "../hooks/polyfill";
 import type { HookContext } from "../types/context";

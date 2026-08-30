@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced import volume by switching shared type-only dependencies to `import type`.
- * - Removed a dead commented-out `rateLimit` field.
- */
-
 import type { PublicLogger } from "@senly/logger";
 import type {
 	AgentIdentityStatus,

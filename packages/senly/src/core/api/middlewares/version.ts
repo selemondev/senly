@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Kept the middleware minimal while preserving version validation behavior.
- */
-
 import { SenlyError } from "@senly/errors";
 import { API_VERSIONS, isValidVersion } from "@/core/utils/version";
 import { createPaymentMiddleware } from "./middleware";

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level helper function to a shorter equivalent.
- * - Kept payment-intent route behavior unchanged.
- */
-
 import {
 	ApiError,
 	IdempotencyKeyRequiredError,

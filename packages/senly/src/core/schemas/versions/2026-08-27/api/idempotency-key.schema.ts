@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared UUID, bounded-string, date, and timestamp schemas across idempotency-key payloads.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 
 const IdempotencyKeyIdSchema = z.uuid({ version: "v7" });

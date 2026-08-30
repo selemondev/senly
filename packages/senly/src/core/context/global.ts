@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced repeated global symbol lookups to one local binding.
- * - Collapsed the version getter to a single expression.
- * - Kept global-context behavior unchanged.
- */
 import type { AsyncLocalStorage } from "../hooks";
 import type { SenlyGlobal } from "../types/context";
 

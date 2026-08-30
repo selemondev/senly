@@ -21,10 +21,6 @@ import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
 import { createPaymentContext } from "./create-payment-context";
 
-/**
- * Refactor notes:
- * - Removed an unused BullMQ import.
- */
 const wrapPluginRoutes = (
 	routes: NonNullable<PaymentContext["plugins"][number]["rpcEndpoints"]>,
 	ctx: PaymentContext,

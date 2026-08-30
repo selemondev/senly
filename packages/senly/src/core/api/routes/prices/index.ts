@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a few small top-level helper functions to shorter equivalents.
- * - Kept price route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,

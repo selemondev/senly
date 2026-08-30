@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated ID-prefix stripping logic into one helper.
- * - Kept all prefixing and where-clause behavior unchanged.
- */
 import { uuidv7 } from "uuidv7";
 import type { Where } from "@/core/types/db/adapter";
 export const toUnix = (d: Date | null) =>

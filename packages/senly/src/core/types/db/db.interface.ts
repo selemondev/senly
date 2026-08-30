@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated inline schema metadata shapes into named type aliases.
- * - Kept the runtime contract unchanged, including partial-index metadata support.
- */
-
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type { Awaitable, LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";

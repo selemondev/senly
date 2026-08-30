@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed simple checkout token/path/url helpers to single expressions.
- * - Kept checkout link behavior unchanged.
- */
 import { randomBytes } from "node:crypto";
 import { SenlyError } from "@senly/errors";
 

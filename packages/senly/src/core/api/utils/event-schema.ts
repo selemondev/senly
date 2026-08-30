@@ -1,10 +1,5 @@
 import { ApiError } from "@senly/errors";
 
-/**
- * Refactor notes:
- * - Collapsed the structured event-data builder to a single-expression return.
- * - Kept event payload construction and redaction behavior unchanged.
- */
 export interface SenlyRequestEventMeta {
 	requestId: string | null;
 	method: string | null;
