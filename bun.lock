@@ -107,7 +107,7 @@
     },
     "packages/schema": {
       "name": "@senly/schema",
-      "version": "0.1.0",
+      "version": "0.0.0",
       "devDependencies": {
         "@biomejs/biome": "2.5.10",
         "@types/bun": "^1.4.0",
@@ -140,6 +140,9 @@
     "packages/webhooks": {
       "name": "@senly/webhooks",
       "version": "0.0.0",
+      "dependencies": {
+        "@senly/errors": "workspace:*",
+      },
       "devDependencies": {
         "@biomejs/biome": "2.5.10",
         "@types/bun": "^1.4.0",
