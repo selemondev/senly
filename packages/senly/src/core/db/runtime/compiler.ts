@@ -1,0 +1,652 @@
+import { DrizzleAdapterError } from "@senly/errors";
+import type { Dialect } from "@senly/schema/engine";
+import { sql } from "drizzle-orm";
+import * as mysql from "drizzle-orm/mysql-core";
+import * as pg from "drizzle-orm/pg-core";
+import { uuidv7 } from "uuidv7";
+import type {
+	ColumnIR,
+	JsonDefault,
+	PortableDefault,
+	ReferentialAction,
+	SchemaIR,
+	TableIR,
+} from "./drizzle-ir";
+import { toCamelIdentifier, uniqueIdentifier } from "./identifier";
+import { validateIR } from "./ir-validation";
+import { compileRelations, generateRelationsSource } from "./relations";
+
+export { generateRelationsSource } from "./relations";
+
+export type DrizzleProvider = "pg" | "postgres" | "postgresql" | "mysql";
+// The SQL dialect vocabulary is owned by the Portable Schema; the runtime
+// re-exports it so every layer speaks the same names.
+export type { Dialect };
+
+export type PortableSchemaInput = SchemaIR;
+
+export interface CompiledDrizzleSchema {
+	provider: DrizzleProvider;
+	dialect: Dialect;
+	ir: SchemaIR;
+	schema: Record<string, unknown>;
+}
+
+export const providerToDialect = (provider: DrizzleProvider): Dialect => {
+	if (provider === "mysql") return "mysql";
+	if (provider === "pg" || provider === "postgres" || provider === "postgresql")
+		return "postgres";
+	throw new DrizzleAdapterError(
+		"INVALID_PROVIDER",
+		'Provider must be "pg", "postgres", "postgresql", or "mysql".',
+	);
+};
+
+const requiredMapValue = <K, V>(map: ReadonlyMap<K, V>, key: K): V => {
+	const value = map.get(key);
+	if (value === undefined) {
+		throw new Error(
+			`Internal Drizzle compiler mapping is missing "${String(key)}".`,
+		);
+	}
+	return value;
+};
+
+// --- naming helpers --------------------------------------------------------
+
+// A table's JS export name is a unique camelCase form of its physical name.
+const tableExportNames = (ir: SchemaIR): Map<string, string> => {
+	const used = new Set<string>();
+	const names = new Map<string, string>();
+	for (const table of Object.values(ir.tables)) {
+		names.set(
+			table.tableName,
+			uniqueIdentifier(toCamelIdentifier(table.tableName) || "table", used),
+		);
+	}
+	return names;
+};
+
+// Each column gets a unique camelCase JS property key within its table.
+const columnPropertyNames = (table: TableIR): Map<string, string> => {
+	const used = new Set<string>();
+	const names = new Map<string, string>();
+	for (const col of table.columns) {
+		names.set(
+			col.name,
+			uniqueIdentifier(toCamelIdentifier(col.name) || "column", used),
+		);
+	}
+	return names;
+};
+
+// The longest value an enum can hold — used to size the portable VARCHAR backing it.
+const enumLength = (col: ColumnIR): number =>
+	Math.max(1, ...(col.enumValues ?? [""]).map((value) => value.length));
+
+const enumCheckName = (table: TableIR, col: ColumnIR): string =>
+	`${table.tableName}_${col.name}_enum_check`;
+
+// Escape a string for a single-quoted SQL literal.
+const sqlStringLiteral = (value: string): string =>
+	`'${value.replaceAll("'", "''")}'`;
+
+const enumInList = (col: ColumnIR): string =>
+	(col.enumValues ?? []).map(sqlStringLiteral).join(", ");
+
+// --- shared type decision --------------------------------------------------
+
+type DrizzleColumnBuilder = {
+	primaryKey?: () => DrizzleColumnBuilder;
+	notNull?: () => DrizzleColumnBuilder;
+	unique?: () => DrizzleColumnBuilder;
+	default?: (value: unknown) => DrizzleColumnBuilder;
+	defaultNow?: () => DrizzleColumnBuilder;
+	autoincrement?: () => DrizzleColumnBuilder;
+	array?: () => DrizzleColumnBuilder;
+	$defaultFn?: (fn: () => unknown) => DrizzleColumnBuilder;
+	$onUpdate?: (fn: () => unknown) => DrizzleColumnBuilder;
+	references?: (
+		ref: () => unknown,
+		actions?: { onDelete?: ReferentialAction; onUpdate?: ReferentialAction },
+	) => DrizzleColumnBuilder;
+};
+
+// A `default` is either a scalar or the structured `{ kind: "json" }` wrapper;
+// unwrap the latter so Drizzle receives the raw object/array value.
+const defaultValue = (col: ColumnIR): unknown =>
+	col.default !== null && typeof col.default === "object"
+		? col.default.value
+		: col.default;
+
+const requireNumber = (
+	value: number | null,
+	col: ColumnIR,
+	field: string,
+): number => {
+	if (value === null)
+		throw new DrizzleAdapterError(
+			"IR_MISSING_DECIMAL_PRECISION",
+			`Column "${col.name}" is missing ${field}.`,
+		);
+	return value;
+};
+
+// A loose view of the dialect "core" module. Drizzle's real signatures are heavily
+// overloaded unions that are not callable when `pg`/`mysql` are merged; this isolates
+// the runtime-construction casts to one place instead of spreading them everywhere.
+interface CoreApi {
+	check: (name: string, value: unknown) => unknown;
+	index: (name: string) => { on: (...cols: unknown[]) => unknown };
+	uniqueIndex: (name: string) => { on: (...cols: unknown[]) => unknown };
+	unique: (name: string) => { on: (...cols: unknown[]) => unknown };
+}
+
+const coreApi = (dialect: Dialect): CoreApi =>
+	(dialect === "postgres" ? pg : mysql) as unknown as CoreApi;
+
+// Build the runtime Drizzle column builder for a single column.
+const runtimeColumn = (
+	dialect: Dialect,
+	col: ColumnIR,
+): DrizzleColumnBuilder => {
+	const name = col.name;
+	const build = (): unknown => {
+		if (dialect === "postgres") {
+			switch (col.type) {
+				case "uuid":
+					return pg.varchar(name, { length: 36 });
+				case "string":
+					return pg.varchar(name, {
+						length: requireNumber(col.length, col, "length"),
+					});
+				case "text":
+					return pg.text(name);
+				case "boolean":
+					return pg.boolean(name);
+				case "integer":
+					return col.autoIncrement ? pg.serial(name) : pg.integer(name);
+				case "bigint":
+					return col.autoIncrement
+						? pg.bigserial(name, { mode: "bigint" })
+						: pg.bigint(name, { mode: "bigint" });
+				case "decimal":
+					return pg.numeric(name, {
+						precision: requireNumber(col.precision, col, "precision"),
+						scale: requireNumber(col.scale, col, "scale"),
+					});
+				case "float":
+					return pg.real(name);
+				case "timestamp":
+					return pg.timestamp(name, {
+						precision: 6,
+						withTimezone: false,
+						mode: "date",
+					});
+				case "timestamptz":
+					return pg.timestamp(name, {
+						precision: 6,
+						withTimezone: true,
+						mode: "date",
+					});
+				case "date":
+					return pg.date(name, { mode: "string" });
+				case "json":
+					return pg.jsonb(name);
+				case "enum":
+					return pg.varchar(name, { length: enumLength(col) });
+			}
+		} else {
+			switch (col.type) {
+				case "uuid":
+					return mysql.varchar(name, { length: 36 });
+				case "string":
+					return mysql.varchar(name, {
+						length: requireNumber(col.length, col, "length"),
+					});
+				case "text":
+					return mysql.text(name);
+				case "boolean":
+					return mysql.boolean(name);
+				case "integer":
+					return mysql.int(name);
+				case "bigint":
+					return mysql.bigint(name, { mode: "bigint" });
+				case "decimal":
+					return mysql.decimal(name, {
+						precision: requireNumber(col.precision, col, "precision"),
+						scale: requireNumber(col.scale, col, "scale"),
+					});
+				case "float":
+					return mysql.float(name);
+				case "timestamp":
+				case "timestamptz":
+					return mysql.datetime(name, { fsp: 6, mode: "date" });
+				case "date":
+					return mysql.date(name, { mode: "string" });
+				case "json":
+					return mysql.json(name);
+				case "enum":
+					return mysql.varchar(name, { length: enumLength(col) });
+			}
+		}
+	};
+	// Arrays: native `type[]` on PostgreSQL; MySQL has no array type, so the
+	// column lowers to `json` (mirroring the SQL generator's mapping).
+	if (col.array) {
+		if (dialect === "mysql") return mysql.json(name) as DrizzleColumnBuilder;
+		const base = build() as DrizzleColumnBuilder;
+		return base.array?.() ?? base;
+	}
+	return build() as DrizzleColumnBuilder;
+};
+
+const compileRuntime = (
+	dialect: Dialect,
+	ir: SchemaIR,
+): Record<string, unknown> => {
+	const core = coreApi(dialect);
+	const exportNames = tableExportNames(ir);
+	const tables: Record<string, unknown> = {};
+	const propsByTable = new Map<string, Map<string, string>>();
+	for (const table of Object.values(ir.tables))
+		propsByTable.set(table.tableName, columnPropertyNames(table));
+
+	const columnRef = (
+		tablePhysical: string,
+		columnPhysical: string,
+	): unknown => {
+		const exportName = requiredMapValue(exportNames, tablePhysical);
+		const prop =
+			propsByTable.get(tablePhysical)?.get(columnPhysical) ??
+			toCamelIdentifier(columnPhysical);
+		return (tables[exportName] as Record<string, unknown>)[prop];
+	};
+
+	for (const table of Object.values(ir.tables)) {
+		const props = requiredMapValue(propsByTable, table.tableName);
+		const columns: Record<string, unknown> = {};
+		for (const col of table.columns) {
+			let builder = runtimeColumn(dialect, col);
+			if (col.primaryKey) builder = builder.primaryKey?.() ?? builder;
+			else if (col.notNull) builder = builder.notNull?.() ?? builder;
+			if (col.autoIncrement && dialect === "mysql")
+				builder = builder.autoincrement?.() ?? builder;
+			if (col.generated === "uuidv7")
+				builder = builder.$defaultFn?.(() => uuidv7()) ?? builder;
+			if (col.onUpdateNow)
+				builder = builder.$onUpdate?.(() => new Date()) ?? builder;
+			if (col.default !== null)
+				builder = builder.default?.(defaultValue(col)) ?? builder;
+			if (col.defaultNow) {
+				builder =
+					dialect === "mysql" &&
+					(col.type === "timestamp" || col.type === "timestamptz")
+						? (builder.default?.(sql.raw("CURRENT_TIMESTAMP(6)")) ?? builder)
+						: (builder.defaultNow?.() ?? builder);
+			}
+			if (col.unique) builder = builder.unique?.() ?? builder;
+			if (col.references) {
+				const ref = col.references;
+				const actions: {
+					onDelete?: ReferentialAction;
+					onUpdate?: ReferentialAction;
+				} = {};
+				if (ref.onDelete) actions.onDelete = ref.onDelete;
+				if (ref.onUpdate) actions.onUpdate = ref.onUpdate;
+				builder =
+					builder.references?.(
+						() => columnRef(ref.table, ref.column),
+						Object.keys(actions).length ? actions : undefined,
+					) ?? builder;
+			}
+			columns[requiredMapValue(props, col.name)] = builder;
+		}
+
+		const extras = (self: Record<string, unknown>): unknown[] => {
+			const items: unknown[] = [];
+			for (const col of table.columns) {
+				if (col.type !== "enum") continue;
+				items.push(
+					core.check(
+						enumCheckName(table, col),
+						sql`${self[requiredMapValue(props, col.name)]} in ${sql.raw(`(${enumInList(col)})`)}`,
+					),
+				);
+				for (const check of col.checks)
+					items.push(core.check(check.name, sql.raw(check.expression)));
+			}
+			for (const col of table.columns) {
+				if (col.type === "enum") continue;
+				for (const check of col.checks)
+					items.push(core.check(check.name, sql.raw(check.expression)));
+			}
+			for (const check of table.checks) {
+				items.push(core.check(check.name, sql.raw(check.expression)));
+			}
+			for (const index of table.indexes) {
+				const cols = index.columns.map(
+					(column) => self[requiredMapValue(props, column)],
+				);
+				const builder = index.unique
+					? core.uniqueIndex(index.name)
+					: core.index(index.name);
+				let item = builder.on(...(cols as [never, ...never[]])) as {
+					where?: (condition: unknown) => unknown;
+				};
+				// Partial-index predicates are native on PostgreSQL. MySQL DDL lowers
+				// them via a generated predicate column instead (SQL generator / CLI);
+				// at runtime the predicate carries no query behavior, so it is
+				// omitted from the compiled MySQL table object.
+				if (index.where && dialect === "postgres")
+					item = (item.where?.(sql.raw(index.where)) as typeof item) ?? item;
+				items.push(item);
+			}
+			for (const uc of table.uniqueConstraints) {
+				const cols = uc.columns.map(
+					(column) => self[requiredMapValue(props, column)],
+				);
+				items.push(core.unique(uc.name).on(...(cols as [never, ...never[]])));
+			}
+			return items;
+		};
+
+		const exportName = requiredMapValue(exportNames, table.tableName);
+		tables[exportName] =
+			dialect === "postgres"
+				? pg.pgTable(table.tableName, columns as never, extras as never)
+				: mysql.mysqlTable(table.tableName, columns as never, extras as never);
+	}
+
+	const relations = compileRelations(ir, tables, exportNames, propsByTable);
+	return { ...tables, ...relations };
+};
+
+export const compileDrizzleSchema = (
+	provider: DrizzleProvider,
+	ir: SchemaIR,
+): CompiledDrizzleSchema => {
+	const dialect = providerToDialect(provider);
+	validateIR(ir);
+	return { provider, dialect, ir, schema: compileRuntime(dialect, ir) };
+};
+
+const literalCode = (value: PortableDefault | JsonDefault): string => {
+	if (value !== null && typeof value === "object")
+		return JSON.stringify(value.value);
+	return typeof value === "string" ? JSON.stringify(value) : String(value);
+};
+
+/**
+ * Runtime compile-target column mapping. It differs from the committed-artifact
+ * generator only where the runtime needs a simpler executable representation:
+ * enums map to varchar instead of managed native enum types. Both targets use
+ * the same JSON and temporal storage mappings as the generated artifacts.
+ */
+const columnTypeCode = (
+	dialect: Dialect,
+	col: ColumnIR,
+): { fn: string; code: string } => {
+	const n = JSON.stringify(col.name);
+	if (col.array && dialect === "mysql")
+		return { fn: "json", code: `json(${n})` };
+	const pgMap: Record<string, () => { fn: string; code: string }> = {
+		uuid: () => ({ fn: "uuid", code: `uuid(${n})` }),
+		string: () => ({
+			fn: "varchar",
+			code: `varchar(${n}, { length: ${col.length} })`,
+		}),
+		text: () => ({ fn: "text", code: `text(${n})` }),
+		boolean: () => ({ fn: "boolean", code: `boolean(${n})` }),
+		integer: () =>
+			col.autoIncrement
+				? { fn: "serial", code: `serial(${n})` }
+				: { fn: "integer", code: `integer(${n})` },
+		bigint: () =>
+			col.autoIncrement
+				? { fn: "bigserial", code: `bigserial(${n}, { mode: "bigint" })` }
+				: { fn: "bigint", code: `bigint(${n}, { mode: "bigint" })` },
+		decimal: () => ({
+			fn: "numeric",
+			code: `numeric(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,
+		}),
+		float: () => ({ fn: "real", code: `real(${n})` }),
+		timestamp: () => ({
+			fn: "timestamp",
+			code: `timestamp(${n}, { precision: 6, withTimezone: false, mode: "date" })`,
+		}),
+		timestamptz: () => ({
+			fn: "timestamp",
+			code: `timestamp(${n}, { precision: 6, withTimezone: true, mode: "date" })`,
+		}),
+		date: () => ({ fn: "date", code: `date(${n}, { mode: "string" })` }),
+		json: () => ({ fn: "jsonb", code: `jsonb(${n})` }),
+		enum: () => ({
+			fn: "varchar",
+			code: `varchar(${n}, { length: ${enumLength(col)} })`,
+		}),
+	};
+	const mysqlMap: Record<string, () => { fn: string; code: string }> = {
+		uuid: () => ({ fn: "char", code: `char(${n}, { length: 36 })` }),
+		string: () => ({
+			fn: "varchar",
+			code: `varchar(${n}, { length: ${col.length} })`,
+		}),
+		text: () => ({ fn: "text", code: `text(${n})` }),
+		boolean: () => ({ fn: "boolean", code: `boolean(${n})` }),
+		integer: () => ({ fn: "int", code: `int(${n})` }),
+		bigint: () => ({ fn: "bigint", code: `bigint(${n}, { mode: "bigint" })` }),
+		decimal: () => ({
+			fn: "decimal",
+			code: `decimal(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,
+		}),
+		float: () => ({ fn: "float", code: `float(${n})` }),
+		timestamp: () => ({
+			fn: "datetime",
+			code: `datetime(${n}, { fsp: 6, mode: "date" })`,
+		}),
+		timestamptz: () => ({
+			// Canonical timestamptz values are UTC. DATETIME avoids MySQL's 2038
+			// cutoff and implicit timezone conversion.
+			fn: "datetime",
+			code: `datetime(${n}, { fsp: 6, mode: "date" })`,
+		}),
+		date: () => ({ fn: "date", code: `date(${n}, { mode: "string" })` }),
+		json: () => ({ fn: "json", code: `json(${n})` }),
+		enum: () => ({
+			fn: "varchar",
+			code: `varchar(${n}, { length: ${enumLength(col)} })`,
+		}),
+	};
+	const make = (dialect === "postgres" ? pgMap : mysqlMap)[col.type];
+	if (!make)
+		throw new DrizzleAdapterError(
+			"IR_UNKNOWN_COLUMN_TYPE",
+			`Column "${col.name}" has unknown type "${col.type}".`,
+		);
+	return make();
+};
+
+const referenceActionsCode = (col: ColumnIR): string => {
+	const ref = col.references;
+	if (!ref) return "";
+	const parts: string[] = [];
+	if (ref.onDelete) parts.push(`onDelete: ${JSON.stringify(ref.onDelete)}`);
+	if (ref.onUpdate) parts.push(`onUpdate: ${JSON.stringify(ref.onUpdate)}`);
+	return parts.length ? `, { ${parts.join(", ")} }` : "";
+};
+
+const columnCode = (
+	dialect: Dialect,
+	col: ColumnIR,
+	exportNames: Map<string, string>,
+	propsByTable: Map<string, Map<string, string>>,
+): string => {
+	const { code } = columnTypeCode(dialect, col);
+	const modifiers: string[] = [];
+	if (col.array && dialect === "postgres") modifiers.push("array()");
+	if (col.primaryKey) modifiers.push("primaryKey()");
+	else if (col.notNull) modifiers.push("notNull()");
+	if (col.autoIncrement && dialect === "mysql")
+		modifiers.push("autoincrement()");
+	if (col.generated === "uuidv7") modifiers.push("$defaultFn(() => uuidv7())");
+	if (col.onUpdateNow) modifiers.push("$onUpdate(() => new Date())");
+	if (col.default !== null)
+		modifiers.push(`default(${literalCode(col.default)})`);
+	if (col.defaultNow) {
+		modifiers.push(
+			dialect === "mysql" &&
+				(col.type === "timestamp" || col.type === "timestamptz")
+				? 'default(sql.raw("CURRENT_TIMESTAMP(6)"))'
+				: "defaultNow()",
+		);
+	}
+	if (col.unique) modifiers.push("unique()");
+	if (col.references) {
+		const ref = col.references;
+		const targetExport = exportNames.get(ref.table);
+		const targetProp =
+			propsByTable.get(ref.table)?.get(ref.column) ??
+			toCamelIdentifier(ref.column);
+		if (targetExport)
+			modifiers.push(
+				`references(() => ${targetExport}.${targetProp}${referenceActionsCode(col)})`,
+			);
+	}
+	return [code, ...modifiers].join(".");
+};
+
+const tableExtrasCode = (
+	dialect: Dialect,
+	table: TableIR,
+	propsByTable: Map<string, Map<string, string>>,
+): string[] => {
+	const props = requiredMapValue(propsByTable, table.tableName);
+	const extras: string[] = [];
+	for (const col of table.columns) {
+		if (col.type === "enum") {
+			extras.push(
+				`check(${JSON.stringify(enumCheckName(table, col))}, sql\`\${table.${requiredMapValue(props, col.name)}} in (${enumInList(col)})\`)`,
+			);
+		}
+		for (const check of col.checks) {
+			extras.push(
+				`check(${JSON.stringify(check.name)}, sql\`${check.expression}\`)`,
+			);
+		}
+	}
+	for (const check of table.checks) {
+		extras.push(
+			`check(${JSON.stringify(check.name)}, sql.raw(${JSON.stringify(check.expression)}))`,
+		);
+	}
+	for (const index of table.indexes) {
+		const fn = index.unique ? "uniqueIndex" : "index";
+		const cols = index.columns
+			.map((column) => `table.${requiredMapValue(props, column)}`)
+			.join(", ");
+		const where =
+			index.where && dialect === "postgres"
+				? `.where(sql.raw(${JSON.stringify(index.where)}))`
+				: "";
+		extras.push(`${fn}(${JSON.stringify(index.name)}).on(${cols})${where}`);
+	}
+	for (const uc of table.uniqueConstraints) {
+		const cols = uc.columns
+			.map((column) => `table.${requiredMapValue(props, column)}`)
+			.join(", ");
+		extras.push(`unique(${JSON.stringify(uc.name)}).on(${cols})`);
+	}
+	return extras;
+};
+
+const importNames = (
+	dialect: Dialect,
+	ir: SchemaIR,
+): { core: string[]; orm: string[]; uuidv7: boolean } => {
+	const core = new Set<string>([
+		dialect === "postgres" ? "pgTable" : "mysqlTable",
+	]);
+	const orm = new Set<string>();
+	let usesUuidv7 = false;
+	for (const table of Object.values(ir.tables)) {
+		for (const col of table.columns) {
+			core.add(columnTypeCode(dialect, col).fn);
+			if (col.type === "enum" || col.checks.length > 0) {
+				core.add("check");
+				orm.add("sql");
+			}
+			if (col.generated === "uuidv7") usesUuidv7 = true;
+			if (
+				dialect === "mysql" &&
+				col.defaultNow &&
+				(col.type === "timestamp" || col.type === "timestamptz")
+			) {
+				orm.add("sql");
+			}
+		}
+		if (table.checks.length > 0) {
+			core.add("check");
+			orm.add("sql");
+		}
+		if (
+			dialect === "postgres" &&
+			table.indexes.some((index) => index.where !== null)
+		) {
+			orm.add("sql");
+		}
+		if (table.indexes.some((i) => !i.unique)) core.add("index");
+		if (table.indexes.some((i) => i.unique)) core.add("uniqueIndex");
+		if (table.uniqueConstraints.length > 0) core.add("unique");
+	}
+	return { core: [...core].sort(), orm: [...orm].sort(), uuidv7: usesUuidv7 };
+};
+
+export const generateDrizzleSchemaSource = (
+	provider: DrizzleProvider,
+	ir: SchemaIR,
+): string => {
+	const dialect = providerToDialect(provider);
+	validateIR(ir);
+	const factory = dialect === "postgres" ? "pgTable" : "mysqlTable";
+	const exportNames = tableExportNames(ir);
+	const propsByTable = new Map<string, Map<string, string>>();
+	for (const table of Object.values(ir.tables))
+		propsByTable.set(table.tableName, columnPropertyNames(table));
+
+	const relationsSource = generateRelationsSource(
+		ir,
+		exportNames,
+		propsByTable,
+	);
+	const { core, orm, uuidv7: usesUuidv7 } = importNames(dialect, ir);
+	if (relationsSource) orm.push("relations");
+
+	const moduleName =
+		dialect === "postgres" ? "drizzle-orm/pg-core" : "drizzle-orm/mysql-core";
+	const ormLine = orm.length
+		? `import { ${[...new Set(orm)].sort().join(", ")} } from "drizzle-orm"\n`
+		: "";
+	const uuidv7Line = usesUuidv7 ? `import { uuidv7 } from "uuidv7"\n` : "";
+	const coreLine = `import { ${core.join(", ")} } from ${JSON.stringify(moduleName)}`;
+
+	const tableBlocks = Object.values(ir.tables).map((table) => {
+		const props = requiredMapValue(propsByTable, table.tableName);
+		const columnLines = table.columns
+			.map(
+				(col) =>
+					`  ${requiredMapValue(props, col.name)}: ${columnCode(dialect, col, exportNames, propsByTable)},`,
+			)
+			.join("\n");
+		const extras = tableExtrasCode(dialect, table, propsByTable);
+		const exportName = exportNames.get(table.tableName);
+		if (extras.length === 0) {
+			return `export const ${exportName} = ${factory}(${JSON.stringify(table.tableName)}, {\n${columnLines}\n})`;
+		}
+		return `export const ${exportName} = ${factory}(${JSON.stringify(table.tableName)}, {\n${columnLines}\n}, (table) => [\n  ${extras.join(",\n  ")},\n])`;
+	});
+
+	const blocks = [`${ormLine}${uuidv7Line}${coreLine}`, ...tableBlocks];
+	if (relationsSource) blocks.push(relationsSource);
+	return `${blocks.join("\n\n")}\n`;
+};
