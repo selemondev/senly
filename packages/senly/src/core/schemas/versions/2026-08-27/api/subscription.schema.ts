@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared quantity and timestamp integer schemas across subscription payloads.
- * - Kept the validation contract unchanged.
- */
-
 import {
 	CollectionMethod,
 	PauseBehavior,

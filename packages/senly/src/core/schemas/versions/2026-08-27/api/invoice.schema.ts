@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared metadata and invoice-period schemas across invoice payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

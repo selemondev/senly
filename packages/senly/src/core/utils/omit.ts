@@ -1,7 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced the helper to a shorter loop form without changing behavior.
- */
 export const omit = <T extends Record<string, unknown>, K extends keyof T>(
 	obj: T,
 	keys: K[],

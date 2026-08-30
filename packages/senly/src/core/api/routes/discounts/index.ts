@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level helper function to a shorter equivalent.
- * - Kept discount route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 import { commonHeaders } from "@/core/api/constant";

@@ -2,10 +2,6 @@ import { SenlyError } from "@senly/errors";
 import type { SenlyDBSchema } from "./db.interface";
 import { initGetDefaultModelName } from "./get-default-model-name";
 
-/**
- * Refactor notes:
- * - Reduced the field resolution helper to the minimal equivalent lookup flow.
- */
 export const initGetDefaultFieldName = ({
 	schema,
 }: {

@@ -1,9 +1,5 @@
 import type { SenlyOptions } from "../init";
 import type { DBFieldAttribute, SenlyDBSchema } from "./db.interface";
-/**
- * Refactor notes:
- * - Removed unused setup and imports from the synthetic id-field helper.
- */
 export const initGetIdField = ({
 	schema,
 	options,

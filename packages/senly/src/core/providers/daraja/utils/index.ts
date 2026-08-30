@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed a few tiny helpers to shorter equivalents.
- * - Kept Daraja URL and trusted-IP behavior unchanged.
- */
 import { Buffer } from "node:buffer";
 import { ENV, isDevelopment } from "@senly/std-env";
 import type { SenlyOptions } from "@/core/types/init";

@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared timestamp and metadata schemas across audit-log payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { AuditAction, AuditActor } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

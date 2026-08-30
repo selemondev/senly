@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed small async helper wrappers to single-expression returns.
- * - Kept endpoint-context behavior unchanged.
- */
-
 import type { AsyncLocalStorage } from "../hooks";
 import { getAsyncLocalStorage } from "../hooks";
 import type { PaymentEndpointContext } from "../types/context";

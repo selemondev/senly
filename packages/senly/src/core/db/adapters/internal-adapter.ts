@@ -1,10 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed repeated customer row-to-response mapping into one helper.
- * - Removed redundant transaction-wrapper awaits in a few adapter methods.
- * - Kept the customer adapter behavior and response shapes unchanged.
- */
-
 import { ApiError, CodedError } from "@senly/errors";
 import type {
 	AuditAction,

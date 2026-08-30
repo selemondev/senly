@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared numeric schemas across event response fields.
- * - Normalized local formatting without changing the contract.
- */
-
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
 import { publicIdSchema } from "@/core/utils/public-id";
