@@ -1,0 +1,233 @@
+// types/db.ts
+import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
+// Drizzle row inference needs the generated Drizzle tables (not the DSL
+// source-of-truth in db/schema, which carries the portable definitions).
+import type * as schema from "@/core/generated/drizzle/pg/schema";
+export type DbProduct = InferSelectModel<typeof schema.productSchema>;
+export type DbAgentIdentity = InferSelectModel<
+	typeof schema.agentIdentitySchema
+>;
+export type DbAgentAuthorizationPolicy = InferSelectModel<
+	typeof schema.agentAuthorizationPolicySchema
+>;
+export type DbAgentQuote = InferSelectModel<typeof schema.agentQuoteSchema>;
+export type DbAgentOrder = InferSelectModel<typeof schema.agentOrderSchema>;
+export type DbAgentOrderApproval = InferSelectModel<
+	typeof schema.agentOrderApprovalSchema
+>;
+export type DbPrice = InferSelectModel<typeof schema.priceSchema>;
+export type DbSubscription = InferSelectModel<typeof schema.subscriptionSchema>;
+export type DbSubscriptionItem = InferSelectModel<
+	typeof schema.subscriptionItemSchema
+>;
+export type DbSubscriptionSeat = InferSelectModel<
+	typeof schema.subscriptionSeatSchema
+>;
+export type DbRefund = InferSelectModel<typeof schema.refundSchema>;
+export type DbBenefit = InferSelectModel<typeof schema.benefitSchema>;
+export type DbProductBenefit = InferSelectModel<
+	typeof schema.productBenefitSchema
+>;
+export type DbBenefitGrant = InferSelectModel<typeof schema.benefitGrantSchema>;
+export type DbBenefitFulfillment = InferSelectModel<
+	typeof schema.benefitFulfillmentSchema
+>;
+export type DbBenefitOauthLink = InferSelectModel<
+	typeof schema.benefitOauthLinkSchema
+>;
+export type DbBenefitFile = InferSelectModel<typeof schema.benefitFileSchema>;
+export type DbLicenseKey = InferSelectModel<typeof schema.licenseKeySchema>;
+export type DbLicenseKeyActivation = InferSelectModel<
+	typeof schema.licenseKeyActivationSchema
+>;
+export type DbCustomerMeterCredit = InferSelectModel<
+	typeof schema.customerMeterCreditSchema
+>;
+export type DbCustomerMeterCreditBalance = InferSelectModel<
+	typeof schema.customerMeterCreditBalanceSchema
+>;
+export type DbUsageEvent = InferSelectModel<typeof schema.usageEventSchema>;
+export type DbCustomerMeterCreditConsumption = InferSelectModel<
+	typeof schema.customerMeterCreditConsumptionSchema
+>;
+export type DbMeter = InferSelectModel<typeof schema.meterSchema>;
+export type DbInvoice = InferSelectModel<typeof schema.invoiceSchema>;
+export type DbInvoiceLineItem = InferSelectModel<
+	typeof schema.invoiceLineItemSchema
+>;
+export type DbPaymentIntent = InferSelectModel<
+	typeof schema.paymentIntentSchema
+>;
+export type DbPaymentMethod = InferSelectModel<
+	typeof schema.paymentMethodSchema
+>;
+export type DbTransaction = InferSelectModel<typeof schema.transactionSchema>;
+export type DbLedgerEntry = InferSelectModel<typeof schema.ledgerEntrySchema>;
+export type DbPaymentReceipt = InferSelectModel<
+	typeof schema.paymentReceiptSchema
+>;
+export type DbDiscount = InferSelectModel<typeof schema.discountSchema>;
+export type DbDiscountRedemption = InferSelectModel<
+	typeof schema.discountRedemptionSchema
+>;
+export type DbEvent = InferSelectModel<typeof schema.eventSchema>;
+export type DbIdempotencyRecord = InferSelectModel<
+	typeof schema.idempotencyRecordSchema
+>;
+export type DbProviderEventRecord = InferSelectModel<
+	typeof schema.providerEventRecordSchema
+>;
+export type DbWebhookEndpoint = InferSelectModel<
+	typeof schema.webHookEndpointSchema
+>;
+export type DbWebhookDelivery = InferSelectModel<
+	typeof schema.webhookDeliverySchema
+>;
+export type DbCheckoutSession = InferSelectModel<
+	typeof schema.checkoutSessionSchema
+>;
+export type DbCheckoutSessionLineItem = InferSelectModel<
+	typeof schema.checkoutSessionLineItemSchema
+>;
+export type DbAuditLog = InferSelectModel<typeof schema.auditLogSchema>;
+export type DbUsageRecord = InferSelectModel<typeof schema.usageRecordSchema>;
+export type DbPriceTier = InferSelectModel<typeof schema.priceTierSchema>;
+export type DbSubscriptionSchedule = InferSelectModel<
+	typeof schema.subscriptionScheduleSchema
+>;
+export type DbDiscountProduct = InferSelectModel<
+	typeof schema.discountProductSchema
+>;
+export type DbDiscountPrice = InferSelectModel<
+	typeof schema.discountPriceSchema
+>;
+export type DbDiscountCustomer = InferSelectModel<
+	typeof schema.discountCustomerSchema
+>;
+export type DbSessionEvent = InferSelectModel<typeof schema.sessionEventSchema>;
+export type DbCustomerInsert = InferInsertModel<typeof schema.customerSchema>;
+export type DbCustomer = InferSelectModel<typeof schema.customerSchema>;
+export type DbProductInsert = InferInsertModel<typeof schema.productSchema>;
+export type DbAgentIdentityInsert = InferInsertModel<
+	typeof schema.agentIdentitySchema
+>;
+export type DbAgentAuthorizationPolicyInsert = InferInsertModel<
+	typeof schema.agentAuthorizationPolicySchema
+>;
+export type DbAgentQuoteInsert = InferInsertModel<
+	typeof schema.agentQuoteSchema
+>;
+export type DbAgentOrderInsert = InferInsertModel<
+	typeof schema.agentOrderSchema
+>;
+export type DbAgentOrderApprovalInsert = InferInsertModel<
+	typeof schema.agentOrderApprovalSchema
+>;
+export type DbPriceInsert = InferInsertModel<typeof schema.priceSchema>;
+export type DbSubscriptionInsert = InferInsertModel<
+	typeof schema.subscriptionSchema
+>;
+export type DbSubscriptionItemInsert = InferInsertModel<
+	typeof schema.subscriptionItemSchema
+>;
+export type DbSubscriptionSeatInsert = InferInsertModel<
+	typeof schema.subscriptionSeatSchema
+>;
+export type DbRefundInsert = InferInsertModel<typeof schema.refundSchema>;
+export type DbBenefitInsert = InferInsertModel<typeof schema.benefitSchema>;
+export type DbProductBenefitInsert = InferInsertModel<
+	typeof schema.productBenefitSchema
+>;
+export type DbBenefitGrantInsert = InferInsertModel<
+	typeof schema.benefitGrantSchema
+>;
+export type DbBenefitFulfillmentInsert = InferInsertModel<
+	typeof schema.benefitFulfillmentSchema
+>;
+export type DbBenefitOauthLinkInsert = InferInsertModel<
+	typeof schema.benefitOauthLinkSchema
+>;
+export type DbBenefitFileInsert = InferInsertModel<
+	typeof schema.benefitFileSchema
+>;
+export type DbLicenseKeyInsert = InferInsertModel<
+	typeof schema.licenseKeySchema
+>;
+export type DbLicenseKeyActivationInsert = InferInsertModel<
+	typeof schema.licenseKeyActivationSchema
+>;
+export type DbCustomerMeterCreditInsert = InferInsertModel<
+	typeof schema.customerMeterCreditSchema
+>;
+export type DbCustomerMeterCreditBalanceInsert = InferInsertModel<
+	typeof schema.customerMeterCreditBalanceSchema
+>;
+export type DbMeterInsert = InferInsertModel<typeof schema.meterSchema>;
+export type DbUsageEventInsert = InferInsertModel<
+	typeof schema.usageEventSchema
+>;
+export type DbCustomerMeterCreditConsumptionInsert = InferInsertModel<
+	typeof schema.customerMeterCreditConsumptionSchema
+>;
+export type DbInvoiceInsert = InferInsertModel<typeof schema.invoiceSchema>;
+export type DbInvoiceLineItemInsert = InferInsertModel<
+	typeof schema.invoiceLineItemSchema
+>;
+export type DbPaymentIntentInsert = InferInsertModel<
+	typeof schema.paymentIntentSchema
+>;
+export type DbPaymentMethodInsert = InferInsertModel<
+	typeof schema.paymentMethodSchema
+>;
+export type DbTransactionInsert = InferInsertModel<
+	typeof schema.transactionSchema
+>;
+export type DbLedgerEntryInsert = InferInsertModel<
+	typeof schema.ledgerEntrySchema
+>;
+export type DbPaymentReceiptInsert = InferInsertModel<
+	typeof schema.paymentReceiptSchema
+>;
+export type DbDiscountInsert = InferInsertModel<typeof schema.discountSchema>;
+export type DbDiscountRedemptionInsert = InferInsertModel<
+	typeof schema.discountRedemptionSchema
+>;
+export type DbEventInsert = InferInsertModel<typeof schema.eventSchema>;
+export type DbIdempotencyRecordInsert = InferInsertModel<
+	typeof schema.idempotencyRecordSchema
+>;
+export type DbProviderEventRecordInsert = InferInsertModel<
+	typeof schema.providerEventRecordSchema
+>;
+export type DbWebhookEndpointInsert = InferInsertModel<
+	typeof schema.webHookEndpointSchema
+>;
+export type DbWebhookDeliveryInsert = InferInsertModel<
+	typeof schema.webhookDeliverySchema
+>;
+export type DbCheckoutSessionInsert = InferInsertModel<
+	typeof schema.checkoutSessionSchema
+>;
+export type DbCheckoutSessionLineItemInsert = InferInsertModel<
+	typeof schema.checkoutSessionLineItemSchema
+>;
+export type DbAuditLogInsert = InferInsertModel<typeof schema.auditLogSchema>;
+export type DbUsageRecordInsert = InferInsertModel<
+	typeof schema.usageRecordSchema
+>;
+export type DbPriceTierInsert = InferInsertModel<typeof schema.priceTierSchema>;
+export type DbSubscriptionScheduleInsert = InferInsertModel<
+	typeof schema.subscriptionScheduleSchema
+>;
+export type DbDiscountProductInsert = InferInsertModel<
+	typeof schema.discountProductSchema
+>;
+export type DbDiscountPriceInsert = InferInsertModel<
+	typeof schema.discountPriceSchema
+>;
+export type DbDiscountCustomerInsert = InferInsertModel<
+	typeof schema.discountCustomerSchema
+>;
+export type DbSessionEventInsert = InferInsertModel<
+	typeof schema.sessionEventSchema
+>;

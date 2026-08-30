@@ -1,0 +1,1849 @@
+/**
+ * Refactor notes:
+ * - Reduced import volume by switching shared type-only dependencies to `import type`.
+ * - Removed a dead commented-out `rateLimit` field.
+ */
+
+import type { PublicLogger } from "@senly/logger";
+import type {
+	AgentIdentityStatus,
+	AgentOrderStatus,
+	AgentQuoteStatus,
+	AuditAction,
+	AuditActor,
+	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
+	CheckoutSessionMode,
+	CheckoutSessionStatus,
+	Currency,
+	InvoiceStatus,
+	LicenseKeyStatus,
+	Model,
+	PaymentIntentStatus,
+	Price as PriceType,
+	Providers,
+	RefundReason,
+	RefundStatus,
+	SubscriptionScheduleStatus,
+	SubscriptionStatus,
+	Transaction,
+	TransactionStatus,
+	WebHookStatus,
+	WebHookTrigger,
+} from "@senly/shared";
+import type {
+	EndpointContext,
+	EndpointOptions,
+	InputContext,
+} from "better-call";
+import type { ConnectionOptions } from "bullmq";
+import type { AsyncLocalStorage } from "@/core/hooks";
+import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
+import type {
+	SenlyEndpointRegistry,
+	SenlyPluginEndpointTree,
+	SenlyPluginEvents,
+	SenlyPluginSchema,
+	SenlyWrappedEndpointTree,
+} from "@/core/plugins/types";
+import type { SenlyRuntimeEvents } from "@/core/runtime/events";
+import type {
+	AgentAuthorizationPolicyCreateRequest,
+	AgentAuthorizationPolicyListResponse,
+	AgentAuthorizationPolicyResponse,
+	AgentAuthorizationPolicyUpdateRequest,
+	AgentIdentityCreateRequest,
+	AgentIdentityListResponse,
+	AgentIdentityResponse,
+	AgentIdentityUpdateRequest,
+	AgentLineItemSnapshot,
+	AgentOrderApprovalListResponse,
+	AgentOrderApprovalResponse,
+	AgentOrderListResponse,
+	AgentOrderResponse,
+	AgentQuoteListResponse,
+	AgentQuoteResponse,
+	AuditLogListResponse,
+	AuditLogResponse,
+	BenefitFileResponse,
+	BenefitFulfillmentProvider,
+	BenefitFulfillmentResponse,
+	BenefitGrantResponse,
+	BenefitListResponse,
+	BenefitOauthLinkResponse,
+	BenefitOauthProvider,
+	BenefitResponse,
+	CheckoutSessionCreateRequest,
+	CheckoutSessionLineItemCreateRequest,
+	CheckoutSessionLineItemListResponse,
+	CheckoutSessionLineItemResponse,
+	CheckoutSessionListResponse,
+	CheckoutSessionResponse,
+	CustomerCreate,
+	CustomerDeleteResponse,
+	CustomerListResponse,
+	CustomerResponse,
+	CustomerUpdate,
+	DiscountCreateRequest,
+	DiscountDeleteResponse,
+	DiscountListResponse,
+	DiscountRedemptionListResponse,
+	DiscountRedemptionResponse,
+	DiscountResponse,
+	DiscountUpdateRequest,
+	EventListResponse,
+	EventResponse,
+	EventType,
+	InvoiceCreateRequest,
+	InvoiceFinalizeRequest,
+	InvoiceItemCreateRequest,
+	InvoiceItemDeleteResponse,
+	InvoiceItemListResponse,
+	InvoiceItemsResponse,
+	InvoiceItemUpdateRequest,
+	InvoiceListResponse,
+	InvoicePayRequest,
+	InvoiceResponse,
+	LicenseKeyActivationListResponse,
+	LicenseKeyActivationResponse,
+	LicenseKeyListResponse,
+	LicenseKeyResponse,
+	MeterCreate,
+	MeterListResponse,
+	MeterResponse,
+	MeterUpdate,
+	MeterUsageResponse,
+	PaymentIntentCancelRequest,
+	PaymentIntentConfirmRequest,
+	PaymentIntentCreateRequest,
+	PaymentIntentListResponse,
+	PaymentIntentResponse,
+	PaymentMethodAttachRequest,
+	PaymentMethodCreateRequest,
+	PaymentMethodListResponse,
+	PaymentMethodResponse,
+	PaymentMethodUpdateRequest,
+	PriceCreateRequest,
+	PriceDeleteResponse,
+	PriceListResponse,
+	PriceResponse,
+	PriceTierCreateRequest,
+	PriceTierListResponse,
+	PriceTierResponse,
+	PriceUpdateRequest,
+	ProductBenefitListResponse,
+	ProductBenefitResponse,
+	ProductCreateRequest,
+	ProductDeleteResponse,
+	ProductListResponse,
+	ProductResponse,
+	ProductUpdateRequest,
+	RefundListResponse,
+	RefundResponse,
+	SubscriptionCancelRequest,
+	SubscriptionCancelResponse,
+	SubscriptionCreateRequest,
+	SubscriptionItemCreateRequest,
+	SubscriptionItemDeleteResponse,
+	SubscriptionItemListResponse,
+	SubscriptionItemsResponse,
+	SubscriptionItemUpdateRequest,
+	SubscriptionListResponse,
+	SubscriptionPauseRequest,
+	SubscriptionResponse,
+	SubscriptionResumeRequest,
+	SubscriptionScheduleCancelRequest,
+	SubscriptionScheduleCreateRequest,
+	SubscriptionScheduleDeleteResponse,
+	SubscriptionScheduleListResponse,
+	SubscriptionScheduleResponse,
+	SubscriptionScheduleUpdateRequest,
+	SubscriptionSeatListResponse,
+	SubscriptionSeatResponse,
+	SubscriptionUpdateRequest,
+	TransactionListResponse,
+	TransactionResponse,
+	UsageEventCreate,
+	UsageEventListResponse,
+	UsageEventResponse,
+	UsageRecordCreateRequest,
+	UsageRecordListResponse,
+	UsageRecordResponse,
+	WebhookDeliveryListResponse,
+	WebhookDeliveryResponse,
+	WebhookEndpointCreateRequest,
+	WebhookEndpointDeleteResponse,
+	WebhookEndpointListResponse,
+	WebhookEndpointResponse,
+	WebhookEndpointUpdateRequest,
+} from "@/core/schemas";
+import type { Metadata } from "@/core/utils/metadata";
+import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
+import type { SenlyDBSchema } from "../db/db.interface";
+import type { DbWebhookDelivery } from "../db/schema/db";
+import type { SenlyOptions } from "../init";
+import type { InternalQueues } from "../queues.interface";
+import type { StorageAdapter } from "../storage";
+export type RequestStateWeakMap = WeakMap<object, unknown>;
+
+export interface PaymentReceiptRecord {
+	id: string;
+	provider: Providers;
+	provider_transaction_id: string;
+	payment_reference: string;
+	amount: number;
+	provider_transaction_time: string;
+	provider_recorded_at: number;
+	receiver_account_id: string;
+	receiver_reference: string | null;
+	account_balance_snapshot: string | null;
+	external_reference: string | null;
+	payer_phone_number: string;
+	normalized_payer_phone_number: string | null;
+	payer_phone_number_is_masked: boolean;
+	payer_first_name: string | null;
+	payer_middle_name: string | null;
+	payer_last_name: string | null;
+	matched_invoice_id: string | null;
+	payment_intent_id: string | null;
+	transaction_record_id: string | null;
+	raw_payload: Record<string, unknown>;
+	created_at: number;
+	updated_at: number;
+}
+
+export type IdempotencyRecordStatus =
+	| "pending"
+	| "completed"
+	| "failed"
+	| "expired";
+
+export interface IdempotencyRecord {
+	id: string;
+	scope: string;
+	key: string;
+	request_hash: string;
+	status: IdempotencyRecordStatus;
+	response_body: string | null;
+	response_status: number | null;
+	error_body: string | null;
+	/**
+	 * Epoch milliseconds, full precision. Doubles as the ownership generation:
+	 * strictly increasing across acquisition and takeover (takeover requires
+	 * expiry), and matched exactly — never truncated — to fence completion.
+	 */
+	locked_until: number | null;
+	completed_at: number | null;
+	failed_at: number | null;
+	expires_at: number;
+	created_at: number;
+	updated_at: number;
+}
+
+export type ProviderEventRecordStatus =
+	| "processing"
+	| "processed"
+	| "ignored"
+	| "failed";
+
+export interface ProviderEventRecord {
+	id: string;
+	provider: string;
+	provider_account_id: string;
+	event_id: string;
+	event_type: string;
+	payment_intent_id: string | null;
+	checkout_session_id: string | null;
+	raw_payload: string;
+	payload_hash: string;
+	status: ProviderEventRecordStatus;
+	processed_at: number | null;
+	created_at: number;
+	updated_at: number;
+}
+
+export interface AgentAuthorizationPolicyRecord
+	extends AgentAuthorizationPolicyResponse {}
+
+export interface AgentIdentityRecord extends AgentIdentityResponse {}
+export interface AgentQuoteRecord extends AgentQuoteResponse {}
+export interface AgentOrderRecord extends AgentOrderResponse {}
+export type HookContext = {
+	adapter: DBTransactionAdapter;
+	pendingHooks: Array<() => Promise<void>>;
+	inTransaction: boolean;
+};
+
+export interface RedisClientConfig<T> {
+	/**
+	 * Redis client instance (ioredis or @upstash/redis)
+	 */
+	client: T;
+
+	/**
+	 * Key prefix for all Senly keys
+	 * @default "senly:"
+	 */
+	keyPrefix?: string;
+}
+
+export interface RequestState<T> {
+	get(): Promise<T>;
+	set(value: T): Promise<void>;
+
+	// A unique reference used as a key to identify this state within the request's WeakMap. Useful for debugging purposes.
+	readonly ref: Readonly<object>;
+}
+export interface SenlyGlobal {
+	/**
+	 * The version of Senly.
+	 */
+	version: string;
+	/**
+	 * Used to track the number of Senly instances in the same process.
+	 *
+	 * Debugging purposes only.
+	 */
+	epoch: number;
+	/**
+	 * Stores the AsyncLocalStorage instances for each context.
+	 */
+	context: Record<string, AsyncLocalStorage<unknown>>;
+}
+
+export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
+	createAgentIdentity(
+		identity: AgentIdentityCreateRequest,
+	): Promise<AgentIdentityRecord>;
+	findAgentIdentityById(
+		agent_identity_id: string,
+	): Promise<AgentIdentityRecord | null>;
+	updateAgentIdentity(
+		agent_identity_id: string,
+		data: AgentIdentityUpdateRequest,
+	): Promise<AgentIdentityRecord>;
+	listAgentIdentities(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { status?: AgentIdentityStatus },
+	): Promise<AgentIdentityListResponse>;
+
+	createAgentAuthorizationPolicy(
+		policy: AgentAuthorizationPolicyCreateRequest,
+	): Promise<AgentAuthorizationPolicyRecord>;
+	findAgentAuthorizationPolicyById(
+		policy_id: string,
+	): Promise<AgentAuthorizationPolicyRecord | null>;
+	updateAgentAuthorizationPolicy(
+		policy_id: string,
+		data: AgentAuthorizationPolicyUpdateRequest,
+	): Promise<AgentAuthorizationPolicyRecord>;
+	listAgentAuthorizationPolicies(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { agent_identity_id?: string; active?: boolean },
+	): Promise<AgentAuthorizationPolicyListResponse>;
+
+	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
+	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
+	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;
+	findCustomerByPhone(phone_number: string): Promise<CustomerResponse | null>;
+	updateCustomer(
+		customer_id: string,
+		data: CustomerUpdate,
+	): Promise<CustomerResponse>;
+	deleteCustomer(customer_id: string): Promise<CustomerDeleteResponse>;
+	listCustomers(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			email?: string;
+			phone_number?: string;
+			external_id?: string;
+		},
+	): Promise<CustomerListResponse>;
+
+	createDiscount(discount: DiscountCreateRequest): Promise<DiscountResponse>;
+	findDiscountById(discount_id: string): Promise<DiscountResponse | null>;
+	findDiscountByCode(code: string): Promise<DiscountResponse | null>;
+	updateDiscount(
+		discount_id: string,
+		data: DiscountUpdateRequest,
+	): Promise<DiscountResponse>;
+	deleteDiscount(discount_id: string): Promise<DiscountDeleteResponse>;
+	listDiscounts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { code?: string; active?: boolean },
+	): Promise<DiscountListResponse>;
+
+	// Discount associations
+	addDiscountProducts(
+		discount_id: string,
+		product_ids: string[],
+	): Promise<void>;
+	removeDiscountProducts(
+		discount_id: string,
+		product_ids: string[],
+	): Promise<void>;
+	findDiscountProductIds(discount_id: string): Promise<string[]>;
+
+	addDiscountPrices(discount_id: string, priceIds: string[]): Promise<void>;
+	removeDiscountPrices(discount_id: string, priceIds: string[]): Promise<void>;
+	findDiscountPriceIds(discount_id: string): Promise<string[]>;
+
+	addDiscountCustomers(
+		discount_id: string,
+		customer_ids: string[],
+	): Promise<void>;
+	removeDiscountCustomers(
+		discount_id: string,
+		customer_ids: string[],
+	): Promise<void>;
+	findDiscountCustomerIds(discount_id: string): Promise<string[]>;
+
+	createDiscountRedemption(redemption: {
+		discount_id: string;
+		customer_id: string;
+		invoice_id?: string;
+		subscription_id?: string;
+		discount_amount: number;
+	}): Promise<DiscountRedemptionResponse>;
+	findDiscountRedemptionById(
+		redemption_id: string,
+	): Promise<DiscountRedemptionResponse | null>;
+	listDiscountRedemptions(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			discount_id?: string;
+			customer_id?: string;
+			invoice_id?: string;
+			subscription_id?: string;
+		},
+	): Promise<DiscountRedemptionListResponse>;
+	countDiscountRedemptions(
+		discount_id: string,
+		customer_id?: string,
+	): Promise<number>;
+
+	createCheckoutSession(
+		session: CheckoutSessionCreateRequest & {
+			customer_email: string;
+			agent_order_id?: string;
+		},
+	): Promise<CheckoutSessionResponse>;
+	findCheckoutSessionById(
+		session_id: string,
+	): Promise<CheckoutSessionResponse | null>;
+	findCheckoutSessionByPaymentIntentId(
+		payment_intent_id: string,
+	): Promise<CheckoutSessionResponse | null>;
+	findCheckoutSessionByAgentOrderId(
+		agent_order_id: string,
+	): Promise<CheckoutSessionResponse | null>;
+	findCheckoutSessionByPublicToken(
+		public_token: string,
+	): Promise<CheckoutSessionResponse | null>;
+	updateCheckoutSession(
+		session_id: string,
+		data: Partial<{
+			status: CheckoutSessionStatus;
+			agent_order_id: string | null;
+			payment_intent_id: string;
+			subscription_id: string;
+			completed_at: number;
+		}>,
+	): Promise<CheckoutSessionResponse>;
+	expireCheckoutSession(
+		session_id: string,
+	): Promise<CheckoutSessionResponse | null>;
+	completeOpenCheckoutSession(
+		session_id: string,
+		completed_at: number,
+		metadata?: Metadata,
+	): Promise<CheckoutSessionResponse | null>;
+	listCheckoutSessions(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { customer_id?: string; status?: CheckoutSessionStatus },
+	): Promise<CheckoutSessionListResponse>;
+	findExpiredCheckoutSessions(before: Date): Promise<CheckoutSessionResponse[]>;
+
+	createCheckoutSessionLineItems(
+		session_id: string,
+		line_items: CheckoutSessionLineItemCreateRequest[],
+	): Promise<CheckoutSessionLineItemResponse[]>;
+	findCheckoutSessionLineItemsBySession(
+		session_id: string,
+		limit?: number,
+		starting_after?: number,
+		ending_before?: number,
+	): Promise<CheckoutSessionLineItemListResponse>;
+	deleteCheckoutSessionLineItemsBySession(session_id: string): Promise<void>;
+
+	createEvent(event: {
+		type: EventType;
+		data: Record<string, unknown>;
+		object_type?: string;
+		object_id?: string;
+		api_version: string;
+		idempotency_key?: string;
+		request_id?: string;
+	}): Promise<EventResponse>;
+	findEventById(event_id: string): Promise<EventResponse | null>;
+	findEventByIdempotencyKey(key: string): Promise<EventResponse | null>;
+	updateEventDelivery(
+		event_id: string,
+		data: {
+			delivery_count?: number;
+			last_delivered_at?: number;
+			last_delivery_status?: string;
+			successful_deliveries?: number;
+			failed_deliveries?: number;
+		},
+	): Promise<EventResponse>;
+	/**
+	 * Atomically bump per-event delivery counters for one delivery attempt:
+	 * delivery_count += 1 and successful_deliveries/failed_deliveries += 1
+	 * depending on `succeeded`. Safe under N concurrent per-endpoint jobs where
+	 * absolute writes via updateEventDelivery would lose updates.
+	 */
+	incrementEventDeliveryCounters(
+		event_id: string,
+		outcome: { succeeded: boolean; status: string },
+	): Promise<EventResponse>;
+	listEvents(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { type?: EventType; object_type?: string; object_id?: string },
+	): Promise<EventListResponse>;
+
+	createIdempotencyRecord(record: {
+		scope: string;
+		key: string;
+		request_hash: string;
+		status: IdempotencyRecordStatus;
+		response_body?: string | null;
+		response_status?: number | null;
+		error_body?: string | null;
+		locked_until?: Date | null;
+		completed_at?: Date | null;
+		failed_at?: Date | null;
+		expires_at: Date;
+	}): Promise<IdempotencyRecord>;
+	findIdempotencyRecord(
+		scope: string,
+		key: string,
+	): Promise<IdempotencyRecord | null>;
+	updateIdempotencyRecord(
+		record_id: string,
+		data: Partial<{
+			status: IdempotencyRecordStatus;
+			response_body: string | null;
+			response_status: number | null;
+			error_body: string | null;
+			locked_until: Date | null;
+			completed_at: Date | null;
+			failed_at: Date | null;
+			expires_at: Date;
+		}>,
+	): Promise<IdempotencyRecord>;
+	updateIdempotencyRecordIfCurrent(
+		record_id: string,
+		current_locked_until: Date,
+		data: Partial<{
+			status: IdempotencyRecordStatus;
+			response_body: string | null;
+			response_status: number | null;
+			error_body: string | null;
+			locked_until: Date | null;
+			completed_at: Date | null;
+			failed_at: Date | null;
+			expires_at: Date;
+		}>,
+	): Promise<IdempotencyRecord | null>;
+
+	createProviderEventRecord(record: {
+		provider: string;
+		provider_account_id: string;
+		event_id: string;
+		event_type: string;
+		payment_intent_id?: string | null;
+		checkout_session_id?: string | null;
+		raw_payload: string;
+		payload_hash: string;
+		status: ProviderEventRecordStatus;
+		processed_at?: Date | null;
+	}): Promise<ProviderEventRecord>;
+	findProviderEventRecord(
+		provider: string,
+		provider_account_id: string,
+		event_id: string,
+	): Promise<ProviderEventRecord | null>;
+	updateProviderEventRecord(
+		record_id: string,
+		data: Partial<{
+			payment_intent_id: string | null;
+			checkout_session_id: string | null;
+			status: ProviderEventRecordStatus;
+			processed_at: Date | null;
+		}>,
+	): Promise<ProviderEventRecord>;
+
+	createAuditLog(log: {
+		action: AuditAction;
+		actor_type: AuditActor;
+		actor_id?: string;
+		object_type: string;
+		object_id: string;
+		changes?: {
+			before?: Record<string, unknown>;
+			after?: Record<string, unknown>;
+		};
+		ip_address?: string;
+		user_agent?: string;
+		api_version?: string;
+		metadata?: Metadata;
+	}): Promise<AuditLogResponse>;
+	findAuditLogById(logId: string): Promise<AuditLogResponse | null>;
+	listAuditLogs(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			action?: AuditAction;
+			actor_type?: AuditActor;
+			actor_id?: string;
+			object_type?: string;
+			object_id?: string;
+			created_gte?: number;
+			created_lte?: number;
+		},
+	): Promise<AuditLogListResponse>;
+
+	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
+	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
+	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
+	// The `payment_token` capability is a bearer credential for the public
+	// `/pay/:token` page, so it is deliberately kept off the version-locked
+	// InvoiceResponse; this scoped accessor exposes it for building email links.
+	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	// Reverse lookup: resolve the invoice a public `/pay/:token` bearer token
+	// points at. The token is the capability, so this backs the unauthenticated
+	// hosted payment page.
+	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
+	updateInvoice(
+		invoice_id: string,
+		data: {
+			description?: string;
+			collection_method?: string;
+			days_until_due?: number;
+			auto_advance?: boolean;
+			metadata?: Metadata;
+			payment_intent_id?: string;
+			payment_method_id?: string;
+		},
+	): Promise<InvoiceResponse>;
+	finalizeInvoice(
+		invoice_id: string,
+		data?: InvoiceFinalizeRequest,
+	): Promise<InvoiceResponse | null>;
+	payInvoice(
+		invoice_id: string,
+		data?: InvoicePayRequest & {
+			paid_at?: number;
+		},
+	): Promise<InvoiceResponse>;
+	payInvoiceIfCurrent(
+		invoice_id: string,
+		current_statuses: InvoiceStatus[],
+		data?: InvoicePayRequest & {
+			paid_at?: number;
+		},
+	): Promise<InvoiceResponse | null>;
+	createRenewalInvoice(
+		subscriptionId: string,
+		usagePeriod?: { start: Date; end: Date },
+	): Promise<InvoiceResponse | null>;
+	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
+	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
+	listInvoices(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			subscription_id?: string;
+			status?: InvoiceStatus;
+		},
+	): Promise<InvoiceListResponse>;
+	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
+	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
+	/**
+	 * OPEN, SEND_INVOICE invoices with due_date <= `before` — candidates for the
+	 * scheduled dunning sweep (reminder cadence + terminal UNCOLLECTIBLE).
+	 */
+	findInvoicesForDunning(
+		before: Date,
+		limit: number,
+	): Promise<InvoiceResponse[]>;
+	/**
+	 * DRAFT invoices with auto_advance=true whose next_payment_attempt or
+	 * period_end has passed — candidates for the scheduled auto-finalize sweep.
+	 */
+	findInvoicesDueForAutoFinalize(before: Date): Promise<InvoiceResponse[]>;
+	updateInvoicePaymentAttempt(
+		invoice_id: string,
+		data: {
+			attempt_count: number;
+			next_payment_attempt?: number | null;
+		},
+	): Promise<InvoiceResponse>;
+
+	createInvoiceItem(
+		item: InvoiceItemCreateRequest,
+	): Promise<InvoiceItemsResponse>;
+	findInvoiceItemById(item_id: string): Promise<InvoiceItemsResponse | null>;
+	updateInvoiceItem(
+		item_id: string,
+		data: InvoiceItemUpdateRequest,
+	): Promise<InvoiceItemsResponse>;
+	deleteInvoiceItem(item_id: string): Promise<InvoiceItemDeleteResponse>;
+	listInvoiceItems(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			invoice_id?: string;
+			price_id?: string;
+		},
+	): Promise<InvoiceItemListResponse>;
+	findInvoiceItemsByInvoice(
+		invoice_id: string,
+	): Promise<InvoiceItemsResponse[]>;
+	deleteInvoiceItemsByInvoice(invoice_id: string): Promise<void>;
+
+	createPrice(price: PriceCreateRequest): Promise<PriceResponse>;
+	findPriceById(
+		price_id: string,
+		options?: { includeArchived?: boolean },
+	): Promise<PriceResponse | null>;
+	updatePrice(
+		price_id: string,
+		data: PriceUpdateRequest,
+	): Promise<PriceResponse>;
+	archivePrice(price_id: string): Promise<PriceDeleteResponse>;
+	listPrices(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			product_id?: string;
+			active?: boolean;
+			currency?: Currency;
+			type?: PriceType;
+			pricing_model?: Model;
+		},
+	): Promise<PriceListResponse>;
+	findPricesByProduct(product_id: string): Promise<PriceResponse[]>;
+	findActivePricesByProduct(product_id: string): Promise<PriceResponse[]>;
+	findProductsByIds(ids: string[]): Promise<ProductResponse[]>;
+	findPricesByIds(ids: string[]): Promise<PriceResponse[]>;
+	findCustomersByIds(ids: string[]): Promise<CustomerResponse[]>;
+	createPriceTier(
+		price_id: string,
+		tier: PriceTierCreateRequest,
+	): Promise<PriceTierResponse>;
+	createPriceTiers(
+		price_id: string,
+		tiers: PriceTierCreateRequest[],
+	): Promise<PriceTierResponse[]>;
+	findPriceTiersByPrice(price_id: string): Promise<PriceTierListResponse>;
+	deletePriceTiersByPrice(price_id: string): Promise<void>;
+	replacePriceTiers(
+		price_id: string,
+		tiers: PriceTierCreateRequest[],
+	): Promise<PriceTierResponse[]>;
+	createPaymentIntent(
+		intent: PaymentIntentCreateRequest & { idempotency_key?: string },
+	): Promise<PaymentIntentResponse>;
+	findPaymentIntentById(
+		intent_id: string,
+	): Promise<PaymentIntentResponse | null>;
+	findPaymentIntentByIdempotencyKey(
+		key: string,
+	): Promise<PaymentIntentResponse | null>;
+	findPaymentIntentByProviderTransactionId(
+		transaction_id: string,
+	): Promise<PaymentIntentResponse | null>;
+	updatePaymentIntent(
+		intent_id: string,
+		data: {
+			amount?: number;
+			phone_number?: string;
+			description?: string;
+			metadata?: Metadata;
+			provider_transaction_id?: string;
+			provider_metadata?: Record<string, unknown>;
+			last_error?: { code: string; message: string; timestamp: string } | null;
+			completed_at?: Date;
+			canceled_at?: Date;
+		},
+	): Promise<PaymentIntentResponse>;
+	updatePaymentIntentIfUpdatable(
+		intent_id: string,
+		data: {
+			amount?: number;
+			phone_number?: string;
+			description?: string;
+			metadata?: Metadata;
+		},
+	): Promise<PaymentIntentResponse | null>;
+	confirmPaymentIntent(
+		intent_id: string,
+		data?: PaymentIntentConfirmRequest,
+	): Promise<PaymentIntentResponse | null>;
+	cancelPaymentIntent(
+		intent_id: string,
+		data?: PaymentIntentCancelRequest,
+	): Promise<PaymentIntentResponse>;
+	listPaymentIntents(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: PaymentIntentStatus;
+		},
+	): Promise<PaymentIntentListResponse>;
+	findPaymentIntentsByCustomer(
+		customer_id: string,
+		status?: PaymentIntentStatus,
+	): Promise<PaymentIntentResponse[]>;
+	findPaymentIntentsByInvoice(
+		invoice_id: string,
+	): Promise<PaymentIntentResponse[]>;
+	findPaymentIntentsBySubscription(
+		subscription_id: string,
+	): Promise<PaymentIntentResponse[]>;
+	/**
+	 * Non-terminal payment intents (REQUIRES_CONFIRMATION | PROCESSING |
+	 * REQUIRES_ACTION) untouched since `before`, oldest first — the status
+	 * sweep's candidate set for lost-callback recovery.
+	 */
+	findStalePaymentIntents(
+		before: Date,
+		limit: number,
+	): Promise<PaymentIntentResponse[]>;
+	updatePaymentIntentStatus(
+		intent_id: string,
+		data: {
+			status: PaymentIntentStatus;
+			provider_transaction_id?: string;
+			provider_metadata?: Record<string, unknown>;
+			last_error?: { code: string; message: string; timestamp: string } | null;
+			completed_at?: Date | null;
+			canceled_at?: Date | null;
+		},
+	): Promise<PaymentIntentResponse>;
+	updatePaymentIntentStatusIfCurrent(
+		intent_id: string,
+		current_statuses: PaymentIntentStatus[],
+		data: {
+			status: PaymentIntentStatus;
+			metadata?: Metadata;
+			provider_transaction_id?: string;
+			provider_metadata?: Record<string, unknown>;
+			last_error?: { code: string; message: string; timestamp: string } | null;
+			completed_at?: Date | null;
+			canceled_at?: Date | null;
+		},
+	): Promise<PaymentIntentResponse | null>;
+	createRefund(refund: {
+		payment_intent_id: string;
+		customer_id: string;
+		amount: number;
+		currency: Currency.KES;
+		reason?: RefundReason;
+		provider: Providers;
+		description?: string;
+		idempotency_key?: string;
+		metadata?: Metadata;
+	}): Promise<RefundResponse>;
+	findRefundById(refund_id: string): Promise<RefundResponse | null>;
+	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
+	findRefundByProviderReference(
+		provider_reference: string,
+	): Promise<RefundResponse | null>;
+	findRefundsByPaymentIntent(
+		payment_intent_id: string,
+	): Promise<RefundResponse[]>;
+	/**
+	 * Refunds stuck in PROCESSING (reversal accepted, Result callback never
+	 * delivered) untouched since `before`, oldest first — the stale-refund
+	 * sweep's candidate set for reversal-timeout recovery.
+	 */
+	findStaleProcessingRefunds(
+		before: Date,
+		limit: number,
+	): Promise<RefundResponse[]>;
+	updateRefund(
+		refund_id: string,
+		data: {
+			transaction_id?: string | null;
+			provider_reference?: string | null;
+			provider_metadata?: Record<string, unknown>;
+			failure_reason?: string | null;
+			metadata?: Metadata;
+		},
+	): Promise<RefundResponse>;
+	updateRefundStatusIfCurrent(
+		refund_id: string,
+		current_statuses: RefundStatus[],
+		data: {
+			status: RefundStatus;
+			provider_reference?: string | null;
+			provider_metadata?: Record<string, unknown>;
+			failure_reason?: string | null;
+			succeeded_at?: Date | null;
+			failed_at?: Date | null;
+			canceled_at?: Date | null;
+		},
+	): Promise<RefundResponse | null>;
+	listRefunds(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			payment_intent_id?: string;
+			customer_id?: string;
+			status?: RefundStatus;
+		},
+	): Promise<RefundListResponse>;
+
+	// ---- Benefits ----
+	createBenefit(benefit: {
+		type:
+			| "CUSTOM"
+			| "CREDITS"
+			| "LICENSE_KEYS"
+			| "FEATURE_FLAG"
+			| "FILE_DOWNLOADS"
+			| "DISCORD"
+			| "GITHUB_REPOSITORY"
+			| "SLACK_CONNECT";
+		name: string;
+		slug: string;
+		description?: string | null;
+		properties: Record<string, unknown>;
+		active?: boolean;
+		metadata?: Metadata | null;
+	}): Promise<BenefitResponse>;
+	findBenefitById(benefit_id: string): Promise<BenefitResponse | null>;
+	updateBenefit(
+		benefit_id: string,
+		data: {
+			name?: string;
+			description?: string | null;
+			properties?: Record<string, unknown>;
+			active?: boolean;
+			metadata?: Metadata | null;
+		},
+	): Promise<BenefitResponse>;
+	softDeleteBenefit(benefit_id: string): Promise<BenefitResponse | null>;
+	countGrantedGrantsForBenefit(benefit_id: string): Promise<number>;
+	listBenefits(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			type?:
+				| "CUSTOM"
+				| "CREDITS"
+				| "LICENSE_KEYS"
+				| "FEATURE_FLAG"
+				| "FILE_DOWNLOADS"
+				| "DISCORD"
+				| "GITHUB_REPOSITORY"
+				| "SLACK_CONNECT";
+			active?: boolean;
+		},
+	): Promise<BenefitListResponse>;
+
+	// ---- Product benefits ----
+	findProductBenefit(
+		product_id: string,
+		benefit_id: string,
+	): Promise<{
+		product_id: string;
+		benefit_id: string;
+		created_at: Date;
+	} | null>;
+	attachProductBenefit(
+		product_id: string,
+		benefit_id: string,
+	): Promise<ProductBenefitResponse>;
+	detachProductBenefit(
+		product_id: string,
+		benefit_id: string,
+	): Promise<boolean>;
+	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
+	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
+
+	// ---- Benefit grants ----
+	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
+	findBenefitGrantByScope(
+		benefit_id: string,
+		customer_id: string,
+		subscription_id: string | null,
+	): Promise<BenefitGrantResponse | null>;
+	findBenefitGrantsByPaymentIntent(
+		payment_intent_id: string,
+	): Promise<BenefitGrantResponse[]>;
+	createBenefitGrant(grant: {
+		benefit_id: string;
+		customer_id: string;
+		subscription_id?: string | null;
+		payment_intent_id?: string | null;
+		properties: Record<string, unknown>;
+		metadata?: Metadata | null;
+	}): Promise<BenefitGrantResponse>;
+	updateBenefitGrantStatusIfCurrent(
+		grant_id: string,
+		current_statuses: BenefitGrantStatus[],
+		data: {
+			status: BenefitGrantStatus;
+			granted_at?: Date | null;
+			revoked_at?: Date | null;
+			error?: string | null;
+		},
+	): Promise<BenefitGrantResponse | null>;
+	findGrantedBenefitGrantsForScope(
+		customer_id: string,
+		subscription_id: string,
+	): Promise<BenefitGrantResponse[]>;
+	// Every GRANTED grant for a customer across all scopes (subscription and
+	// one-off). Backs the customer benefit portal's entitlement summary, which is
+	// per-customer rather than per-subscription.
+	findGrantedBenefitGrantsByCustomer(
+		customer_id: string,
+	): Promise<BenefitGrantResponse[]>;
+
+	// ---- Benefit fulfillments (delivery state for external benefit types) ----
+	createBenefitFulfillment(input: {
+		benefit_grant_id: string;
+		provider: BenefitFulfillmentProvider;
+		status?: BenefitFulfillmentStatus;
+		external_ref?: string | null;
+		metadata?: Metadata | null;
+	}): Promise<BenefitFulfillmentResponse>;
+	findBenefitFulfillmentByGrantAndProvider(
+		benefit_grant_id: string,
+		provider: BenefitFulfillmentProvider,
+	): Promise<BenefitFulfillmentResponse | null>;
+	findBenefitFulfillmentsByGrant(
+		benefit_grant_id: string,
+	): Promise<BenefitFulfillmentResponse[]>;
+	findBenefitFulfillmentsByCustomer(
+		customer_id: string,
+	): Promise<BenefitFulfillmentResponse[]>;
+	// Stuck-delivery candidates for the pending-fulfillment sweep: PENDING
+	// fulfillments whose `updated_at` is at or before `stale_before`, ordered
+	// oldest-first and bounded by `limit`. Mirrors findStaleProcessingRefunds /
+	// findInvoicesForDunning.
+	findStalePendingBenefitFulfillments(
+		stale_before: Date,
+		limit: number,
+	): Promise<BenefitFulfillmentResponse[]>;
+	// FAILED fulfillments still under the retry budget (attempts < max_attempts)
+	// and untouched since `stale_before` — candidates for the sweep to retry. This
+	// is the recovery route for integrations with no customer-driven reconnect
+	// (e.g. Slack Connect): the sweep resets them to PENDING and re-drives.
+	findStaleRetriableFailedBenefitFulfillments(
+		stale_before: Date,
+		max_attempts: number,
+		limit: number,
+	): Promise<BenefitFulfillmentResponse[]>;
+	// Compare-and-set on fulfillment status, mirroring
+	// updateBenefitGrantStatusIfCurrent: only the caller whose observed status is
+	// still one of `current_statuses` wins the transition. `delivered_at` is set
+	// automatically when the patch moves the row to DELIVERED.
+	updateBenefitFulfillmentStatusIfCurrent(
+		fulfillment_id: string,
+		current_statuses: BenefitFulfillmentStatus[],
+		patch: {
+			status: BenefitFulfillmentStatus;
+			external_ref?: string | null;
+			attempts?: number;
+			last_error?: string | null;
+			metadata?: Metadata | null;
+		},
+	): Promise<BenefitFulfillmentResponse | null>;
+
+	// ---- Benefit OAuth links (customer's linked Discord/GitHub identity) ----
+	// NOTE: the returned shape is INTERNAL and carries access/refresh tokens;
+	// never surface it directly on a customer- or API-facing response.
+	upsertBenefitOauthLink(input: {
+		customer_id: string;
+		provider: BenefitOauthProvider;
+		external_id: string;
+		external_username?: string | null;
+		access_token?: string | null;
+		refresh_token?: string | null;
+		scopes?: string | null;
+		expires_at?: Date | null;
+		metadata?: Metadata | null;
+	}): Promise<BenefitOauthLinkResponse>;
+	findBenefitOauthLink(
+		customer_id: string,
+		provider: BenefitOauthProvider,
+	): Promise<BenefitOauthLinkResponse | null>;
+
+	// ---- Benefit files (downloadable artifacts attached to a benefit) ----
+	createBenefitFile(input: {
+		benefit_id: string;
+		storage_key: string;
+		filename: string;
+		size: number;
+		content_type?: string | null;
+		checksum?: string | null;
+		metadata?: Metadata | null;
+	}): Promise<BenefitFileResponse>;
+	findBenefitFilesByBenefit(benefit_id: string): Promise<BenefitFileResponse[]>;
+	findBenefitFileById(
+		benefit_file_id: string,
+	): Promise<BenefitFileResponse | null>;
+	// Remove a benefit_files row. The bucket object is deleted separately
+	// (best-effort) by the merchant delete endpoint; removing the row is what
+	// revokes entitlement, since the portal only issues download URLs for rows.
+	deleteBenefitFile(benefit_file_id: string): Promise<boolean>;
+
+	// ---- License keys ----
+	createLicenseKey(input: {
+		benefit_grant_id: string;
+		customer_id: string;
+		key: string;
+		display_key: string;
+		limit_activations?: number | null;
+		expires_at?: Date | null;
+		metadata?: Metadata | null;
+	}): Promise<LicenseKeyResponse>;
+	findLicenseKeyById(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
+	findLicenseKeyByKey(key: string): Promise<LicenseKeyResponse | null>;
+	findLicenseKeysByGrant(
+		benefit_grant_id: string,
+	): Promise<LicenseKeyResponse[]>;
+	updateLicenseKeyStatusIfCurrent(
+		license_key_id: string,
+		current_statuses: LicenseKeyStatus[],
+		status: LicenseKeyStatus,
+	): Promise<LicenseKeyResponse | null>;
+	// Merchant management: set only the provided non-status fields. Omitted
+	// fields are untouched; `null` clears a nullable limit / expiry. `expires_at`
+	// is unix seconds. Returns the updated key, or null if it does not exist.
+	updateLicenseKey(
+		license_key_id: string,
+		input: {
+			limit_activations?: number | null;
+			limit_usage?: number | null;
+			expires_at?: number | null;
+		},
+	): Promise<LicenseKeyResponse | null>;
+	// Atomically consume `amount` of usage via a conditional compare-and-set.
+	// Returns the updated key, or null when the limit would be exceeded or a
+	// concurrent bump won the race (both surface as LICENSE_KEY_USAGE_LIMIT).
+	incrementLicenseKeyUsage(
+		license_key_id: string,
+		amount: number,
+	): Promise<LicenseKeyResponse | null>;
+	recordLicenseKeyValidation(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
+	findLicenseKeyActivationByLabel(
+		license_key_id: string,
+		label: string,
+	): Promise<LicenseKeyActivationResponse | null>;
+	countLicenseKeyActivations(license_key_id: string): Promise<number>;
+	createLicenseKeyActivation(input: {
+		license_key_id: string;
+		label: string;
+	}): Promise<LicenseKeyActivationResponse>;
+	listLicenseKeyActivations(
+		license_key_id: string,
+	): Promise<LicenseKeyActivationListResponse>;
+	// Deactivate (soft-delete) an activation, freeing a slot. Returns false when
+	// the activation is absent or already deactivated.
+	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
+	listLicenseKeys(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: LicenseKeyStatus;
+		},
+	): Promise<LicenseKeyListResponse>;
+
+	// ---- Metering ----
+	createMeter(input: MeterCreate): Promise<MeterResponse>;
+	findMeterById(meter_id: string): Promise<MeterResponse | null>;
+	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
+	updateMeter(meter_id: string, input: MeterUpdate): Promise<MeterResponse>;
+	listMeters(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { active?: boolean; event_name?: string },
+	): Promise<MeterListResponse>;
+	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
+	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
+	listUsageEvents(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			external_customer_id?: string;
+			event_name?: string;
+			timestamp_gte?: Date;
+			timestamp_lte?: Date;
+		},
+	): Promise<UsageEventListResponse>;
+	getMeterUsage(
+		meter_id: string,
+		customer_id: string,
+		period_start: Date,
+		period_end: Date,
+	): Promise<MeterUsageResponse>;
+	consumeMeterCredits(
+		customer_id: string,
+		meter_id: string,
+		invoice_id: string,
+		requested: number,
+	): Promise<number>;
+	insertCustomerMeterCredit(input: {
+		customer_id: string;
+		meter_id: string;
+		amount: number;
+		benefit_grant_id?: string | null;
+		description?: string | null;
+	}): Promise<{ id: string }>;
+
+	createPaymentMethod(
+		method: PaymentMethodCreateRequest,
+	): Promise<PaymentMethodResponse>;
+	findPaymentMethodById(
+		method_id: string,
+	): Promise<PaymentMethodResponse | null>;
+	findPaymentMethodByCustomerPhone(
+		customer_id: string,
+		phone_number: string,
+	): Promise<PaymentMethodResponse | null>;
+	updatePaymentMethod(
+		method_id: string,
+		data: PaymentMethodUpdateRequest,
+	): Promise<PaymentMethodResponse>;
+	attachPaymentMethod(
+		method_id: string,
+		data: PaymentMethodAttachRequest,
+	): Promise<PaymentMethodResponse>;
+	detachPaymentMethod(method_id: string): Promise<PaymentMethodResponse>;
+	deletePaymentMethod(method_id: string): Promise<{
+		id: string;
+		object: "payment_method";
+		deleted: true;
+	}>;
+	listPaymentMethods(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			provider?: Providers;
+		},
+	): Promise<PaymentMethodListResponse>;
+	findPaymentMethodsByCustomer(
+		customer_id: string,
+	): Promise<PaymentMethodResponse[]>;
+	updatePaymentMethodLastUsed(
+		method_id: string,
+	): Promise<PaymentMethodResponse>;
+
+	createProduct(product: ProductCreateRequest): Promise<ProductResponse>;
+	findProductById(product_id: string): Promise<ProductResponse | null>;
+	findProductByName(name: string): Promise<ProductResponse | null>;
+	updateProduct(
+		product_id: string,
+		data: ProductUpdateRequest,
+	): Promise<ProductResponse>;
+	deleteProduct(product_id: string): Promise<ProductDeleteResponse>;
+	listProducts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { active?: boolean },
+	): Promise<ProductListResponse>;
+	findActiveProducts(): Promise<ProductResponse[]>;
+
+	createSubscription(
+		subscription: SubscriptionCreateRequest,
+	): Promise<SubscriptionResponse>;
+	findSubscriptionById(
+		subscription_id: string,
+	): Promise<SubscriptionResponse | null>;
+	updateSubscription(
+		subscription_id: string,
+		data: SubscriptionUpdateRequest,
+	): Promise<SubscriptionResponse>;
+	cancelSubscription(
+		subscription_id: string,
+		data?: SubscriptionCancelRequest,
+	): Promise<SubscriptionCancelResponse | null>;
+	pauseSubscription(
+		subscription_id: string,
+		data?: SubscriptionPauseRequest,
+	): Promise<SubscriptionResponse | null>;
+	resumeSubscription(
+		subscription_id: string,
+		data?: SubscriptionResumeRequest,
+	): Promise<SubscriptionResponse | null>;
+	listSubscriptions(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: SubscriptionStatus;
+		},
+	): Promise<SubscriptionListResponse>;
+	findSubscriptionsByCustomer(
+		customer_id: string,
+		status?: SubscriptionStatus,
+	): Promise<SubscriptionResponse[]>;
+	findSubscriptionsByPaymentMethod(
+		payment_method_id: string,
+		status?: SubscriptionStatus,
+	): Promise<SubscriptionResponse[]>;
+	findSubscriptionsByPrice(
+		price_id: string,
+		status?: SubscriptionStatus,
+	): Promise<SubscriptionResponse[]>;
+	findSubscriptionsDueForRenewal(before: Date): Promise<SubscriptionResponse[]>;
+	findSubscriptionsWithExpiringTrials(
+		before: Date,
+	): Promise<SubscriptionResponse[]>;
+	findPausedSubscriptionsToResume(
+		before: Date,
+	): Promise<SubscriptionResponse[]>;
+	findSubscriptionsDueForDunning(limit: number): Promise<
+		{
+			subscription_id: string;
+			invoice_id: string;
+			attempt_count: number;
+		}[]
+	>;
+	updateSubscriptionStatus(
+		subscription_id: string,
+		data: {
+			status: SubscriptionStatus;
+			current_period_start?: number;
+			current_period_end?: number;
+			trial_start?: number | null;
+			trial_end?: number | null;
+			canceled_at?: number | null;
+			cancel_at?: number | null;
+			ended_at?: number | null;
+			paused_at?: number | null;
+			resumes_at?: number | null;
+		},
+		expected_prior_statuses?: SubscriptionStatus[],
+	): Promise<SubscriptionResponse | null>;
+
+	advanceSubscriptionPeriod(
+		subscriptionId: string,
+		options?: {
+			expectedStatus?: SubscriptionStatus;
+			newStatus?: SubscriptionStatus;
+		},
+	): Promise<{
+		current_period_start: number;
+		current_period_end: number;
+	} | null>;
+
+	createSubscriptionItem(
+		item: SubscriptionItemCreateRequest,
+	): Promise<SubscriptionItemsResponse>;
+	findSubscriptionItemById(
+		item_id: string,
+	): Promise<SubscriptionItemsResponse | null>;
+	updateSubscriptionItem(
+		item_id: string,
+		data: SubscriptionItemUpdateRequest,
+	): Promise<SubscriptionItemsResponse>;
+	deleteSubscriptionItem(
+		item_id: string,
+	): Promise<SubscriptionItemDeleteResponse>;
+	listSubscriptionItems(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			subscription_id?: string;
+			price_id?: string;
+		},
+	): Promise<SubscriptionItemListResponse>;
+	findSubscriptionItemsBySubscription(
+		subscription_id: string,
+	): Promise<SubscriptionItemsResponse[]>;
+	deleteSubscriptionItemsBySubscription(subscription_id: string): Promise<void>;
+
+	countAssignedSubscriptionSeats(subscription_item_id: string): Promise<number>;
+	assignSubscriptionSeat(input: {
+		subscription_item_id: string;
+		quantity: number;
+		external_seat_id: string;
+		metadata?: Metadata;
+	}): Promise<SubscriptionSeatResponse>;
+	findSubscriptionSeatById(
+		seat_id: string,
+	): Promise<SubscriptionSeatResponse | null>;
+	revokeSubscriptionSeat(
+		seat_id: string,
+	): Promise<SubscriptionSeatResponse | null>;
+	listSubscriptionSeats(
+		subscription_item_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { status?: "ASSIGNED" | "REVOKED" },
+	): Promise<SubscriptionSeatListResponse>;
+
+	createSubscriptionSchedule(
+		schedule: SubscriptionScheduleCreateRequest,
+	): Promise<SubscriptionScheduleResponse>;
+	findSubscriptionScheduleById(
+		schedule_id: string,
+	): Promise<SubscriptionScheduleResponse | null>;
+	updateSubscriptionSchedule(
+		schedule_id: string,
+		data: SubscriptionScheduleUpdateRequest,
+	): Promise<SubscriptionScheduleResponse>;
+	cancelSubscriptionSchedule(
+		schedule_id: string,
+		data?: SubscriptionScheduleCancelRequest,
+	): Promise<SubscriptionScheduleResponse>;
+	deleteSubscriptionSchedule(
+		schedule_id: string,
+	): Promise<SubscriptionScheduleDeleteResponse>;
+	listSubscriptionSchedules(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			subscription_id?: string;
+			status?: SubscriptionScheduleStatus;
+		},
+	): Promise<SubscriptionScheduleListResponse>;
+	findSubscriptionSchedulesBySubscription(
+		subscription_id: string,
+	): Promise<SubscriptionScheduleResponse[]>;
+	findPendingSubscriptionSchedules(
+		before: Date,
+	): Promise<SubscriptionScheduleResponse[]>;
+
+	createTransaction(transaction: {
+		customer_id: string;
+		payment_intent_id: string;
+		amount: number;
+		type: Transaction;
+		status: TransactionStatus;
+		payment_provider: Providers;
+		provider_reference: string;
+		provider_metadata?: Record<string, unknown>;
+		description?: string;
+		metadata?: Metadata;
+	}): Promise<TransactionResponse>;
+	findTransactionById(
+		transaction_id: string,
+	): Promise<TransactionResponse | null>;
+	findTransactionByProviderReference(
+		reference: string,
+	): Promise<TransactionResponse | null>;
+	listTransactions(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: TransactionStatus;
+			type?: Transaction;
+		},
+	): Promise<TransactionListResponse>;
+	findTransactionsByCustomer(
+		customer_id: string,
+	): Promise<TransactionResponse[]>;
+	findTransactionsByPaymentIntent(
+		payment_intent_id: string,
+	): Promise<TransactionResponse[]>;
+	updateTransactionStatus(
+		transaction_id: string,
+		data: {
+			status: TransactionStatus;
+			provider_metadata?: Record<string, unknown>;
+		},
+	): Promise<TransactionResponse>;
+
+	createPaymentReceipt(data: {
+		provider: Providers;
+		provider_transaction_id: string;
+		payment_reference: string;
+		amount: number;
+		provider_transaction_time: string;
+		provider_recorded_at: number;
+		receiver_account_id: string;
+		receiver_reference?: string;
+		account_balance_snapshot?: string;
+		external_reference?: string;
+		payer_phone_number: string;
+		normalized_payer_phone_number?: string;
+		payer_phone_number_is_masked: boolean;
+		payer_first_name?: string;
+		payer_middle_name?: string;
+		payer_last_name?: string;
+		matched_invoice_id?: string;
+		payment_intent_id?: string;
+		transaction_record_id?: string;
+		raw_payload: Record<string, unknown>;
+	}): Promise<PaymentReceiptRecord>;
+	findPaymentReceiptByProviderTransactionId(
+		provider: Providers,
+		provider_transaction_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	updatePaymentReceipt(
+		receipt_id: string,
+		data: {
+			matched_invoice_id?: string | null;
+			payment_intent_id?: string | null;
+			transaction_record_id?: string | null;
+			raw_payload?: Record<string, unknown>;
+		},
+	): Promise<PaymentReceiptRecord>;
+
+	createAgentQuote(data: {
+		agent_identity_id: string;
+		authorization_policy_id: string;
+		customer_id: string;
+		mode: CheckoutSessionMode;
+		currency: Currency;
+		provider: Providers;
+		total_amount: number;
+		approval_required: boolean;
+		line_items: AgentLineItemSnapshot[];
+		expires_at: number;
+		metadata?: Metadata;
+	}): Promise<AgentQuoteRecord>;
+	findAgentQuoteById(quote_id: string): Promise<AgentQuoteRecord | null>;
+	acceptOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
+	expireOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
+	updateAgentQuote(
+		quote_id: string,
+		data: {
+			status?: AgentQuoteStatus;
+			accepted_at?: number | null;
+			metadata?: Metadata;
+		},
+	): Promise<AgentQuoteRecord>;
+	listAgentQuotes(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			agent_identity_id?: string;
+			customer_id?: string;
+			status?: AgentQuoteStatus;
+		},
+	): Promise<AgentQuoteListResponse>;
+
+	createAgentOrder(data: {
+		quote_id: string;
+		agent_identity_id: string;
+		authorization_policy_id: string;
+		customer_id: string;
+		mode: CheckoutSessionMode;
+		currency: Currency;
+		provider: Providers;
+		total_amount: number;
+		approval_required: boolean;
+		status: AgentOrderStatus;
+		required_approvals: number;
+		approval_expires_at: number;
+		approved_at?: number | null;
+		approved_by_type?: "human" | null;
+		approved_by_id?: string | null;
+		line_items: AgentLineItemSnapshot[];
+		metadata?: Metadata;
+	}): Promise<AgentOrderRecord>;
+	findAgentOrderById(order_id: string): Promise<AgentOrderRecord | null>;
+	findAgentOrderByQuoteId(quote_id: string): Promise<AgentOrderRecord | null>;
+	findAgentOrderByCheckoutSessionId(
+		checkout_session_id: string,
+	): Promise<AgentOrderRecord | null>;
+	updateAgentOrder(
+		order_id: string,
+		data: {
+			status?: AgentOrderStatus;
+			approved_at?: number | null;
+			approved_by_type?: "human" | null;
+			approved_by_id?: string | null;
+			approval_count?: number;
+			rejected_at?: number | null;
+			rejected_by_type?: "human" | null;
+			rejected_by_id?: string | null;
+			rejection_reason?: string | null;
+			checkout_session_id?: string | null;
+			payment_intent_id?: string | null;
+			invoice_id?: string | null;
+			metadata?: Metadata;
+		},
+	): Promise<AgentOrderRecord>;
+	updateAgentOrderIfStatus(
+		order_id: string,
+		expected_statuses: AgentOrderStatus[],
+		data: {
+			status?: AgentOrderStatus;
+			approved_at?: number | null;
+			approved_by_type?: "human" | null;
+			approved_by_id?: string | null;
+			approval_count?: number;
+			rejected_at?: number | null;
+			rejected_by_type?: "human" | null;
+			rejected_by_id?: string | null;
+			rejection_reason?: string | null;
+			checkout_session_id?: string | null;
+			payment_intent_id?: string | null;
+			invoice_id?: string | null;
+			metadata?: Metadata;
+		},
+		conditions?: {
+			approval_expires_after?: number;
+		},
+	): Promise<AgentOrderRecord | null>;
+	listAgentOrders(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			agent_identity_id?: string;
+			customer_id?: string;
+			status?: AgentOrderStatus;
+		},
+	): Promise<AgentOrderListResponse>;
+	createAgentOrderApproval(data: {
+		agent_order_id: string;
+		approved_by_type: "human";
+		approved_by_id: string;
+		metadata?: Metadata;
+	}): Promise<AgentOrderApprovalResponse>;
+	findAgentOrderApprovalByApprover(
+		order_id: string,
+		approved_by_id: string,
+	): Promise<AgentOrderApprovalResponse | null>;
+	countAgentOrderApprovals(order_id: string): Promise<number>;
+	listAgentOrderApprovals(
+		order_id: string,
+	): Promise<AgentOrderApprovalListResponse>;
+
+	createUsageRecord(
+		record: UsageRecordCreateRequest,
+	): Promise<UsageRecordResponse>;
+	findUsageRecordById(record_id: string): Promise<UsageRecordResponse | null>;
+	findUsageRecordByIdempotencyKey(
+		key: string,
+	): Promise<UsageRecordResponse | null>;
+	listUsageRecords(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			subscription_id?: string;
+			subscription_item_id?: string;
+			recorded_at_gte?: number;
+			recorded_at_lte?: number;
+		},
+	): Promise<UsageRecordListResponse>;
+	findUsageRecordsBySubscriptionItem(
+		subscription_item_id: string,
+		start_date?: Date,
+		end_date?: Date,
+	): Promise<UsageRecordResponse[]>;
+	sumUsageBySubscriptionItem(
+		subscription_item_id: string,
+		start_date: Date,
+		end_date: Date,
+	): Promise<number>;
+
+	createWebhookEndpoint(
+		endpoint: WebhookEndpointCreateRequest,
+	): Promise<WebhookEndpointResponse>;
+	findWebhookEndpointById(
+		endpoint_id: string,
+	): Promise<WebhookEndpointResponse | null>;
+	findWebhookEndpointByUrl(
+		url: string,
+	): Promise<WebhookEndpointResponse | null>;
+	updateWebhookEndpoint(
+		endpoint_id: string,
+		data: WebhookEndpointUpdateRequest,
+	): Promise<WebhookEndpointResponse | null>;
+	deleteWebhookEndpoint(
+		endpoint_id: string,
+	): Promise<WebhookEndpointDeleteResponse | null>;
+	listWebhookEndpoints(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: { is_active?: boolean },
+	): Promise<WebhookEndpointListResponse>;
+	findActiveWebhookEndpoints(): Promise<WebhookEndpointResponse[]>;
+	findWebhookEndpointsForEvent(
+		event_type: string,
+	): Promise<WebhookEndpointResponse[]>;
+
+	createWebhookDelivery(delivery: {
+		endpoint_id: string;
+		event_id: string;
+		url: string;
+		payload: Record<string, unknown>;
+		headers?: Record<string, string>;
+		trigger?: WebHookTrigger;
+	}): Promise<WebhookDeliveryResponse>;
+	findWebhookDeliveryById(
+		delivery_id: string,
+	): Promise<WebhookDeliveryResponse | null>;
+	listWebhookDeliveries(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			endpoint_id?: string;
+			event_id?: string;
+			status?: WebHookStatus;
+		},
+	): Promise<WebhookDeliveryListResponse>;
+	findWebhookDeliveriesByEndpoint(
+		endpoint_id: string,
+	): Promise<WebhookDeliveryResponse[]>;
+	findWebhookDeliveriesByEvent(
+		event_id: string,
+	): Promise<WebhookDeliveryResponse[]>;
+	findPendingWebhookDeliveries(
+		before: Date,
+	): Promise<WebhookDeliveryResponse[]>;
+	findStaleProcessingWebhookDeliveries(
+		before: Date,
+		limit: number,
+	): Promise<WebhookDeliveryResponse[]>;
+	updateWebhookDeliveryStatus(
+		delivery_id: string,
+		data: {
+			status: WebHookStatus;
+			status_code?: number | null;
+			response_body?: string | null;
+			response_time_ms?: number | null;
+			error?: string | null;
+			headers: Record<string, string>;
+			attempts?: number;
+			next_retry_at?: number | null;
+			delivered_at?: number | null;
+		},
+	): Promise<WebhookDeliveryResponse>;
+	/**
+	 * Compare-and-set variant of updateWebhookDeliveryStatus: applies the update
+	 * only while the delivery is in one of `expected_statuses`, returning null
+	 * on a lost race. Lets a delivery job claim PENDING|RETRYING -> PROCESSING
+	 * and guarantees a terminal SUCCEEDED row is never overwritten.
+	 */
+	updateWebhookDeliveryStatusIfCurrent(
+		delivery_id: string,
+		expected_statuses: WebHookStatus[],
+		data: {
+			status: WebHookStatus;
+			status_code?: number | null;
+			response_body?: string | null;
+			response_time_ms?: number | null;
+			error?: string | null;
+			headers?: Record<string, string>;
+			attempts?: number;
+			next_retry_at?: number | null;
+			delivered_at?: number | null;
+		},
+	): Promise<WebhookDeliveryResponse | null>;
+	retryWebhookDelivery(delivery_id: string): Promise<WebhookDeliveryResponse>;
+	replayWebhookDelivery(
+		eventId: string,
+		endpointId: string,
+	): Promise<WebhookDeliveryResponse>;
+	replayFailedDeliveriesForEndpoint(endpointId: string): Promise<{
+		object: string;
+		data: DbWebhookDelivery[];
+		replayed_count: number;
+		endpoint_id: string;
+	}>;
+}
+export type InfoContext = {
+	appName: string;
+	baseURL: string;
+	tunnelURL: string;
+	version: string;
+};
+
+export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
+	InfoContext & {
+		options: Options;
+		adapter: DBAdapter<Options>;
+		internalAdapter: InternalAdapter<Options>;
+		secret: string;
+		tables: SenlyDBSchema;
+		logger: PublicLogger;
+		internalQueues?: InternalQueues;
+		/**
+		 * Object storage for FILE_DOWNLOADS benefits, injected via
+		 * `createSenly({ storage })`. Optional: absent means the merchant did not
+		 * configure storage, so the file-download endpoints fail loud rather than
+		 * silently succeed (secure-by-default).
+		 */
+		storage?: StorageAdapter;
+		runtimeEvents: SenlyRuntimeEvents;
+		plugins: ResolvedSenlyPlugin[];
+		pluginNamespaces: Record<string, SenlyPluginEndpointTree>;
+		pluginApiNamespaces: Record<string, SenlyWrappedEndpointTree>;
+		pluginServerNamespaces: Record<string, SenlyWrappedEndpointTree>;
+		pluginSchemas: Record<string, SenlyPluginSchema>;
+		pluginEvents: Record<string, SenlyPluginEvents>;
+		pluginEndpoints: SenlyEndpointRegistry;
+		/** BullMQ connection options, used for plugin-owned job queues. */
+		queueConnection?: ConnectionOptions;
+	};
+
+export type PaymentEndpointContext = Partial<
+	InputContext<string, EndpointOptions> &
+		EndpointContext<string, EndpointOptions>
+> & {
+	context: PaymentContext;
+};
+
+export type GenericEndpointContext<
+	Options extends SenlyOptions = SenlyOptions,
+> = EndpointContext<string, EndpointOptions> & {
+	context: PaymentContext<Options>;
+};
