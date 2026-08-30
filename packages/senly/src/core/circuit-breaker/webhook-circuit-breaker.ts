@@ -1,10 +1,6 @@
 import { createLogContext } from "@senly/logger";
 import CircuitBreaker from "opossum";
 
-/**
- * Refactor notes:
- * - Reduced the shutdown helper to the minimal equivalent loop form.
- */
 const webhookBreakers = new Map<string, CircuitBreaker>();
 
 export const getWebhookCircuitBreaker = (

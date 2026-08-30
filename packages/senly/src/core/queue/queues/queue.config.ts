@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed one small config builder to a single-expression return.
- * - Kept queue configuration behavior unchanged.
- */
 import type { JobsOptions, QueueOptions } from "bullmq";
 import { Queue } from "bullmq";
 import type {

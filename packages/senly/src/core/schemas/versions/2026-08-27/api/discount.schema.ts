@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared ID request and timestamp integer schemas across discount payloads.
- * - Kept the validation contract unchanged.
- */
-
 import { Discount, DiscountDuration } from "@senly/shared";
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";

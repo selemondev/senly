@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Collapsed small version helpers to single expressions.
- * - Kept version resolution behavior unchanged.
- */
 import { SCHEMA_VERSION_REGISTRY } from "../schemas/registry";
 
 export const API_VERSIONS = Object.fromEntries(

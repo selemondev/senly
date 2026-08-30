@@ -1,9 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced a small top-level helper function to a shorter equivalent.
- * - Kept usage-record route behavior unchanged.
- */
-
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import { commonHeaders } from "@/core/api/constant";

@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared ID request, quantity, and timestamp schemas across subscription-item payloads.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";

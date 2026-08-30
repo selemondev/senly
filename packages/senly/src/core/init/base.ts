@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reduced import volume by switching shared dependencies used only as types to `import type`.
- */
-
 import { SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";

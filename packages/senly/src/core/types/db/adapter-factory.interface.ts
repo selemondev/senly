@@ -1,10 +1,3 @@
-/**
- * Refactor notes:
- * - Removed the unused createAsIsTransaction helper.
- * - Dropped redundant return-await wrappers in the adapter pass-through methods.
- * - Kept adapter behavior unchanged.
- */
-
 import { SenlyError } from "@senly/errors";
 import { getTables } from "@/core/db/get-tables";
 import type { SenlyOptions } from "../init";

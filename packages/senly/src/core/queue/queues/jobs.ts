@@ -22,10 +22,6 @@ import type {
 	WebhookJobData,
 } from "@/core/types/queues.interface";
 
-/**
- * Refactor notes:
- * - Reduced one trivial scheduling wrapper to the minimal equivalent form.
- */
 export const enqueueWebhookDelivery = async (
 	queues: InternalQueues,
 	data: WebhookDeliveryJobData,

@@ -1,8 +1,3 @@
-/**
- * Refactor notes:
- * - Reused shared quantity and timestamp integer schemas across usage-record payloads.
- * - Kept the validation contract unchanged.
- */
 import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";

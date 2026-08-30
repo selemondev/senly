@@ -1,10 +1,6 @@
 import { SenlyError } from "@senly/errors";
 import { env } from "@senly/std-env";
 
-/**
- * Refactor notes:
- * - Reduced a few tiny URL helpers and removed an unused catch binding.
- */
 const checkHasPath = (url: string): boolean => {
 	try {
 		const parsedUrl = new URL(url);
