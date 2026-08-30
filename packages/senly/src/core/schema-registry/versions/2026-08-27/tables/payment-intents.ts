@@ -1,0 +1,144 @@
+/**
+ * Version snapshot: 2026-08-27
+ * Table: payment_intents
+ *
+ * Source of truth for `paymentIntentSchema` at the pre-production 2026-08-27 baseline.
+ */
+import {
+	and,
+	column,
+	defineTable,
+	foreignKey,
+	freezeWhen,
+	index,
+	positive,
+	requiredWhen,
+	unique,
+} from "@senly/schema";
+
+export const paymentIntentSchema = defineTable(
+	"payment_intents",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		amount: column.integer("amount").notNull(),
+		currency: column
+			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
+			.default("KES")
+			.notNull(),
+		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),
+		paymentProvider: column
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
+			.default("DARAJA")
+			.notNull(),
+		status: column
+			.enum(
+				"status",
+				[
+					"REQUIRES_CONFIRMATION",
+					"PROCESSING",
+					"REQUIRES_ACTION",
+					"SUCCEEDED",
+					"FAILED",
+					"CANCELED",
+				] as const,
+				{ enumName: "payment_intent_status" },
+			)
+			.default("REQUIRES_CONFIRMATION")
+			.notNull(),
+		subscriptionId: column.uuid("subscription_id"),
+		invoiceId: column.uuid("invoice_id"),
+		providerTransactionId: column.string("provider_transaction_id", {
+			length: 255,
+		}),
+		providerMetadata: column.json("provider_metadata"),
+		idempotencyKey: column.string("idempotency_key", { length: 255 }),
+		description: column.text("description"),
+		lastError: column.json("last_error"),
+		metadata: column.json("metadata"),
+		completedAt: column.timestamptz("completed_at"),
+		canceledAt: column.timestamptz("canceled_at"),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
+	},
+	(table) => ({
+		paymentIntentCustomerIdxIndex: index("payment_intent_customer_idx").on(
+			table.customerId,
+		),
+		paymentIntentStatusIdxIndex: index("payment_intent_status_idx").on(
+			table.status,
+			table.createdAt,
+		),
+		paymentIntentInvoiceIdxIndex: index("payment_intent_invoice_idx").on(
+			table.invoiceId,
+		),
+		paymentIntentSubscriptionIdxIndex: index(
+			"payment_intent_subscription_idx",
+		).on(table.subscriptionId),
+		paymentIntentCustomerStatusIdxIndex: index(
+			"payment_intent_customer_status_idx",
+		).on(table.customerId, table.status),
+		paymentIntentIdempotencyKeyIdxUnique: unique(
+			"payment_intent_idempotency_key_idx",
+		)
+			.on(table.idempotencyKey)
+			.when(table.idempotencyKey.isNotNull()),
+		paymentIntentProviderTransactionIdxUnique: unique(
+			"payment_intent_provider_transaction_idx",
+		)
+			.on(table.providerTransactionId)
+			.when(table.providerTransactionId.isNotNull()),
+		paymentIntentOpenInvoiceIdxUnique: unique("payment_intent_open_invoice_idx")
+			.on(table.invoiceId)
+			.when(
+				and(
+					table.invoiceId.isNotNull(),
+					table.status.in([
+						"REQUIRES_CONFIRMATION",
+						"PROCESSING",
+						"REQUIRES_ACTION",
+					]),
+				),
+			),
+		paymentIntentAmountCheck: positive(
+			"payment_intent_amount_check",
+			table.amount,
+		),
+		paymentIntentCompletedAtCheck: requiredWhen(
+			"payment_intent_completed_at_check",
+			{ when: table.status.eq("SUCCEEDED"), require: table.completedAt },
+		),
+		paymentIntentCanceledAtCheck: requiredWhen(
+			"payment_intent_canceled_at_check",
+			{ when: table.status.eq("CANCELED"), require: table.canceledAt },
+		),
+		paymentIntentsCustomerIdCustomersIdFk0ForeignKey: foreignKey(
+			"payment_intents_customer_id_customers_id_fk_0",
+		)
+			.columns(table.customerId)
+			.references((schema) => schema.customerSchema.id)
+			.onDelete("restrict"),
+		paymentIntentsSubscriptionIdSubscriptionsIdFk1ForeignKey: foreignKey(
+			"payment_intents_subscription_id_subscriptions_id_fk_1",
+		)
+			.columns(table.subscriptionId)
+			.references((schema) => schema.subscriptionSchema.id)
+			.onDelete("set_null"),
+		paymentIntentsInvoiceIdInvoicesIdFk2ForeignKey: foreignKey(
+			"payment_intents_invoice_id_invoices_id_fk_2",
+		)
+			.columns(table.invoiceId)
+			.references((schema) => schema.invoiceSchema.id)
+			.onDelete("set_null"),
+		paymentIntentTerminalFreeze: freezeWhen(table.status, [
+			"SUCCEEDED",
+			"CANCELED",
+		]),
+	}),
+);
