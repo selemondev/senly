@@ -141,7 +141,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				error: () => {},
 			},
 		} as unknown as PaymentContext;
-	});
+	}, 120_000);
 
 	const createPendingOrder = async (options?: {
 		requiredApprovals?: number;
@@ -219,7 +219,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 	};
 	afterAll(async () => {
 		await kit?.teardown();
-	});
+	}, 30_000);
 
 	test("requires human approval before provider-matched checkout", async () => {
 		await kit.reset();
