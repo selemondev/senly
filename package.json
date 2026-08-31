@@ -10,6 +10,10 @@
   "scripts": {
     "build": "turbo build --filter=./packages/* --filter=docs",
     "dev": "turbo dev --filter=./packages/* --filter=docs --filter=!./packages/cli",
+    "docs": "bun --filter docs dev",
+    "docs:build": "bun --filter docs build",
+    "docs:check": "bun --filter docs check",
+    "docs:start": "bun --filter docs start",
     "clean": "turbo clean --filter=./packages/* --filter=docs && rm -rf node_modules",
     "format": "biome format . --write",
     "format:md": "bun --filter docs format:md",
