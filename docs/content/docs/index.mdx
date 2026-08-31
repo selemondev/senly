@@ -1,0 +1,48 @@
+---
+title: Senly engineering
+description: Start here to understand the Senly repository, package boundaries, and development workflow.
+---
+
+Senly is a TypeScript billing framework for applications that charge through mobile money.
+
+This site records the current repository structure and the technical direction of the project. It is for engineers who build, review, and maintain Senly.
+
+<Callout title="Source of truth">
+  If this site conflicts with source code or tests, follow the source code and
+  tests. Update the affected document in the same change.
+</Callout>
+
+## Current repository
+
+The repository is a Bun workspace. It contains one public entry package and focused packages for infrastructure, schemas, state machines, webhooks, email, errors, logging, shared contracts, and React UI.
+
+The package source and tests live in `packages/`. The documentation application lives in `docs/`.
+
+## Project direction
+
+Senly targets one-time payments, subscriptions, usage-based pricing, seats, entitlements, invoices, refunds, and provider integrations.
+
+These capabilities describe the project direction. A package page only describes a capability as current when the repository contains its contract and implementation.
+
+## Documentation map
+
+<Cards>
+  <Card title="Architecture" href="/docs/architecture">
+    Understand package boundaries and dependency direction.
+  </Card>
+  <Card title="Packages" href="/docs/packages">
+    Find the responsibility of each workspace package.
+  </Card>
+  <Card title="Development" href="/docs/development">
+    Install dependencies and run repository checks.
+  </Card>
+  <Card title="Writing documentation" href="/docs/documentation">
+    Add MDX pages and update the navigation.
+  </Card>
+</Cards>
+
+## Documentation standard
+
+Document observable behavior, public contracts, constraints, and non-obvious design decisions. Do not describe planned behavior as implemented behavior.
+
+Use executable commands and repository paths. Remove stale guidance when a change makes it incorrect.
