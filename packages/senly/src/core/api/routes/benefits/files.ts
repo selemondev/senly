@@ -13,9 +13,10 @@
  * every endpoint here fails loud with a 501 rather than silently accepting an
  * upload that could never be served.
  */
-import { randomUUID } from "node:crypto";
+
 import { ApiError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
+import { randomUUID } from "uncrypto";
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
