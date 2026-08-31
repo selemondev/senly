@@ -1,6 +1,7 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
+import { forwardRef } from "react";
 
 import { cn } from "#lib/utils";
 
@@ -42,15 +43,19 @@ const buttonVariants = cva(
 
 type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
 
-function Button({
-	className,
-	variant = "default",
-	size = "default",
-	type = "button",
-	...props
-}: ButtonProps) {
+const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+	{
+		className,
+		variant = "default",
+		size = "default",
+		type = "button",
+		...props
+	},
+	ref,
+) {
 	return (
 		<ButtonPrimitive
+			ref={ref}
 			type={type}
 			data-slot="button"
 			data-variant={variant}
@@ -59,7 +64,7 @@ function Button({
 			{...props}
 		/>
 	);
-}
+});
 
 export type { ButtonProps };
 export { Button, buttonVariants };
