@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import type { EmailAdapter } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
@@ -77,6 +78,11 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationFailed,
 } from "./worker";
+
+const resolveWebhookHostname = async (hostname: string) =>
+	(await lookup(hostname, { all: true, verbatim: true })).map(
+		(record) => record.address,
+	);
 
 export interface WorkerDependencies {
 	context: PaymentContext;
@@ -443,7 +449,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			const body = JSON.stringify(webhookPayload);
 			const breaker = getWebhookCircuitBreaker(endpoint_id);
 
-			const headers = webhookDeliveryHeaders({
+			const headers = await webhookDeliveryHeaders({
 				secret: webhookSecret,
 				deliveryId: addPrefix("webhook_deliveries", delivery_id),
 				body,
@@ -457,7 +463,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			const start = Date.now();
 
 			try {
-				await validateWebhookDestinationUrl(url);
+				await validateWebhookDestinationUrl(url, {
+					resolveHostname: resolveWebhookHostname,
+				});
 
 				const response = (await breaker.fire(async () => {
 					const res = await fetch(url, {

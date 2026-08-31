@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HostnameResolver } from "../src/validate-destination.js";
 import { validateWebhookDestinationUrl } from "../src/validate-destination.js";
 
-const lookup = vi.hoisted(() => vi.fn());
-
-vi.mock("node:dns/promises", () => ({ lookup }));
+const resolveHostname = vi.fn<HostnameResolver>();
 
 beforeEach(() => {
-	lookup.mockReset();
+	resolveHostname.mockReset();
 });
 
 describe("validateWebhookDestinationUrl URL policy", () => {
@@ -39,7 +38,7 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 			message: expect.stringContaining("blocked"),
 			retryable: false,
 		});
-		expect(lookup).not.toHaveBeenCalled();
+		expect(resolveHostname).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -55,42 +54,50 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 			name: "WebhookDeliveryError",
 			retryable: false,
 		});
-		expect(lookup).not.toHaveBeenCalled();
+		expect(resolveHostname).not.toHaveBeenCalled();
 	});
 
 	it.each(["https://8.8.8.8", "https://[2606:4700:4700::1111]"])(
-		"accepts public IP literal %s without DNS lookup",
+		"accepts public IP literal %s without hostname resolution",
 		async (url) => {
 			await expect(validateWebhookDestinationUrl(url)).resolves.toBeUndefined();
-			expect(lookup).not.toHaveBeenCalled();
+			expect(resolveHostname).not.toHaveBeenCalled();
 		},
 	);
+
+	it("requires a resolver for non-literal hostnames", async () => {
+		await expect(
+			validateWebhookDestinationUrl("https://example.com/hooks"),
+		).rejects.toMatchObject({
+			name: "WebhookDeliveryError",
+			message: expect.stringContaining("hostname resolver is required"),
+			retryable: false,
+		});
+	});
 });
 
-describe("validateWebhookDestinationUrl DNS policy", () => {
+describe("validateWebhookDestinationUrl hostname policy", () => {
 	it("accepts a hostname only when every resolved address is public", async () => {
-		lookup.mockResolvedValue([
-			{ address: "93.184.216.34", family: 4 },
-			{ address: "2606:2800:220:1:248:1893:25c8:1946", family: 6 },
+		resolveHostname.mockResolvedValue([
+			"93.184.216.34",
+			"2606:2800:220:1:248:1893:25c8:1946",
 		]);
 
 		await expect(
-			validateWebhookDestinationUrl("https://Example.COM./hooks"),
+			validateWebhookDestinationUrl("https://Example.COM./hooks", {
+				resolveHostname,
+			}),
 		).resolves.toBeUndefined();
-		expect(lookup).toHaveBeenCalledWith("example.com", {
-			all: true,
-			verbatim: true,
-		});
+		expect(resolveHostname).toHaveBeenCalledWith("example.com");
 	});
 
 	it("rejects a hostname when any resolved address is private", async () => {
-		lookup.mockResolvedValue([
-			{ address: "93.184.216.34", family: 4 },
-			{ address: "10.0.0.8", family: 4 },
-		]);
+		resolveHostname.mockResolvedValue(["93.184.216.34", "10.0.0.8"]);
 
 		await expect(
-			validateWebhookDestinationUrl("https://example.com/hooks"),
+			validateWebhookDestinationUrl("https://example.com/hooks", {
+				resolveHostname,
+			}),
 		).rejects.toMatchObject({
 			name: "WebhookDeliveryError",
 			message: expect.stringContaining("blocked private IPv4 address"),
@@ -98,11 +105,27 @@ describe("validateWebhookDestinationUrl DNS policy", () => {
 		});
 	});
 
-	it("marks DNS failures as retryable", async () => {
-		lookup.mockRejectedValue(new Error("resolver unavailable"));
+	it("rejects invalid resolver output", async () => {
+		resolveHostname.mockResolvedValue(["not-an-ip-address"]);
 
 		await expect(
-			validateWebhookDestinationUrl("https://example.com/hooks"),
+			validateWebhookDestinationUrl("https://example.com/hooks", {
+				resolveHostname,
+			}),
+		).rejects.toMatchObject({
+			name: "WebhookDeliveryError",
+			message: expect.stringContaining("invalid IP address"),
+			retryable: false,
+		});
+	});
+
+	it("marks resolver failures as retryable", async () => {
+		resolveHostname.mockRejectedValue(new Error("resolver unavailable"));
+
+		await expect(
+			validateWebhookDestinationUrl("https://example.com/hooks", {
+				resolveHostname,
+			}),
 		).rejects.toMatchObject({
 			name: "WebhookDeliveryError",
 			message: expect.stringContaining("Failed to resolve"),
@@ -110,11 +133,13 @@ describe("validateWebhookDestinationUrl DNS policy", () => {
 		});
 	});
 
-	it("marks an empty DNS response as retryable", async () => {
-		lookup.mockResolvedValue([]);
+	it("marks an empty resolver response as retryable", async () => {
+		resolveHostname.mockResolvedValue([]);
 
 		await expect(
-			validateWebhookDestinationUrl("https://example.com/hooks"),
+			validateWebhookDestinationUrl("https://example.com/hooks", {
+				resolveHostname,
+			}),
 		).rejects.toMatchObject({
 			name: "WebhookDeliveryError",
 			message: expect.stringContaining("resolved to no addresses"),
