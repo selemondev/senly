@@ -6,7 +6,7 @@
     "emitDeclarationOnly": false,
     "noEmit": true,
     "paths": {
-      "@/core/*": ["./packages/senly/src/core/*"],
+      "@/core/*": ["./packages/senly/src/*"],
       "@/test-support/*": ["./packages/senly/tests/support/*"],
       "@/*": ["./packages/schema/src/*"]
     },
