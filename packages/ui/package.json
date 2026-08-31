@@ -7,7 +7,8 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "sideEffects": [
-    "./dist/styles.css"
+    "./dist/components/*.css",
+    "./src/components/*.css"
   ],
   "imports": {
     "#components/*": "./src/components/*.tsx",
@@ -24,7 +25,15 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./styles.css": "./dist/styles.css",
+    "./button": {
+      "dev-source": {
+        "types": "./src/components/button.tsx",
+        "default": "./src/button.ts"
+      },
+      "types": "./dist/components/button.d.ts",
+      "import": "./dist/button.js",
+      "default": "./dist/button.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -36,8 +45,8 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:css && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
-    "build:css": "tailwindcss -i ./src/styles/globals.css -o ./dist/styles.css --minify",
+    "build:js": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --production && bun build ./src/button.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --external '*.css' --production",
+    "build:css": "bun build ./src/components/button.css --outfile ./dist/components/button.css --target browser --minify",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -75,7 +84,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
-    "@tailwindcss/cli": "^4.3.3",
     "@types/bun": "^1.4.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
@@ -91,7 +99,6 @@
     "@base-ui/react": "^1.7.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.38.0",
     "tailwind-merge": "^3.6.0"
   }
 }
