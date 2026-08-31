@@ -4,9 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	resolve: {
 		alias: {
-			"@/core": fileURLToPath(
-				new URL("./packages/senly/src/core", import.meta.url),
-			),
+			"@/core": fileURLToPath(new URL("./packages/senly/src", import.meta.url)),
 			"@/test-support": fileURLToPath(
 				new URL("./packages/senly/tests/support", import.meta.url),
 			),
