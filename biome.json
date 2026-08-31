@@ -143,6 +143,7 @@
       "!**/.turbo",
       "!**/.nuxt",
       "!**/.source",
+      "!**/routeTree.gen.ts",
       "!**/.cache",
       "!**/.tsc",
       "!**/playwright-report"
