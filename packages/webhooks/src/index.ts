@@ -1,7 +1,6 @@
-import { Buffer } from "node:buffer";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { WebhookVerificationError } from "@senly/errors";
 import type { WebHookTrigger } from "@senly/shared";
+import { subtle } from "uncrypto";
 import {
 	SECRET_PREFIX,
 	SENLY_HEADERS,
@@ -9,6 +8,10 @@ import {
 	TOLERANCE_SECONDS,
 } from "./constants";
 
+export type {
+	HostnameResolver,
+	WebhookDestinationValidationOptions,
+} from "./validate-destination";
 export { validateWebhookDestinationUrl } from "./validate-destination";
 
 export interface VerifyWebhookOptions {
@@ -66,32 +69,62 @@ export type VerifyWebhookResult<T = unknown> =
 	| VerifiedWebhook<T>
 	| FailedWebhookVerification;
 
-export const extractKey = (secret: string): Uint8Array => {
+const HMAC_KEY_ALGORITHM = { name: "HMAC", hash: "SHA-256" } as const;
+const textEncoder = new TextEncoder();
+
+const decodeBase64 = (value: string): Uint8Array<ArrayBuffer> => {
+	const binary = atob(value);
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index += 1) {
+		bytes[index] = binary.charCodeAt(index);
+	}
+	return bytes;
+};
+
+const encodeBase64 = (value: ArrayBuffer): string => {
+	const bytes = new Uint8Array(value);
+	let binary = "";
+	for (const byte of bytes) {
+		binary += String.fromCharCode(byte);
+	}
+	return btoa(binary);
+};
+
+export const extractKey = (secret: string): Uint8Array<ArrayBuffer> => {
 	const base64 = secret.startsWith(SECRET_PREFIX)
 		? secret.slice(SECRET_PREFIX.length)
 		: secret;
-	return Buffer.from(base64, "base64");
+	return decodeBase64(base64);
 };
 
-export const sign = (
+const importHmacKey = (secret: string, usages: KeyUsage[]) =>
+	subtle.importKey(
+		"raw",
+		extractKey(secret),
+		HMAC_KEY_ALGORITHM,
+		false,
+		usages,
+	);
+
+export const sign = async (
 	msgId: string,
 	timestamp: number,
 	body: string,
 	secret: string,
-): string => {
-	const key = extractKey(secret);
-	const content = `${msgId}.${timestamp}.${body}`;
-	const signature = createHmac("sha256", key).update(content).digest("base64");
-	return `v1,${signature}`;
+): Promise<string> => {
+	const key = await importHmacKey(secret, ["sign"]);
+	const content = textEncoder.encode(`${msgId}.${timestamp}.${body}`);
+	const signature = await subtle.sign("HMAC", key, content);
+	return `v1,${encodeBase64(signature)}`;
 };
 
-export const signPayload = (
+export const signPayload = async (
 	msgId: string,
 	body: string,
 	secret: string,
-): WebhookSignatureHeaders => {
+): Promise<WebhookSignatureHeaders> => {
 	const timestamp = Math.floor(Date.now() / 1000);
-	const signature = sign(msgId, timestamp, body, secret);
+	const signature = await sign(msgId, timestamp, body, secret);
 
 	return {
 		[STANDARD_HEADERS.ID]: msgId,
@@ -100,10 +133,10 @@ export const signPayload = (
 	};
 };
 
-export const webhookDeliveryHeaders = (
+export const webhookDeliveryHeaders = async (
 	options: HeaderOptions,
-): WebhookDeliveryHeaders => {
-	const signatureHeaders = signPayload(
+): Promise<WebhookDeliveryHeaders> => {
+	const signatureHeaders = await signPayload(
 		options.deliveryId,
 		options.body,
 		options.secret,
@@ -166,7 +199,7 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 		const body = await request.clone().text();
 		const normalizedHeaders = normalizeHeaders(request.headers);
 
-		verify(
+		await verify(
 			body,
 			normalizedHeaders,
 			options.secret,
@@ -196,12 +229,12 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 export { WebhookVerificationError } from "@senly/errors";
 export { SECRET_PREFIX, SENLY_HEADERS, STANDARD_HEADERS, TOLERANCE_SECONDS };
 
-export const verify = (
+export const verify = async (
 	body: string,
 	headers: Record<string, string | undefined>,
 	secret: string,
 	tolerance?: number,
-): void => {
+): Promise<void> => {
 	const msgId = headers[STANDARD_HEADERS.ID];
 	const msgTimestamp = headers[STANDARD_HEADERS.TIMESTAMP];
 	const msgSignature = headers[STANDARD_HEADERS.SIGNATURE];
@@ -213,11 +246,11 @@ export const verify = (
 		);
 	}
 
-	const ts = parseInt(msgTimestamp, 10);
+	const ts = Number.parseInt(msgTimestamp, 10);
 	const now = Math.floor(Date.now() / 1000);
 	const tol = tolerance ?? TOLERANCE_SECONDS;
 
-	if (isNaN(ts)) {
+	if (Number.isNaN(ts)) {
 		throw new WebhookVerificationError(
 			"Invalid webhook-timestamp header",
 			"INVALID_TIMESTAMP",
@@ -238,31 +271,24 @@ export const verify = (
 		);
 	}
 
-	const key = extractKey(secret);
-	const content = `${msgId}.${ts}.${body}`;
-	const expectedHash = createHmac("sha256", key)
-		.update(content)
-		.digest("base64");
+	const key = await importHmacKey(secret, ["verify"]);
+	const content = textEncoder.encode(`${msgId}.${ts}.${body}`);
 
-	const signatures = msgSignature.split(" ");
-	const matched = signatures.some((sig) => {
-		const [version, hash] = sig.split(",");
-		if (version !== "v1" || !hash) return false;
+	for (const candidate of msgSignature.split(" ")) {
+		const [version, hash] = candidate.split(",");
+		if (version !== "v1" || !hash) continue;
 
 		try {
-			return timingSafeEqual(
-				Buffer.from(hash, "base64"),
-				Buffer.from(expectedHash, "base64"),
-			);
+			if (await subtle.verify("HMAC", key, decodeBase64(hash), content)) {
+				return;
+			}
 		} catch {
-			return false;
+			continue;
 		}
-	});
-
-	if (!matched) {
-		throw new WebhookVerificationError(
-			"Webhook signature does not match",
-			"SIGNATURE_MISMATCH",
-		);
 	}
+
+	throw new WebhookVerificationError(
+		"Webhook signature does not match",
+		"SIGNATURE_MISMATCH",
+	);
 };
