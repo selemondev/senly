@@ -3,17 +3,30 @@ import { describe, expect, it } from "vitest";
 import { Button } from "../src";
 
 describe("Button", () => {
-	it("defaults to a non-submitting button and forwards native props", () => {
+	it("uses safe native defaults and exposes its design-system state", () => {
 		const markup = renderToStaticMarkup(
-			<Button className="primary">Save</Button>,
+			<Button className="consumer-class">Save</Button>,
 		);
 
-		expect(markup).toBe('<button type="button" class="primary">Save</button>');
+		expect(markup).toContain('type="button"');
+		expect(markup).toContain('data-slot="button"');
+		expect(markup).toContain('data-variant="default"');
+		expect(markup).toContain('data-size="default"');
+		expect(markup).toContain("consumer-class");
+		expect(markup).toContain("focus-visible:outline-solid");
 	});
 
-	it("allows consumers to select another native button type", () => {
-		const markup = renderToStaticMarkup(<Button type="submit">Submit</Button>);
+	it("applies variants while preserving native button properties", () => {
+		const markup = renderToStaticMarkup(
+			<Button type="submit" variant="destructive" disabled>
+				Delete
+			</Button>,
+		);
 
-		expect(markup).toBe('<button type="submit">Submit</button>');
+		expect(markup).toContain('type="submit"');
+		expect(markup).toContain('data-variant="destructive"');
+		expect(markup).toContain("bg-destructive");
+		expect(markup).toContain("focus-visible:outline-destructive");
+		expect(markup).toContain('disabled=""');
 	});
 });
