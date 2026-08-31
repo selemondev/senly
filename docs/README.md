@@ -21,7 +21,7 @@ bun install
 Start the application:
 
 ```sh
-bun --filter docs dev
+bun run docs
 ```
 
 Open `http://localhost:3000`. The documentation index is at `http://localhost:3000/docs`.
@@ -39,9 +39,15 @@ Read [Writing documentation](./content/docs/documentation.mdx) for the authoring
 Run these commands from the repository root:
 
 ```sh
-bun --filter docs check
-bun --filter docs build
+bun run docs:check
+bun run docs:build
 bun run format:md
+```
+
+Start the production server after the build is complete:
+
+```sh
+bun run docs:start
 ```
 
 The production build writes the Nitro application to `.output/`.
