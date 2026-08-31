@@ -1,4 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { Card, Cards } from "fumadocs-ui/components/card";
+import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { ArrowRight } from "lucide-react";
 import { baseOptions } from "@/lib/layout.shared";
@@ -26,14 +28,20 @@ function Home() {
 						<Link
 							to="/docs/$"
 							params={{ _splat: "" }}
-							className="inline-flex min-h-10 items-center gap-2 rounded-md bg-fd-primary px-4 py-2 font-medium text-fd-primary-foreground text-sm outline-none transition-colors hover:bg-fd-primary/90 focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2"
+							className={buttonVariants({
+								variant: "primary",
+								className: "min-h-11 gap-2 px-4 py-2",
+							})}
 						>
 							Read the docs
 							<ArrowRight aria-hidden="true" className="size-4" />
 						</Link>
 						<a
 							href="https://github.com/selemondev/senly"
-							className="inline-flex min-h-10 items-center rounded-md border bg-fd-background px-4 py-2 font-medium text-sm outline-none transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2"
+							className={buttonVariants({
+								variant: "outline",
+								className: "min-h-11 px-4 py-2",
+							})}
 						>
 							View the repository
 						</a>
@@ -51,62 +59,29 @@ function Home() {
 								contract.
 							</p>
 						</div>
-						<nav
-							aria-label="Documentation starting points"
-							className="border-fd-border border-y"
-						>
-							<Link
-								to="/docs/$"
-								params={{ _splat: "" }}
-								className="group flex items-center justify-between gap-6 border-fd-border border-b px-1 py-5 outline-none transition-colors hover:text-fd-primary focus-visible:ring-2 focus-visible:ring-fd-ring"
-							>
-								<span>
-									<span className="block font-medium">Overview</span>
-									<span className="mt-1 block text-fd-muted-foreground text-sm">
-										Project scope and documentation boundaries
-									</span>
-								</span>
-								<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-							</Link>
-							<Link
-								to="/docs/$"
-								params={{ _splat: "architecture" }}
-								className="group flex items-center justify-between gap-6 border-fd-border border-b px-1 py-5 outline-none transition-colors hover:text-fd-primary focus-visible:ring-2 focus-visible:ring-fd-ring"
-							>
-								<span>
-									<span className="block font-medium">Architecture</span>
-									<span className="mt-1 block text-fd-muted-foreground text-sm">
-										Package layers and dependency direction
-									</span>
-								</span>
-								<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-							</Link>
-							<Link
-								to="/docs/$"
-								params={{ _splat: "packages" }}
-								className="group flex items-center justify-between gap-6 border-fd-border border-b px-1 py-5 outline-none transition-colors hover:text-fd-primary focus-visible:ring-2 focus-visible:ring-fd-ring"
-							>
-								<span>
-									<span className="block font-medium">Packages</span>
-									<span className="mt-1 block text-fd-muted-foreground text-sm">
-										Published modules and their responsibilities
-									</span>
-								</span>
-								<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-							</Link>
-							<Link
-								to="/docs/$"
-								params={{ _splat: "development" }}
-								className="group flex items-center justify-between gap-6 px-1 py-5 outline-none transition-colors hover:text-fd-primary focus-visible:ring-2 focus-visible:ring-fd-ring"
-							>
-								<span>
-									<span className="block font-medium">Development</span>
-									<span className="mt-1 block text-fd-muted-foreground text-sm">
-										Local commands and contribution checks
-									</span>
-								</span>
-								<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-							</Link>
+						<nav aria-label="Documentation starting points">
+							<Cards className="grid-cols-1 gap-3 sm:grid-cols-2">
+								<Card
+									href="/docs"
+									title="Overview"
+									description="Project scope and documentation boundaries"
+								/>
+								<Card
+									href="/docs/architecture"
+									title="Architecture"
+									description="Package layers and dependency direction"
+								/>
+								<Card
+									href="/docs/packages"
+									title="Packages"
+									description="Published modules and their responsibilities"
+								/>
+								<Card
+									href="/docs/development"
+									title="Development"
+									description="Local commands and contribution checks"
+								/>
+							</Cards>
 						</nav>
 					</div>
 				</section>
