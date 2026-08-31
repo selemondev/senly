@@ -47,7 +47,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/ioredis-adapter.ts ./src/upstash-adapter.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/ioredis-adapter.ts ./src/upstash-adapter.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -57,9 +57,6 @@
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
-  },
-  "engines": {
-    "node": ">=24"
   },
   "publishConfig": {
     "access": "public"

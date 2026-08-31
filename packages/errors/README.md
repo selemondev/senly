@@ -15,7 +15,7 @@ Typed errors, stable error codes, and provider error normalization for Senly pac
 bun add @senly/errors
 ```
 
-The package uses ECMAScript modules and requires Node.js 24 or newer.
+The package uses ECMAScript modules and does not import Node.js built-ins.
 
 ## Use an API error
 
