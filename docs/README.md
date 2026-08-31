@@ -58,6 +58,6 @@ TanStack Router generates `src/routeTree.gen.ts`. Do not edit that file.
 
 - TanStack Start supplies typed routes and server handlers.
 - Fumadocs MDX keeps documentation versioned with the code.
-- Fumadocs UI supplies the documentation layouts and interface components. Do not import `@senly/ui` into the documentation application.
+- Fumadocs UI supplies the documentation layouts, interface components, and theme. Do not import `@senly/ui` or Senly design tokens.
 - Local full-text search avoids a hosted search dependency.
 - Nitro keeps the server build independent of one hosting provider.
