@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WebhookVerificationError } from "../src/index.js";
 import {
 	STANDARD_HEADERS,
 	sign,
 	verify,
 	verifyWebhookFromRequest,
-	WebhookVerificationError,
 } from "../src/index.js";
 
 const secret = "whsec_c2VjcmV0";
@@ -14,28 +14,23 @@ const body = JSON.stringify({
 	data: { id: "pi_123" },
 });
 
-const signedHeaders = (
+const signedHeaders = async (
 	overrides: Record<string, string | undefined> = {},
-): Record<string, string | undefined> => ({
+): Promise<Record<string, string | undefined>> => ({
 	[STANDARD_HEADERS.ID]: "whd_123",
 	[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
-	[STANDARD_HEADERS.SIGNATURE]: sign("whd_123", timestamp, body, secret),
+	[STANDARD_HEADERS.SIGNATURE]: await sign("whd_123", timestamp, body, secret),
 	...overrides,
 });
 
-const expectVerificationError = (
-	callback: () => void,
+const expectVerificationError = async (
+	callback: () => Promise<void>,
 	code: WebhookVerificationError["code"],
 ) => {
-	try {
-		callback();
-	} catch (error) {
-		expect(error).toBeInstanceOf(WebhookVerificationError);
-		expect(error).toMatchObject({ code });
-		return;
-	}
-
-	throw new Error(`Expected webhook verification to fail with ${code}`);
+	await expect(callback()).rejects.toMatchObject({
+		name: "WebhookVerificationError",
+		code,
+	});
 };
 
 beforeEach(() => {
@@ -48,73 +43,62 @@ afterEach(() => {
 });
 
 describe("verify", () => {
-	it("accepts a valid signature", () => {
-		expect(() => verify(body, signedHeaders(), secret)).not.toThrow();
+	it("accepts a valid signature", async () => {
+		const headers = await signedHeaders();
+		await expect(verify(body, headers, secret)).resolves.toBeUndefined();
 	});
 
-	it("accepts any matching v1 signature during secret rotation", () => {
-		const validSignature = sign("whd_123", timestamp, body, secret);
-		const headers = signedHeaders({
+	it("accepts any matching v1 signature during secret rotation", async () => {
+		const validSignature = await sign("whd_123", timestamp, body, secret);
+		const headers = await signedHeaders({
 			[STANDARD_HEADERS.SIGNATURE]: `v1,aW52YWxpZA== ${validSignature}`,
 		});
 
-		expect(() => verify(body, headers, secret)).not.toThrow();
+		await expect(verify(body, headers, secret)).resolves.toBeUndefined();
 	});
 
-	it("rejects missing signature headers", () => {
-		expectVerificationError(
-			() =>
-				verify(
-					body,
-					signedHeaders({ [STANDARD_HEADERS.ID]: undefined }),
-					secret,
-				),
+	it("rejects missing signature headers", async () => {
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.ID]: undefined,
+		});
+		await expectVerificationError(
+			() => verify(body, headers, secret),
 			"MISSING_HEADERS",
 		);
 	});
 
-	it("rejects malformed timestamps", () => {
-		expectVerificationError(
-			() =>
-				verify(
-					body,
-					signedHeaders({ [STANDARD_HEADERS.TIMESTAMP]: "not-a-number" }),
-					secret,
-				),
+	it("rejects malformed timestamps", async () => {
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.TIMESTAMP]: "not-a-number",
+		});
+		await expectVerificationError(
+			() => verify(body, headers, secret),
 			"INVALID_TIMESTAMP",
 		);
 	});
 
-	it("rejects timestamps outside the tolerance window", () => {
-		expectVerificationError(
-			() =>
-				verify(
-					body,
-					signedHeaders({
-						[STANDARD_HEADERS.TIMESTAMP]: String(timestamp - 301),
-					}),
-					secret,
-					300,
-				),
+	it("rejects timestamps outside the tolerance window", async () => {
+		const oldHeaders = await signedHeaders({
+			[STANDARD_HEADERS.TIMESTAMP]: String(timestamp - 301),
+		});
+		await expectVerificationError(
+			() => verify(body, oldHeaders, secret, 300),
 			"TIMESTAMP_TOO_OLD",
 		);
-		expectVerificationError(
-			() =>
-				verify(
-					body,
-					signedHeaders({
-						[STANDARD_HEADERS.TIMESTAMP]: String(timestamp + 301),
-					}),
-					secret,
-					300,
-				),
+
+		const futureHeaders = await signedHeaders({
+			[STANDARD_HEADERS.TIMESTAMP]: String(timestamp + 301),
+		});
+		await expectVerificationError(
+			() => verify(body, futureHeaders, secret, 300),
 			"TIMESTAMP_TOO_NEW",
 		);
 	});
 
-	it("rejects signatures for a different body", () => {
-		expectVerificationError(
-			() => verify(`${body} `, signedHeaders(), secret),
+	it("rejects signatures for a different body", async () => {
+		const headers = await signedHeaders();
+		await expectVerificationError(
+			() => verify(`${body} `, headers, secret),
 			"SIGNATURE_MISMATCH",
 		);
 	});
@@ -122,9 +106,10 @@ describe("verify", () => {
 
 describe("verifyWebhookFromRequest", () => {
 	it("returns the parsed event and leaves the original request body readable", async () => {
+		const headers = await signedHeaders();
 		const request = new Request("https://receiver.example/webhooks", {
 			method: "POST",
-			headers: signedHeaders() as Record<string, string>,
+			headers: headers as Record<string, string>,
 			body,
 		});
 
@@ -145,13 +130,13 @@ describe("verifyWebhookFromRequest", () => {
 	});
 
 	it("returns verification failures without throwing", async () => {
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: "v1,aW52YWxpZA==",
+		});
 		const result = await verifyWebhookFromRequest(
 			new Request("https://receiver.example/webhooks", {
 				method: "POST",
-				headers: {
-					...(signedHeaders() as Record<string, string>),
-					[STANDARD_HEADERS.SIGNATURE]: "v1,aW52YWxpZA==",
-				},
+				headers: headers as Record<string, string>,
 				body,
 			}),
 			{ secret },
@@ -165,8 +150,8 @@ describe("verifyWebhookFromRequest", () => {
 
 	it("returns JSON parsing failures after successful verification", async () => {
 		const invalidBody = "not-json";
-		const headers = signedHeaders({
-			[STANDARD_HEADERS.SIGNATURE]: sign(
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: await sign(
 				"whd_123",
 				timestamp,
 				invalidBody,
