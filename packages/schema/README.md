@@ -585,7 +585,7 @@ The harness accepts these environment variables:
 
 ## Runtime and development requirements
 
-- Published artifacts use ESM and support Node.js 24 or later.
+- Published artifacts use ESM and do not import Node.js built-ins.
 - Schema authors import from `@senly/schema`. Toolchain code imports compiler, IR, and generator exports from `@senly/schema/engine`.
 - Live database tests use Docker and the configured PostgreSQL and MySQL release lines.
 
