@@ -8,9 +8,9 @@
     "url": "git+https://github.com/selemondev/senly.git"
   },
   "scripts": {
-    "build": "turbo build --filter=./packages/*",
-    "dev": "turbo dev --filter=./packages/* --filter=!./packages/cli",
-    "clean": "turbo clean --filter=./packages/* && rm -rf node_modules",
+    "build": "turbo build --filter=./packages/* --filter=docs",
+    "dev": "turbo dev --filter=./packages/* --filter=docs --filter=!./packages/cli",
+    "clean": "turbo clean --filter=./packages/* --filter=docs && rm -rf node_modules",
     "format": "biome format . --write",
     "format:md": "bun --filter docs format:md",
     "format:check": "bun --filter docs format:check",
@@ -50,6 +50,7 @@
   },
   "workspaces": [
     "apps/*",
+    "docs",
     "packages/*"
   ]
 }

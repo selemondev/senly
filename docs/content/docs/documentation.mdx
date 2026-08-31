@@ -1,0 +1,94 @@
+---
+title: Writing documentation
+description: Add engineering pages, control navigation, and validate the Fumadocs application.
+---
+
+The documentation application uses TanStack Start, Fumadocs UI, Fumadocs MDX, Tailwind CSS 4, and local full-text search.
+
+## Add a page
+
+Create an MDX file under `docs/content/docs/`:
+
+```mdx
+---
+title: Provider contracts
+description: Contracts that each mobile money provider adapter must implement.
+icon: Plug
+---
+
+Describe the current contract here.
+```
+
+The file path defines the route. For example, `docs/content/docs/providers.mdx` creates `/docs/providers`.
+
+## Update navigation
+
+Add the page slug to `docs/content/docs/meta.json`. The `pages` array controls the sidebar order.
+
+```json
+{
+  "pages": ["index", "architecture", "packages", "providers", "development"]
+}
+```
+
+A page does not appear when the `pages` array omits its slug.
+
+## Use MDX components
+
+Fumadocs components are available in MDX pages. Use them only when they make technical information easier to scan.
+
+```mdx
+<Callout title="Source of truth">
+  Update this page when the public contract changes.
+</Callout>
+```
+
+Use normal headings, lists, tables, and code blocks for most content. Do not add decorative components to routine procedures.
+
+## Preview a change
+
+Start the documentation application:
+
+```sh
+bun --filter docs dev
+```
+
+Open the changed page in a browser. Check the desktop and mobile layouts in light and dark themes.
+
+Make sure that links, search results, headings, code blocks, and keyboard focus work.
+
+## Validate a change
+
+Run the documentation checks:
+
+```sh
+bun --filter docs check
+bun --filter docs build
+```
+
+Format MDX content when the formatter reports a difference:
+
+```sh
+bun run format:md
+```
+
+## Generated routes
+
+The application exposes these generated resources:
+
+| Route             | Purpose                                            |
+| ----------------- | -------------------------------------------------- |
+| `/api/search`     | Local full-text search for the documentation UI.   |
+| `/llms.txt`       | Documentation page index for language-model tools. |
+| `/llms-full.txt`  | Combined processed Markdown for all pages.         |
+| `/docs/<path>.md` | Processed Markdown for one documentation page.     |
+
+The HTML documentation route redirects to its Markdown representation when a client prefers Markdown.
+
+## Content rules
+
+Separate current behavior from product direction. State a feature as current only when the repository contains its contract and implementation.
+
+Use one term for each concept. Keep instructions short, and put required conditions before commands.
+
+Do not copy package README content into many pages. Link to one authoritative description when duplication can become stale.
