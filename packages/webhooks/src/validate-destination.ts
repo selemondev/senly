@@ -1,15 +1,43 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { WebhookDeliveryError } from "@senly/errors";
 
 const BLOCKED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
 
-const isIPv4Private = (address: string) => {
-	const parts = address.split(".").map(Number);
-	if (parts.length !== 4 || parts.some(Number.isNaN)) return false;
+export type HostnameResolver = (hostname: string) => Promise<readonly string[]>;
 
-	const a = parts[0];
-	const b = parts[1];
+export interface WebhookDestinationValidationOptions {
+	/** Must return every resolved address. Validation rejects the destination when any address is blocked. */
+	resolveHostname?: HostnameResolver;
+}
+
+const isIPv4Address = (address: string) => {
+	const octets = address.split(".");
+	return (
+		octets.length === 4 &&
+		octets.every(
+			(octet) => /^\d{1,3}$/.test(octet) && Number.parseInt(octet, 10) <= 255,
+		)
+	);
+};
+
+const normalizeIpv6Address = (address: string): string | null => {
+	try {
+		const hostname = new URL(`http://[${address}]`).hostname.toLowerCase();
+		return hostname.startsWith("[") && hostname.endsWith("]")
+			? hostname.slice(1, -1)
+			: null;
+	} catch {
+		return null;
+	}
+};
+
+const getIpFamily = (address: string) => {
+	if (isIPv4Address(address)) return 4;
+	if (normalizeIpv6Address(address)) return 6;
+	return 0;
+};
+
+const isIPv4Private = (address: string) => {
+	const [a, b] = address.split(".").map(Number);
 	if (a === undefined || b === undefined) return false;
 
 	return (
@@ -23,11 +51,10 @@ const isIPv4Private = (address: string) => {
 };
 
 const isIPv6Private = (address: string) => {
-	const normalized = new URL(`http://[${address}]`).hostname
-		.slice(1, -1)
-		.toLowerCase();
-	const firstHextet = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
+	const normalized = normalizeIpv6Address(address);
+	if (!normalized) return false;
 
+	const firstHextet = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
 	return (
 		normalized === "::1" ||
 		normalized === "::" ||
@@ -39,7 +66,14 @@ const isIPv6Private = (address: string) => {
 };
 
 const assertAllowedIp = (address: string) => {
-	const family = isIP(address);
+	const family = getIpFamily(address);
+	if (family === 0) {
+		throw new WebhookDeliveryError(
+			`Webhook destination resolved to an invalid IP address: ${address}`,
+			false,
+		);
+	}
+
 	if (family === 4 && isIPv4Private(address)) {
 		throw new WebhookDeliveryError(
 			`Webhook destination resolved to a blocked private IPv4 address: ${address}`,
@@ -55,7 +89,10 @@ const assertAllowedIp = (address: string) => {
 	}
 };
 
-export const validateWebhookDestinationUrl = async (rawUrl: string) => {
+export const validateWebhookDestinationUrl = async (
+	rawUrl: string,
+	options: WebhookDestinationValidationOptions = {},
+): Promise<void> => {
 	let url: URL;
 
 	try {
@@ -86,6 +123,7 @@ export const validateWebhookDestinationUrl = async (rawUrl: string) => {
 	const hostname = unwrappedHostname.endsWith(".")
 		? unwrappedHostname.slice(0, -1)
 		: unwrappedHostname;
+
 	if (
 		BLOCKED_HOSTNAMES.has(hostname) ||
 		hostname.endsWith(".localhost") ||
@@ -97,17 +135,21 @@ export const validateWebhookDestinationUrl = async (rawUrl: string) => {
 		);
 	}
 
-	if (isIP(hostname)) {
+	if (getIpFamily(hostname) !== 0) {
 		assertAllowedIp(hostname);
 		return;
 	}
 
-	let records: { address: string; family: number }[];
+	if (!options.resolveHostname) {
+		throw new WebhookDeliveryError(
+			`A hostname resolver is required to validate webhook destination: ${hostname}`,
+			false,
+		);
+	}
+
+	let addresses: readonly string[];
 	try {
-		records = (await lookup(hostname, {
-			all: true,
-			verbatim: true,
-		})) as { address: string; family: number }[];
+		addresses = await options.resolveHostname(hostname);
 	} catch {
 		throw new WebhookDeliveryError(
 			`Failed to resolve webhook destination hostname: ${hostname}`,
@@ -115,14 +157,14 @@ export const validateWebhookDestinationUrl = async (rawUrl: string) => {
 		);
 	}
 
-	if (!records.length) {
+	if (addresses.length === 0) {
 		throw new WebhookDeliveryError(
 			`Webhook destination hostname resolved to no addresses: ${hostname}`,
 			true,
 		);
 	}
 
-	for (const record of records) {
-		assertAllowedIp(record.address);
+	for (const address of addresses) {
+		assertAllowedIp(address);
 	}
 };
