@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Button } from "../src";
+import { Button } from "../src/button";
 
 describe("Button", () => {
 	it("uses safe native defaults and exposes its design-system state", () => {
@@ -13,7 +13,8 @@ describe("Button", () => {
 		expect(markup).toContain('data-variant="default"');
 		expect(markup).toContain('data-size="default"');
 		expect(markup).toContain("consumer-class");
-		expect(markup).toContain("focus-visible:outline-solid");
+		expect(markup).toContain("senly-button");
+		expect(markup).toContain("senly-button--default");
 	});
 
 	it("applies variants while preserving native button properties", () => {
@@ -24,9 +25,7 @@ describe("Button", () => {
 		);
 
 		expect(markup).toContain('type="submit"');
-		expect(markup).toContain('data-variant="destructive"');
-		expect(markup).toContain("bg-destructive");
-		expect(markup).toContain("focus-visible:outline-destructive");
+		expect(markup).toContain("senly-button--destructive");
 		expect(markup).toContain('disabled=""');
 	});
 });

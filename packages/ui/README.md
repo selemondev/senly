@@ -1,22 +1,23 @@
 # @senly/ui
 
-`@senly/ui` provides accessible React components and shared visual tokens for Senly applications.
+`@senly/ui` provides accessible React components with automatic, scoped styles for Senly applications.
 
-The package uses shadcn `base-nova` components and Base UI primitives. Engineers import components from one stable package instead of rebuilding common controls.
+The package uses shadcn component structures and Base UI primitives. Engineers import one component without importing a global stylesheet.
 
-## Design system
+## Style delivery
 
-The visual system adapts these functional traits from Clerk:
+Each component entry imports its own static CSS. The application bundler includes that CSS when it includes the component.
 
-- Warm neutral page surfaces with white cards
-- Compact controls with a 24px to 36px height scale
-- A 6px control radius and an 8px card radius
-- Hairline borders, restrained shadows, and 150ms control transitions
-- Strong text hierarchy with dense labels and readable body text
+Component subpaths keep the package tree-shakeable. An application that does not import a component does not receive that component CSS.
 
-Senly uses `#FF5800` as its primary brand color. Primary controls use `#141312` text because white text does not meet WCAG AA contrast.
+The styles have these properties:
 
-The package includes light and dark semantic tokens. Add the `dark` class to an ancestor to activate the dark theme.
+- No runtime style injector
+- No global reset or body styles
+- Namespaced `senly-*` selectors
+- Zero-specificity defaults through `:where()`
+- CSS custom properties for theme overrides
+- Component-level CSS files instead of one package stylesheet
 
 ## Install
 
@@ -30,17 +31,11 @@ The package requires React 18.2 or a later version.
 
 ## Use
 
-Import the design-system stylesheet once in the application entry point:
+Import each component from its subpath:
 
 ```tsx
-import "@senly/ui/styles.css";
-```
-
-Import components and their property types from the package root:
-
-```tsx
-import type { ButtonProps } from "@senly/ui";
-import { Button } from "@senly/ui";
+import type { ButtonProps } from "@senly/ui/button";
+import { Button } from "@senly/ui/button";
 
 const saveButtonProps: ButtonProps = {
   variant: "default",
@@ -50,6 +45,53 @@ export function SaveAction() {
   return <Button {...saveButtonProps}>Save</Button>;
 }
 ```
+
+No stylesheet import is necessary.
+
+## Override the theme
+
+Set Senly custom properties on any ancestor. The values apply only to Senly components inside that ancestor.
+
+```css
+.checkout {
+  --senly-color-primary: #0f766e;
+  --senly-color-primary-border: #115e59;
+  --senly-color-primary-hover: #0d5f59;
+  --senly-color-primary-foreground: #ffffff;
+  --senly-radius-control: 0.75rem;
+}
+```
+
+The default primary color remains `#FF5800`. Its default foreground is `#141312` to meet WCAG AA contrast.
+
+## Override one component
+
+Pass a class through `className`:
+
+```tsx
+<Button className="checkout-button">Pay now</Button>
+```
+
+```css
+.checkout-button {
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+}
+```
+
+Senly selectors have zero specificity. A consumer class overrides them without `!important`.
+
+## Dark theme
+
+Add `dark` or `data-senly-theme="dark"` to an ancestor:
+
+```tsx
+<section data-senly-theme="dark">
+  <Button>Continue</Button>
+</section>
+```
+
+Custom properties still take precedence over the dark fallback values.
 
 ## Button
 
@@ -69,7 +111,9 @@ Run this command from the repository root:
 bunx shadcn add dialog --cwd packages/ui
 ```
 
-Review the generated component against the shared tokens. Then export its public API from `src/index.ts`.
+Keep the generated primitive and behavior. Move its visual rules into a namespaced, co-located CSS file.
+
+Add a component subpath that imports the CSS. Do not add the component to the package root barrel.
 
 ## Development
 
@@ -81,4 +125,4 @@ bun --filter @senly/ui build
 bun --filter @senly/ui pack:dry-run
 ```
 
-The build creates an ESM bundle, TypeScript declarations, and a minified stylesheet in `packages/ui/dist`.
+The build creates separate ESM and CSS files for each public component entry.
