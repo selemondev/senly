@@ -6,7 +6,35 @@ export default defineConfig({
 	description: "Billing infrastructure for mobile money.",
 	cleanUrls: true,
 	lastUpdated: true,
-	head: [["meta", { name: "theme-color", content: "#008039" }]],
+	head: [
+		["meta", { name: "theme-color", content: "#008039" }],
+		["meta", { name: "author", content: "Senly contributors" }],
+		[
+			"meta",
+			{
+				name: "keywords",
+				content:
+					"senly, billing, mobile money, typescript, payments, subscriptions, invoices, webhooks, schema, state machines",
+			},
+		],
+		["meta", { property: "og:type", content: "website" }],
+		["meta", { property: "og:title", content: "Senly" }],
+		[
+			"meta",
+			{
+				property: "og:description",
+				content: "Billing infrastructure for mobile money.",
+			},
+		],
+		[
+			"meta",
+			{ property: "og:url", content: "https://github.com/selemondev/senly" },
+		],
+		["meta", { name: "twitter:card", content: "summary_large_image" }],
+	],
+	markdown: {
+		lineNumbers: true,
+	},
 	themeConfig: {
 		siteTitle: "Senly",
 		nav: [
