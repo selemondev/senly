@@ -81,6 +81,24 @@ details summary {
 	order: 5;
 }
 
+.VPNavBar {
+	border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.VPNavBar .divider {
+	display: none;
+}
+
+@media (min-width: 960px) {
+	.VPNavBar.has-sidebar .content-body {
+		border-left: 1px solid var(--vp-c-divider);
+	}
+
+	.VPSidebar {
+		border-right: 1px solid var(--vp-c-divider);
+	}
+}
+
 .VPSidebarItem.level-0 > .item > .text {
 	font-family: var(--font-sans);
 	font-size: 0.875rem;
