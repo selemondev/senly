@@ -152,9 +152,9 @@ void runs;
 							explicit lifecycle state, and verified webhooks, in one place.
 						</p>
 						<div class="sh-hero__actions">
-							<a class="sh-btn sh-btn--primary" href="/guide/"
-								>Read the guide</a
-							>
+							<a class="sh-btn sh-btn--primary" href="/guide/">
+								<span>Read the guide</span>
+							</a>
 							<a
 								class="sh-btn"
 								:href="REPO"
@@ -459,8 +459,9 @@ void runs;
 					:href="REPO"
 					target="_blank"
 					rel="noopener noreferrer"
-					>View on GitHub</a
 				>
+					<span>View on GitHub</span>
+				</a>
 			</section>
 
 			<section class="sh-wrap sh-wrap--ticks sh-rule sh-stack">
@@ -482,7 +483,9 @@ void runs;
 					The guide shows how the packages fit together and how to work on this
 					repository.
 				</p>
-				<a class="sh-btn sh-btn--primary" href="/guide/">Read the guide</a>
+				<a class="sh-btn sh-btn--primary" href="/guide/">
+					<span>Read the guide</span>
+				</a>
 			</section>
 		</main>
 

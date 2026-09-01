@@ -46,6 +46,90 @@ details summary {
 	letter-spacing: -0.02em;
 }
 
+.VPNavBarTitle .title::after {
+	content: ".";
+	color: var(--vp-c-brand-1);
+}
+
+.VPNavBar .content-body {
+	display: flex;
+	align-items: center;
+}
+
+.VPNavBar .content-body > .VPNavBarMenu {
+	order: 1;
+	margin-right: auto;
+}
+
+.VPNavBar .content-body > .VPNavBarSearch {
+	order: 2;
+	flex-grow: 0;
+}
+
+.VPNavBar .content-body > .VPNavBarAppearance {
+	order: 3;
+}
+
+.VPNavBar .content-body > .VPNavBarSocialLinks {
+	order: 4;
+}
+
+.VPNavBar .content-body > .VPNavBarExtra,
+.VPNavBar .content-body > .VPNavBarHamburger {
+	order: 5;
+}
+
+.VPSidebarItem.level-0 > .item > .text {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--vp-c-text-3);
+}
+
+.VPSidebarItem.is-active:not(.level-0) > .item {
+	position: relative;
+}
+
+.VPSidebarItem.is-active:not(.level-0) > .item::before {
+	content: "";
+	position: absolute;
+	left: -0.75rem;
+	top: 0.25rem;
+	bottom: 0.25rem;
+	width: 2px;
+	border-radius: 1px;
+	background: var(--vp-c-brand-1);
+}
+
+.VPSidebarItem.is-active:not(.level-0) > .item > .link > .text {
+	color: var(--vp-c-brand-1);
+	font-weight: 600;
+}
+
+.VPDocAsideOutline .outline-title {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--vp-c-text-3);
+}
+
+.vp-doc .custom-block {
+	border-radius: 0.5rem;
+	padding: 1rem 1.25rem;
+}
+
+.vp-doc .custom-block-title {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
 .vp-doc {
 	font-family: var(--font-sans);
 	font-size: 1rem;
