@@ -72,19 +72,12 @@
 	--vp-button-brand-active-bg: var(--vp-c-brand-3);
 	--vp-button-brand-text: var(--color-white);
 	--vp-code-bg: color-mix(in srgb, var(--color-beige) 72%, var(--color-white));
-	--vp-code-color: var(--color-brand);
+	--vp-code-color: #007d38;
 	--vp-home-hero-name-color: var(--color-brand);
 	--vp-custom-block-tip-border: var(--color-brand);
 	--vp-custom-block-tip-text: var(--vp-c-text-1);
 	--vp-custom-block-tip-bg: var(--vp-c-brand-soft);
 	--senly-focus-ring: var(--color-electric);
-	--senly-kbd-bg: color-mix(
-		in srgb,
-		var(--color-beige) 72%,
-		var(--color-white)
-	);
-	--senly-kbd-border: var(--color-stroke);
-	--senly-kbd-text: var(--color-primary);
 }
 
 .dark {
@@ -119,7 +112,4 @@
 	--vp-code-color: var(--color-vite);
 	--vp-home-hero-name-color: var(--color-brand);
 	--senly-focus-ring: var(--color-vite);
-	--senly-kbd-bg: var(--color-grey);
-	--senly-kbd-border: var(--color-nickel);
-	--senly-kbd-text: var(--color-primary);
 }
