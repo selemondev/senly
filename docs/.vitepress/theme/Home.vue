@@ -4,6 +4,23 @@ import "./home.css";
 
 const REPO = "https://github.com/selemondev/senly";
 
+/**
+ * Real output of `bun x vitest run packages/machines packages/webhooks`:
+ * 10 files, 95 tests, all passing. Per-file counts match the verbose report.
+ */
+const runs = [
+	{ badge: "machines", name: "payment_intent.transition", tests: 9 },
+	{ badge: "machines", name: "subscription.transition", tests: 7 },
+	{ badge: "machines", name: "invoice.transition", tests: 6 },
+	{ badge: "machines", name: "refund.transition", tests: 9 },
+	{ badge: "machines", name: "checkout_session.transition", tests: 8 },
+	{ badge: "machines", name: "benefit_grant.transition", tests: 8 },
+	{ badge: "machines", name: "benefit_fulfillment.transition", tests: 7 },
+	{ badge: "webhooks", name: "signing.test.ts", tests: 4 },
+	{ badge: "webhooks", name: "verification.test.ts", tests: 9 },
+	{ badge: "webhooks", name: "validate-destination.test.ts", tests: 28 },
+] as const;
+
 const navOpen = ref(false);
 const toggle = ref<HTMLButtonElement | null>(null);
 const desktopQuery = "(min-width: 60rem)";
@@ -40,6 +57,7 @@ onBeforeUnmount(() => {
 // Remove these markers when Biome tracks Vue template references from script setup.
 void REPO;
 void toggleNav;
+void runs;
 </script>
 
 <template>
@@ -53,17 +71,30 @@ void toggleNav;
 						<a class="sh-mark" href="/" aria-label="Senly home">Senly</a>
 						<nav class="sh-nav" aria-label="Main">
 							<a class="sh-navlink" href="/guide/">Guide</a>
+							<a class="sh-navlink" href="/guide/development">Development</a>
 							<a class="sh-navlink" href="/packages/">Packages</a>
-							<a
-								class="sh-navlink"
-								:href="REPO"
-								target="_blank"
-								rel="noopener noreferrer"
-								>GitHub</a
-							>
 						</nav>
 					</div>
 					<div class="sh-head__right">
+						<a
+							class="sh-ghlink"
+							:href="REPO"
+							target="_blank"
+							rel="noopener noreferrer"
+							aria-label="Senly on GitHub"
+						>
+							<svg
+								viewBox="0 0 16 16"
+								width="20"
+								height="20"
+								fill="currentColor"
+								aria-hidden="true"
+							>
+								<path
+									d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"
+								/>
+							</svg>
+						</a>
 						<a class="sh-btn sh-head__cta" href="/guide/">Read the guide</a>
 						<button
 							ref="toggle"
@@ -142,22 +173,43 @@ void toggleNav;
 									<span></span>
 									<span></span>
 								</span>
-								<span class="sh-term__title">Install</span>
+								<span class="sh-term__title">vitest run</span>
 							</div>
 							<div class="sh-term__body">
 								<p class="sh-term__line">
-									git clone https://github.com/selemondev/senly.git
+									bun x vitest run packages/machines packages/webhooks
 								</p>
-								<p class="sh-term__note">
-									Clone the repository to use the current source.
-								</p>
-								<p class="sh-term__line">bun install</p>
-								<p class="sh-term__note">
-									Install the locked workspace dependencies with Bun.
-								</p>
-								<p class="sh-term__line">bun run docs</p>
-								<p class="sh-term__note">
-									Start this documentation site locally.
+								<ul class="sh-runs" aria-label="Test files, all passing">
+									<li v-for="run in runs" :key="run.name">
+										<span class="sh-runs__tick" aria-hidden="true">&check;</span>
+										<span
+											class="sh-runs__badge"
+											:class="`is-${run.badge}`"
+											>{{ run.badge }}</span
+										>
+										<span class="sh-runs__name">{{ run.name }}</span>
+										<span class="sh-runs__count"
+											>({{ run.tests }} tests)</span
+										>
+									</li>
+								</ul>
+								<dl class="sh-term__sum">
+									<div>
+										<dt>Test Files</dt>
+										<dd>10 passed (10)</dd>
+									</div>
+									<div>
+										<dt>Tests</dt>
+										<dd>95 passed (95)</dd>
+									</div>
+									<div>
+										<dt>Duration</dt>
+										<dd>1.56s</dd>
+									</div>
+								</dl>
+								<p class="sh-term__pass">
+									<span class="sh-pass">PASS</span>
+									<span>10 files &middot; 95 tests &middot; 0 failures</span>
 								</p>
 								<p class="sh-term__line">
 									<span class="sh-caret" aria-hidden="true"></span>
@@ -268,7 +320,7 @@ void toggleNav;
 						</div>
 					</article>
 
-					<article class="sh-cell">
+					<article class="sh-cell sh-cell--band">
 						<div class="sh-cell__head">
 							<h3 class="sh-cell__title">Lifecycle state you can read</h3>
 							<p>
@@ -389,6 +441,39 @@ void toggleNav;
 			<section class="sh-wrap sh-rule sh-midcta">
 				<p>Eleven packages. Take the core, or only the contract you need.</p>
 				<a class="sh-btn" href="/packages/">Browse the package catalog</a>
+			</section>
+
+			<section class="sh-wrap sh-wrap--ticks sh-rule sh-oss">
+				<div class="sh-cube" aria-hidden="true">
+					<span class="sh-cube__top"></span>
+					<span class="sh-cube__left"></span>
+					<span class="sh-cube__right"></span>
+				</div>
+				<h2>Free and open source</h2>
+				<p>
+					Senly is released under the MIT License and developed in the open on
+					GitHub.
+				</p>
+				<a
+					class="sh-btn sh-btn--primary"
+					:href="REPO"
+					target="_blank"
+					rel="noopener noreferrer"
+					>View on GitHub</a
+				>
+			</section>
+
+			<section class="sh-wrap sh-wrap--ticks sh-rule sh-stack">
+				<h2 class="sh-stack__label">Built with</h2>
+				<ul class="sh-stack__list">
+					<li>TypeScript</li>
+					<li>Bun</li>
+					<li>XState</li>
+					<li>Zod</li>
+					<li>Kysely</li>
+					<li>Drizzle</li>
+					<li>BullMQ</li>
+				</ul>
 			</section>
 
 			<section class="sh-wrap sh-wrap--ticks sh-rule sh-close">
