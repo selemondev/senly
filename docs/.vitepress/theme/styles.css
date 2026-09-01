@@ -1,0 +1,76 @@
+details summary {
+	cursor: pointer;
+}
+
+:where(a, button, summary, input):focus-visible {
+	border-radius: 2px;
+	outline: 2px solid var(--senly-focus-ring);
+	outline-offset: 3px;
+}
+
+.VPNavBarTitle .title {
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.VPHomeHero .name,
+.VPHomeHero .text {
+	letter-spacing: -0.035em;
+}
+
+.VPHomeHero .tagline {
+	max-width: 42rem;
+}
+
+.VPFeature {
+	transition:
+		border-color 160ms ease,
+		background-color 160ms ease;
+}
+
+.VPFeature:hover {
+	border-color: var(--vp-c-brand-1);
+	background-color: var(--vp-c-bg-alt);
+}
+
+.vp-doc a {
+	text-decoration: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 3px;
+}
+
+.vp-doc a:hover {
+	text-decoration-style: solid;
+}
+
+.vp-doc th,
+.vp-doc td {
+	border-color: color-mix(in srgb, var(--vp-c-divider) 82%, transparent);
+	padding: 0.5rem 0.75rem;
+}
+
+.vp-doc :not(pre) > code {
+	border: 1px solid color-mix(in srgb, var(--vp-c-divider) 72%, transparent);
+}
+
+.VPContent kbd {
+	position: relative;
+	top: -1px;
+	min-width: 0.75rem;
+	padding: 2px 5px;
+	border: 1px solid var(--senly-kbd-border);
+	border-radius: 0.25rem;
+	background: var(--senly-kbd-bg);
+	box-shadow: 0 2px 0 1px var(--senly-kbd-border);
+	color: var(--senly-kbd-text);
+	font-family: var(--vp-font-family-mono);
+	font-size: 0.75em;
+	line-height: 1;
+	text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.VPFeature {
+		transition: none;
+	}
+}
