@@ -11,11 +11,13 @@ export default defineConfig({
 		siteTitle: "Senly",
 		nav: [
 			{ text: "Guide", link: "/guide/" },
+			{ text: "Development", link: "/guide/development" },
 			{ text: "Packages", link: "/packages/" },
 		],
 		sidebar: [
 			{
 				text: "Guide",
+				collapsed: false,
 				items: [
 					{ text: "Introduction", link: "/guide/" },
 					{ text: "Development", link: "/guide/development" },
@@ -23,6 +25,7 @@ export default defineConfig({
 			},
 			{
 				text: "Reference",
+				collapsed: false,
 				items: [{ text: "Packages", link: "/packages/" }],
 			},
 		],
