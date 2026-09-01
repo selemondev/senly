@@ -4,6 +4,10 @@ Senly is a TypeScript monorepo for billing systems that use mobile money.
 
 The repository separates billing contracts from provider adapters and runtime services. Applications can use the unified entry point or select focused packages.
 
+::: tip Source of truth
+The source code and tests are authoritative. If this site conflicts with them, follow the repository and update the affected page in the same change.
+:::
+
 ## How the packages fit together
 
 The `senly` package provides one entry point for core billing contracts, schema tools, and webhooks.
