@@ -31,6 +31,8 @@
 
 	--vp-font-family-base: var(--font-sans);
 	--vp-font-family-mono: var(--font-mono);
+	--vp-nav-bg-color: var(--vp-c-bg);
+	--vp-sidebar-bg-color: var(--vp-c-bg);
 	--vp-c-brand-1: var(--color-brand);
 	--vp-c-brand-2: color-mix(
 		in srgb,
