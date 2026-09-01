@@ -43,6 +43,10 @@ details summary {
 	text-decoration-style: solid;
 }
 
+.vp-doc ul > li + li {
+	margin-top: 0.5rem;
+}
+
 .vp-doc th,
 .vp-doc td {
 	border-color: color-mix(in srgb, var(--vp-c-divider) 82%, transparent);
