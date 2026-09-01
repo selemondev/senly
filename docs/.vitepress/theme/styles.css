@@ -42,14 +42,6 @@ details summary {
 	cursor: pointer;
 }
 
-.VPNav {
-	background: var(--vp-c-bg-alt);
-}
-
-.VPSidebar {
-	background: var(--vp-c-bg) !important;
-}
-
 .VPNavBarTitle .title {
 	font-family: var(--font-heading);
 	font-weight: 600;
