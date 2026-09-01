@@ -1,3 +1,110 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
+
+@theme static {
+	--font-heading: Inter, ui-sans-serif, system-ui, sans-serif;
+	--font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+	--color-white: #ffffff;
+	--color-primary: #16171d;
+	--color-beige: #f4f3ec;
+	--color-nickel: #3b3440;
+	--color-grey: #867e8e;
+	--color-stroke: #e5e4e7;
+	--color-midnight: #0c0912;
+	--color-slate: #14121a;
+	--color-ruby: #863bff;
+	--color-wine: #140033;
+	--color-violet: #140033;
+	--color-plum: #1d0033;
+	--color-electric: #6c3bff;
+	--color-vite: #b39aff;
+	--color-space: #110033;
+	--color-zest: #22ff73;
+	--color-forest: #002611;
+	--color-fire: #ff5500;
+	--color-rust: #260001;
+	--color-aqua: #32f3e9;
+	--color-sea: #002624;
+	--color-brand: #ff5800;
+}
+
+:root {
+	color-scheme: light;
+	--color-fd-background: var(--color-white);
+	--color-fd-foreground: var(--color-primary);
+	--color-fd-muted: var(--color-beige);
+	--color-fd-muted-foreground: color-mix(
+		in srgb,
+		var(--color-grey) 80%,
+		var(--color-primary)
+	);
+	--color-fd-card: var(--color-white);
+	--color-fd-card-foreground: var(--color-primary);
+	--color-fd-popover: var(--color-white);
+	--color-fd-popover-foreground: var(--color-primary);
+	--color-fd-border: var(--color-stroke);
+	--color-fd-primary: color-mix(
+		in srgb,
+		var(--color-brand) 70%,
+		var(--color-primary)
+	);
+	--color-fd-primary-foreground: var(--color-white);
+	--color-fd-secondary: var(--color-beige);
+	--color-fd-secondary-foreground: var(--color-primary);
+	--color-fd-accent: var(--color-beige);
+	--color-fd-accent-foreground: var(--color-primary);
+	--color-fd-ring: var(--color-electric);
+	--color-fd-code: var(--color-forest);
+	--color-fd-overlay: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.dark {
+	color-scheme: dark;
+	--color-fd-background: var(--color-primary);
+	--color-fd-foreground: var(--color-white);
+	--color-fd-muted: var(--color-slate);
+	--color-fd-muted-foreground: var(--color-grey);
+	--color-fd-card: var(--color-slate);
+	--color-fd-card-foreground: var(--color-white);
+	--color-fd-popover: var(--color-slate);
+	--color-fd-popover-foreground: var(--color-white);
+	--color-fd-border: var(--color-nickel);
+	--color-fd-primary: var(--color-brand);
+	--color-fd-primary-foreground: var(--color-primary);
+	--color-fd-secondary: var(--color-nickel);
+	--color-fd-secondary-foreground: var(--color-white);
+	--color-fd-accent: var(--color-slate);
+	--color-fd-accent-foreground: var(--color-white);
+	--color-fd-ring: var(--color-vite);
+	--color-fd-code: var(--color-zest);
+	--color-fd-overlay: color-mix(
+		in srgb,
+		var(--color-midnight) 72%,
+		transparent
+	);
+}
+
+*,
+*::before,
+*::after {
+	border-color: var(--color-fd-border);
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-fd-ring);
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+	}
+}
