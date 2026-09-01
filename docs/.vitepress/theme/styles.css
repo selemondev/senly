@@ -1,3 +1,10 @@
+/*
+ * The kbd and highlighted-word rules plus the light code color are vendored from
+ * vitest-dev/vitest docs/.vitepress/theme/styles.css.
+ * MIT License, Copyright (c) 2021-Present VoidZero Inc. and Vitest contributors.
+ * Adaptation: the kbd font variable is mapped to this theme's --font-sans.
+ */
+
 :root {
 	--vp-layout-max-width: 1440px;
 }
@@ -233,20 +240,37 @@ details summary {
 	padding: 0.5rem 0.75rem;
 }
 
+.highlighted-word {
+	background-color: var(--vp-code-line-highlight-color);
+	transition: background-color 0.5s;
+	display: inline-block;
+}
+
+/* credit goes to https://dylanatsmith.com/wrote/styling-the-kbd-element */
+html:not(.dark) .VPContent kbd {
+	--kbd-color-background: #f7f7f7;
+	--kbd-color-border: #cbcccd;
+	--kbd-color-text: #222325;
+}
+
 .VPContent kbd {
-	position: relative;
-	top: -1px;
-	min-width: 0.75rem;
-	padding: 2px 5px;
-	border: 1px solid var(--senly-kbd-border);
+	--kbd-color-background: #898b90;
+	--kbd-color-border: #3d3e42;
+	--kbd-color-text: #222325;
+
+	background-color: var(--kbd-color-background);
+	color: var(--kbd-color-text);
 	border-radius: 0.25rem;
-	background: var(--senly-kbd-bg);
-	box-shadow: 0 2px 0 1px var(--senly-kbd-border);
-	color: var(--senly-kbd-text);
-	font-family: var(--font-mono);
+	border: 1px solid var(--kbd-color-border);
+	box-shadow: 0 2px 0 1px var(--kbd-color-border);
+	font-family: var(--font-sans);
 	font-size: 0.75em;
 	line-height: 1;
+	min-width: 0.75rem;
 	text-align: center;
+	padding: 2px 5px;
+	position: relative;
+	top: -1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
