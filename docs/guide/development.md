@@ -10,6 +10,10 @@ Install these tools before you work in the repository:
 - Bun 1.3.14
 - Git
 
+::: tip Pinned package manager
+The repository pins Bun 1.3.14 in the root `package.json` `devEngines` field. Update Bun before you install dependencies.
+:::
+
 ## Install the workspace
 
 1. Clone the repository.
