@@ -6,7 +6,7 @@ export default defineConfig({
 	description: "Billing infrastructure for mobile money.",
 	cleanUrls: true,
 	lastUpdated: true,
-	head: [["meta", { name: "theme-color", content: "#52730d" }]],
+	head: [["meta", { name: "theme-color", content: "#008039" }]],
 	themeConfig: {
 		siteTitle: "Senly",
 		nav: [
