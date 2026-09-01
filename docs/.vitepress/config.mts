@@ -1,0 +1,47 @@
+import { defineConfig } from "vitepress";
+
+export default defineConfig({
+	lang: "en-US",
+	title: "Senly",
+	description: "Billing infrastructure for mobile money.",
+	cleanUrls: true,
+	lastUpdated: true,
+	head: [["meta", { name: "theme-color", content: "#008039" }]],
+	themeConfig: {
+		siteTitle: "Senly",
+		nav: [
+			{ text: "Guide", link: "/guide/" },
+			{ text: "Packages", link: "/packages/" },
+		],
+		sidebar: [
+			{
+				text: "Guide",
+				items: [
+					{ text: "Introduction", link: "/guide/" },
+					{ text: "Development", link: "/guide/development" },
+				],
+			},
+			{
+				text: "Reference",
+				items: [{ text: "Packages", link: "/packages/" }],
+			},
+		],
+		outline: {
+			level: [2, 3],
+		},
+		search: {
+			provider: "local",
+		},
+		editLink: {
+			pattern: "https://github.com/selemondev/senly/edit/dev/docs/:path",
+			text: "Edit this page on GitHub",
+		},
+		socialLinks: [
+			{ icon: "github", link: "https://github.com/selemondev/senly" },
+		],
+		footer: {
+			message: "Released under the MIT License.",
+			copyright: "Copyright © 2026 Senly contributors.",
+		},
+	},
+});
