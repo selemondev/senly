@@ -1,0 +1,203 @@
+.senly-docs {
+	--senly-doc-border: color-mix(in srgb, var(--color-stroke) 72%, transparent);
+	--senly-doc-muted: var(--color-slate);
+	--senly-doc-surface: color-mix(
+		in srgb,
+		var(--color-beige) 72%,
+		var(--color-white)
+	);
+	color: var(--color-midnight);
+	font-family: var(--font-sans);
+}
+
+.senly-docs .fd-docs {
+	color: var(--color-midnight);
+	font-size: 1rem;
+	line-height: 1.75rem;
+}
+
+.senly-docs h1,
+.senly-docs h2,
+.senly-docs h3,
+.senly-docs h4,
+.senly-docs h5,
+.senly-docs h6 {
+	color: var(--color-midnight);
+	font-family: var(--font-heading);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	scroll-margin-top: 6rem;
+}
+
+.senly-docs h1 {
+	font-size: 2rem;
+	line-height: 2.5rem;
+}
+.senly-docs h2 {
+	margin-top: 3rem;
+	font-size: 1.5rem;
+	line-height: 2rem;
+}
+.senly-docs h3 {
+	margin-top: 2rem;
+	font-size: 1.25rem;
+	line-height: 1.75rem;
+}
+.senly-docs h4,
+.senly-docs h5,
+.senly-docs h6 {
+	margin-top: 1.5rem;
+	font-size: 1rem;
+	line-height: 1.5rem;
+}
+
+.senly-docs p,
+.senly-docs ul,
+.senly-docs ol {
+	margin-top: 1rem;
+	margin-bottom: 1rem;
+}
+.senly-docs ul {
+	list-style: disc;
+	padding-inline-start: 1.5rem;
+}
+.senly-docs ol {
+	list-style: decimal;
+	padding-inline-start: 1.5rem;
+}
+.senly-docs li {
+	padding-inline-start: 0.25rem;
+}
+
+.senly-docs a:not([aria-hidden="true"]) {
+	color: var(--color-fd-primary);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.2em;
+}
+.senly-docs a:not([aria-hidden="true"]):hover {
+	color: color-mix(in srgb, var(--color-fire) 70%, var(--color-primary));
+}
+.senly-docs a:focus-visible,
+.senly-docs button:focus-visible {
+	outline: 2px solid var(--color-brand);
+	outline-offset: 3px;
+}
+
+.senly-docs :not(pre) > code {
+	border: 1px solid var(--senly-doc-border);
+	border-radius: 0.25rem;
+	background: var(--senly-doc-surface);
+	color: var(--color-wine);
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+	padding: 0.15em 0.35em;
+}
+.senly-docs pre {
+	overflow-x: auto;
+	margin: 1.5rem 0;
+	border: 1px solid var(--senly-doc-border);
+	border-radius: 0.5rem;
+	background: var(--color-midnight);
+	color: var(--color-white);
+	font-family: var(--font-mono);
+	font-size: 0.875rem;
+	line-height: 1.5rem;
+	padding: 1rem 1.25rem;
+}
+.senly-docs pre code {
+	font: inherit;
+	color: inherit;
+}
+
+.senly-docs table {
+	width: 100%;
+	margin: 1.5rem 0;
+	border-collapse: collapse;
+	font-size: 0.9375rem;
+}
+.senly-docs th,
+.senly-docs td {
+	border: 1px solid var(--senly-doc-border);
+	padding: 0.625rem 0.75rem;
+	text-align: left;
+	vertical-align: top;
+}
+.senly-docs th {
+	background: var(--senly-doc-surface);
+	color: var(--color-midnight);
+	font-weight: 600;
+}
+
+.senly-docs blockquote {
+	margin: 1.5rem 0;
+	border-inline-start: 3px solid var(--color-primary);
+	background: var(--senly-doc-surface);
+	color: var(--senly-doc-muted);
+	padding: 0.75rem 1rem;
+}
+.senly-docs blockquote > :first-child {
+	margin-top: 0;
+}
+.senly-docs blockquote > :last-child {
+	margin-bottom: 0;
+}
+.senly-docs hr {
+	margin: 2rem 0;
+	border: 0;
+	border-top: 1px solid var(--senly-doc-border);
+}
+
+.senly-docs [data-footnote-ref] {
+	color: var(--color-primary);
+	font-size: 0.75em;
+	font-weight: 600;
+}
+.senly-docs .heading-anchor {
+	color: var(--senly-doc-muted);
+	text-decoration: none;
+}
+.senly-docs .heading-anchor:hover {
+	color: var(--color-primary);
+}
+.senly-docs [role="alert"],
+.senly-docs [data-callout] {
+	border-color: var(--senly-doc-border);
+	background: var(--senly-doc-surface);
+}
+.senly-docs .fd-sidebar {
+	border-color: var(--senly-doc-border);
+}
+.senly-docs :is(button, [role="button"]) {
+	border-color: var(--senly-doc-border);
+	color: var(--color-midnight);
+	font-family: var(--font-sans);
+}
+.dark .senly-docs :is(button, [role="button"]) {
+	color: var(--color-white);
+}
+
+.dark .senly-docs {
+	--senly-doc-border: var(--color-nickel);
+	--senly-doc-muted: var(--color-grey);
+	--senly-doc-surface: color-mix(
+		in srgb,
+		var(--color-slate) 82%,
+		var(--color-nickel)
+	);
+	color: var(--color-white);
+}
+.dark .senly-docs h1,
+.dark .senly-docs h2,
+.dark .senly-docs h3,
+.dark .senly-docs h4,
+.dark .senly-docs h5,
+.dark .senly-docs h6,
+.dark .senly-docs th {
+	color: var(--color-white);
+}
+.dark .senly-docs :not(pre) > code {
+	color: var(--color-zest);
+}
+.dark .senly-docs blockquote {
+	color: var(--color-grey);
+}

@@ -12,6 +12,7 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { Suspense, use } from "react";
 import { useMDXComponents } from "@/components/mdx";
+import "@/styles/docs-theme.css";
 import { baseOptions } from "@/lib/layout.shared";
 import { docsSourceUrl, encodeMarkdownUrl } from "@/lib/shared";
 import { docs, source } from "@/lib/source";
@@ -64,9 +65,8 @@ function Content({ path, markdownUrl }: { path: string; markdownUrl: string }) {
 
 	const { toc } = use(page.load());
 	const MDX = page.body;
-
 	return (
-		<DocsPage toc={toc}>
+		<DocsPage className="senly-docs" toc={toc}>
 			<DocsTitle>{page.title}</DocsTitle>
 			<DocsDescription>{page.description}</DocsDescription>
 			<div className="-mt-4 flex flex-row items-center gap-2 border-b pb-6 [&_button]:min-h-11">
