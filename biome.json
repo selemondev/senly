@@ -87,6 +87,17 @@
       }
     },
     {
+      "includes": ["docs/**/*.vue"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedImports": "off",
+            "noUnusedVariables": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/**/src/**"],
       "linter": {
         "rules": {
