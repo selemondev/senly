@@ -1,7 +1,12 @@
 ---
+title: Vitest
+titleTemplate: Next Generation testing framework
 layout: home
-
-title: Senly
-titleTemplate: Billing infrastructure for mobile money
-description: Senly is a billing framework for TypeScript applications that charge over mobile money.
+theme: dark
 ---
+
+<script setup>
+import Home from './.vitepress/theme/Home.vue'
+</script>
+
+<Home />
