@@ -91,6 +91,27 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
+/*
+ * Inside a flyout, links are stacked rich items: strong is the title row,
+ * any following inline content is the description.
+ */
+:where(.senly-nav-menu__content .senly-nav-menu__link) {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.125rem;
+	height: auto;
+	padding: 0.5rem 0.75rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-weight: 400;
+	line-height: var(--senly-leading-base, 1.125rem);
+}
+
+:where(.senly-nav-menu__content .senly-nav-menu__link strong) {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+}
+
 :where(.senly-nav-menu__link:focus-visible) {
 	box-shadow: 0 0 0 3px
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
@@ -112,6 +133,8 @@
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: var(--senly-leading-base, 1.125rem);
 	letter-spacing: var(--senly-tracking, 0em);
+	width: var(--popup-width);
+	height: var(--popup-height);
 	overflow: hidden;
 	box-shadow: var(
 		--senly-shadow-floating,
@@ -120,7 +143,7 @@
 		0 12px 32px -8px rgb(19 19 22 / 12%)
 	);
 	transform-origin: var(--transform-origin, center);
-	transition-property: opacity, transform;
+	transition-property: width, height, opacity, transform;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,

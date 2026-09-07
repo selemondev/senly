@@ -610,8 +610,7 @@ function NavigationMenuSection() {
 									{NAV_PRODUCTS.map(([title, blurb]) => (
 										<NavigationMenuLink key={title} href="#products">
 											<strong>{title}</strong>
-											<br />
-											{blurb}
+											<span>{blurb}</span>
 										</NavigationMenuLink>
 									))}
 								</Stack>
@@ -624,8 +623,7 @@ function NavigationMenuSection() {
 									{NAV_RESOURCES.map(([title, blurb]) => (
 										<NavigationMenuLink key={title} href="#resources">
 											<strong>{title}</strong>
-											<br />
-											{blurb}
+											<span>{blurb}</span>
 										</NavigationMenuLink>
 									))}
 								</Stack>

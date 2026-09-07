@@ -37,7 +37,11 @@ const NavigationMenu = forwardRef<
 		>
 			{children}
 			<NavigationMenuPrimitive.Portal>
-				<NavigationMenuPrimitive.Positioner className="senly-nav-menu__positioner">
+				<NavigationMenuPrimitive.Positioner
+					className="senly-nav-menu__positioner"
+					align="start"
+					sideOffset={8}
+				>
 					<NavigationMenuPrimitive.Popup className="senly-nav-menu__popup">
 						<NavigationMenuPrimitive.Viewport className="senly-nav-menu__viewport" />
 					</NavigationMenuPrimitive.Popup>
