@@ -10,95 +10,132 @@
  * `data-senly-theme="light"` re-asserts the light palette inside a dark subtree
  * (portaled surfaces inherit from wherever they mount, so theme that ancestor).
  *
+ * The standard:
+ *  - Type: Inter Variable, three sizes (sm 12 / base 14 / lg 16), weights
+ *    400 body · 500 labels and controls · 600 titles, tight tracking.
+ *  - Neutrals: one cool ramp; edges are alpha borders so they sit on any surface.
+ *  - Brand: `primary` is the fill (white text, AA); `brand` is the accent hue.
+ *  - Edges: rest controls and static surfaces use a border and no shadow;
+ *    primary fills use `shadow-raised`; floating surfaces use `shadow-floating`.
+ *  - States: hover steps the background one level up the ramp, focus is a soft
+ *    brand halo, disabled is opacity only, selected is `raised` + weight 500.
+ *
  * Components also carry light-value fallbacks, so they still render (in light)
- * without this file — but importing it is what enables theming and dark mode.
+ * without this file — but importing it is what enables the font, theming and
+ * dark mode.
  */
+
+@import "@fontsource-variable/inter";
 
 :root,
 [data-senly-theme="light"] {
 	color-scheme: light;
 
-	--senly-color-background: #f7f7f7;
-	--senly-color-foreground: #141312;
+	--senly-color-background: #f7f7f8;
+	--senly-color-foreground: #131316;
 	--senly-color-card: #ffffff;
-	--senly-color-card-foreground: #141312;
+	--senly-color-card-foreground: #131316;
 	--senly-color-popover: #ffffff;
-	--senly-color-popover-foreground: #141312;
-	--senly-color-primary: #ff5800;
-	--senly-color-primary-foreground: #141312;
-	--senly-color-primary-border: #c64200;
-	--senly-color-primary-hover: #e34e00;
-	--senly-color-brand-emphasis: #c64200;
-	--senly-color-secondary: #efeeed;
-	--senly-color-secondary-foreground: #141312;
-	--senly-color-secondary-hover: #e5e3e1;
-	--senly-color-muted: #efeeed;
-	--senly-color-muted-foreground: #655f5a;
-	--senly-color-accent: #efeeed;
-	--senly-color-accent-foreground: #141312;
-	--senly-color-destructive: #cc272e;
+	--senly-color-popover-foreground: #131316;
+	--senly-color-brand: #ff5800;
+	--senly-color-brand-emphasis: #c94600;
+	--senly-color-primary: #e04e00;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-color-primary-border: #c94600;
+	--senly-color-primary-hover: #c94600;
+	--senly-color-secondary: #f0f0f2;
+	--senly-color-secondary-foreground: #131316;
+	--senly-color-secondary-hover: #e6e6ea;
+	--senly-color-muted: #f0f0f2;
+	--senly-color-muted-foreground: #5f5f6f;
+	--senly-color-accent: #f0f0f2;
+	--senly-color-accent-foreground: #131316;
+	--senly-color-raised: #e6e6ea;
+	--senly-color-destructive: #d92d20;
 	--senly-color-destructive-foreground: #ffffff;
 	--senly-color-destructive-hover: #b42318;
-	--senly-color-border: #e8e6e4;
-	--senly-color-input: #dcd9d6;
+	--senly-color-border: rgb(19 19 22 / 8%);
+	--senly-color-input: rgb(19 19 22 / 12%);
 	--senly-color-ring: #ff5800;
-	--senly-color-disabled-foreground: #6c6b6a;
+	--senly-color-disabled-foreground: #9a9aa5;
 
 	--senly-radius-small: 0.25rem;
 	--senly-radius-control: 0.375rem;
 	--senly-radius-large: 0.5rem;
+	--senly-radius-surface: 0.75rem;
 
 	--senly-font-sans:
-		Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+		"Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system,
 		"Segoe UI", sans-serif;
-	--senly-font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+	--senly-font-mono:
+		ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+		monospace;
+	--senly-font-features: "cv01", "ss03", "cv11";
+	--senly-text-sm: 0.75rem;
+	--senly-leading-sm: 1rem;
+	--senly-text-base: 0.875rem;
+	--senly-leading-base: 1.25rem;
+	--senly-text-lg: 1rem;
+	--senly-leading-lg: 1.5rem;
+	--senly-tracking: -0.01em;
+	--senly-tracking-lg: -0.02em;
 
 	--senly-duration-control: 150ms;
 	--senly-ease-control: cubic-bezier(0.33, 1, 0.68, 1);
 	--senly-ease-surface: cubic-bezier(0.4, 0.36, 0, 1);
 
-	--senly-shadow-hairline: 0 0 0 1px rgb(20 19 18 / 6%);
-	--senly-shadow-card:
-		0 0 0 1px rgb(20 19 18 / 6%), 0 1px 2px rgb(20 19 18 / 6%),
-		0 0 2px rgb(20 19 18 / 8%);
+	--senly-shadow-hairline: 0 0 0 1px rgb(19 19 22 / 8%);
+	--senly-shadow-card: 0 0 0 1px rgb(19 19 22 / 8%);
 	--senly-shadow-raised:
-		inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 3px rgb(35 33 32 / 20%);
+		inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(19 19 22 / 16%);
+	--senly-shadow-floating:
+		0 0 0 1px rgb(19 19 22 / 8%), 0 4px 12px -2px rgb(19 19 22 / 10%),
+		0 12px 32px -8px rgb(19 19 22 / 12%);
+	--senly-shadow-modal:
+		0 0 0 1px rgb(19 19 22 / 8%), 0 16px 40px -12px rgb(19 19 22 / 24%);
+	--senly-color-backdrop: rgb(19 19 22 / 40%);
 }
 
 .dark,
 [data-senly-theme="dark"] {
 	color-scheme: dark;
 
-	--senly-color-background: #141312;
-	--senly-color-foreground: #f7f7f7;
-	--senly-color-card: #232120;
-	--senly-color-card-foreground: #f7f7f7;
-	--senly-color-popover: #232120;
-	--senly-color-popover-foreground: #f7f7f7;
-	--senly-color-primary: #ff5800;
-	--senly-color-primary-foreground: #141312;
-	--senly-color-primary-border: #c64200;
-	--senly-color-primary-hover: #e34e00;
+	--senly-color-background: #131316;
+	--senly-color-foreground: #f6f6f7;
+	--senly-color-card: #1b1b1f;
+	--senly-color-card-foreground: #f6f6f7;
+	--senly-color-popover: #212126;
+	--senly-color-popover-foreground: #f6f6f7;
+	--senly-color-brand: #ff6a1a;
 	--senly-color-brand-emphasis: #ff5800;
-	--senly-color-secondary: #33302e;
-	--senly-color-secondary-foreground: #f7f7f7;
-	--senly-color-secondary-hover: #474340;
-	--senly-color-muted: #33302e;
-	--senly-color-muted-foreground: #999490;
-	--senly-color-accent: #33302e;
-	--senly-color-accent-foreground: #f7f7f7;
+	--senly-color-primary: #e04e00;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-color-primary-border: #ff6a1a;
+	--senly-color-primary-hover: #f05400;
+	--senly-color-secondary: #2b2b34;
+	--senly-color-secondary-foreground: #f6f6f7;
+	--senly-color-secondary-hover: #34343e;
+	--senly-color-muted: #212126;
+	--senly-color-muted-foreground: #a3a3ad;
+	--senly-color-accent: #2b2b34;
+	--senly-color-accent-foreground: #f6f6f7;
+	--senly-color-raised: #2b2b34;
 	--senly-color-destructive: #f04438;
-	--senly-color-destructive-foreground: #141312;
-	--senly-color-destructive-hover: #f66d67;
-	--senly-color-border: #3a3633;
-	--senly-color-input: #4a4642;
-	--senly-color-ring: #ff5800;
-	--senly-color-disabled-foreground: #a9a7a7;
+	--senly-color-destructive-foreground: #ffffff;
+	--senly-color-destructive-hover: #f97066;
+	--senly-color-border: rgb(255 255 255 / 8%);
+	--senly-color-input: rgb(255 255 255 / 12%);
+	--senly-color-ring: #ff6a1a;
+	--senly-color-disabled-foreground: #6b6b78;
 
-	--senly-shadow-hairline: 0 0 0 1px rgb(255 255 255 / 10%);
-	--senly-shadow-card:
-		0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 30%),
-		0 0 2px rgb(0 0 0 / 30%);
+	--senly-shadow-hairline: 0 0 0 1px rgb(255 255 255 / 8%);
+	--senly-shadow-card: 0 0 0 1px rgb(255 255 255 / 8%);
 	--senly-shadow-raised:
-		inset 0 1px 0 rgb(255 255 255 / 8%), 0 2px 3px -1px rgb(0 0 0 / 40%);
+		inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-shadow-floating:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 4px 12px -2px rgb(0 0 0 / 40%),
+		0 12px 32px -8px rgb(0 0 0 / 50%);
+	--senly-shadow-modal:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 16px 40px -12px rgb(0 0 0 / 60%);
+	--senly-color-backdrop: rgb(0 0 0 / 60%);
 }
