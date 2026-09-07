@@ -1,20 +1,34 @@
-:where(.senly-calendar) {
+/*
+ * Class specificity throughout: react-day-picker's stylesheet sets variables on
+ * `.rdp-root` and resets on `.rdp-day_button`, so `:where` rules would lose
+ * regardless of order. Consumers override with an equally specific selector.
+ */
+.senly-calendar {
+	--senly-calendar-day: 2.5rem;
+	--senly-calendar-band: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 14%,
+		var(--senly-color-card, #ffffff)
+	);
+
 	--rdp-accent-color: var(--senly-color-primary, #e04e00);
-	--rdp-accent-background-color: var(--senly-color-muted, #f0f0f2);
+	--rdp-accent-background-color: var(--senly-calendar-band);
 	--rdp-today-color: var(--senly-color-foreground, #131316);
-	--rdp-selected-border: 1px solid var(--senly-color-primary-border, #c94600);
-	--rdp-day-height: 2rem;
-	--rdp-day-width: 2rem;
-	--rdp-day_button-height: 2rem;
-	--rdp-day_button-width: 2rem;
-	--rdp-day_button-border-radius: var(--senly-radius-control, 0.375rem);
-	--rdp-disabled-opacity: 0.5;
-	--rdp-outside-opacity: 0.5;
-	--rdp-nav-height: 2rem;
+	--rdp-selected-border: 0;
+	--rdp-day-height: var(--senly-calendar-day);
+	--rdp-day-width: var(--senly-calendar-day);
+	--rdp-day_button-height: calc(var(--senly-calendar-day) - 0.25rem);
+	--rdp-day_button-width: calc(var(--senly-calendar-day) - 0.25rem);
+	--rdp-day_button-border-radius: 9999px;
+	--rdp-disabled-opacity: 1;
+	--rdp-outside-opacity: 1;
+	--rdp-nav-height: 1.75rem;
 	--rdp-weekday-opacity: 1;
+	--rdp-range_middle-background-color: var(--senly-calendar-band);
+	--rdp-range_middle-color: var(--senly-color-brand-emphasis, #c94600);
 
 	display: inline-block;
-	padding: 0.75rem;
+	padding: 0.25rem;
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
@@ -24,14 +38,24 @@
 	letter-spacing: var(--senly-tracking, -0.01em);
 }
 
-:where(.senly-calendar .rdp-month_caption) {
+/* Caption: month at title weight, year quiet beside it. */
+.senly-calendar .rdp-month_caption {
+	align-items: center;
 	color: var(--senly-color-foreground, #131316);
-	font-size: var(--senly-text-base, 0.875rem);
-	font-weight: 500;
-	line-height: var(--senly-leading-base, 1.25rem);
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+	line-height: var(--senly-leading-lg, 1.5rem);
+	letter-spacing: var(--senly-tracking-lg, -0.02em);
 }
 
-:where(.senly-calendar .rdp-weekday) {
+.senly-calendar__caption-year {
+	margin-inline-start: 0.375rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-weight: 500;
+}
+
+.senly-calendar .rdp-weekday {
+	padding: 0.5rem 0 0.25rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
@@ -40,8 +64,8 @@
 }
 
 /* Rest control: border, no shadow. */
-:where(.senly-calendar .rdp-button_previous),
-:where(.senly-calendar .rdp-button_next) {
+.senly-calendar .rdp-button_previous,
+.senly-calendar .rdp-button_next {
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
@@ -62,31 +86,33 @@
 	);
 }
 
-:where(.senly-calendar .rdp-button_previous:hover:not(:disabled)),
-:where(.senly-calendar .rdp-button_next:hover:not(:disabled)) {
+.senly-calendar .rdp-button_previous:hover:not(:disabled),
+.senly-calendar .rdp-button_next:hover:not(:disabled) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-:where(.senly-calendar .rdp-button_previous:focus-visible),
-:where(.senly-calendar .rdp-button_next:focus-visible) {
+.senly-calendar .rdp-button_previous:focus-visible,
+.senly-calendar .rdp-button_next:focus-visible {
 	box-shadow: 0 0 0 3px
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
 /* Disabled: opacity only, never a fill change. */
-:where(.senly-calendar .rdp-button_previous:disabled),
-:where(.senly-calendar .rdp-button_next:disabled) {
+.senly-calendar .rdp-button_previous:disabled,
+.senly-calendar .rdp-button_next:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
 
-:where(.senly-calendar__chevron) {
+.senly-calendar__chevron {
 	width: 1rem;
 	height: 1rem;
 }
 
-:where(.senly-calendar .rdp-day_button) {
-	border-radius: var(--senly-radius-control, 0.375rem);
+/* Days: circular buttons centered in a square cell. */
+.senly-calendar .rdp-day_button {
+	margin: 0 auto;
+	border-radius: 9999px;
 	color: var(--senly-color-foreground, #131316);
 	font-size: var(--senly-text-base, 0.875rem);
 	font-weight: 400;
@@ -100,43 +126,121 @@
 	);
 }
 
-:where(.senly-calendar .rdp-day_button:hover:not(:disabled)) {
+.senly-calendar .rdp-day_button:hover:not(:disabled) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-/* Today: muted background, weight 500. */
-:where(.senly-calendar .rdp-today:not(.rdp-selected) .rdp-day_button) {
-	background-color: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-foreground, #131316);
-	font-weight: 500;
-}
-
-:where(.senly-calendar .rdp-today:not(.rdp-selected) .rdp-day_button:hover) {
-	background-color: var(--senly-color-raised, #e6e6ea);
-}
-
-/* Selected: primary fill, white ink. */
-:where(.senly-calendar .rdp-selected .rdp-day_button) {
-	background-color: var(--senly-color-primary, #e04e00);
-	color: var(--senly-color-primary-foreground, #ffffff);
-	font-weight: 500;
-}
-
-:where(.senly-calendar .rdp-day_button:focus-visible) {
-	outline: none;
+.senly-calendar .rdp-day_button:focus-visible {
 	box-shadow: 0 0 0 3px
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-calendar .rdp-day_button:disabled) {
+/* Disabled and outside days: quiet ink, never a fill change. */
+.senly-calendar .rdp-disabled .rdp-day_button,
+.senly-calendar .rdp-outside .rdp-day_button {
+	color: var(--senly-color-disabled-foreground, #9a9aa5);
+}
+
+.senly-calendar .rdp-day_button:disabled {
 	cursor: default;
 }
 
+/* Today: a dot under the number instead of a fill, so it reads inside a band. */
+.senly-calendar .rdp-today:not(.rdp-selected .rdp-day_button) {
+	position: relative;
+	font-weight: 500;
+}
+
+.senly-calendar .rdp-today:not(.rdp-selected .rdp-day_button)::after {
+	content: "";
+	position: absolute;
+	bottom: 0.25rem;
+	left: 50%;
+	width: 0.25rem;
+	height: 0.25rem;
+	border-radius: 9999px;
+	background-color: var(--senly-color-muted-foreground, #5f5f6f);
+	transform: translateX(-50%);
+}
+
+/* Selected: primary fill, white ink, lifted off the surface. */
+.senly-calendar .rdp-selected .rdp-day_button {
+	background-color: var(--senly-color-primary, #e04e00);
+	color: var(--senly-color-primary-foreground, #ffffff);
+	font-weight: 500;
+	box-shadow:
+		0 0 0 2px var(--senly-color-card, #ffffff),
+		var(
+			--senly-shadow-raised,
+			inset 0 1px 0 rgb(255 255 255 / 12%),
+			0 1px 2px rgb(19 19 22 / 16%)
+		);
+}
+
+.senly-calendar .rdp-selected .rdp-day_button:hover:not(:disabled) {
+	background-color: var(--senly-color-primary-hover, #c94600);
+}
+
+.senly-calendar .rdp-selected .rdp-day_button:focus-visible {
+	box-shadow:
+		0 0 0 2px var(--senly-color-card, #ffffff),
+		0 0 0 5px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+/* Range band: tint across the row, rounded at the row edges. */
+.senly-calendar .rdp-range_middle .rdp-day_button {
+	border-radius: 9999px;
+	background-color: transparent;
+	color: inherit;
+	font-weight: 500;
+	box-shadow: none;
+}
+
+.senly-calendar .rdp-range_middle .rdp-day_button:hover:not(:disabled) {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 24%,
+		var(--senly-color-card, #ffffff)
+	);
+}
+
+.senly-calendar .rdp-range_middle .rdp-day_button:focus-visible {
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+.senly-calendar .rdp-week > .rdp-range_middle:first-child {
+	border-start-start-radius: 9999px;
+	border-end-start-radius: 9999px;
+}
+
+.senly-calendar .rdp-week > .rdp-range_middle:last-child {
+	border-start-end-radius: 9999px;
+	border-end-end-radius: 9999px;
+}
+
+/* Endpoints extend the band halfway under the circle so it reads continuous. */
+.senly-calendar .rdp-range_start:not(.rdp-range_end) {
+	background: linear-gradient(
+		to right,
+		transparent 50%,
+		var(--senly-calendar-band) 50%
+	);
+}
+
+.senly-calendar .rdp-range_end:not(.rdp-range_start) {
+	background: linear-gradient(
+		to right,
+		var(--senly-calendar-band) 50%,
+		transparent 50%
+	);
+}
+
 @media (prefers-reduced-motion: reduce) {
-	:where(.senly-calendar .rdp-button_previous),
-	:where(.senly-calendar .rdp-button_next),
-	:where(.senly-calendar .rdp-day_button) {
+	.senly-calendar .rdp-button_previous,
+	.senly-calendar .rdp-button_next,
+	.senly-calendar .rdp-day_button {
 		transition-duration: 0.01ms;
 	}
 }
