@@ -27,6 +27,15 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./accordion": {
+      "dev-source": {
+        "types": "./src/components/accordion.tsx",
+        "default": "./src/accordion.ts"
+      },
+      "types": "./dist/components/accordion.d.ts",
+      "import": "./dist/accordion.js",
+      "default": "./dist/accordion.js"
+    },
     "./alert": {
       "dev-source": {
         "types": "./src/components/alert.tsx",
