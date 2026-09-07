@@ -1,0 +1,182 @@
+import { Button } from "@senly/ui/button";
+import type { ReactNode } from "react";
+import { useState } from "react";
+import type { Swatch } from "./tokens";
+import { senlyBranding, senlyPalette } from "./tokens";
+
+type Theme = "light" | "dark";
+
+const VARIANTS = [
+	"default",
+	"secondary",
+	"outline",
+	"ghost",
+	"destructive",
+	"link",
+] as const;
+
+const SIZES = ["xs", "sm", "default", "lg"] as const;
+const ICON_SIZES = ["icon-xs", "icon-sm", "icon", "icon-lg"] as const;
+
+function PlusIcon() {
+	return (
+		<svg
+			width="16"
+			height="16"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+		>
+			<path d="M12 5v14M5 12h14" />
+		</svg>
+	);
+}
+
+function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
+	return (
+		<div className="pg-swatches">
+			{swatches.map((swatch) => (
+				<div className="pg-swatch" key={swatch.name}>
+					<span
+						className="pg-swatch-chip"
+						style={{ background: swatch.value }}
+					/>
+					<span className="pg-swatch-name">{swatch.name}</span>
+					<code className="pg-swatch-value">{swatch.value}</code>
+				</div>
+			))}
+		</div>
+	);
+}
+
+function Section({
+	title,
+	description,
+	children,
+}: {
+	title: string;
+	description?: string;
+	children: ReactNode;
+}) {
+	return (
+		<section className="pg-section">
+			<div className="pg-section-head">
+				<h2 className="pg-section-title">{title}</h2>
+				{description ? <p className="pg-section-desc">{description}</p> : null}
+			</div>
+			{children}
+		</section>
+	);
+}
+
+export function App() {
+	const [theme, setTheme] = useState<Theme>("light");
+	const isDark = theme === "dark";
+
+	return (
+		<div className={isDark ? "pg-root dark" : "pg-root"}>
+			<header className="pg-header">
+				<div className="pg-brand">
+					<span className="pg-brand-mark" />
+					<div>
+						<h1 className="pg-title">Senly UI Playground</h1>
+						<p className="pg-subtitle">
+							Senly design system · brand <code>#ff5800</code>
+						</p>
+					</div>
+				</div>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => setTheme(isDark ? "light" : "dark")}
+				>
+					{isDark ? "Light theme" : "Dark theme"}
+				</Button>
+			</header>
+
+			<main className="pg-main">
+				<Section
+					title="Button"
+					description="Base UI primitive + namespaced senly-* styles. Every variant across every size, plus states."
+				>
+					<div className="pg-panel">
+						<div className="pg-matrix">
+							{VARIANTS.map((variant) => (
+								<div className="pg-matrix-row" key={variant}>
+									<span className="pg-matrix-label">{variant}</span>
+									<div className="pg-matrix-cells">
+										{SIZES.map((size) => (
+											<Button variant={variant} size={size} key={size}>
+												Button
+											</Button>
+										))}
+									</div>
+								</div>
+							))}
+						</div>
+					</div>
+
+					<div className="pg-panel">
+						<span className="pg-panel-label">Icon sizes</span>
+						<div className="pg-row">
+							{ICON_SIZES.map((size) => (
+								<Button
+									variant="outline"
+									size={size}
+									key={size}
+									aria-label="Add"
+								>
+									<PlusIcon />
+								</Button>
+							))}
+						</div>
+					</div>
+
+					<div className="pg-panel">
+						<span className="pg-panel-label">States</span>
+						<div className="pg-row">
+							<Button>Default</Button>
+							<Button disabled>Disabled</Button>
+							<Button variant="destructive">Delete</Button>
+							<Button variant="destructive" disabled>
+								Delete
+							</Button>
+							<Button variant="link">Learn more</Button>
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Design tokens"
+					description="The Senly palette, anchored on #ff5800."
+				>
+					<div className="pg-panel">
+						<span className="pg-panel-label">Senly</span>
+						<SwatchGrid swatches={senlyPalette} />
+					</div>
+
+					<div className="pg-panel">
+						<span className="pg-panel-label">
+							Senly branding · confidence{" "}
+							{Math.round(senlyBranding.overallConfidence * 100)}%
+						</span>
+						<SwatchGrid swatches={senlyBranding.swatches} />
+					</div>
+				</Section>
+
+				<Section
+					title="Next components"
+					description="Add a component in packages/ui, then drop it into a section here to see and test it live."
+				>
+					<div className="pg-panel pg-placeholder">
+						Input, Badge, Card, Dialog … coming soon.
+					</div>
+				</Section>
+			</main>
+		</div>
+	);
+}
