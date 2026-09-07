@@ -153,6 +153,15 @@
       "import": "./dist/progress.js",
       "default": "./dist/progress.js"
     },
+    "./radio-group": {
+      "dev-source": {
+        "types": "./src/components/radio-group.tsx",
+        "default": "./src/radio-group.ts"
+      },
+      "types": "./dist/components/radio-group.d.ts",
+      "import": "./dist/radio-group.js",
+      "default": "./dist/radio-group.js"
+    },
     "./select": {
       "dev-source": {
         "types": "./src/components/select.tsx",
