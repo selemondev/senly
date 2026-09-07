@@ -1,0 +1,95 @@
+:where(.senly-drawer__backdrop) {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	background-color: rgb(20 19 18 / 45%);
+	transition-property: opacity;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-surface,
+		cubic-bezier(0.4, 0.36, 0, 1)
+	);
+}
+
+:where(.senly-drawer__backdrop[data-starting-style]),
+:where(.senly-drawer__backdrop[data-ending-style]) {
+	opacity: 0;
+}
+
+:where(.senly-drawer) {
+	position: fixed;
+	z-index: 51;
+	bottom: 0;
+	left: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	box-sizing: border-box;
+	width: 100vw;
+	max-height: calc(100dvh - 3rem);
+	overflow: auto;
+	border-top-left-radius: var(--senly-radius-large, 0.5rem);
+	border-top-right-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-color-popover, #ffffff);
+	padding: 0.75rem 1.25rem 1.5rem;
+	color: var(--senly-color-popover-foreground, #141312);
+	font-family: var(--senly-font-sans, sans-serif);
+	font-size: 0.8125rem;
+	box-shadow:
+		0 0 0 1px rgb(20 19 18 / 6%),
+		0 -16px 40px -12px rgb(20 19 18 / 30%);
+	transition-property: translate;
+	transition-duration: 200ms;
+	transition-timing-function: var(
+		--senly-ease-surface,
+		cubic-bezier(0.4, 0.36, 0, 1)
+	);
+}
+
+:where(.senly-drawer[data-starting-style]),
+:where(.senly-drawer[data-ending-style]) {
+	translate: 0 100%;
+}
+
+:where(.senly-drawer__handle) {
+	width: 2.25rem;
+	height: 0.25rem;
+	margin: 0 auto 0.25rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-border, #e8e6e4);
+}
+
+:where(.senly-drawer__header) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+:where(.senly-drawer__footer) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin-top: auto;
+}
+
+:where(.senly-drawer__title) {
+	margin: 0;
+	color: var(--senly-color-foreground, #141312);
+	font-size: 1rem;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+:where(.senly-drawer__description) {
+	margin: 0;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-drawer),
+	:where(.senly-drawer__backdrop) {
+		transition-duration: 0.01ms;
+	}
+}
