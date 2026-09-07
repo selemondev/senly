@@ -96,9 +96,11 @@ function usePortalThemeFollowsPane(mode: Mode) {
 				apply(pane.dataset.senlyTheme);
 			}
 		};
+		document.addEventListener("pointerover", onInteract, true);
 		document.addEventListener("pointerdown", onInteract, true);
 		document.addEventListener("focusin", onInteract, true);
 		return () => {
+			document.removeEventListener("pointerover", onInteract, true);
 			document.removeEventListener("pointerdown", onInteract, true);
 			document.removeEventListener("focusin", onInteract, true);
 			delete body.dataset.senlyTheme;
