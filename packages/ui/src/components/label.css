@@ -5,10 +5,10 @@
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 500;
-	line-height: var(--senly-leading-base, 1.25rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
 	user-select: none;
 }
 
