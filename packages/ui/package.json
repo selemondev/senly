@@ -45,6 +45,15 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
+    "./card": {
+      "dev-source": {
+        "types": "./src/components/card.tsx",
+        "default": "./src/card.ts"
+      },
+      "types": "./dist/components/card.d.ts",
+      "import": "./dist/card.js",
+      "default": "./dist/card.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
