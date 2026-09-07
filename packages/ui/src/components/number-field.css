@@ -1,7 +1,7 @@
 :where(.senly-number-field) {
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
-	letter-spacing: var(--senly-tracking, -0.01em);
+	letter-spacing: var(--senly-tracking, 0em);
 }
 
 /* Rest control: border, no shadow. */
@@ -89,7 +89,7 @@
 	color: var(--senly-color-foreground, #131316);
 	font-family: inherit;
 	font-feature-settings: inherit;
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 400;
 	letter-spacing: inherit;
 	text-align: center;

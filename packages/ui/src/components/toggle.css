@@ -10,10 +10,10 @@
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 500;
 	line-height: 1;
-	letter-spacing: var(--senly-tracking, -0.01em);
+	letter-spacing: var(--senly-tracking, 0em);
 	cursor: pointer;
 	outline: none;
 	user-select: none;

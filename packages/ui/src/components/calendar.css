@@ -32,10 +32,10 @@
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 400;
-	line-height: var(--senly-leading-base, 1.25rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
 }
 
 /* Caption: month at title weight, year quiet beside it. */
@@ -45,7 +45,7 @@
 	font-size: var(--senly-text-lg, 1rem);
 	font-weight: 600;
 	line-height: var(--senly-leading-lg, 1.5rem);
-	letter-spacing: var(--senly-tracking-lg, -0.02em);
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
 }
 
 .senly-calendar__caption-year {
@@ -114,7 +114,7 @@
 	margin: 0 auto;
 	border-radius: 9999px;
 	color: var(--senly-color-foreground, #131316);
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 400;
 	cursor: pointer;
 	outline: none;

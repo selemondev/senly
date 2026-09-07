@@ -6,7 +6,7 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	letter-spacing: var(--senly-tracking, 0em);
 }
 
 :where(.senly-chart .recharts-cartesian-grid line) {
