@@ -36,9 +36,9 @@
 	--senly-color-destructive: #cc272e;
 	--senly-color-destructive-foreground: #ffffff;
 	--senly-color-destructive-hover: #b42318;
-	--senly-color-border: #dbd9d8;
-	--senly-color-input: #7c7671;
-	--senly-color-ring: #c64200;
+	--senly-color-border: #e8e6e4;
+	--senly-color-input: #dcd9d6;
+	--senly-color-ring: #ff5800;
 	--senly-color-disabled-foreground: #6c6b6a;
 
 	--senly-radius-small: 0.25rem;
@@ -87,8 +87,8 @@
 	--senly-color-destructive: #f04438;
 	--senly-color-destructive-foreground: #141312;
 	--senly-color-destructive-hover: #f66d67;
-	--senly-color-border: #474340;
-	--senly-color-input: #7c7671;
+	--senly-color-border: #3a3633;
+	--senly-color-input: #4a4642;
 	--senly-color-ring: #ff5800;
 	--senly-color-disabled-foreground: #a9a7a7;
 
