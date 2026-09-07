@@ -1,0 +1,7 @@
+:where(.senly-combobox__empty) {
+	padding: 0.5rem;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	font-family: var(--senly-font-sans, sans-serif);
+	font-size: 0.8125rem;
+	text-align: center;
+}

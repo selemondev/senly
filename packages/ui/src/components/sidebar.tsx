@@ -1,0 +1,211 @@
+"use client";
+
+import type { ComponentPropsWithoutRef, MouseEvent } from "react";
+import { createContext, forwardRef, useContext, useState } from "react";
+import { cn } from "../lib/utils";
+
+interface SidebarContextValue {
+	open: boolean;
+	setOpen: (open: boolean) => void;
+	toggle: () => void;
+}
+
+const SidebarContext = createContext<SidebarContextValue | null>(null);
+
+function useSidebar(): SidebarContextValue {
+	const context = useContext(SidebarContext);
+	if (!context) {
+		throw new Error("useSidebar must be used within a <SidebarProvider>");
+	}
+	return context;
+}
+
+function MenuIcon() {
+	return (
+		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+			<path
+				d="M2 4h12M2 8h12M2 12h12"
+				stroke="currentColor"
+				strokeWidth="1.5"
+				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
+
+type SidebarProviderProps = ComponentPropsWithoutRef<"div"> & {
+	defaultOpen?: boolean;
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
+};
+
+function SidebarProvider({
+	defaultOpen = true,
+	open: openProp,
+	onOpenChange,
+	className,
+	children,
+	...props
+}: SidebarProviderProps) {
+	const [openState, setOpenState] = useState(defaultOpen);
+	const open = openProp ?? openState;
+	const setOpen = (next: boolean) => {
+		if (onOpenChange) onOpenChange(next);
+		else setOpenState(next);
+	};
+	return (
+		<SidebarContext.Provider
+			value={{ open, setOpen, toggle: () => setOpen(!open) }}
+		>
+			<div
+				data-slot="sidebar-provider"
+				data-state={open ? "expanded" : "collapsed"}
+				className={cn("senly-sidebar-provider", className)}
+				{...props}
+			>
+				{children}
+			</div>
+		</SidebarContext.Provider>
+	);
+}
+
+type SidebarProps = ComponentPropsWithoutRef<"aside"> & {
+	side?: "left" | "right";
+};
+
+const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(
+	{ side = "left", className, ...props },
+	ref,
+) {
+	const { open } = useSidebar();
+	return (
+		<aside
+			ref={ref}
+			data-slot="sidebar"
+			data-side={side}
+			data-state={open ? "expanded" : "collapsed"}
+			className={cn("senly-sidebar", className)}
+			{...props}
+		/>
+	);
+});
+
+const SidebarTrigger = forwardRef<
+	HTMLButtonElement,
+	ComponentPropsWithoutRef<"button">
+>(function SidebarTrigger({ className, onClick, ...props }, ref) {
+	const { toggle } = useSidebar();
+	return (
+		<button
+			ref={ref}
+			type="button"
+			data-slot="sidebar-trigger"
+			className={cn("senly-sidebar__trigger", className)}
+			onClick={(event: MouseEvent<HTMLButtonElement>) => {
+				onClick?.(event);
+				toggle();
+			}}
+			aria-label="Toggle sidebar"
+			{...props}
+		>
+			<MenuIcon />
+		</button>
+	);
+});
+
+function makeDiv(slot: string, base: string) {
+	return forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div">>(
+		function SidebarPart({ className, ...props }, ref) {
+			return (
+				<div
+					ref={ref}
+					data-slot={slot}
+					className={cn(base, className)}
+					{...props}
+				/>
+			);
+		},
+	);
+}
+
+const SidebarHeader = makeDiv("sidebar-header", "senly-sidebar__header");
+const SidebarContent = makeDiv("sidebar-content", "senly-sidebar__content");
+const SidebarFooter = makeDiv("sidebar-footer", "senly-sidebar__footer");
+const SidebarGroup = makeDiv("sidebar-group", "senly-sidebar__group");
+const SidebarGroupLabel = makeDiv(
+	"sidebar-group-label",
+	"senly-sidebar__group-label",
+);
+const SidebarInset = makeDiv("sidebar-inset", "senly-sidebar__inset");
+const SidebarSeparator = makeDiv(
+	"sidebar-separator",
+	"senly-sidebar__separator",
+);
+
+const SidebarMenu = forwardRef<
+	HTMLUListElement,
+	ComponentPropsWithoutRef<"ul">
+>(function SidebarMenu({ className, ...props }, ref) {
+	return (
+		<ul
+			ref={ref}
+			data-slot="sidebar-menu"
+			className={cn("senly-sidebar__menu", className)}
+			{...props}
+		/>
+	);
+});
+
+const SidebarMenuItem = forwardRef<
+	HTMLLIElement,
+	ComponentPropsWithoutRef<"li">
+>(function SidebarMenuItem({ className, ...props }, ref) {
+	return (
+		<li
+			ref={ref}
+			data-slot="sidebar-menu-item"
+			className={cn("senly-sidebar__menu-item", className)}
+			{...props}
+		/>
+	);
+});
+
+type SidebarMenuButtonProps = ComponentPropsWithoutRef<"button"> & {
+	isActive?: boolean;
+};
+
+const SidebarMenuButton = forwardRef<HTMLButtonElement, SidebarMenuButtonProps>(
+	function SidebarMenuButton(
+		{ className, isActive, type = "button", ...props },
+		ref,
+	) {
+		return (
+			<button
+				ref={ref}
+				type={type}
+				data-slot="sidebar-menu-button"
+				data-active={isActive ? "true" : undefined}
+				className={cn("senly-sidebar__menu-button", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
+export type { SidebarProps, SidebarProviderProps };
+export {
+	Sidebar,
+	SidebarContent,
+	SidebarFooter,
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarInset,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarProvider,
+	SidebarSeparator,
+	SidebarTrigger,
+	useSidebar,
+};
