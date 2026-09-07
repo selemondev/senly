@@ -99,6 +99,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./popover": {
+      "dev-source": {
+        "types": "./src/components/popover.tsx",
+        "default": "./src/popover.ts"
+      },
+      "types": "./dist/components/popover.d.ts",
+      "import": "./dist/popover.js",
+      "default": "./dist/popover.js"
+    },
     "./separator": {
       "dev-source": {
         "types": "./src/components/separator.tsx",
