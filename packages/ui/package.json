@@ -36,6 +36,15 @@
       "import": "./dist/alert.js",
       "default": "./dist/alert.js"
     },
+    "./avatar": {
+      "dev-source": {
+        "types": "./src/components/avatar.tsx",
+        "default": "./src/avatar.ts"
+      },
+      "types": "./dist/components/avatar.d.ts",
+      "import": "./dist/avatar.js",
+      "default": "./dist/avatar.js"
+    },
     "./badge": {
       "dev-source": {
         "types": "./src/components/badge.tsx",
