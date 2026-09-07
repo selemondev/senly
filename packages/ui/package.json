@@ -135,6 +135,15 @@
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
     },
+    "./tooltip": {
+      "dev-source": {
+        "types": "./src/components/tooltip.tsx",
+        "default": "./src/tooltip.ts"
+      },
+      "types": "./dist/components/tooltip.d.ts",
+      "import": "./dist/tooltip.js",
+      "default": "./dist/tooltip.js"
+    },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"
