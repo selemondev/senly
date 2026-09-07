@@ -62,9 +62,9 @@
 	--radius-4xl: 2rem;
 	--text-xs: 0.75rem;
 	--text-xs--line-height: 1rem;
-	--text-sm: 0.875rem;
-	--text-sm--line-height: 1.25rem;
-	--text-sm--letter-spacing: -0.01em;
+	--text-sm: 0.8125rem;
+	--text-sm--line-height: 1.125rem;
+	--text-sm--letter-spacing: 0em;
 	--text-base: 1rem;
 	--text-base--line-height: 1.5rem;
 	--text-base--letter-spacing: -0.02em;

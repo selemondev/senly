@@ -11,9 +11,9 @@
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
-	font-size: var(--senly-text-base, 0.875rem);
-	line-height: var(--senly-leading-base, 1.25rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
 }
 
 :where(.senly-date-range-picker__header) {
@@ -28,7 +28,7 @@
 	font-size: var(--senly-text-lg, 1rem);
 	font-weight: 600;
 	line-height: var(--senly-leading-lg, 1.5rem);
-	letter-spacing: var(--senly-tracking-lg, -0.02em);
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
 }
 
 /* Status pill: quiet at rest, brand-tinted once the range is complete. */
@@ -121,7 +121,7 @@
 	font-size: var(--senly-text-lg, 1rem);
 	font-weight: 500;
 	line-height: var(--senly-leading-lg, 1.5rem);
-	letter-spacing: var(--senly-tracking-lg, -0.02em);
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
 }
 
 :where(.senly-date-range-picker__field-value[data-placeholder]) {

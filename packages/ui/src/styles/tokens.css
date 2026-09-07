@@ -11,8 +11,9 @@
  * (portaled surfaces inherit from wherever they mount, so theme that ancestor).
  *
  * The standard:
- *  - Type: Inter Variable, three sizes (sm 12 / base 14 / lg 16), weights
- *    400 body · 500 labels and controls · 600 titles, tight tracking.
+ *  - Type: Inter Variable, three sizes (sm 12 / base 13 / lg 16), weights
+ *    400 body · 500 labels and controls · 600 titles; tracking is neutral at
+ *    body sizes and tightens only on lg titles (Clerk component measurements).
  *  - Neutrals: one cool ramp; edges are alpha borders so they sit on any surface.
  *  - Brand: `primary` is the fill (white text, AA); `brand` is the accent hue.
  *  - Edges: rest controls and static surfaces use a border and no shadow;
@@ -73,12 +74,12 @@
 	--senly-font-features: "cv01", "ss03", "cv11";
 	--senly-text-sm: 0.75rem;
 	--senly-leading-sm: 1rem;
-	--senly-text-base: 0.875rem;
-	--senly-leading-base: 1.25rem;
+	--senly-text-base: 0.8125rem;
+	--senly-leading-base: 1.125rem;
 	--senly-text-lg: 1rem;
 	--senly-leading-lg: 1.5rem;
-	--senly-tracking: -0.01em;
-	--senly-tracking-lg: -0.02em;
+	--senly-tracking: 0em;
+	--senly-tracking-lg: -0.01em;
 	--senly-tracking-caps: 0.06em;
 
 	--senly-duration-control: 150ms;

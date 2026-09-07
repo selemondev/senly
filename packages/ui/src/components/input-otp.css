@@ -19,7 +19,7 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-lg, 1rem);
 	font-weight: 500;
-	letter-spacing: var(--senly-tracking-lg, -0.02em);
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
 	text-align: center;
 	outline: none;
 	transition-property: border-color, box-shadow;

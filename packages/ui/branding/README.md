@@ -30,7 +30,7 @@ The full standard, with the rules every component follows, lives in
 | `--senly-color-border`      | `rgb(19 19 22 / 8%)`   | static edges (alpha: works on any surface) |
 | `--senly-color-input`       | `rgb(19 19 22 / 12%)`  | control edges                            |
 | `--senly-color-destructive` | `#d92d20`              | error / danger                           |
-| `--senly-text-sm/base/lg`   | `12 / 14 / 16px`       | the whole type scale                     |
+| `--senly-text-sm/base/lg`   | `12 / 13 / 16px`       | the whole type scale                     |
 | `--senly-radius-control/large/surface` | `6 / 8 / 12px` | controls / cards+popovers / dialogs   |
 | `--senly-shadow-raised/floating/modal` | -           | fills / popups / dialogs                 |
 | `--senly-ease-control`      | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing                    |

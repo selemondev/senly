@@ -29,10 +29,10 @@
 	padding: 0 0.625rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-family: inherit;
-	font-size: var(--senly-text-base, 0.875rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 500;
 	line-height: 1;
-	letter-spacing: var(--senly-tracking, -0.01em);
+	letter-spacing: var(--senly-tracking, 0em);
 	white-space: nowrap;
 	cursor: pointer;
 	outline: none;
@@ -68,9 +68,9 @@
 
 :where(.senly-tabs__panel) {
 	color: var(--senly-color-foreground, #131316);
-	font-size: var(--senly-text-base, 0.875rem);
-	line-height: var(--senly-leading-base, 1.25rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: var(--senly-leading-base, 1.125rem);
+	letter-spacing: var(--senly-tracking, 0em);
 	outline: none;
 }
 
