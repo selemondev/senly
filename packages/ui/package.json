@@ -252,6 +252,15 @@
       "import": "./dist/separator.js",
       "default": "./dist/separator.js"
     },
+    "./sheet": {
+      "dev-source": {
+        "types": "./src/components/sheet.tsx",
+        "default": "./src/sheet.ts"
+      },
+      "types": "./dist/components/sheet.d.ts",
+      "import": "./dist/sheet.js",
+      "default": "./dist/sheet.js"
+    },
     "./skeleton": {
       "dev-source": {
         "types": "./src/components/skeleton.tsx",
