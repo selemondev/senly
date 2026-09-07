@@ -144,6 +144,15 @@
       "import": "./dist/dialog.js",
       "default": "./dist/dialog.js"
     },
+    "./drawer": {
+      "dev-source": {
+        "types": "./src/components/drawer.tsx",
+        "default": "./src/drawer.ts"
+      },
+      "types": "./dist/components/drawer.d.ts",
+      "import": "./dist/drawer.js",
+      "default": "./dist/drawer.js"
+    },
     "./dropdown-menu": {
       "dev-source": {
         "types": "./src/components/dropdown-menu.tsx",
@@ -152,6 +161,15 @@
       "types": "./dist/components/dropdown-menu.d.ts",
       "import": "./dist/dropdown-menu.js",
       "default": "./dist/dropdown-menu.js"
+    },
+    "./field": {
+      "dev-source": {
+        "types": "./src/components/field.tsx",
+        "default": "./src/field.ts"
+      },
+      "types": "./dist/components/field.d.ts",
+      "import": "./dist/field.js",
+      "default": "./dist/field.js"
     },
     "./hover-card": {
       "dev-source": {
@@ -188,6 +206,15 @@
       "types": "./dist/components/label.d.ts",
       "import": "./dist/label.js",
       "default": "./dist/label.js"
+    },
+    "./number-field": {
+      "dev-source": {
+        "types": "./src/components/number-field.tsx",
+        "default": "./src/number-field.ts"
+      },
+      "types": "./dist/components/number-field.d.ts",
+      "import": "./dist/number-field.js",
+      "default": "./dist/number-field.js"
     },
     "./pagination": {
       "dev-source": {
