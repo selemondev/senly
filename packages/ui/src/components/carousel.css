@@ -21,6 +21,15 @@
 	padding-left: 1rem;
 }
 
+:where(.senly-carousel[data-orientation="vertical"] .senly-carousel__track) {
+	margin-top: -1rem;
+}
+
+:where(.senly-carousel[data-orientation="vertical"] .senly-carousel__item) {
+	padding-top: 1rem;
+	padding-left: 0;
+}
+
 :where(.senly-carousel__button) {
 	position: absolute;
 	top: 50%;
@@ -51,6 +60,27 @@
 
 :where(.senly-carousel__button--next) {
 	right: -1rem;
+}
+
+:where(.senly-carousel[data-orientation="vertical"] .senly-carousel__button) {
+	top: auto;
+	left: 50%;
+	right: auto;
+	translate: -50% 0;
+}
+
+:where(
+	.senly-carousel[data-orientation="vertical"] .senly-carousel__button--prev
+) {
+	top: -1rem;
+	rotate: 90deg;
+}
+
+:where(
+	.senly-carousel[data-orientation="vertical"] .senly-carousel__button--next
+) {
+	bottom: -1rem;
+	rotate: 90deg;
 }
 
 :where(.senly-carousel__button:hover:not(:disabled)) {
