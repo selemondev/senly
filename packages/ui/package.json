@@ -54,6 +54,15 @@
       "import": "./dist/alert-dialog.js",
       "default": "./dist/alert-dialog.js"
     },
+    "./aspect-ratio": {
+      "dev-source": {
+        "types": "./src/components/aspect-ratio.tsx",
+        "default": "./src/aspect-ratio.ts"
+      },
+      "types": "./dist/components/aspect-ratio.d.ts",
+      "import": "./dist/aspect-ratio.js",
+      "default": "./dist/aspect-ratio.js"
+    },
     "./avatar": {
       "dev-source": {
         "types": "./src/components/avatar.tsx",
