@@ -1,0 +1,197 @@
+/* Shell: quiet surface with a hairline, holding the white picker card. */
+:where(.senly-date-range-picker) {
+	box-sizing: border-box;
+	display: grid;
+	gap: 0.75rem;
+	width: max-content;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-surface, 0.75rem);
+	background-color: var(--senly-color-muted, #f0f0f2);
+	padding: 0.75rem;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
+}
+
+:where(.senly-date-range-picker__header) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0 0.25rem;
+}
+
+:where(.senly-date-range-picker__title) {
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+	line-height: var(--senly-leading-lg, 1.5rem);
+	letter-spacing: var(--senly-tracking-lg, -0.02em);
+}
+
+/* Status pill: quiet at rest, brand-tinted once the range is complete. */
+:where(.senly-date-range-picker__status) {
+	display: inline-flex;
+	align-items: center;
+	height: 1.5rem;
+	border-radius: 9999px;
+	background-color: var(--senly-color-raised, #e6e6ea);
+	padding: 0 0.75rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+	white-space: nowrap;
+	transition-property: background-color, color;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+:where(.senly-date-range-picker__status[data-complete]) {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 14%,
+		var(--senly-color-card, #ffffff)
+	);
+	color: var(--senly-color-brand-emphasis, #c94600);
+}
+
+:where(.senly-date-range-picker__surface) {
+	display: grid;
+	gap: 0.75rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-color-card, #ffffff);
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	padding: 1rem 1.25rem 1.25rem;
+}
+
+:where(.senly-date-range-picker__fields) {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	padding-bottom: 0.75rem;
+}
+
+:where(.senly-date-range-picker__field) {
+	appearance: none;
+	display: grid;
+	gap: 0.25rem;
+	margin: 0;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background: transparent;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	text-align: start;
+	cursor: pointer;
+	outline: none;
+}
+
+:where(.senly-date-range-picker__field + .senly-date-range-picker__field) {
+	border-left: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	padding-left: 1rem;
+}
+
+:where(.senly-date-range-picker__field:focus-visible) {
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+:where(.senly-date-range-picker__field-label) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	text-transform: uppercase;
+}
+
+/* The value carries the active-field underline so it hugs the text. */
+:where(.senly-date-range-picker__field-value) {
+	position: relative;
+	width: max-content;
+	padding-bottom: 0.375rem;
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-lg, 1.5rem);
+	letter-spacing: var(--senly-tracking-lg, -0.02em);
+}
+
+:where(.senly-date-range-picker__field-value[data-placeholder]) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-weight: 400;
+}
+
+:where(.senly-date-range-picker__field-value)::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: 0;
+	bottom: 0;
+	width: 3rem;
+	height: 2px;
+	border-radius: 9999px;
+	background-color: var(--senly-color-brand, #ff5800);
+	opacity: 0;
+	transform: scaleX(0.6);
+	transform-origin: left;
+	transition-property: opacity, transform;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+:where(
+	.senly-date-range-picker__field[data-active]
+		.senly-date-range-picker__field-value
+)::after {
+	opacity: 1;
+	transform: scaleX(1);
+}
+
+:where(.senly-date-range-picker__calendar) {
+	padding: 0;
+}
+
+:where(.senly-date-range-picker__footer) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0 0.25rem;
+}
+
+:where(.senly-date-range-picker__presets) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+/* Preset chips: pill outline controls; selected = raised, weight 500. */
+:where(.senly-date-range-picker__preset) {
+	border-radius: 9999px;
+}
+
+:where(.senly-date-range-picker__preset[data-selected]) {
+	border-color: transparent;
+	background-color: var(--senly-color-raised, #e6e6ea);
+}
+
+:where(.senly-date-range-picker__clear) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-date-range-picker__status),
+	:where(.senly-date-range-picker__field-value)::after {
+		transition: none;
+	}
+}
