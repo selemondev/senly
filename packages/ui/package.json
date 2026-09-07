@@ -225,6 +225,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./menubar": {
+      "dev-source": {
+        "types": "./src/components/menubar.tsx",
+        "default": "./src/menubar.ts"
+      },
+      "types": "./dist/components/menubar.d.ts",
+      "import": "./dist/menubar.js",
+      "default": "./dist/menubar.js"
+    },
     "./navigation-menu": {
       "dev-source": {
         "types": "./src/components/navigation-menu.tsx",
