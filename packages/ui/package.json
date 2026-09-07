@@ -36,6 +36,15 @@
       "import": "./dist/alert.js",
       "default": "./dist/alert.js"
     },
+    "./alert-dialog": {
+      "dev-source": {
+        "types": "./src/components/alert-dialog.tsx",
+        "default": "./src/alert-dialog.ts"
+      },
+      "types": "./dist/components/alert-dialog.d.ts",
+      "import": "./dist/alert-dialog.js",
+      "default": "./dist/alert-dialog.js"
+    },
     "./avatar": {
       "dev-source": {
         "types": "./src/components/avatar.tsx",
@@ -81,6 +90,24 @@
       "import": "./dist/checkbox.js",
       "default": "./dist/checkbox.js"
     },
+    "./dialog": {
+      "dev-source": {
+        "types": "./src/components/dialog.tsx",
+        "default": "./src/dialog.ts"
+      },
+      "types": "./dist/components/dialog.d.ts",
+      "import": "./dist/dialog.js",
+      "default": "./dist/dialog.js"
+    },
+    "./dropdown-menu": {
+      "dev-source": {
+        "types": "./src/components/dropdown-menu.tsx",
+        "default": "./src/dropdown-menu.ts"
+      },
+      "types": "./dist/components/dropdown-menu.d.ts",
+      "import": "./dist/dropdown-menu.js",
+      "default": "./dist/dropdown-menu.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
@@ -98,6 +125,24 @@
       "types": "./dist/components/label.d.ts",
       "import": "./dist/label.js",
       "default": "./dist/label.js"
+    },
+    "./popover": {
+      "dev-source": {
+        "types": "./src/components/popover.tsx",
+        "default": "./src/popover.ts"
+      },
+      "types": "./dist/components/popover.d.ts",
+      "import": "./dist/popover.js",
+      "default": "./dist/popover.js"
+    },
+    "./select": {
+      "dev-source": {
+        "types": "./src/components/select.tsx",
+        "default": "./src/select.ts"
+      },
+      "types": "./dist/components/select.d.ts",
+      "import": "./dist/select.js",
+      "default": "./dist/select.js"
     },
     "./separator": {
       "dev-source": {
@@ -134,6 +179,15 @@
       "types": "./dist/components/textarea.d.ts",
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
+    },
+    "./tooltip": {
+      "dev-source": {
+        "types": "./src/components/tooltip.tsx",
+        "default": "./src/tooltip.ts"
+      },
+      "types": "./dist/components/tooltip.d.ts",
+      "import": "./dist/tooltip.js",
+      "default": "./dist/tooltip.js"
     },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
