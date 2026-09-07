@@ -144,6 +144,15 @@
       "import": "./dist/popover.js",
       "default": "./dist/popover.js"
     },
+    "./progress": {
+      "dev-source": {
+        "types": "./src/components/progress.tsx",
+        "default": "./src/progress.ts"
+      },
+      "types": "./dist/components/progress.d.ts",
+      "import": "./dist/progress.js",
+      "default": "./dist/progress.js"
+    },
     "./select": {
       "dev-source": {
         "types": "./src/components/select.tsx",
