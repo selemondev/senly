@@ -216,6 +216,15 @@
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
     },
+    "./toggle": {
+      "dev-source": {
+        "types": "./src/components/toggle.tsx",
+        "default": "./src/toggle.ts"
+      },
+      "types": "./dist/components/toggle.d.ts",
+      "import": "./dist/toggle.js",
+      "default": "./dist/toggle.js"
+    },
     "./tooltip": {
       "dev-source": {
         "types": "./src/components/tooltip.tsx",
