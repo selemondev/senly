@@ -36,6 +36,15 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
+    "./input": {
+      "dev-source": {
+        "types": "./src/components/input.tsx",
+        "default": "./src/input.ts"
+      },
+      "types": "./dist/components/input.d.ts",
+      "import": "./dist/input.js",
+      "default": "./dist/input.js"
+    },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"
