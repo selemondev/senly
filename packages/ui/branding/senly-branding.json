@@ -1,0 +1,108 @@
+{
+  "brand": "Senly",
+  "colorScheme": "light",
+  "fonts": [
+    {
+      "family": "Apple Color Emoji",
+      "count": 70
+    },
+    {
+      "family": "Segoe UI Emoji",
+      "count": 70
+    },
+    {
+      "family": "Segoe UI Symbol",
+      "count": 70
+    },
+    {
+      "family": "Noto Color Emoji",
+      "count": 70
+    },
+    {
+      "family": "geistNumbers",
+      "count": 61
+    },
+    {
+      "family": "suisse",
+      "count": 61
+    },
+    {
+      "family": "suisse Fallback",
+      "count": 61
+    },
+    {
+      "family": "soehneMono",
+      "count": 15
+    },
+    {
+      "family": "ui-monospace",
+      "count": 15
+    },
+    {
+      "family": "SFMono-Regular",
+      "count": 15
+    }
+  ],
+  "colors": {
+    "primary": "#6C47FF",
+    "accent": "#EF4444",
+    "background": "#F7F7F8",
+    "textPrimary": "#131316",
+    "textSecondary": "#000000",
+    "link": "#EF4444"
+  },
+  "typography": {
+    "fontFamilies": {
+      "primary": "geistNumbers",
+      "heading": "geistNumbers"
+    },
+    "fontStacks": {
+      "body": ["geistNumbers", "suisse", "suisse Fallback"],
+      "heading": ["geistNumbers", "suisse", "suisse Fallback"],
+      "paragraph": ["geistNumbers", "suisse", "suisse Fallback"]
+    },
+    "fontSizes": {
+      "h1": "64px",
+      "h2": "13px",
+      "body": "18px"
+    }
+  },
+  "spacing": {
+    "baseUnit": 4,
+    "borderRadius": "0px"
+  },
+  "components": {
+    "buttonPrimary": {
+      "background": "#131316",
+      "textColor": "#000000",
+      "borderColor": "#2F3037",
+      "borderRadius": "0px",
+      "borderRadiusCorners": {
+        "topLeft": "0px",
+        "topRight": "0px",
+        "bottomRight": "0px",
+        "bottomLeft": "0px"
+      },
+      "shadow": "none"
+    },
+    "buttonSecondary": {
+      "background": "#F7F7F8",
+      "textColor": "#000000",
+      "borderColor": null,
+      "borderRadius": "12px",
+      "borderRadiusCorners": {
+        "topLeft": "12px",
+        "topRight": "12px",
+        "bottomRight": "12px",
+        "bottomLeft": "12px"
+      },
+      "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.1) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.06) 0px 2px 10px -4px, rgba(0, 0, 0, 0.06) 0px 8px 12px -4px, rgba(255, 255, 255, 0.8) 0px 0px 0px 0.5px inset, rgb(255, 255, 255) 0px 0px 24px 6px inset"
+    }
+  },
+  "confidence": {
+    "colors": 0.65,
+    "buttons": 0.65,
+    "logo": 0.9,
+    "overall": 0.7333333333333334
+  }
+}
