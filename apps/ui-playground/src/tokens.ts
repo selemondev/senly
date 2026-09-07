@@ -19,7 +19,7 @@ export const senlyPalette: Swatch[] = [
 	{ name: "card", value: "#ffffff" },
 	{ name: "secondary", value: "#efeeed" },
 	{ name: "muted foreground", value: "#655f5a" },
-	{ name: "border", value: "#dbd9d8" },
+	{ name: "border", value: "#e8e6e4" },
 	{ name: "destructive", value: "#cc272e" },
 ];
 
