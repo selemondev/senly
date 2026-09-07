@@ -126,6 +126,15 @@
       "import": "./dist/carousel.js",
       "default": "./dist/carousel.js"
     },
+    "./chart": {
+      "dev-source": {
+        "types": "./src/components/chart.tsx",
+        "default": "./src/chart.ts"
+      },
+      "types": "./dist/components/chart.d.ts",
+      "import": "./dist/chart.js",
+      "default": "./dist/chart.js"
+    },
     "./checkbox": {
       "dev-source": {
         "types": "./src/components/checkbox.tsx",
