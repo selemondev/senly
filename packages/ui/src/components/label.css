@@ -7,7 +7,7 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-base, 0.875rem);
 	font-weight: 500;
-	line-height: 1;
+	line-height: var(--senly-leading-base, 1.25rem);
 	letter-spacing: var(--senly-tracking, -0.01em);
 	user-select: none;
 }

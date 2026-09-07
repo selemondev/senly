@@ -6,6 +6,7 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
 }
 
 :where(.senly-chart .recharts-cartesian-grid line) {
@@ -23,7 +24,7 @@
 	border: none;
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-popover, #ffffff);
-	padding: 0.5rem 0.625rem;
+	padding: 0.5rem 0.75rem;
 	color: var(--senly-color-foreground, #131316);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
