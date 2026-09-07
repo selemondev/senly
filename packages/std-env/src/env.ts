@@ -118,6 +118,9 @@ export const ENV = Object.freeze({
 	get DARAJA_SECURITY_CREDENTIAL() {
 		return getEnvVar("DARAJA_SECURITY_CREDENTIAL");
 	},
+	get DARAJA_INITIATOR_PASSWORD(): string | undefined {
+		return getEnvVar("DARAJA_INITIATOR_PASSWORD");
+	},
 	get RESEND_API_KEY(): string | undefined {
 		return getEnvVar("RESEND_API_KEY");
 	},
