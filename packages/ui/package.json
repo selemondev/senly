@@ -81,6 +81,15 @@
       "import": "./dist/checkbox.js",
       "default": "./dist/checkbox.js"
     },
+    "./dialog": {
+      "dev-source": {
+        "types": "./src/components/dialog.tsx",
+        "default": "./src/dialog.ts"
+      },
+      "types": "./dist/components/dialog.d.ts",
+      "import": "./dist/dialog.js",
+      "default": "./dist/dialog.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
