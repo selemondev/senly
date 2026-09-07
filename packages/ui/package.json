@@ -171,6 +171,15 @@
       "import": "./dist/switch.js",
       "default": "./dist/switch.js"
     },
+    "./tabs": {
+      "dev-source": {
+        "types": "./src/components/tabs.tsx",
+        "default": "./src/tabs.ts"
+      },
+      "types": "./dist/components/tabs.d.ts",
+      "import": "./dist/tabs.js",
+      "default": "./dist/tabs.js"
+    },
     "./textarea": {
       "dev-source": {
         "types": "./src/components/textarea.tsx",
