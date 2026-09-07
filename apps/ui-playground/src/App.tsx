@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
@@ -186,6 +187,20 @@ export function App() {
 						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "28rem" }}>
 							<Textarea placeholder="Leave a note…" />
 							<Textarea defaultValue="Prefilled multi-line content." disabled />
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Badge"
+					description="Compact status label in brand, secondary, outline, and destructive tones."
+				>
+					<div className="pg-panel">
+						<div className="pg-row">
+							<Badge>Brand</Badge>
+							<Badge variant="secondary">Secondary</Badge>
+							<Badge variant="outline">Outline</Badge>
+							<Badge variant="destructive">Overdue</Badge>
 						</div>
 					</div>
 				</Section>
