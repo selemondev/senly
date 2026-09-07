@@ -90,6 +90,15 @@
       "import": "./dist/separator.js",
       "default": "./dist/separator.js"
     },
+    "./skeleton": {
+      "dev-source": {
+        "types": "./src/components/skeleton.tsx",
+        "default": "./src/skeleton.ts"
+      },
+      "types": "./dist/components/skeleton.d.ts",
+      "import": "./dist/skeleton.js",
+      "default": "./dist/skeleton.js"
+    },
     "./switch": {
       "dev-source": {
         "types": "./src/components/switch.tsx",
