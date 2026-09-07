@@ -1,4 +1,18 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@senly/ui/card";
+import { Input } from "@senly/ui/input";
+import { Label } from "@senly/ui/label";
+import { Separator } from "@senly/ui/separator";
+import { Textarea } from "@senly/ui/textarea";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Swatch } from "./tokens";
@@ -146,6 +160,110 @@ export function App() {
 								Delete
 							</Button>
 							<Button variant="link">Learn more</Button>
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Input"
+					description="Text field with hairline border, focus ring, and invalid/disabled states."
+				>
+					<div className="pg-panel">
+						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "22rem" }}>
+							<Input placeholder="you@example.com" />
+							<Input defaultValue="Prefilled value" />
+							<Input placeholder="Disabled" disabled />
+							<Input placeholder="Invalid input" aria-invalid />
+						</div>
+					</div>
+				</Section>
+
+				<Section title="Label" description="Form label paired with a control.">
+					<div className="pg-panel">
+						<div
+							style={{ display: "grid", gap: "0.375rem", maxWidth: "22rem" }}
+						>
+							<Label htmlFor="pg-email">Email address</Label>
+							<Input id="pg-email" placeholder="you@example.com" />
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Textarea"
+					description="Multi-line field sharing the input's border, focus ring, and states."
+				>
+					<div className="pg-panel">
+						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "28rem" }}>
+							<Textarea placeholder="Leave a note…" />
+							<Textarea defaultValue="Prefilled multi-line content." disabled />
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Badge"
+					description="Compact status label in brand, secondary, outline, and destructive tones."
+				>
+					<div className="pg-panel">
+						<div className="pg-row">
+							<Badge>Brand</Badge>
+							<Badge variant="secondary">Secondary</Badge>
+							<Badge variant="outline">Outline</Badge>
+							<Badge variant="destructive">Overdue</Badge>
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Card"
+					description="Composable surface with soft layered elevation and header, content, and footer slots."
+				>
+					<div className="pg-panel">
+						<Card style={{ maxWidth: "22rem" }}>
+							<CardHeader>
+								<CardTitle>Upgrade to Pro</CardTitle>
+								<CardDescription>
+									Unlock higher limits and priority support.
+								</CardDescription>
+								<CardAction>
+									<Badge variant="secondary">Popular</Badge>
+								</CardAction>
+							</CardHeader>
+							<CardContent>
+								Billed monthly. Cancel anytime from your dashboard.
+							</CardContent>
+							<CardFooter>
+								<Button size="sm">Upgrade</Button>
+								<Button size="sm" variant="ghost">
+									Maybe later
+								</Button>
+							</CardFooter>
+						</Card>
+					</div>
+				</Section>
+
+				<Section
+					title="Separator"
+					description="Hairline divider for grouping content, horizontal or vertical."
+				>
+					<div className="pg-panel">
+						<div style={{ maxWidth: "22rem" }}>
+							<div style={{ fontWeight: 500 }}>Account</div>
+							<Separator style={{ marginBlock: "0.75rem" }} />
+							<div
+								style={{
+									display: "flex",
+									alignItems: "center",
+									gap: "0.75rem",
+								}}
+							>
+								<span>Profile</span>
+								<Separator orientation="vertical" style={{ height: "1rem" }} />
+								<span>Billing</span>
+								<Separator orientation="vertical" style={{ height: "1rem" }} />
+								<span>Team</span>
+							</div>
 						</div>
 					</div>
 				</Section>
