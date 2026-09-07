@@ -13,7 +13,7 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 	line-height: var(--senly-leading-sm, 1rem);
-	letter-spacing: var(--senly-tracking, -0.01em);
+	letter-spacing: var(--senly-tracking, 0em);
 	box-shadow: var(
 		--senly-shadow-floating,
 		0 0 0 1px rgb(19 19 22 / 8%),
