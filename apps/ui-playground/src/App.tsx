@@ -1,4 +1,5 @@
 import { Button } from "@senly/ui/button";
+import { Input } from "@senly/ui/input";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Swatch } from "./tokens";
@@ -146,6 +147,20 @@ export function App() {
 								Delete
 							</Button>
 							<Button variant="link">Learn more</Button>
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Input"
+					description="Text field with hairline border, focus ring, and invalid/disabled states."
+				>
+					<div className="pg-panel">
+						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "22rem" }}>
+							<Input placeholder="you@example.com" />
+							<Input defaultValue="Prefilled value" />
+							<Input placeholder="Disabled" disabled />
+							<Input placeholder="Invalid input" aria-invalid />
 						</div>
 					</div>
 				</Section>
