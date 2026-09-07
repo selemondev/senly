@@ -270,6 +270,15 @@
       "import": "./dist/toggle.js",
       "default": "./dist/toggle.js"
     },
+    "./toggle-group": {
+      "dev-source": {
+        "types": "./src/components/toggle-group.tsx",
+        "default": "./src/toggle-group.ts"
+      },
+      "types": "./dist/components/toggle-group.d.ts",
+      "import": "./dist/toggle-group.js",
+      "default": "./dist/toggle-group.js"
+    },
     "./tooltip": {
       "dev-source": {
         "types": "./src/components/tooltip.tsx",
