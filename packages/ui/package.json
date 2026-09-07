@@ -360,6 +360,15 @@
       "import": "./dist/sheet.js",
       "default": "./dist/sheet.js"
     },
+    "./sidebar": {
+      "dev-source": {
+        "types": "./src/components/sidebar.tsx",
+        "default": "./src/sidebar.ts"
+      },
+      "types": "./dist/components/sidebar.d.ts",
+      "import": "./dist/sidebar.js",
+      "default": "./dist/sidebar.js"
+    },
     "./skeleton": {
       "dev-source": {
         "types": "./src/components/skeleton.tsx",
