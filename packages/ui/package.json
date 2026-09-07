@@ -45,6 +45,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./label": {
+      "dev-source": {
+        "types": "./src/components/label.tsx",
+        "default": "./src/label.ts"
+      },
+      "types": "./dist/components/label.d.ts",
+      "import": "./dist/label.js",
+      "default": "./dist/label.js"
+    },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"

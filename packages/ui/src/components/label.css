@@ -1,0 +1,16 @@
+:where(.senly-label) {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	color: var(--senly-color-foreground, #141312);
+	font-family: var(--senly-font-sans, sans-serif);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	line-height: 1;
+	user-select: none;
+}
+
+:where(.senly-label[data-disabled="true"]) {
+	color: var(--senly-color-disabled-foreground, #6c6b6a);
+	cursor: default;
+}
