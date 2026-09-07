@@ -36,6 +36,15 @@
       "import": "./dist/alert.js",
       "default": "./dist/alert.js"
     },
+    "./alert-dialog": {
+      "dev-source": {
+        "types": "./src/components/alert-dialog.tsx",
+        "default": "./src/alert-dialog.ts"
+      },
+      "types": "./dist/components/alert-dialog.d.ts",
+      "import": "./dist/alert-dialog.js",
+      "default": "./dist/alert-dialog.js"
+    },
     "./avatar": {
       "dev-source": {
         "types": "./src/components/avatar.tsx",
