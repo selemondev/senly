@@ -1,0 +1,51 @@
+:where(.senly-scroll-area) {
+	position: relative;
+	overflow: hidden;
+}
+
+:where(.senly-scroll-area__viewport) {
+	width: 100%;
+	height: 100%;
+	overscroll-behavior: contain;
+	outline: none;
+}
+
+:where(.senly-scroll-area__scrollbar) {
+	display: flex;
+	padding: 2px;
+	touch-action: none;
+	user-select: none;
+	opacity: 0;
+	transition: opacity var(--senly-duration-control, 150ms)
+		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+}
+
+:where(.senly-scroll-area__scrollbar[data-orientation="vertical"]) {
+	width: 0.625rem;
+}
+
+:where(.senly-scroll-area__scrollbar[data-orientation="horizontal"]) {
+	flex-direction: column;
+	height: 0.625rem;
+}
+
+:where(.senly-scroll-area:hover .senly-scroll-area__scrollbar),
+:where(.senly-scroll-area__scrollbar[data-scrolling]) {
+	opacity: 1;
+}
+
+:where(.senly-scroll-area__thumb) {
+	flex: 1;
+	border-radius: 999px;
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #141312) 24%,
+		transparent
+	);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-scroll-area__scrollbar) {
+		transition-duration: 0.01ms;
+	}
+}
