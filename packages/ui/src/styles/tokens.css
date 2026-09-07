@@ -6,13 +6,16 @@
  *
  * Every component reads these `--senly-*` custom properties, so overriding a
  * token on any ancestor restyles all Senly components within that subtree.
- * Add `dark` or `data-senly-theme="dark"` to an ancestor for the dark palette.
+ * Add `dark` or `data-senly-theme="dark"` to an ancestor for the dark palette;
+ * `data-senly-theme="light"` re-asserts the light palette inside a dark subtree
+ * (portaled surfaces inherit from wherever they mount, so theme that ancestor).
  *
  * Components also carry light-value fallbacks, so they still render (in light)
  * without this file — but importing it is what enables theming and dark mode.
  */
 
-:root {
+:root,
+[data-senly-theme="light"] {
 	color-scheme: light;
 
 	--senly-color-background: #f7f7f7;
