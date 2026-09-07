@@ -297,6 +297,15 @@
       "import": "./dist/toggle-group.js",
       "default": "./dist/toggle-group.js"
     },
+    "./toolbar": {
+      "dev-source": {
+        "types": "./src/components/toolbar.tsx",
+        "default": "./src/toolbar.ts"
+      },
+      "types": "./dist/components/toolbar.d.ts",
+      "import": "./dist/toolbar.js",
+      "default": "./dist/toolbar.js"
+    },
     "./tooltip": {
       "dev-source": {
         "types": "./src/components/tooltip.tsx",
