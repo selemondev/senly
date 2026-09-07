@@ -1,0 +1,41 @@
+:where(.senly-badge) {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	border: 1px solid transparent;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	padding: 0.0625rem 0.4375rem;
+	font-family: var(--senly-font-sans, sans-serif);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	line-height: 1.45;
+	white-space: nowrap;
+	user-select: none;
+}
+
+:where(.senly-badge > svg) {
+	width: 0.75rem;
+	height: 0.75rem;
+	pointer-events: none;
+}
+
+:where(.senly-badge--default) {
+	border-color: var(--senly-color-primary-border, #c64200);
+	background-color: var(--senly-color-primary, #ff5800);
+	color: var(--senly-color-primary-foreground, #141312);
+}
+
+:where(.senly-badge--secondary) {
+	background-color: var(--senly-color-secondary, #efeeed);
+	color: var(--senly-color-secondary-foreground, #141312);
+}
+
+:where(.senly-badge--outline) {
+	border-color: var(--senly-color-border, #dbd9d8);
+	color: var(--senly-color-foreground, #141312);
+}
+
+:where(.senly-badge--destructive) {
+	background-color: var(--senly-color-destructive, #cc272e);
+	color: var(--senly-color-destructive-foreground, #ffffff);
+}
