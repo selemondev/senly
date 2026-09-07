@@ -198,6 +198,15 @@
       "import": "./dist/skeleton.js",
       "default": "./dist/skeleton.js"
     },
+    "./slider": {
+      "dev-source": {
+        "types": "./src/components/slider.tsx",
+        "default": "./src/slider.ts"
+      },
+      "types": "./dist/components/slider.d.ts",
+      "import": "./dist/slider.js",
+      "default": "./dist/slider.js"
+    },
     "./switch": {
       "dev-source": {
         "types": "./src/components/switch.tsx",
