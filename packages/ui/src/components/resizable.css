@@ -15,13 +15,12 @@
 }
 
 :where(.senly-resizable__handle:hover) {
-	background-color: var(--senly-color-ring, #ff5800);
+	background-color: var(--senly-color-raised, #e6e6ea);
 }
 
 :where(.senly-resizable__handle:focus-visible) {
-	outline: 3px solid
+	box-shadow: 0 0 0 3px
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
-	outline-offset: 0;
 }
 
 :where(.senly-resizable__grip) {

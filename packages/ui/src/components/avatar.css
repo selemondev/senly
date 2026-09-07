@@ -33,4 +33,5 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 	line-height: 1;
+	letter-spacing: var(--senly-tracking, -0.01em);
 }

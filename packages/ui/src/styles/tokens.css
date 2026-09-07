@@ -79,8 +79,10 @@
 	--senly-leading-lg: 1.5rem;
 	--senly-tracking: -0.01em;
 	--senly-tracking-lg: -0.02em;
+	--senly-tracking-caps: 0.06em;
 
 	--senly-duration-control: 150ms;
+	--senly-duration-surface: 200ms;
 	--senly-ease-control: cubic-bezier(0.33, 1, 0.68, 1);
 	--senly-ease-surface: cubic-bezier(0.4, 0.36, 0, 1);
 
