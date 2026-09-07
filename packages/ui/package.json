@@ -144,6 +144,15 @@
       "import": "./dist/dropdown-menu.js",
       "default": "./dist/dropdown-menu.js"
     },
+    "./hover-card": {
+      "dev-source": {
+        "types": "./src/components/hover-card.tsx",
+        "default": "./src/hover-card.ts"
+      },
+      "types": "./dist/components/hover-card.d.ts",
+      "import": "./dist/hover-card.js",
+      "default": "./dist/hover-card.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
