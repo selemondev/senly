@@ -225,6 +225,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./navigation-menu": {
+      "dev-source": {
+        "types": "./src/components/navigation-menu.tsx",
+        "default": "./src/navigation-menu.ts"
+      },
+      "types": "./dist/components/navigation-menu.d.ts",
+      "import": "./dist/navigation-menu.js",
+      "default": "./dist/navigation-menu.js"
+    },
     "./number-field": {
       "dev-source": {
         "types": "./src/components/number-field.tsx",
