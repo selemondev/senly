@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentPropsWithoutRef } from "react";
+import type { MonthCaptionProps } from "react-day-picker";
 import { DayPicker } from "react-day-picker";
 import { cn } from "../lib/utils";
 
@@ -36,11 +37,36 @@ function Chevron({ orientation, className }: ChevronProps) {
 	);
 }
 
+/** Caption: month carries the weight, year sits quiet beside it. */
+function MonthCaption({
+	calendarMonth,
+	displayIndex: _displayIndex,
+	className,
+	...props
+}: MonthCaptionProps) {
+	const date = calendarMonth.date;
+	return (
+		<div className={className} {...props}>
+			<span className="senly-calendar__caption-month">
+				{date.toLocaleDateString(undefined, { month: "long" })}
+			</span>{" "}
+			<span className="senly-calendar__caption-year">{date.getFullYear()}</span>
+		</div>
+	);
+}
+
+const COMPONENTS = { Chevron, MonthCaption };
+const FORMATTERS = {
+	formatWeekdayName: (day: Date) => "SMTWTFS".charAt(day.getDay()),
+};
+
 type CalendarProps = ComponentPropsWithoutRef<typeof DayPicker>;
 
 function Calendar({
 	className,
 	showOutsideDays = true,
+	components,
+	formatters,
 	...props
 }: CalendarProps) {
 	return (
@@ -48,7 +74,8 @@ function Calendar({
 			showOutsideDays={showOutsideDays}
 			data-slot="calendar"
 			className={cn("senly-calendar", className)}
-			components={{ Chevron }}
+			components={components ? { ...COMPONENTS, ...components } : COMPONENTS}
+			formatters={formatters ? { ...FORMATTERS, ...formatters } : FORMATTERS}
 			{...props}
 		/>
 	);
