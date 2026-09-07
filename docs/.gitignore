@@ -1,2 +1,5 @@
 .vitepress/cache/
 .vitepress/dist/
+
+# Contributor avatars fetched at build time by `nr prefetch` (fetch-avatars.ts)
+public/user-avatars/

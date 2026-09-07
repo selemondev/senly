@@ -1,5 +1,4 @@
 import { transformerNotationWordHighlight } from "@shikijs/transformers";
-import { transformerTwoslash } from "@shikijs/vitepress-twoslash";
 import { withPwa } from "@vite-pwa/vitepress";
 import { extendConfig } from "@voidzero-dev/vitepress-theme/config";
 import { defineConfig } from "vitepress";
@@ -27,7 +26,7 @@ import {
 import { pwa } from "./scripts/pwa";
 import { transformHead } from "./scripts/transformHead";
 
-export default ({ mode }: { mode: string }) => {
+export default () => {
 	return withPwa(
 		extendConfig(
 			defineConfig({
@@ -134,20 +133,12 @@ export default ({ mode }: { mode: string }) => {
 						light: "github-light",
 						dark: "github-dark",
 					},
-					codeTransformers:
-						mode === "development"
-							? [transformerNotationWordHighlight()]
-							: [
-									transformerNotationWordHighlight(),
-									transformerTwoslash({
-										processHoverInfo: (info) => {
-											if (info.includes(process.cwd())) {
-												return info.replace(new RegExp(process.cwd(), "g"), "");
-											}
-											return info;
-										},
-									}),
-								],
+					// NOTE: `transformerTwoslash` is intentionally omitted. It requires the
+					// classic `typescript` compiler API (`ts.sys`), which the workspace's
+					// pinned `typescript@7.0.2` (native preview) does not expose, so it
+					// crashes `vitepress build`. Re-add it here once twoslash supports the
+					// TypeScript 7 native compiler.
+					codeTransformers: [transformerNotationWordHighlight()],
 					languages: ["js", "jsx", "ts", "tsx"],
 				},
 				themeConfig: {
