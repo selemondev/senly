@@ -198,6 +198,15 @@
       "import": "./dist/radio-group.js",
       "default": "./dist/radio-group.js"
     },
+    "./scroll-area": {
+      "dev-source": {
+        "types": "./src/components/scroll-area.tsx",
+        "default": "./src/scroll-area.ts"
+      },
+      "types": "./dist/components/scroll-area.d.ts",
+      "import": "./dist/scroll-area.js",
+      "default": "./dist/scroll-area.js"
+    },
     "./select": {
       "dev-source": {
         "types": "./src/components/select.tsx",
