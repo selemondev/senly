@@ -135,6 +135,15 @@
       "import": "./dist/popover.js",
       "default": "./dist/popover.js"
     },
+    "./select": {
+      "dev-source": {
+        "types": "./src/components/select.tsx",
+        "default": "./src/select.ts"
+      },
+      "types": "./dist/components/select.d.ts",
+      "import": "./dist/select.js",
+      "default": "./dist/select.js"
+    },
     "./separator": {
       "dev-source": {
         "types": "./src/components/separator.tsx",
