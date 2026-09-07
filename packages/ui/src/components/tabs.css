@@ -45,6 +45,7 @@
 }
 
 :where(.senly-tabs__trigger:hover:not(:disabled, [data-selected])) {
+	background-color: var(--senly-color-raised, #e6e6ea);
 	color: var(--senly-color-foreground, #131316);
 }
 

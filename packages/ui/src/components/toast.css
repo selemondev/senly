@@ -24,7 +24,7 @@
 	border: none;
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-card, #ffffff);
-	padding: 0.875rem 2.5rem 0.875rem 1rem;
+	padding: 0.75rem 2.5rem 0.75rem 1rem;
 	color: var(--senly-color-card-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
@@ -60,6 +60,7 @@
 }
 
 :where(.senly-toast__title) {
+	margin: 0;
 	color: var(--senly-color-foreground, #131316);
 	font-size: var(--senly-text-base, 0.875rem);
 	font-weight: 500;
@@ -67,6 +68,7 @@
 }
 
 :where(.senly-toast__description) {
+	margin: 0;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-base, 0.875rem);
 	line-height: var(--senly-leading-base, 1.25rem);
@@ -75,8 +77,8 @@
 /* Ghost close control. */
 :where(.senly-toast__close) {
 	position: absolute;
-	top: 0.625rem;
-	right: 0.625rem;
+	top: 0.75rem;
+	right: 0.75rem;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;

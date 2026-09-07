@@ -107,6 +107,11 @@
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-popover, #ffffff);
 	color: var(--senly-color-popover-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
 	overflow: hidden;
 	box-shadow: var(
 		--senly-shadow-floating,

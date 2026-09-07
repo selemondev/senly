@@ -40,7 +40,7 @@
 		0 16px 40px -12px rgb(19 19 22 / 24%)
 	);
 	transition-property: translate;
-	transition-duration: 200ms;
+	transition-duration: var(--senly-duration-surface, 200ms);
 	transition-timing-function: var(
 		--senly-ease-surface,
 		cubic-bezier(0.4, 0.36, 0, 1)
