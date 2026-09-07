@@ -56,6 +56,6 @@ Tests: missing env → error names the variable; end-to-end with mocked fetch + 
 
 ### Task 4: Verification
 
-- [ ] `bun vitest run tests/plugins/tunnel` — all pass
-- [ ] `bun run lint` and `bun run typecheck` clean
-- [ ] Update spec Status line to Implemented
+- [x] `bun vitest run tests/plugins/tunnel` — all pass
+- [x] `bun run lint` and `bun run typecheck` clean
+- [x] Update spec Status line to Implemented
