@@ -1,0 +1,58 @@
+:where(.senly-alert) {
+	display: grid;
+	grid-template-columns: 1fr;
+	align-items: start;
+	gap: 0.25rem 0.75rem;
+	border: 1px solid var(--senly-color-border, #e8e6e4);
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-color-card, #ffffff);
+	padding: 0.875rem 1rem;
+	color: var(--senly-color-foreground, #141312);
+	font-family: var(--senly-font-sans, sans-serif);
+	font-size: 0.8125rem;
+	box-shadow: var(--senly-shadow-hairline, 0 0 0 1px rgb(20 19 18 / 6%));
+}
+
+:where(.senly-alert:has(> svg)) {
+	grid-template-columns: 1rem 1fr;
+}
+
+:where(.senly-alert > svg) {
+	grid-column: 1;
+	grid-row: 1 / span 2;
+	width: 1rem;
+	height: 1rem;
+	margin-top: 0.0625rem;
+	pointer-events: none;
+}
+
+:where(.senly-alert__title) {
+	grid-column: 1;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+:where(.senly-alert__description) {
+	grid-column: 1;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	line-height: 1.5;
+}
+
+:where(.senly-alert:has(> svg) .senly-alert__title),
+:where(.senly-alert:has(> svg) .senly-alert__description) {
+	grid-column: 2;
+}
+
+:where(.senly-alert--destructive) {
+	border-color: color-mix(
+		in srgb,
+		var(--senly-color-destructive, #cc272e) 35%,
+		var(--senly-color-border, #e8e6e4)
+	);
+	color: var(--senly-color-destructive, #cc272e);
+}
+
+:where(.senly-alert--destructive .senly-alert__description) {
+	color: var(--senly-color-destructive, #cc272e);
+	opacity: 0.85;
+}
