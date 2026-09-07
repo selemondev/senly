@@ -5,26 +5,25 @@
  */
 
 :root {
-	--pg-bg: #f7f7f7;
-	--pg-fg: #141312;
-	--pg-panel: #ffffff;
-	--pg-border: #dbd9d8;
-	--pg-muted: #655f5a;
-	--pg-brand: #ff5800;
+	--pg-bg: var(--senly-color-background, #f7f7f8);
+	--pg-fg: var(--senly-color-foreground, #131316);
+	--pg-panel: var(--senly-color-card, #ffffff);
+	--pg-border: var(--senly-color-border, rgb(19 19 22 / 8%));
+	--pg-muted: var(--senly-color-muted-foreground, #5f5f6f);
+	--pg-brand: var(--senly-color-brand, #ff5800);
 	--pg-radius: 0.75rem;
-	--pg-font:
-		Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-		"Segoe UI", sans-serif;
-	--pg-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+	--pg-font: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	--pg-mono: var(--senly-font-mono, ui-monospace, monospace);
 }
 
+/* Custom properties inherit computed values, so re-resolve them in dark scopes. */
 .pg-root.dark,
 .pg-pane.dark {
-	--pg-bg: #141312;
-	--pg-fg: #f7f7f7;
-	--pg-panel: #232120;
-	--pg-border: #474340;
-	--pg-muted: #999490;
+	--pg-bg: var(--senly-color-background, #131316);
+	--pg-fg: var(--senly-color-foreground, #f6f6f7);
+	--pg-panel: var(--senly-color-card, #1b1b1f);
+	--pg-border: var(--senly-color-border, rgb(255 255 255 / 8%));
+	--pg-muted: var(--senly-color-muted-foreground, #a3a3ad);
 }
 
 * {
@@ -41,8 +40,10 @@ body {
 	background: var(--pg-bg);
 	color: var(--pg-fg);
 	font-family: var(--pg-font);
-	font-size: 0.9375rem;
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: 0.875rem;
 	line-height: 1.5;
+	letter-spacing: -0.01em;
 	-webkit-font-smoothing: antialiased;
 }
 
@@ -178,11 +179,8 @@ body {
 	padding: 1.5rem;
 	margin-bottom: 1rem;
 	border: 1px solid var(--pg-border);
-	border-radius: var(--pg-radius);
 	background: var(--pg-panel);
-	box-shadow:
-		0 0 0 1px rgb(20 19 18 / 4%),
-		0 1px 2px rgb(20 19 18 / 6%);
+	border-radius: 0.5rem;
 }
 
 .pg-panel-label {
@@ -251,7 +249,7 @@ body {
 	height: 1.75rem;
 	flex-shrink: 0;
 	border-radius: 0.375rem;
-	box-shadow: inset 0 0 0 1px rgb(20 19 18 / 12%);
+	box-shadow: inset 0 0 0 1px var(--pg-border);
 }
 
 .pg-swatch-name {

@@ -2,7 +2,7 @@
 	position: fixed;
 	inset: 0;
 	z-index: 50;
-	background-color: rgb(20 19 18 / 45%);
+	background-color: var(--senly-color-backdrop, rgb(19 19 22 / 40%));
 	transition-property: opacity;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
@@ -16,6 +16,7 @@
 	opacity: 0;
 }
 
+/* Modal surface: shadow-modal is the only edge; radius on top corners only. */
 :where(.senly-drawer) {
 	position: fixed;
 	z-index: 51;
@@ -28,16 +29,22 @@
 	width: 100vw;
 	max-height: calc(100dvh - 3rem);
 	overflow: auto;
-	border-top-left-radius: var(--senly-radius-large, 0.5rem);
-	border-top-right-radius: var(--senly-radius-large, 0.5rem);
-	background-color: var(--senly-color-popover, #ffffff);
-	padding: 0.75rem 1.25rem 1.5rem;
-	color: var(--senly-color-popover-foreground, #141312);
-	font-family: var(--senly-font-sans, sans-serif);
-	font-size: 0.8125rem;
-	box-shadow:
-		0 0 0 1px rgb(20 19 18 / 6%),
-		0 -16px 40px -12px rgb(20 19 18 / 30%);
+	border: none;
+	border-top-left-radius: var(--senly-radius-surface, 0.75rem);
+	border-top-right-radius: var(--senly-radius-surface, 0.75rem);
+	background-color: var(--senly-color-card, #ffffff);
+	padding: 0.75rem 1.5rem 1.5rem;
+	color: var(--senly-color-card-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
+	box-shadow: var(
+		--senly-shadow-modal,
+		0 0 0 1px rgb(19 19 22 / 8%),
+		0 16px 40px -12px rgb(19 19 22 / 24%)
+	);
 	transition-property: translate;
 	transition-duration: 200ms;
 	transition-timing-function: var(
@@ -56,7 +63,7 @@
 	height: 0.25rem;
 	margin: 0 auto 0.25rem;
 	border-radius: 999px;
-	background-color: var(--senly-color-border, #e8e6e4);
+	background-color: var(--senly-color-raised, #e6e6ea);
 }
 
 :where(.senly-drawer__header) {
@@ -74,17 +81,18 @@
 
 :where(.senly-drawer__title) {
 	margin: 0;
-	color: var(--senly-color-foreground, #141312);
-	font-size: 1rem;
+	color: var(--senly-color-foreground, #131316);
+	font-size: var(--senly-text-lg, 1rem);
 	font-weight: 600;
-	line-height: 1.3;
+	line-height: var(--senly-leading-lg, 1.5rem);
+	letter-spacing: var(--senly-tracking-lg, -0.02em);
 }
 
 :where(.senly-drawer__description) {
 	margin: 0;
-	color: var(--senly-color-muted-foreground, #655f5a);
-	font-size: 0.8125rem;
-	line-height: 1.5;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

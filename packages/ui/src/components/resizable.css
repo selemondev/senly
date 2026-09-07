@@ -8,7 +8,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: var(--senly-color-border, #e8e6e4);
+	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
 	outline: none;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
@@ -30,7 +30,7 @@
 	display: flex;
 	width: 0.75rem;
 	height: 1.25rem;
-	border: 1px solid var(--senly-color-border, #e8e6e4);
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	border-radius: var(--senly-radius-small, 0.25rem);
 	background-color: var(--senly-color-card, #ffffff);
 }

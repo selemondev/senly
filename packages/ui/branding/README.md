@@ -1,43 +1,49 @@
 # Senly design tokens
 
-The Senly design system: hairline borders, softly layered shadows, restrained
-radii, and calm cubic-bezier transitions — anchored on the Senly brand token
-**`#ff5800`**.
+The Senly design system: Inter Variable, a cool neutral ramp, alpha hairline
+edges, restrained radii, and calm cubic-bezier transitions - anchored on the
+Senly brand hue **`#ff5800`**. Typeface direction follows the reference product
+UI (Inter Variable stands in for its licensed face); control rules follow
+Linear's standard at the reference's 32px / 14px density.
+
+The full standard, with the rules every component follows, lives in
+`docs/superpowers/specs/2026-09-07-ui-visual-standard-design.md`.
 
 ## What lives here
 
-- **`senly-branding.json`** — the Senly branding profile: colors, typography,
-  spacing, and component snapshots taken from a live DOM. This is the reference
-  we build the design system upon.
+- **`senly-branding.json`** - the branding profile captured from a live DOM.
+  Reference only; nothing consumes it except the playground swatch panel.
 
-## Senly design tokens (see `../.shadcn/theme.css`)
+## Tokens (`../src/styles/tokens.css`, mirrored in `../.shadcn/theme.css`)
 
-| Token            | Value       | Notes                                       |
-| ---------------- | ----------- | ------------------------------------------- |
-| `--brand` / `--primary` | `#ff5800` | brand anchor                          |
-| `--primary-hover`       | `#e34e00` | hovered brand fill                    |
-| `--primary-border`      | `#c64200` | brand border (fill edge)              |
-| `--ring`                | `#ff5800` | focus ring (brand hue, soft halo)     |
-| `--border` / `--input`  | `#e8e6e4` / `#dcd9d6` | hairline neutrals         |
-| `--foreground`          | `#141312` | near-black ink                        |
-| `--background`          | `#f7f7f7` | app canvas                            |
-| `--secondary`           | `#efeeed` | quiet surface                         |
-| `--destructive`         | `#cc272e` | error / danger                        |
-| radius (control)        | `0.375rem`| restrained default                    |
-| `--shadow-hairline` / `--shadow-card` / `--shadow-raised` | — | layered elevation |
-| `--ease-control`        | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing        |
+| Token                       | Light                  | Notes                                    |
+| --------------------------- | ---------------------- | ---------------------------------------- |
+| `--senly-color-brand`       | `#ff5800`              | accent hue: links, ring, badges, charts  |
+| `--senly-color-primary`     | `#e04e00`              | brand **fill**; white text meets AA      |
+| `--senly-color-primary-hover` | `#c94600`            | hovered fill                             |
+| `--senly-color-foreground`  | `#131316`              | ink                                      |
+| `--senly-color-muted-foreground` | `#5f5f6f`         | secondary text                           |
+| `--senly-color-background`  | `#f7f7f8`              | app canvas                               |
+| `--senly-color-card`        | `#ffffff`              | surface                                  |
+| `--senly-color-muted`       | `#f0f0f2`              | quiet surface / hover                    |
+| `--senly-color-raised`      | `#e6e6ea`              | selected / pressed                       |
+| `--senly-color-border`      | `rgb(19 19 22 / 8%)`   | static edges (alpha: works on any surface) |
+| `--senly-color-input`       | `rgb(19 19 22 / 12%)`  | control edges                            |
+| `--senly-color-destructive` | `#d92d20`              | error / danger                           |
+| `--senly-text-sm/base/lg`   | `12 / 14 / 16px`       | the whole type scale                     |
+| `--senly-radius-control/large/surface` | `6 / 8 / 12px` | controls / cards+popovers / dialogs   |
+| `--senly-shadow-raised/floating/modal` | -           | fills / popups / dialogs                 |
+| `--senly-ease-control`      | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing                    |
 
-## State recipes (verified against the reference product UI, light + dark)
+## State recipes
 
-- **Rest edge**: 1px hairline ring (~7–11% ink) - `--border` / `--input` /
-  `--shadow-hairline`. Dark mode flips the ink to white at the same opacity.
-- **Focus**: the edge strengthens and a soft 3px halo appears at low opacity -
-  `0 0 0 3px color-mix(ring 24%)`. The reference uses a neutral-ink halo; Senly
-  intentionally tints it with the brand hue (`--ring: #ff5800`). Every control,
-  including buttons, uses the same halo - never a hard outline.
-- **Raised (primary) surfaces**: brand fill + `inset 0 1px white/10%` +
-  `0 1px 3px ink/20%` (`--shadow-raised`).
-- **Controls**: ~2rem tall, 6px radius, weight 500 labels, 400 inputs.
+- **Rest**: one edge per element - control border, static border, floating
+  shadow, or modal shadow. Never two.
+- **Hover**: background one step up the ramp; the border never changes.
+- **Focus**: `0 0 0 3px color-mix(ring 24%)` halo on every control, including
+  buttons. Never a hard outline.
+- **Disabled**: `opacity: 0.5`; never a fill change.
+- **Selected**: `raised` background, weight 500.
 
 Preview them in `apps/ui-playground` - every component renders light and dark
 side by side (A/B split), and portaled surfaces follow the pane you interact with.
