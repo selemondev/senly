@@ -123,6 +123,7 @@ const Carousel = forwardRef<HTMLDivElement, CarouselProps>(function Carousel(
 				role="region"
 				aria-roledescription="carousel"
 				data-slot="carousel"
+				data-orientation={orientation}
 				className={cn("senly-carousel", className)}
 				{...props}
 			>
