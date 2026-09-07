@@ -8,7 +8,9 @@
   "types": "./dist/index.d.ts",
   "sideEffects": [
     "./dist/components/*.css",
-    "./src/components/*.css"
+    "./dist/tokens.css",
+    "./src/components/*.css",
+    "./src/styles/*.css"
   ],
   "imports": {
     "#components/*": "./src/components/*.tsx",
@@ -25,6 +27,33 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./alert": {
+      "dev-source": {
+        "types": "./src/components/alert.tsx",
+        "default": "./src/alert.ts"
+      },
+      "types": "./dist/components/alert.d.ts",
+      "import": "./dist/alert.js",
+      "default": "./dist/alert.js"
+    },
+    "./avatar": {
+      "dev-source": {
+        "types": "./src/components/avatar.tsx",
+        "default": "./src/avatar.ts"
+      },
+      "types": "./dist/components/avatar.d.ts",
+      "import": "./dist/avatar.js",
+      "default": "./dist/avatar.js"
+    },
+    "./badge": {
+      "dev-source": {
+        "types": "./src/components/badge.tsx",
+        "default": "./src/badge.ts"
+      },
+      "types": "./dist/components/badge.d.ts",
+      "import": "./dist/badge.js",
+      "default": "./dist/badge.js"
+    },
     "./button": {
       "dev-source": {
         "types": "./src/components/button.tsx",
@@ -33,6 +62,82 @@
       "types": "./dist/components/button.d.ts",
       "import": "./dist/button.js",
       "default": "./dist/button.js"
+    },
+    "./card": {
+      "dev-source": {
+        "types": "./src/components/card.tsx",
+        "default": "./src/card.ts"
+      },
+      "types": "./dist/components/card.d.ts",
+      "import": "./dist/card.js",
+      "default": "./dist/card.js"
+    },
+    "./checkbox": {
+      "dev-source": {
+        "types": "./src/components/checkbox.tsx",
+        "default": "./src/checkbox.ts"
+      },
+      "types": "./dist/components/checkbox.d.ts",
+      "import": "./dist/checkbox.js",
+      "default": "./dist/checkbox.js"
+    },
+    "./input": {
+      "dev-source": {
+        "types": "./src/components/input.tsx",
+        "default": "./src/input.ts"
+      },
+      "types": "./dist/components/input.d.ts",
+      "import": "./dist/input.js",
+      "default": "./dist/input.js"
+    },
+    "./label": {
+      "dev-source": {
+        "types": "./src/components/label.tsx",
+        "default": "./src/label.ts"
+      },
+      "types": "./dist/components/label.d.ts",
+      "import": "./dist/label.js",
+      "default": "./dist/label.js"
+    },
+    "./separator": {
+      "dev-source": {
+        "types": "./src/components/separator.tsx",
+        "default": "./src/separator.ts"
+      },
+      "types": "./dist/components/separator.d.ts",
+      "import": "./dist/separator.js",
+      "default": "./dist/separator.js"
+    },
+    "./skeleton": {
+      "dev-source": {
+        "types": "./src/components/skeleton.tsx",
+        "default": "./src/skeleton.ts"
+      },
+      "types": "./dist/components/skeleton.d.ts",
+      "import": "./dist/skeleton.js",
+      "default": "./dist/skeleton.js"
+    },
+    "./switch": {
+      "dev-source": {
+        "types": "./src/components/switch.tsx",
+        "default": "./src/switch.ts"
+      },
+      "types": "./dist/components/switch.d.ts",
+      "import": "./dist/switch.js",
+      "default": "./dist/switch.js"
+    },
+    "./textarea": {
+      "dev-source": {
+        "types": "./src/components/textarea.tsx",
+        "default": "./src/textarea.ts"
+      },
+      "types": "./dist/components/textarea.d.ts",
+      "import": "./dist/textarea.js",
+      "default": "./dist/textarea.js"
+    },
+    "./tokens.css": {
+      "dev-source": "./src/styles/tokens.css",
+      "default": "./dist/tokens.css"
     },
     "./package.json": "./package.json"
   },
@@ -44,9 +149,8 @@
   ],
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
-    "build": "bun run clean && bun run build:js && bun run build:css && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --production && bun build ./src/button.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --external '*.css' --production",
-    "build:css": "bun build ./src/components/button.css --outfile ./dist/components/button.css --target browser --minify",
+    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "build:assets": "bun scripts/build.ts",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
