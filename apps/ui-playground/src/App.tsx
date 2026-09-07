@@ -1,5 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
+import { Label } from "@senly/ui/label";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Swatch } from "./tokens";
@@ -161,6 +162,17 @@ export function App() {
 							<Input defaultValue="Prefilled value" />
 							<Input placeholder="Disabled" disabled />
 							<Input placeholder="Invalid input" aria-invalid />
+						</div>
+					</div>
+				</Section>
+
+				<Section title="Label" description="Form label paired with a control.">
+					<div className="pg-panel">
+						<div
+							style={{ display: "grid", gap: "0.375rem", maxWidth: "22rem" }}
+						>
+							<Label htmlFor="pg-email">Email address</Label>
+							<Input id="pg-email" placeholder="you@example.com" />
 						</div>
 					</div>
 				</Section>
