@@ -42,8 +42,9 @@
 }
 
 :where(.senly-button:focus-visible) {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: 2px;
+	outline: 3px solid
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline-offset: 0;
 }
 
 :where(.senly-button:active:not(:disabled, [aria-haspopup])) {
