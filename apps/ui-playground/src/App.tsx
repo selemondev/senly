@@ -1,5 +1,14 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
+import {
+	Card,
+	CardAction,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@senly/ui/card";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
 import { Textarea } from "@senly/ui/textarea";
@@ -202,6 +211,34 @@ export function App() {
 							<Badge variant="outline">Outline</Badge>
 							<Badge variant="destructive">Overdue</Badge>
 						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Card"
+					description="Composable surface with soft layered elevation and header, content, and footer slots."
+				>
+					<div className="pg-panel">
+						<Card style={{ maxWidth: "22rem" }}>
+							<CardHeader>
+								<CardTitle>Upgrade to Pro</CardTitle>
+								<CardDescription>
+									Unlock higher limits and priority support.
+								</CardDescription>
+								<CardAction>
+									<Badge variant="secondary">Popular</Badge>
+								</CardAction>
+							</CardHeader>
+							<CardContent>
+								Billed monthly. Cancel anytime from your dashboard.
+							</CardContent>
+							<CardFooter>
+								<Button size="sm">Upgrade</Button>
+								<Button size="sm" variant="ghost">
+									Maybe later
+								</Button>
+							</CardFooter>
+						</Card>
 					</div>
 				</Section>
 
