@@ -8,9 +8,6 @@
  * to entitled customers through a SHORT-LIVED SIGNED URL, so the (up to ~10GB)
  * payload never transits the Senly process.
  *
- * This mirrors the injection model of the database and redis adapters: an
- * interface here, a shipped S3-compatible implementation, and an in-memory fake
- * for tests.
  */
 
 export interface StoragePutInput {
