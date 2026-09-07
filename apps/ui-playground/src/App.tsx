@@ -1,54 +1,20 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import {
-	Card,
-	CardAction,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "@senly/ui/card";
-import { Input } from "@senly/ui/input";
-import { Label } from "@senly/ui/label";
-import { Separator } from "@senly/ui/separator";
-import { Textarea } from "@senly/ui/textarea";
-import type { ReactNode } from "react";
-import { useState } from "react";
+import { Toaster } from "@senly/ui/toast";
+import { useEffect, useState } from "react";
+import { Panel, Section } from "./harness";
+import { FormsSections } from "./sections/forms";
+import { OverlaysNavSections } from "./sections/overlays";
+import { SurfacesSections } from "./sections/surfaces";
 import type { Swatch } from "./tokens";
 import { senlyBranding, senlyPalette } from "./tokens";
 
-type Theme = "light" | "dark";
+type Mode = "light" | "dark" | "split";
 
-const VARIANTS = [
-	"default",
-	"secondary",
-	"outline",
-	"ghost",
-	"destructive",
-	"link",
-] as const;
-
-const SIZES = ["xs", "sm", "default", "lg"] as const;
-const ICON_SIZES = ["icon-xs", "icon-sm", "icon", "icon-lg"] as const;
-
-function PlusIcon() {
-	return (
-		<svg
-			width="16"
-			height="16"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2"
-			strokeLinecap="round"
-			strokeLinejoin="round"
-			aria-hidden="true"
-		>
-			<path d="M12 5v14M5 12h14" />
-		</svg>
-	);
-}
+const MODES: { value: Mode; label: string }[] = [
+	{ value: "light", label: "Light" },
+	{ value: "dark", label: "Dark" },
+	{ value: "split", label: "A/B split" },
+];
 
 function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
 	return (
@@ -67,234 +33,120 @@ function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
 	);
 }
 
-function Section({
-	title,
-	description,
-	children,
-}: {
-	title: string;
-	description?: string;
-	children: ReactNode;
-}) {
+/** The full component tree. Rendered once per pane so light and dark stay identical. */
+function Showcase() {
 	return (
-		<section className="pg-section">
-			<div className="pg-section-head">
-				<h2 className="pg-section-title">{title}</h2>
-				{description ? <p className="pg-section-desc">{description}</p> : null}
-			</div>
-			{children}
-		</section>
+		<>
+			<FormsSections />
+			<SurfacesSections />
+			<OverlaysNavSections />
+			<Section
+				title="Design tokens"
+				description="The Senly palette, anchored on #ff5800."
+			>
+				<Panel label="Senly">
+					<SwatchGrid swatches={senlyPalette} />
+				</Panel>
+				<Panel
+					label={`Senly branding · confidence ${Math.round(senlyBranding.overallConfidence * 100)}%`}
+				>
+					<SwatchGrid swatches={senlyBranding.swatches} />
+				</Panel>
+			</Section>
+		</>
 	);
 }
 
+function Pane({ theme }: { theme: "light" | "dark" }) {
+	return (
+		<div
+			className={theme === "dark" ? "pg-pane dark" : "pg-pane"}
+			data-senly-theme={theme}
+		>
+			<div className="pg-pane-label">{theme}</div>
+			<main className="pg-main">
+				<Showcase />
+			</main>
+		</div>
+	);
+}
+
+/**
+ * Base UI portals (menus, dialogs, toasts) mount on <body>, outside the panes.
+ * Theme <body> after whichever pane the user last touched so portaled surfaces
+ * follow it; the light pane re-asserts its palette via data-senly-theme="light".
+ */
+function usePortalThemeFollowsPane(mode: Mode) {
+	useEffect(() => {
+		const body = document.body;
+		const apply = (theme: string) => {
+			body.dataset.senlyTheme = theme;
+		};
+		if (mode !== "split") {
+			apply(mode);
+			return () => {
+				delete body.dataset.senlyTheme;
+			};
+		}
+		const onInteract = (event: Event) => {
+			const pane = (event.target as Element | null)?.closest?.(
+				"[data-senly-theme]",
+			);
+			if (pane instanceof HTMLElement && pane.dataset.senlyTheme) {
+				apply(pane.dataset.senlyTheme);
+			}
+		};
+		document.addEventListener("pointerdown", onInteract, true);
+		document.addEventListener("focusin", onInteract, true);
+		return () => {
+			document.removeEventListener("pointerdown", onInteract, true);
+			document.removeEventListener("focusin", onInteract, true);
+			delete body.dataset.senlyTheme;
+		};
+	}, [mode]);
+}
+
 export function App() {
-	const [theme, setTheme] = useState<Theme>("light");
-	const isDark = theme === "dark";
+	const [mode, setMode] = useState<Mode>("split");
+	usePortalThemeFollowsPane(mode);
 
 	return (
-		<div className={isDark ? "pg-root dark" : "pg-root"}>
+		<div className={mode === "dark" ? "pg-root dark" : "pg-root"}>
+			<Toaster />
 			<header className="pg-header">
 				<div className="pg-brand">
 					<span className="pg-brand-mark" />
 					<div>
 						<h1 className="pg-title">Senly UI Playground</h1>
 						<p className="pg-subtitle">
-							Senly design system · brand <code>#ff5800</code>
+							Senly design system · brand <code>#ff5800</code> · every
+							component, light and dark side by side
 						</p>
 					</div>
 				</div>
-				<Button
-					variant="outline"
-					size="sm"
-					onClick={() => setTheme(isDark ? "light" : "dark")}
-				>
-					{isDark ? "Light theme" : "Dark theme"}
-				</Button>
+				<div className="pg-mode" role="group" aria-label="Theme mode">
+					{MODES.map((item) => (
+						<Button
+							key={item.value}
+							size="sm"
+							variant={mode === item.value ? "default" : "outline"}
+							aria-pressed={mode === item.value}
+							onClick={() => setMode(item.value)}
+						>
+							{item.label}
+						</Button>
+					))}
+				</div>
 			</header>
 
-			<main className="pg-main">
-				<Section
-					title="Button"
-					description="Base UI primitive + namespaced senly-* styles. Every variant across every size, plus states."
-				>
-					<div className="pg-panel">
-						<div className="pg-matrix">
-							{VARIANTS.map((variant) => (
-								<div className="pg-matrix-row" key={variant}>
-									<span className="pg-matrix-label">{variant}</span>
-									<div className="pg-matrix-cells">
-										{SIZES.map((size) => (
-											<Button variant={variant} size={size} key={size}>
-												Button
-											</Button>
-										))}
-									</div>
-								</div>
-							))}
-						</div>
-					</div>
-
-					<div className="pg-panel">
-						<span className="pg-panel-label">Icon sizes</span>
-						<div className="pg-row">
-							{ICON_SIZES.map((size) => (
-								<Button
-									variant="outline"
-									size={size}
-									key={size}
-									aria-label="Add"
-								>
-									<PlusIcon />
-								</Button>
-							))}
-						</div>
-					</div>
-
-					<div className="pg-panel">
-						<span className="pg-panel-label">States</span>
-						<div className="pg-row">
-							<Button>Default</Button>
-							<Button disabled>Disabled</Button>
-							<Button variant="destructive">Delete</Button>
-							<Button variant="destructive" disabled>
-								Delete
-							</Button>
-							<Button variant="link">Learn more</Button>
-						</div>
-					</div>
-				</Section>
-
-				<Section
-					title="Input"
-					description="Text field with hairline border, focus ring, and invalid/disabled states."
-				>
-					<div className="pg-panel">
-						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "22rem" }}>
-							<Input placeholder="you@example.com" />
-							<Input defaultValue="Prefilled value" />
-							<Input placeholder="Disabled" disabled />
-							<Input placeholder="Invalid input" aria-invalid />
-						</div>
-					</div>
-				</Section>
-
-				<Section title="Label" description="Form label paired with a control.">
-					<div className="pg-panel">
-						<div
-							style={{ display: "grid", gap: "0.375rem", maxWidth: "22rem" }}
-						>
-							<Label htmlFor="pg-email">Email address</Label>
-							<Input id="pg-email" placeholder="you@example.com" />
-						</div>
-					</div>
-				</Section>
-
-				<Section
-					title="Textarea"
-					description="Multi-line field sharing the input's border, focus ring, and states."
-				>
-					<div className="pg-panel">
-						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "28rem" }}>
-							<Textarea placeholder="Leave a note…" />
-							<Textarea defaultValue="Prefilled multi-line content." disabled />
-						</div>
-					</div>
-				</Section>
-
-				<Section
-					title="Badge"
-					description="Compact status label in brand, secondary, outline, and destructive tones."
-				>
-					<div className="pg-panel">
-						<div className="pg-row">
-							<Badge>Brand</Badge>
-							<Badge variant="secondary">Secondary</Badge>
-							<Badge variant="outline">Outline</Badge>
-							<Badge variant="destructive">Overdue</Badge>
-						</div>
-					</div>
-				</Section>
-
-				<Section
-					title="Card"
-					description="Composable surface with soft layered elevation and header, content, and footer slots."
-				>
-					<div className="pg-panel">
-						<Card style={{ maxWidth: "22rem" }}>
-							<CardHeader>
-								<CardTitle>Upgrade to Pro</CardTitle>
-								<CardDescription>
-									Unlock higher limits and priority support.
-								</CardDescription>
-								<CardAction>
-									<Badge variant="secondary">Popular</Badge>
-								</CardAction>
-							</CardHeader>
-							<CardContent>
-								Billed monthly. Cancel anytime from your dashboard.
-							</CardContent>
-							<CardFooter>
-								<Button size="sm">Upgrade</Button>
-								<Button size="sm" variant="ghost">
-									Maybe later
-								</Button>
-							</CardFooter>
-						</Card>
-					</div>
-				</Section>
-
-				<Section
-					title="Separator"
-					description="Hairline divider for grouping content, horizontal or vertical."
-				>
-					<div className="pg-panel">
-						<div style={{ maxWidth: "22rem" }}>
-							<div style={{ fontWeight: 500 }}>Account</div>
-							<Separator style={{ marginBlock: "0.75rem" }} />
-							<div
-								style={{
-									display: "flex",
-									alignItems: "center",
-									gap: "0.75rem",
-								}}
-							>
-								<span>Profile</span>
-								<Separator orientation="vertical" style={{ height: "1rem" }} />
-								<span>Billing</span>
-								<Separator orientation="vertical" style={{ height: "1rem" }} />
-								<span>Team</span>
-							</div>
-						</div>
-					</div>
-				</Section>
-
-				<Section
-					title="Design tokens"
-					description="The Senly palette, anchored on #ff5800."
-				>
-					<div className="pg-panel">
-						<span className="pg-panel-label">Senly</span>
-						<SwatchGrid swatches={senlyPalette} />
-					</div>
-
-					<div className="pg-panel">
-						<span className="pg-panel-label">
-							Senly branding · confidence{" "}
-							{Math.round(senlyBranding.overallConfidence * 100)}%
-						</span>
-						<SwatchGrid swatches={senlyBranding.swatches} />
-					</div>
-				</Section>
-
-				<Section
-					title="Next components"
-					description="Add a component in packages/ui, then drop it into a section here to see and test it live."
-				>
-					<div className="pg-panel pg-placeholder">
-						Input, Badge, Card, Dialog … coming soon.
-					</div>
-				</Section>
-			</main>
+			{mode === "split" ? (
+				<div className="pg-split">
+					<Pane theme="light" />
+					<Pane theme="dark" />
+				</div>
+			) : (
+				<Pane theme={mode} />
+			)}
 		</div>
 	);
 }
