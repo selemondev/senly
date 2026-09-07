@@ -1,6 +1,6 @@
 import { existsSync, promises as fsp } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dirname, join, resolve } from "pathe";
 import { teamEmeritiMembers, teamMembers } from "../contributors";
 
 const docsDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
