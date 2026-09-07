@@ -171,6 +171,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./kbd": {
+      "dev-source": {
+        "types": "./src/components/kbd.tsx",
+        "default": "./src/kbd.ts"
+      },
+      "types": "./dist/components/kbd.d.ts",
+      "import": "./dist/kbd.js",
+      "default": "./dist/kbd.js"
+    },
     "./label": {
       "dev-source": {
         "types": "./src/components/label.tsx",
