@@ -16,7 +16,9 @@ radii, and calm cubic-bezier transitions — anchored on the Senly brand token
 | ---------------- | ----------- | ------------------------------------------- |
 | `--brand` / `--primary` | `#ff5800` | brand anchor                          |
 | `--primary-hover`       | `#e34e00` | hovered brand fill                    |
-| `--primary-border`      | `#c64200` | brand border / focus ring             |
+| `--primary-border`      | `#c64200` | brand border (fill edge)              |
+| `--ring`                | `#ff5800` | focus ring (brand hue, soft halo)     |
+| `--border` / `--input`  | `#e8e6e4` / `#dcd9d6` | hairline neutrals         |
 | `--foreground`          | `#141312` | near-black ink                        |
 | `--background`          | `#f7f7f7` | app canvas                            |
 | `--secondary`           | `#efeeed` | quiet surface                         |
