@@ -8,7 +8,9 @@
   "types": "./dist/index.d.ts",
   "sideEffects": [
     "./dist/components/*.css",
-    "./src/components/*.css"
+    "./dist/tokens.css",
+    "./src/components/*.css",
+    "./src/styles/*.css"
   ],
   "imports": {
     "#components/*": "./src/components/*.tsx",
@@ -34,6 +36,10 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
+    "./tokens.css": {
+      "dev-source": "./src/styles/tokens.css",
+      "default": "./dist/tokens.css"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -44,9 +50,8 @@
   ],
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
-    "build": "bun run clean && bun run build:js && bun run build:css && bun run build:types",
-    "build:js": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --production && bun build ./src/button.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external --external '*.css' --production",
-    "build:css": "bun build ./src/components/button.css --outfile ./dist/components/button.css --target browser --minify",
+    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "build:assets": "bun scripts/build.ts",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
