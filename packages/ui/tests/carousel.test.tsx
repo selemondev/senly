@@ -28,4 +28,17 @@ describe("Carousel", () => {
 		expect(markup).toContain("consumer-class");
 		expect(markup).toContain("One");
 	});
+
+	it("exposes orientation on the root so controls can be placed on the axis", () => {
+		const markup = renderToStaticMarkup(
+			<Carousel orientation="vertical">
+				<CarouselContent>
+					<CarouselItem>One</CarouselItem>
+				</CarouselContent>
+				<CarouselPrevious />
+			</Carousel>,
+		);
+
+		expect(markup).toContain('data-orientation="vertical"');
+	});
 });
