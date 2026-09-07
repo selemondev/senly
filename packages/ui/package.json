@@ -54,6 +54,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./textarea": {
+      "dev-source": {
+        "types": "./src/components/textarea.tsx",
+        "default": "./src/textarea.ts"
+      },
+      "types": "./dist/components/textarea.d.ts",
+      "import": "./dist/textarea.js",
+      "default": "./dist/textarea.js"
+    },
     "./tokens.css": {
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"
