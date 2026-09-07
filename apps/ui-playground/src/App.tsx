@@ -11,6 +11,7 @@ import {
 } from "@senly/ui/card";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
+import { Separator } from "@senly/ui/separator";
 import { Textarea } from "@senly/ui/textarea";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -239,6 +240,31 @@ export function App() {
 								</Button>
 							</CardFooter>
 						</Card>
+					</div>
+				</Section>
+
+				<Section
+					title="Separator"
+					description="Hairline divider for grouping content, horizontal or vertical."
+				>
+					<div className="pg-panel">
+						<div style={{ maxWidth: "22rem" }}>
+							<div style={{ fontWeight: 500 }}>Account</div>
+							<Separator style={{ marginBlock: "0.75rem" }} />
+							<div
+								style={{
+									display: "flex",
+									alignItems: "center",
+									gap: "0.75rem",
+								}}
+							>
+								<span>Profile</span>
+								<Separator orientation="vertical" style={{ height: "1rem" }} />
+								<span>Billing</span>
+								<Separator orientation="vertical" style={{ height: "1rem" }} />
+								<span>Team</span>
+							</div>
+						</div>
 					</div>
 				</Section>
 
