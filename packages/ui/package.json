@@ -99,6 +99,15 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
+    "./calendar": {
+      "dev-source": {
+        "types": "./src/components/calendar.tsx",
+        "default": "./src/calendar.ts"
+      },
+      "types": "./dist/components/calendar.d.ts",
+      "import": "./dist/calendar.js",
+      "default": "./dist/calendar.js"
+    },
     "./card": {
       "dev-source": {
         "types": "./src/components/card.tsx",
