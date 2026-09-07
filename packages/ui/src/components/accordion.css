@@ -1,12 +1,13 @@
 :where(.senly-accordion) {
 	display: flex;
 	flex-direction: column;
-	border-top: 1px solid var(--senly-color-border, #e8e6e4);
-	font-family: var(--senly-font-sans, sans-serif);
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 }
 
 :where(.senly-accordion__item) {
-	border-bottom: 1px solid var(--senly-color-border, #e8e6e4);
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 :where(.senly-accordion__header) {
@@ -19,15 +20,17 @@
 	justify-content: space-between;
 	gap: 1rem;
 	width: 100%;
+	min-height: 2.75rem;
 	border: none;
 	border-radius: var(--senly-radius-small, 0.25rem);
 	background: transparent;
-	padding: 0.875rem 0.25rem;
-	color: var(--senly-color-foreground, #141312);
+	padding: 0.75rem 0.25rem;
+	color: var(--senly-color-foreground, #131316);
 	font-family: inherit;
-	font-size: 0.875rem;
+	font-size: var(--senly-text-base, 0.875rem);
 	font-weight: 500;
-	line-height: 1.4;
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
 	text-align: left;
 	cursor: pointer;
 	outline: none;
@@ -44,10 +47,15 @@
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
+:where(.senly-accordion__trigger:disabled) {
+	opacity: 0.5;
+	cursor: default;
+}
+
 :where(.senly-accordion__icon) {
 	display: inline-flex;
 	flex-shrink: 0;
-	color: var(--senly-color-muted-foreground, #655f5a);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 	transition: transform var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -75,9 +83,10 @@
 
 :where(.senly-accordion__panel-inner) {
 	padding: 0 0.25rem 1rem;
-	color: var(--senly-color-muted-foreground, #655f5a);
-	font-size: 0.8125rem;
-	line-height: 1.5;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
 }
 
 @media (prefers-reduced-motion: reduce) {

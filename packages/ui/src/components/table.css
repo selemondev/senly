@@ -1,45 +1,59 @@
+/* Static surface: border, no shadow; scroll container clips the corners. */
 :where(.senly-table__container) {
 	width: 100%;
 	overflow-x: auto;
+	overflow-y: hidden;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-color-card, #ffffff);
 }
 
 :where(.senly-table) {
 	width: 100%;
 	border-collapse: collapse;
 	caption-side: bottom;
-	color: var(--senly-color-foreground, #141312);
-	font-family: var(--senly-font-sans, sans-serif);
-	font-size: 0.8125rem;
-	line-height: 1.4;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.875rem);
+	line-height: var(--senly-leading-base, 1.25rem);
+	letter-spacing: var(--senly-tracking, -0.01em);
 }
 
 :where(.senly-table__row) {
-	border-bottom: 1px solid var(--senly-color-border, #e8e6e4);
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
+:where(.senly-table__body:last-child .senly-table__row:last-child) {
+	border-bottom: none;
+}
+
 :where(.senly-table__body .senly-table__row:hover) {
-	background-color: var(--senly-color-muted, #efeeed);
+	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
 :where(.senly-table__head) {
-	height: 2.25rem;
+	height: 2.5rem;
 	padding: 0 0.75rem;
 	text-align: left;
 	vertical-align: middle;
-	color: var(--senly-color-muted-foreground, #655f5a);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
+	line-height: var(--senly-leading-sm, 1rem);
 	white-space: nowrap;
 }
 
 :where(.senly-table__cell) {
-	padding: 0.625rem 0.75rem;
+	height: 2.5rem;
+	padding: 0.5rem 0.75rem;
 	vertical-align: middle;
 }
 
 :where(.senly-table__footer) {
-	background-color: var(--senly-color-muted, #efeeed);
+	background-color: var(--senly-color-muted, #f0f0f2);
 	font-weight: 500;
 }
 
@@ -49,8 +63,9 @@
 
 :where(.senly-table__caption) {
 	margin-top: 0.75rem;
-	color: var(--senly-color-muted-foreground, #655f5a);
-	font-size: 0.75rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 }
 
 @media (prefers-reduced-motion: reduce) {
