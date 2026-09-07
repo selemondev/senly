@@ -144,6 +144,15 @@
       "import": "./dist/collapsible.js",
       "default": "./dist/collapsible.js"
     },
+    "./combobox": {
+      "dev-source": {
+        "types": "./src/components/combobox.tsx",
+        "default": "./src/combobox.ts"
+      },
+      "types": "./dist/components/combobox.d.ts",
+      "import": "./dist/combobox.js",
+      "default": "./dist/combobox.js"
+    },
     "./context-menu": {
       "dev-source": {
         "types": "./src/components/context-menu.tsx",
