@@ -1,6 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
+import { Textarea } from "@senly/ui/textarea";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Swatch } from "./tokens";
@@ -173,6 +174,18 @@ export function App() {
 						>
 							<Label htmlFor="pg-email">Email address</Label>
 							<Input id="pg-email" placeholder="you@example.com" />
+						</div>
+					</div>
+				</Section>
+
+				<Section
+					title="Textarea"
+					description="Multi-line field sharing the input's border, focus ring, and states."
+				>
+					<div className="pg-panel">
+						<div style={{ display: "grid", gap: "0.75rem", maxWidth: "28rem" }}>
+							<Textarea placeholder="Leave a note…" />
+							<Textarea defaultValue="Prefilled multi-line content." disabled />
 						</div>
 					</div>
 				</Section>
