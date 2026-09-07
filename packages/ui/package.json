@@ -144,6 +144,15 @@
       "import": "./dist/dialog.js",
       "default": "./dist/dialog.js"
     },
+    "./drawer": {
+      "dev-source": {
+        "types": "./src/components/drawer.tsx",
+        "default": "./src/drawer.ts"
+      },
+      "types": "./dist/components/drawer.d.ts",
+      "import": "./dist/drawer.js",
+      "default": "./dist/drawer.js"
+    },
     "./dropdown-menu": {
       "dev-source": {
         "types": "./src/components/dropdown-menu.tsx",
