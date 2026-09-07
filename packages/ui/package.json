@@ -126,6 +126,15 @@
       "import": "./dist/collapsible.js",
       "default": "./dist/collapsible.js"
     },
+    "./context-menu": {
+      "dev-source": {
+        "types": "./src/components/context-menu.tsx",
+        "default": "./src/context-menu.ts"
+      },
+      "types": "./dist/components/context-menu.d.ts",
+      "import": "./dist/context-menu.js",
+      "default": "./dist/context-menu.js"
+    },
     "./dialog": {
       "dev-source": {
         "types": "./src/components/dialog.tsx",
