@@ -189,6 +189,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./pagination": {
+      "dev-source": {
+        "types": "./src/components/pagination.tsx",
+        "default": "./src/pagination.ts"
+      },
+      "types": "./dist/components/pagination.d.ts",
+      "import": "./dist/pagination.js",
+      "default": "./dist/pagination.js"
+    },
     "./popover": {
       "dev-source": {
         "types": "./src/components/popover.tsx",
