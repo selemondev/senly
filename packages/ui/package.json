@@ -153,6 +153,15 @@
       "import": "./dist/dropdown-menu.js",
       "default": "./dist/dropdown-menu.js"
     },
+    "./field": {
+      "dev-source": {
+        "types": "./src/components/field.tsx",
+        "default": "./src/field.ts"
+      },
+      "types": "./dist/components/field.d.ts",
+      "import": "./dist/field.js",
+      "default": "./dist/field.js"
+    },
     "./hover-card": {
       "dev-source": {
         "types": "./src/components/hover-card.tsx",
