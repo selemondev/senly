@@ -216,6 +216,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./input-otp": {
+      "dev-source": {
+        "types": "./src/components/input-otp.tsx",
+        "default": "./src/input-otp.ts"
+      },
+      "types": "./dist/components/input-otp.d.ts",
+      "import": "./dist/input-otp.js",
+      "default": "./dist/input-otp.js"
+    },
     "./kbd": {
       "dev-source": {
         "types": "./src/components/kbd.tsx",
