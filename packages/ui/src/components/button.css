@@ -42,7 +42,7 @@
 }
 
 :where(.senly-button:focus-visible) {
-	outline: 2px solid var(--senly-color-ring, #c64200);
+	outline: 2px solid var(--senly-color-ring, #ff5800);
 	outline-offset: 2px;
 }
 
@@ -84,7 +84,7 @@
 }
 
 :where(.senly-button--outline) {
-	border-color: var(--senly-color-input, #7c7671);
+	border-color: var(--senly-color-input, #dcd9d6);
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #141312);
 	box-shadow: var(--senly-shadow-hairline, 0 0 0 1px rgb(20 19 18 / 6%));
@@ -195,7 +195,7 @@
 }
 
 :where(.senly-button:disabled) {
-	border-color: var(--senly-color-border, #dbd9d8);
+	border-color: var(--senly-color-border, #e8e6e4);
 	background-color: var(--senly-color-muted, #efeeed);
 	color: var(--senly-color-disabled-foreground, #6c6b6a);
 	box-shadow: none;

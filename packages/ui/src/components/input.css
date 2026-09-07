@@ -4,7 +4,7 @@
 	width: 100%;
 	min-width: 0;
 	height: 2rem;
-	border: 1px solid var(--senly-color-input, #7c7671);
+	border: 1px solid var(--senly-color-input, #dcd9d6);
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background-color: var(--senly-color-card, #ffffff);
 	background-clip: padding-box;
@@ -28,9 +28,9 @@
 }
 
 :where(.senly-input:focus-visible) {
-	border-color: var(--senly-color-ring, #c64200);
+	border-color: var(--senly-color-ring, #ff5800);
 	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #c64200) 24%, transparent);
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
 :where(.senly-input[aria-invalid="true"]) {
