@@ -19,6 +19,7 @@ import {
 	stkQueryRequestSchema,
 	transactionStatusQueryRequestSchema,
 } from "./contracts";
+import { resolveSecurityCredential } from "./security-credential";
 import type {
 	C2BRegisterUrlsRequest,
 	C2BRegisterUrlsResponse,
@@ -260,8 +261,7 @@ export const createDarajaClient = (config?: {
 		const urls = resolveTransactionStatusUrls(config?.baseURL, input);
 		const payload = {
 			Initiator: input.initiator ?? ENV.DARAJA_INITIATOR_NAME,
-			SecurityCredential:
-				input.security_credential ?? ENV.DARAJA_SECURITY_CREDENTIAL,
+			SecurityCredential: resolveSecurityCredential(input.security_credential),
 			CommandID: "TransactionStatusQuery",
 			TransactionID: input.transaction_id ?? "",
 			OriginalConversationID: input.original_conversation_id ?? "",
@@ -320,7 +320,7 @@ export const createDarajaClient = (config?: {
 
 		const payload = {
 			Initiator: ENV.DARAJA_INITIATOR_NAME,
-			SecurityCredential: ENV.DARAJA_SECURITY_CREDENTIAL,
+			SecurityCredential: resolveSecurityCredential(),
 			CommandID: "TransactionReversal",
 			TransactionID: input.transaction_id,
 			// Internal amounts are minor units (cents); M-PESA takes whole shillings.

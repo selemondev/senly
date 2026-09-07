@@ -20,9 +20,13 @@ export const environmentSchema = z.object({
 	DARAJA_CONSUMER_SECRET: requiredSecret,
 	DARAJA_BUSINESS_SHORT_CODE: requiredSecret,
 	DARAJA_PASS_KEY: requiredSecret,
-	// Reversal (refund) credentials — optional, but non-empty when provided.
+	// Money-out (reversal/refund/status/balance) credentials — optional, but
+	// non-empty when provided. The security credential is either supplied
+	// pre-encrypted (DARAJA_SECURITY_CREDENTIAL) or generated at call time from
+	// the plaintext initiator password (DARAJA_INITIATOR_PASSWORD).
 	DARAJA_INITIATOR_NAME: requiredSecret.optional(),
 	DARAJA_SECURITY_CREDENTIAL: requiredSecret.optional(),
+	DARAJA_INITIATOR_PASSWORD: requiredSecret.optional(),
 	// Optional integrations / callback base URL — non-empty when provided.
 	RESEND_API_KEY: requiredSecret.optional(),
 	SENLY_URL: requiredSecret.optional(),
@@ -62,18 +66,23 @@ export const validateEnvironment = (
 	}
 
 	// Money-out credentials are a pair: reversals/refunds, transaction status, and
-	// account balance all need BOTH the initiator and the security credential.
+	// account balance all need BOTH the initiator name AND a security credential —
+	// the latter supplied pre-encrypted (DARAJA_SECURITY_CREDENTIAL) or derived at
+	// call time from the plaintext initiator password (DARAJA_INITIATOR_PASSWORD).
 	// A half-configured pair passes the field checks but fails at the first refund
 	// (2001) deep in a money op — flag it at boot instead.
 	const hasInitiator = Boolean(source.DARAJA_INITIATOR_NAME?.trim());
-	const hasCredential = Boolean(source.DARAJA_SECURITY_CREDENTIAL?.trim());
+	const hasCredential =
+		Boolean(source.DARAJA_SECURITY_CREDENTIAL?.trim()) ||
+		Boolean(source.DARAJA_INITIATOR_PASSWORD?.trim());
 	if (hasInitiator !== hasCredential) {
 		issues.push({
 			variable: hasInitiator
 				? "DARAJA_SECURITY_CREDENTIAL"
 				: "DARAJA_INITIATOR_NAME",
-			message:
-				"must be set together with the other money-out credential (both are required for refunds/reversals/transaction status/account balance)",
+			message: hasInitiator
+				? "requires a security credential: set DARAJA_SECURITY_CREDENTIAL (pre-encrypted) or DARAJA_INITIATOR_PASSWORD (encrypted at call time) for refunds/reversals/transaction status/account balance"
+				: "must be set together with the money-out security credential (both are required for refunds/reversals/transaction status/account balance)",
 		});
 	}
 
