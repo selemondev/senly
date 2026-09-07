@@ -1,0 +1,18 @@
+:where(.senly-kbd) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.125rem;
+	min-width: 1.25rem;
+	height: 1.25rem;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background-color: var(--senly-color-muted, #efeeed);
+	padding: 0 0.3125rem;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	font-family: var(--senly-font-mono, monospace);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
+	box-shadow: inset 0 -1px 0 rgb(20 19 18 / 8%);
+}
