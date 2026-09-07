@@ -147,6 +147,26 @@ describe("validateEnvironment (F7)", () => {
 				"DARAJA_INITIATOR_NAME",
 			);
 		});
+
+		it("accepts the initiator password as the credential half", () => {
+			const result = validateEnvironment({
+				...validEnvironment(),
+				DARAJA_INITIATOR_NAME: "apiop",
+				DARAJA_INITIATOR_PASSWORD: "plaintext-pass",
+			});
+			expect(result.ok).toBe(true);
+		});
+
+		it("flags the missing initiator name when only the password is set", () => {
+			const result = validateEnvironment({
+				...validEnvironment(),
+				DARAJA_INITIATOR_PASSWORD: "plaintext-pass",
+			});
+			expect(result.ok).toBe(false);
+			expect(result.issues.map((i) => i.variable)).toContain(
+				"DARAJA_INITIATOR_NAME",
+			);
+		});
 	});
 
 	describe("production SENLY_URL callback base (#10)", () => {
