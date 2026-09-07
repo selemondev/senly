@@ -1,0 +1,15 @@
+:where(.senly-aspect-ratio) {
+	position: relative;
+	width: 100%;
+	overflow: hidden;
+}
+
+:where(.senly-aspect-ratio > *) {
+	width: 100%;
+	height: 100%;
+}
+
+:where(.senly-aspect-ratio > img),
+:where(.senly-aspect-ratio > video) {
+	object-fit: cover;
+}
