@@ -396,6 +396,15 @@
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
     },
+    "./toast": {
+      "dev-source": {
+        "types": "./src/components/toast.tsx",
+        "default": "./src/toast.ts"
+      },
+      "types": "./dist/components/toast.d.ts",
+      "import": "./dist/toast.js",
+      "default": "./dist/toast.js"
+    },
     "./toggle": {
       "dev-source": {
         "types": "./src/components/toggle.tsx",
