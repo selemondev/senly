@@ -1,0 +1,169 @@
+"use client";
+
+import { Select as SelectPrimitive } from "@base-ui/react/select";
+import type { ComponentPropsWithoutRef } from "react";
+import { forwardRef } from "react";
+import { cn } from "../lib/utils";
+
+function ChevronIcon() {
+	return (
+		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+			<path
+				d="m4 6 4 4 4-4"
+				stroke="currentColor"
+				strokeWidth="1.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+function CheckIcon() {
+	return (
+		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+			<path
+				d="M13 4.5 6.5 11 3.5 8"
+				stroke="currentColor"
+				strokeWidth="2"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+type SelectProps = ComponentPropsWithoutRef<typeof SelectPrimitive.Root>;
+
+function Select(props: SelectProps) {
+	return <SelectPrimitive.Root {...props} />;
+}
+
+const SelectValue = forwardRef<
+	HTMLSpanElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.Value>
+>(function SelectValue(props, ref) {
+	return (
+		<SelectPrimitive.Value ref={ref} data-slot="select-value" {...props} />
+	);
+});
+
+const SelectTrigger = forwardRef<
+	HTMLButtonElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
+>(function SelectTrigger({ className, children, ...props }, ref) {
+	return (
+		<SelectPrimitive.Trigger
+			ref={ref}
+			data-slot="select-trigger"
+			className={cn("senly-select-trigger", className)}
+			{...props}
+		>
+			{children}
+			<SelectPrimitive.Icon className="senly-select-trigger__icon">
+				<ChevronIcon />
+			</SelectPrimitive.Icon>
+		</SelectPrimitive.Trigger>
+	);
+});
+
+type SelectContentProps = ComponentPropsWithoutRef<
+	typeof SelectPrimitive.Popup
+> & {
+	side?: SelectPrimitive.Positioner.Props["side"];
+	align?: SelectPrimitive.Positioner.Props["align"];
+	sideOffset?: number;
+};
+
+const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(
+	function SelectContent(
+		{ className, side = "bottom", align = "start", sideOffset = 6, ...props },
+		ref,
+	) {
+		return (
+			<SelectPrimitive.Portal>
+				<SelectPrimitive.Positioner
+					side={side}
+					align={align}
+					sideOffset={sideOffset}
+					alignItemWithTrigger={false}
+				>
+					<SelectPrimitive.Popup
+						ref={ref}
+						data-slot="select-content"
+						className={cn("senly-select", className)}
+						{...props}
+					/>
+				</SelectPrimitive.Positioner>
+			</SelectPrimitive.Portal>
+		);
+	},
+);
+
+const SelectItem = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.Item>
+>(function SelectItem({ className, children, ...props }, ref) {
+	return (
+		<SelectPrimitive.Item
+			ref={ref}
+			data-slot="select-item"
+			className={cn("senly-select__item", className)}
+			{...props}
+		>
+			<SelectPrimitive.ItemIndicator className="senly-select__item-indicator">
+				<CheckIcon />
+			</SelectPrimitive.ItemIndicator>
+			<SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+		</SelectPrimitive.Item>
+	);
+});
+
+const SelectGroup = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.Group>
+>(function SelectGroup(props, ref) {
+	return (
+		<SelectPrimitive.Group ref={ref} data-slot="select-group" {...props} />
+	);
+});
+
+const SelectLabel = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.GroupLabel>
+>(function SelectLabel({ className, ...props }, ref) {
+	return (
+		<SelectPrimitive.GroupLabel
+			ref={ref}
+			data-slot="select-label"
+			className={cn("senly-select__label", className)}
+			{...props}
+		/>
+	);
+});
+
+const SelectSeparator = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>
+>(function SelectSeparator({ className, ...props }, ref) {
+	return (
+		<SelectPrimitive.Separator
+			ref={ref}
+			data-slot="select-separator"
+			className={cn("senly-select__separator", className)}
+			{...props}
+		/>
+	);
+});
+
+export type { SelectContentProps, SelectProps };
+export {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectLabel,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue,
+};
