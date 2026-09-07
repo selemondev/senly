@@ -1,0 +1,16 @@
+:where(.senly-separator) {
+	flex-shrink: 0;
+	border: none;
+	background-color: var(--senly-color-border, #e8e6e4);
+}
+
+:where(.senly-separator[data-orientation="horizontal"]) {
+	width: 100%;
+	height: 1px;
+}
+
+:where(.senly-separator[data-orientation="vertical"]) {
+	width: 1px;
+	height: 100%;
+	align-self: stretch;
+}
