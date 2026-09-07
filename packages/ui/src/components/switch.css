@@ -1,3 +1,4 @@
+/* Rest control: border, no shadow. */
 :where(.senly-switch) {
 	box-sizing: border-box;
 	display: inline-flex;
@@ -6,17 +7,13 @@
 	width: 1.75rem;
 	height: 1rem;
 	margin: 0;
-	border: none;
+	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
 	border-radius: 999px;
 	padding: 0;
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-foreground, #141312) 22%,
-		transparent
-	);
+	background-color: var(--senly-color-muted, #f0f0f2);
 	cursor: pointer;
 	outline: none;
-	transition-property: background-color, box-shadow;
+	transition-property: background-color, border-color, box-shadow;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -24,34 +21,45 @@
 	);
 }
 
+:where(.senly-switch:hover:not(:disabled, [data-checked])) {
+	background-color: var(--senly-color-raised, #e6e6ea);
+}
+
+/* Checked: primary fill, white thumb. */
 :where(.senly-switch[data-checked]) {
-	background-color: var(--senly-color-primary, #ff5800);
+	border-color: var(--senly-color-primary-border, #c94600);
+	background-color: var(--senly-color-primary, #e04e00);
 }
 
 :where(.senly-switch:focus-visible) {
+	border-color: var(--senly-color-ring, #ff5800);
 	box-shadow: 0 0 0 3px
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
+/* Disabled: opacity only, never a fill change. */
 :where(.senly-switch:disabled) {
-	cursor: default;
 	opacity: 0.5;
+	cursor: default;
 }
 
 :where(.senly-switch__thumb) {
+	box-sizing: border-box;
 	display: block;
 	width: 0.75rem;
 	height: 0.75rem;
+	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
 	border-radius: 999px;
 	background-color: var(--senly-color-card, #ffffff);
-	box-shadow: 0 1px 2px rgb(20 19 18 / 25%);
-	translate: 0.125rem 0;
+	translate: 0.0625rem 0;
 	transition: translate var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
 :where(.senly-switch[data-checked] .senly-switch__thumb) {
-	translate: 0.875rem 0;
+	border-color: transparent;
+	background-color: var(--senly-color-primary-foreground, #ffffff);
+	translate: 0.8125rem 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

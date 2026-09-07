@@ -39,7 +39,7 @@
 	border-radius: 999px;
 	background-color: color-mix(
 		in srgb,
-		var(--senly-color-foreground, #141312) 24%,
+		var(--senly-color-foreground, #131316) 24%,
 		transparent
 	);
 }
