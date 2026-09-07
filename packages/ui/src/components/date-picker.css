@@ -1,0 +1,86 @@
+/* Trigger: an Input-shaped rest control. Border, no shadow. */
+:where(.senly-date-picker) {
+	appearance: none;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	min-width: 0;
+	height: 2rem;
+	margin: 0;
+	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-color-card, #ffffff);
+	background-clip: padding-box;
+	padding: 0 0.75rem;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-base, 0.875rem);
+	font-weight: 400;
+	line-height: 1;
+	letter-spacing: var(--senly-tracking, -0.01em);
+	text-align: start;
+	cursor: pointer;
+	outline: none;
+	transition-property: color, border-color, box-shadow;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+:where(.senly-date-picker[data-placeholder]) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-date-picker:focus-visible),
+:where(.senly-date-picker[data-popup-open]) {
+	border-color: var(--senly-color-ring, #ff5800);
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+:where(.senly-date-picker[aria-invalid="true"]) {
+	border-color: var(--senly-color-destructive, #d92d20);
+}
+
+:where(.senly-date-picker[aria-invalid="true"]:focus-visible),
+:where(.senly-date-picker[aria-invalid="true"][data-popup-open]) {
+	border-color: var(--senly-color-destructive, #d92d20);
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+}
+
+/* Disabled: opacity only, never a fill change. */
+:where(.senly-date-picker:disabled) {
+	opacity: 0.5;
+	cursor: default;
+}
+
+:where(.senly-date-picker__glyph) {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-date-picker__value) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Floating card: the popover surface already carries the Clerk edge. */
+:where(.senly-date-picker__popover) {
+	min-width: 0;
+	padding: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-date-picker) {
+		transition-duration: 0.01ms;
+	}
+}
