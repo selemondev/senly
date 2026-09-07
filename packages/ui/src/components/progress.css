@@ -1,0 +1,27 @@
+:where(.senly-progress) {
+	position: relative;
+	width: 100%;
+}
+
+:where(.senly-progress__track) {
+	position: relative;
+	width: 100%;
+	height: 0.5rem;
+	overflow: hidden;
+	border-radius: 999px;
+	background-color: var(--senly-color-muted, #efeeed);
+}
+
+:where(.senly-progress__indicator) {
+	height: 100%;
+	border-radius: 999px;
+	background-color: var(--senly-color-primary, #ff5800);
+	transition: width var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-progress__indicator) {
+		transition-duration: 0.01ms;
+	}
+}
