@@ -9,6 +9,9 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@senly/ui/combobox";
+import { DatePicker } from "@senly/ui/date-picker";
+import type { DateRange } from "@senly/ui/date-range-picker";
+import { DateRangePicker } from "@senly/ui/date-range-picker";
 import {
 	Field,
 	FieldControl,
@@ -638,14 +641,50 @@ function CalendarDemo() {
 	);
 }
 
+function DateRangePickerDemo() {
+	const [range, setRange] = useState<DateRange>({ from: undefined });
+	return (
+		<Stack maxWidth="28rem">
+			<DateRangePicker value={range} onChange={setRange} />
+			<span style={{ fontSize: "0.8125rem" }}>
+				Range:{" "}
+				<code>
+					{range.from ? range.from.toDateString() : "—"} →{" "}
+					{range.to ? range.to.toDateString() : "—"}
+				</code>
+			</span>
+		</Stack>
+	);
+}
+
+function DatePickerDemo() {
+	const [date, setDate] = useState<Date | undefined>();
+	return (
+		<Stack maxWidth="16rem">
+			<DatePicker value={date} onChange={setDate} />
+			<DatePicker defaultValue={new Date()} />
+			<DatePicker disabled />
+			<span style={{ fontSize: "0.8125rem" }}>
+				Selected: <code>{date ? date.toDateString() : "none"}</code>
+			</span>
+		</Stack>
+	);
+}
+
 function CalendarSection() {
 	return (
 		<Section
 			title="Calendar"
-			description="react-day-picker wrapped with senly-calendar styles; single-select controlled."
+			description="react-day-picker wrapped with senly-calendar styles; single-select controlled, the DateRangePicker with start/end fields and presets, and the popover DatePicker."
 		>
-			<Panel>
+			<Panel label="Single">
 				<CalendarDemo />
+			</Panel>
+			<Panel label="Date range">
+				<DateRangePickerDemo />
+			</Panel>
+			<Panel label="Date picker">
+				<DatePickerDemo />
 			</Panel>
 		</Section>
 	);
