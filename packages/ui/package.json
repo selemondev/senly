@@ -126,6 +126,15 @@
       "import": "./dist/collapsible.js",
       "default": "./dist/collapsible.js"
     },
+    "./context-menu": {
+      "dev-source": {
+        "types": "./src/components/context-menu.tsx",
+        "default": "./src/context-menu.ts"
+      },
+      "types": "./dist/components/context-menu.d.ts",
+      "import": "./dist/context-menu.js",
+      "default": "./dist/context-menu.js"
+    },
     "./dialog": {
       "dev-source": {
         "types": "./src/components/dialog.tsx",
@@ -144,6 +153,15 @@
       "import": "./dist/dropdown-menu.js",
       "default": "./dist/dropdown-menu.js"
     },
+    "./hover-card": {
+      "dev-source": {
+        "types": "./src/components/hover-card.tsx",
+        "default": "./src/hover-card.ts"
+      },
+      "types": "./dist/components/hover-card.d.ts",
+      "import": "./dist/hover-card.js",
+      "default": "./dist/hover-card.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
@@ -153,6 +171,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./kbd": {
+      "dev-source": {
+        "types": "./src/components/kbd.tsx",
+        "default": "./src/kbd.ts"
+      },
+      "types": "./dist/components/kbd.d.ts",
+      "import": "./dist/kbd.js",
+      "default": "./dist/kbd.js"
+    },
     "./label": {
       "dev-source": {
         "types": "./src/components/label.tsx",
@@ -161,6 +188,15 @@
       "types": "./dist/components/label.d.ts",
       "import": "./dist/label.js",
       "default": "./dist/label.js"
+    },
+    "./pagination": {
+      "dev-source": {
+        "types": "./src/components/pagination.tsx",
+        "default": "./src/pagination.ts"
+      },
+      "types": "./dist/components/pagination.d.ts",
+      "import": "./dist/pagination.js",
+      "default": "./dist/pagination.js"
     },
     "./popover": {
       "dev-source": {
@@ -188,6 +224,15 @@
       "types": "./dist/components/radio-group.d.ts",
       "import": "./dist/radio-group.js",
       "default": "./dist/radio-group.js"
+    },
+    "./scroll-area": {
+      "dev-source": {
+        "types": "./src/components/scroll-area.tsx",
+        "default": "./src/scroll-area.ts"
+      },
+      "types": "./dist/components/scroll-area.d.ts",
+      "import": "./dist/scroll-area.js",
+      "default": "./dist/scroll-area.js"
     },
     "./select": {
       "dev-source": {
@@ -269,6 +314,24 @@
       "types": "./dist/components/toggle.d.ts",
       "import": "./dist/toggle.js",
       "default": "./dist/toggle.js"
+    },
+    "./toggle-group": {
+      "dev-source": {
+        "types": "./src/components/toggle-group.tsx",
+        "default": "./src/toggle-group.ts"
+      },
+      "types": "./dist/components/toggle-group.d.ts",
+      "import": "./dist/toggle-group.js",
+      "default": "./dist/toggle-group.js"
+    },
+    "./toolbar": {
+      "dev-source": {
+        "types": "./src/components/toolbar.tsx",
+        "default": "./src/toolbar.ts"
+      },
+      "types": "./dist/components/toolbar.d.ts",
+      "import": "./dist/toolbar.js",
+      "default": "./dist/toolbar.js"
     },
     "./tooltip": {
       "dev-source": {
