@@ -27,4 +27,17 @@ radii, and calm cubic-bezier transitions — anchored on the Senly brand token
 | `--shadow-hairline` / `--shadow-card` / `--shadow-raised` | — | layered elevation |
 | `--ease-control`        | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing        |
 
-Preview them in `apps/ui-playground`.
+## State recipes (verified against the reference product UI, light + dark)
+
+- **Rest edge**: 1px hairline ring (~7–11% ink) - `--border` / `--input` /
+  `--shadow-hairline`. Dark mode flips the ink to white at the same opacity.
+- **Focus**: the edge strengthens and a soft 3px halo appears at low opacity -
+  `0 0 0 3px color-mix(ring 24%)`. The reference uses a neutral-ink halo; Senly
+  intentionally tints it with the brand hue (`--ring: #ff5800`). Every control,
+  including buttons, uses the same halo - never a hard outline.
+- **Raised (primary) surfaces**: brand fill + `inset 0 1px white/10%` +
+  `0 1px 3px ink/20%` (`--shadow-raised`).
+- **Controls**: ~2rem tall, 6px radius, weight 500 labels, 400 inputs.
+
+Preview them in `apps/ui-playground` - every component renders light and dark
+side by side (A/B split), and portaled surfaces follow the pane you interact with.
