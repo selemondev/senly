@@ -1,6 +1,7 @@
 :where(.senly-carousel) {
 	position: relative;
-	font-family: var(--senly-font-sans, sans-serif);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 }
 
 :where(.senly-carousel__viewport) {
@@ -30,6 +31,7 @@
 	padding-left: 0;
 }
 
+/* Rest control: border, no shadow. */
 :where(.senly-carousel__button) {
 	position: absolute;
 	top: 50%;
@@ -38,11 +40,10 @@
 	justify-content: center;
 	width: 2rem;
 	height: 2rem;
-	border: 1px solid var(--senly-color-input, #dcd9d6);
+	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
 	border-radius: 999px;
 	background-color: var(--senly-color-card, #ffffff);
-	color: var(--senly-color-foreground, #141312);
-	box-shadow: var(--senly-shadow-hairline, 0 0 0 1px rgb(20 19 18 / 6%));
+	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
 	outline: none;
 	translate: 0 -50%;
@@ -84,7 +85,7 @@
 }
 
 :where(.senly-carousel__button:hover:not(:disabled)) {
-	background-color: var(--senly-color-muted, #efeeed);
+	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
 :where(.senly-carousel__button:focus-visible) {
@@ -92,10 +93,10 @@
 		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
+/* Disabled: opacity only, never a fill change. */
 :where(.senly-carousel__button:disabled) {
-	color: var(--senly-color-disabled-foreground, #6c6b6a);
-	cursor: default;
 	opacity: 0.5;
+	cursor: default;
 }
 
 :where(.senly-carousel__button svg) {

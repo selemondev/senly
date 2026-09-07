@@ -1,14 +1,18 @@
 :where(.senly-badge) {
+	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
 	gap: 0.25rem;
+	height: 1.25rem;
 	border: 1px solid transparent;
 	border-radius: var(--senly-radius-small, 0.25rem);
-	padding: 0.0625rem 0.4375rem;
-	font-family: var(--senly-font-sans, sans-serif);
-	font-size: 0.6875rem;
+	padding: 0 0.5rem;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
+	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
-	line-height: 1.45;
+	line-height: var(--senly-leading-sm, 1rem);
 	white-space: nowrap;
 	user-select: none;
 }
@@ -19,23 +23,35 @@
 	pointer-events: none;
 }
 
+/* Primary fill: brand fill, white ink, raised. */
 :where(.senly-badge--default) {
-	border-color: var(--senly-color-primary-border, #c64200);
-	background-color: var(--senly-color-primary, #ff5800);
-	color: var(--senly-color-primary-foreground, #141312);
+	border-color: var(--senly-color-primary-border, #c94600);
+	background-color: var(--senly-color-primary, #e04e00);
+	color: var(--senly-color-primary-foreground, #ffffff);
+	box-shadow: var(
+		--senly-shadow-raised,
+		inset 0 1px 0 rgb(255 255 255 / 12%),
+		0 1px 2px rgb(19 19 22 / 16%)
+	);
 }
 
 :where(.senly-badge--secondary) {
-	background-color: var(--senly-color-secondary, #efeeed);
-	color: var(--senly-color-secondary-foreground, #141312);
+	background-color: var(--senly-color-muted, #f0f0f2);
+	color: var(--senly-color-foreground, #131316);
 }
 
+/* Static surface: border, no shadow. */
 :where(.senly-badge--outline) {
-	border-color: var(--senly-color-border, #e8e6e4);
-	color: var(--senly-color-foreground, #141312);
+	border-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+	color: var(--senly-color-foreground, #131316);
 }
 
 :where(.senly-badge--destructive) {
-	background-color: var(--senly-color-destructive, #cc272e);
+	background-color: var(--senly-color-destructive, #d92d20);
 	color: var(--senly-color-destructive-foreground, #ffffff);
+	box-shadow: var(
+		--senly-shadow-raised,
+		inset 0 1px 0 rgb(255 255 255 / 12%),
+		0 1px 2px rgb(19 19 22 / 16%)
+	);
 }

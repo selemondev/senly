@@ -52,10 +52,13 @@ const css = await Bun.build({
 });
 if (!css.success) fail("component css", css.logs);
 
+// The font `@import` stays a bare specifier so the consumer's bundler resolves
+// the woff2 files from node_modules instead of inlining broken relative URLs.
 const tokens = await Bun.build({
 	entrypoints: [`${root}src/styles/tokens.css`],
 	outdir: `${root}dist`,
 	minify: true,
+	external: ["@fontsource-variable/*"],
 });
 if (!tokens.success) fail("tokens css", tokens.logs);
 

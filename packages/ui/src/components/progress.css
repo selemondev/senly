@@ -9,13 +9,13 @@
 	height: 0.5rem;
 	overflow: hidden;
 	border-radius: 999px;
-	background-color: var(--senly-color-muted, #efeeed);
+	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
 :where(.senly-progress__indicator) {
 	height: 100%;
 	border-radius: 999px;
-	background-color: var(--senly-color-primary, #ff5800);
+	background-color: var(--senly-color-primary, #e04e00);
 	transition: width var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }

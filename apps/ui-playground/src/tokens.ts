@@ -11,16 +11,16 @@ export interface Swatch {
  * recolored around it.
  */
 export const senlyPalette: Swatch[] = [
-	{ name: "brand / primary", value: "#ff5800" },
-	{ name: "primary hover", value: "#e34e00" },
-	{ name: "primary border", value: "#c64200" },
-	{ name: "foreground", value: "#141312" },
-	{ name: "background", value: "#f7f7f7" },
+	{ name: "brand (accent)", value: "#ff5800" },
+	{ name: "primary (fill)", value: "#e04e00" },
+	{ name: "primary hover", value: "#c94600" },
+	{ name: "foreground", value: "#131316" },
+	{ name: "muted foreground", value: "#5f5f6f" },
+	{ name: "background", value: "#f7f7f8" },
 	{ name: "card", value: "#ffffff" },
-	{ name: "secondary", value: "#efeeed" },
-	{ name: "muted foreground", value: "#655f5a" },
-	{ name: "border", value: "#e8e6e4" },
-	{ name: "destructive", value: "#cc272e" },
+	{ name: "muted", value: "#f0f0f2" },
+	{ name: "raised", value: "#e6e6ea" },
+	{ name: "destructive", value: "#d92d20" },
 ];
 
 const brandingColors = (senlyBrandingProfile.colors ?? {}) as Record<
