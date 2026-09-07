@@ -1,0 +1,88 @@
+:where(.senly-accordion) {
+	display: flex;
+	flex-direction: column;
+	border-top: 1px solid var(--senly-color-border, #e8e6e4);
+	font-family: var(--senly-font-sans, sans-serif);
+}
+
+:where(.senly-accordion__item) {
+	border-bottom: 1px solid var(--senly-color-border, #e8e6e4);
+}
+
+:where(.senly-accordion__header) {
+	margin: 0;
+}
+
+:where(.senly-accordion__trigger) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	width: 100%;
+	border: none;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: transparent;
+	padding: 0.875rem 0.25rem;
+	color: var(--senly-color-foreground, #141312);
+	font-family: inherit;
+	font-size: 0.875rem;
+	font-weight: 500;
+	line-height: 1.4;
+	text-align: left;
+	cursor: pointer;
+	outline: none;
+	transition-property: color;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+:where(.senly-accordion__trigger:focus-visible) {
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+:where(.senly-accordion__icon) {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	transition: transform var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+:where(.senly-accordion__icon svg) {
+	width: 1rem;
+	height: 1rem;
+}
+
+:where(.senly-accordion__item[data-open] .senly-accordion__icon) {
+	transform: rotate(180deg);
+}
+
+:where(.senly-accordion__panel) {
+	overflow: hidden;
+	height: var(--accordion-panel-height);
+	transition: height var(--senly-duration-control, 150ms)
+		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+}
+
+:where(.senly-accordion__panel[data-starting-style]),
+:where(.senly-accordion__panel[data-ending-style]) {
+	height: 0;
+}
+
+:where(.senly-accordion__panel-inner) {
+	padding: 0 0.25rem 1rem;
+	color: var(--senly-color-muted-foreground, #655f5a);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-accordion__icon),
+	:where(.senly-accordion__panel) {
+		transition-duration: 0.01ms;
+	}
+}
