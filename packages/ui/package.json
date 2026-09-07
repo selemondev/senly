@@ -99,6 +99,15 @@
       "import": "./dist/button.js",
       "default": "./dist/button.js"
     },
+    "./calendar": {
+      "dev-source": {
+        "types": "./src/components/calendar.tsx",
+        "default": "./src/calendar.ts"
+      },
+      "types": "./dist/components/calendar.d.ts",
+      "import": "./dist/calendar.js",
+      "default": "./dist/calendar.js"
+    },
     "./card": {
       "dev-source": {
         "types": "./src/components/card.tsx",
@@ -117,6 +126,15 @@
       "import": "./dist/carousel.js",
       "default": "./dist/carousel.js"
     },
+    "./chart": {
+      "dev-source": {
+        "types": "./src/components/chart.tsx",
+        "default": "./src/chart.ts"
+      },
+      "types": "./dist/components/chart.d.ts",
+      "import": "./dist/chart.js",
+      "default": "./dist/chart.js"
+    },
     "./checkbox": {
       "dev-source": {
         "types": "./src/components/checkbox.tsx",
@@ -134,6 +152,15 @@
       "types": "./dist/components/collapsible.d.ts",
       "import": "./dist/collapsible.js",
       "default": "./dist/collapsible.js"
+    },
+    "./combobox": {
+      "dev-source": {
+        "types": "./src/components/combobox.tsx",
+        "default": "./src/combobox.ts"
+      },
+      "types": "./dist/components/combobox.d.ts",
+      "import": "./dist/combobox.js",
+      "default": "./dist/combobox.js"
     },
     "./context-menu": {
       "dev-source": {
@@ -198,6 +225,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./input-otp": {
+      "dev-source": {
+        "types": "./src/components/input-otp.tsx",
+        "default": "./src/input-otp.ts"
+      },
+      "types": "./dist/components/input-otp.d.ts",
+      "import": "./dist/input-otp.js",
+      "default": "./dist/input-otp.js"
+    },
     "./kbd": {
       "dev-source": {
         "types": "./src/components/kbd.tsx",
@@ -215,6 +251,24 @@
       "types": "./dist/components/label.d.ts",
       "import": "./dist/label.js",
       "default": "./dist/label.js"
+    },
+    "./menubar": {
+      "dev-source": {
+        "types": "./src/components/menubar.tsx",
+        "default": "./src/menubar.ts"
+      },
+      "types": "./dist/components/menubar.d.ts",
+      "import": "./dist/menubar.js",
+      "default": "./dist/menubar.js"
+    },
+    "./navigation-menu": {
+      "dev-source": {
+        "types": "./src/components/navigation-menu.tsx",
+        "default": "./src/navigation-menu.ts"
+      },
+      "types": "./dist/components/navigation-menu.d.ts",
+      "import": "./dist/navigation-menu.js",
+      "default": "./dist/navigation-menu.js"
     },
     "./number-field": {
       "dev-source": {
@@ -306,6 +360,15 @@
       "import": "./dist/sheet.js",
       "default": "./dist/sheet.js"
     },
+    "./sidebar": {
+      "dev-source": {
+        "types": "./src/components/sidebar.tsx",
+        "default": "./src/sidebar.ts"
+      },
+      "types": "./dist/components/sidebar.d.ts",
+      "import": "./dist/sidebar.js",
+      "default": "./dist/sidebar.js"
+    },
     "./skeleton": {
       "dev-source": {
         "types": "./src/components/skeleton.tsx",
@@ -359,6 +422,15 @@
       "types": "./dist/components/textarea.d.ts",
       "import": "./dist/textarea.js",
       "default": "./dist/textarea.js"
+    },
+    "./toast": {
+      "dev-source": {
+        "types": "./src/components/toast.tsx",
+        "default": "./src/toast.ts"
+      },
+      "types": "./dist/components/toast.d.ts",
+      "import": "./dist/toast.js",
+      "default": "./dist/toast.js"
     },
     "./toggle": {
       "dev-source": {
