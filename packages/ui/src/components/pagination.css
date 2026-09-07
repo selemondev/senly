@@ -63,6 +63,7 @@
 	min-width: 2rem;
 	height: 2rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	line-height: 1;
 }
 
 :where(.senly-pagination__link svg) {
