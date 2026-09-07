@@ -99,6 +99,15 @@
       "import": "./dist/checkbox.js",
       "default": "./dist/checkbox.js"
     },
+    "./collapsible": {
+      "dev-source": {
+        "types": "./src/components/collapsible.tsx",
+        "default": "./src/collapsible.ts"
+      },
+      "types": "./dist/components/collapsible.d.ts",
+      "import": "./dist/collapsible.js",
+      "default": "./dist/collapsible.js"
+    },
     "./dialog": {
       "dev-source": {
         "types": "./src/components/dialog.tsx",
