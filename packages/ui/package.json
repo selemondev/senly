@@ -252,6 +252,15 @@
       "import": "./dist/radio-group.js",
       "default": "./dist/radio-group.js"
     },
+    "./resizable": {
+      "dev-source": {
+        "types": "./src/components/resizable.tsx",
+        "default": "./src/resizable.ts"
+      },
+      "types": "./dist/components/resizable.d.ts",
+      "import": "./dist/resizable.js",
+      "default": "./dist/resizable.js"
+    },
     "./scroll-area": {
       "dev-source": {
         "types": "./src/components/scroll-area.tsx",
@@ -446,6 +455,10 @@
     "@base-ui/react": "^1.7.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "embla-carousel-react": "^8.6.0",
+    "react-day-picker": "^10.0.1",
+    "react-resizable-panels": "^4.12.4",
+    "recharts": "^3.10.1",
     "tailwind-merge": "^3.6.0"
   }
 }
