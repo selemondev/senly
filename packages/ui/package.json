@@ -27,6 +27,15 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./alert": {
+      "dev-source": {
+        "types": "./src/components/alert.tsx",
+        "default": "./src/alert.ts"
+      },
+      "types": "./dist/components/alert.d.ts",
+      "import": "./dist/alert.js",
+      "default": "./dist/alert.js"
+    },
     "./badge": {
       "dev-source": {
         "types": "./src/components/badge.tsx",
