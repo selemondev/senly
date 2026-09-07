@@ -54,6 +54,15 @@
       "import": "./dist/card.js",
       "default": "./dist/card.js"
     },
+    "./checkbox": {
+      "dev-source": {
+        "types": "./src/components/checkbox.tsx",
+        "default": "./src/checkbox.ts"
+      },
+      "types": "./dist/components/checkbox.d.ts",
+      "import": "./dist/checkbox.js",
+      "default": "./dist/checkbox.js"
+    },
     "./input": {
       "dev-source": {
         "types": "./src/components/input.tsx",
