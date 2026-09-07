@@ -72,6 +72,15 @@
       "import": "./dist/label.js",
       "default": "./dist/label.js"
     },
+    "./separator": {
+      "dev-source": {
+        "types": "./src/components/separator.tsx",
+        "default": "./src/separator.ts"
+      },
+      "types": "./dist/components/separator.d.ts",
+      "import": "./dist/separator.js",
+      "default": "./dist/separator.js"
+    },
     "./textarea": {
       "dev-source": {
         "types": "./src/components/textarea.tsx",
