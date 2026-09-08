@@ -3,7 +3,15 @@ import { defineTable } from "@senly/schema";
 import { PaymentProviders } from "@senly/shared";
 import { sign } from "@senly/webhooks";
 import { describe, expect, it } from "vitest";
-import { errors, schema, shared, webhooks } from "../src/index.js";
+import {
+	createSenly,
+	createSenlyEndpoint,
+	defineSenlyPlugin,
+	errors,
+	schema,
+	shared,
+	webhooks,
+} from "../src/index.js";
 
 describe("senly package facade", () => {
 	it("exposes the errors package", () => {
@@ -20,5 +28,14 @@ describe("senly package facade", () => {
 
 	it("exposes the webhooks package", () => {
 		expect(webhooks.sign).toBe(sign);
+	});
+
+	it("exposes the SDK entry point", () => {
+		expect(typeof createSenly).toBe("function");
+		expect(typeof createSenlyEndpoint).toBe("function");
+	});
+
+	it("exposes the plugin-authoring toolkit", () => {
+		expect(typeof defineSenlyPlugin).toBe("function");
 	});
 });
