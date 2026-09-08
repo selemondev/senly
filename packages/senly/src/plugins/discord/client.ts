@@ -27,9 +27,8 @@ import type {
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
 
-// Trim a Discord error body to a short, token-free diagnostic. Discord error
-// bodies describe the request failure (code/message), never echo our secrets,
-// but we still cap the length so nothing unbounded lands in a log line.
+// Discord error bodies describe the failure (code/message) and never echo our
+// secrets, but cap the length anyway so nothing unbounded lands in a log.
 const summarizeError = (status: number, body: string): string =>
 	`discord api ${status}: ${body.slice(0, 300)}`;
 
@@ -37,8 +36,7 @@ export const createDiscordClient = (
 	config: CreateDiscordClientConfig = {},
 ): DiscordClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
-	// The platform `fetch` returns a `Response`, which structurally satisfies
-	// `DiscordFetch`; the cast documents that narrowing.
+	// The platform `Response` structurally satisfies the `DiscordFetch` seam.
 	const doFetch: DiscordFetch =
 		config.fetchImpl ?? (fetch as unknown as DiscordFetch);
 
@@ -114,8 +112,8 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 201 Created = member added; 204 No Content = already a member. Both are
-		// success (the delivery is idempotent from the customer's perspective).
+		// 201 = member added; 204 = already a member. Both are success — the
+		// delivery is idempotent from the customer's perspective.
 		if (response.status === 201) return { added: true };
 		if (response.status === 204) return { added: false };
 
@@ -139,7 +137,7 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 No Content on success; already having the role is also 204.
+		// 204 on success; already having the role is also 204.
 		if (response.status === 204) return;
 
 		const body = await response.text();
@@ -162,7 +160,7 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 No Content on success; not having the role is also 204.
+		// 204 on success; not having the role is also 204.
 		if (response.status === 204) return;
 
 		const body = await response.text();
