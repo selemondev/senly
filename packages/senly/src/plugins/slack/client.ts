@@ -24,9 +24,8 @@ import type {
 
 const DEFAULT_API_BASE = "https://slack.com/api";
 
-// Trim a Slack diagnostic to a short, token-free string. Slack's `error` codes
-// (e.g. `channel_not_found`, `not_in_channel`) describe the failure and never
-// echo our secrets, but we still cap length so nothing unbounded lands in a log.
+// Slack's `error` codes describe the failure and never echo our secrets, but
+// cap the length anyway so nothing unbounded lands in a log.
 const summarize = (detail: string): string =>
 	`slack api: ${detail.slice(0, 300)}`;
 
@@ -42,8 +41,7 @@ export const createSlackClient = (
 	config: CreateSlackClientConfig = {},
 ): SlackClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
-	// The platform `fetch` returns a `Response`, which structurally satisfies
-	// `SlackFetch`; the cast documents that narrowing.
+	// The platform `Response` structurally satisfies the `SlackFetch` seam.
 	const doFetch: SlackFetch =
 		config.fetchImpl ?? (fetch as unknown as SlackFetch);
 
@@ -54,8 +52,8 @@ export const createSlackClient = (
 	}): Promise<InviteToChannelResult> => {
 		const form = new URLSearchParams({
 			channel: input.channel,
-			// Slack accepts a comma-separated `emails` list for shared invites; a
-			// single address is just a one-element list.
+			// Slack takes a comma-separated `emails` list for shared invites; a
+			// single address is a one-element list.
 			emails: input.email,
 		});
 
@@ -68,7 +66,7 @@ export const createSlackClient = (
 			body: form.toString(),
 		});
 
-		// Transport-level failure (5xx, network gateway, etc.): no usable envelope.
+		// Transport failure (5xx, gateway, …): no usable envelope.
 		if (!response.ok) {
 			const body = await response.text();
 			throw slackErrors.apiError({
@@ -76,7 +74,7 @@ export const createSlackClient = (
 			});
 		}
 
-		// HTTP 200 but the real outcome lives in the JSON envelope.
+		// HTTP 200, but the real outcome lives in the JSON envelope.
 		const data = (await response.json()) as SlackEnvelope;
 		if (!data.ok) {
 			throw slackErrors.inviteFailed({
