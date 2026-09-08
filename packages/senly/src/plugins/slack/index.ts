@@ -1,17 +1,15 @@
 /**
  * Slack Connect benefit plugin.
  *
- * The SIMPLEST integration Senly ships. When a `SLACK_CONNECT` benefit is
- * granted, the plugin invites the customer's email address (which Senly already
- * holds on the customer record) to a Slack channel via Slack Connect. Because
- * the invite target is an email, there is NO OAuth, no connect endpoint, no
- * token storage, and NO HTTP endpoints at all — only lifecycle hooks and the
- * BullMQ jobs that perform the side-effect outside any DB transaction, so a
- * flaky Slack API can be retried without touching billing correctness.
+ * The simplest integration Senly ships. When a `SLACK_CONNECT` benefit is
+ * granted, the customer's email (already on the customer record) is invited to
+ * a Slack channel via Slack Connect. Because the target is an email, there is
+ * no OAuth, no token storage, and no HTTP endpoints — only lifecycle hooks and
+ * BullMQ jobs, so a flaky Slack API can be retried without touching billing
+ * correctness.
  *
- * SECURITY (owner directive): the Slack `botToken` is config — never persisted,
- * never logged. No customer secrets are stored (no OAuth link), so there is
- * nothing to seal here.
+ * SECURITY (owner directive): the `botToken` is config — never persisted, never
+ * logged. No customer secrets are stored, so there is nothing to seal.
  */
 
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
@@ -45,8 +43,8 @@ export const slack = (options: SlackPluginOptions) => {
 			onBenefitGranted: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.SLACK_CONNECT) return;
 
-				// Ensure a PENDING fulfillment exists (find-or-create). Idempotent: a
-				// re-grant of the same benefit reuses the existing fulfillment row.
+				// Find-or-create: a re-grant of the same benefit reuses the existing
+				// fulfillment row.
 				const existing =
 					await ctx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
 						event.benefitGrantId,
@@ -130,9 +128,8 @@ export const slack = (options: SlackPluginOptions) => {
 					);
 
 					// Permanent failure: without an email there is nowhere to send the
-					// Slack Connect invite, and a retry can't change that. Record FAILED
-					// and RETURN (do NOT rethrow) so we surface it without wedging the
-					// queue on hopeless retries.
+					// invite and a retry can't change that. Record FAILED and return
+					// (do NOT rethrow) so we don't wedge the queue on hopeless retries.
 					if (!customer?.email) {
 						jobCtx.logger.warn(
 							"slack deliver: customer has no email, marking FAILED",
@@ -159,7 +156,7 @@ export const slack = (options: SlackPluginOptions) => {
 									{ error: { message: "customer has no email" } },
 								);
 							} catch {
-								// best-effort: swallow so the no-op return still happens.
+								// swallow: the no-op return must still happen.
 							}
 						}
 						return;
@@ -178,9 +175,9 @@ export const slack = (options: SlackPluginOptions) => {
 							botToken: options.botToken,
 						});
 
-						// Guard the transition (mirrors grant-service) before the CAS. The
-						// response's `status` is the zod string union; cast to the enum
-						// (identical values, already narrowed out of DELIVERED above).
+						// Guard the transition before the CAS. `status` is a string
+						// union; the values match the enum and DELIVERED is excluded
+						// above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -197,8 +194,8 @@ export const slack = (options: SlackPluginOptions) => {
 									external_ref: inviteId,
 								},
 							);
-						// Emit the lifecycle event only when THIS run won the CAS (mirrors
-						// grant-service); a lost race returns null and must not re-emit.
+						// Emit only when THIS run won the CAS; a lost race must not
+						// re-emit.
 						if (delivered) {
 							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
 						}
@@ -215,15 +212,15 @@ export const slack = (options: SlackPluginOptions) => {
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
 							);
-						// Emit only on a winning CAS, and best-effort: a throw from the
-						// emit must never mask the real delivery error we rethrow below.
+						// Emit only on a winning CAS, best-effort: the emit must never
+						// mask the real delivery error we rethrow below.
 						if (failed) {
 							try {
 								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
 									error: { message },
 								});
 							} catch {
-								// best-effort: swallow so the original error still propagates.
+								// swallow: the original error still propagates.
 							}
 						}
 						// Rethrow so BullMQ retries the transient case with backoff.
@@ -233,9 +230,8 @@ export const slack = (options: SlackPluginOptions) => {
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Remove terminal jobs so the fulfillment sweep's re-drive (which
-					// re-enqueues the same stable jobId `slack-deliver:${grantId}` via the
-					// grant hook) is not swallowed by a retained completed run. The
+					// Drop terminal jobs: the sweep re-enqueues the same stable jobId,
+					// and BullMQ dedupes against any retained job of that id. The
 					// fulfillment CAS already prevents double-delivery.
 					removeOnComplete: true,
 					removeOnFail: true,
