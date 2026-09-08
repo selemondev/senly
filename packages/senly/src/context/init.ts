@@ -109,10 +109,10 @@ export const init = async <Options extends SenlyOptions>(
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
 
-	// The tunnel is a plugin (apps/server/src/plugins/tunnel). It announces
-	// its public URL on the runtime bus; core mirrors it onto the context so
-	// provider clients (Daraja callback registration) can consume it without
-	// knowing about the plugin.
+	// The tunnel plugin (src/plugins/tunnel) announces its public URL on the
+	// runtime bus; core mirrors it onto the context so provider clients
+	// (Daraja callback registration) can consume it without knowing about
+	// the plugin.
 	ctx.runtimeEvents.subscribe((event) => {
 		if (event.type === "tunnel.connected") {
 			const url = (event.data as { url?: string } | null)?.url;
