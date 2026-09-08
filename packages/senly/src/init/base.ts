@@ -135,7 +135,7 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
  * ```ts
  * import { createSenly } from "senly";
  * import Redis from "ioredis";
- * import { ioRedisClient } from "senly/redis";
+ * import { ioRedisAdapter } from "senly/redis";
  * import { resendAdapter } from "@senly/email/resend-adapter";
  *
  * const senly = createSenly({
@@ -143,7 +143,7 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
  *   baseURL: "https://api.acme.com",
  *   secret: process.env.SENLY_SECRET,
  *   database: pool,
- *   redis: ioRedisClient({ client: new Redis() }),
+ *   redis: ioRedisAdapter({ client: new Redis() }),
  *
  *   queue: {
  *     webhook: { ttl: { failed: 14 * 86400 } },
