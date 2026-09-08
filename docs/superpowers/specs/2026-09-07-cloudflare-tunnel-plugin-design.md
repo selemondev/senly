@@ -10,7 +10,7 @@ Daraja (Safaricom) requires HTTPS callback URLs. During local development the
 merchant app runs on `localhost`, so callbacks cannot arrive. Senly already
 anticipates the solution: `ctx.tunnelURL` exists on the runtime context
 (`packages/senly/src/init/base.ts`, `context/create-payment-context.ts`) and
-`init.ts` subscribes to the runtime event `tunnel.connected`, mirroring
+`context/init.ts` subscribes to the runtime event `tunnel.connected`, mirroring
 `event.data.url` onto `ctx.tunnelURL`, which `resolveCallbackUrl` consumes to
 build STK Push `CallBackURL`s in development. The tunnel itself is the missing
 half and is built here as a plugin.
@@ -35,31 +35,32 @@ half and is built here as a plugin.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `SENLY_CF_ACCOUNT_ID` | yes | Cloudflare account owning the tunnel |
-| `SENLY_CF_API_TOKEN` | yes | API token with `Cloudflare Tunnel: Edit` (account scope) and `DNS: Edit` (zone scope) |
-| `SENLY_CF_ZONE_NAME` | yes | Zone under which the subdomain is created (e.g. `myapp.dev`) |
-| `SENLY_CF_TUNNEL_NAME` | no | Defaults to `senly-<appName slugified>` |
-| `SENLY_CF_SUBDOMAIN` | no | Overrides the auto-generated subdomain |
+| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID` | yes | Cloudflare account owning the tunnel |
+| `SENLY_TUNNEL_CLOUDFLARE_TOKEN` | yes | API token with `Cloudflare Tunnel: Edit` (account scope) and `DNS: Edit` (zone scope) |
+| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` | yes | Full public hostname routed to the tunnel (e.g. `myapp.dev.mytunnel.com`) |
+| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | no | Tunnel name; defaults to `senly-<appName slugified>` |
+| `SENLY_TUNNEL_CLOUDFLARED_PATH` | no | Explicit `cloudflared` binary path; otherwise PATH lookup, then cached download |
 
 Missing required vars → plugin init fails with a clear error code naming the
 variable.
 
 ## Hostname strategy
 
-Deterministic auto-subdomain: `senly-<appName-slug>.<SENLY_CF_ZONE_NAME>`.
-Same app → same hostname everywhere; DNS CNAME is created once and reused.
-`SENLY_CF_SUBDOMAIN` is the escape hatch for per-environment isolation.
+The user provides the full public hostname (`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`);
+the tunnel name is deterministic (`senly-<appName slugified>` unless
+`SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` overrides it). Same app → same tunnel and
+same hostname everywhere; the DNS CNAME is created once and reused.
 
 ## Stateless reconciliation
 
 The plugin holds no state of its own — Cloudflare is the source of truth and
-all identifiers are deterministic (tunnel name from `appName`, subdomain from
-the zone), so every boot is a pure reconcile against the API:
+all identifiers are deterministic (tunnel name from `appName`, hostname from
+env), so every boot is a pure reconcile against the API:
 
 1. `GET tunnel by name` (reuse, or create if genuinely absent — the tunnel
    object is permanent, so this pins the URL).
 2. `GET tunnel/{id}/token` for the connector token.
-3. Ensure DNS CNAME `<subdomain>` → `<tunnelId>.cfargotunnel.com` (proxied).
+3. Ensure DNS CNAME `<hostname>` → `<tunnelId>.cfargotunnel.com` (proxied).
 
 Three API calls per boot, no schema table, no local state files, and nothing
 to lose or go stale — a wiped database changes nothing.
@@ -94,7 +95,7 @@ defineSenlyPlugin({
 ```
 
 Zero core changes required: the plugin emits the `tunnel.connected` event that
-`init.ts` already consumes. The `status` endpoint lets tooling (future
+`context/init.ts` already consumes. The `status` endpoint lets tooling (future
 dashboard/studio) inspect tunnel state.
 
 ## Error handling

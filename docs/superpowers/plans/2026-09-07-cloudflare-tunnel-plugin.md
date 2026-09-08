@@ -4,7 +4,7 @@
 
 **Goal:** A dev-only `tunnel` plugin that provisions a persistent Cloudflare named tunnel from env vars, runs a supervised `cloudflared` connector, and announces the public URL via the existing `tunnel.connected` runtime event.
 
-**Architecture:** Stateless reconcile against the Cloudflare API every boot (find-or-create tunnel by deterministic name, fetch connector token, ensure proxied CNAME), then spawn/supervise the `cloudflared` binary and emit `tunnel.connected`. Zero core changes — `packages/senly/src/init.ts` already mirrors the event onto `ctx.tunnelURL`.
+**Architecture:** Stateless reconcile against the Cloudflare API every boot (find-or-create tunnel by deterministic name, fetch connector token, ensure proxied CNAME), then spawn/supervise the `cloudflared` binary and emit `tunnel.connected`. Zero core changes — `packages/senly/src/context/init.ts` already mirrors the event onto `ctx.tunnelURL`.
 
 **Tech Stack:** TypeScript, zod, `@senly/std-env`, node:child_process, vitest.
 

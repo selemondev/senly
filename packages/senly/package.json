@@ -17,6 +17,24 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./redis": {
+      "dev-source": {
+        "types": "./src/redis/index.ts",
+        "default": "./dist/redis/index.js"
+      },
+      "types": "./dist/redis/index.d.ts",
+      "import": "./dist/redis/index.js",
+      "default": "./dist/redis/index.js"
+    },
+    "./storage": {
+      "dev-source": {
+        "types": "./src/storage/index.ts",
+        "default": "./dist/storage/index.js"
+      },
+      "types": "./dist/storage/index.d.ts",
+      "import": "./dist/storage/index.js",
+      "default": "./dist/storage/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -81,7 +99,6 @@
     "defu": "^6.1.7",
     "drizzle-orm": "^0.45.2",
     "evlog": "^2.17.0",
-    "ioredis": "^5.10.1",
     "kysely": "^0.28.17",
     "mysql2": "^3.23.2",
     "opossum": "^9.0.0",
@@ -92,11 +109,14 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
+    "@cloudflare/workers-types": "^4.20250121.0",
+    "@opentelemetry/api": "^1.9.1",
     "@types/bun": "^1.4.0",
     "@types/opossum": "^8.1.9",
     "@types/pg": "^8.20.0",
     "fast-check": "^4.8.0",
     "typescript": "7.0.2",
+    "ioredis": "^5.10.1",
     "vitest": "^4.1.11"
   }
 }
