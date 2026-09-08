@@ -1,0 +1,27 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // Validate the emitted public surface: every .d.ts must parse and every
+    // import must resolve against the real exports maps. (skipLibCheck stays
+    // on: full re-typechecking of declarations also re-checks third-party
+    // .d.ts internals — e.g. drizzle-orm — which is noise we don't own.)
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    "incremental": false,
+    // Resolve cross-package imports through each package's real exports map
+    // (dist types), not the dev-source condition that maps them back to src.
+    "customConditions": [],
+    // KNOWN LIMITATION: senly's emitted declarations still reference the
+    // repo-internal "@/core/*" aliases (see the plugin ports), which only
+    // resolve inside this repo. Map them the same way dev-source consumers
+    // do; a publish-ready fix is d.ts bundling or relative imports.
+    "paths": {
+      "@/core/*": ["./packages/senly/src/*"],
+      "@/*": ["./packages/schema/src/*"]
+    }
+  },
+  "include": ["dist-check.d.ts", "packages/*/dist/**/*.d.ts"],
+  "exclude": ["**/node_modules/**"]
+}

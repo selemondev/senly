@@ -8,6 +8,10 @@
     "declarationMap": false,
     "emitDeclarationOnly": true,
     "noEmitOnError": true,
+    // Emit against dependencies' shipped dist types, not their raw dev-source
+    // TS (better-auth's src imports optional packages like @opentelemetry/api
+    // that aren't installed here).
+    "customConditions": [],
     "outDir": "./dist",
     "rootDir": "./src",
     "tsBuildInfoFile": "./node_modules/.cache/ts/publish.tsbuildinfo"
