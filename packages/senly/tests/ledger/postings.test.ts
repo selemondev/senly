@@ -1,5 +1,6 @@
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import { LedgerGroupInvalidError } from "@/core/ledger/ledger-error";
 import {
 	paymentCapturedPosting,
