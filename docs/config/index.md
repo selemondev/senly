@@ -17,67 +17,72 @@ To configure `vitest` itself, add `test` property in your Vite config. You'll al
 If you are not using `vite`, add `defineConfig` imported from `vitest/config` to your config file:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    // ... Specify options here.
-  },
-})
+	test: {
+		// ... Specify options here.
+	},
+});
 ```
 
 If you have a `vite` config already, you can add `/// <reference types="vitest/config" />` to include the `test` types:
 
 ```js [vite.config.js]
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite'
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  test: {
-    // ... Specify options here.
-  },
-})
+	test: {
+		// ... Specify options here.
+	},
+});
 ```
 
 You can retrieve Vitest's default options to expand them if needed:
 
 ```js [vitest.config.js]
-import { configDefaults, defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    exclude: [...configDefaults.exclude, 'packages/template/*'],
-  },
-})
+	test: {
+		exclude: [...configDefaults.exclude, "packages/template/*"],
+	},
+});
 ```
 
 When using a separate `vitest.config.js`, you can also extend Vite's options from another config file if needed:
 
 ```js [vitest.config.js]
-import { defineConfig, mergeConfig } from 'vitest/config'
-import viteConfig from './vite.config'
+import { defineConfig, mergeConfig } from "vitest/config";
+import viteConfig from "./vite.config";
 
-export default mergeConfig(viteConfig, defineConfig({
-  test: {
-    exclude: ['packages/template/*'],
-  },
-}))
+export default mergeConfig(
+	viteConfig,
+	defineConfig({
+		test: {
+			exclude: ["packages/template/*"],
+		},
+	}),
+);
 ```
 
 If your Vite config is defined as a function, you can define the config like this:
 
 ```js [vitest.config.js]
-import { defineConfig, mergeConfig } from 'vitest/config'
-import viteConfig from './vite.config'
+import { defineConfig, mergeConfig } from "vitest/config";
+import viteConfig from "./vite.config";
 
-export default defineConfig(configEnv => mergeConfig(
-  viteConfig(configEnv),
-  defineConfig({
-    test: {
-      exclude: ['packages/template/*'],
-    },
-  })
-))
+export default defineConfig((configEnv) =>
+	mergeConfig(
+		viteConfig(configEnv),
+		defineConfig({
+			test: {
+				exclude: ["packages/template/*"],
+			},
+		}),
+	),
+);
 ```
 
 Since Vitest uses Vite config, you can also use any configuration option from [Vite](https://vitejs.dev/config/). For example, `define` to define global variables, or `resolve.alias` to define aliases - these options should be defined on the top level, _not_ within a `test` property.
