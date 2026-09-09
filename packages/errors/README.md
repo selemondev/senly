@@ -22,12 +22,9 @@ The package uses ECMAScript modules and does not import Node.js built-ins.
 ```ts
 import { ApiError } from "@senly/errors";
 
-throw new ApiError(
-  "Customer not found",
-  "CUSTOMER_NOT_FOUND",
-  404,
-  { customerId: "cus_123" },
-);
+throw new ApiError("Customer not found", "CUSTOMER_NOT_FOUND", 404, {
+	customerId: "cus_123",
+});
 ```
 
 `ApiError` stores the error code, status code, optional context, request ID, and timestamp.
@@ -59,13 +56,13 @@ console.log(error.message);
 
 ## Package exports
 
-| Export | Purpose |
-| --- | --- |
-| `@senly/errors` | Error classes and provider error normalization. |
-| `@senly/errors/types` | Public error contracts and code types. |
-| `@senly/errors/shared` | Error definitions that providers share. |
-| `@senly/errors/utils` | Error initialization and code normalization utilities. |
-| `@senly/errors/base-error-codes` | Stable application error codes and messages. |
+| Export                           | Purpose                                                |
+| -------------------------------- | ------------------------------------------------------ |
+| `@senly/errors`                  | Error classes and provider error normalization.        |
+| `@senly/errors/types`            | Public error contracts and code types.                 |
+| `@senly/errors/shared`           | Error definitions that providers share.                |
+| `@senly/errors/utils`            | Error initialization and code normalization utilities. |
+| `@senly/errors/base-error-codes` | Stable application error codes and messages.           |
 
 ## Development
 
