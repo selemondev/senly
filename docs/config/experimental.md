@@ -15,15 +15,15 @@ Please leave feedback regarding this feature in a [GitHub Discussion](https://gi
 
 ```ts
 interface OpenTelemetryOptions {
-  enabled: boolean
-  /**
-   * A path to a file that exposes an OpenTelemetry SDK for Node.js.
-   */
-  sdkPath?: string
-  /**
-   * A path to a file that exposes an OpenTelemetry SDK for the browser.
-   */
-  browserSdkPath?: string
+	enabled: boolean;
+	/**
+	 * A path to a file that exposes an OpenTelemetry SDK for Node.js.
+	 */
+	sdkPath?: string;
+	/**
+	 * A path to a file that exposes an OpenTelemetry SDK for the browser.
+	 */
+	browserSdkPath?: string;
 }
 ```
 
@@ -42,34 +42,37 @@ For browser mode, see the [Browser Mode](/guide/open-telemetry#browser-mode) sec
 An `sdkPath` is resolved relative to the [`root`](/config/root) of the project and should point to a module that exposes a started SDK instance as a default export. For example:
 
 ::: code-group
+
 ```js [otel.js]
-import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
-import { NodeSDK } from '@opentelemetry/sdk-node'
+import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import { NodeSDK } from "@opentelemetry/sdk-node";
 
 const sdk = new NodeSDK({
-  serviceName: 'vitest',
-  traceExporter: new OTLPTraceExporter(),
-  instrumentations: [getNodeAutoInstrumentations()],
-})
+	serviceName: "vitest",
+	traceExporter: new OTLPTraceExporter(),
+	instrumentations: [getNodeAutoInstrumentations()],
+});
 
-sdk.start()
-export default sdk
+sdk.start();
+export default sdk;
 ```
+
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      openTelemetry: {
-        enabled: true,
-        sdkPath: './otel.js',
-      },
-    },
-  },
-})
+	test: {
+		experimental: {
+			openTelemetry: {
+				enabled: true,
+				sdkPath: "./otel.js",
+			},
+		},
+	},
+});
 ```
+
 :::
 
 ::: warning
@@ -86,32 +89,32 @@ Please leave feedback regarding this feature in a [GitHub Discussion](https://gi
 
 ```ts
 interface ImportDurationsOptions {
-  /**
-   * When to print import breakdown to CLI terminal.
-   * - false: Never print (default)
-   * - true: Always print
-   * - 'on-warn': Print only when any import exceeds warn threshold
-   */
-  print?: boolean | 'on-warn'
-  /**
-   * Fail the test run if any import exceeds the danger threshold.
-   * When enabled and threshold exceeded, breakdown is always printed.
-   * @default false
-   */
-  failOnDanger?: boolean
-  /**
-   * Maximum number of imports to collect and display.
-   */
-  limit?: number
-  /**
-   * Duration thresholds in milliseconds for coloring and warnings.
-   */
-  thresholds?: {
-    /** Threshold for yellow/warning color. @default 100 */
-    warn?: number
-    /** Threshold for red/danger color and failOnDanger. @default 500 */
-    danger?: number
-  }
+	/**
+	 * When to print import breakdown to CLI terminal.
+	 * - false: Never print (default)
+	 * - true: Always print
+	 * - 'on-warn': Print only when any import exceeds warn threshold
+	 */
+	print?: boolean | "on-warn";
+	/**
+	 * Fail the test run if any import exceeds the danger threshold.
+	 * When enabled and threshold exceeded, breakdown is always printed.
+	 * @default false
+	 */
+	failOnDanger?: boolean;
+	/**
+	 * Maximum number of imports to collect and display.
+	 */
+	limit?: number;
+	/**
+	 * Duration thresholds in milliseconds for coloring and warnings.
+	 */
+	thresholds?: {
+		/** Threshold for yellow/warning color. @default 100 */
+		warn?: number;
+		/** Threshold for red/danger color and failOnDanger. @default 500 */
+		danger?: number;
+	};
 }
 ```
 
@@ -243,34 +246,34 @@ At the moment Vitest supports coverage via `v8` provider as long as files can be
 With regards to mocking, it is also important to point out that ES modules do not support property override. This means that code like this won't work anymore:
 
 ```ts
-import * as fs from 'node:fs'
-import { vi } from 'vitest'
+import * as fs from "node:fs";
+import { vi } from "vitest";
 
-vi.spyOn(fs, 'readFileSync').mockImplementation(() => '42') // ❌
+vi.spyOn(fs, "readFileSync").mockImplementation(() => "42"); // ❌
 ```
 
 However, Vitest supports auto-spying on modules without overriding their implementation. When `vi.mock` is called with a `spy: true` argument, the module is mocked in a way that preserves original implementations, but all exported functions are wrapped in a `vi.fn()` spy:
 
 ```ts
-import * as fs from 'node:fs'
-import { vi } from 'vitest'
+import * as fs from "node:fs";
+import { vi } from "vitest";
 
-vi.mock('node:fs', { spy: true })
+vi.mock("node:fs", { spy: true });
 
-fs.readFileSync.mockImplementation(() => '42') // ✅
+fs.readFileSync.mockImplementation(() => "42"); // ✅
 ```
 
 Factory mocking is implemented using a top-level await. This means that mocked modules cannot be loaded with `require()` in your source code:
 
 ```ts
-vi.mock('node:fs', async (importOriginal) => {
-  return {
-    ...await importOriginal(),
-    readFileSync: vi.fn(),
-  }
-})
+vi.mock("node:fs", async (importOriginal) => {
+	return {
+		...(await importOriginal()),
+		readFileSync: vi.fn(),
+	};
+});
 
-const fs = require('node:fs') // throws an error
+const fs = require("node:fs"); // throws an error
 ```
 
 This limitation exists because factories can be asynchronous. This should not be a problem because Vitest doesn't mock builtin modules inside `node_modules`, which is similar to how Vitest works by default.
@@ -292,20 +295,20 @@ If you are using TypeScript and Node.js version lower than 22.6, then you will n
 - import a [custom loader](https://nodejs.org/api/module.html#customization-hooks) via `execArgv` flag
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
-const tsxApi = import.meta.resolve('tsx/esm/api')
+const tsxApi = import.meta.resolve("tsx/esm/api");
 
 export default defineConfig({
-  test: {
-    execArgv: [
-      `--import=data:text/javascript,import * as tsx from "${tsxApi}";tsx.register()`,
-    ],
-    experimental: {
-      viteModuleRunner: false,
-    },
-  },
-})
+	test: {
+		execArgv: [
+			`--import=data:text/javascript,import * as tsx from "${tsxApi}";tsx.register()`,
+		],
+		experimental: {
+			viteModuleRunner: false,
+		},
+	},
+});
 ```
 
 If you are running tests in Deno, TypeScript files are processed by the runtime without any additional configurations.
@@ -317,12 +320,12 @@ If you are running tests in Deno, TypeScript files are processed by the runtime 
 
 ```ts
 interface VCSProvider {
-  findChangedFiles(options: VCSProviderOptions): Promise<string[]>
+	findChangedFiles(options: VCSProviderOptions): Promise<string[]>;
 }
 
 interface VCSProviderOptions {
-  root: string
-  changedSince?: string | boolean
+	root: string;
+	changedSince?: string | boolean;
 }
 ```
 
@@ -333,43 +336,43 @@ Custom provider for detecting changed files. Used with the [`--changed`](/guide/
 By default, Vitest uses Git to detect changed files. You can provide a custom implementation of the `VCSProvider` interface to use a different version control system:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      vcsProvider: {
-        async findChangedFiles({ root, changedSince }) {
-          // return paths of changed files
-          return []
-        },
-      },
-    },
-  },
-})
+	test: {
+		experimental: {
+			vcsProvider: {
+				async findChangedFiles({ root, changedSince }) {
+					// return paths of changed files
+					return [];
+				},
+			},
+		},
+	},
+});
 ```
 
 You can also pass a string path to a module with a default export that implements the `VCSProvider` interface:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      vcsProvider: './my-vcs-provider.js',
-    },
-  },
-})
+	test: {
+		experimental: {
+			vcsProvider: "./my-vcs-provider.js",
+		},
+	},
+});
 ```
 
 ```js [my-vcs-provider.js]
 export default {
-  async findChangedFiles({ root, changedSince }) {
-    // return paths of changed files
-    return []
-  },
-}
+	async findChangedFiles({ root, changedSince }) {
+		// return paths of changed files
+		return [];
+	},
+};
 ```
 
 ## experimental.nodeLoader <Version type="experimental">4.1.0</Version> {#experimental-nodeloader}
@@ -399,19 +402,20 @@ Pre-parsing uses static analysis (AST parsing) instead of executing your test fi
 
 ```ts
 // ✅ works — static string literal
-test('adds numbers', () => {})
+test("adds numbers", () => {});
 
 // ✅ works — static tags
-test('my test', { tags: ['unit'] }, () => {})
+test("my test", { tags: ["unit"] }, () => {});
 
 // ❌ won't match correctly — dynamic name
-const name = getName()
-test(name, () => {})
+const name = getName();
+test(name, () => {});
 
 // ❌ won't match correctly — dynamic tags
-const tags = getTags()
-test('my test', { tags }, () => {})
+const tags = getTags();
+test("my test", { tags }, () => {});
 ```
+
 :::
 
 ## experimental.diagnostics <Version type="experimental">5.0.0</Version> {#experimental-diagnostics}
@@ -420,32 +424,32 @@ test('my test', { tags }, () => {})
 
 ```ts
 interface DiagnosticsOptions {
-  /**
-   * Hint when `isolate: true` spends a significant amount of time spawning
-   * a fresh worker (and re-creating the environment) for every test file,
-   * estimating how much `isolate: false` could save.
-   * @default true
-   */
-  isolate?: boolean
-  /**
-   * Hint when re-creating a DOM environment for every test file dominates
-   * the run and a `vm` pool would set it up once per worker.
-   * @default true
-   */
-  environment?: boolean
-  /**
-   * Hint when test files repeatedly evaluate the same module graph
-   * (typical for barrel-file imports) and `isolate: false` would
-   * evaluate it once per worker.
-   * @default true
-   */
-  import?: boolean
-  /**
-   * Hint when transforming modules dominates the run and
-   * `fsModuleCache` would persist the results across runs.
-   * @default true
-   */
-  transform?: boolean
+	/**
+	 * Hint when `isolate: true` spends a significant amount of time spawning
+	 * a fresh worker (and re-creating the environment) for every test file,
+	 * estimating how much `isolate: false` could save.
+	 * @default true
+	 */
+	isolate?: boolean;
+	/**
+	 * Hint when re-creating a DOM environment for every test file dominates
+	 * the run and a `vm` pool would set it up once per worker.
+	 * @default true
+	 */
+	environment?: boolean;
+	/**
+	 * Hint when test files repeatedly evaluate the same module graph
+	 * (typical for barrel-file imports) and `isolate: false` would
+	 * evaluate it once per worker.
+	 * @default true
+	 */
+	import?: boolean;
+	/**
+	 * Hint when transforming modules dominates the run and
+	 * `fsModuleCache` would persist the results across runs.
+	 * @default true
+	 */
+	transform?: boolean;
 }
 ```
 
