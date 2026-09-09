@@ -11,24 +11,27 @@ Vitest exposes this through [`aroundEach`](/api/hooks#aroundeach) <Version>4.1.0
 ## Pattern
 
 ```ts
-import { test as baseTest } from 'vitest'
-import { createTestDatabase } from './db.ts'
+import { test as baseTest } from "vitest";
+import { createTestDatabase } from "./db.ts";
 
-export const test = baseTest
-  .extend('db', { scope: 'file' }, async ({}, { onCleanup }) => {
-    const db = await createTestDatabase()
-    onCleanup(() => db.close())
-    return db
-  })
+export const test = baseTest.extend(
+	"db",
+	{ scope: "file" },
+	async ({}, { onCleanup }) => {
+		const db = await createTestDatabase();
+		onCleanup(() => db.close());
+		return db;
+	},
+);
 
 test.aroundEach(async (runTest, { db }) => {
-  await db.transaction(runTest)
-})
+	await db.transaction(runTest);
+});
 
-test('insert user', async ({ db }) => {
-  await db.insert({ name: 'Alice' })
-  // rolled back automatically when the test ends
-})
+test("insert user", async ({ db }) => {
+	await db.insert({ name: "Alice" });
+	// rolled back automatically when the test ends
+});
 ```
 
 ## How it works
@@ -42,29 +45,32 @@ This works as long as your database driver supports nested transactions or savep
 If the suite has many files, paying for a fresh database connection on every file adds up. Switching the fixture to `scope: 'worker'` and turning off isolation lets multiple files share a single connection per worker process:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    isolate: false,
-  },
-})
+	test: {
+		isolate: false,
+	},
+});
 ```
 
 ```ts
-import { test as baseTest } from 'vitest'
-import { createTestDatabase } from './db.ts'
+import { test as baseTest } from "vitest";
+import { createTestDatabase } from "./db.ts";
 
-export const test = baseTest
-  .extend('db', { scope: 'worker' }, async ({}, { onCleanup }) => {
-    const db = await createTestDatabase()
-    onCleanup(() => db.close())
-    return db
-  })
+export const test = baseTest.extend(
+	"db",
+	{ scope: "worker" },
+	async ({}, { onCleanup }) => {
+		const db = await createTestDatabase();
+		onCleanup(() => db.close());
+		return db;
+	},
+);
 
 test.aroundEach(async (runTest, { db }) => {
-  await db.transaction(runTest)
-})
+	await db.transaction(runTest);
+});
 ```
 
 By default, every test file runs in its own worker, so `scope: 'file'` and `scope: 'worker'` behave identically. With `isolate: false`, Vitest reuses workers across files (capped by [`maxWorkers`](/config/maxworkers)), so a worker-scoped fixture is created once per worker instead of once per file. For a suite of 200 files running on 8 workers, that's 8 connections instead of 200.
