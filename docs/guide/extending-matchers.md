@@ -12,26 +12,26 @@ To extend default matchers, call `expect.extend` with an object containing your 
 
 ```ts
 expect.extend({
-  toBeFoo(received) {
-    const { isNot } = this
-    return {
-      // do not alter your "pass" based on isNot. Vitest does it for you
-      pass: received === 'foo',
-      message: () => `${received} is${isNot ? ' not' : ''} foo`
-    }
-  }
-})
+	toBeFoo(received) {
+		const { isNot } = this;
+		return {
+			// do not alter your "pass" based on isNot. Vitest does it for you
+			pass: received === "foo",
+			message: () => `${received} is${isNot ? " not" : ""} foo`,
+		};
+	},
+});
 ```
 
 If you are using TypeScript, you can extend default `Matchers` interface in an ambient declaration file (e.g: `vitest.d.ts`) with the code below:
 
 ```ts
-import 'vitest'
+import "vitest";
 
-declare module 'vitest' {
-  interface Matchers<R, T> {
-    toBeFoo: () => R
-  }
+declare module "vitest" {
+	interface Matchers<R, T> {
+		toBeFoo: () => R;
+	}
 }
 ```
 
@@ -40,10 +40,10 @@ declare module 'vitest' {
 Return `R` from matchers that run synchronously. This makes the return type `void` for a regular assertion and `Promise<void>` when the assertion is used with `.resolves`, `.rejects`, [`expect.poll`](/api/expect#poll), or [`expect.element`](/api/browser/assertions). You can use `T` when an expected argument should have the same type as the received value:
 
 ```ts
-declare module 'vitest' {
-  interface Matchers<R, T> {
-    toEqualTyped: (expected: T) => R
-  }
+declare module "vitest" {
+	interface Matchers<R, T> {
+		toEqualTyped: (expected: T) => R;
+	}
 }
 ```
 
@@ -61,16 +61,16 @@ The return value of a matcher should be compatible with the following types:
 
 ```ts
 interface SyncMatcherResult {
-  pass: boolean
-  message: () => string
-  // If you pass these, they will automatically appear inside a diff when
-  // the matcher does not pass, so you don't need to print the diff yourself
-  actual?: unknown
-  expected?: unknown
-  meta?: object
+	pass: boolean;
+	message: () => string;
+	// If you pass these, they will automatically appear inside a diff when
+	// the matcher does not pass, so you don't need to print the diff yourself
+	actual?: unknown;
+	expected?: unknown;
+	meta?: object;
 }
 
-type MatcherResult = SyncMatcherResult | Promise<SyncMatcherResult>
+type MatcherResult = SyncMatcherResult | Promise<SyncMatcherResult>;
 ```
 
 ::: warning
@@ -78,57 +78,64 @@ If a matcher implementation is asynchronous, declare its return type as `Promise
 
 ```ts
 expect.extend({
-  async toBeAsyncAssertion(received) {
-    return {
-      pass: received === 'foo',
-      message: () => `expected ${received} to be foo`,
-    }
-  }
-})
+	async toBeAsyncAssertion(received) {
+		return {
+			pass: received === "foo",
+			message: () => `expected ${received} to be foo`,
+		};
+	},
+});
 
-declare module 'vitest' {
-  interface Matchers<R, T> {
-    toBeAsyncAssertion: () => Promise<void>
-  }
+declare module "vitest" {
+	interface Matchers<R, T> {
+		toBeAsyncAssertion: () => Promise<void>;
+	}
 }
 
-await expect('foo').toBeAsyncAssertion()
+await expect("foo").toBeAsyncAssertion();
 ```
+
 :::
 
 The first argument inside a matcher's function is the received value (the one inside `expect(received)`). The rest are arguments passed directly to the matcher. Since version 4.1, Vitest exposes several types that can be used by your custom matcher:
 
 ```ts
 import type {
-  // the function type
-  Matcher,
-  // the return value
-  MatcherResult,
-  // state available as `this`
-  MatcherState,
-} from 'vitest'
-import { expect } from 'vitest'
+	// the function type
+	Matcher,
+	// the return value
+	MatcherResult,
+	// state available as `this`
+	MatcherState,
+} from "vitest";
+import { expect } from "vitest";
 
 // a simple matcher, using "function" to have access to "this"
 const customMatcher: Matcher = function (received) {
-  // ...
-}
+	// ...
+};
 
 // a matcher with arguments
-const customMatcher: Matcher<MatcherState, [arg1: unknown, arg2: unknown]> = function (received, arg1, arg2) {
-  // ...
-}
+const customMatcher: Matcher<MatcherState, [arg1: unknown, arg2: unknown]> =
+	function (received, arg1, arg2) {
+		// ...
+	};
 
 // a matcher with custom annotations
-function customMatcher(this: MatcherState, received: unknown, arg1: unknown, arg2: unknown): MatcherResult {
-  // ...
-  return {
-    pass: false,
-    message: () => 'something went wrong!',
-  }
+function customMatcher(
+	this: MatcherState,
+	received: unknown,
+	arg1: unknown,
+	arg2: unknown,
+): MatcherResult {
+	// ...
+	return {
+		pass: false,
+		message: () => "something went wrong!",
+	};
 }
 
-expect.extend({ customMatcher })
+expect.extend({ customMatcher });
 ```
 
 ::: tip
