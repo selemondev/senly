@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { SubscriptionStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import {
 	canTransitionSubscription,
 	transitionSubscription,
