@@ -3,6 +3,7 @@
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 const Collapsible = forwardRef<
