@@ -1,5 +1,6 @@
 import type { RawBuilder } from "kysely";
 import { sql } from "kysely";
+
 import type { DBAdapter, RequiredWhere } from "@/core/types/db/adapter";
 import type {
 	AdapterFactoryCreator,
