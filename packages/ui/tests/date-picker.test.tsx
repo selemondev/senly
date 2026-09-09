@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { DatePicker } from "../src/date-picker";
 
 describe("DatePicker", () => {
