@@ -34,31 +34,31 @@ Vitest creates a persistent file hash based on file content, its id, Vite's envi
 If you have a plugin that relies on things outside the file content or the public configuration (like reading another file or a folder), it's possible that the cache will get stale. To work around that, you can define a [cache key generator](/api/advanced/plugin#definecachekeygenerator) to specify a dynamic option or to opt out of caching for that module:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [
-    {
-      name: 'vitest-cache',
-      configureVitest({ defineCacheKeyGenerator }) {
-        defineCacheKeyGenerator(({ id, sourceCode }) => {
-          // never cache this id
-          if (id.includes('do-not-cache')) {
-            return false
-          }
+	plugins: [
+		{
+			name: "vitest-cache",
+			configureVitest({ defineCacheKeyGenerator }) {
+				defineCacheKeyGenerator(({ id, sourceCode }) => {
+					// never cache this id
+					if (id.includes("do-not-cache")) {
+						return false;
+					}
 
-          // cache this file based on the value of a dynamic variable
-          if (sourceCode.includes('myDynamicVar')) {
-            return process.env.DYNAMIC_VAR_VALUE
-          }
-        })
-      }
-    }
-  ],
-  test: {
-    fsModuleCache: true,
-  },
-})
+					// cache this file based on the value of a dynamic variable
+					if (sourceCode.includes("myDynamicVar")) {
+						return process.env.DYNAMIC_VAR_VALUE;
+					}
+				});
+			},
+		},
+	],
+	test: {
+		fsModuleCache: true,
+	},
+});
 ```
 
 If you are a plugin author, consider defining a [cache key generator](/api/advanced/plugin#definecachekeygenerator) in your plugin if it can be registered with different options that affect the transform result.
@@ -66,23 +66,23 @@ If you are a plugin author, consider defining a [cache key generator](/api/advan
 On the other hand, if your plugin should not affect the cache key, you can opt out by setting `api.vitest.ignoreFsModuleCache` to `true`:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [
-    {
-      name: 'vitest-cache',
-      api: {
-        vitest: {
-          ignoreFsModuleCache: true,
-        },
-      },
-    },
-  ],
-  test: {
-    fsModuleCache: true,
-  },
-})
+	plugins: [
+		{
+			name: "vitest-cache",
+			api: {
+				vitest: {
+					ignoreFsModuleCache: true,
+				},
+			},
+		},
+	],
+	test: {
+		fsModuleCache: true,
+	},
+});
 ```
 
 Note that you can still define the cache key generator even if the plugin opts out of module caching.
