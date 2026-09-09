@@ -1,4 +1,5 @@
 import { EventsEnum } from "@senly/shared";
+
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
