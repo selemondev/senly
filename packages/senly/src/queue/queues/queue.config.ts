@@ -1,11 +1,13 @@
 import type { JobsOptions, QueueOptions } from "bullmq";
 import { Queue } from "bullmq";
+
 import type {
 	ConnectionConfig,
 	InternalQueues,
 	QueueRetentionConfig,
 	SenlyQueueOptions,
 } from "@/core/types/queues.interface";
+
 import {
 	DEFAULT_QUEUE_JOB_OPTIONS,
 	DEFAULT_QUEUE_JOB_RETENTION,
