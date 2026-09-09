@@ -17,10 +17,10 @@ Specify a number to retry failed tests:
 
 ```ts
 export default defineConfig({
-  test: {
-    retry: 3,
-  },
-})
+	test: {
+		retry: 3,
+	},
+});
 ```
 
 ## CLI Usage
@@ -41,14 +41,14 @@ Use an object to configure retry behavior:
 
 ```ts
 export default defineConfig({
-  test: {
-    retry: {
-      count: 3, // Number of times to retry
-      delay: 1000, // Delay in milliseconds between retries
-      condition: /ECONNREFUSED|timeout/i, // RegExp to match errors that should trigger retry
-    },
-  },
-})
+	test: {
+		retry: {
+			count: 3, // Number of times to retry
+			delay: 1000, // Delay in milliseconds between retries
+			condition: /ECONNREFUSED|timeout/i, // RegExp to match errors that should trigger retry
+		},
+	},
+});
 ```
 
 ### count
@@ -57,12 +57,12 @@ Number of times to retry a test if it fails. Default is `0`.
 
 ```ts
 export default defineConfig({
-  test: {
-    retry: {
-      count: 2,
-    },
-  },
-})
+	test: {
+		retry: {
+			count: 2,
+		},
+	},
+});
 ```
 
 ### delay
@@ -71,13 +71,13 @@ Delay in milliseconds between retry attempts. Useful for tests that interact wit
 
 ```ts
 export default defineConfig({
-  test: {
-    retry: {
-      count: 3,
-      delay: 500, // Wait 500ms between retries
-    },
-  },
-})
+	test: {
+		retry: {
+			count: 3,
+			delay: 500, // Wait 500ms between retries
+		},
+	},
+});
 ```
 
 ### condition
@@ -95,25 +95,34 @@ When defining `condition` as a function, it must be done in a test file directly
 
 ```ts
 export default defineConfig({
-  test: {
-    retry: {
-      count: 2,
-      condition: /ECONNREFUSED|ETIMEDOUT/i, // Retry on connection/timeout errors
-    },
-  },
-})
+	test: {
+		retry: {
+			count: 2,
+			condition: /ECONNREFUSED|ETIMEDOUT/i, // Retry on connection/timeout errors
+		},
+	},
+});
 ```
 
 #### Function condition (in test file):
 
 ```ts
-import { describe, test } from 'vitest'
+import { describe, test } from "vitest";
 
-describe('tests with advanced retry condition', () => {
-  test('with function condition', { retry: { count: 2, condition: error => error.message.includes('Network') } }, () => {
-    // test code
-  })
-})
+describe("tests with advanced retry condition", () => {
+	test(
+		"with function condition",
+		{
+			retry: {
+				count: 2,
+				condition: (error) => error.message.includes("Network"),
+			},
+		},
+		() => {
+			// test code
+		},
+	);
+});
 ```
 
 ## Test File Override
@@ -121,25 +130,33 @@ describe('tests with advanced retry condition', () => {
 You can also define retry options per test or suite in test files:
 
 ```ts
-import { describe, test } from 'vitest'
+import { describe, test } from "vitest";
 
-describe('flaky tests', {
-  retry: {
-    count: 2,
-    delay: 100,
-  },
-}, () => {
-  test('network request', () => {
-    // test code
-  })
-})
+describe(
+	"flaky tests",
+	{
+		retry: {
+			count: 2,
+			delay: 100,
+		},
+	},
+	() => {
+		test("network request", () => {
+			// test code
+		});
+	},
+);
 
-test('another test', {
-  retry: {
-    count: 3,
-    condition: error => error.message.includes('timeout'),
-  },
-}, () => {
-  // test code
-})
+test(
+	"another test",
+	{
+		retry: {
+			count: 3,
+			condition: (error) => error.message.includes("timeout"),
+		},
+	},
+	() => {
+		// test code
+	},
+);
 ```
