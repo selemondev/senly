@@ -5,8 +5,17 @@
  * Every plugin closes over its own credentials from the factory options
  * (never process env, except the env-driven cloudflare tunnel), so a single
  * Senly instance can host several isolated third-party apps.
+ *
+ * Values are bound locally and exported as declarations (not `export ... from`
+ * re-exports): bun's bundler collapses re-export-only entry files into bare
+ * stubs that reference nothing, producing a module whose exports don't exist.
  */
-export { betterAuth } from "./better-auth";
+import { betterAuth } from "./better-auth";
+import { discord } from "./discord";
+import { github } from "./github";
+import { slack } from "./slack";
+import { cloudflare } from "./tunnel";
+
 export type {
 	BetterAuthLike,
 	BetterAuthPluginOptions,
@@ -14,11 +23,8 @@ export type {
 	BetterAuthUser,
 	CustomerAuthLink,
 } from "./better-auth/types";
-export { discord } from "./discord";
 export type { DiscordPluginOptions } from "./discord/types";
-export { github } from "./github";
 export type { GithubPluginOptions } from "./github/types";
-export { slack } from "./slack";
 export type { SlackPluginOptions } from "./slack/types";
 export type { CloudflarePluginOptions } from "./tunnel";
-export { cloudflare } from "./tunnel";
+export { betterAuth, cloudflare, discord, github, slack };

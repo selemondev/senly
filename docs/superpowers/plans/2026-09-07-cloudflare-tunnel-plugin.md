@@ -50,7 +50,7 @@ Tests: stub shell script as binary (prints readiness line to stderr, then sleeps
 
 **Interfaces:**
 - Consumes: Task 1 client, Task 2 supervisor, `ENV` from `@senly/std-env`, `defineSenlyPlugin`, `defineSenlyErrors`, `createPaymentEndpoint`.
-- Produces: `cloudflare()` plugin factory (from `plugins/tunnel/index.ts`, re-exported from the `senly/plugins` barrel), `resolveTunnelConfig()` → validated `{ accountId, apiToken, hostname, tunnelName }` or throws `errors.missingEnv({ message })`; reconcile flow `provisionTunnel({ logger, appName })` → `{ url, tunnelId, hostname }`; status endpoint `GET /tunnel/status` → `{ state, url?, tunnelId?, hostname? }`.
+- Produces: `cloudflare()` plugin factory (from `plugins/tunnel/index.ts`, re-exported from the `@senly/core/plugins` barrel), `resolveTunnelConfig()` → validated `{ accountId, apiToken, hostname, tunnelName }` or throws `errors.missingEnv({ message })`; reconcile flow `provisionTunnel({ logger, appName })` → `{ url, tunnelId, hostname }`; status endpoint `GET /tunnel/status` → `{ state, url?, tunnelId?, hostname? }`.
 
 Tests: missing env → error names the variable; end-to-end with mocked fetch + stub binary asserts `runtimeEvents.emit({ type: "tunnel.connected", data: { url } })` with `https://<hostname>`; production `NODE_ENV` → no-op state `disabled`; endpoint returns current state.
 
