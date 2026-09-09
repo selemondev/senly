@@ -23,10 +23,12 @@
 ### Task 1: Cloudflare API client
 
 **Files:**
+
 - Create: `packages/senly/src/plugins/tunnel/cloudflare.ts`
 - Test: `packages/senly/tests/plugins/tunnel/cloudflare.test.ts`
 
 **Interfaces:**
+
 - Produces: `createCloudflareClient({ accountId, apiToken, fetch? })` → `{ findTunnelByName(name), createTunnel(name), getTunnelToken(id), listAccountZones(), ensureCname({ hostname, tunnelId }) }`; `CloudflareApiError` on non-success (carries `status`, `errors`).
 
 Tests (mock `fetch`): find-by-name returns existing; create posts `{name, config_src:"token"}`; token GET parses `result`; ensureCname no-ops when record exists with same content, creates when missing, updates when different; zone suffix matching picks the zone whose name is a suffix of the hostname (longest match).
@@ -34,10 +36,12 @@ Tests (mock `fetch`): find-by-name returns existing; create posts `{name, config
 ### Task 2: `cloudflared` binary resolution + supervisor
 
 **Files:**
+
 - Create: `packages/senly/src/plugins/tunnel/cloudflared.ts`
 - Test: `packages/senly/tests/plugins/tunnel/cloudflared.test.ts`
 
 **Interfaces:**
+
 - Produces: `resolveCloudflaredBinary()` (env `SENLY_TUNNEL_CLOUDFLARED_PATH` → PATH lookup → cached download into `~/.cache/senly/bin`), `startConnector({ binary, token, logger })` → `{ ready: Promise<void>, stop(): Promise<void>, url: null }`. Readiness: child stderr matches `/Registered tunnel connection/` within 30s; crash → restart with exponential backoff (1s→30s cap); `stop()` kills the child gracefully.
 
 Tests: stub shell script as binary (prints readiness line to stderr, then sleeps); assert `ready` resolves; assert stop terminates; assert restart-after-exit via a stub that exits once then holds.
@@ -45,10 +49,12 @@ Tests: stub shell script as binary (prints readiness line to stderr, then sleeps
 ### Task 3: Reconcile + plugin wiring + status endpoint
 
 **Files:**
+
 - Create: `packages/senly/src/plugins/tunnel/reconcile.ts`, `packages/senly/src/plugins/tunnel/index.ts`
 - Test: `packages/senly/tests/plugins/tunnel/tunnel.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 client, Task 2 supervisor, `ENV` from `@senly/std-env`, `defineSenlyPlugin`, `defineSenlyErrors`, `createPaymentEndpoint`.
 - Produces: `cloudflare()` plugin factory (from `plugins/tunnel/index.ts`, re-exported from the `@senly/core/plugins` barrel), `resolveTunnelConfig()` → validated `{ accountId, apiToken, hostname, tunnelName }` or throws `errors.missingEnv({ message })`; reconcile flow `provisionTunnel({ logger, appName })` → `{ url, tunnelId, hostname }`; status endpoint `GET /tunnel/status` → `{ state, url?, tunnelId?, hostname? }`.
 
