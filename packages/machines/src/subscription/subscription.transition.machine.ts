@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { SubscriptionStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { SubscriptionEvent } from "./subscription.machine";
 import { subscriptionMachine } from "./subscription.machine";
 
