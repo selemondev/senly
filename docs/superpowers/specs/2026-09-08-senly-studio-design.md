@@ -169,17 +169,29 @@ Customers
 Catalog        Products · Prices · Discounts
 Payments       Payment Intents · Transactions · Receipts · Payment Methods
 Billing        Subscriptions · Invoices · Checkout · Usage · Benefits
-Developers     Webhooks · Events · Logs · Jobs · API Reference
+System         Events · Webhooks · Logs · Jobs
+API Reference
 Database       Tables · SQL
 ```
 
-Organized around **Senly domain concepts first** (Studio's primary job is
-operating the domain), **developer infrastructure second** (Developers), and
-**raw database last** (the deliberate escape hatch). Alternatives considered:
-pure domain tree (hides debugging flows), database-first (a GUI — rejected),
-workflow-first ("get paid" funnels — good for merchants, wrong for
-developers). The hybrid above mirrors Stripe's grouping (Home/Payments/
-Balances/Customers/Developers) with Supabase-style depth at the bottom.
+Organized as **the money → the machine → the metal**: domain concepts
+first (Studio's primary job is operating the domain), the **running
+system's behavior and state** second (System: event/webhook/log streams
+plus job queues), and **raw database last** (the deliberate escape
+hatch).
+
+There is deliberately **no "Developers" group**: Stripe needs one because
+its dashboard also serves finance and support users; Senly Studio's entire
+audience is developers, so the label would carry no information. The same
+reasoning puts the **API Reference as a top-level item** rather than inside
+a group — it's reference material consulted occasionally, not a workflow.
+
+Alternatives considered: pure domain tree (hides debugging flows),
+database-first (a GUI — rejected), workflow-first ("get paid" funnels —
+good for merchants, wrong for developers), and "Activity"/"Observability"
+as the system group's name ("Activity" collides with per-resource
+Timeline/Activity tabs; "Observability" is jargon and mislabels job
+state).
 
 ### Resource model and pages
 
