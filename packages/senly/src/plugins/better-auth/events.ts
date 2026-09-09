@@ -1,4 +1,5 @@
 import * as z from "zod";
+
 import { defineSenlyEvents } from "@/core/plugins";
 
 export const betterAuthEvents = defineSenlyEvents({
