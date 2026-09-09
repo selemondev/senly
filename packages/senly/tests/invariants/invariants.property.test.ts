@@ -19,6 +19,7 @@ import {
 import { PaymentIntentStatus } from "@senly/shared";
 import fc from "fast-check";
 import { describe, it } from "vitest";
+
 import { checkInvariants, TERMINAL_STATES } from "@/core/invariants/index";
 import type { LedgerLeg, StatusTransition } from "@/core/invariants/types";
 
