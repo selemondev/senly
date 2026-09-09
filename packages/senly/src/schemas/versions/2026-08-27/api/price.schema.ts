@@ -7,6 +7,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 import * as z from "zod";
+
 import { metadataSchema } from "@/core/utils/metadata";
 
 const SenlyPriceIdSchema = z.string().regex(/^price_[0-9a-f-]+$/i);
