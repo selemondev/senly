@@ -8,7 +8,9 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 import * as z from "zod";
+
 import { metadataSchema } from "@/core/utils/metadata";
+
 import { priceResponseSchema } from "./price.schema";
 
 const MetadataSchema = metadataSchema;
