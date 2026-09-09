@@ -6,6 +6,7 @@
  * different mechanisms that preserve one conditional-uniqueness rule.
  */
 import { describe, expect, it } from "vitest";
+
 import { generateSQL } from "@/engine/generators/sql";
 import { buildTenantPayments } from "@/harness/conformance/tenant-payments";
 
