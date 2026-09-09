@@ -32,11 +32,11 @@ When setting `environment` option in your config, it will apply to all the test 
 ```ts
 // @vitest-environment jsdom
 
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
-test('test', () => {
-  expect(typeof window).not.toBe('undefined')
-})
+test("test", () => {
+	expect(typeof window).not.toBe("undefined");
+});
 ```
 
 ## Custom Environment
@@ -44,36 +44,36 @@ test('test', () => {
 You can create your own package to extend Vitest environment. To do so, create package with the name `vitest-environment-${name}` or specify a path to a valid JS/TS file. That package should export an object with the shape of `Environment`:
 
 ```ts
-import type { Environment } from 'vitest/runtime'
+import type { Environment } from "vitest/runtime";
 
 export default <Environment>{
-  name: 'custom',
-  viteEnvironment: 'ssr',
-  // optional - set to false when "setupVM" is fast, so vm pools
-  // do not transform the import graph while it runs
-  prewarmModules: true,
-  // optional - only if you support "vmForks" or "vmThreads" pools
-  async setupVM() {
-    const vm = await import('node:vm')
-    const context = vm.createContext()
-    return {
-      getVmContext() {
-        return context
-      },
-      teardown() {
-        // called after all tests with this env have been run
-      }
-    }
-  },
-  setup() {
-    // custom setup
-    return {
-      teardown() {
-        // called after all tests with this env have been run
-      }
-    }
-  }
-}
+	name: "custom",
+	viteEnvironment: "ssr",
+	// optional - set to false when "setupVM" is fast, so vm pools
+	// do not transform the import graph while it runs
+	prewarmModules: true,
+	// optional - only if you support "vmForks" or "vmThreads" pools
+	async setupVM() {
+		const vm = await import("node:vm");
+		const context = vm.createContext();
+		return {
+			getVmContext() {
+				return context;
+			},
+			teardown() {
+				// called after all tests with this env have been run
+			},
+		};
+	},
+	setup() {
+		// custom setup
+		return {
+			teardown() {
+				// called after all tests with this env have been run
+			},
+		};
+	},
+};
 ```
 
 ::: warning
@@ -83,26 +83,30 @@ Vitest requires `viteEnvironment` option on environment object (fallbacks to the
 You also have access to default Vitest environments through `vitest/runtime` entry:
 
 ```ts
-import { builtinEnvironments, populateGlobal } from 'vitest/runtime'
+import { builtinEnvironments, populateGlobal } from "vitest/runtime";
 
-console.log(builtinEnvironments) // { jsdom, happy-dom, node, edge-runtime }
+console.log(builtinEnvironments); // { jsdom, happy-dom, node, edge-runtime }
 ```
 
 Vitest also provides `populateGlobal` utility function, which can be used to move properties from object into the global namespace:
 
 ```ts
 interface PopulateOptions {
-  // should non-class functions be bind to the global namespace
-  bindFunctions?: boolean
+	// should non-class functions be bind to the global namespace
+	bindFunctions?: boolean;
 }
 
 interface PopulateResult {
-  // a list of all keys that were copied, even if value doesn't exist on original object
-  keys: Set<string>
-  // a map of property descriptors for keys that might have been overridden
-  // you can restore them with `Object.defineProperty` inside `teardown`
-  originals: Map<string | symbol, PropertyDescriptor>
+	// a list of all keys that were copied, even if value doesn't exist on original object
+	keys: Set<string>;
+	// a map of property descriptors for keys that might have been overridden
+	// you can restore them with `Object.defineProperty` inside `teardown`
+	originals: Map<string | symbol, PropertyDescriptor>;
 }
 
-export function populateGlobal(global: any, original: any, options: PopulateOptions): PopulateResult
+export function populateGlobal(
+	global: any,
+	original: any,
+	options: PopulateOptions,
+): PopulateResult;
 ```
