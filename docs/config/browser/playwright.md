@@ -3,17 +3,17 @@
 To run tests using playwright, you need to install the [`@vitest/browser-playwright`](https://npmx.dev/package/@vitest/browser-playwright) npm package and specify its `playwright` export in the `test.browser.provider` property of your config:
 
 ```ts [vitest.config.js]
-import { playwright } from '@vitest/browser-playwright'
-import { defineConfig } from 'vitest/config'
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright(),
-      instances: [{ browser: 'chromium' }]
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
 
 You can configure the [`launchOptions`](https://playwright.dev/docs/api/class-browsertype#browser-type-launch), [`connectOptions`](https://playwright.dev/docs/api/class-browsertype#browser-type-connect) and [`contextOptions`](https://playwright.dev/docs/api/class-browser#browser-new-context) when calling `playwright` at the top level or inside instances:
@@ -73,23 +73,24 @@ Playwright supports a [new headless mode](https://playwright.dev/docs/browsers#c
 To opt in, set `channel` to `'chromium'` in `launchOptions`:
 
 ```ts [vitest.config.ts]
-import { playwright } from '@vitest/browser-playwright'
-import { defineConfig } from 'vitest/config'
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      headless: true,
-      provider: playwright({
-        launchOptions: {
-          channel: 'chromium',
-        },
-      }),
-      instances: [{ browser: 'chromium' }],
-    },
-  },
-})
+	test: {
+		browser: {
+			headless: true,
+			provider: playwright({
+				launchOptions: {
+					channel: "chromium",
+				},
+			}),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 :::
 
 ## connectOptions
@@ -118,7 +119,7 @@ services:
     ipc: host
     user: pwuser
     ports:
-      - '6677:6677'
+      - "6677:6677"
 ```
 
 ```sh
@@ -128,27 +129,28 @@ docker compose up -d
 Then configure Vitest to connect to it. The [`exposeNetwork`](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-option-expose-network) option lets the containerized browser reach Vitest's dev server on the host:
 
 ```ts [vitest.config.ts]
-import { playwright } from '@vitest/browser-playwright'
-import { defineConfig } from 'vitest/config'
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright({
-        connectOptions: {
-          wsEndpoint: 'ws://127.0.0.1:6677/',
-          exposeNetwork: '<loopback>',
-        },
-      }),
-      instances: [
-        { browser: 'chromium' },
-        { browser: 'firefox' },
-        { browser: 'webkit' },
-      ],
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: playwright({
+				connectOptions: {
+					wsEndpoint: "ws://127.0.0.1:6677/",
+					exposeNetwork: "<loopback>",
+				},
+			}),
+			instances: [
+				{ browser: "chromium" },
+				{ browser: "firefox" },
+				{ browser: "webkit" },
+			],
+		},
+	},
+});
 ```
+
 :::
 
 ## contextOptions
@@ -174,11 +176,11 @@ This value configures the default timeout it takes for Playwright to wait until 
 You can also configure the action timeout per-action:
 
 ```ts
-import { page, userEvent } from 'vitest/browser'
+import { page, userEvent } from "vitest/browser";
 
-await userEvent.click(page.getByRole('button'), {
-  timeout: 1_000,
-})
+await userEvent.click(page.getByRole("button"), {
+	timeout: 1_000,
+});
 ```
 
 ## `persistentContext` <Version>4.1.0</Version> {#persistentcontext}
@@ -196,19 +198,19 @@ This option is ignored when running tests in parallel (e.g. when headless with [
 - When set to a string, the value is used as the path to the user data directory
 
 ```ts [vitest.config.js]
-import { playwright } from '@vitest/browser-playwright'
-import { defineConfig } from 'vitest/config'
+import { playwright } from "@vitest/browser-playwright";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright({
-        persistentContext: true,
-        // or specify a custom directory:
-        // persistentContext: './my-browser-data',
-      }),
-      instances: [{ browser: 'chromium' }],
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: playwright({
+				persistentContext: true,
+				// or specify a custom directory:
+				// persistentContext: './my-browser-data',
+			}),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
