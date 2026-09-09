@@ -11,21 +11,21 @@ Given this HTML:
 
 ```html
 <nav aria-label="Main">
-  <a href="/">Home</a>
-  <a href="/about">About</a>
+	<a href="/">Home</a>
+	<a href="/about">About</a>
 </nav>
 ```
 
 You can assert its accessibility tree:
 
 ```ts
-await expect.element(page.getByRole('navigation')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("navigation")).toMatchAriaInlineSnapshot(`
   - navigation "Main":
     - link "Home":
       - /url: /
     - link "About":
       - /url: /about
-`)
+`);
 ```
 
 This catches accessibility regressions: missing labels, broken roles, incorrect heading levels, and more — things that DOM snapshots would miss. Even if the underlying HTML structure changes, the assertion would not fail as long as content matches semantically.
@@ -44,9 +44,9 @@ Given a page with this HTML:
 
 ```html
 <form aria-label="Log In">
-  <input aria-label="Email" />
-  <input aria-label="Password" type="password" />
-  <button>Submit</button>
+	<input aria-label="Email" />
+	<input aria-label="Password" type="password" />
+	<button>Submit</button>
 </form>
 ```
 
@@ -55,11 +55,11 @@ Given a page with this HTML:
 Use `toMatchAriaSnapshot()` to store the snapshot in a `.snap` file alongside your test:
 
 ```ts [basic.test.ts]
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
-test('login form', async () => {
-  await expect.element(page.getByRole('form')).toMatchAriaSnapshot()
-})
+test("login form", async () => {
+	await expect.element(page.getByRole("form")).toMatchAriaSnapshot();
+});
 ```
 
 On first run, Vitest generates a snapshot file entry:
@@ -72,7 +72,7 @@ exports[`login form 1`] = `
   - textbox "Email"
   - textbox "Password"
   - button "Submit"
-`
+`;
 ```
 
 ### Inline Snapshots
@@ -80,16 +80,16 @@ exports[`login form 1`] = `
 Use `toMatchAriaInlineSnapshot()` to store the snapshot directly in the test file:
 
 ```ts
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
-test('login form', async () => {
-  await expect.element(page.getByRole('form')).toMatchAriaInlineSnapshot(`
+test("login form", async () => {
+	await expect.element(page.getByRole("form")).toMatchAriaInlineSnapshot(`
     - form "Log In":
       - textbox "Email"
       - textbox "Password"
       - button "Submit"
-  `)
-})
+  `);
+});
 ```
 
 ## Browser Mode Retry Behavior
@@ -97,12 +97,12 @@ test('login form', async () => {
 In [Browser Mode](/guide/browser/), `expect.element()` polls the DOM and waits for the accessibility tree to **stabilize** before evaluating the result. On each poll, the matcher re-queries the element and re-captures the accessibility tree. The snapshot is considered stable when two consecutive polls produce the same output.
 
 ```ts
-await expect.element(page.getByRole('form')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("form")).toMatchAriaInlineSnapshot(`
   - form "Log In":
     - textbox "Email"
     - textbox "Password"
     - button "Submit"
-`)
+`);
 ```
 
 On first run or with `--update`, the stable result is written as the new snapshot.
@@ -120,7 +120,7 @@ When you hand-edit a snapshot to use regex patterns, those patterns survive `--u
 ```html
 <h1>Your Cart</h1>
 <ul aria-label="Cart Items">
-  <li>Wireless Headphones — $79.99</li>
+	<li>Wireless Headphones — $79.99</li>
 </ul>
 <button>Checkout</button>
 ```
@@ -213,11 +213,7 @@ Some content appears in the snapshot as a text node instead of a role-based elem
 Text values are always serialized on a single line after whitespace normalization. For example:
 
 ```html
-<p>
-Line 1
-Line 2<br />Line 3
-Line 4
-</p>
+<p>Line 1 Line 2<br />Line 3 Line 4</p>
 ```
 
 ```yaml
@@ -230,9 +226,9 @@ Child elements appear nested under their parent:
 
 ```html
 <ul>
-  <li>First</li>
-  <li>Second</li>
-  <li>Third</li>
+	<li>First</li>
+	<li>Second</li>
+	<li>Third</li>
 </ul>
 ```
 
@@ -247,8 +243,8 @@ If the parent has an accessible name, the snapshot includes it before the nested
 
 ```html
 <nav aria-label="Main">
-  <a href="/">Home</a>
-  <a href="/about">About</a>
+	<a href="/">Home</a>
+	<a href="/about">About</a>
 </nav>
 ```
 
@@ -379,12 +375,12 @@ For example, to match one or more digits with `\d+`:
 // ✅ Correct — double backslash
 await expect.element(button).toMatchAriaInlineSnapshot(`
   - button: /item \\d+/
-`)
+`);
 
 // ❌ Wrong — single backslash is consumed by JS, regex sees "d+" instead of "\d+"
 await expect.element(button).toMatchAriaInlineSnapshot(`
   - button: /item \d+/
-`)
+`);
 ```
 
 This applies to both inline snapshots and `.snap` files. When Vitest **auto-generates** or **updates** a snapshot, escaping is handled automatically — you only need to worry about this when hand-editing regex patterns.
@@ -400,18 +396,18 @@ By default (no `/children` directive), templates use **contain** semantics — e
 
 ```html
 <main>
-  <h1>Welcome</h1>
-  <p>Some intro text</p>
-  <button>Get Started</button>
+	<h1>Welcome</h1>
+	<p>Some intro text</p>
+	<button>Get Started</button>
 </main>
 ```
 
 ```ts
 // This passes — the template children are a subset of the actual children
-await expect.element(page.getByRole('main')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("main")).toMatchAriaInlineSnapshot(`
   - main:
     - heading "Welcome" [level=1]
-`)
+`);
 ```
 
 This is useful for focused, resilient tests that don't break when unrelated content is added.
@@ -422,31 +418,31 @@ Requires that the node's immediate children match the template exactly — same 
 
 ```html
 <ul aria-label="Features">
-  <li>Feature A</li>
-  <li>Feature B</li>
-  <li>Feature C</li>
+	<li>Feature A</li>
+	<li>Feature B</li>
+	<li>Feature C</li>
 </ul>
 ```
 
 ```ts
 // This FAILS — the list has 3 items but the template only lists 2
-await expect.element(page.getByRole('list')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("list")).toMatchAriaInlineSnapshot(`
   - list "Features":
     - /children: equal
     - listitem: Feature A
     - listitem: Feature B
-`)
+`);
 ```
 
 ```ts
 // This PASSES — all 3 items are listed
-await expect.element(page.getByRole('list')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("list")).toMatchAriaInlineSnapshot(`
   - list "Features":
     - /children: equal
     - listitem: Feature A
     - listitem: Feature B
     - listitem: Feature C
-`)
+`);
 ```
 
 The strict matching only applies at the level where `/children` is placed. Descendants of each `listitem` still use the default contain semantics.
@@ -456,22 +452,22 @@ The strict matching only applies at the level where `/children` is placed. Desce
 Like `equal`, but the strict matching **propagates to all descendants**. Every level of nesting must match exactly — same count, same order, no extra nodes at any depth.
 
 ```ts
-await expect.element(page.getByRole('navigation')).toMatchAriaInlineSnapshot(`
+await expect.element(page.getByRole("navigation")).toMatchAriaInlineSnapshot(`
   - navigation "Main":
     - /children: deep-equal
     - link "Home":
       - /url: /
     - link "About":
       - /url: /about
-`)
+`);
 ```
 
 With `deep-equal`, every child of each `link` must also match exactly. If a link had an extra child node not listed in the template, the assertion would fail.
 
 #### Comparison
 
-| Mode | Directive | Behavior |
-| --- | --- | --- |
-| Partial | _(default)_ or `/children: contain` | Template children are an ordered subsequence — extra actual children are ignored |
-| Exact | `/children: equal` | Immediate children must match exactly; descendants still use partial matching |
-| Deep exact | `/children: deep-equal` | All children at every depth must match exactly |
+| Mode       | Directive                           | Behavior                                                                         |
+| ---------- | ----------------------------------- | -------------------------------------------------------------------------------- |
+| Partial    | _(default)_ or `/children: contain` | Template children are an ordered subsequence — extra actual children are ignored |
+| Exact      | `/children: equal`                  | Immediate children must match exactly; descendants still use partial matching    |
+| Deep exact | `/children: deep-equal`             | All children at every depth must match exactly                                   |

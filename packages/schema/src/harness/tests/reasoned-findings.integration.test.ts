@@ -4,6 +4,7 @@
  * the write silently instead of returning an unrelated error.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import { check } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";

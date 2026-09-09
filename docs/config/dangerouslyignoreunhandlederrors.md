@@ -18,11 +18,11 @@ If you want to filter out certain errors conditionally, use [`onUnhandledError`]
 ## Example
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    dangerouslyIgnoreUnhandledErrors: true,
-  },
-})
+	test: {
+		dangerouslyIgnoreUnhandledErrors: true,
+	},
+});
 ```

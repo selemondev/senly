@@ -21,42 +21,42 @@ See [`vitest-pool-example`](https://npmx.dev/package/vitest-pool-example) for ex
 You can provide your own pool runner by a function that returns `PoolRunnerInitializer`.
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import customPool from './my-custom-pool.ts'
+import { defineConfig } from "vitest/config";
+import customPool from "./my-custom-pool.ts";
 
 export default defineConfig({
-  test: {
-    // will run every file with a custom pool by default
-    pool: customPool({
-      customProperty: true,
-    })
-  },
-})
+	test: {
+		// will run every file with a custom pool by default
+		pool: customPool({
+			customProperty: true,
+		}),
+	},
+});
 ```
 
 If you need to run tests in different pools, use the [`projects`](/guide/projects) feature:
 
 ```ts [vitest.config.ts]
-import customPool from './my-custom-pool.ts'
+import customPool from "./my-custom-pool.ts";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          pool: 'threads',
-        },
-      },
-      {
-        test: {
-          pool: customPool({
-            customProperty: true,
-          })
-        }
-      }
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					pool: "threads",
+				},
+			},
+			{
+				test: {
+					pool: customPool({
+						customProperty: true,
+					}),
+				},
+			},
+		],
+	},
+});
 ```
 
 ## API
@@ -64,52 +64,54 @@ export default defineConfig({
 The `pool` option accepts a `PoolRunnerInitializer` that can be used for custom pool runners. The `name` property should indicate name of the custom pool runner. It should be identical with your worker's `name` property.
 
 ```ts [my-custom-pool.ts]
-import type { PoolRunnerInitializer } from 'vitest/node'
+import type { PoolRunnerInitializer } from "vitest/node";
 
-export function customPool(customOptions: CustomOptions): PoolRunnerInitializer {
-  return {
-    name: 'custom-pool',
-    createPoolWorker: options => new CustomPoolWorker(options, customOptions),
-  }
+export function customPool(
+	customOptions: CustomOptions,
+): PoolRunnerInitializer {
+	return {
+		name: "custom-pool",
+		createPoolWorker: (options) => new CustomPoolWorker(options, customOptions),
+	};
 }
 ```
 
 In your `CustomPoolWorker` you need to define all required methods:
 
 ```ts [my-custom-pool.ts]
-import type { PoolOptions, PoolWorker, WorkerRequest } from 'vitest/node'
+import type { PoolOptions, PoolWorker, WorkerRequest } from "vitest/node";
 
 class CustomPoolWorker implements PoolWorker {
-  name = 'custom-pool'
-  private customOptions: CustomOptions
+	name = "custom-pool";
+	private customOptions: CustomOptions;
 
-  constructor(options: PoolOptions, customOptions: CustomOptions) {
-    this.customOptions = customOptions
-  }
+	constructor(options: PoolOptions, customOptions: CustomOptions) {
+		this.customOptions = customOptions;
+	}
 
-  send(message: WorkerRequest): void {
-    // Provide way to send your worker a message
-  }
+	send(message: WorkerRequest): void {
+		// Provide way to send your worker a message
+	}
 
-  on(event: string, callback: (arg: any) => void): void {
-    // Provide way to listen to your workers events, e.g. message, error, exit
-  }
+	on(event: string, callback: (arg: any) => void): void {
+		// Provide way to listen to your workers events, e.g. message, error, exit
+	}
 
-  off(event: string, callback: (arg: any) => void): void {
-    // Provide way to unsubscribe `on` listeners
-  }
+	off(event: string, callback: (arg: any) => void): void {
+		// Provide way to unsubscribe `on` listeners
+	}
 
-  async start() {
-    // do something when the worker is started
-  }
+	async start() {
+		// do something when the worker is started
+	}
 
-  async stop() {
-    // cleanup the state
-  }
+	async stop() {
+		// cleanup the state
+	}
 
-  deserialize(data) {
-    return data
-  }
+	deserialize(data) {
+		return data;
+	}
 }
 ```
 
@@ -118,29 +120,29 @@ Your `CustomPoolRunner` will be controlling how your custom test runner worker l
 In your worker file, you can import helper utilities from `vitest/worker`:
 
 ```ts [my-worker.ts]
-import { init, runBaseTests, setupEnvironment } from 'vitest/worker'
+import { init, runBaseTests, setupEnvironment } from "vitest/worker";
 
 init({
-  post: (response) => {
-    // Provide way to send this message to CustomPoolRunner's onWorker as message event
-  },
-  on: (callback) => {
-    // Provide a way to listen CustomPoolRunner's "postMessage" calls
-  },
-  off: (callback) => {
-    // Optional, provide a way to remove listeners added by "on" calls
-  },
-  teardown: () => {
-    // Optional, provide a way to teardown worker, e.g. unsubscribe all the `on` listeners
-  },
-  serialize: (value) => {
-    // Optional, provide custom serializer for `post` calls
-  },
-  deserialize: (value) => {
-    // Optional, provide custom deserializer for `on` callbacks
-  },
-  runTests: (state, traces) => runBaseTests('run', state, traces),
-  collectTests: (state, traces) => runBaseTests('collect', state, traces),
-  setup: setupEnvironment,
-})
+	post: (response) => {
+		// Provide way to send this message to CustomPoolRunner's onWorker as message event
+	},
+	on: (callback) => {
+		// Provide a way to listen CustomPoolRunner's "postMessage" calls
+	},
+	off: (callback) => {
+		// Optional, provide a way to remove listeners added by "on" calls
+	},
+	teardown: () => {
+		// Optional, provide a way to teardown worker, e.g. unsubscribe all the `on` listeners
+	},
+	serialize: (value) => {
+		// Optional, provide custom serializer for `post` calls
+	},
+	deserialize: (value) => {
+		// Optional, provide custom deserializer for `on` callbacks
+	},
+	runTests: (state, traces) => runBaseTests("run", state, traces),
+	collectTests: (state, traces) => runBaseTests("collect", state, traces),
+	setup: setupEnvironment,
+});
 ```

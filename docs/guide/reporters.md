@@ -16,26 +16,23 @@ npx vitest --reporter=verbose
 Using reporters via [`vitest.config.ts`](/config/):
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: ['verbose']
-  },
-})
+	test: {
+		reporters: ["verbose"],
+	},
+});
 ```
 
 Some reporters can be customized by passing additional options to them. Reporter specific options are described in sections below.
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      'default',
-      ['junit', { suiteName: 'UI tests' }]
-    ],
-  },
-})
+	test: {
+		reporters: ["default", ["junit", { suiteName: "UI tests" }]],
+	},
+});
 ```
 
 ## Default Configuration
@@ -49,13 +46,13 @@ When `reporters` is not configured, Vitest uses the following reporters:
 If you configure your own reporters, the configured list replaces the default list. To add a reporter while keeping Vitest's defaults, extend `configDefaults.reporters`:
 
 ```ts
-import { configDefaults, defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: ['json', ...configDefaults.reporters],
-  },
-})
+	test: {
+		reporters: ["json", ...configDefaults.reporters],
+	},
+});
 ```
 
 ## Reporter Output
@@ -69,38 +66,40 @@ By default, Vitest's reporters print their output to the terminal. The `json`, `
 The `json` and `junit` locations can be overridden with the `outputFile` [configuration option](/config/outputfile) in your Vitest configuration file or via CLI. The `html` reporter uses its [`outputDir`](#html-reporter) option instead.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=json --outputFile=./test-output.json
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['json'],
-    outputFile: './test-output.json'
-  },
-})
+	test: {
+		reporters: ["json"],
+		outputFile: "./test-output.json",
+	},
+});
 ```
+
 :::
 
 The `json` and `junit` reporters also accept `outputFile` as a reporter option, which takes precedence over the top-level `outputFile`:
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [['json', { outputFile: './test-output.json' }]],
-  },
-})
+	test: {
+		reporters: [["json", { outputFile: "./test-output.json" }]],
+	},
+});
 ```
 
 To print the report to the terminal instead of writing it to a file, set the `stdout` option on the `json` or `junit` reporter. This is ignored when `outputFile` is set:
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [['json', { stdout: true }]],
-  },
-})
+	test: {
+		reporters: [["json", { stdout: true }]],
+	},
+});
 ```
 
 ::: warning
@@ -116,14 +115,14 @@ npx vitest --reporter=json --reporter=default
 ```
 
 ```ts
-import { configDefaults, defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: ['json', ...configDefaults.reporters],
-    outputFile: './test-output.json'
-  },
-})
+	test: {
+		reporters: ["json", ...configDefaults.reporters],
+		outputFile: "./test-output.json",
+	},
+});
 ```
 
 The above example will both print the test results to the terminal in the default style and write them as JSON to the designated output file.
@@ -132,14 +131,14 @@ When using multiple reporters, it's also possible to designate multiple output f
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: ['junit', 'json', 'verbose'],
-    outputFile: {
-      junit: './junit-report.xml',
-      json: './json-report.json',
-    },
-  },
-})
+	test: {
+		reporters: ["junit", "json", "verbose"],
+		outputFile: {
+			junit: "./junit-report.xml",
+			json: "./json-report.json",
+		},
+	},
+});
 ```
 
 This example will write separate JSON and XML reports as well as printing a verbose report to the terminal.
@@ -153,15 +152,15 @@ The `default` reporter displays summary of running tests and their status at the
 You can disable the summary by configuring the reporter:
 
 :::code-group
+
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [
-      ['default', { summary: false }]
-    ]
-  },
-})
+	test: {
+		reporters: [["default", { summary: false }]],
+	},
+});
 ```
+
 :::
 
 Example output for tests in progress:
@@ -216,19 +215,19 @@ In addition to this, the `verbose` reporter prints test error messages right awa
 This is the only terminal reporter that reports [annotations](/guide/test-annotations) when the test doesn't fail.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=verbose
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [
-      ['verbose', { summary: false }]
-    ]
-  },
-})
+	test: {
+		reporters: [["verbose", { summary: false }]],
+	},
+});
 ```
+
 :::
 
 Example output:
@@ -264,19 +263,19 @@ An example with `--includeTaskLocation`:
 The tree reporter is same as `default` reporter, but it also displays each individual test after the suite has finished. Similar to `default` reporter, you can disable the summary by configuring the reporter.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=tree
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [
-      ['tree', { summary: false }]
-    ]
-  },
-})
+	test: {
+		reporters: [["tree", { summary: false }]],
+	},
+});
 ```
+
 :::
 
 Example output for tests in progress with default `slowTestThreshold: 300`:
@@ -320,17 +319,19 @@ Example of final terminal output for a passing test suite:
 Prints a single dot for each completed test to provide minimal output while still showing all tests that have run. Details are only provided for failed tests, along with the summary for the suite.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=dot
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['dot']
-  },
-})
+	test: {
+		reporters: ["dot"],
+	},
+});
 ```
+
 :::
 
 Example terminal output for a passing test suite:
@@ -349,20 +350,23 @@ Example terminal output for a passing test suite:
 Outputs a report of the test results in JUnit XML format. By default it is written to `.vitest/junit/output.xml`. To write it elsewhere, use the [`outputFile`](/config/outputfile) configuration option or the reporter's own `outputFile` option. To print it to the terminal instead, set the reporter's [`stdout`](#reporter-output) option.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=junit
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['junit']
-  },
-})
+	test: {
+		reporters: ["junit"],
+	},
+});
 ```
+
 :::
 
 Example of a JUnit XML report:
+
 ```xml
 <?xml version="1.0" encoding="UTF-8" ?>
 <testsuites name="vitest tests" tests="2" failures="1" errors="0" time="0.503">
@@ -381,18 +385,19 @@ AssertionError: expected 5 to be 4 // Object.is equality
 
 The output XML contains nested `testsuites` → `testsuite` → `testcase` tags. You can customize the reporter's behaviour with the following options:
 
-| Option | Description | Default |
-|---|---|---|
-| `suiteName` | `name` attribute of `<testsuites>` | `"vitest tests"` |
-| `suiteNameTemplate` | Template for the `name` attribute of `<testsuite>`. Accepts a string with placeholders or a function. | Relative file path |
-| `classnameTemplate` | Template for the `classname` attribute of `<testcase>`. Accepts a string with placeholders or a function. | Relative file path |
-| `titleTemplate` | Template for the `name` attribute of `<testcase>`. Accepts a string with placeholders or a function. | Full test title with ancestor hierarchy |
-| `ancestorSeparator` | Separator used when joining ancestor describe block names in the `{classname}` placeholder and in the default test title. | `" > "` |
-| `addFileAttribute` | Add a `file` attribute to each `<testcase>`. | `false` |
-| `includeConsoleOutput` | Include `<system-out>` / `<system-err>` console output. | `true` |
-| `stackTrace` | Include stack traces in `<failure>` elements. | `true` |
+| Option                 | Description                                                                                                               | Default                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `suiteName`            | `name` attribute of `<testsuites>`                                                                                        | `"vitest tests"`                        |
+| `suiteNameTemplate`    | Template for the `name` attribute of `<testsuite>`. Accepts a string with placeholders or a function.                     | Relative file path                      |
+| `classnameTemplate`    | Template for the `classname` attribute of `<testcase>`. Accepts a string with placeholders or a function.                 | Relative file path                      |
+| `titleTemplate`        | Template for the `name` attribute of `<testcase>`. Accepts a string with placeholders or a function.                      | Full test title with ancestor hierarchy |
+| `ancestorSeparator`    | Separator used when joining ancestor describe block names in the `{classname}` placeholder and in the default test title. | `" > "`                                 |
+| `addFileAttribute`     | Add a `file` attribute to each `<testcase>`.                                                                              | `false`                                 |
+| `includeConsoleOutput` | Include `<system-out>` / `<system-err>` console output.                                                                   | `true`                                  |
+| `stackTrace`           | Include stack traces in `<failure>` elements.                                                                             | `true`                                  |
 
 The following placeholders are available for `suiteNameTemplate`:
+
 - `{title}` – name of the first top-level `describe` block; falls back to the file basename when there is no top-level `describe`
 - `{filename}` – relative file path from the root (e.g. `src/foo.test.ts`)
 - `{filepath}` – absolute file path
@@ -400,6 +405,7 @@ The following placeholders are available for `suiteNameTemplate`:
 - `{displayName}` – Vitest project name
 
 The following placeholders are available for `classnameTemplate` and `titleTemplate`:
+
 - `{classname}` – ancestor `describe` block names joined by `ancestorSeparator` (e.g. `outer > inner`)
 - `{title}` – leaf test title (the string passed to `it`/`test`)
 - `{suitename}` – top-level `describe` block name, empty string when the test has no enclosing `describe`
@@ -414,38 +420,44 @@ The following placeholders are available for `classnameTemplate` and `titleTempl
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['junit', {
-        suiteName: 'My Test Suite',
-        // Use the first top-level describe block name as the testsuite name
-        suiteNameTemplate: '{title}',
-        // classname = ancestor describe chain
-        classnameTemplate: '{classname}',
-        // name = leaf test title only (jest-junit-compatible)
-        titleTemplate: '{title}',
-        ancestorSeparator: ' > ',
-      }]
-    ]
-  },
-})
+	test: {
+		reporters: [
+			[
+				"junit",
+				{
+					suiteName: "My Test Suite",
+					// Use the first top-level describe block name as the testsuite name
+					suiteNameTemplate: "{title}",
+					// classname = ancestor describe chain
+					classnameTemplate: "{classname}",
+					// name = leaf test title only (jest-junit-compatible)
+					titleTemplate: "{title}",
+					ancestorSeparator: " > ",
+				},
+			],
+		],
+	},
+});
 ```
 
 Function-based templates receive all available variables and can return any string:
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['junit', {
-        classnameTemplate: ({ classname, filename }) =>
-          classname ? `${filename}::${classname}` : filename,
-        titleTemplate: ({ suitename, title }) =>
-          suitename ? `[${suitename}] ${title}` : title,
-      }]
-    ]
-  },
-})
+	test: {
+		reporters: [
+			[
+				"junit",
+				{
+					classnameTemplate: ({ classname, filename }) =>
+						classname ? `${filename}::${classname}` : filename,
+					titleTemplate: ({ suitename, title }) =>
+						suitename ? `[${suitename}] ${title}` : title,
+				},
+			],
+		],
+	},
+});
 ```
 
 ### JSON Reporter
@@ -453,64 +465,61 @@ export default defineConfig({
 Generates a report of the test results in a JSON format compatible with Jest's `--json` option. By default it is written to `.vitest/json/output.json`. To write it elsewhere, use the [`outputFile`](/config/outputfile) configuration option or the reporter's own `outputFile` option. To print it to the terminal instead, set the reporter's [`stdout`](#reporter-output) option.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=json
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['json']
-  },
-})
+	test: {
+		reporters: ["json"],
+	},
+});
 ```
+
 :::
 
 Example of a JSON report:
 
 ```json
 {
-  "numTotalTestSuites": 4,
-  "numPassedTestSuites": 2,
-  "numFailedTestSuites": 1,
-  "numPendingTestSuites": 1,
-  "numTotalTests": 4,
-  "numPassedTests": 1,
-  "numFailedTests": 1,
-  "numPendingTests": 1,
-  "numTodoTests": 1,
-  "startTime": 1697737019307,
-  "success": false,
-  "testResults": [
-    {
-      "assertionResults": [
-        {
-          "ancestorTitles": [
-            "",
-            "first test file"
-          ],
-          "fullName": " first test file 2 + 2 should equal 4",
-          "status": "failed",
-          "title": "2 + 2 should equal 4",
-          "duration": 9,
-          "failureMessages": [
-            "expected 5 to be 4 // Object.is equality"
-          ],
-          "location": {
-            "line": 20,
-            "column": 28
-          },
-          "meta": {}
-        }
-      ],
-      "startTime": 1697737019787,
-      "endTime": 1697737019797,
-      "status": "failed",
-      "message": "",
-      "name": "/root-directory/__tests__/test-file-1.test.ts"
-    }
-  ],
-  "coverageMap": {}
+	"numTotalTestSuites": 4,
+	"numPassedTestSuites": 2,
+	"numFailedTestSuites": 1,
+	"numPendingTestSuites": 1,
+	"numTotalTests": 4,
+	"numPassedTests": 1,
+	"numFailedTests": 1,
+	"numPendingTests": 1,
+	"numTodoTests": 1,
+	"startTime": 1697737019307,
+	"success": false,
+	"testResults": [
+		{
+			"assertionResults": [
+				{
+					"ancestorTitles": ["", "first test file"],
+					"fullName": " first test file 2 + 2 should equal 4",
+					"status": "failed",
+					"title": "2 + 2 should equal 4",
+					"duration": 9,
+					"failureMessages": ["expected 5 to be 4 // Object.is equality"],
+					"location": {
+						"line": 20,
+						"column": 28
+					},
+					"meta": {}
+				}
+			],
+			"startTime": 1697737019787,
+			"endTime": 1697737019797,
+			"status": "failed",
+			"message": "",
+			"name": "/root-directory/__tests__/test-file-1.test.ts"
+		}
+	],
+	"coverageMap": {}
 }
 ```
 
@@ -522,14 +531,17 @@ The `meta` field in each assertion result can be filtered via the `filterMeta` r
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['json', {
-        filterMeta: (key, value) => key !== 'internalField',
-      }]
-    ]
-  },
-})
+	test: {
+		reporters: [
+			[
+				"json",
+				{
+					filterMeta: (key, value) => key !== "internalField",
+				},
+			],
+		],
+	},
+});
 ```
 
 ### HTML Reporter
@@ -539,29 +551,29 @@ Generates an HTML file to view test results through an interactive [GUI](/guide/
 The report artifact root can be specified using the reporter's `outputDir` option. The report entry is written to `<outputDir>/index.html` and the UI assets files live under `<outputDir>/ui/`. By default `outputDir` is `.vitest`, the shared Vitest artifact directory, so attachments (`.vitest/attachments`) and coverage (`.vitest/coverage`) are reused without being copied.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=html
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['html']
-  },
-})
+	test: {
+		reporters: ["html"],
+	},
+});
 ```
+
 :::
 
 Set `singleFile` to generate a self-contained HTML report:
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: [
-      ['html', { singleFile: true }],
-    ],
-  },
-})
+	test: {
+		reporters: [["html", { singleFile: true }]],
+	},
+});
 ```
 
 When `singleFile` is enabled, Vitest inlines the UI assets, metadata, and test attachments into a single self-contained `index.html`. This makes the report easy to share, upload, or download as one artifact instead of preserving the whole `html` output directory.
@@ -584,20 +596,23 @@ This reporter requires installed [`@vitest/ui`](/guide/ui) package.
 Outputs a report following [Test Anything Protocol](https://testanything.org/) (TAP).
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=tap
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['tap']
-  },
-})
+	test: {
+		reporters: ["tap"],
+	},
+});
 ```
+
 :::
 
 Example of a TAP report:
+
 ```bash
 TAP version 13
 1..1
@@ -624,20 +639,23 @@ not ok 1 - __tests__/test-file-1.test.ts # time=14.00ms {
 Outputs a TAP flat report. Like the `tap` reporter, test results are formatted to follow TAP standards, but test suites are formatted as a flat list rather than a nested hierarchy.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=tap-flat
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['tap-flat']
-  },
-})
+	test: {
+		reporters: ["tap-flat"],
+	},
+});
 ```
+
 :::
 
 Example of a TAP flat report:
+
 ```bash
 TAP version 13
 1..2
@@ -658,17 +676,19 @@ ok 2 - __tests__/test-file-1.test.ts > first test file > 4 - 2 should equal 2 # 
 Displays a list of hanging processes, if any are preventing Vitest from exiting safely. The `hanging-process` reporter does not itself display test results, but can be used in conjunction with another reporter to monitor processes while tests run. Using this reporter can be resource-intensive, so should generally be reserved for debugging purposes in situations where Vitest consistently cannot exit the process.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=hanging-process
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['hanging-process']
-  },
-})
+	test: {
+		reporters: ["hanging-process"],
+	},
+});
 ```
+
 :::
 
 ### GitHub Actions Reporter {#github-actions-reporter}
@@ -683,29 +703,36 @@ You can customize the file paths that are printed in [GitHub's annotation comman
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: process.env.GITHUB_ACTIONS === 'true'
-      ? [
-          'default',
-          ['github-actions', { onWritePath(path) {
-            return path.replace(/^\/app\//, `${process.env.GITHUB_WORKSPACE}/`)
-          } }],
-        ]
-      : ['default'],
-  },
-})
+	test: {
+		reporters:
+			process.env.GITHUB_ACTIONS === "true"
+				? [
+						"default",
+						[
+							"github-actions",
+							{
+								onWritePath(path) {
+									return path.replace(
+										/^\/app\//,
+										`${process.env.GITHUB_WORKSPACE}/`,
+									);
+								},
+							},
+						],
+					]
+				: ["default"],
+	},
+});
 ```
 
 If you are using [Annotations API](/guide/test-annotations), the reporter will automatically inline them in the GitHub UI. You can disable this by setting `displayAnnotations` option to `false`:
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', { displayAnnotations: false }],
-    ],
-  },
-})
+	test: {
+		reporters: [["github-actions", { displayAnnotations: false }]],
+	},
+});
 ```
 
 The GitHub Actions reporter automatically generates a [Job Summary](https://github.blog/news-insights/product-news/supercharging-github-actions-with-job-summaries/) with an overview of your test results. The summary includes test file and test case statistics, and highlights flaky tests that required retries.
@@ -717,28 +744,29 @@ The job summary is enabled by default and writes to the path specified by `$GITH
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', {
-        jobSummary: {
-          outputPath: '/home/runner/jobs/summary/step',
-        },
-      }],
-    ],
-  },
-})
+	test: {
+		reporters: [
+			[
+				"github-actions",
+				{
+					jobSummary: {
+						outputPath: "/home/runner/jobs/summary/step",
+					},
+				},
+			],
+		],
+	},
+});
 ```
 
 To disable the job summary:
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', { jobSummary: { enabled: false } }],
-    ],
-  },
-})
+	test: {
+		reporters: [["github-actions", { jobSummary: { enabled: false } }]],
+	},
+});
 ```
 
 The job summary title defaults to `Vitest Test Report` or `(${test.name}) Vitest Test Report` when [`test.name` is set](/config/name).
@@ -747,16 +775,19 @@ You can customize the title by setting `jobSummary.title` to distinguish multipl
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', {
-        jobSummary: {
-          title: 'My Test Report',
-        },
-      }],
-    ],
-  },
-})
+	test: {
+		reporters: [
+			[
+				"github-actions",
+				{
+					jobSummary: {
+						title: "My Test Report",
+					},
+				},
+			],
+		],
+	},
+});
 ```
 
 The flaky tests section of the summary includes permalink URLs that link test names directly to the relevant source lines on GitHub. These links are generated automatically using environment variables that GitHub Actions provides (`$GITHUB_REPOSITORY`, `$GITHUB_SHA`, and `$GITHUB_WORKSPACE`), so no configuration is needed in most cases.
@@ -771,20 +802,23 @@ All three values must be available for the links to be generated.
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', {
-        jobSummary: {
-          fileLinks: {
-            repository: 'owner/repo',
-            commitHash: 'abcdefg',
-            workspacePath: '/home/runner/work/repo/',
-          },
-        },
-      }],
-    ],
-  },
-})
+	test: {
+		reporters: [
+			[
+				"github-actions",
+				{
+					jobSummary: {
+						fileLinks: {
+							repository: "owner/repo",
+							commitHash: "abcdefg",
+							workspacePath: "/home/runner/work/repo/",
+						},
+					},
+				},
+			],
+		],
+	},
+});
 ```
 
 ### Minimal Reporter
@@ -797,17 +831,19 @@ Outputs a minimal report containing only failed tests and their error messages. 
 This reporter is well optimized for AI coding assistants and LLM-based workflows to reduce token usage. It is [enabled automatically](#default-configuration) when Vitest detects it is running inside an AI coding agent.
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=minimal
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['minimal']
-  },
-})
+	test: {
+		reporters: ["minimal"],
+	},
+});
 ```
+
 :::
 
 ### Blob Reporter
@@ -834,15 +870,13 @@ VITEST_BLOB_LABEL=linux vitest run --reporter=blob
 You can also provide the label via the blob reporter option. This has higher priority than `VITEST_BLOB_LABEL`.
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: [
-      ['blob', { label: 'linux' }],
-    ],
-  },
-})
+	test: {
+		reporters: [["blob", { label: "linux" }]],
+	},
+});
 ```
 
 Blob reporter output doesn't include file-based [attachments](/api/advanced/artifacts.html#testattachment).
@@ -857,17 +891,19 @@ Both `--reporter=blob` and `--merge-reports` do not work in watch mode.
 You can use third-party custom reporters installed from NPM by specifying their package name in the reporters' option:
 
 :::code-group
+
 ```bash [CLI]
 npx vitest --reporter=some-published-vitest-reporter
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    reporters: ['some-published-vitest-reporter']
-  },
-})
+	test: {
+		reporters: ["some-published-vitest-reporter"],
+	},
+});
 ```
+
 :::
 
 Additionally, you can define your own [custom reporters](/guide/advanced/reporters) and use them by specifying their file path:

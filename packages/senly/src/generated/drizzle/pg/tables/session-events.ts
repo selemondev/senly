@@ -11,6 +11,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { checkoutSessionSchema } from "./checkout-sessions";
 import { eventSchema } from "./events";
 

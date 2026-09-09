@@ -1,5 +1,6 @@
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import * as z from "zod";
+
 import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 

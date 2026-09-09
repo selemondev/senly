@@ -5,8 +5,8 @@
  * of guild-member add — with no network.
  */
 import { describe, expect, it } from "vitest";
-import { createDiscordClient } from "@/core/plugins/discord/client";
 
+import { createDiscordClient } from "@/core/plugins/discord/client";
 import type { DiscordFetch } from "@/core/plugins/discord/types";
 
 type RecordedRequest = {

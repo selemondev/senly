@@ -16,6 +16,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { licenseKeyStatus } from "../enums";
 import { benefitGrantSchema } from "./benefit-grants";
 import { customerSchema } from "./customers";

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,

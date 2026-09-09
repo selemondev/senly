@@ -20,30 +20,30 @@ Vitest uses the [`tinyglobby`](https://npmx.dev/package/tinyglobby) package to r
 ## Example
 
 ```js
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    includeSource: ['src/**/*.{js,ts}'],
-  },
-})
+	test: {
+		includeSource: ["src/**/*.{js,ts}"],
+	},
+});
 ```
 
 Then you can write tests inside your source files:
 
 ```ts [src/index.ts]
 export function add(...args: number[]) {
-  return args.reduce((a, b) => a + b, 0)
+	return args.reduce((a, b) => a + b, 0);
 }
 
 // #region in-source test suites
 if (import.meta.vitest) {
-  const { it, expect } = import.meta.vitest
-  it('add', () => {
-    expect(add()).toBe(0)
-    expect(add(1)).toBe(1)
-    expect(add(1, 2, 3)).toBe(6)
-  })
+	const { it, expect } = import.meta.vitest;
+	it("add", () => {
+		expect(add()).toBe(0);
+		expect(add(1)).toBe(1);
+		expect(add(1, 2, 3)).toBe(6);
+	});
 }
 // #endregion
 ```
@@ -51,59 +51,70 @@ if (import.meta.vitest) {
 For your production build, you need to replace the `import.meta.vitest` with `undefined`, letting the bundler do the dead code elimination.
 
 ::: code-group
+
 ```js [vite.config.ts]
-import { defineConfig } from 'vite'
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  define: { // [!code ++]
-    'import.meta.vitest': 'undefined', // [!code ++]
-  }, // [!code ++]
-})
+	define: {
+		// [!code ++]
+		"import.meta.vitest": "undefined", // [!code ++]
+	}, // [!code ++]
+});
 ```
+
 ```js [rolldown.config.js]
-import { defineConfig } from 'rolldown/config'
+import { defineConfig } from "rolldown/config";
 
 export default defineConfig({
-  transform: {
-    define: { // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    }, // [!code ++]
-  },
-})
+	transform: {
+		define: {
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}, // [!code ++]
+	},
+});
 ```
+
 ```js [rollup.config.js]
-import replace from '@rollup/plugin-replace' // [!code ++]
+import replace from "@rollup/plugin-replace"; // [!code ++]
 
 export default {
-  plugins: [
-    replace({ // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    }) // [!code ++]
-  ],
-  // other options
-}
+	plugins: [
+		replace({
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}), // [!code ++]
+	],
+	// other options
+};
 ```
+
 ```js [build.config.js]
-import { defineBuildConfig } from 'unbuild'
+import { defineBuildConfig } from "unbuild";
 
 export default defineBuildConfig({
-  replace: { // [!code ++]
-    'import.meta.vitest': 'undefined', // [!code ++]
-  }, // [!code ++]
-  // other options
-})
+	replace: {
+		// [!code ++]
+		"import.meta.vitest": "undefined", // [!code ++]
+	}, // [!code ++]
+	// other options
+});
 ```
+
 ```js [webpack.config.js]
-const webpack = require('webpack')
+const webpack = require("webpack");
 
 module.exports = {
-  plugins: [
-    new webpack.DefinePlugin({ // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    })// [!code ++]
-  ],
-}
+	plugins: [
+		new webpack.DefinePlugin({
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}), // [!code ++]
+	],
+};
 ```
+
 :::
 
 ::: tip
@@ -111,9 +122,10 @@ To get TypeScript support for `import.meta.vitest`, add `vitest/importMeta` to y
 
 ```json [tsconfig.json]
 {
-  "compilerOptions": {
-    "types": ["vitest/importMeta"]
-  }
+	"compilerOptions": {
+		"types": ["vitest/importMeta"]
+	}
 }
 ```
+
 :::

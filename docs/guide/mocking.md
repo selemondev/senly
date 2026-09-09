@@ -35,13 +35,15 @@ For a simpler and quicker way to get started with mocking, you can check the Che
 I want to…
 
 ### Mock exported variables
-```js [example.js]
-export const getter = 'variable'
-```
-```ts [example.test.ts]
-import * as exports from './example.js'
 
-vi.spyOn(exports, 'getter', 'get').mockReturnValue('mocked')
+```js [example.js]
+export const getter = "variable";
+```
+
+```ts [example.test.ts]
+import * as exports from "./example.js";
+
+vi.spyOn(exports, "getter", "get").mockReturnValue("mocked");
 ```
 
 ::: warning
@@ -59,19 +61,21 @@ Don't forget that a `vi.mock` call is hoisted to top of the file. It will always
 ```ts [example.js]
 export function method() {}
 ```
-```ts
-import { method } from './example.js'
 
-vi.mock('./example.js', () => ({
-  method: vi.fn()
-}))
+```ts
+import { method } from "./example.js";
+
+vi.mock("./example.js", () => ({
+	method: vi.fn(),
+}));
 ```
 
 2. Example with `vi.spyOn`:
-```ts
-import * as exports from './example.js'
 
-vi.spyOn(exports, 'method').mockImplementation(() => {})
+```ts
+import * as exports from "./example.js";
+
+vi.spyOn(exports, "method").mockImplementation(() => {});
 ```
 
 ::: warning
@@ -81,28 +85,34 @@ vi.spyOn(exports, 'method').mockImplementation(() => {})
 ### Mock an exported class implementation
 
 1. Example with a fake `class`:
+
 ```ts [example.js]
 export class SomeClass {}
 ```
-```ts
-import { SomeClass } from './example.js'
 
-vi.mock(import('./example.js'), () => {
-  const SomeClass = vi.fn(class FakeClass {
-    someMethod = vi.fn()
-  })
-  return { SomeClass }
-})
+```ts
+import { SomeClass } from "./example.js";
+
+vi.mock(import("./example.js"), () => {
+	const SomeClass = vi.fn(
+		class FakeClass {
+			someMethod = vi.fn();
+		},
+	);
+	return { SomeClass };
+});
 ```
 
 2. Example with `vi.spyOn`:
 
 ```ts
-import * as mod from './example.js'
+import * as mod from "./example.js";
 
-vi.spyOn(mod, 'SomeClass').mockImplementation(class FakeClass {
-  someMethod = vi.fn()
-})
+vi.spyOn(mod, "SomeClass").mockImplementation(
+	class FakeClass {
+		someMethod = vi.fn();
+	},
+);
 ```
 
 ::: warning
@@ -115,54 +125,54 @@ vi.spyOn(mod, 'SomeClass').mockImplementation(class FakeClass {
 
 ```ts [example.js]
 export function useObject() {
-  return { method: () => true }
+	return { method: () => true };
 }
 ```
 
 ```ts [useObject.js]
-import { useObject } from './example.js'
+import { useObject } from "./example.js";
 
-const obj = useObject()
-obj.method()
+const obj = useObject();
+obj.method();
 ```
 
 ```ts [useObject.test.js]
-import { useObject } from './example.js'
+import { useObject } from "./example.js";
 
-vi.mock(import('./example.js'), () => {
-  let _cache
-  const useObject = () => {
-    if (!_cache) {
-      _cache = {
-        method: vi.fn(),
-      }
-    }
-    // now every time that useObject() is called it will
-    // return the same object reference
-    return _cache
-  }
-  return { useObject }
-})
+vi.mock(import("./example.js"), () => {
+	let _cache;
+	const useObject = () => {
+		if (!_cache) {
+			_cache = {
+				method: vi.fn(),
+			};
+		}
+		// now every time that useObject() is called it will
+		// return the same object reference
+		return _cache;
+	};
+	return { useObject };
+});
 
-const obj = useObject()
+const obj = useObject();
 // obj.method was called inside some-path
-expect(obj.method).toHaveBeenCalled()
+expect(obj.method).toHaveBeenCalled();
 ```
 
 ### Mock part of a module
 
 ```ts
-import { mocked, original } from './some-path.js'
+import { mocked, original } from "./some-path.js";
 
-vi.mock(import('./some-path.js'), async (importOriginal) => {
-  const mod = await importOriginal()
-  return {
-    ...mod,
-    mocked: vi.fn()
-  }
-})
-original() // has original behaviour
-mocked() // is a spy function
+vi.mock(import("./some-path.js"), async (importOriginal) => {
+	const mod = await importOriginal();
+	return {
+		...mod,
+		mocked: vi.fn(),
+	};
+});
+original(); // has original behaviour
+mocked(); // is a spy function
 ```
 
 ::: warning
@@ -176,14 +186,14 @@ To mock `Date` and `Temporal`'s time, you can use `vi.setSystemTime` helper func
 Beware that using `vi.useFakeTimers` also changes the `Date`'s time.
 
 ```ts
-const mockDate = new Date(2022, 0, 1)
-vi.setSystemTime(mockDate)
-const now = new Date()
-expect(now.valueOf()).toBe(mockDate.valueOf())
-const nowInstant = Temporal.Now.instant()
-expect(nowInstant.epochMilliseconds).toBe(mockDate.valueOf())
+const mockDate = new Date(2022, 0, 1);
+vi.setSystemTime(mockDate);
+const now = new Date();
+expect(now.valueOf()).toBe(mockDate.valueOf());
+const nowInstant = Temporal.Now.instant();
+expect(nowInstant.epochMilliseconds).toBe(mockDate.valueOf());
 // reset mocked time
-vi.useRealTimers()
+vi.useRealTimers();
 ```
 
 ### Mock a global variable
@@ -191,8 +201,8 @@ vi.useRealTimers()
 You can set global variable by assigning a value to `globalThis` or using [`vi.stubGlobal`](/api/vi#vi-stubglobal) helper. When using `vi.stubGlobal`, it will **not** automatically reset between different tests, unless you enable [`unstubGlobals`](/config/unstubglobals) config option or call [`vi.unstubAllGlobals`](/api/vi#vi-unstuballglobals).
 
 ```ts
-vi.stubGlobal('__VERSION__', '1.0.0')
-expect(__VERSION__).toBe('1.0.0')
+vi.stubGlobal("__VERSION__", "1.0.0");
+expect(__VERSION__).toBe("1.0.0");
 ```
 
 ### Mock `import.meta.env`
@@ -204,43 +214,43 @@ The environmental variable value will **_not_** automatically reset between diff
 :::
 
 ```ts
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it } from "vitest";
 
 // you can reset it in beforeEach hook manually
-const originalViteEnv = import.meta.env.VITE_ENV
+const originalViteEnv = import.meta.env.VITE_ENV;
 
 beforeEach(() => {
-  import.meta.env.VITE_ENV = originalViteEnv
-})
+	import.meta.env.VITE_ENV = originalViteEnv;
+});
 
-it('changes value', () => {
-  import.meta.env.VITE_ENV = 'staging'
-  expect(import.meta.env.VITE_ENV).toBe('staging')
-})
+it("changes value", () => {
+	import.meta.env.VITE_ENV = "staging";
+	expect(import.meta.env.VITE_ENV).toBe("staging");
+});
 ```
 
 2. If you want to automatically reset the value(s), you can use the `vi.stubEnv` helper with the [`unstubEnvs`](/config/unstubenvs) config option enabled (or call [`vi.unstubAllEnvs`](/api/vi#vi-unstuballenvs) manually in a `beforeEach` hook):
 
 ```ts
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi } from "vitest";
 
 // before running tests "VITE_ENV" is "test"
-import.meta.env.VITE_ENV === 'test'
+import.meta.env.VITE_ENV === "test";
 
-it('changes value', () => {
-  vi.stubEnv('VITE_ENV', 'staging')
-  expect(import.meta.env.VITE_ENV).toBe('staging')
-})
+it("changes value", () => {
+	vi.stubEnv("VITE_ENV", "staging");
+	expect(import.meta.env.VITE_ENV).toBe("staging");
+});
 
-it('the value is restored before running an other test', () => {
-  expect(import.meta.env.VITE_ENV).toBe('test')
-})
+it("the value is restored before running an other test", () => {
+	expect(import.meta.env.VITE_ENV).toBe("test");
+});
 ```
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    unstubEnvs: true,
-  },
-})
+	test: {
+		unstubEnvs: true,
+	},
+});
 ```

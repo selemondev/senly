@@ -24,8 +24,8 @@ When set to `true`, [locators](/api/browser/locators) match text exactly by defa
 ```ts
 // With exact: true (default), this only matches the string "Hello, World" exactly.
 // With exact: false, this matches "Hello, World!", "Say Hello, World", etc.
-const locator = page.getByText('Hello, World', { exact: true })
-await locator.click()
+const locator = page.getByText("Hello, World", { exact: true });
+await locator.click();
 ```
 
 ## browser.locators.errorFormat <Version>5.0.0</Version> {#browser-locators-errorformat}
@@ -40,39 +40,30 @@ Controls what Vitest prints when a locator cannot find an element. Vitest prints
 - `'all'` prints the ARIA snapshot first, followed by the HTML output.
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      enabled: true,
-      locators: {
-        errorFormat: 'aria',
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			enabled: true,
+			locators: {
+				errorFormat: "aria",
+			},
+		},
+	},
+});
 ```
 
 For example, `all` displays a following error:
 
 ```html
-VitestBrowserElementError: Cannot find element with locator: getByRole('button', { name: 'Save' })
-
-ARIA tree:
-- main:
-  - heading "Settings" [level=1]
-  - button "Cancel"
-
-HTML:
+VitestBrowserElementError: Cannot find element with locator: getByRole('button',
+{ name: 'Save' }) ARIA tree: - main: - heading "Settings" [level=1] - button
+"Cancel" HTML:
 <body>
-  <main>
-    <h1>
-      Settings
-    </h1>
-    <button>
-      Cancel
-    </button>
-  </main>
+	<main>
+		<h1>Settings</h1>
+		<button>Cancel</button>
+	</main>
 </body>
 ```

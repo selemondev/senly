@@ -13,10 +13,10 @@ Glob pattern of file paths that will trigger the whole suite rerun. When paired 
 Useful if you are testing calling CLI commands, because Vite cannot construct a module graph:
 
 ```ts
-test('execute a script', async () => {
-  // Vitest cannot rerun this test, if content of `dist/index.js` changes
-  await execa('node', ['dist/index.js'])
-})
+test("execute a script", async () => {
+	// Vitest cannot rerun this test, if content of `dist/index.js` changes
+	await execa("node", ["dist/index.js"]);
+});
 ```
 
 ::: tip

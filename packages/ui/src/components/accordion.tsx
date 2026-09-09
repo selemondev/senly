@@ -3,6 +3,7 @@
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 function ChevronIcon() {

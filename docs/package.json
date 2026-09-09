@@ -1,7 +1,7 @@
 {
   "name": "docs",
-  "type": "module",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "vitepress --port 3333 --open",
     "build": "bun run prefetch && vitepress build",

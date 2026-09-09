@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+
 import { SenlyError } from "@senly/errors";
 
 const DEFAULT_CHECKOUT_PATH = "/checkout";

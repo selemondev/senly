@@ -1,5 +1,6 @@
 import type { WideEvent } from "evlog";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import {
 	createAppLogger,
 	createLogContext,

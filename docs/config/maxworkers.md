@@ -20,35 +20,41 @@ Defines the maximum concurrency for test workers. Accepts either a number or a p
 ### Number
 
 ::: code-group
+
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    maxWorkers: 4,
-  },
-})
+	test: {
+		maxWorkers: 4,
+	},
+});
 ```
+
 ```bash [CLI]
 vitest --maxWorkers=4
 ```
+
 :::
 
 ### Percent
 
 ::: code-group
+
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    maxWorkers: '50%',
-  },
-})
+	test: {
+		maxWorkers: "50%",
+	},
+});
 ```
+
 ```bash [CLI]
 vitest --maxWorkers=50%
 ```
+
 :::
 
 Vitest uses [`os.availableParallelism`](https://nodejs.org/api/os.html#osavailableparallelism) to know the maximum amount of parallelism available.

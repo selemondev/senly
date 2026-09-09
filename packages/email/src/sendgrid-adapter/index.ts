@@ -1,4 +1,5 @@
 import sendgrid from "@sendgrid/mail";
+
 import type {
 	EmailAdapter,
 	EmailAdapterOptions,
@@ -11,7 +12,7 @@ import {
 	validateEmailField,
 } from "../utils.js";
 
-type SendGridClient = Pick<typeof sendgrid, "send" | "setApiKey">;
+export type SendGridClient = Pick<typeof sendgrid, "send" | "setApiKey">;
 
 // The runtime export is a MailService instance, but its constructor is omitted
 // from the package's export-assignment type.
@@ -19,6 +20,8 @@ const SendGridMailService = sendgrid.constructor as new () => SendGridClient;
 
 export interface SendGridAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
+	/** Pre-built SendGrid client; defaults to the real MailService instance. */
+	client?: SendGridClient;
 }
 
 export const sendgridAdapter = (
@@ -26,7 +29,7 @@ export const sendgridAdapter = (
 ): EmailAdapter => {
 	validateEmailAdapterOptions("SendGrid", options);
 	validateEmailField("SendGrid", "apiKey", options.apiKey);
-	const client = new SendGridMailService();
+	const client = options.client ?? new SendGridMailService();
 	client.setApiKey(options.apiKey);
 
 	return {

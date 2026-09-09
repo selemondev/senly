@@ -30,8 +30,8 @@ Public `state` is an experimental API (except `vitest.state.getReportedEntity`).
 Global state stores information about the current tests. It uses internal serializable Task API by default, but we recommend using the [Reported Tasks API](/api/advanced/reporters#reported-tasks) instead by calling `state.getReportedEntity()`:
 
 ```ts
-const task = vitest.state.idMap.get(taskId) // old API
-const testCase = vitest.state.getReportedEntity(task) // new API
+const task = vitest.state.idMap.get(taskId); // old API
+const testCase = vitest.state.getReportedEntity(task); // new API
 ```
 
 In the future, the old API won't be exposed anymore.
@@ -59,7 +59,7 @@ Vitest will ensure that there is always at least one project in this array. If t
 ## getRootProject
 
 ```ts
-function getRootProject(): TestProject
+function getRootProject(): TestProject;
 ```
 
 This returns the root test project. The root project generally doesn't run any tests and is not included in `vitest.projects` unless the user explicitly includes the root config in their configuration, or projects are not defined at all.
@@ -67,16 +67,16 @@ This returns the root test project. The root project generally doesn't run any t
 The primary goal of the root project is to setup the global config. In fact, `rootProject.config` references `rootProject.globalConfig` and `vitest.config` directly:
 
 ```ts
-rootProject.config === rootProject.globalConfig === rootProject.vitest.config
+(rootProject.config === rootProject.globalConfig) === rootProject.vitest.config;
 ```
 
 ## provide
 
 ```ts
 function provide<T extends keyof ProvidedContext & string>(
-  key: T,
-  value: ProvidedContext[T],
-): void
+	key: T,
+	value: ProvidedContext[T],
+): void;
 ```
 
 Vitest exposes `provide` method which is a shorthand for `vitest.getRootProject().provide`. With this method you can pass down values from the main thread to tests. All values are checked with `structuredClone` before they are stored, but the values themselves are not cloned.
@@ -84,24 +84,24 @@ Vitest exposes `provide` method which is a shorthand for `vitest.getRootProject(
 To receive the values in the test, you need to import `inject` method from `vitest` entrypoint:
 
 ```ts
-import { inject } from 'vitest'
-const port = inject('wsPort') // 3000
+import { inject } from "vitest";
+const port = inject("wsPort"); // 3000
 ```
 
 For better type safety, we encourage you to augment the type of `ProvidedContext`:
 
 ```ts
-import { createVitest } from 'vitest/node'
+import { createVitest } from "vitest/node";
 
-const vitest = await createVitest('test', {
-  watch: false,
-})
-vitest.provide('wsPort', 3000)
+const vitest = await createVitest("test", {
+	watch: false,
+});
+vitest.provide("wsPort", 3000);
 
-declare module 'vitest' {
-  export interface ProvidedContext {
-    wsPort: number
-  }
+declare module "vitest" {
+	export interface ProvidedContext {
+		wsPort: number;
+	}
 }
 ```
 
@@ -112,7 +112,7 @@ Technically, `provide` is a method of [`TestProject`](/api/advanced/test-project
 ## getProvidedContext
 
 ```ts
-function getProvidedContext(): ProvidedContext
+function getProvidedContext(): ProvidedContext;
 ```
 
 This returns the root context object. This is a shorthand for `vitest.getRootProject().getProvidedContext`.
@@ -120,7 +120,7 @@ This returns the root context object. This is a shorthand for `vitest.getRootPro
 ## getProjectByName
 
 ```ts
-function getProjectByName(name: string): TestProject
+function getProjectByName(name: string): TestProject;
 ```
 
 This method returns the project by its name. Similar to calling `vitest.projects.find`.
@@ -135,8 +135,8 @@ If user didn't customize a name, the Vitest will assign an empty string as a nam
 
 ```ts
 function globTestSpecifications(
-  filters?: string[],
-): Promise<TestSpecification[]>
+	filters?: string[],
+): Promise<TestSpecification[]>;
 ```
 
 This method constructs new [test specifications](/api/advanced/test-specification) by collecting every test in all projects with [`project.globTestFiles`](/api/advanced/test-project#globtestfiles). It accepts string filters to match the test files - these are the same filters that [CLI supports](/guide/filtering#cli).
@@ -148,17 +148,17 @@ As of Vitest 3, it's possible to have multiple test specifications with the same
 :::
 
 ```ts
-const specifications = await vitest.globTestSpecifications(['my-filter'])
+const specifications = await vitest.globTestSpecifications(["my-filter"]);
 // [TestSpecification{ moduleId: '/tests/my-filter.test.ts' }]
-console.log(specifications)
+console.log(specifications);
 ```
 
 ## getRelevantTestSpecifications
 
 ```ts
 function getRelevantTestSpecifications(
-  filters?: string[]
-): Promise<TestSpecification[]>
+	filters?: string[],
+): Promise<TestSpecification[]>;
 ```
 
 This method resolves every test specification by calling [`project.globTestFiles`](/api/advanced/test-project#globtestfiles). It accepts string filters to match the test files - these are the same filters that [CLI supports](/guide/filtering#cli). If `--changed` flag was specified, the list will be filtered to include only files that changed. `getRelevantTestSpecifications` doesn't run any test files.
@@ -168,12 +168,12 @@ This method can be slow because it needs to filter `--changed` flags. Do not use
 
 - If you need to get the list of specifications for known test files, use [`getModuleSpecifications`](#getmodulespecifications) instead.
 - If you need to get the list of all possible test files, use [`globTestSpecifications`](#globtestspecifications).
-:::
+  :::
 
 ## mergeReports
 
 ```ts
-function mergeReports(directory?: string): Promise<TestRunResult>
+function mergeReports(directory?: string): Promise<TestRunResult>;
 ```
 
 Merge reports from multiple runs located in the specified directory (value from `--merge-reports` if not specified). This value can also be set on `config.mergeReports` (by default, it will read `.vitest/blob/` folder).
@@ -186,12 +186,12 @@ This method is called automatically by [`startVitest`](/guide/advanced/tests) if
 
 ```ts
 function collect(
-  filters?: string[],
-  options?: {
-    staticParse?: boolean
-    staticParseConcurrency?: number
-  }
-): Promise<TestRunResult>
+	filters?: string[],
+	options?: {
+		staticParse?: boolean;
+		staticParseConcurrency?: number;
+	},
+): Promise<TestRunResult>;
 ```
 
 Based on `staticParse`, this will either statically analyse test files to collect them (the default) or run the code without executing test callbacks. `collect` returns unhandled errors and an array of [test modules](/api/advanced/test-module). It accepts string filters to match the test files - these are the same filters that [CLI supports](/guide/filtering#cli).
@@ -205,7 +205,7 @@ Note that since Vitest 5, the tests are collected by static analysis by default.
 ## start
 
 ```ts
-function start(filters?: string[]): Promise<TestRunResult>
+function start(filters?: string[]): Promise<TestRunResult>;
 ```
 
 Initialize reporters, the coverage provider, and run tests. This method accepts string filters to match the test files - these are the same filters that [CLI supports](/guide/filtering#cli).
@@ -219,7 +219,7 @@ This method is called automatically by [`startVitest`](/guide/advanced/tests) if
 ## standalone <Version type="experimental">4.1.1</Version> {#standalone}
 
 ```ts
-function standalone(): Promise<void>
+function standalone(): Promise<void>;
 ```
 
 - **Alias:** `init` <Deprecated />
@@ -237,7 +237,7 @@ This method is called automatically by [`startVitest`](/guide/advanced/tests) if
 ## getModuleSpecifications
 
 ```ts
-function getModuleSpecifications(moduleId: string): TestSpecification[]
+function getModuleSpecifications(moduleId: string): TestSpecification[];
 ```
 
 Returns a list of test specifications related to the module ID. The ID should already be resolved to an absolute file path. If ID doesn't match `include` or `includeSource` patterns, the returned array will be empty.
@@ -251,7 +251,7 @@ As of Vitest 3, this method uses a cache to check if the file is a test. To make
 ## clearSpecificationsCache
 
 ```ts
-function clearSpecificationsCache(moduleId?: string): void
+function clearSpecificationsCache(moduleId?: string): void;
 ```
 
 Vitest automatically caches test specifications for each file when [`globTestSpecifications`](#globtestspecifications) or [`runTestSpecifications`](#runtestspecifications) is called. This method clears the cache for the given file or the whole cache altogether depending on the first argument.
@@ -260,9 +260,9 @@ Vitest automatically caches test specifications for each file when [`globTestSpe
 
 ```ts
 function runTestSpecifications(
-  specifications: TestSpecification[],
-  allTestsRun = false
-): Promise<TestRunResult>
+	specifications: TestSpecification[],
+	allTestsRun = false,
+): Promise<TestRunResult>;
 ```
 
 This method runs every test based on the received [specifications](/api/advanced/test-specification). The second argument, `allTestsRun`, is used by the coverage provider to determine if it needs to include uncovered files in report.
@@ -275,9 +275,9 @@ This method doesn't trigger `onWatcherRerun`, `onWatcherStart` and `onTestsRerun
 
 ```ts
 function rerunTestSpecifications(
-  specifications: TestSpecification[],
-  allTestsRun = false
-): Promise<TestRunResult>
+	specifications: TestSpecification[],
+	allTestsRun = false,
+): Promise<TestRunResult>;
 ```
 
 This method emits `reporter.onWatcherRerun` and `onTestsRerun` events, then it runs tests with [`runTestSpecifications`](#runtestspecifications). If there were no errors in the main process, it will emit `reporter.onWatcherStart` event.
@@ -286,9 +286,9 @@ This method emits `reporter.onWatcherRerun` and `onTestsRerun` events, then it r
 
 ```ts
 function runTestFiles(
-  filepaths: string[],
-  allTestsRun = false
-): Promise<TestRunResult>
+	filepaths: string[],
+	allTestsRun = false,
+): Promise<TestRunResult>;
 ```
 
 This automatically creates specifications to run based on filepaths filters.
@@ -300,7 +300,7 @@ This function accepts the same filters as [`start`](#start) and the CLI.
 ## updateSnapshot
 
 ```ts
-function updateSnapshot(files?: string[]): Promise<TestRunResult>
+function updateSnapshot(files?: string[]): Promise<TestRunResult>;
 ```
 
 Update snapshots in specified files. If no files are provided, it will update files with failed tests and obsolete snapshots.
@@ -309,8 +309,8 @@ Update snapshots in specified files. If no files are provided, it will update fi
 
 ```ts
 function collectTests(
-  specifications: TestSpecification[]
-): Promise<TestRunResult>
+	specifications: TestSpecification[],
+): Promise<TestRunResult>;
 ```
 
 Execute test files without running test callbacks. `collectTests` returns unhandled errors and an array of [test modules](/api/advanced/test-module).
@@ -326,7 +326,7 @@ This makes this method very slow, unless you disable isolation before collecting
 ## cancelCurrentRun
 
 ```ts
-function cancelCurrentRun(reason: CancelReason): Promise<void>
+function cancelCurrentRun(reason: CancelReason): Promise<void>;
 ```
 
 This method will gracefully cancel all ongoing tests. It will stop the on-going tests and will not run tests that were scheduled to run but haven't started yet.
@@ -334,7 +334,7 @@ This method will gracefully cancel all ongoing tests. It will stop the on-going 
 ## setGlobalTestNamePattern
 
 ```ts
-function setGlobalTestNamePattern(pattern: string | RegExp): void
+function setGlobalTestNamePattern(pattern: string | RegExp): void;
 ```
 
 This methods overrides the global [test name pattern](/config/testnamepattern).
@@ -346,7 +346,7 @@ This method doesn't start running any tests. To run tests with updated pattern, 
 ## getGlobalTestNamePattern <Version>4.0.0</Version> {#getglobaltestnamepattern}
 
 ```ts
-function getGlobalTestNamePattern(): RegExp | undefined
+function getGlobalTestNamePattern(): RegExp | undefined;
 ```
 
 Returns the regexp used for the global test name pattern.
@@ -354,7 +354,7 @@ Returns the regexp used for the global test name pattern.
 ## resetGlobalTestNamePattern
 
 ```ts
-function resetGlobalTestNamePattern(): void
+function resetGlobalTestNamePattern(): void;
 ```
 
 This methods resets the [test name pattern](/config/testnamepattern). It means Vitest won't skip any tests now.
@@ -366,7 +366,7 @@ This method doesn't start running any tests. To run tests without a pattern, cal
 ## enableSnapshotUpdate
 
 ```ts
-function enableSnapshotUpdate(): void
+function enableSnapshotUpdate(): void;
 ```
 
 Enable the mode that allows updating snapshots when running tests. Every test that runs after this method is called will update snapshots. To disable the mode, call [`resetSnapshotUpdate`](#resetsnapshotupdate).
@@ -378,7 +378,7 @@ This method doesn't start running any tests. To update snapshots, run tests with
 ## resetSnapshotUpdate
 
 ```ts
-function resetSnapshotUpdate(): void
+function resetSnapshotUpdate(): void;
 ```
 
 Disable the mode that allows updating snapshots when running tests. This method doesn't start running any tests.
@@ -386,7 +386,7 @@ Disable the mode that allows updating snapshots when running tests. This method 
 ## invalidateFile
 
 ```ts
-function invalidateFile(filepath: string): void
+function invalidateFile(filepath: string): void;
 ```
 
 This method invalidates the file in the cache of every project. It is mostly useful if you rely on your own watcher because Vite's cache persist in memory.
@@ -405,11 +405,12 @@ Import a file using Vite module runner. The file will be transformed by Vite wit
 `project.import` reuses Vite's module graph, so importing the same module using a regular import will return a different module:
 
 ```ts
-import * as staticExample from './example.js'
-const dynamicExample = await vitest.import('./example.js')
+import * as staticExample from "./example.js";
+const dynamicExample = await vitest.import("./example.js");
 
-dynamicExample !== staticExample // ✅
+dynamicExample !== staticExample; // ✅
 ```
+
 :::
 
 ::: info
@@ -419,7 +420,7 @@ Internally, Vitest uses this method to import global setups, custom coverage pro
 ## close
 
 ```ts
-function close(): Promise<void>
+function close(): Promise<void>;
 ```
 
 Closes all projects and their associated resources. This can only be called once; the closing promise is cached until the server restarts.
@@ -427,7 +428,7 @@ Closes all projects and their associated resources. This can only be called once
 ## exit
 
 ```ts
-function exit(force = false): Promise<void>
+function exit(force = false): Promise<void>;
 ```
 
 Closes all projects and exit the process. If `force` is set to `true`, the process will exit immediately after closing the projects.
@@ -437,7 +438,7 @@ This method will also forcefully call `process.exit()` if the process is still a
 ## shouldKeepServer
 
 ```ts
-function shouldKeepServer(): boolean
+function shouldKeepServer(): boolean;
 ```
 
 This method will return `true` if the server should be kept running after the tests are done. This usually means that the `watch` mode was enabled.
@@ -445,7 +446,7 @@ This method will return `true` if the server should be kept running after the te
 ## onServerRestart
 
 ```ts
-function onServerRestart(fn: OnServerRestartHandler): void
+function onServerRestart(fn: OnServerRestartHandler): void;
 ```
 
 Register a handler that will be called when the server is restarted due to a config change.
@@ -453,7 +454,7 @@ Register a handler that will be called when the server is restarted due to a con
 ## onCancel
 
 ```ts
-function onCancel(fn: (reason: CancelReason) => Awaitable<void>): () => void
+function onCancel(fn: (reason: CancelReason) => Awaitable<void>): () => void;
 ```
 
 Register a handler that will be called when the test run is cancelled with [`vitest.cancelCurrentRun`](#cancelcurrentrun).
@@ -463,7 +464,7 @@ Since 4.0.10, `onCancel` experimentally returns a teardown function that will re
 ## onClose
 
 ```ts
-function onClose(fn: () => Awaitable<void>): void
+function onClose(fn: () => Awaitable<void>): void;
 ```
 
 Register a handler that will be called when the server is closed.
@@ -471,7 +472,7 @@ Register a handler that will be called when the server is closed.
 ## onTestsRerun
 
 ```ts
-function onTestsRerun(fn: OnTestsRerunHandler): void
+function onTestsRerun(fn: OnTestsRerunHandler): void;
 ```
 
 Register a handler that will be called when the tests are rerunning. The tests can rerun when [`rerunTestSpecifications`](#reruntestspecifications) is called manually or when a file is changed and the built-in watcher schedules a rerun.
@@ -480,23 +481,24 @@ Register a handler that will be called when the tests are rerunning. The tests c
 
 ```ts
 function onFilterWatchedSpecification(
-  fn: (specification: TestSpecification) => boolean
-): void
+	fn: (specification: TestSpecification) => boolean,
+): void;
 ```
+
 Register a handler that will be called when a file is changed. This callback should return `true` or `false`, indicating whether the test file needs to be rerun.
 
 With this method, you can hook into the default watcher logic to delay or discard tests that the user doesn't want to keep track of at the moment:
 
 ```ts
-const continuesTests: string[] = []
+const continuesTests: string[] = [];
 
-myCustomWrapper.onContinuesRunEnabled(testItem =>
-  continuesTests.push(item.fsPath)
-)
+myCustomWrapper.onContinuesRunEnabled((testItem) =>
+	continuesTests.push(item.fsPath),
+);
 
-vitest.onFilterWatchedSpecification(specification =>
-  continuesTests.includes(specification.moduleId)
-)
+vitest.onFilterWatchedSpecification((specification) =>
+	continuesTests.includes(specification.moduleId),
+);
 ```
 
 Vitest can create different specifications for the same file depending on the `pool` or `locations` options, so do not rely on the reference. Vitest can also return cached specification from [`vitest.getModuleSpecifications`](#getmodulespecifications) - the cache is based on the `moduleId` and `pool`. Note that [`project.createSpecification`](/api/advanced/test-project#createspecification) always returns a new instance.
@@ -504,7 +506,7 @@ Vitest can create different specifications for the same file depending on the `p
 ## matchesProjectFilter <Version>3.1.0</Version> {#matchesprojectfilter}
 
 ```ts
-function matchesProjectFilter(name: string): boolean
+function matchesProjectFilter(name: string): boolean;
 ```
 
 Check if the name matches the current [project filter](/guide/cli#project). If there is no project filter, this will always return `true`.
@@ -514,7 +516,7 @@ It is not possible to programmatically change the `--project` CLI option.
 ## waitForTestRunEnd <Version>4.0.0</Version> {#waitfortestrunend}
 
 ```ts
-function waitForTestRunEnd(): Promise<void>
+function waitForTestRunEnd(): Promise<void>;
 ```
 
 If there is a test run happening, returns a promise that will resolve when the test run is finished.
@@ -522,7 +524,7 @@ If there is a test run happening, returns a promise that will resolve when the t
 ## createCoverageProvider <Version>4.0.0</Version> {#createcoverageprovider}
 
 ```ts
-function createCoverageProvider(): Promise<CoverageProvider | null>
+function createCoverageProvider(): Promise<CoverageProvider | null>;
 ```
 
 Creates a coverage provider if `coverage` is enabled in the config. This is done automatically if you are running tests with [`start`](#start) or [`standalone`](#standalone) methods.
@@ -534,7 +536,7 @@ This method will also clean all previous reports if [`coverage.clean`](/config/c
 ## enableCoverage <Version>4.0.0</Version> {#enablecoverage}
 
 ```ts
-function enableCoverage(): Promise<void>
+function enableCoverage(): Promise<void>;
 ```
 
 This method enables coverage for tests that run after this call. `enableCoverage` doesn't run any tests; it only sets up Vitest to collect coverage.
@@ -544,7 +546,7 @@ It creates a new coverage provider if one doesn't already exist.
 ## disableCoverage <Version>4.0.0</Version> {#disablecoverage}
 
 ```ts
-function disableCoverage(): void
+function disableCoverage(): void;
 ```
 
 This method disables coverage collection for tests that run afterwards.
@@ -552,7 +554,7 @@ This method disables coverage collection for tests that run afterwards.
 ## getSeed <Version>4.0.0</Version> {#getseed}
 
 ```ts
-function getSeed(): number | null
+function getSeed(): number | null;
 ```
 
 Returns the seed, if tests are running in a random order.
@@ -561,8 +563,8 @@ Returns the seed, if tests are running in a random order.
 
 ```ts
 function experimental_parseSpecification(
-  specification: TestSpecification
-): Promise<TestModule>
+	specification: TestSpecification,
+): Promise<TestModule>;
 ```
 
 This function will collect all tests inside the file without running it. It uses rollup's `parseAst` function on top of Vite's `ssrTransform` to statically analyse the file and collect all tests that it can.
@@ -575,11 +577,12 @@ Vitest always injects this property in tests with `for` or `each` modifier or te
 There is nothing Vitest can do to make it possible to filter dynamic tests, but you can turn a test with `for` or `each` modifier into a name pattern with `escapeTestName` function:
 
 ```ts
-import { escapeTestName } from 'vitest/node'
+import { escapeTestName } from "vitest/node";
 
 // turns into /hello, .+?/
-const escapedPattern = new RegExp(escapeTestName('hello, %s', true))
+const escapedPattern = new RegExp(escapeTestName("hello, %s", true));
 ```
+
 :::
 
 ::: warning
@@ -592,11 +595,11 @@ Vitest collects all `it`, `test`, `suite` and `describe` definitions even if the
 
 ```ts
 function parseSpecifications(
-  specifications: TestSpecification[],
-  options?: {
-    concurrency?: number
-  }
-): Promise<TestModule[]>
+	specifications: TestSpecification[],
+	options?: {
+		concurrency?: number;
+	},
+): Promise<TestModule[]>;
 ```
 
 This method will [collect tests](#parsespecification) from an array of specifications. By default, Vitest will run only `os.availableParallelism()` number of specifications at a time to reduce the potential performance degradation. You can specify a different number in a second argument.
@@ -604,7 +607,7 @@ This method will [collect tests](#parsespecification) from an array of specifica
 ## clearCache <Version>5.0.0</Version> {#clearcache}
 
 ```ts
-function clearCache(): Promise<void>
+function clearCache(): Promise<void>;
 ```
 
 Deletes all Vitest caches, including [`fsModuleCache`](/config/fsmodulecache).
@@ -615,51 +618,53 @@ This was available since Vitest 4.0.11 as experimental `experimental_clearCache`
 
 ```ts
 export function experimental_getSourceModuleDiagnostic(
-  moduleId: string,
-  testModule?: TestModule,
-): Promise<SourceModuleDiagnostic>
+	moduleId: string,
+	testModule?: TestModule,
+): Promise<SourceModuleDiagnostic>;
 ```
 
 ::: details Types
+
 ```ts
 export interface ModuleDefinitionLocation {
-  line: number
-  column: number
+	line: number;
+	column: number;
 }
 
 export interface SourceModuleLocations {
-  modules: ModuleDefinitionDiagnostic[]
-  untracked: ModuleDefinitionDiagnostic[]
+	modules: ModuleDefinitionDiagnostic[];
+	untracked: ModuleDefinitionDiagnostic[];
 }
 
 export interface ModuleDefinitionDiagnostic {
-  start: ModuleDefinitionLocation
-  end: ModuleDefinitionLocation
-  startIndex: number
-  endIndex: number
-  url: string
-  resolvedId: string
+	start: ModuleDefinitionLocation;
+	end: ModuleDefinitionLocation;
+	startIndex: number;
+	endIndex: number;
+	url: string;
+	resolvedId: string;
 }
 
 export interface ModuleDefinitionDurationsDiagnostic extends ModuleDefinitionDiagnostic {
-  selfTime: number
-  totalTime: number
-  external?: boolean
+	selfTime: number;
+	totalTime: number;
+	external?: boolean;
 }
 
 export interface UntrackedModuleDefinitionDiagnostic {
-  url: string
-  resolvedId: string
-  selfTime: number
-  totalTime: number
-  external?: boolean
+	url: string;
+	resolvedId: string;
+	selfTime: number;
+	totalTime: number;
+	external?: boolean;
 }
 
 export interface SourceModuleDiagnostic {
-  modules: ModuleDefinitionDurationsDiagnostic[]
-  untrackedModules: UntrackedModuleDefinitionDiagnostic[]
+	modules: ModuleDefinitionDurationsDiagnostic[];
+	untrackedModules: UntrackedModuleDefinitionDiagnostic[];
 }
 ```
+
 :::
 
 Returns module's diagnostic. If [`testModule`](/api/advanced/test-module) is not provided, `selfTime` and `totalTime` will be aggregated across all tests that were running the last time. If the module was not transformed or executed, the diagnostic will be empty.
@@ -671,7 +676,7 @@ At the moment, the [browser](/guide/browser/) modules are not supported.
 ## createReport <Version>5.0.0</Version> {#createreport}
 
 ```ts
-function createReport(scope: string): Report
+function createReport(scope: string): Report;
 ```
 
 Creates a report that is limited to the given scope. `Report` follows Vitest's rules around [Storing artifacts on file system](/guide/advanced/reporters.html#storing-artifacts-on-file-system).
@@ -681,98 +686,98 @@ Creates a report that is limited to the given scope. `Report` follows Vitest's r
 All operations of `Report` are limited to given `scope`. A single report cannot interfere with other reports. Internally Vitest creates `.vitest` directory where each `scope` creates their own directory. This convention of `.vitest` directory reduces the amount of entries end-users need to specify in their `.gitignore`.
 
 ```ts
-import type { Report } from 'vitest/node'
+import type { Report } from "vitest/node";
 
-const scope = 'example-yaml-reporter'
+const scope = "example-yaml-reporter";
 
 // Automatically creates `<project-root>/.vitest/example-yaml-reporter/`
 // directory if it does not exist already
-const report: Report = vitest.createReport(scope)
+const report: Report = vitest.createReport(scope);
 ```
 
 ### Report.root
 
 ```ts
-const root: string
+const root: string;
 ```
 
 The root directory for this scope.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Is <project-root>/.vitest/my-json-reporter
-const root = report.root
+const root = report.root;
 ```
-
 
 ### Report.clean
 
 ```ts
-function clean(): Promise<void>
+function clean(): Promise<void>;
 ```
 
 Clean up the report directory for this scope.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Removes everything inside <project-root>/.vitest/my-json-reporter/
-await report.clean()
+await report.clean();
 ```
 
 ### Report.writeFile
 
 ```ts
 function writeFile(
-  filename: string,
-  content: string | Uint8Array,
-  encoding?: BufferEncoding
-): Promise<void>
+	filename: string,
+	content: string | Uint8Array,
+	encoding?: BufferEncoding,
+): Promise<void>;
 ```
 
 Write a file to the report directory for this scope. By default the file will be written with UTF-8 encoding. The filename is relative to the scope directory.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Writes file to .vitest/my-json-reporter/test-report.json
-await report.writeFile('test-report.json', JSON.stringify(results))
+await report.writeFile("test-report.json", JSON.stringify(results));
 ```
 
 ### Report.readFile
 
 ```ts
-function readFile(filename: string, encoding?: BufferEncoding): Promise<string>
+function readFile(filename: string, encoding?: BufferEncoding): Promise<string>;
 ```
 
 Read a file from the report directory for this scope.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Reads file from .vitest/my-json-reporter/test-report.json
-const content: string = await report.readFile('test-report.json')
+const content: string = await report.readFile("test-report.json");
 ```
 
 ### Report.readdir
 
 ```ts
-function readdir(): Promise<string[]>
+function readdir(): Promise<string[]>;
 ```
 
 Read contents of the report directory for this scope.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Reads contents from .vitest/my-json-reporter
-const filenames: string[] = await report.readdir()
+const filenames: string[] = await report.readdir();
 ```
 
 ### Report.delete
 
 <!-- eslint-skip -->
+
 ```ts
 function delete(filename: string): Promise<void>
 ```
@@ -780,9 +785,8 @@ function delete(filename: string): Promise<void>
 Delete a file from the report directory for this scope.
 
 ```ts
-const report = vitest.createReport('my-json-reporter')
+const report = vitest.createReport("my-json-reporter");
 
 // Deletes file from .vitest/my-json-reporter/test-report.json
-await report.delete('test-report.json')
+await report.delete("test-report.json");
 ```
-

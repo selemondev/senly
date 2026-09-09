@@ -7,19 +7,19 @@ outline: deep
 The community [`vitest-browser-svelte`](https://npmx.dev/package/vitest-browser-svelte) package renders [Svelte](https://svelte.dev/) components in [Browser Mode](/guide/browser/).
 
 ```ts
-import { render } from 'vitest-browser-svelte'
-import { expect, test } from 'vitest'
-import Component from './Component.svelte'
+import { render } from "vitest-browser-svelte";
+import { expect, test } from "vitest";
+import Component from "./Component.svelte";
 
-test('counter button increments the count', async () => {
-  const screen = await render(Component, {
-    initialCount: 1,
-  })
+test("counter button increments the count", async () => {
+	const screen = await render(Component, {
+		initialCount: 1,
+	});
 
-  await screen.getByRole('button', { name: 'Increment' }).click()
+	await screen.getByRole("button", { name: "Increment" }).click();
 
-  await expect.element(screen.getByText('Count is 2')).toBeVisible()
-})
+	await expect.element(screen.getByText("Count is 2")).toBeVisible();
+});
 ```
 
 ::: warning
@@ -36,10 +36,10 @@ The package exposes two entry points: `vitest-browser-svelte` and `vitest-browse
 
 ```ts
 export function render<C extends Component>(
-  Component: ComponentImport<C>,
-  options?: ComponentOptions<C>,
-  renderOptions?: SetupOptions
-): Promise<RenderResult<C>>
+	Component: ComponentImport<C>,
+	options?: ComponentOptions<C>,
+	renderOptions?: SetupOptions,
+): Promise<RenderResult<C>>;
 ```
 
 The `render` function records a `svelte.render` trace mark, visible in the [Trace View](/guide/browser/trace-view).
@@ -50,11 +50,12 @@ The `render` function supports either options that you can pass down to [`mount`
 
 ```ts
 const screen = await render(Component, {
-  props: { // [!code --]
-    initialCount: 1, // [!code --]
-  }, // [!code --]
-  initialCount: 1, // [!code ++]
-})
+	props: {
+		// [!code --]
+		initialCount: 1, // [!code --]
+	}, // [!code --]
+	initialCount: 1, // [!code ++]
+});
 ```
 
 #### props
@@ -68,13 +69,13 @@ By default, Vitest will create a `div`, append it to `document.body`, and render
 For example, if you are unit testing a `tbody` element, it cannot be a child of a `div`. In this case, you can specify a `table` as the render container.
 
 ```ts
-const table = document.createElement('table')
+const table = document.createElement("table");
 
 const screen = await render(TableBody, {
-  props,
-  // ⚠️ appending the element to `body` manually before rendering
-  target: document.body.appendChild(table),
-})
+	props,
+	// ⚠️ appending the element to `body` manually before rendering
+	target: document.body.appendChild(table),
+});
 ```
 
 #### baseElement
@@ -88,9 +89,9 @@ If the `target` is specified, then this defaults to that, otherwise this default
 In addition to documented return value, the `render` function also returns all available [locators](/api/browser/locators) relative to the [`baseElement`](#baseelement), including [custom ones](/api/browser/locators#custom-locators).
 
 ```ts
-const screen = await render(TableBody, props)
+const screen = await render(TableBody, props);
 
-await screen.getByRole('link', { name: 'Expand' }).click()
+await screen.getByRole("link", { name: "Expand" }).click();
 ```
 
 #### container
@@ -107,8 +108,8 @@ The mounted Svelte component instance. You can use this to access component meth
 
 ```ts
 const { component } = await render(Counter, {
-  initialCount: 0,
-})
+	initialCount: 0,
+});
 
 // Access component exports if needed
 ```
@@ -118,22 +119,20 @@ const { component } = await render(Counter, {
 The [locator](/api/browser/locators) of your `container`. It is useful to use queries scoped only to your component, or pass it down to other assertions:
 
 ```ts
-import { render } from 'vitest-browser-svelte'
+import { render } from "vitest-browser-svelte";
 
 const { locator } = await render(NumberDisplay, {
-  number: 2,
-})
+	number: 2,
+});
 
-await locator.getByRole('button').click()
-await expect.element(locator).toHaveTextContent('Hello World')
+await locator.getByRole("button").click();
+await expect.element(locator).toHaveTextContent("Hello World");
 ```
 
 #### debug
 
 ```ts
-function debug(
-  el?: HTMLElement | HTMLElement[] | Locator | Locator[],
-): void
+function debug(el?: HTMLElement | HTMLElement[] | Locator | Locator[]): void;
 ```
 
 This method is a shortcut for `console.log(prettyDOM(baseElement))`. It will print the DOM content of the container or specified elements to the console.
@@ -141,42 +140,42 @@ This method is a shortcut for `console.log(prettyDOM(baseElement))`. It will pri
 #### rerender
 
 ```ts
-function rerender(props: Partial<ComponentProps<T>>): Promise<void>
+function rerender(props: Partial<ComponentProps<T>>): Promise<void>;
 ```
 
 Updates the component's props and waits for Svelte to apply the changes. Use this to test how your component responds to prop changes. Also records a `svelte.rerender` trace mark in the [Trace View](/guide/browser/trace-view).
 
 ```ts
-import { render } from 'vitest-browser-svelte'
+import { render } from "vitest-browser-svelte";
 
 const { rerender } = await render(NumberDisplay, {
-  number: 1,
-})
+	number: 1,
+});
 
 // re-render the same component with different props
-await rerender({ number: 2 })
+await rerender({ number: 2 });
 ```
 
 #### unmount
 
 ```ts
-function unmount(): Promise<void>
+function unmount(): Promise<void>;
 ```
 
 Unmount and destroy the Svelte component. Also records a `svelte.unmount` trace mark in the [Trace View](/guide/browser/trace-view). This is useful for testing what happens when your component is removed from the page (like testing that you don't leave event handlers hanging around causing memory leaks).
 
 ```ts
-import { render } from 'vitest-browser-svelte'
+import { render } from "vitest-browser-svelte";
 
-const { container, unmount } = await render(Component)
-await unmount()
+const { container, unmount } = await render(Component);
+await unmount();
 // your component has been unmounted and now: container.innerHTML === ''
 ```
 
 ## cleanup
 
 ```ts
-export function cleanup(): void
+export function cleanup(): void;
 ```
 
 Remove all components rendered with [`render`](#render).
@@ -186,19 +185,17 @@ Remove all components rendered with [`render`](#render).
 To extend locator queries, see [`"Custom Locators"`](/api/browser/locators#custom-locators). For example, to make `render` return a new custom locator, define it using the `locators.extend` API:
 
 ```ts {5-7,12}
-import { locators } from 'vitest/browser'
-import { render } from 'vitest-browser-svelte'
+import { locators } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
 
 locators.extend({
-  getByArticleTitle(title) {
-    return `[data-title="${title}"]`
-  },
-})
+	getByArticleTitle(title) {
+		return `[data-title="${title}"]`;
+	},
+});
 
-const screen = await render(Component)
-await expect.element(
-  screen.getByArticleTitle('Hello World')
-).toBeVisible()
+const screen = await render(Component);
+await expect.element(screen.getByArticleTitle("Hello World")).toBeVisible();
 ```
 
 ## Snippets
@@ -206,21 +203,23 @@ await expect.element(
 For simple snippets, you can use a wrapper component and "dummy" children to test them. Setting `data-testid` attributes can be helpful when testing slots in this manner.
 
 ::: code-group
+
 ```ts [basic.test.js]
-import { render } from 'vitest-browser-svelte'
-import { expect, test } from 'vitest'
+import { render } from "vitest-browser-svelte";
+import { expect, test } from "vitest";
 
-import SubjectTest from './basic-snippet.test.svelte'
+import SubjectTest from "./basic-snippet.test.svelte";
 
-test('basic snippet', async () => {
-  const screen = await render(SubjectTest)
+test("basic snippet", async () => {
+	const screen = await render(SubjectTest);
 
-  const heading = screen.getByRole('heading')
-  const child = heading.getByTestId('child')
+	const heading = screen.getByRole("heading");
+	const child = heading.getByTestId("child");
 
-  await expect.element(child).toBeInTheDocument()
-})
+	await expect.element(child).toBeInTheDocument();
+});
 ```
+
 ```svelte [basic-snippet.svelte]
 <script>
   let { children } = $props()
@@ -230,6 +229,7 @@ test('basic snippet', async () => {
   {@render children?.()}
 </h1>
 ```
+
 ```svelte [basic-snippet.test.svelte]
 <script>
   import Subject from './basic-snippet.svelte'
@@ -239,31 +239,34 @@ test('basic snippet', async () => {
   <span data-testid="child"></span>
 </Subject>
 ```
+
 :::
 
 For more complex snippets, e.g. where you want to check arguments, you can use Svelte's [`createRawSnippet`](https://svelte.dev/docs/svelte/svelte#createRawSnippet) API.
 
 ::: code-group
+
 ```js [complex-snippet.test.js]
-import { render } from 'vitest-browser-svelte'
-import { createRawSnippet } from 'svelte'
-import { expect, test } from 'vitest'
+import { render } from "vitest-browser-svelte";
+import { createRawSnippet } from "svelte";
+import { expect, test } from "vitest";
 
-import Subject from './complex-snippet.svelte'
+import Subject from "./complex-snippet.svelte";
 
-test('renders greeting in message snippet', async () => {
-  const screen = await render(Subject, {
-    name: 'Alice',
-    message: createRawSnippet(greeting => ({
-      render: () => `<span data-testid="message">${greeting()}</span>`,
-    })),
-  })
+test("renders greeting in message snippet", async () => {
+	const screen = await render(Subject, {
+		name: "Alice",
+		message: createRawSnippet((greeting) => ({
+			render: () => `<span data-testid="message">${greeting()}</span>`,
+		})),
+	});
 
-  const message = screen.getByTestId('message')
+	const message = screen.getByTestId("message");
 
-  await expect.element(message).toHaveTextContent('Hello, Alice!')
-})
+	await expect.element(message).toHaveTextContent("Hello, Alice!");
+});
 ```
+
 ```svelte [complex-snippet.svelte]
 <script>
   let { name, message } = $props()
@@ -275,6 +278,7 @@ test('renders greeting in message snippet', async () => {
   {@render message?.(greeting)}
 </p>
 ```
+
 :::
 
 ## See also

@@ -34,45 +34,48 @@ By default Vitest runs every test file in an isolated environment based on the [
 This greatly increases test times, which might not be desirable for projects that don't rely on side effects and properly cleanup their state (which is usually true for projects with `node` environment). In this case disabling isolation will improve the speed of your tests. To do that, you can provide `--no-isolate` flag to the CLI or set [`test.isolate`](/config/isolate) property in the config to `false`.
 
 ::: code-group
+
 ```bash [CLI]
 vitest --no-isolate
 ```
+
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    isolate: false,
-  },
-})
+	test: {
+		isolate: false,
+	},
+});
 ```
+
 :::
 
 You can also disable isolation for specific files only by using `projects`:
 
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          name: 'Isolated',
-          isolate: true, // (default value)
-          exclude: ['**.non-isolated.test.ts'],
-        },
-      },
-      {
-        test: {
-          name: 'Non-isolated',
-          isolate: false,
-          include: ['**.non-isolated.test.ts'],
-        },
-      },
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					name: "Isolated",
+					isolate: true, // (default value)
+					exclude: ["**.non-isolated.test.ts"],
+				},
+			},
+			{
+				test: {
+					name: "Non-isolated",
+					isolate: false,
+					include: ["**.non-isolated.test.ts"],
+				},
+			},
+		],
+	},
+});
 ```
 
 :::tip
@@ -82,18 +85,21 @@ If you are using `vmThreads` pool, you cannot disable isolation. Use `threads` p
 For some projects, it might also be desirable to disable parallelism to improve startup time. To do that, provide `--no-file-parallelism` flag to the CLI or set [`test.fileParallelism`](/config/fileparallelism) property in the config to `false`.
 
 ::: code-group
+
 ```bash [CLI]
 vitest --no-file-parallelism
 ```
+
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    fileParallelism: false,
-  },
-})
+	test: {
+		fileParallelism: false,
+	},
+});
 ```
+
 :::
 
 ## Test Environments
@@ -102,21 +108,21 @@ DOM environments are expensive to create: `jsdom` costs roughly 200-500ms per im
 
 Three configurations reduce this cost:
 
-| configuration | environment created | isolation | trade-off |
-|---|---|---|---|
-| `pool: 'forks'`/`'threads'` + `isolate: true` (default) | once per file | fresh process/thread and environment per file | safest, slowest |
-| `pool: 'vmThreads'` | once per worker | fresh VM context and `window` per file | test code runs in a VM realm: cross-realm `instanceof` edge cases with externalized packages, and memory is not reclaimed as reliably (see [`vmMemoryLimit`](/config/vmmemorylimit)) |
-| `isolate: false` | once per worker | none - files in the same worker share the environment and module state | tests must not depend on a clean `window` or module state; run `vitest doctor` to check |
+| configuration                                           | environment created | isolation                                                              | trade-off                                                                                                                                                                            |
+| ------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pool: 'forks'`/`'threads'` + `isolate: true` (default) | once per file       | fresh process/thread and environment per file                          | safest, slowest                                                                                                                                                                      |
+| `pool: 'vmThreads'`                                     | once per worker     | fresh VM context and `window` per file                                 | test code runs in a VM realm: cross-realm `instanceof` edge cases with externalized packages, and memory is not reclaimed as reliably (see [`vmMemoryLimit`](/config/vmmemorylimit)) |
+| `isolate: false`                                        | once per worker     | none - files in the same worker share the environment and module state | tests must not depend on a clean `window` or module state; run `vitest doctor` to check                                                                                              |
 
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    environment: 'jsdom',
-    pool: 'vmThreads', // environment per worker, fresh window per file
-  },
-})
+	test: {
+		environment: "jsdom",
+		pool: "vmThreads", // environment per worker, fresh window per file
+	},
+});
 ```
 
 Prefer `isolate: false` with `threads` if the tests tolerate shared state: it is the fastest option and keeps memory behavior simple. Use `vmThreads` when every file needs a fresh `window` and the per-file environment cost dominates the run. `happy-dom` is cheaper to create than `jsdom` in every setup.
@@ -158,18 +164,21 @@ By default Vitest runs tests in `pool: 'forks'`. While `'forks'` pool is better 
 You can try to improve test run time by switching `pool` option in configuration:
 
 ::: code-group
+
 ```bash [CLI]
 vitest --pool=threads
 ```
+
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    pool: 'threads',
-  },
-})
+	test: {
+		pool: "threads",
+	},
+});
 ```
+
 :::
 
 ## Sharding

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
 
 const SECRET = "instance-secret-abcdefghijklmnopqrstuvwxyz";

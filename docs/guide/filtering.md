@@ -9,7 +9,7 @@ As your test suite grows, running every test on every change becomes slow and di
 Vitest offers several ways to filter tests: from the command line, inside your test files, and through tags. Each approach is useful in different situations.
 
 ::: tip Performance Note
-Filters like `-t`, `--tags-filter`, `.only`, and `.skip` are applied *per test file* — Vitest still has to run each test file to discover which tests match. In a large project, this overhead adds up even if only a few tests actually execute.
+Filters like `-t`, `--tags-filter`, `.only`, and `.skip` are applied _per test file_ — Vitest still has to run each test file to discover which tests match. In a large project, this overhead adds up even if only a few tests actually execute.
 
 To avoid this, always pass a file path alongside your filter so Vitest only loads the files you care about:
 
@@ -22,6 +22,7 @@ Alternatively, you can use the [`--experimental.preParse`](/config/experimental#
 ```bash
 vitest --experimental.preParse -t "handles empty input"
 ```
+
 :::
 
 ## Filtering by File Name
@@ -60,7 +61,7 @@ This runs only tests whose name matches `"handles empty input"` inside files mat
 
 ## Filtering by Line Number
 
-When you're looking at a specific test in your editor, you often just want to run *that one test*. You can point directly to a line number:
+When you're looking at a specific test in your editor, you often just want to run _that one test_. You can point directly to a line number:
 
 ```bash
 vitest basic/foo.test.ts:10
@@ -88,13 +89,13 @@ vitest basic/foo.test.ts:10-25 # ❌ ranges are not supported
 For larger projects, you may want to categorize tests and run them by category. [Tags](/guide/test-tags) let you label tests and then filter by those labels from the CLI:
 
 ```ts
-test('renders a form', { tags: ['frontend'] }, () => {
-  // ...
-})
+test("renders a form", { tags: ["frontend"] }, () => {
+	// ...
+});
 
-test('calls an external API', { tags: ['backend'] }, () => {
-  // ...
-})
+test("calls an external API", { tags: ["backend"] }, () => {
+	// ...
+});
 ```
 
 ```bash
@@ -108,26 +109,26 @@ This is particularly helpful in CI pipelines where you might want to run fronten
 When you're debugging a failing test, you want to run just that test without modifying CLI arguments every time. Adding `.only` to a test or suite tells Vitest to skip everything else in the file:
 
 ```ts
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from "vitest";
 
-describe.only('suite', () => {
-  it('test', () => {
-    // This runs because the suite is marked with .only
-    expect(Math.sqrt(4)).toBe(2)
-  })
-})
+describe.only("suite", () => {
+	it("test", () => {
+		// This runs because the suite is marked with .only
+		expect(Math.sqrt(4)).toBe(2);
+	});
+});
 
-describe('another suite', () => {
-  it('skipped test', () => {
-    // This does not run
-    expect(Math.sqrt(4)).toBe(2)
-  })
+describe("another suite", () => {
+	it("skipped test", () => {
+		// This does not run
+		expect(Math.sqrt(4)).toBe(2);
+	});
 
-  it.only('focused test', () => {
-    // This also runs because it is marked with .only
-    expect(Math.sqrt(4)).toBe(2)
-  })
-})
+	it.only("focused test", () => {
+		// This also runs because it is marked with .only
+		expect(Math.sqrt(4)).toBe(2);
+	});
+});
 ```
 
 You can use `.only` on both `describe` blocks and individual tests. When any test or suite in a file is marked with `.only`, all unmarked tests in that file are skipped.
@@ -143,21 +144,21 @@ To catch `.only` even earlier, the [`no-focused-tests`](https://github.com/vites
 The opposite of `.only` is `.skip`. Use it to temporarily disable a test or suite without deleting it. Skipped tests still show up in the report so you don't forget about them:
 
 ```ts
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from "vitest";
 
-describe.skip('skipped suite', () => {
-  it('test', () => {
-    // This entire suite is skipped
-    expect(Math.sqrt(4)).toBe(2)
-  })
-})
+describe.skip("skipped suite", () => {
+	it("test", () => {
+		// This entire suite is skipped
+		expect(Math.sqrt(4)).toBe(2);
+	});
+});
 
-describe('suite', () => {
-  it.skip('skipped test', () => {
-    // Just this one test is skipped
-    expect(Math.sqrt(4)).toBe(2)
-  })
-})
+describe("suite", () => {
+	it.skip("skipped test", () => {
+		// Just this one test is skipped
+		expect(Math.sqrt(4)).toBe(2);
+	});
+});
 ```
 
 This is useful when a test is flaky or depends on an external service that's temporarily down. It lets you keep the test in place as a reminder while unblocking the rest of the suite.
@@ -167,13 +168,13 @@ This is useful when a test is flaky or depends on an external service that's tem
 When planning new features, you might know what tests you'll need before you write the actual implementation. `.todo` marks a test as planned but not yet written. It shows up in the report as a reminder:
 
 ```ts
-import { describe, it } from 'vitest'
+import { describe, it } from "vitest";
 
-describe.todo('unimplemented suite')
+describe.todo("unimplemented suite");
 
-describe('suite', () => {
-  it.todo('unimplemented test')
-})
+describe("suite", () => {
+	it.todo("unimplemented test");
+});
 ```
 
 Unlike `.skip`, a `.todo` test has no test body. It's purely a placeholder for future work.

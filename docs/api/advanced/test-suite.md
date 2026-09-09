@@ -5,8 +5,8 @@ The `TestSuite` class represents a single suite. This class is only available in
 The `TestSuite` instance always has a `type` property with the value of `suite`. You can use it to distinguish between different task types:
 
 ```ts
-if (task.type === 'suite') {
-  task // TestSuite
+if (task.type === "suite") {
+	task; // TestSuite
 }
 ```
 
@@ -23,12 +23,12 @@ This is a direct reference to the [`TestModule`](/api/advanced/test-module) wher
 This is a suite name that was passed to the `describe` function.
 
 ```ts
-import { describe } from 'vitest'
+import { describe } from "vitest";
 
 // [!code word:'the validation logic']
-describe('the validation logic', () => {
-  // ...
-})
+describe("the validation logic", () => {
+	// ...
+});
 ```
 
 ## fullName
@@ -36,15 +36,15 @@ describe('the validation logic', () => {
 The name of the suite including all parent suites separated with `>` symbol. This suite has a full name "the validation logic > validating cities":
 
 ```ts
-import { describe, test } from 'vitest'
+import { describe, test } from "vitest";
 
 // [!code word:'the validation logic']
 // [!code word:'validating cities']
-describe('the validation logic', () => {
-  describe('validating cities', () => {
-    // ...
-  })
-})
+describe("the validation logic", () => {
+	describe("validating cities", () => {
+		// ...
+	});
+});
 ```
 
 ## id
@@ -65,13 +65,14 @@ The ID looks like this:
 You can generate file hash with `generateFileHash` function from `vitest/node` which is available since Vitest 3:
 
 ```ts
-import { generateFileHash } from 'vitest/node'
+import { generateFileHash } from "vitest/node";
 
 const hash = generateFileHash(
-  '/file/path.js', // relative path
-  undefined, // the project name or `undefined` is not set
-)
+	"/file/path.js", // relative path
+	undefined, // the project name or `undefined` is not set
+);
 ```
+
 :::
 
 ::: danger
@@ -100,14 +101,14 @@ Parent suite. If the suite was called directly inside the [module](/api/advanced
 
 ```ts
 interface TaskOptions {
-  readonly each: boolean | undefined
-  readonly fails: boolean | undefined
-  readonly concurrent: boolean | undefined
-  readonly shuffle: boolean | undefined
-  readonly retry: number | undefined
-  readonly repeats: number | undefined
-  readonly tags: string[] | undefined
-  readonly mode: 'run' | 'only' | 'skip' | 'todo'
+	readonly each: boolean | undefined;
+	readonly fails: boolean | undefined;
+	readonly concurrent: boolean | undefined;
+	readonly shuffle: boolean | undefined;
+	readonly retry: number | undefined;
+	readonly repeats: number | undefined;
+	readonly tags: string[] | undefined;
+	readonly mode: "run" | "only" | "skip" | "todo";
 }
 ```
 
@@ -119,13 +120,12 @@ This is a [collection](/api/advanced/test-collection) of all suites and tests in
 
 ```ts
 for (const task of suite.children) {
-  if (task.type === 'test') {
-    console.log('test', task.fullName)
-  }
-  else {
-    // task is TaskSuite
-    console.log('suite', task.name)
-  }
+	if (task.type === "test") {
+		console.log("test", task.fullName);
+	} else {
+		// task is TaskSuite
+		console.log("suite", task.name);
+	}
 }
 ```
 
@@ -134,23 +134,23 @@ Note that `suite.children` will only iterate the first level of nesting, it won'
 
 ```ts
 function visit(collection: TestCollection) {
-  for (const task of collection) {
-    if (task.type === 'suite') {
-      // report a suite
-      visit(task.children)
-    }
-    else {
-      // report a test
-    }
-  }
+	for (const task of collection) {
+		if (task.type === "suite") {
+			// report a suite
+			visit(task.children);
+		} else {
+			// report a test
+		}
+	}
 }
 ```
+
 :::
 
 ## ok
 
 ```ts
-function ok(): boolean
+function ok(): boolean;
 ```
 
 Checks if the suite has any failed tests. This will also return `false` if suite failed during collection. In that case, check the [`errors()`](#errors) for thrown errors.
@@ -158,7 +158,7 @@ Checks if the suite has any failed tests. This will also return `false` if suite
 ## state
 
 ```ts
-function state(): TestSuiteState
+function state(): TestSuiteState;
 ```
 
 Checks the running state of the suite. Possible return values:
@@ -175,17 +175,17 @@ Note that [test module](/api/advanced/test-module) also has a `state` method tha
 ## errors
 
 ```ts
-function errors(): TestError[]
+function errors(): TestError[];
 ```
 
 Errors that happened outside of the test run during collection, like syntax errors.
 
 ```ts {4}
-import { describe } from 'vitest'
+import { describe } from "vitest";
 
-describe('collection failed', () => {
-  throw new Error('a custom error')
-})
+describe("collection failed", () => {
+	throw new Error("a custom error");
+});
 ```
 
 ::: warning
@@ -195,24 +195,28 @@ Note that errors are serialized into simple objects: `instanceof Error` will alw
 ## meta <Version>3.1.0</Version> {#meta}
 
 ```ts
-function meta(): TaskMeta
+function meta(): TaskMeta;
 ```
 
 Custom [metadata](/api/advanced/metadata) that was attached to the suite during its execution or collection. Since Vitest 4.1, the meta can be attached by providing a `meta` object during test collection:
 
 ```ts {7,10}
-import { describe, test, TestRunner } from 'vitest'
+import { describe, test, TestRunner } from "vitest";
 
-describe('the validation works correctly', { meta: { decorated: true } }, () => {
-  test('some test', ({ task }) => {
-    // assign "decorated" during test run, it will be available
-    // only in onTestCaseReady hook
-    task.suite.meta.decorated = false
+describe(
+	"the validation works correctly",
+	{ meta: { decorated: true } },
+	() => {
+		test("some test", ({ task }) => {
+			// assign "decorated" during test run, it will be available
+			// only in onTestCaseReady hook
+			task.suite.meta.decorated = false;
 
-    // tests inherit suite's metadata
-    task.meta.decorated === true
-  })
-})
+			// tests inherit suite's metadata
+			task.meta.decorated === true;
+		});
+	},
+);
 ```
 
 Note that suite metadata will be inherited by tests since Vitest 4.1.
@@ -224,29 +228,29 @@ If metadata was attached during collection (outside of the `test` function), the
 ## logs <Version>5.0.0</Version> {#logs}
 
 ```ts
-function logs(): ReadonlyArray<UserConsoleLog>
+function logs(): ReadonlyArray<UserConsoleLog>;
 ```
 
 Console logs recorded during test collection of this suite. For example:
 
 ```ts
-describe('suite', () => {
-  console.log('included') // [!code highlight]
+describe("suite", () => {
+	console.log("included"); // [!code highlight]
 
-  beforeAll(() => {
-    console.log('included') // [!code highlight]
-  })
+	beforeAll(() => {
+		console.log("included"); // [!code highlight]
+	});
 
-  test('test', () => {
-    console.log('not included') // [!code error]
-  })
-})
+	test("test", () => {
+		console.log("not included"); // [!code error]
+	});
+});
 ```
 
 ## toTestSpecification <Version>4.1.0</Version> {#totestspecification}
 
 ```ts
-function toTestSpecification(): TestSpecification
+function toTestSpecification(): TestSpecification;
 ```
 
 Returns a new [test specification](/api/advanced/test-specification) that can be used to filter or run this specific test suite.

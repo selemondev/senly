@@ -28,41 +28,42 @@ Options like `env`, `setupFiles`, `server.deps`, or `environment` don't prevent 
 The same applies to Vite-level values that don't change the server: an empty `plugins` list (`plugins: isCI ? [ciPlugin()] : []`) and `define`.
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    projects: [
-      // these projects share the root Vite server
-      { test: { name: 'unit', include: ['**/*.unit.test.ts'] } },
-      { test: { name: 'integration', include: ['**/*.integration.test.ts'] } },
-      // `define` doesn't create a new server, so this project also shares it
-      { define: { __DEV__: 'true' }, test: { name: 'dev' } },
-      // this project resolves its own Vite config because of `alias`
-      { test: { name: 'aliased', alias: { lib: './src/lib' } } },
-    ],
-  },
-})
+	test: {
+		projects: [
+			// these projects share the root Vite server
+			{ test: { name: "unit", include: ["**/*.unit.test.ts"] } },
+			{ test: { name: "integration", include: ["**/*.integration.test.ts"] } },
+			// `define` doesn't create a new server, so this project also shares it
+			{ define: { __DEV__: "true" }, test: { name: "dev" } },
+			// this project resolves its own Vite config because of `alias`
+			{ test: { name: "aliased", alias: { lib: "./src/lib" } } },
+		],
+	},
+});
 ```
 
 ::: tip
 If every project repeats the same `plugins` entry, move it to the declaring config. The projects inherit it from the shared server and keep sharing:
 
 ```ts [vitest.config.ts]
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vitest/config'
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  // hoisted: instantiated once on the shared server
-  plugins: [react()],
-  test: {
-    projects: [
-      { test: { name: 'unit', include: ['**/*.unit.test.ts'] } },
-      { test: { name: 'integration', include: ['**/*.integration.test.ts'] } },
-    ],
-  },
-})
+	// hoisted: instantiated once on the shared server
+	plugins: [react()],
+	test: {
+		projects: [
+			{ test: { name: "unit", include: ["**/*.unit.test.ts"] } },
+			{ test: { name: "integration", include: ["**/*.integration.test.ts"] } },
+		],
+	},
+});
 ```
+
 :::
 
 To see the decision for every project, including why a project resolves its own server, run Vitest with `DEBUG=vitest:projects`. API consumers can check whether a project reuses the declaring config's server via [`project.sharedViteServer`](/api/advanced/test-project#sharedviteserver).

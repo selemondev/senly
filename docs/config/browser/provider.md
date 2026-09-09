@@ -69,16 +69,16 @@ The custom provider API is highly experimental and can change between patches. I
 
 ```ts
 export interface BrowserProvider {
-  name: string
-  mocker?: BrowserModuleMocker
-  readonly initScripts?: string[]
-  /**
-   * @experimental opt-in into file parallelisation
-   */
-  supportsParallelism: boolean
-  getCommandsContext: (sessionId: string) => Record<string, unknown>
-  openPage: (sessionId: string, url: string) => Promise<void>
-  getCDPSession?: (sessionId: string) => Promise<CDPSession>
-  close: () => Awaitable<void>
+	name: string;
+	mocker?: BrowserModuleMocker;
+	readonly initScripts?: string[];
+	/**
+	 * @experimental opt-in into file parallelisation
+	 */
+	supportsParallelism: boolean;
+	getCommandsContext: (sessionId: string) => Record<string, unknown>;
+	openPage: (sessionId: string, url: string) => Promise<void>;
+	getCDPSession?: (sessionId: string) => Promise<CDPSession>;
+	close: () => Awaitable<void>;
 }
 ```

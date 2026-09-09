@@ -1,4 +1,5 @@
 import { PaymentProviders } from "@senly/shared";
+
 import { buildProviderEventFingerprint } from "../provider-events";
 import type { ParsedSTKCallback } from "./types";
 
