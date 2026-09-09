@@ -1,7 +1,10 @@
 import { Buffer } from "node:buffer";
+
 import { ApiError } from "@senly/errors";
 import { ENV } from "@senly/std-env";
+
 import { $fetch } from "@/core/utils/fetch";
+
 import type { TokenConfig, TokenData } from "./types";
 export const BASE_URLS = {
 	sandbox: "https://sandbox.safaricom.co.ke",
