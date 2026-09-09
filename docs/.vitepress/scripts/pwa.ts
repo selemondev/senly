@@ -1,4 +1,5 @@
 import type { PwaOptions } from "@vite-pwa/vitepress";
+
 import {
 	githubusercontentRegex,
 	pwaFontStylesRegex,
