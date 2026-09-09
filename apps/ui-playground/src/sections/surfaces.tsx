@@ -49,6 +49,7 @@ import {
 	TooltipTrigger,
 } from "@senly/ui/tooltip";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
+
 import { Panel, Row, Section, Stack } from "../harness";
 
 const AVATAR_SRC =
