@@ -19,16 +19,13 @@ When using coverage, Vitest automatically adds test files `include` patterns to 
 ## Example
 
 ```js
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    include: [
-      './test',
-      './**/*.{test,spec}.ts(x)?',
-    ],
-  },
-})
+	test: {
+		include: ["./test", "./**/*.{test,spec}.ts(x)?"],
+	},
+});
 ```
 
 Vitest provides reasonable defaults, so normally you wouldn't override them. A good example of defining `include` is for [test projects](/guide/projects):
@@ -72,4 +69,5 @@ export default defineConfig({
   },
 })
 ```
+
 :::
