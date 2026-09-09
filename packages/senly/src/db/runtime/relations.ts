@@ -1,4 +1,5 @@
 import { relations } from "drizzle-orm";
+
 import type { SchemaIR } from "./drizzle-ir";
 import { toCamelIdentifier } from "./identifier";
 
