@@ -16,24 +16,24 @@ The full standard, with the rules every component follows, lives in
 
 ## Tokens (`../src/styles/tokens.css`, mirrored in `../.shadcn/theme.css`)
 
-| Token                       | Light                  | Notes                                    |
-| --------------------------- | ---------------------- | ---------------------------------------- |
-| `--senly-color-brand`       | `#ff5800`              | accent hue: links, ring, badges, charts  |
-| `--senly-color-primary`     | `#e04e00`              | brand **fill**; white text meets AA      |
-| `--senly-color-primary-hover` | `#c94600`            | hovered fill                             |
-| `--senly-color-foreground`  | `#131316`              | ink                                      |
-| `--senly-color-muted-foreground` | `#5f5f6f`         | secondary text                           |
-| `--senly-color-background`  | `#f7f7f8`              | app canvas                               |
-| `--senly-color-card`        | `#ffffff`              | surface                                  |
-| `--senly-color-muted`       | `#f0f0f2`              | quiet surface / hover                    |
-| `--senly-color-raised`      | `#e6e6ea`              | selected / pressed                       |
-| `--senly-color-border`      | `rgb(19 19 22 / 8%)`   | static edges (alpha: works on any surface) |
-| `--senly-color-input`       | `rgb(19 19 22 / 12%)`  | control edges                            |
-| `--senly-color-destructive` | `#d92d20`              | error / danger                           |
-| `--senly-text-sm/base/lg`   | `12 / 13 / 16px`       | the whole type scale                     |
-| `--senly-radius-control/large/surface` | `6 / 8 / 12px` | controls / cards+popovers / dialogs   |
-| `--senly-shadow-raised/floating/modal` | -           | fills / popups / dialogs                 |
-| `--senly-ease-control`      | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing                    |
+| Token                                  | Light                            | Notes                                      |
+| -------------------------------------- | -------------------------------- | ------------------------------------------ |
+| `--senly-color-brand`                  | `#ff5800`                        | accent hue: links, ring, badges, charts    |
+| `--senly-color-primary`                | `#e04e00`                        | brand **fill**; white text meets AA        |
+| `--senly-color-primary-hover`          | `#c94600`                        | hovered fill                               |
+| `--senly-color-foreground`             | `#131316`                        | ink                                        |
+| `--senly-color-muted-foreground`       | `#5f5f6f`                        | secondary text                             |
+| `--senly-color-background`             | `#f7f7f8`                        | app canvas                                 |
+| `--senly-color-card`                   | `#ffffff`                        | surface                                    |
+| `--senly-color-muted`                  | `#f0f0f2`                        | quiet surface / hover                      |
+| `--senly-color-raised`                 | `#e6e6ea`                        | selected / pressed                         |
+| `--senly-color-border`                 | `rgb(19 19 22 / 8%)`             | static edges (alpha: works on any surface) |
+| `--senly-color-input`                  | `rgb(19 19 22 / 12%)`            | control edges                              |
+| `--senly-color-destructive`            | `#d92d20`                        | error / danger                             |
+| `--senly-text-sm/base/lg`              | `12 / 13 / 16px`                 | the whole type scale                       |
+| `--senly-radius-control/large/surface` | `6 / 8 / 12px`                   | controls / cards+popovers / dialogs        |
+| `--senly-shadow-raised/floating/modal` | -                                | fills / popups / dialogs                   |
+| `--senly-ease-control`                 | `cubic-bezier(0.33, 1, 0.68, 1)` | calm easing                                |
 
 ## State recipes
 
