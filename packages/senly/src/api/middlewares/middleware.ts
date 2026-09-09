@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { createMiddleware } from "better-call";
+
 import type { PaymentContext } from "@/core/types/context";
 import { getHost, getOrigin, getProtocol } from "@/core/utils/url";
 import { wildcardMatch } from "@/core/utils/wildcard";
@@ -58,8 +59,8 @@ const isTrustedOrigin = (origin: string, trustedOrigins: string[]): boolean => {
 
 		return Boolean(
 			originProtocol === "https:" &&
-				originHost &&
-				normalizedPattern === originHost,
+			originHost &&
+			normalizedPattern === originHost,
 		);
 	});
 };
