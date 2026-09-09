@@ -447,10 +447,8 @@ export const foreignKey = (name: string) => ({
 	) => ({
 		references: <
 			const TSchemaContext extends SchemaOfColumns<TColumns>,
-			const TReferenced extends Exclude<
-				SchemaReferenceResult,
-				undefined
-			> = Exclude<SchemaReferenceResult, undefined>,
+			const TReferenced extends Exclude<SchemaReferenceResult, undefined> =
+				Exclude<SchemaReferenceResult, undefined>,
 		>(
 			resolver: (
 				schema: DefinedSchemaContext<TSchemaContext>,
