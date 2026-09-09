@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import type { WebhookVerificationError } from "../src/index.js";
 import {
 	STANDARD_HEADERS,
