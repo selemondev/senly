@@ -34,11 +34,12 @@ To fix this, you'll need to make sure your code cleans the timeout properly:
 
 ```js
 useEffect(() => {
-  setTimeout(setWindowWidth, 150, window.innerWidth) // [!code --]
-  const timeout = setTimeout(setWindowWidth, 150, window.innerWidth) // [!code ++]
+	setTimeout(setWindowWidth, 150, window.innerWidth); // [!code --]
+	const timeout = setTimeout(setWindowWidth, 150, window.innerWidth); // [!code ++]
 
-  return function cleanup() { // [!code ++]
-    clearTimeout(timeout) // [!code ++]
-  } // [!code ++]
-})
+	return function cleanup() {
+		// [!code ++]
+		clearTimeout(timeout); // [!code ++]
+	}; // [!code ++]
+});
 ```
