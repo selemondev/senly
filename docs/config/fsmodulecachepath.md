@@ -16,12 +16,12 @@ This can be set per project; projects that don't override it fall back to the ro
 By default Vitest stores the cache inside `node_modules` at the workspace root. The root is based on your package manager's lockfile (for example, `.package-lock.json`, `.yarn-state.yml`, `.pnpm/lock.yaml` and so on). Keeping it inside `node_modules` means the cache is naturally invalidated whenever dependencies are reinstalled.
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    fsModuleCache: true,
-    fsModuleCachePath: 'node_modules/.vitest-cache',
-  },
-})
+	test: {
+		fsModuleCache: true,
+		fsModuleCachePath: "node_modules/.vitest-cache",
+	},
+});
 ```
