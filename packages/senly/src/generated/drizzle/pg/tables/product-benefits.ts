@@ -10,6 +10,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+
 import { benefitSchema } from "./benefits";
 import { productSchema } from "./prices__products";
 
