@@ -11,56 +11,58 @@ Vitest uses a benchmark provider to execute the functions registered with `bench
 Set [`benchmark.provider`](/config/benchmark#benchmark-provider) to the path of your provider module. Relative paths are resolved from the project root.
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    benchmark: {
-      provider: './benchmark-provider.ts',
-    },
-  },
-})
+	test: {
+		benchmark: {
+			provider: "./benchmark-provider.ts",
+		},
+	},
+});
 ```
 
 The module must has a default export with an object that implements `BenchmarkProvider`. This example wraps Tinybench to demonstrate how registrations and results flow through a provider. If you use Tinybench in your provider, add it as a direct dependency of your project.
 
 ```ts [benchmark-provider.ts]
-import type { BenchmarkProvider } from 'vitest'
-import { Bench } from 'tinybench'
+import type { BenchmarkProvider } from "vitest";
+import { Bench } from "tinybench";
 
 const provider = {
-  async run({ test, config, registrations, options }) {
-    const bench = new Bench({
-      signal: test.context.signal,
-      retainSamples: config.retainSamples,
-      ...options,
-    })
+	async run({ test, config, registrations, options }) {
+		const bench = new Bench({
+			signal: test.context.signal,
+			retainSamples: config.retainSamples,
+			...options,
+		});
 
-    for (const { name, fn, fnOpts } of registrations) {
-      bench.add(name, fn, fnOpts)
-    }
+		for (const { name, fn, fnOpts } of registrations) {
+			bench.add(name, fn, fnOpts);
+		}
 
-    await bench.run()
+		await bench.run();
 
-    return bench.tasks.map((task) => {
-      const result = task.result
+		return bench.tasks.map((task) => {
+			const result = task.result;
 
-      if (result.state === 'errored') {
-        throw result.error
-      }
-      if (result.state !== 'completed') {
-        throw new Error(`Benchmark "${task.name}" ended in the "${result.state}" state`)
-      }
+			if (result.state === "errored") {
+				throw result.error;
+			}
+			if (result.state !== "completed") {
+				throw new Error(
+					`Benchmark "${task.name}" ended in the "${result.state}" state`,
+				);
+			}
 
-      return {
-        ...result,
-        name: task.name,
-      }
-    })
-  },
-} satisfies BenchmarkProvider
+			return {
+				...result,
+				name: task.name,
+			};
+		});
+	},
+} satisfies BenchmarkProvider;
 
-export default provider
+export default provider;
 ```
 
 ## Provider API
