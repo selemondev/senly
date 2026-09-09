@@ -7,6 +7,7 @@
  */
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
