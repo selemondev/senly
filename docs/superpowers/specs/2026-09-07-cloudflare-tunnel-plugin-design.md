@@ -33,13 +33,13 @@ half and is built here as a plugin.
 
 ## Configuration (env-only)
 
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID` | yes | Cloudflare account owning the tunnel |
-| `SENLY_TUNNEL_CLOUDFLARE_TOKEN` | yes | API token with `Cloudflare Tunnel: Edit` (account scope) and `DNS: Edit` (zone scope) |
-| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` | yes | Full public hostname routed to the tunnel (e.g. `myapp.dev.mytunnel.com`) |
-| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | no | Tunnel name; defaults to `senly-<appName slugified>` |
-| `SENLY_TUNNEL_CLOUDFLARED_PATH` | no | Explicit `cloudflared` binary path; otherwise PATH lookup, then cached download |
+| Variable                              | Required | Purpose                                                                               |
+| ------------------------------------- | -------- | ------------------------------------------------------------------------------------- |
+| `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`  | yes      | Cloudflare account owning the tunnel                                                  |
+| `SENLY_TUNNEL_CLOUDFLARE_TOKEN`       | yes      | API token with `Cloudflare Tunnel: Edit` (account scope) and `DNS: Edit` (zone scope) |
+| `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`    | yes      | Full public hostname routed to the tunnel (e.g. `myapp.dev.mytunnel.com`)             |
+| `SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME` | no       | Tunnel name; defaults to `senly-<appName slugified>`                                  |
+| `SENLY_TUNNEL_CLOUDFLARED_PATH`       | no       | Explicit `cloudflared` binary path; otherwise PATH lookup, then cached download       |
 
 Missing required vars → plugin init fails with a clear error code naming the
 variable.
@@ -66,6 +66,7 @@ Three API calls per boot, no schema table, no local state files, and nothing
 to lose or go stale — a wiped database changes nothing.
 
 ## Data plane: `cloudflared` connector binary
+
 - Auto-downloaded on first use into `~/.cache/senly/bin` (per-OS/arch release
   asset), checksum-verified; skipped if already on PATH or cached.
 - Spawned as a supervised child process:
@@ -79,19 +80,19 @@ to lose or go stale — a wiped database changes nothing.
 
 ```ts
 defineSenlyPlugin({
-  id: "tunnel",
-  endpoints: {
-    status, // rpc: /api/billing/tunnel/status → { url, state, tunnelId, hostname }
-  },
-  init: async (ctx) => {
-    // 1. read + validate env
-    // 2. reconcile against Cloudflare API (stateless)
-    // 3. ensure cloudflared binary
-    // 4. spawn connector, await readiness
-    // 5. ctx.runtimeEvents.emit({ type: "tunnel.connected", data: { url } })
-    // 6. supervise (backoff restarts), teardown hook
-  },
-})
+	id: "tunnel",
+	endpoints: {
+		status, // rpc: /api/billing/tunnel/status → { url, state, tunnelId, hostname }
+	},
+	init: async (ctx) => {
+		// 1. read + validate env
+		// 2. reconcile against Cloudflare API (stateless)
+		// 3. ensure cloudflared binary
+		// 4. spawn connector, await readiness
+		// 5. ctx.runtimeEvents.emit({ type: "tunnel.connected", data: { url } })
+		// 6. supervise (backoff restarts), teardown hook
+	},
+});
 ```
 
 Zero core changes required: the plugin emits the `tunnel.connected` event that
