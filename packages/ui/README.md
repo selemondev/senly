@@ -38,11 +38,11 @@ import type { ButtonProps } from "@senly/ui/button";
 import { Button } from "@senly/ui/button";
 
 const saveButtonProps: ButtonProps = {
-  variant: "default",
+	variant: "default",
 };
 
 export function SaveAction() {
-  return <Button {...saveButtonProps}>Save</Button>;
+	return <Button {...saveButtonProps}>Save</Button>;
 }
 ```
 
@@ -54,11 +54,11 @@ Set Senly custom properties on any ancestor. The values apply only to Senly comp
 
 ```css
 .checkout {
-  --senly-color-primary: #0f766e;
-  --senly-color-primary-border: #115e59;
-  --senly-color-primary-hover: #0d5f59;
-  --senly-color-primary-foreground: #ffffff;
-  --senly-radius-control: 0.75rem;
+	--senly-color-primary: #0f766e;
+	--senly-color-primary-border: #115e59;
+	--senly-color-primary-hover: #0d5f59;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-radius-control: 0.75rem;
 }
 ```
 
@@ -74,8 +74,8 @@ Pass a class through `className`:
 
 ```css
 .checkout-button {
-  min-height: 2.75rem;
-  padding-inline: 1.25rem;
+	min-height: 2.75rem;
+	padding-inline: 1.25rem;
 }
 ```
 
@@ -87,7 +87,7 @@ Add `dark` or `data-senly-theme="dark"` to an ancestor:
 
 ```tsx
 <section data-senly-theme="dark">
-  <Button>Continue</Button>
+	<Button>Continue</Button>
 </section>
 ```
 
