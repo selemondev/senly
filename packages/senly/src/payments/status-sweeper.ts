@@ -3,8 +3,10 @@ import {
 	RefundStatus,
 	TransactionStatus,
 } from "@senly/shared";
+
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
+
 import type {
 	NormalizedTransactionState,
 	PaymentProvider,
