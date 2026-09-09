@@ -245,10 +245,65 @@ which lane you are in.
   filters. Correlation drill-down uses the `related` log fields to link
   payment intent ↔ event ↔ webhook ↔ job.
 - **Jobs** = BullMQ via `senly.$queues` (state lives in Redis; retention via
-  removeOnComplete/Fail). Studio lists per-queue jobs (waiting/active/
-  failed/completed) with payload, attempts, failedReason; retry action =
-  BullMQ `retryJob`. DB-backed job history is out of scope (no jobs table —
-  noted as a future schema decision, not invented now).
+  removeOnComplete/Fail). **[Workbench](https://getworkbench.dev/)
+  (github.com/pontusab/workbench, MIT © 2026 Pontus Abrahamsson) is the
+  standard and the primary source**: its `@getworkbench/core` QueueManager,
+  route table, and UI patterns are vendored and tailored (MIT permits
+  copying with attribution — file headers + a NOTICE entry). Senly passes
+  its queues explicitly (`queues: senly.$queues`, prefix `senly`) rather
+  than via Workbench's SCAN discovery. Full feature set:
+
+  - **Queue overview**: live counters (completed/failed/active/waiting per
+    queue), throughput sparklines, p50 wait / p95 duration, worker counts,
+    paused badges — queue "health cards".
+  - **Runs feed + run inspector**: virtualized all-queues table, filter by
+    status, search by ID / `field:value` tags / free text; job detail tabs
+    **Payload · Output · Error · Retries (attempts + stacktrace) ·
+    Timeline · Logs** (logs polled only while active).
+  - **Actions**: retry, promote (delayed), remove, bulk retry/remove/
+    promote, queue pause/resume/clean(grace), **clone-to-enqueue as the
+    replay UX** (Workbench has no separate replay API — clone the payload,
+    user reviews, re-`queue.add`).
+  - **Error triage**: failures grouped by error class, ranked by frequency,
+    trended over 24h — spot regressions as they spike.
+  - **Metrics page**: hourly buckets over 24h (throughput area chart,
+    avg-duration/wait bars computed from job timestamps), slowest jobs,
+    most-failing job types. Vendored from Workbench's job-sampling approach
+    **with the one-line fix their code needs for us**: their zrangebyscore
+    fast path hardcodes the `bull:` key prefix and silently returns empty
+    under Senly's `senly:` prefix — the vendored copy must use the queue's
+    configured prefix. (Alternative noted: enable BullMQ's native
+    `metrics` option and read `queue.getMetrics()`.)
+  - **Schedulers** (Senly's 11 repeatable schedulers): active list with
+    cron pattern, next run, last run + duration, **Run now** (Workbench's
+    clean-clone semantics: strip repeat/jobId/timestamps so the one-off
+    can't collide with deterministic scheduler ids). Extended beyond
+    Workbench with pause/resume and cron editing via BullMQ
+    `upsertJobScheduler` — no redeploy needed.
+  - **Enqueue from the UI**: compose a payload, pick queue + job name,
+    ⌘↵ — validated against Senly's typed job payload contracts
+    (`types/queues.interface.ts`), so Studio can offer schema-accurate
+    forms Workbench can't.
+  - **Open in editor**: stack-trace lines deep-link into Cursor/VS Code at
+    file:line (the connector runs inside the project — paths resolve).
+  - **Keyboard for everything**: ⌘K search, ⌥1-9 queue switch, R retry,
+    ↵ drill in (shared with the data-peek keyboard bar).
+  - **FlowProducer DAG** (xyflow+dagre, per-node status/duration, replay
+    subtrees): vendored ready for when Senly adopts flows — dormant until
+    then.
+
+  Vendoring split (from source study): vendor near-verbatim with
+  attribution — `core/queue-manager.ts` (read/action layer + LRU caches +
+  known-state fetching), `core/discover.ts` (fallback for non-Senly
+  queues), `core/types.ts` (DTO contract), `api/handlers.ts` route table,
+  and the UI leaf components (json-viewer, stack-trace, status-badge,
+  sortable headers, bulk bar, recharts chart wrapper, flow graph) ported
+  onto `@senly/ui`; rebuild — the page/router layer (re-expressed with
+  Senly's IA inside System → Jobs: Overview/Runs/Errors/Schedulers/Flows
+  tabs) and the polling tiers/query-key factory adapted to the connector.
+  Dashboard data is **polled** (2s counts / 5s pages / 30s metrics) —
+  Workbench's model — not SSE. DB-backed job history stays out of scope
+  (no jobs table; noted as a future schema decision, not invented now).
 
 ### Search
 
@@ -518,4 +573,5 @@ the safety surface. Every phase lands as atomic `feat(studio): …` commits.
 - Supabase: [supabase/supabase](https://github.com/supabase/supabase) `apps/studio/` + `packages/pg-meta/`
 - Stripe: [dashboard basics](https://docs.stripe.com/dashboard/basics), [webhooks & retries](https://docs.stripe.com/webhooks), [developer dashboard](https://docs.stripe.com/development/dashboard), [Auchenberg: Stripe developer platform](https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1)
 - SQL tooling: [frectonz SQL Studio](https://sql-studio-docs.frectonz.et/), [Conar](https://conar.app/), [data-peek](https://www.datapeek.dev/) (the UX standard)
+- Jobs: [Workbench](https://getworkbench.dev/) / [pontusab/workbench](https://github.com/pontusab/workbench) (MIT © 2026 Pontus Abrahamsson) — vendored with attribution
 - Senly internals: `packages/senly/src/{init/base.ts,types/context/index.ts,db/adapters/internal-adapter.ts,api/routes/,queue/,runtime/events.ts}`, `packages/logger/src/stream.ts`
