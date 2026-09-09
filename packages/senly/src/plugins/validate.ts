@@ -1,5 +1,6 @@
 import { SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
+
 import type { SenlyPluginGraph } from "./collect";
 
 const CORE_NAMESPACE_KEYS = new Set([
