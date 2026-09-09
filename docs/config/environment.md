@@ -30,10 +30,10 @@ Docblock style:
  * @vitest-environment jsdom
  */
 
-test('use jsdom in this test file', () => {
-  const element = document.createElement('div')
-  expect(element).not.toBeNull()
-})
+test("use jsdom in this test file", () => {
+	const element = document.createElement("div");
+	expect(element).not.toBeNull();
+});
 ```
 
 Comment style:
@@ -41,10 +41,10 @@ Comment style:
 ```js
 // @vitest-environment happy-dom
 
-test('use happy-dom in this test file', () => {
-  const element = document.createElement('div')
-  expect(element).not.toBeNull()
-})
+test("use happy-dom in this test file", () => {
+	const element = document.createElement("div");
+	expect(element).not.toBeNull();
+});
 ```
 
 For compatibility with Jest, there is also a `@jest-environment`:
@@ -54,10 +54,10 @@ For compatibility with Jest, there is also a `@jest-environment`:
  * @jest-environment jsdom
  */
 
-test('use jsdom in this test file', () => {
-  const element = document.createElement('div')
-  expect(element).not.toBeNull()
-})
+test("use jsdom in this test file", () => {
+	const element = document.createElement("div");
+	expect(element).not.toBeNull();
+});
 ```
 
 You can also define a custom environment. When non-builtin environment is used, Vitest will try to load the file if it's relative or absolute, or a package `vitest-environment-${name}`, if the name is a bare specifier.
@@ -65,20 +65,20 @@ You can also define a custom environment. When non-builtin environment is used, 
 The custom environment file should export an object with the shape of `Environment`:
 
 ```ts [environment.js]
-import type { Environment } from 'vitest'
+import type { Environment } from "vitest";
 
 export default <Environment>{
-  name: 'custom',
-  viteEnvironment: 'ssr',
-  setup() {
-    // custom setup
-    return {
-      teardown() {
-        // called after all tests with this env have been run
-      }
-    }
-  }
-}
+	name: "custom",
+	viteEnvironment: "ssr",
+	setup() {
+		// custom setup
+		return {
+			teardown() {
+				// called after all tests with this env have been run
+			},
+		};
+	},
+};
 ```
 
 ::: tip
@@ -92,9 +92,10 @@ jsdom environment exposes `jsdom` global variable equal to the current [JSDOM](h
 
 ```json [tsconfig.json]
 {
-  "compilerOptions": {
-    "types": ["vitest/jsdom"]
-  }
+	"compilerOptions": {
+		"types": ["vitest/jsdom"]
+	}
 }
 ```
+
 :::
