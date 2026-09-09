@@ -8,29 +8,29 @@ You can populate `meta` property on test context or inside `beforeAll`/`afterAll
 
 ```ts
 afterAll((suite) => {
-  suite.meta.done = true
-})
+	suite.meta.done = true;
+});
 
-test('custom', ({ task }) => {
-  task.meta.custom = 'some-custom-handler'
-})
+test("custom", ({ task }) => {
+	task.meta.custom = "some-custom-handler";
+});
 ```
 
 Once a test is completed, Vitest will send a task including the result and `meta` to the Node.js process using RPC, and then report it in `onTestCaseResult` and other hooks that have access to tasks. To process this test case, you can utilize the `onTestCaseResult` method available in your reporter implementation:
 
 ```ts [custom-reporter.js]
-import type { Reporter, TestCase, TestModule } from 'vitest/node'
+import type { Reporter, TestCase, TestModule } from "vitest/node";
 
 export default {
-  onTestCaseResult(testCase: TestCase) {
-    // custom === 'some-custom-handler' ✅
-    const { custom } = testCase.meta()
-  },
-  onTestRunEnd(testModule: TestModule) {
-    testModule.meta().done === true
-    testModule.children.at(0).meta().custom === 'some-custom-handler'
-  }
-} satisfies Reporter
+	onTestCaseResult(testCase: TestCase) {
+		// custom === 'some-custom-handler' ✅
+		const { custom } = testCase.meta();
+	},
+	onTestRunEnd(testModule: TestModule) {
+		testModule.meta().done === true;
+		testModule.children.at(0).meta().custom === "some-custom-handler";
+	},
+} satisfies Reporter;
 ```
 
 ::: danger BEWARE
@@ -48,21 +48,21 @@ Also, make sure you serialize [Error properties](https://developer.mozilla.org/e
 You can also get this information from Vitest state when tests finished running:
 
 ```ts
-const vitest = await createVitest('test')
-const { testModules } = await vitest.start()
+const vitest = await createVitest("test");
+const { testModules } = await vitest.start();
 
-const testModule = testModules[0]
-testModule.meta().done === true
-testModule.children.at(0).meta().custom === 'some-custom-handler'
+const testModule = testModules[0];
+testModule.meta().done === true;
+testModule.children.at(0).meta().custom === "some-custom-handler";
 ```
 
 It's also possible to extend type definitions when using TypeScript:
 
 ```ts
-declare module 'vitest' {
-  interface TaskMeta {
-    done?: boolean
-    custom?: string
-  }
+declare module "vitest" {
+	interface TaskMeta {
+		done?: boolean;
+		custom?: string;
+	}
 }
 ```
