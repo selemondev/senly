@@ -5,8 +5,8 @@
  * failure semantics of the Web API — with no network.
  */
 import { describe, expect, it } from "vitest";
-import { createSlackClient } from "@/core/plugins/slack/client";
 
+import { createSlackClient } from "@/core/plugins/slack/client";
 import type { SlackFetch } from "@/core/plugins/slack/types";
 
 type RecordedRequest = {
