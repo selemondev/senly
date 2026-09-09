@@ -1,5 +1,11 @@
 import { Resend } from "resend";
 import type {
+	CreateEmailOptions,
+	CreateEmailRequestOptions,
+	CreateEmailResponse,
+} from "resend";
+
+import type {
 	EmailAdapter,
 	EmailAdapterOptions,
 	SendResult,
@@ -26,14 +32,26 @@ const isRetryableResendError = (error: {
 	(error.statusCode !== null && error.statusCode >= 500) ||
 	RETRYABLE_RESEND_ERRORS.has(error.name);
 
+/** Structural Resend client consumed by this adapter; satisfied by the real SDK client. */
+export interface ResendClient {
+	emails: {
+		send(
+			payload: CreateEmailOptions,
+			options?: CreateEmailRequestOptions,
+		): Promise<CreateEmailResponse>;
+	};
+}
+
 export interface ResendAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
+	/** Pre-built Resend client; defaults to the real SDK client. */
+	client?: ResendClient;
 }
 
 export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 	validateEmailAdapterOptions("Resend", options);
 	validateEmailField("Resend", "apiKey", options.apiKey);
-	const client = new Resend(options.apiKey);
+	const client = options.client ?? new Resend(options.apiKey);
 
 	return {
 		async send(message): Promise<SendResult> {
