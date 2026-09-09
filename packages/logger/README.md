@@ -23,25 +23,25 @@ Initialize the process-wide logger before the application handles work.
 
 ```ts
 import {
-  createAppLogger,
-  createConsoleDrain,
-  initRuntimeLogger,
+	createAppLogger,
+	createConsoleDrain,
+	initRuntimeLogger,
 } from "@senly/logger";
 
 await initRuntimeLogger("checkout-service", {
-  drain: createConsoleDrain(),
-  environment: process.env.NODE_ENV ?? "development",
-  pipeline: false,
-  silent: true,
+	drain: createConsoleDrain(),
+	environment: process.env.NODE_ENV ?? "development",
+	pipeline: false,
+	silent: true,
 });
 
 const log = createAppLogger({
-  runtime: { version: "1.0.0" },
+	runtime: { version: "1.0.0" },
 });
 
 log.info("Checkout started", {
-  actor: { customerId: "cus_123" },
-  payment: { paymentIntentId: "pi_123" },
+	actor: { customerId: "cus_123" },
+	payment: { paymentIntentId: "pi_123" },
 });
 
 await log.flush();
@@ -55,33 +55,33 @@ Use a scoped logger when several records share fields.
 
 ```ts
 import {
-  createPaymentLog,
-  createProviderLog,
-  createRequestLog,
-  createWorkerLog,
+	createPaymentLog,
+	createProviderLog,
+	createRequestLog,
+	createWorkerLog,
 } from "@senly/logger";
 
 const requestLog = createRequestLog({
-  method: "POST",
-  requestId: "req_123",
-  route: "/checkout",
+	method: "POST",
+	requestId: "req_123",
+	route: "/checkout",
 });
 
 requestLog.set({ actor: { customerId: "cus_123" } });
 requestLog.info("Request accepted");
 
 const paymentLog = createPaymentLog({
-  payment: { paymentIntentId: "pi_123" },
+	payment: { paymentIntentId: "pi_123" },
 });
 paymentLog.info("Payment submitted");
 
 const providerLog = createProviderLog({
-  provider: { provider: "daraja" },
+	provider: { provider: "daraja" },
 });
 providerLog.warn("Provider response was delayed");
 
 const workerLog = createWorkerLog({
-  queue: { jobId: "job_123", queueName: "payments" },
+	queue: { jobId: "job_123", queueName: "payments" },
 });
 workerLog.info("Job completed");
 ```
@@ -96,28 +96,28 @@ A batched drain receives `LogDrainRecord[]`.
 import { createDrain, initRuntimeLogger } from "@senly/logger";
 
 const drain = createDrain(async (records) => {
-  const response = await fetch("https://logs.example.test/ingest", {
-    body: JSON.stringify(records),
-    headers: { "content-type": "application/json" },
-    method: "POST",
-  });
-  if (!response.ok) {
-    throw new Error(`Log drain failed with status ${response.status}`);
-  }
+	const response = await fetch("https://logs.example.test/ingest", {
+		body: JSON.stringify(records),
+		headers: { "content-type": "application/json" },
+		method: "POST",
+	});
+	if (!response.ok) {
+		throw new Error(`Log drain failed with status ${response.status}`);
+	}
 });
 
 await initRuntimeLogger("billing-api", {
-  drain,
-  pipeline: {
-    batch: { intervalMs: 2_000, size: 50 },
-    maxBufferSize: 1_000,
-    retry: {
-      backoff: "exponential",
-      initialDelayMs: 500,
-      maxAttempts: 3,
-      maxDelayMs: 10_000,
-    },
-  },
+	drain,
+	pipeline: {
+		batch: { intervalMs: 2_000, size: 50 },
+		maxBufferSize: 1_000,
+		retry: {
+			backoff: "exponential",
+			initialDelayMs: 500,
+			maxAttempts: 3,
+			maxDelayMs: 10_000,
+		},
+	},
 });
 ```
 
@@ -133,12 +133,12 @@ The defaults mask credential keys, Bearer tokens, JWTs, valid card numbers, phon
 
 ```ts
 await initRuntimeLogger("billing-api", {
-  redact: {
-    keys: ["client-secret"],
-    patterns: [/sk_live_[a-z0-9]+/gi],
-    redactEmails: true,
-    redactPhoneNumbers: true,
-  },
+	redact: {
+		keys: ["client-secret"],
+		patterns: [/sk_live_[a-z0-9]+/gi],
+		redactEmails: true,
+		redactPhoneNumbers: true,
+	},
 });
 ```
 
@@ -150,18 +150,15 @@ Sampling applies only to external drains. The internal stream receives every red
 
 ```ts
 await initRuntimeLogger("billing-api", {
-  sampling: {
-    keep: [
-      { domain: "payment", outcome: "failed" },
-      { durationMs: 2_000 },
-    ],
-    rates: {
-      debug: 5,
-      error: 100,
-      info: 20,
-      warn: 100,
-    },
-  },
+	sampling: {
+		keep: [{ domain: "payment", outcome: "failed" }, { durationMs: 2_000 }],
+		rates: {
+			debug: 5,
+			error: 100,
+			info: 20,
+			warn: 100,
+		},
+	},
 });
 ```
 
@@ -173,23 +170,23 @@ Enrichers run in order. An enricher can return an event, return nothing, or retu
 
 ```ts
 import {
-  createEnricher,
-  createRuntimeEnricher,
-  initRuntimeLogger,
+	createEnricher,
+	createRuntimeEnricher,
+	initRuntimeLogger,
 } from "@senly/logger";
 
 await initRuntimeLogger("billing-api", {
-  enrichers: [
-    createRuntimeEnricher({
-      environment: "production",
-      service: "billing-api",
-      version: "1.0.0",
-    }),
-    createEnricher(async (event) => ({
-      ...event,
-      region: "af-south-1",
-    })),
-  ],
+	enrichers: [
+		createRuntimeEnricher({
+			environment: "production",
+			service: "billing-api",
+			version: "1.0.0",
+		}),
+		createEnricher(async (event) => ({
+			...event,
+			region: "af-south-1",
+		})),
+	],
 });
 ```
 
@@ -203,10 +200,10 @@ The internal stream supports live subscribers, recent history, and asynchronous 
 import { getRecentLogs, subscribeToLogs } from "@senly/logger";
 
 const unsubscribe = subscribeToLogs(
-  (event) => {
-    console.log(event);
-  },
-  { filter: (event) => event.level === "error" },
+	(event) => {
+		console.log(event);
+	},
+	{ filter: (event) => event.level === "error" },
 );
 
 const recentErrors = getRecentLogs((event) => event.level === "error");
@@ -230,16 +227,16 @@ The runtime logger also registers bounded flush handling for `beforeExit`, `SIGT
 
 ## Package entry points
 
-| Entry point | Purpose |
-| --- | --- |
-| `@senly/logger` | Complete public API |
-| `@senly/logger/drains` | Drain helpers |
-| `@senly/logger/enrichers` | Enricher helpers |
-| `@senly/logger/fields` | Structured field types |
-| `@senly/logger/redact` | Redaction utilities |
-| `@senly/logger/runtime` | Runtime logger and factories |
-| `@senly/logger/sampling` | Sampling utilities |
-| `@senly/logger/stream` | In-process event stream |
+| Entry point               | Purpose                      |
+| ------------------------- | ---------------------------- |
+| `@senly/logger`           | Complete public API          |
+| `@senly/logger/drains`    | Drain helpers                |
+| `@senly/logger/enrichers` | Enricher helpers             |
+| `@senly/logger/fields`    | Structured field types       |
+| `@senly/logger/redact`    | Redaction utilities          |
+| `@senly/logger/runtime`   | Runtime logger and factories |
+| `@senly/logger/sampling`  | Sampling utilities           |
+| `@senly/logger/stream`    | In-process event stream      |
 
 ## Development
 
