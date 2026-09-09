@@ -34,7 +34,10 @@ The API surface may change based on feedback. We encourage you to try it out and
 :::
 
 ```ts
-function recordArtifact<Artifact extends TestArtifact>(task: Test, artifact: Artifact): Promise<Artifact>
+function recordArtifact<Artifact extends TestArtifact>(
+	task: Test,
+	artifact: Artifact,
+): Promise<Artifact>;
 ```
 
 The `recordArtifact` function records an artifact during test execution and returns it. It expects a [task](/api/advanced/runner#tasks) as the first parameter and an object assignable to [`TestArtifact`](#testartifact) as the second.
@@ -55,10 +58,10 @@ The `TestArtifact` type is a union containing all artifacts Vitest can produce, 
 
 ```ts
 export interface TestArtifactBase {
-  /** File or data attachments associated with this artifact */
-  attachments?: TestAttachment[]
-  /** Source location where this artifact was created */
-  location?: TestArtifactLocation
+	/** File or data attachments associated with this artifact */
+	attachments?: TestAttachment[];
+	/** Source location where this artifact was created */
+	location?: TestArtifactLocation;
 }
 ```
 
@@ -76,19 +79,19 @@ If your custom artifact narrows the `attachments` type (e.g. to a tuple), includ
 
 ```ts
 export interface TestAttachment {
-  /** MIME type of the attachment (e.g., 'image/png', 'text/plain') */
-  contentType?: string
-  /** Local file path or external HTTP(S) URL to the attachment. Relative paths are resolved from the project root. */
-  path?: string
-  /** Inline attachment content as a string or raw binary data */
-  body?: string | Uint8Array
-  /**
-   * @experimental
-   * How the string `body` is encoded.
-   * - `'base64'` (default): body is already base64-encoded
-   * - `'utf-8'`: body is a utf8 string
-   */
-  bodyEncoding?: 'base64' | 'utf-8'
+	/** MIME type of the attachment (e.g., 'image/png', 'text/plain') */
+	contentType?: string;
+	/** Local file path or external HTTP(S) URL to the attachment. Relative paths are resolved from the project root. */
+	path?: string;
+	/** Inline attachment content as a string or raw binary data */
+	body?: string | Uint8Array;
+	/**
+	 * @experimental
+	 * How the string `body` is encoded.
+	 * - `'base64'` (default): body is already base64-encoded
+	 * - `'utf-8'`: body is a utf8 string
+	 */
+	bodyEncoding?: "base64" | "utf-8";
 }
 ```
 
@@ -104,12 +107,12 @@ If you pass a string `body`, Vitest assumes it is already base64-encoded unless 
 
 ```ts
 export interface TestArtifactLocation {
-  /** Line number in the source file (1-indexed) */
-  line: number
-  /** Column number in the line (1-indexed) */
-  column: number
-  /** Path to the source file */
-  file: string
+	/** Line number in the source file (1-indexed) */
+	line: number;
+	/** Column number in the line (1-indexed) */
+	column: number;
+	/** Path to the source file */
+	file: string;
 }
 ```
 
@@ -136,26 +139,26 @@ Here are a few guidelines or best practices to follow:
 To use and manage artifacts in a type-safe manner, you need to create its type and register it:
 
 ```ts
-import type { TestArtifactBase, TestAttachment } from 'vitest'
+import type { TestArtifactBase, TestAttachment } from "vitest";
 
 interface A11yReportAttachment extends TestAttachment {
-  contentType: 'text/html'
-  path: string
+	contentType: "text/html";
+	path: string;
 }
 
 interface AccessibilityArtifact extends TestArtifactBase {
-  type: 'a11y:report'
-  passed: boolean
-  wcagLevel: 'A' | 'AA' | 'AAA'
-  attachments: [A11yReportAttachment] | []
+	type: "a11y:report";
+	passed: boolean;
+	wcagLevel: "A" | "AA" | "AAA";
+	attachments: [A11yReportAttachment] | [];
 }
 
-const a11yReportKey = Symbol('report')
+const a11yReportKey = Symbol("report");
 
-declare module 'vitest' {
-  interface TestArtifactRegistry {
-    [a11yReportKey]: AccessibilityArtifact
-  }
+declare module "vitest" {
+	interface TestArtifactRegistry {
+		[a11yReportKey]: AccessibilityArtifact;
+	}
 }
 ```
 
@@ -163,26 +166,29 @@ As long as the types are assignable to their bases and don't have errors, everyt
 
 ```ts
 async function toBeAccessible(
-  this: MatcherState,
-  actual: Element,
-  wcagLevel: 'A' | 'AA' | 'AAA' = 'AA'
+	this: MatcherState,
+	actual: Element,
+	wcagLevel: "A" | "AA" | "AAA" = "AA",
 ): AsyncExpectationResult {
-  const report = await runAccessibilityAudit(actual, wcagLevel)
+	const report = await runAccessibilityAudit(actual, wcagLevel);
 
-  await recordArtifact(this.task, {
-    type: 'a11y:report',
-    passed: report.violations.length === 0,
-    wcagLevel,
-    attachments: [{
-      contentType: 'text/html',
-      path: report.path,
-    }],
-  })
+	await recordArtifact(this.task, {
+		type: "a11y:report",
+		passed: report.violations.length === 0,
+		wcagLevel,
+		attachments: [
+			{
+				contentType: "text/html",
+				path: report.path,
+			},
+		],
+	});
 
-  return {
-    pass: violations.length === 0,
-    message: () => `Found ${report.violations.length} accessibility violation(s)`
-  }
+	return {
+		pass: violations.length === 0,
+		message: () =>
+			`Found ${report.violations.length} accessibility violation(s)`,
+	};
 }
 ```
 

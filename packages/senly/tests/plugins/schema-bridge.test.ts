@@ -1,6 +1,7 @@
 import { column, defineTable } from "@senly/schema";
 import { buildSchema, generateSQL } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
+
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 import { customerAuthLinksSchema } from "@/test-support/better-auth-schema";

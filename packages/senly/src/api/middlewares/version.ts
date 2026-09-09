@@ -1,5 +1,7 @@
 import { SenlyError } from "@senly/errors";
+
 import { API_VERSIONS, isValidVersion } from "@/core/utils/version";
+
 import { createPaymentMiddleware } from "./middleware";
 
 export const versionMiddleware = createPaymentMiddleware(async (ctx) => {

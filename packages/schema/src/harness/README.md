@@ -52,11 +52,11 @@ bunx tsc --noEmit -p packages/schema/tsconfig.json
 
 ## Configuration
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `SENLY_SCHEMA_ORACLE` | enabled when Docker is available | Set to `0` to skip live PostgreSQL and MySQL tests. |
-| `SENLY_SCHEMA_RUNS` | `200` for properties and `300` for compound fuzzing | Sets the generated case count. |
-| `SENLY_SCHEMA_SEED` | `1584463873` | Sets the deterministic seed from an unsigned decimal value. |
+| Variable              | Default                                             | Effect                                                      |
+| --------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| `SENLY_SCHEMA_ORACLE` | enabled when Docker is available                    | Set to `0` to skip live PostgreSQL and MySQL tests.         |
+| `SENLY_SCHEMA_RUNS`   | `200` for properties and `300` for compound fuzzing | Sets the generated case count.                              |
+| `SENLY_SCHEMA_SEED`   | `1584463873`                                        | Sets the deterministic seed from an unsigned decimal value. |
 
 Live tests use `postgres:18-alpine` and `mysql:9.7`. The harness starts temporary containers with the Docker CLI and removes them after each suite.
 

@@ -38,7 +38,7 @@ You will not be able to edit your `node_modules` code for debugging, since the c
 
 Enable dependency optimization.
 
-## deps.client  {#deps-client}
+## deps.client {#deps-client}
 
 - **Type:** `{ transformAssets?, ... }`
 
@@ -120,13 +120,13 @@ This option will also affect if a file should be treated as a module when extern
 Setting this option will _override_ the default, if you wish to still search `node_modules` for packages include it along with any other options:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    deps: {
-      moduleDirectories: ['node_modules', path.resolve('../../packages')],
-    }
-  },
-})
+	test: {
+		deps: {
+			moduleDirectories: ["node_modules", path.resolve("../../packages")],
+		},
+	},
+});
 ```

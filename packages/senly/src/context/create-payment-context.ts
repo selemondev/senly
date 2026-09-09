@@ -2,9 +2,11 @@ import { ApiError, SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import { env, isDevelopment } from "@senly/std-env";
 import defu from "defu";
+
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
+
 import { createRuntimeEvents } from "../runtime/events";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";

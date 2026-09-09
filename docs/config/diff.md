@@ -15,43 +15,45 @@ Vitest diff rendering uses [`@vitest/pretty-format`](https://npmx.dev/package/@v
 For example, as a config object:
 
 ```ts
-import { defineConfig } from 'vitest/config'
-import c from 'picocolors'
+import { defineConfig } from "vitest/config";
+import c from "picocolors";
 
 export default defineConfig({
-  test: {
-    diff: {
-      aIndicator: c.bold('--'),
-      bIndicator: c.bold('++'),
-      omitAnnotationLines: true,
-    },
-  },
-})
+	test: {
+		diff: {
+			aIndicator: c.bold("--"),
+			bIndicator: c.bold("++"),
+			omitAnnotationLines: true,
+		},
+	},
+});
 ```
 
 Or as a module:
 
 :::code-group
+
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    diff: './vitest.diff.ts',
-  },
-})
+	test: {
+		diff: "./vitest.diff.ts",
+	},
+});
 ```
 
 ```ts [vitest.diff.ts]
-import type { DiffOptions } from 'vitest'
-import c from 'picocolors'
+import type { DiffOptions } from "vitest";
+import c from "picocolors";
 
 export default {
-  aIndicator: c.bold('--'),
-  bIndicator: c.bold('++'),
-  omitAnnotationLines: true,
-} satisfies DiffOptions
+	aIndicator: c.bold("--"),
+	bIndicator: c.bold("++"),
+	omitAnnotationLines: true,
+} satisfies DiffOptions;
 ```
+
 :::
 
 ## diff.expand

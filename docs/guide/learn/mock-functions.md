@@ -19,21 +19,21 @@ Vitest provides mocking utilities through the [`vi`](/api/vi) object.
 The simplest way to create a mock is with [`vi.fn()`](/api/vi#vi-fn). This gives you a function that does nothing by default (returns `undefined`), but tracks every call made to it:
 
 ```js
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-test('mock function basics', () => {
-  const getApples = vi.fn()
+test("mock function basics", () => {
+	const getApples = vi.fn();
 
-  // Call it
-  getApples()
+	// Call it
+	getApples();
 
-  // Check it was called
-  expect(getApples).toHaveBeenCalled()
-  expect(getApples).toHaveBeenCalledTimes(1)
+	// Check it was called
+	expect(getApples).toHaveBeenCalled();
+	expect(getApples).toHaveBeenCalledTimes(1);
 
-  // By default, a mock returns undefined
-  expect(getApples()).toBeUndefined()
-})
+	// By default, a mock returns undefined
+	expect(getApples()).toBeUndefined();
+});
 ```
 
 ## Mock Return Values
@@ -41,35 +41,35 @@ test('mock function basics', () => {
 A mock that always returns `undefined` isn't very useful on its own. You'll usually want to control what it returns so you can test how your code reacts to different values:
 
 ```js
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-test('mock return values', () => {
-  const getApples = vi.fn()
+test("mock return values", () => {
+	const getApples = vi.fn();
 
-  // Always return this value
-  getApples.mockReturnValue(10)
-  expect(getApples()).toBe(10)
+	// Always return this value
+	getApples.mockReturnValue(10);
+	expect(getApples()).toBe(10);
 
-  // Return this value only once, then fall back to the default
-  getApples.mockReturnValueOnce(20)
-  expect(getApples()).toBe(20) // 20 (one-time)
-  expect(getApples()).toBe(10) // back to default
-})
+	// Return this value only once, then fall back to the default
+	getApples.mockReturnValueOnce(20);
+	expect(getApples()).toBe(20); // 20 (one-time)
+	expect(getApples()).toBe(10); // back to default
+});
 ```
 
 If the function you're mocking is async, use [`mockResolvedValue`](/api/mock#mockresolvedvalue) and [`mockRejectedValue`](/api/mock#mockrejectedvalue) to control the promise outcome:
 
 ```js
-test('mock async return values', async () => {
-  const fetchUser = vi.fn()
+test("mock async return values", async () => {
+	const fetchUser = vi.fn();
 
-  fetchUser.mockResolvedValue({ name: 'Alice' })
-  const user = await fetchUser()
-  expect(user.name).toBe('Alice')
+	fetchUser.mockResolvedValue({ name: "Alice" });
+	const user = await fetchUser();
+	expect(user.name).toBe("Alice");
 
-  fetchUser.mockRejectedValue(new Error('Not found'))
-  await expect(fetchUser()).rejects.toThrow('Not found')
-})
+	fetchUser.mockRejectedValue(new Error("Not found"));
+	await expect(fetchUser()).rejects.toThrow("Not found");
+});
 ```
 
 ::: tip
@@ -81,21 +81,21 @@ test('mock async return values', async () => {
 Sometimes you need more than a fixed return value. You want the mock to actually do something with its arguments. [`mockImplementation`](/api/mock#mockimplementation) lets you provide a full replacement function:
 
 ```js
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-test('mock with custom implementation', () => {
-  const add = vi.fn()
-  add.mockImplementation((a, b) => a + b)
+test("mock with custom implementation", () => {
+	const add = vi.fn();
+	add.mockImplementation((a, b) => a + b);
 
-  expect(add(1, 2)).toBe(3)
-  expect(add(10, 20)).toBe(30)
-})
+	expect(add(1, 2)).toBe(3);
+	expect(add(10, 20)).toBe(30);
+});
 ```
 
 As a shorthand, you can pass the implementation directly to `vi.fn()`:
 
 ```js
-const add = vi.fn((a, b) => a + b)
+const add = vi.fn((a, b) => a + b);
 ```
 
 ## Inspecting Calls
@@ -103,74 +103,71 @@ const add = vi.fn((a, b) => a + b)
 One of the most powerful things about mock functions is that they remember every call made to them. You can assert on how many times a function was called, what arguments it received, and what it returned:
 
 ```js
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-test('inspecting mock calls', () => {
-  const greet = vi.fn()
+test("inspecting mock calls", () => {
+	const greet = vi.fn();
 
-  greet('Alice')
-  greet('Bob', 'Charlie')
+	greet("Alice");
+	greet("Bob", "Charlie");
 
-  // Number of calls
-  expect(greet).toHaveBeenCalledTimes(2)
+	// Number of calls
+	expect(greet).toHaveBeenCalledTimes(2);
 
-  // Check specific arguments
-  expect(greet).toHaveBeenCalledWith('Alice')
-  expect(greet).toHaveBeenCalledWith('Bob', 'Charlie')
+	// Check specific arguments
+	expect(greet).toHaveBeenCalledWith("Alice");
+	expect(greet).toHaveBeenCalledWith("Bob", "Charlie");
 
-  // Check the arguments of a specific call by position
-  expect(greet).toHaveBeenNthCalledWith(1, 'Alice')
-  expect(greet).toHaveBeenLastCalledWith('Bob', 'Charlie')
+	// Check the arguments of a specific call by position
+	expect(greet).toHaveBeenNthCalledWith(1, "Alice");
+	expect(greet).toHaveBeenLastCalledWith("Bob", "Charlie");
 
-  // Access the raw call data
-  expect(greet.mock.calls).toEqual([
-    ['Alice'],
-    ['Bob', 'Charlie'],
-  ])
-})
+	// Access the raw call data
+	expect(greet.mock.calls).toEqual([["Alice"], ["Bob", "Charlie"]]);
+});
 ```
 
 The `.mock` property gives you full access to the call history. In addition to `.mock.calls`, you can also inspect `.mock.results` to see what the mock returned (or threw) on each call:
 
 ```js
-const double = vi.fn(x => x * 2)
+const double = vi.fn((x) => x * 2);
 
-double(5)
-double(10)
+double(5);
+double(10);
 
 expect(double.mock.results).toEqual([
-  { type: 'return', value: 10 },
-  { type: 'return', value: 20 },
-])
+	{ type: "return", value: 10 },
+	{ type: "return", value: 20 },
+]);
 ```
 
 ::: warning
 `.mock.calls` stores references to the arguments, not copies. If you pass an object to a mock and then mutate it afterwards, the recorded call will reflect the mutated state, not the state at the time of the call:
 
 ```js
-const fn = vi.fn()
-const obj = { count: 1 }
+const fn = vi.fn();
+const obj = { count: 1 };
 
-fn(obj)
-obj.count = 2
+fn(obj);
+obj.count = 2;
 
 // ❌ This fails! mock.calls[0][0].count is now 2, not 1
-expect(fn).toHaveBeenCalledWith({ count: 1 })
+expect(fn).toHaveBeenCalledWith({ count: 1 });
 ```
 
 If you need to assert on the original values, you can use `mockImplementation` to capture a clone at call time:
 
 ```js
-const calls = []
+const calls = [];
 const fn = vi.fn((obj) => {
-  calls.push(structuredClone(obj))
-})
+	calls.push(structuredClone(obj));
+});
 
-const obj = { count: 1 }
-fn(obj)
-obj.count = 2
+const obj = { count: 1 };
+fn(obj);
+obj.count = 2;
 
-expect(calls[0]).toEqual({ count: 1 }) // ✅ passes
+expect(calls[0]).toEqual({ count: 1 }); // ✅ passes
 ```
 
 Alternatively, you can make your assertion before the mutation happens.
@@ -178,34 +175,34 @@ Alternatively, you can make your assertion before the mutation happens.
 
 ## Spying on Methods
 
-[`vi.spyOn`](/api/vi#vi-spyon) is different from `vi.fn()` in an important way. Instead of creating a brand new function, it wraps an *existing* method on an object. The original implementation still works by default, but you can observe every call and optionally override the behavior:
+[`vi.spyOn`](/api/vi#vi-spyon) is different from `vi.fn()` in an important way. Instead of creating a brand new function, it wraps an _existing_ method on an object. The original implementation still works by default, but you can observe every call and optionally override the behavior:
 
 ```js
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
 const calculator = {
-  add(a, b) {
-    return a + b
-  },
-}
+	add(a, b) {
+		return a + b;
+	},
+};
 
-test('spy on a method', () => {
-  const spy = vi.spyOn(calculator, 'add')
+test("spy on a method", () => {
+	const spy = vi.spyOn(calculator, "add");
 
-  // The original implementation still works
-  expect(calculator.add(1, 2)).toBe(3)
+	// The original implementation still works
+	expect(calculator.add(1, 2)).toBe(3);
 
-  // But we can observe calls
-  expect(spy).toHaveBeenCalledWith(1, 2)
-  expect(spy).toHaveBeenCalledTimes(1)
-})
+	// But we can observe calls
+	expect(spy).toHaveBeenCalledWith(1, 2);
+	expect(spy).toHaveBeenCalledTimes(1);
+});
 
-test('spy can override implementation', () => {
-  const spy = vi.spyOn(calculator, 'add')
-  spy.mockReturnValue(42)
+test("spy can override implementation", () => {
+	const spy = vi.spyOn(calculator, "add");
+	spy.mockReturnValue(42);
 
-  expect(calculator.add(1, 2)).toBe(42)
-})
+	expect(calculator.add(1, 2)).toBe(42);
+});
 ```
 
 This is particularly useful when you want to verify that your code calls a method correctly without replacing the method's behavior entirely.
@@ -221,33 +218,33 @@ Mock functions accumulate state as tests run. They remember every call, every re
 In practice, the easiest approach is to restore all mocks automatically after each test:
 
 ```js
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from "vitest";
 
 const calculator = {
-  add: (a, b) => a + b,
-}
+	add: (a, b) => a + b,
+};
 
 afterEach(() => {
-  vi.restoreAllMocks()
-})
+	vi.restoreAllMocks();
+});
 
-test('spy is restored after the test', () => {
-  const spy = vi.spyOn(calculator, 'add').mockReturnValue(42)
-  expect(calculator.add(1, 2)).toBe(42)
-  // afterEach will restore calculator.add to the original implementation
-})
+test("spy is restored after the test", () => {
+	const spy = vi.spyOn(calculator, "add").mockReturnValue(42);
+	expect(calculator.add(1, 2)).toBe(42);
+	// afterEach will restore calculator.add to the original implementation
+});
 ```
 
 Even better, you can configure this globally with the [`restoreMocks`](/config/restoremocks) option so you don't need the `afterEach` at all:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    restoreMocks: true,
-  },
-})
+	test: {
+		restoreMocks: true,
+	},
+});
 ```
 
 ## Mocking Modules
@@ -255,20 +252,20 @@ export default defineConfig({
 Sometimes you need to replace an [entire module](/guide/mocking/modules) rather than a single function. For example, a database client or a logger that you don't want running during tests. [`vi.mock`](/api/vi#vi-mock) lets you replace a module's exports with mock implementations:
 
 ```js
-import { expect, test, vi } from 'vitest'
-import { getUser } from './db.js'
+import { expect, test, vi } from "vitest";
+import { getUser } from "./db.js";
 
-vi.mock(import('./db.js'), () => ({
-  getUser: vi.fn(),
-}))
+vi.mock(import("./db.js"), () => ({
+	getUser: vi.fn(),
+}));
 
-test('mock a module', () => {
-  vi.mocked(getUser).mockReturnValue({ name: 'Alice' })
+test("mock a module", () => {
+	vi.mocked(getUser).mockReturnValue({ name: "Alice" });
 
-  const user = getUser(1)
-  expect(user.name).toBe('Alice')
-  expect(getUser).toHaveBeenCalledWith(1)
-})
+	const user = getUser(1);
+	expect(user.name).toBe("Alice");
+	expect(getUser).toHaveBeenCalledWith(1);
+});
 ```
 
 ::: warning

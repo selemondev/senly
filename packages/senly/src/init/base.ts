@@ -2,8 +2,10 @@ import { SenlyError } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
 import { env, isProductionEnv } from "@senly/std-env";
+
 import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
+
 import { getEndpoints, router } from "../api";
 import { runWithAdapter } from "../context";
 import { pluginIdToNamespace } from "../plugins/runtime";

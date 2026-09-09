@@ -138,7 +138,7 @@ export const redactStringValue = (
 	return result;
 };
 
-const isExoticBuiltin = (value: object): boolean =>
+const isExoticBuiltin = (value: Record<string, unknown>): boolean =>
 	value instanceof Date ||
 	value instanceof RegExp ||
 	value instanceof Map ||
@@ -149,7 +149,9 @@ const isExoticBuiltin = (value: object): boolean =>
 	value instanceof Promise ||
 	ArrayBuffer.isView(value);
 
-const isRecordLike = (value: unknown): value is Record<string, unknown> =>
+export const isRecordLike = (
+	value: unknown,
+): value is Record<string, unknown> =>
 	Boolean(value) && typeof value === "object";
 
 const isSensitiveKey = (
@@ -226,9 +228,9 @@ const redactValue = (
 		}
 
 		if (!(value instanceof Date)) {
-			const toJSON = Reflect.get(value, "toJSON");
+			const toJSON = value.toJSON;
 			if (typeof toJSON === "function") {
-				const serialized = Reflect.apply(toJSON, value, []);
+				const serialized = toJSON.call(value);
 				if (serialized !== value) {
 					return redactValue(
 						serialized,

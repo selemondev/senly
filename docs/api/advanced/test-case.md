@@ -5,8 +5,8 @@ The `TestCase` class represents a single test. This class is only available in t
 The `TestCase` instance always has a `type` property with the value of `test`. You can use it to distinguish between different task types:
 
 ```ts
-if (task.type === 'test') {
-  task // TestCase
+if (task.type === "test") {
+	task; // TestCase
 }
 ```
 
@@ -23,12 +23,12 @@ This is a direct reference to the [`TestModule`](/api/advanced/test-module) wher
 This is a test name that was passed to the `test` function.
 
 ```ts
-import { test } from 'vitest'
+import { test } from "vitest";
 
 // [!code word:'the validation works correctly']
-test('the validation works correctly', () => {
-  // ...
-})
+test("the validation works correctly", () => {
+	// ...
+});
 ```
 
 ## fullName
@@ -36,15 +36,15 @@ test('the validation works correctly', () => {
 The name of the test including all parent suites separated with `>` symbol. This test has a full name "the validation logic > the validation works correctly":
 
 ```ts
-import { describe, test } from 'vitest'
+import { describe, test } from "vitest";
 
 // [!code word:'the validation works correctly']
 // [!code word:'the validation logic']
-describe('the validation logic', () => {
-  test('the validation works correctly', () => {
-    // ...
-  })
-})
+describe("the validation logic", () => {
+	test("the validation works correctly", () => {
+		// ...
+	});
+});
 ```
 
 ## id
@@ -64,13 +64,14 @@ The ID looks like this:
 You can generate file hash with `generateFileHash` function from `vitest/node` which is available since Vitest 3:
 
 ```ts
-import { generateFileHash } from 'vitest/node'
+import { generateFileHash } from "vitest/node";
 
 const hash = generateFileHash(
-  '/file/path.js', // relative path
-  undefined, // the project name or `undefined` is not set
-)
+	"/file/path.js", // relative path
+	undefined, // the project name or `undefined` is not set
+);
 ```
+
 :::
 
 ::: danger
@@ -99,15 +100,15 @@ Parent [suite](/api/advanced/test-suite). If the test was called directly inside
 
 ```ts
 interface TaskOptions {
-  readonly each: boolean | undefined
-  readonly fails: boolean | undefined
-  readonly concurrent: boolean | undefined
-  readonly shuffle: boolean | undefined
-  readonly retry: number | undefined
-  readonly repeats: number | undefined
-  readonly tags: string[] | undefined
-  readonly timeout: number | undefined
-  readonly mode: 'run' | 'only' | 'skip' | 'todo'
+	readonly each: boolean | undefined;
+	readonly fails: boolean | undefined;
+	readonly concurrent: boolean | undefined;
+	readonly shuffle: boolean | undefined;
+	readonly retry: number | undefined;
+	readonly repeats: number | undefined;
+	readonly tags: string[] | undefined;
+	readonly timeout: number | undefined;
+	readonly mode: "run" | "only" | "skip" | "todo";
 }
 ```
 
@@ -120,7 +121,7 @@ The options that test was collected with.
 ## ok
 
 ```ts
-function ok(): boolean
+function ok(): boolean;
 ```
 
 Checks if the test did not fail the suite. If the test is not finished yet or was skipped, it will return `true`.
@@ -128,25 +129,25 @@ Checks if the test did not fail the suite. If the test is not finished yet or wa
 ## meta
 
 ```ts
-function meta(): TaskMeta
+function meta(): TaskMeta;
 ```
 
 Custom [metadata](/api/advanced/metadata) that was attached to the test during its execution. The meta can be attached by assigning a property to the `ctx.task.meta` object during a test run:
 
 ```ts {3,6}
-import { test } from 'vitest'
+import { test } from "vitest";
 
-test('the validation works correctly', ({ task }) => {
-  // ...
+test("the validation works correctly", ({ task }) => {
+	// ...
 
-  task.meta.decorated = false
-})
+	task.meta.decorated = false;
+});
 ```
 
 If the test did not finish running yet, the meta will be an empty object, unless it has static meta:
 
 ```ts
-test('the validation works correctly', { meta: { decorated: true } })
+test("the validation works correctly", { meta: { decorated: true } });
 ```
 
 Since Vitest 4.1, Vitest inherits [`meta`](/api/advanced/test-suite#meta) property defined on the [suite](/api/advanced/test-suite).
@@ -154,21 +155,21 @@ Since Vitest 4.1, Vitest inherits [`meta`](/api/advanced/test-suite#meta) proper
 ## result
 
 ```ts
-function result(): TestResult
+function result(): TestResult;
 ```
 
 Test results. If test is not finished yet or was just collected, it will be equal to `TestResultPending`:
 
 ```ts
 export interface TestResultPending {
-  /**
-   * The test was collected, but didn't finish running yet.
-   */
-  readonly state: 'pending'
-  /**
-   * Pending tests have no errors.
-   */
-  readonly errors: undefined
+	/**
+	 * The test was collected, but didn't finish running yet.
+	 */
+	readonly state: "pending";
+	/**
+	 * Pending tests have no errors.
+	 */
+	readonly errors: undefined;
 }
 ```
 
@@ -176,19 +177,19 @@ If the test was skipped, the return value will be `TestResultSkipped`:
 
 ```ts
 interface TestResultSkipped {
-  /**
-   * The test was skipped with `skip` or `todo` flag.
-   * You can see which one was used in the `options.mode` option.
-   */
-  readonly state: 'skipped'
-  /**
-   * Skipped tests have no errors.
-   */
-  readonly errors: undefined
-  /**
-   * A custom note passed down to `ctx.skip(note)`.
-   */
-  readonly note: string | undefined
+	/**
+	 * The test was skipped with `skip` or `todo` flag.
+	 * You can see which one was used in the `options.mode` option.
+	 */
+	readonly state: "skipped";
+	/**
+	 * Skipped tests have no errors.
+	 */
+	readonly errors: undefined;
+	/**
+	 * A custom note passed down to `ctx.skip(note)`.
+	 */
+	readonly note: string | undefined;
 }
 ```
 
@@ -200,14 +201,14 @@ If the test failed, the return value will be `TestResultFailed`:
 
 ```ts
 interface TestResultFailed {
-  /**
-   * The test failed to execute.
-   */
-  readonly state: 'failed'
-  /**
-   * Errors that were thrown during the test execution.
-   */
-  readonly errors: ReadonlyArray<TestError>
+	/**
+	 * The test failed to execute.
+	 */
+	readonly state: "failed";
+	/**
+	 * Errors that were thrown during the test execution.
+	 */
+	readonly errors: ReadonlyArray<TestError>;
 }
 ```
 
@@ -215,14 +216,14 @@ If the test passed, the return value will be `TestResultPassed`:
 
 ```ts
 interface TestResultPassed {
-  /**
-   * The test passed successfully.
-   */
-  readonly state: 'passed'
-  /**
-   * Errors that were thrown during the test execution.
-   */
-  readonly errors: ReadonlyArray<TestError> | undefined
+	/**
+	 * The test passed successfully.
+	 */
+	readonly state: "passed";
+	/**
+	 * Errors that were thrown during the test execution.
+	 */
+	readonly errors: ReadonlyArray<TestError> | undefined;
 }
 ```
 
@@ -233,43 +234,43 @@ Note that the test with `passed` state can still have errors attached - this can
 ## diagnostic
 
 ```ts
-function diagnostic(): TestDiagnostic | undefined
+function diagnostic(): TestDiagnostic | undefined;
 ```
 
 Useful information about the test like duration, memory usage, etc:
 
 ```ts
 interface TestDiagnostic {
-  /**
-   * If the duration of the test is above `slowTestThreshold`.
-   */
-  readonly slow: boolean
-  /**
-   * The amount of memory used by the test in bytes.
-   * This value is only available if the test was executed with `logHeapUsage` flag.
-   */
-  readonly heap: number | undefined
-  /**
-   * The time it takes to execute the test in ms.
-   */
-  readonly duration: number
-  /**
-   * The time in ms when the test started.
-   */
-  readonly startTime: number
-  /**
-   * The amount of times the test was retried.
-   */
-  readonly retryCount: number
-  /**
-   * The amount of times the test was repeated as configured by `repeats` option.
-   * This value can be lower if the test failed during the repeat and no `retry` is configured.
-   */
-  readonly repeatCount: number
-  /**
-   * If test passed on a second retry.
-   */
-  readonly flaky: boolean
+	/**
+	 * If the duration of the test is above `slowTestThreshold`.
+	 */
+	readonly slow: boolean;
+	/**
+	 * The amount of memory used by the test in bytes.
+	 * This value is only available if the test was executed with `logHeapUsage` flag.
+	 */
+	readonly heap: number | undefined;
+	/**
+	 * The time it takes to execute the test in ms.
+	 */
+	readonly duration: number;
+	/**
+	 * The time in ms when the test started.
+	 */
+	readonly startTime: number;
+	/**
+	 * The amount of times the test was retried.
+	 */
+	readonly retryCount: number;
+	/**
+	 * The amount of times the test was repeated as configured by `repeats` option.
+	 * This value can be lower if the test failed during the repeat and no `retry` is configured.
+	 */
+	readonly repeatCount: number;
+	/**
+	 * If test passed on a second retry.
+	 */
+	readonly flaky: boolean;
 }
 ```
 
@@ -280,7 +281,7 @@ interface TestDiagnostic {
 ## annotations
 
 ```ts
-function annotations(): ReadonlyArray<TestAnnotation>
+function annotations(): ReadonlyArray<TestAnnotation>;
 ```
 
 [Test annotations](/guide/test-annotations) added via the [`task.annotate`](/guide/test-context#annotate) API during the test execution.
@@ -288,7 +289,7 @@ function annotations(): ReadonlyArray<TestAnnotation>
 ## artifacts <Version type="experimental">4.0.11</Version> <Experimental /> {#artifacts}
 
 ```ts
-function artifacts(): ReadonlyArray<TestArtifact>
+function artifacts(): ReadonlyArray<TestArtifact>;
 ```
 
 [Test artifacts](/api/advanced/artifacts) recorded via the `recordArtifact` API during the test execution.
@@ -296,7 +297,7 @@ function artifacts(): ReadonlyArray<TestArtifact>
 ## toTestSpecification <Version>4.1.0</Version> {#totestspecification}
 
 ```ts
-function toTestSpecification(): TestSpecification
+function toTestSpecification(): TestSpecification;
 ```
 
 Returns a new [test specification](/api/advanced/test-specification) that can be used to filter or run this specific test case.
@@ -304,7 +305,7 @@ Returns a new [test specification](/api/advanced/test-specification) that can be
 ## logs <Version>5.0.0</Version> {#logs}
 
 ```ts
-function logs(): ReadonlyArray<UserConsoleLog>
+function logs(): ReadonlyArray<UserConsoleLog>;
 ```
 
 Console logs recorded during the test execution.

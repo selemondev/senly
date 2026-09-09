@@ -8,6 +8,7 @@ import {
 } from "vitepress-plugin-group-icons";
 import llmstxt from "vitepress-plugin-llms";
 import { tabsMarkdownPlugin } from "vitepress-plugin-tabs";
+
 import { version } from "../../package.json";
 import { teamMembers } from "./contributors";
 import {

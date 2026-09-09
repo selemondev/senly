@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import { resolveQueueConnection } from "@/core/redis/queue-connection";
 
 describe("resolveQueueConnection", () => {

@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { BenefitGrantStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { BenefitGrantEvent } from "./benefit_grant.machine";
 import { benefitGrantMachine } from "./benefit_grant.machine";
 

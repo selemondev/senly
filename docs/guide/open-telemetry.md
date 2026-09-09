@@ -29,6 +29,7 @@ npm i @opentelemetry/sdk-node @opentelemetry/auto-instrumentations-node @opentel
 ```
 
 ::: code-group
+
 ```js{12} [otel.js]
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
@@ -43,20 +44,22 @@ const sdk = new NodeSDK({
 sdk.start()
 export default sdk
 ```
+
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      openTelemetry: {
-        enabled: true,
-        sdkPath: './otel.js',
-      },
-    },
-  },
-})
+	test: {
+		experimental: {
+			openTelemetry: {
+				enabled: true,
+				sdkPath: "./otel.js",
+			},
+		},
+	},
+});
 ```
+
 :::
 
 ::: danger FAKE TIMERS
@@ -72,16 +75,16 @@ If you want to provide a TypeScript file, make sure to familiarize yourself with
 You can use the OpenTelemetry API yourself to track certain operations in your code. Custom traces automatically inherit the Vitest OpenTelemetry context:
 
 ```ts
-import { trace } from '@opentelemetry/api'
-import { test } from 'vitest'
-import { db } from './src/db'
+import { trace } from "@opentelemetry/api";
+import { test } from "vitest";
+import { db } from "./src/db";
 
-const tracer = trace.getTracer('vitest')
+const tracer = trace.getTracer("vitest");
 
-test('db connects properly', async () => {
-  // this is shown inside `vitest.test.runner.test.callback` span
-  await tracer.startActiveSpan('db.connect', () => db.connect())
-})
+test("db connects properly", async () => {
+	// this is shown inside `vitest.test.runner.test.callback` span
+	await tracer.startActiveSpan("db.connect", () => db.connect());
+});
 ```
 
 ## Browser Mode
@@ -95,42 +98,43 @@ npm i @opentelemetry/sdk-trace-web @opentelemetry/exporter-trace-otlp-proto
 ```
 
 ::: code-group
+
 ```js [otel-browser.js]
 import {
-  BatchSpanProcessor,
-  WebTracerProvider,
-} from '@opentelemetry/sdk-trace-web'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
+	BatchSpanProcessor,
+	WebTracerProvider,
+} from "@opentelemetry/sdk-trace-web";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 
 const provider = new WebTracerProvider({
-  spanProcessors: [
-    new BatchSpanProcessor(new OTLPTraceExporter()),
-  ],
-})
+	spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter())],
+});
 
-provider.register()
-export default provider
+provider.register();
+export default provider;
 ```
+
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      enabled: true,
-      provider: 'playwright',
-      instances: [{ browser: 'chromium' }],
-    },
-    experimental: {
-      openTelemetry: {
-        enabled: true,
-        sdkPath: './otel.js',
-        browserSdkPath: './otel-browser.js',
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			enabled: true,
+			provider: "playwright",
+			instances: [{ browser: "chromium" }],
+		},
+		experimental: {
+			openTelemetry: {
+				enabled: true,
+				sdkPath: "./otel.js",
+				browserSdkPath: "./otel-browser.js",
+			},
+		},
+	},
+});
 ```
+
 :::
 
 ::: warning ASYNC CONTEXT

@@ -3,6 +3,7 @@
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 const Avatar = forwardRef<

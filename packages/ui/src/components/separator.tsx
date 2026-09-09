@@ -2,6 +2,7 @@
 
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 type SeparatorProps = SeparatorPrimitive.Props;

@@ -55,15 +55,15 @@ The `test.extend` fixtures can now specify the `scope` option: either `file` or 
 
 ```ts
 const test = baseTest.extend({
-  db: [
-    async ({}, use) => {
-      // ...setup
-      await use(db)
-      await db.close()
-    },
-    { scope: 'worker' },
-  ],
-})
+	db: [
+		async ({}, use) => {
+			// ...setup
+			await use(db);
+			await db.close();
+		},
+		{ scope: "worker" },
+	],
+});
 ```
 
 The file fixture is similar to using `beforeAll` and `afterAll` at the top level of the file, but it won't be called if the fixture is not used in any test.
@@ -75,6 +75,7 @@ The `worker` fixture is initiated once per worker, but note that by default Vite
 You can now set a custom [color](/config/name) when using `projects`:
 
 ::: details Config Example
+
 ```ts{6-9,14-17}
 export default defineConfig({
   test: {
@@ -104,6 +105,7 @@ export default defineConfig({
   },
 })
 ```
+
 :::
 
 <img src="/v3-2-custom-colors.png" alt="an example of project names with custom backgrounds" />
@@ -113,13 +115,13 @@ export default defineConfig({
 Built-in locators might not be enough to express your application’s needs. Instead of falling back to CSS and losing the retry-ability protection that Vitest provides through its locator API, we now recommend extending locators using the new [`locators.extend` API](/api/browser/locators#custom-locators).
 
 ```ts
-import { locators } from '@vitest/browser/context'
+import { locators } from "@vitest/browser/context";
 
 locators.extend({
-  getByCommentsCount(count: number) {
-    return `.comments :text("${count} comments")`
-  },
-})
+	getByCommentsCount(count: number) {
+		return `.comments :text("${count} comments")`;
+	},
+});
 ```
 
 Return a Playwright [locator string](https://playwright.dev/docs/other-locators) to construct a new locator. Note that string returned from this method will be scoped to the parent locator, if there is one.
@@ -127,49 +129,50 @@ Return a Playwright [locator string](https://playwright.dev/docs/other-locators)
 Now you can call `getByCommentsCount` on the `page` or any other locator directly:
 
 ```ts
-await expect.element(page.getByCommentsCount(1)).toBeVisible()
-await expect.element(
-  page.getByRole('article', { name: 'Hello World' })
-    .getByCommentsCount(1)
-).toBeVisible()
+await expect.element(page.getByCommentsCount(1)).toBeVisible();
+await expect
+	.element(
+		page.getByRole("article", { name: "Hello World" }).getByCommentsCount(1),
+	)
+	.toBeVisible();
 ```
 
 If this method returns a string, then the return value will be converted into a locator, so you can keep chaining it:
 
 ```ts
-page.getByRole('article', { name: 'Hello World' })
-  .getByCommentsCount(1)
-  .getByText('comments')
+page
+	.getByRole("article", { name: "Hello World" })
+	.getByCommentsCount(1)
+	.getByText("comments");
 ```
 
 This method has access to the current locator context, if there is one (if method is called on the `page`, then context will refer to `page`), so you can chain all locator methods inside:
 
 ```ts
-import { locators } from '@vitest/browser/context'
-import type { Locator } from '@vitest/browser/context'
+import { locators } from "@vitest/browser/context";
+import type { Locator } from "@vitest/browser/context";
 
 locators.extend({
-  getByCommentsCount(this: Locator, count: number) {
-    return this.getByRole('comment')
-      .and(this.getByText(`${count} comments`))
-  },
-})
+	getByCommentsCount(this: Locator, count: number) {
+		return this.getByRole("comment").and(this.getByText(`${count} comments`));
+	},
+});
 ```
 
 Having access to context also allows you to call regular methods of the locator to define a custom user event:
 
 ```ts
-import { locators, page } from '@vitest/browser/context'
-import type { Locator } from '@vitest/browser/context'
+import { locators, page } from "@vitest/browser/context";
+import type { Locator } from "@vitest/browser/context";
 
 locators.extend({
-  clickAndFill(this: Locator, text: string) {
-    await this.click()
-    await this.fill(text)
-  },
-})
+	clickAndFill(this: Locator, text: string) {
+		await this.click();
+		await this.fill(text);
+	},
+});
 
-await page.getByRole('textbox').clickAndFill('Hello World')
+await page.getByRole("textbox").clickAndFill("Hello World");
 ```
 
 Please, refer to the [`locators.extend` API](/api/browser/locators#custom-locators) for more information.
@@ -179,11 +182,11 @@ Please, refer to the [`locators.extend` API](/api/browser/locators#custom-locato
 In environments that support [Explicit Resource Management](https://github.com/tc39/proposal-explicit-resource-management), you can use `using` instead of `const` to automatically call `mockRestore` on any mocked function when the containing block is exited. This is especially useful for spied methods:
 
 ```ts
-it('calls console.log', () => {
-  using spy = vi.spyOn(console, 'log').mockImplementation(() => {})
-  debug('message')
-  expect(spy).toHaveBeenCalled()
-})
+it("calls console.log", () => {
+	using spy = vi.spyOn(console, "log").mockImplementation(() => {});
+	debug("message");
+	expect(spy).toHaveBeenCalled();
+});
 
 // console.log is restored here
 ```
@@ -197,9 +200,9 @@ The signal is aborted when test times out, another test fails and [`--bail` flag
 For example, you can stop a `fetch` request when tests are interrupted:
 
 ```ts
-it('stop request when test times out', async ({ signal }) => {
-  await fetch('/heavy-resource', { signal })
-}, 2000)
+it("stop request when test times out", async ({ signal }) => {
+	await fetch("/heavy-resource", { signal });
+}, 2000);
 ```
 
 ## Coverage V8 AST-aware remapping
@@ -216,17 +219,17 @@ With `watchTriggerPatterns` option you can configure which tests to rerun depend
 
 ```ts
 export default defineConfig({
-  test: {
-    watchTriggerPatterns: [
-      {
-        pattern: /src\/templates\/(.*)\.(ts|html|txt)$/,
-        testsToRun: (file, match) => {
-          return `api/tests/mailers/${match[2]}.test.ts`
-        },
-      },
-    ],
-  },
-})
+	test: {
+		watchTriggerPatterns: [
+			{
+				pattern: /src\/templates\/(.*)\.(ts|html|txt)$/,
+				testsToRun: (file, match) => {
+					return `api/tests/mailers/${match[2]}.test.ts`;
+				},
+			},
+		],
+	},
+});
 ```
 
 ## The New Multi-Purpose `Matchers` Type
@@ -240,28 +243,28 @@ Vitest now has a `Matchers` type that you can extend to add type support for all
 For example, to have a type-safe `toBeFoo` matcher, you can write something like this:
 
 ```ts
-import { expect } from 'vitest'
+import { expect } from "vitest";
 
 interface CustomMatchers<R = unknown> {
-  toBeFoo: (arg: string) => R
+	toBeFoo: (arg: string) => R;
 }
 
-declare module 'vitest' {
-  interface Matchers<T = any> extends CustomMatchers<T> {}
+declare module "vitest" {
+	interface Matchers<T = any> extends CustomMatchers<T> {}
 }
 
 expect.extend({
-  toBeFoo(actual, arg) {
-    // ... implementation
-    return {
-      pass: true,
-      message: () => '',
-    }
-  }
-})
+	toBeFoo(actual, arg) {
+		// ... implementation
+		return {
+			pass: true,
+			message: () => "",
+		};
+	},
+});
 
-expect('foo').toBeFoo('foo')
-expect.toBeFoo('foo')
+expect("foo").toBeFoo("foo");
+expect.toBeFoo("foo");
 ```
 
 ## `sequence.groupOrder`
@@ -276,38 +279,38 @@ The new [`sequence.groupOrder`](/config/sequence#sequence-grouporder) option con
 Consider this example:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          name: 'slow',
-          sequence: {
-            groupOrder: 0,
-          },
-        },
-      },
-      {
-        test: {
-          name: 'fast',
-          sequence: {
-            groupOrder: 0,
-          },
-        },
-      },
-      {
-        test: {
-          name: 'flaky',
-          sequence: {
-            groupOrder: 1,
-          },
-        },
-      },
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					name: "slow",
+					sequence: {
+						groupOrder: 0,
+					},
+				},
+			},
+			{
+				test: {
+					name: "fast",
+					sequence: {
+						groupOrder: 0,
+					},
+				},
+			},
+			{
+				test: {
+					name: "flaky",
+					sequence: {
+						groupOrder: 1,
+					},
+				},
+			},
+		],
+	},
+});
 ```
 
 Tests in these projects will run in this order:
@@ -319,8 +322,9 @@ Tests in these projects will run in this order:
 
  1. flaky |> runs after slow and fast alone
 ```
+
 :::
 
-----
+---
 
 The complete list of changes is at the [Vitest 3.2 Changelog](https://github.com/vitest-dev/vitest/releases/tag/v3.2.0).

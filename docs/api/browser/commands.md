@@ -22,20 +22,20 @@ The built-in file commands follow Vite's [`server.fs`](https://vitejs.dev/config
 :::
 
 ```ts
-import { server } from 'vitest/browser'
+import { server } from "vitest/browser";
 
-const { readFile, writeFile, removeFile } = server.commands
+const { readFile, writeFile, removeFile } = server.commands;
 
-it('handles files', async () => {
-  const file = './test.txt'
+it("handles files", async () => {
+	const file = "./test.txt";
 
-  await writeFile(file, 'hello world')
-  const content = await readFile(file)
+	await writeFile(file, "hello world");
+	const content = await readFile(file);
 
-  expect(content).toBe('hello world')
+	expect(content).toBe("hello world");
 
-  await removeFile(file)
-})
+	await removeFile(file);
+});
 ```
 
 ## CDP Session
@@ -43,18 +43,18 @@ it('handles files', async () => {
 Vitest exposes access to raw Chrome DevTools Protocol via the `cdp` method exported from `vitest/browser`. It is mostly useful to library authors to build tools on top of it.
 
 ```ts
-import { cdp } from 'vitest/browser'
+import { cdp } from "vitest/browser";
 
-const input = document.createElement('input')
-document.body.appendChild(input)
-input.focus()
+const input = document.createElement("input");
+document.body.appendChild(input);
+input.focus();
 
-await cdp().send('Input.dispatchKeyEvent', {
-  type: 'keyDown',
-  text: 'a',
-})
+await cdp().send("Input.dispatchKeyEvent", {
+	type: "keyDown",
+	text: "a",
+});
 
-expect(input).toHaveValue('a')
+expect(input).toHaveValue("a");
 ```
 
 ::: warning
@@ -68,57 +68,61 @@ CDP is a privileged debugging API. It is available only when browser API write a
 You can also add your own commands via [`browser.commands`](/config/browser/commands) config option. If you develop a library, you can provide them via a `config` hook inside a plugin:
 
 ```ts
-import type { Plugin } from 'vitest/config'
-import type { BrowserCommand } from 'vitest/node'
+import type { Plugin } from "vitest/config";
+import type { BrowserCommand } from "vitest/node";
 
-const myCustomCommand: BrowserCommand<[arg1: string, arg2: string]> = ({
-  testPath,
-  provider
-}, arg1, arg2) => {
-  if (provider.name === 'playwright') {
-    console.log(testPath, arg1, arg2)
-    return { someValue: true }
-  }
+const myCustomCommand: BrowserCommand<[arg1: string, arg2: string]> = (
+	{ testPath, provider },
+	arg1,
+	arg2,
+) => {
+	if (provider.name === "playwright") {
+		console.log(testPath, arg1, arg2);
+		return { someValue: true };
+	}
 
-  throw new Error(`provider ${provider.name} is not supported`)
-}
+	throw new Error(`provider ${provider.name} is not supported`);
+};
 
 export default function BrowserCommands(): Plugin {
-  return {
-    name: 'vitest:custom-commands',
-    config() {
-      return {
-        test: {
-          browser: {
-            commands: {
-              myCustomCommand,
-            }
-          }
-        }
-      }
-    }
-  }
+	return {
+		name: "vitest:custom-commands",
+		config() {
+			return {
+				test: {
+					browser: {
+						commands: {
+							myCustomCommand,
+						},
+					},
+				},
+			};
+		},
+	};
 }
 ```
 
 Then you can call it inside your test by importing it from `vitest/browser`:
 
 ```ts
-import { commands } from 'vitest/browser'
-import { expect, test } from 'vitest'
+import { commands } from "vitest/browser";
+import { expect, test } from "vitest";
 
-test('custom command works correctly', async () => {
-  const result = await commands.myCustomCommand('test1', 'test2')
-  expect(result).toEqual({ someValue: true })
-})
+test("custom command works correctly", async () => {
+	const result = await commands.myCustomCommand("test1", "test2");
+	expect(result).toEqual({ someValue: true });
+});
 
 // if you are using TypeScript, you can augment the module
-declare module 'vitest/browser' {
-  interface BrowserCommands {
-    myCustomCommand: (arg1: string, arg2: string) => Promise<{
-      someValue: true
-    }>
-  }
+declare module "vitest/browser" {
+	interface BrowserCommands {
+		myCustomCommand: (
+			arg1: string,
+			arg2: string,
+		) => Promise<{
+			someValue: true;
+		}>;
+	}
 }
 ```
 
@@ -136,40 +140,41 @@ For file reads or fixture loading, use `isFileLoadingAllowed` from `vitest/node`
 For example, if you create your own file-writing command instead of using Vitest's built-in `writeFile`, apply the same checks:
 
 ```ts
-import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
-import { normalizePath } from 'vite'
-import { isFileLoadingAllowed } from 'vitest/node'
-import type { BrowserCommand } from 'vitest/node'
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { normalizePath } from "vite";
+import { isFileLoadingAllowed } from "vitest/node";
+import type { BrowserCommand } from "vitest/node";
 
 function assertFileAccess(path: string, project: any) {
-  if (
-    !isFileLoadingAllowed(project.vite.config, path)
-    && !isFileLoadingAllowed(project.vitest.vite.config, path)
-  ) {
-    throw new Error(`Access denied to "${path}".`)
-  }
+	if (
+		!isFileLoadingAllowed(project.vite.config, path) &&
+		!isFileLoadingAllowed(project.vitest.vite.config, path)
+	) {
+		throw new Error(`Access denied to "${path}".`);
+	}
 }
 
 function assertWrite(project: any) {
-  if (!project.config.browser.api.allowWrite || !project.vitest.config.api.allowWrite) {
-    throw new Error('Writing files is disabled.')
-  }
+	if (
+		!project.config.browser.api.allowWrite ||
+		!project.vitest.config.api.allowWrite
+	) {
+		throw new Error("Writing files is disabled.");
+	}
 }
 
-export const myWriteFileCommand: BrowserCommand<[path: string, content: string]> = async (
-  { project },
-  path,
-  content,
-) => {
-  assertWrite(project)
+export const myWriteFileCommand: BrowserCommand<
+	[path: string, content: string]
+> = async ({ project }, path, content) => {
+	assertWrite(project);
 
-  const file = resolve(project.config.root, path)
-  assertFileAccess(normalizePath(file), project)
+	const file = resolve(project.config.root, path);
+	assertFileAccess(normalizePath(file), project);
 
-  await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, content)
-}
+	await mkdir(dirname(file), { recursive: true });
+	await writeFile(file, content);
+};
 ```
 
 :::
@@ -179,16 +184,16 @@ export const myWriteFileCommand: BrowserCommand<[path: string, content: string]>
 Custom commands can record [trace markers](/api/browser/context#mark) for the test that triggered them through `context.mark`. This is the server-side equivalent of `page.mark` and helps annotate the [trace view](/guide/browser/trace-view) with custom actions performed inside a command.
 
 ```ts
-import type { BrowserCommand } from 'vitest/node'
+import type { BrowserCommand } from "vitest/node";
 
 export const uploadFixture: BrowserCommand<[name: string]> = async (
-  context,
-  name,
+	context,
+	name,
 ) => {
-  await context.mark(`upload start: ${name}`, { kind: 'action' })
-  // ... do server-side work
-  await context.mark(`upload done: ${name}`, { kind: 'action' })
-}
+	await context.mark(`upload start: ${name}`, { kind: "action" });
+	// ... do server-side work
+	await context.mark(`upload done: ${name}`, { kind: "action" });
+};
 ```
 
 `context.mark` is a no-op when browser tracing is not enabled or no test is currently running in the session. Unlike `page.mark`, it does not accept a callback form.
@@ -203,20 +208,20 @@ Vitest exposes several `playwright` specific properties on the command context.
 - `context` refers to the unique [BrowserContext](https://playwright.dev/docs/api/class-browsercontext).
 
 ```ts
-import { BrowserCommand } from 'vitest/node'
+import { BrowserCommand } from "vitest/node";
 
 export const myCommand: BrowserCommand<[string, number]> = async (
-  ctx,
-  arg1: string,
-  arg2: number
+	ctx,
+	arg1: string,
+	arg2: number,
 ) => {
-  if (ctx.provider.name === 'playwright') {
-    const element = await ctx.iframe.findByRole('alert')
-    const screenshot = await element.screenshot()
-    // do something with the screenshot
-    return difference
-  }
-}
+	if (ctx.provider.name === "playwright") {
+		const element = await ctx.iframe.findByRole("alert");
+		const screenshot = await element.screenshot();
+		// do something with the screenshot
+		return difference;
+	}
+};
 ```
 
 ### Custom `webdriverio` commands

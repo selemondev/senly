@@ -2,8 +2,10 @@ import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
+
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import { $fetch } from "@/core/utils/fetch";
+
 import {
 	buildC2BValidationResponse,
 	c2bRegisterUrlsRequestSchema,

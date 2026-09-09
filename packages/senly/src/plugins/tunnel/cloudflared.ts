@@ -5,6 +5,7 @@ import { access, chmod, constants, mkdir } from "node:fs/promises";
 import { arch, homedir, platform } from "node:os";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+
 import { getEnvVar, isTest } from "@senly/std-env";
 
 /**

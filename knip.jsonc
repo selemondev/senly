@@ -10,8 +10,8 @@
 		"packages/ui": {
 			// shadcn CLI + tailwind are used interactively (components.json) and
 			// by the generated component CSS, not imported from src.
-			"ignoreDependencies": ["shadcn", "tailwindcss", "tw-animate-css"]
-		}
+			"ignoreDependencies": ["shadcn", "tailwindcss", "tw-animate-css"],
+		},
 	},
 	// This is `lint:dependencies`: check dependency manifests and import
 	// resolution only. Exported symbols/types/alias pairs are the SDK's public
@@ -26,6 +26,6 @@
 		"duplicates": "off",
 		"files": "off",
 		// Catalog entries exist for the ignored docs workspace.
-		"catalog": "off"
-	}
+		"catalog": "off",
+	},
 }

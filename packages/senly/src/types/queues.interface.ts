@@ -1,5 +1,6 @@
 import type { PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
+
 import type { EventType } from "../schemas";
 
 export interface WebhookDeliveryJobData {

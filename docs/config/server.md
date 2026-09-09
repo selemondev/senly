@@ -25,17 +25,17 @@ Normally, Vitest should do this automatically.
 Specifies modules that should not be transformed by Vite and should instead be processed directly by the engine. These modules are imported via native dynamic `import` and bypass both transformation and resolution phases.
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    server: {
-      deps: {
-        external: ['react'],
-      },
-    },
-  },
-})
+	test: {
+		server: {
+			deps: {
+				external: ["react"],
+			},
+		},
+	},
+});
 ```
 
 External modules and their dependencies are not present in the module graph and will not trigger test restarts when they change.

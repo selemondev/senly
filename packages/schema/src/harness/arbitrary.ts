@@ -489,9 +489,9 @@ export const generateSpec = (
 			}
 		}
 		const columnIndexShapes = new Set(
-			columns
-				.filter((columnSpec) => columnSpec.indexed)
-				.map((columnSpec) => columnSpec.name),
+			columns.flatMap((columnSpec) =>
+				columnSpec.indexed ? [columnSpec.name] : [],
+			),
 		);
 
 		const indexes: IndexSpec[] = [];

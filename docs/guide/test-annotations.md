@@ -8,22 +8,22 @@ outline: deep
 Vitest supports annotating your tests with custom messages and files via the [`context.annotate`](/guide/test-context#annotate) API. These annotations will be attached to the test case and passed down to reporters in the [`onTestAnnotate`](/api/advanced/reporters#ontestannotate) hook.
 
 ```ts
-test('hello world', async ({ annotate }) => {
-  await annotate('this is my test')
+test("hello world", async ({ annotate }) => {
+	await annotate("this is my test");
 
-  if (condition) {
-    await annotate('this should\'ve errored', 'error')
-  }
+	if (condition) {
+		await annotate("this should've errored", "error");
+	}
 
-  const file = createTestSpecificFile()
-  await annotate('creates a file', { body: file })
+	const file = createTestSpecificFile();
+	await annotate("creates a file", { body: file });
 
-  await annotate('creates a file with text', {
-    contentType: 'text/markdown',
-    body: 'Hello **markdown**',
-    bodyEncoding: 'utf-8',
-  })
-})
+	await annotate("creates a file with text", {
+		contentType: "text/markdown",
+		body: "Hello **markdown**",
+		bodyEncoding: "utf-8",
+	});
+});
 ```
 
 ::: warning
@@ -33,6 +33,7 @@ The `annotate` function returns a Promise, so it needs to be awaited if you rely
 Depending on your reporter, you will see these annotations differently.
 
 ## Built-in Reporters
+
 ### default
 
 The `default` reporter prints annotations only if the test has failed:

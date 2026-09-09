@@ -4,6 +4,7 @@ import type {
 	DBTransactionAdapter,
 	Where,
 } from "@/core/types/db/adapter";
+
 import type { ModelMap, ModelName } from "./model-map";
 
 // Re-export so `@/db/hooks` remains a valid import site for these types (API stability).
@@ -125,7 +126,9 @@ export const getAdapterOperations = (
 		model: M,
 		where: Where[],
 	): Promise<void> => {
-		await (await getCtx()).delete({
+		await (
+			await getCtx()
+		).delete({
 			model,
 			where: getRequiredWhere(where),
 		});
