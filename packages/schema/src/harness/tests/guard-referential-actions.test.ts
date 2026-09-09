@@ -3,6 +3,7 @@
  * The child mutation trigger then sees the write, matching PostgreSQL.
  */
 import { describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import {
 	foreignKey,
