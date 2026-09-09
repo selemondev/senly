@@ -8,7 +8,6 @@ export {
 	getCurrentPaymentContextAsyncLocalStorage,
 	runWithEndpointContext,
 } from "./endpoint-context";
-export { getSenlyVersion } from "./global";
 export {
 	defineRequestState,
 	getCurrentRequestState,
