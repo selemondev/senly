@@ -23,26 +23,27 @@ Compared to testing-library queries:
 - Single-element escape hatches like `.element()` and `.query()` are strict and throw if multiple elements match.
 
 ```ts
-import { expect } from 'vitest'
-import { page } from 'vitest/browser'
+import { expect } from "vitest";
+import { page } from "vitest/browser";
 
 const deleteButton = page
-  .getByRole('row')
-  .filter({ hasText: 'Vitest' })
-  .getByRole('button', { name: /delete/i })
+	.getByRole("row")
+	.filter({ hasText: "Vitest" })
+	.getByRole("button", { name: /delete/i });
 
-await deleteButton.click()
-await expect.element(deleteButton).toBeEnabled()
+await deleteButton.click();
+await expect.element(deleteButton).toBeEnabled();
 ```
+
 :::
 
 ## getByRole
 
 ```ts
 function getByRole(
-  role: ARIARole | string,
-  options?: LocatorByRoleOptions,
-): Locator
+	role: ARIARole | string,
+	options?: LocatorByRoleOptions,
+): Locator;
 ```
 
 Creates a way to locate an element by its [ARIA role](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Roles), [ARIA attributes](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Attributes) and [accessible name](https://developer.mozilla.org/en-US/docs/Glossary/Accessible_name).
@@ -56,28 +57,28 @@ Consider the following DOM structure.
 ```html
 <h3>Sign up</h3>
 <label>
-  Login
-  <input type="text" />
+	Login
+	<input type="text" />
 </label>
 <label>
-  Password
-  <input type="password" />
+	Password
+	<input type="password" />
 </label>
-<br/>
+<br />
 <button>Submit</button>
 ```
 
 You can locate each element by its implicit role:
 
 ```ts
-await expect.element(
-  page.getByRole('heading', { name: 'Sign up' })
-).toBeVisible()
+await expect
+	.element(page.getByRole("heading", { name: "Sign up" }))
+	.toBeVisible();
 
-await page.getByRole('textbox', { name: 'Login' }).fill('admin')
-await page.getByRole('textbox', { name: 'Password' }).fill('admin')
+await page.getByRole("textbox", { name: "Login" }).fill("admin");
+await page.getByRole("textbox", { name: "Password" }).fill("admin");
 
-await page.getByRole('button', { name: /submit/i }).click()
+await page.getByRole("button", { name: /submit/i }).click();
 ```
 
 ::: warning
@@ -95,11 +96,11 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   Whether the `name` is matched exactly: case-sensitive and whole-string. Disabled by default. This option is ignored if `name` is a regular expression. Note that exact match still trims whitespace.
 
   ```tsx
-  <button>Hello World</button>
+  <button>Hello World</button>;
 
-  page.getByRole('button', { name: 'hello world' }) // ✅
-  page.getByRole('button', { name: 'hello world', exact: true }) // ❌
-  page.getByRole('button', { name: 'Hello World', exact: true }) // ✅
+  page.getByRole("button", { name: "hello world" }); // ✅
+  page.getByRole("button", { name: "hello world", exact: true }); // ❌
+  page.getByRole("button", { name: "Hello World", exact: true }); // ✅
   ```
 
 - `checked: boolean`
@@ -110,12 +111,12 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
 
   ```tsx
   <>
-    <button role="checkbox" aria-checked="true" />
-    <input type="checkbox" checked />
-  </>
+  	<button role="checkbox" aria-checked="true" />
+  	<input type="checkbox" checked />
+  </>;
 
-  page.getByRole('checkbox', { checked: true }) // ✅
-  page.getByRole('checkbox', { checked: false }) // ❌
+  page.getByRole("checkbox", { checked: true }); // ✅
+  page.getByRole("checkbox", { checked: false }); // ❌
   ```
 
 - `disabled: boolean`
@@ -125,10 +126,10 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   See [`aria-disabled`](https://www.w3.org/TR/wai-aria-1.2/#aria-disabled) for more information
 
   ```tsx
-  <input type="text" disabled />
+  <input type="text" disabled />;
 
-  page.getByRole('textbox', { disabled: true }) // ✅
-  page.getByRole('textbox', { disabled: false }) // ❌
+  page.getByRole("textbox", { disabled: true }); // ✅
+  page.getByRole("textbox", { disabled: false }); // ❌
   ```
 
 - `expanded: boolean`
@@ -138,10 +139,12 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   See [`aria-expanded`](https://www.w3.org/TR/wai-aria-1.2/#aria-expanded) for more information
 
   ```tsx
-  <a aria-expanded="true" href="example.com">Link</a>
+  <a aria-expanded="true" href="example.com">
+  	Link
+  </a>;
 
-  page.getByRole('link', { expanded: true }) // ✅
-  page.getByRole('link', { expanded: false }) // ❌
+  page.getByRole("link", { expanded: true }); // ✅
+  page.getByRole("link", { expanded: false }); // ❌
   ```
 
 - `includeHidden: boolean`
@@ -151,11 +154,11 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   Note that roles `none` and `presentation` are always included.
 
   ```tsx
-  <button style="display: none" />
+  <button style="display: none" />;
 
-  page.getByRole('button') // ❌
-  page.getByRole('button', { includeHidden: false }) // ❌
-  page.getByRole('button', { includeHidden: true }) // ✅
+  page.getByRole("button"); // ❌
+  page.getByRole("button", { includeHidden: false }); // ❌
+  page.getByRole("button", { includeHidden: true }); // ✅
   ```
 
 - `level: number`
@@ -166,12 +169,14 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
 
   ```tsx
   <>
-    <h1>Heading Level One</h1>
-    <div role="heading" aria-level="1">Second Heading Level One</div>
-  </>
+  	<h1>Heading Level One</h1>
+  	<div role="heading" aria-level="1">
+  		Second Heading Level One
+  	</div>
+  </>;
 
-  page.getByRole('heading', { level: 1 }) // ✅
-  page.getByRole('heading', { level: 2 }) // ❌
+  page.getByRole("heading", { level: 1 }); // ✅
+  page.getByRole("heading", { level: 2 }); // ❌
   ```
 
 - `name: string | RegExp`
@@ -179,11 +184,11 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   [An accessible name](https://developer.mozilla.org/en-US/docs/Glossary/Accessible_name). By default, matching is case-insensitive and searches for a substring. Use `exact` option to control this behavior.
 
   ```tsx
-  <button>Click Me!</button>
+  <button>Click Me!</button>;
 
-  page.getByRole('button', { name: 'Click Me!' }) // ✅
-  page.getByRole('button', { name: 'click me!' }) // ✅
-  page.getByRole('button', { name: 'Click Me?' }) // ❌
+  page.getByRole("button", { name: "Click Me!" }); // ✅
+  page.getByRole("button", { name: "click me!" }); // ✅
+  page.getByRole("button", { name: "Click Me?" }); // ❌
   ```
 
 - `pressed: boolean`
@@ -193,10 +198,10 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   See [`aria-pressed`](https://www.w3.org/TR/wai-aria-1.2/#aria-pressed) for more information
 
   ```tsx
-  <button aria-pressed="true">👍</button>
+  <button aria-pressed="true">👍</button>;
 
-  page.getByRole('button', { pressed: true }) // ✅
-  page.getByRole('button', { pressed: false }) // ❌
+  page.getByRole("button", { pressed: true }); // ✅
+  page.getByRole("button", { pressed: false }); // ❌
   ```
 
 - `selected: boolean`
@@ -206,10 +211,12 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
   See [`aria-selected`](https://www.w3.org/TR/wai-aria-1.2/#aria-selected) for more information
 
   ```tsx
-  <button role="tab" aria-selected="true">Vue</button>
+  <button role="tab" aria-selected="true">
+  	Vue
+  </button>;
 
-  page.getByRole('button', { selected: true }) // ✅
-  page.getByRole('button', { selected: false }) // ❌
+  page.getByRole("button", { selected: true }); // ✅
+  page.getByRole("button", { selected: false }); // ❌
   ```
 
 **See also**
@@ -221,19 +228,16 @@ Providing roles via `role` or `aria-*` attributes to built-in elements that alre
 ## getByAltText
 
 ```ts
-function getByAltText(
-  text: string | RegExp,
-  options?: LocatorOptions,
-): Locator
+function getByAltText(text: string | RegExp, options?: LocatorOptions): Locator;
 ```
 
 Creates a locator capable of finding an element with an `alt` attribute that matches the text. Unlike testing-library's implementation, Vitest will match any element that has a matching `alt` attribute.
 
 ```tsx
-<img alt="Incredibles 2 Poster" src="/incredibles-2.png" />
+<img alt="Incredibles 2 Poster" src="/incredibles-2.png" />;
 
-page.getByAltText(/incredibles.*? poster/i) // ✅
-page.getByAltText('non existing alt text') // ❌
+page.getByAltText(/incredibles.*? poster/i); // ✅
+page.getByAltText("non existing alt text"); // ❌
 ```
 
 **Options**
@@ -250,9 +254,9 @@ page.getByAltText('non existing alt text') // ❌
 
 ```ts
 function getByLabelText(
-  text: string | RegExp,
-  options?: LocatorOptions,
-): Locator
+	text: string | RegExp,
+	options?: LocatorOptions,
+): Locator;
 ```
 
 Creates a locator capable of finding an element that has an associated label.
@@ -273,13 +277,13 @@ The `page.getByLabelText('Username')` locator will find every input in the examp
 
 // Wrapper labels where the label text is in another child element
 <label>
-  <span>Username</span>
-  <input />
+	<span>Username</span>
+	<input />
 </label>
 
-// aria-label attributes
-// Take care because this is not a label that users can see on the page,
-// so the purpose of your input must be obvious to visual users.
+// aria-label attributes // Take care because this is not a label that users can
+see on the page, // so the purpose of your input must be obvious to visual
+users.
 <input aria-label="Username" />
 ```
 
@@ -297,18 +301,18 @@ The `page.getByLabelText('Username')` locator will find every input in the examp
 
 ```ts
 function getByPlaceholder(
-  text: string | RegExp,
-  options?: LocatorOptions,
-): Locator
+	text: string | RegExp,
+	options?: LocatorOptions,
+): Locator;
 ```
 
 Creates a locator capable of finding an element that has the specified `placeholder` attribute. Vitest will match any element that has a matching `placeholder` attribute, not just `input`.
 
 ```tsx
-<input placeholder="Username" />
+<input placeholder="Username" />;
 
-page.getByPlaceholder('Username') // ✅
-page.getByPlaceholder('not found') // ❌
+page.getByPlaceholder("Username"); // ✅
+page.getByPlaceholder("not found"); // ❌
 ```
 
 ::: warning
@@ -328,19 +332,16 @@ It is generally better to rely on a label using [`getByLabelText`](#getbylabelte
 ## getByText
 
 ```ts
-function getByText(
-  text: string | RegExp,
-  options?: LocatorOptions,
-): Locator
+function getByText(text: string | RegExp, options?: LocatorOptions): Locator;
 ```
 
 Creates a locator capable of finding an element that contains the specified text. The text will be matched against TextNode's [`nodeValue`](https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeValue) or input's value if the type is `button` or `reset`. Matching by text always normalizes whitespace, even with exact match. For example, it turns multiple spaces into one, turns line breaks into spaces and ignores leading and trailing whitespace.
 
 ```tsx
-<a href="/about">About ℹ️</a>
+<a href="/about">About ℹ️</a>;
 
-page.getByText(/about/i) // ✅
-page.getByText('about', { exact: true }) // ❌
+page.getByText(/about/i); // ✅
+page.getByText("about", { exact: true }); // ❌
 ```
 
 ::: tip
@@ -360,19 +361,16 @@ This locator is useful for locating non-interactive elements. If you need to loc
 ## getByTitle
 
 ```ts
-function getByTitle(
-  text: string | RegExp,
-  options?: LocatorOptions,
-): Locator
+function getByTitle(text: string | RegExp, options?: LocatorOptions): Locator;
 ```
 
 Creates a locator capable of finding an element that has the specified `title` attribute. Unlike testing-library's `getByTitle`, Vitest cannot find `title` elements within an SVG.
 
 ```tsx
-<span title="Delete" id="2"></span>
+<span title="Delete" id="2"></span>;
 
-page.getByTitle('Delete') // ✅
-page.getByTitle('Create') // ❌
+page.getByTitle("Delete"); // ✅
+page.getByTitle("Create"); // ❌
 ```
 
 **Options**
@@ -388,16 +386,16 @@ page.getByTitle('Create') // ❌
 ## getByTestId
 
 ```ts
-function getByTestId(text: string | RegExp): Locator
+function getByTestId(text: string | RegExp): Locator;
 ```
 
 Creates a locator capable of finding an element that matches the specified test id attribute. You can configure the attribute name with [`browser.locators.testIdAttribute`](/config/browser/locators#testidattribute).
 
 ```tsx
-<div data-testid="custom-element" />
+<div data-testid="custom-element" />;
 
-page.getByTestId('custom-element') // ✅
-page.getByTestId('non-existing-element') // ❌
+page.getByTestId("custom-element"); // ✅
+page.getByTestId("non-existing-element"); // ❌
 ```
 
 ::: warning
@@ -417,19 +415,19 @@ It is recommended to use this only after the other locators don't work for your 
 ## nth
 
 ```ts
-function nth(index: number): Locator
+function nth(index: number): Locator;
 ```
 
 This method returns a new locator that matches only a specific index within a multi-element query result. It's zero based, `nth(0)` selects the first element. Unlike `elements()[n]`, the `nth` locator will be retried until the element is present.
 
 ```html
-<div aria-label="one"><input/><input/><input/></div>
-<div aria-label="two"><input/></div>
+<div aria-label="one"><input /><input /><input /></div>
+<div aria-label="two"><input /></div>
 ```
 
 ```tsx
-page.getByRole('textbox').nth(0) // ✅
-page.getByRole('textbox').nth(4) // ❌
+page.getByRole("textbox").nth(0); // ✅
+page.getByRole("textbox").nth(4); // ❌
 ```
 
 ::: tip
@@ -438,61 +436,61 @@ Sometimes there is no better way to distinguish than by element position; althou
 :::
 
 ```tsx
-page.getByLabel('two').getByRole('input') // ✅ better alternative to page.getByRole('textbox').nth(3)
-page.getByLabel('one').getByRole('input') // ❌ too ambiguous
-page.getByLabel('one').getByRole('input').nth(1) // ✅ pragmatic compromise
+page.getByLabel("two").getByRole("input"); // ✅ better alternative to page.getByRole('textbox').nth(3)
+page.getByLabel("one").getByRole("input"); // ❌ too ambiguous
+page.getByLabel("one").getByRole("input").nth(1); // ✅ pragmatic compromise
 ```
 
 ## first
 
 ```ts
-function first(): Locator
+function first(): Locator;
 ```
 
 This method returns a new locator that matches only the first index of a multi-element query result.
 It is sugar for `nth(0)`.
 
 ```html
-<input/> <input/> <input/>
+<input /> <input /> <input />
 ```
 
 ```tsx
-page.getByRole('textbox').first() // ✅
+page.getByRole("textbox").first(); // ✅
 ```
 
 ## last
 
 ```ts
-function last(): Locator
+function last(): Locator;
 ```
 
 This method returns a new locator that matches only the last index of a multi-element query result.
 It is sugar for `nth(-1)`.
 
 ```html
-<input/> <input/> <input/>
+<input /> <input /> <input />
 ```
 
 ```tsx
-page.getByRole('textbox').last() // ✅
+page.getByRole("textbox").last(); // ✅
 ```
 
 ## and
 
 ```ts
-function and(locator: Locator): Locator
+function and(locator: Locator): Locator;
 ```
 
 This method creates a new locator that matches both the parent and provided locator. The following example finds a button with a specific title:
 
 ```ts
-page.getByRole('button').and(page.getByTitle('Subscribe'))
+page.getByRole("button").and(page.getByTitle("Subscribe"));
 ```
 
 ## or
 
 ```ts
-function or(locator: Locator): Locator
+function or(locator: Locator): Locator;
 ```
 
 This method creates a new locator that matches either one or both locators.
@@ -502,20 +500,19 @@ Note that if locator matches more than a single element, calling another method 
 
 ```tsx
 <>
-  <button>Click me</button>
-  <a href="https://vitest.dev">Error happened!</a>
-</>
+	<button>Click me</button>
+	<a href="https://vitest.dev">Error happened!</a>
+</>;
 
-page.getByRole('button')
-  .or(page.getByRole('link'))
-  .click() // ❌ matches multiple elements
+page.getByRole("button").or(page.getByRole("link")).click(); // ❌ matches multiple elements
 ```
+
 :::
 
 ## filter
 
 ```ts
-function filter(options: LocatorFilterOptions): Locator
+function filter(options: LocatorFilterOptions): Locator;
 ```
 
 This methods narrows down the locator according to the options, such as filtering by text. It can be chained to apply multiple filters.
@@ -538,7 +535,7 @@ This options narrows down the selector to match elements that contain other elem
 We can narrow down the locator to only find the `article` with `Vitest` text inside:
 
 ```ts
-page.getByRole('article').filter({ has: page.getByText('Vitest') }) // ✅
+page.getByRole("article").filter({ has: page.getByText("Vitest") }); // ✅
 ```
 
 ::: warning
@@ -547,7 +544,7 @@ Provided locator (`page.getByText('Vitest')` in the example) must be relative to
 Meaning, you cannot pass down a locator that queries the element outside of the parent locator:
 
 ```ts
-page.getByText('Vitest').filter({ has: page.getByRole('article') }) // ❌
+page.getByText("Vitest").filter({ has: page.getByRole("article") }); // ❌
 ```
 
 This example will fail because the `article` element is outside the element with `Vitest` text.
@@ -557,10 +554,12 @@ This example will fail because the `article` element is outside the element with
 This method can be chained to narrow down the element even further:
 
 ```ts
-page.getByRole('article')
-  .filter({ has: page.getByRole('button', { name: 'delete row' }) })
-  .filter({ has: page.getByText('Vitest') })
+page
+	.getByRole("article")
+	.filter({ has: page.getByRole("button", { name: "delete row" }) })
+	.filter({ has: page.getByText("Vitest") });
 ```
+
 :::
 
 ### hasNot
@@ -581,10 +580,8 @@ This option narrows down the selector to match elements that do not contain othe
 We can narrow down the locator to only find the `article` that doesn't have `Rolldown` inside.
 
 ```ts
-page.getByRole('article')
-  .filter({ hasNot: page.getByText('Rolldown') }) // ✅
-page.getByRole('article')
-  .filter({ hasNot: page.getByText('Vitest') }) // ❌
+page.getByRole("article").filter({ hasNot: page.getByText("Rolldown") }); // ✅
+page.getByRole("article").filter({ hasNot: page.getByText("Vitest") }); // ❌
 ```
 
 ::: warning
@@ -609,8 +606,8 @@ This options narrows down the selector to only match elements that contain provi
 Both locators will find the same element because the search is case-insensitive:
 
 ```ts
-page.getByRole('article').filter({ hasText: 'Vitest' }) // ✅
-page.getByRole('article').filter({ hasText: 'Vite' }) // ✅
+page.getByRole("article").filter({ hasText: "Vitest" }); // ✅
+page.getByRole("article").filter({ hasText: "Vite" }); // ✅
 ```
 
 ### hasNotText
@@ -626,15 +623,15 @@ All methods are asynchronous and must be awaited. Since Vitest 3, tests will fai
 ### click
 
 ```ts
-function click(options?: UserEventClickOptions): Promise<void>
+function click(options?: UserEventClickOptions): Promise<void>;
 ```
 
 Click on an element. You can use the options to set the cursor position.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('img', { name: 'Rose' }).click()
+await page.getByRole("img", { name: "Rose" }).click();
 ```
 
 - [See more at `userEvent.click`](/api/browser/interactivity#userevent-click)
@@ -642,15 +639,15 @@ await page.getByRole('img', { name: 'Rose' }).click()
 ### dblClick
 
 ```ts
-function dblClick(options?: UserEventDoubleClickOptions): Promise<void>
+function dblClick(options?: UserEventDoubleClickOptions): Promise<void>;
 ```
 
 Triggers a double click event on an element. You can use the options to set the cursor position.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('img', { name: 'Rose' }).dblClick()
+await page.getByRole("img", { name: "Rose" }).dblClick();
 ```
 
 - [See more at `userEvent.dblClick`](/api/browser/interactivity#userevent-dblclick)
@@ -658,15 +655,15 @@ await page.getByRole('img', { name: 'Rose' }).dblClick()
 ### tripleClick
 
 ```ts
-function tripleClick(options?: UserEventTripleClickOptions): Promise<void>
+function tripleClick(options?: UserEventTripleClickOptions): Promise<void>;
 ```
 
 Triggers a triple click event on an element. Since there is no `tripleclick` in browser api, this method will fire three click events in a row.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('img', { name: 'Rose' }).tripleClick()
+await page.getByRole("img", { name: "Rose" }).tripleClick();
 ```
 
 - [See more at `userEvent.tripleClick`](/api/browser/interactivity#userevent-tripleclick)
@@ -674,16 +671,16 @@ await page.getByRole('img', { name: 'Rose' }).tripleClick()
 ### wheel <Version>4.1.0</Version> {#wheel}
 
 ```ts
-function wheel(options: UserEventWheelOptions): Promise<void>
+function wheel(options: UserEventWheelOptions): Promise<void>;
 ```
 
 Triggers a [`wheel` event](https://developer.mozilla.org/en-US/docs/Web/API/Element/wheel_event) on an element. You can use the options to choose a general scroll `direction` or a precise `delta` value.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
 // Scroll right
-await page.getByRole('tablist').wheel({ direction: 'right' })
+await page.getByRole("tablist").wheel({ direction: "right" });
 ```
 
 - [See more at `userEvent.wheel`](/api/browser/interactivity#userevent-wheel)
@@ -691,15 +688,15 @@ await page.getByRole('tablist').wheel({ direction: 'right' })
 ### clear
 
 ```ts
-function clear(options?: UserEventClearOptions): Promise<void>
+function clear(options?: UserEventClearOptions): Promise<void>;
 ```
 
 Clears the input element content.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('textbox', { name: 'Full Name' }).clear()
+await page.getByRole("textbox", { name: "Full Name" }).clear();
 ```
 
 - [See more at `userEvent.clear`](/api/browser/interactivity#userevent-clear)
@@ -707,15 +704,15 @@ await page.getByRole('textbox', { name: 'Full Name' }).clear()
 ### hover
 
 ```ts
-function hover(options?: UserEventHoverOptions): Promise<void>
+function hover(options?: UserEventHoverOptions): Promise<void>;
 ```
 
 Moves the cursor position to the selected element.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('img', { name: 'Rose' }).hover()
+await page.getByRole("img", { name: "Rose" }).hover();
 ```
 
 - [See more at `userEvent.hover`](/api/browser/interactivity#userevent-hover)
@@ -723,15 +720,15 @@ await page.getByRole('img', { name: 'Rose' }).hover()
 ### unhover
 
 ```ts
-function unhover(options?: UserEventHoverOptions): Promise<void>
+function unhover(options?: UserEventHoverOptions): Promise<void>;
 ```
 
 This works the same as [`locator.hover`](#hover), but moves the cursor to the `document.body` element instead.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('img', { name: 'Rose' }).unhover()
+await page.getByRole("img", { name: "Rose" }).unhover();
 ```
 
 - [See more at `userEvent.unhover`](/api/browser/interactivity#userevent-unhover)
@@ -739,15 +736,15 @@ await page.getByRole('img', { name: 'Rose' }).unhover()
 ### fill
 
 ```ts
-function fill(text: string, options?: UserEventFillOptions): Promise<void>
+function fill(text: string, options?: UserEventFillOptions): Promise<void>;
 ```
 
 Sets the value of the current `input`, `textarea` or `contenteditable` element.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.getByRole('input', { name: 'Full Name' }).fill('Mr. Bean')
+await page.getByRole("input", { name: "Full Name" }).fill("Mr. Bean");
 ```
 
 - [See more at `userEvent.fill`](/api/browser/interactivity#userevent-fill)
@@ -756,20 +753,20 @@ await page.getByRole('input', { name: 'Full Name' }).fill('Mr. Bean')
 
 ```ts
 function dropTo(
-  target: Locator,
-  options?: UserEventDragAndDropOptions,
-): Promise<void>
+	target: Locator,
+	options?: UserEventDragAndDropOptions,
+): Promise<void>;
 ```
 
 Drags the current element to the target location.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-const paris = page.getByText('Paris')
-const france = page.getByText('France')
+const paris = page.getByText("Paris");
+const france = page.getByText("France");
 
-await paris.dropTo(france)
+await paris.dropTo(france);
 ```
 
 - [See more at `userEvent.dragAndDrop`](/api/browser/interactivity#userevent-draganddrop)
@@ -778,30 +775,24 @@ await paris.dropTo(france)
 
 ```ts
 function selectOptions(
-  values:
-    | HTMLElement
-    | HTMLElement[]
-    | Locator
-    | Locator[]
-    | string
-    | string[],
-  options?: UserEventSelectOptions,
-): Promise<void>
+	values: HTMLElement | HTMLElement[] | Locator | Locator[] | string | string[],
+	options?: UserEventSelectOptions,
+): Promise<void>;
 ```
 
 Choose one or more values from a `<select>` element.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-const languages = page.getByRole('select', { name: 'Languages' })
+const languages = page.getByRole("select", { name: "Languages" });
 
-await languages.selectOptions('EN')
-await languages.selectOptions(['ES', 'FR'])
+await languages.selectOptions("EN");
+await languages.selectOptions(["ES", "FR"]);
 await languages.selectOptions([
-  languages.getByRole('option', { name: 'Spanish' }),
-  languages.getByRole('option', { name: 'French' }),
-])
+	languages.getByRole("option", { name: "Spanish" }),
+	languages.getByRole("option", { name: "French" }),
+]);
 ```
 
 - [See more at `userEvent.selectOptions`](/api/browser/interactivity#userevent-selectoptions)
@@ -809,12 +800,18 @@ await languages.selectOptions([
 ### screenshot
 
 ```ts
-function screenshot(options: LocatorScreenshotOptions & { save: false }): Promise<string>
-function screenshot(options: LocatorScreenshotOptions & { base64: true }): Promise<{
-  path: string
-  base64: string
-}>
-function screenshot(options?: LocatorScreenshotOptions & { base64?: false }): Promise<string>
+function screenshot(
+	options: LocatorScreenshotOptions & { save: false },
+): Promise<string>;
+function screenshot(
+	options: LocatorScreenshotOptions & { base64: true },
+): Promise<{
+	path: string;
+	base64: string;
+}>;
+function screenshot(
+	options?: LocatorScreenshotOptions & { base64?: false },
+): Promise<string>;
 ```
 
 Creates a screenshot of the element matching the locator's selector.
@@ -824,16 +821,16 @@ You can specify the save location for the screenshot using the `path` option, wh
 If you also need the content of the screenshot, you can specify `base64: true` to return it alongside the filepath where the screenshot is saved.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-const button = page.getByRole('button', { name: 'Click Me!' })
+const button = page.getByRole("button", { name: "Click Me!" });
 
-const path = await button.screenshot()
+const path = await button.screenshot();
 
 const { path, base64 } = await button.screenshot({
-  path: './button-click-me.png',
-  base64: true, // also return base64 string
-})
+	path: "./button-click-me.png",
+	base64: true, // also return base64 string
+});
 // path - fullpath to the screenshot
 // bas64 - base64 encoded string of the screenshot
 ```
@@ -846,7 +843,10 @@ The `path` is also ignored in that case.
 ### mark
 
 ```ts
-function mark(name: string, options?: { stack?: string; kind?: BrowserTraceEntryKind }): Promise<void>
+function mark(
+	name: string,
+	options?: { stack?: string; kind?: BrowserTraceEntryKind },
+): Promise<void>;
 ```
 
 Adds a named marker to the trace timeline and uses the current locator as marker context.
@@ -856,13 +856,13 @@ Pass `options.stack` to override the callsite location in trace metadata. This i
 Pass `options.kind` to categorize your marker as specific type, for example as `'action'`.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-const submitButton = page.getByRole('button', { name: 'Submit' })
+const submitButton = page.getByRole("button", { name: "Submit" });
 
-await submitButton.mark('before submit')
-await submitButton.click()
-await submitButton.mark('after submit')
+await submitButton.mark("before submit");
+await submitButton.click();
+await submitButton.mark("after submit");
 ```
 
 ::: tip
@@ -872,12 +872,12 @@ This method is useful only when [`browser.trace`](/config/browser/trace) is enab
 ### query
 
 ```ts
-function query(): Element | null
+function query(): Element | null;
 ```
 
 This method returns a single element matching the locator's selector or `null` if no element is found.
 
-If multiple elements match the selector, this method will throw an error.  Use [`.elements()`](#elements) when you need all matching DOM Elements or [`.all()`](#all) if you need an array of locators matching the selector.
+If multiple elements match the selector, this method will throw an error. Use [`.elements()`](#elements) when you need all matching DOM Elements or [`.all()`](#all) if you need an array of locators matching the selector.
 
 ::: danger
 This is an escape hatch for external APIs that do not support locators. Prefer using locator methods instead.
@@ -893,24 +893,24 @@ Consider the following DOM structure:
 These locators will not throw an error:
 
 ```ts
-page.getByText('Hello World').query() // ✅ HTMLDivElement
-page.getByText('Hello Germany').query() // ✅ null
-page.getByText('World').query() // ✅ HTMLSpanElement
-page.getByText('Hello', { exact: true }).query() // ✅ HTMLSpanElement
+page.getByText("Hello World").query(); // ✅ HTMLDivElement
+page.getByText("Hello Germany").query(); // ✅ null
+page.getByText("World").query(); // ✅ HTMLSpanElement
+page.getByText("Hello", { exact: true }).query(); // ✅ HTMLSpanElement
 ```
 
 These locators will throw an error:
 
 ```ts
 // returns multiple elements
-page.getByText('Hello').query() // ❌
-page.getByText(/^Hello/).query() // ❌
+page.getByText("Hello").query(); // ❌
+page.getByText(/^Hello/).query(); // ❌
 ```
 
 ### element
 
 ```ts
-function element(): Element
+function element(): Element;
 ```
 
 This method returns a single element matching the locator's selector.
@@ -925,8 +925,9 @@ This is an escape hatch for external APIs that do not support locators. Prefer u
 It is called automatically when locator is used with `expect.element` every time the assertion is [retried](/api/browser/assertions):
 
 ```ts
-await expect.element(page.getByRole('button')).toBeDisabled()
+await expect.element(page.getByRole("button")).toBeDisabled();
 ```
+
 :::
 
 Consider the following DOM structure:
@@ -940,27 +941,27 @@ Consider the following DOM structure:
 These locators will not throw an error:
 
 ```ts
-page.getByText('Hello World').element() // ✅
-page.getByText('Hello Germany').element() // ✅
-page.getByText('World').element() // ✅
-page.getByText('Hello', { exact: true }).element() // ✅
+page.getByText("Hello World").element(); // ✅
+page.getByText("Hello Germany").element(); // ✅
+page.getByText("World").element(); // ✅
+page.getByText("Hello", { exact: true }).element(); // ✅
 ```
 
 These locators will throw an error:
 
 ```ts
 // returns multiple elements
-page.getByText('Hello').element() // ❌
-page.getByText(/^Hello/).element() // ❌
+page.getByText("Hello").element(); // ❌
+page.getByText(/^Hello/).element(); // ❌
 
 // returns no elements
-page.getByText('Hello USA').element() // ❌
+page.getByText("Hello USA").element(); // ❌
 ```
 
 ### elements
 
 ```ts
-function elements(): Element[]
+function elements(): Element[];
 ```
 
 This method returns an array of elements matching the locator's selector.
@@ -977,19 +978,19 @@ Consider the following DOM structure:
 These locators will always succeed:
 
 ```ts
-page.getByText('Hello World').elements() // ✅ [HTMLElement]
-page.getByText('World').elements() // ✅ [HTMLElement]
-page.getByText('Hello', { exact: true }).elements() // ✅ [HTMLElement]
-page.getByText('Hello').elements() // ✅ [HTMLElement, HTMLElement]
-page.getByText('Hello USA').elements() // ✅ []
+page.getByText("Hello World").elements(); // ✅ [HTMLElement]
+page.getByText("World").elements(); // ✅ [HTMLElement]
+page.getByText("Hello", { exact: true }).elements(); // ✅ [HTMLElement]
+page.getByText("Hello").elements(); // ✅ [HTMLElement, HTMLElement]
+page.getByText("Hello USA").elements(); // ✅ []
 ```
 
 ### findElement <Version>4.1.0</Version> {#findelement}
 
 ```ts
 function findElement(
-  options?: SelectorOptions
-): Promise<HTMLElement | SVGElement>
+	options?: SelectorOptions,
+): Promise<HTMLElement | SVGElement>;
 ```
 
 ::: danger WARNING
@@ -1018,33 +1019,33 @@ Consider the following DOM structure:
 These locators will resolve successfully:
 
 ```ts
-await page.getByText('Hello World').findElement() // ✅ HTMLDivElement
-await page.getByText('World').findElement() // ✅ HTMLSpanElement
-await page.getByText('Hello Germany').findElement() // ✅ HTMLDivElement
+await page.getByText("Hello World").findElement(); // ✅ HTMLDivElement
+await page.getByText("World").findElement(); // ✅ HTMLSpanElement
+await page.getByText("Hello Germany").findElement(); // ✅ HTMLDivElement
 ```
 
 These locators will throw an error:
 
 ```ts
 // multiple elements match, strict mode rejects
-await page.getByText('Hello').findElement() // ❌
-await page.getByText(/^Hello/).findElement() // ❌
+await page.getByText("Hello").findElement(); // ❌
+await page.getByText(/^Hello/).findElement(); // ❌
 
 // no matching element before timeout
-await page.getByText('Hello USA').findElement() // ❌
+await page.getByText("Hello USA").findElement(); // ❌
 ```
 
 Using `strict: false` to allow multiple matches:
 
 ```ts
 // returns the first matching element instead of throwing
-await page.getByText('Hello').findElement({ strict: false }) // ✅ HTMLDivElement
+await page.getByText("Hello").findElement({ strict: false }); // ✅ HTMLDivElement
 ```
 
 ### all
 
 ```ts
-function all(): Locator[]
+function all(): Locator[];
 ```
 
 This method returns an array of new locators that match the selector.
@@ -1056,7 +1057,7 @@ Internally, this method calls `.elements` and wraps every element using [`page.e
 ### serialize
 
 ```ts
-function serialize(): SerializedLocator
+function serialize(): SerializedLocator;
 ```
 
 Returns a JSON-serializable representation of the locator. The returned object has two fields:
@@ -1067,9 +1068,9 @@ Returns a JSON-serializable representation of the locator. The returned object h
 This is primarily intended for forwarding a locator to a [browser command](/api/browser/commands), which runs in Node and cannot receive a live `Locator` instance:
 
 ```ts
-import { commands, page } from 'vitest/browser'
+import { commands, page } from "vitest/browser";
 
-await commands.myCommand(page.getByRole('button').serialize())
+await commands.myCommand(page.getByRole("button").serialize());
 ```
 
 ::: tip
@@ -1079,7 +1080,7 @@ Vitest automatically serializes any `Locator` argument passed to a command, so c
 ### toJSON
 
 ```ts
-function toJSON(): SerializedLocator
+function toJSON(): SerializedLocator;
 ```
 
 Alias of [`serialize`](#serialize). Defined so that `JSON.stringify(locator)` and structured-clone-based transports return a `SerializedLocator` object.
@@ -1087,16 +1088,16 @@ Alias of [`serialize`](#serialize). Defined so that `JSON.stringify(locator)` an
 ### asLocator
 
 ```ts
-function asLocator(): string
+function asLocator(): string;
 ```
 
 Returns a human-readable description of the locator using the JavaScript locator syntax (e.g. `getByRole('button', { name: 'Submit' })`). This is the same string exposed as the `locator` field of [`serialize()`](#serialize) and is used in error messages and traces.
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-const button = page.getByRole('button', { name: 'Submit' })
-button.asLocator() // "getByRole('button', { name: 'Submit' })"
+const button = page.getByRole("button", { name: "Submit" });
+button.asLocator(); // "getByRole('button', { name: 'Submit' })"
 ```
 
 ::: tip
@@ -1113,27 +1114,31 @@ The `selector` is a string that will be used to locate the element by the browse
 You should not use this string in your test code. The `selector` string should only be used when working with the Commands API:
 
 ```ts [commands.ts]
-import type { BrowserCommand } from 'vitest/node'
-import type { SerializedLocator } from '@vitest/browser'
+import type { BrowserCommand } from "vitest/node";
+import type { SerializedLocator } from "@vitest/browser";
 
-const test: BrowserCommand<SerializedLocator> = function test(context, { selector }) {
-  // playwright
-  await context.iframe.locator(selector).click()
-  // webdriverio
-  await context.browser.$(selector).click()
-}
+const test: BrowserCommand<SerializedLocator> = function test(
+	context,
+	{ selector },
+) {
+	// playwright
+	await context.iframe.locator(selector).click();
+	// webdriverio
+	await context.browser.$(selector).click();
+};
 ```
 
 ```ts [example.test.ts]
-import { test } from 'vitest'
-import { commands, page } from 'vitest/browser'
+import { test } from "vitest";
+import { commands, page } from "vitest/browser";
 
-test('works correctly', async () => {
-  await commands.test(page.getByText('Hello').serialize()) // ✅
-  // vitest will automatically unwrap it to a SerializedLocator
-  await commands.test(page.getByText('Hello')) // ✅
-})
+test("works correctly", async () => {
+	await commands.test(page.getByText("Hello").serialize()); // ✅
+	// vitest will automatically unwrap it to a SerializedLocator
+	await commands.test(page.getByText("Hello")); // ✅
+});
 ```
+
 :::
 
 ### length
@@ -1143,16 +1148,15 @@ This getter returns a number of elements that this locator is matching. It is eq
 Consider the following DOM structure:
 
 ```html
-<button>Click Me!</button>
-<button>Don't click me!</button>
+<button>Click Me!</button> <button>Don't click me!</button>
 ```
 
 This property will always succeed:
 
 ```ts
-page.getByRole('button').length // ✅ 2
-page.getByRole('button', { title: 'Click Me!' }).length // ✅ 1
-page.getByRole('alert').length // ✅ 0
+page.getByRole("button").length; // ✅ 2
+page.getByRole("button", { title: "Click Me!" }).length; // ✅ 1
+page.getByRole("alert").length; // ✅ 0
 ```
 
 ## Custom Locators <Version>3.2.0</Version> <Badge type="danger">advanced</Badge> {#custom-locators}
@@ -1168,38 +1172,38 @@ The selector syntax is identical to Playwright locators. Please, read [their gui
 :::
 
 ```ts
-import { locators } from 'vitest/browser'
+import { locators } from "vitest/browser";
 
 locators.extend({
-  getByArticleTitle(title) {
-    return `[data-title="${title}"]`
-  },
-  getByArticleCommentsCount(count) {
-    return `.comments :text("${count} comments")`
-  },
-  async previewComments() {
-    // you have access to the current locator via "this"
-    // beware that if the method was called on `page`, `this` will be `page`,
-    // not the locator!
-    if (this !== page) {
-      await this.click()
-    }
-    // ...
-  }
-})
+	getByArticleTitle(title) {
+		return `[data-title="${title}"]`;
+	},
+	getByArticleCommentsCount(count) {
+		return `.comments :text("${count} comments")`;
+	},
+	async previewComments() {
+		// you have access to the current locator via "this"
+		// beware that if the method was called on `page`, `this` will be `page`,
+		// not the locator!
+		if (this !== page) {
+			await this.click();
+		}
+		// ...
+	},
+});
 
 // if you are using typescript, you can extend LocatorSelectors interface
 // to have the autocompletion in locators.extend, page.* and locator.* methods
-declare module 'vitest/browser' {
-  interface LocatorSelectors {
-    // if the custom method returns a string, it will be converted into a locator
-    // if it returns anything else, then it will be returned as usual
-    getByArticleTitle(title: string): Locator
-    getByArticleCommentsCount(count: number): Locator
+declare module "vitest/browser" {
+	interface LocatorSelectors {
+		// if the custom method returns a string, it will be converted into a locator
+		// if it returns anything else, then it will be returned as usual
+		getByArticleTitle(title: string): Locator;
+		getByArticleCommentsCount(count: number): Locator;
 
-    // Vitest will return a promise and won't try to convert it into a locator
-    previewComments(this: Locator): Promise<void>
-  }
+		// Vitest will return a promise and won't try to convert it into a locator
+		previewComments(this: Locator): Promise<void>;
+	}
 }
 ```
 
@@ -1207,23 +1211,23 @@ If the method is called on the global `page` object, then selector will be appli
 
 ```html
 <article data-title="Hello, World!">
-  Hello, World!
-  <button id="comments">2 comments</button>
+	Hello, World!
+	<button id="comments">2 comments</button>
 </article>
 
 <article data-title="Hello, Vitest!">
-  Hello, Vitest!
-  <button id="comments">0 comments</button>
+	Hello, Vitest!
+	<button id="comments">0 comments</button>
 </article>
 ```
 
 ```ts
-const articles = page.getByRole('article')
-const worldArticle = page.getByArticleTitle('Hello, World!') // ✅
-const commentsElement = worldArticle.getByArticleCommentsCount(2) // ✅
-const wrongCommentsElement = worldArticle.getByArticleCommentsCount(0) // ❌
-const wrongElement = page.getByArticleTitle('No Article!') // ❌
+const articles = page.getByRole("article");
+const worldArticle = page.getByArticleTitle("Hello, World!"); // ✅
+const commentsElement = worldArticle.getByArticleCommentsCount(2); // ✅
+const wrongCommentsElement = worldArticle.getByArticleCommentsCount(0); // ❌
+const wrongElement = page.getByArticleTitle("No Article!"); // ❌
 
-await commentsElement.previewComments() // ✅
-await wrongCommentsElement.previewComments() // ❌
+await commentsElement.previewComments(); // ✅
+await wrongCommentsElement.previewComments(); // ❌
 ```
