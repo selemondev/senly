@@ -3,6 +3,7 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 type TooltipProviderProps = ComponentPropsWithoutRef<
