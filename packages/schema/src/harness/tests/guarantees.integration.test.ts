@@ -12,6 +12,7 @@
  * deterministic output are covered by the oracle and relation suites.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { generateSQL } from "@/engine/generators/sql";
 import {
 	generateTriggers,
