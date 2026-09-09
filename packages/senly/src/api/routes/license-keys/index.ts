@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { LicenseKeyStatus } from "@senly/shared";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
@@ -21,6 +22,7 @@ import {
 	licenseKeyValidateSchema,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
+
 import { createPaymentEndpoint } from "../..";
 
 const validationFailure = (
