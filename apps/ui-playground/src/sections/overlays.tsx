@@ -151,6 +151,7 @@ import {
 	ToolbarSeparator,
 } from "@senly/ui/toolbar";
 import type { JSX } from "react";
+
 import { Panel, Row, Section, Stack } from "../harness";
 
 const SHEET_SIDES: readonly SheetSide[] = ["top", "right", "bottom", "left"];
