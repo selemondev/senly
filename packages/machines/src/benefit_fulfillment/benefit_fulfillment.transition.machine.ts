@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { BenefitFulfillmentEvent } from "./benefit_fulfillment.machine";
 import { benefitFulfillmentMachine } from "./benefit_fulfillment.machine";
 
