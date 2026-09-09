@@ -11,7 +11,7 @@ Billing on mobile money has no standard. Every integration drifts. Two teams sol
 
 I built Senly out of frustration. I kept seeing the same question, asked again and again: how do you integrate billing on mobile money? The answers are blog posts and articles. Some are wrong. Some are out of date. Almost none of them show the whole solution, so you find the missing pieces yourself.
 
-Senly is my answer to that question. 
+Senly is my answer to that question.
 
 ## Comparison
 
