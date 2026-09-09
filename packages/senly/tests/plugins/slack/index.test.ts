@@ -8,9 +8,9 @@
  * mirroring the discord test seam. No network, no Redis, no Postgres.
  */
 import { describe, expect, it } from "vitest";
+
 import type { SenlyPluginContext } from "@/core/plugins";
 import { slack } from "@/core/plugins/slack";
-
 import type { SlackClient } from "@/core/plugins/slack/types";
 
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
