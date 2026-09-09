@@ -11,15 +11,15 @@ Reusable assertion helpers make tests easier to read, at the cost of stack trace
 ## Pattern
 
 ```ts
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
 const assertPair = vi.defineHelper((a: unknown, b: unknown) => {
-  expect(a).toEqual(b) // ❌ failure does NOT point here
-})
+	expect(a).toEqual(b); // ❌ failure does NOT point here
+});
 
-test('example', () => {
-  assertPair('left', 'right') // ✅ failure points here
-})
+test("example", () => {
+	assertPair("left", "right"); // ✅ failure points here
+});
 ```
 
 When `assertPair` fails, the diff and stack frame surface the test line that called it. That's the same behaviour built-in matchers give you.
@@ -29,18 +29,18 @@ When `assertPair` fails, the diff and stack frame surface the test line that cal
 The same wrapper works for helpers that bundle several assertions:
 
 ```ts
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
 const expectValidUser = vi.defineHelper((user: unknown) => {
-  expect(user).toHaveProperty('id')
-  expect(user).toHaveProperty('email')
-  expect(user.email).toMatch(/@/)
-})
+	expect(user).toHaveProperty("id");
+	expect(user).toHaveProperty("email");
+	expect(user.email).toMatch(/@/);
+});
 
-test('returns a valid user', async () => {
-  const user = await fetchUser('alice')
-  expectValidUser(user)
-})
+test("returns a valid user", async () => {
+	const user = await fetchUser("alice");
+	expectValidUser(user);
+});
 ```
 
 A failure in any of the inner `expect` calls is reported against the `expectValidUser(user)` line in the test.
