@@ -13,6 +13,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { generateSQL } from "@/engine/generators/sql";
 import { generateTriggers } from "@/engine/generators/triggers";
 import type { Dialect } from "@/engine/ir";
