@@ -15,6 +15,7 @@ import {
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+
 import { currencyType } from "../enums";
 import { discountSchema } from "./discounts";
 import { invoiceSchema } from "./invoices__payment-intents";
