@@ -1,5 +1,6 @@
 import { getCurrentAdapter } from "@/core/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
+
 import type { CustomerAuthLink } from "./types";
 
 // The bridge table is plugin-owned, so it is not part of the core ModelMap
