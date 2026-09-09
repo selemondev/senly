@@ -77,6 +77,9 @@ export const isDevelopment = () => {
 	return nodeEnv === "dev" || nodeEnv === "development";
 };
 
+/** True when the process runs as a Senly Studio connector session. */
+export const isStudioRun = (): boolean => process.env.SENLY_STUDIO === "1";
+
 /** Detect if `NODE_ENV` environment variable is `test` */
 export const isTest = () => currentNodeEnv() === "test" || toBoolean(env.TEST);
 
