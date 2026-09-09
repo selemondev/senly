@@ -1,12 +1,11 @@
 {
-  "name": "senly",
+  "name": "@senly/core",
   "version": "0.0.0",
   "description": "Unified entry point for Senly's core billing contracts, schema tools, and webhooks.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "sideEffects": false,
   "exports": {
     ".": {
       "dev-source": {
@@ -54,7 +53,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/**/*.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "biome check . --error-on-warnings",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
