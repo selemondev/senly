@@ -1,5 +1,6 @@
 import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { JobsOptions } from "bullmq";
+
 import type { PaymentMiddleware } from "../api";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type { InternalAdapter } from "../types/context";
@@ -375,9 +376,7 @@ type PluginNamespaceObject<P> = P extends {
 	: {};
 
 type UnionToIntersection<U> = (
-	U extends unknown
-		? (arg: U) => void
-		: never
+	U extends unknown ? (arg: U) => void : never
 ) extends (arg: infer I) => void
 	? I
 	: never;
