@@ -11,11 +11,11 @@ The test context provides a [`signal`](/guide/test-context#signal) <Version>3.2.
 ## Pattern
 
 ```ts
-import { test } from 'vitest'
+import { test } from "vitest";
 
-test('stop request when test times out', async ({ signal }) => {
-  await fetch('/heavy-resource', { signal })
-}, 2000)
+test("stop request when test times out", async ({ signal }) => {
+	await fetch("/heavy-resource", { signal });
+}, 2000);
 ```
 
 If the request hasn't completed within 2 seconds, `fetch` rejects with `AbortError` instead of the test hanging until the operation finishes.
@@ -34,19 +34,19 @@ Wire the test's signal into your own helpers so cancellation propagates all the 
 
 ```ts
 async function pollUntilReady(url: string, signal: AbortSignal) {
-  while (!signal.aborted) {
-    const res = await fetch(url, { signal })
-    if (res.ok) {
-      return
-    }
-    await new Promise(r => setTimeout(r, 200))
-  }
-  signal.throwIfAborted()
+	while (!signal.aborted) {
+		const res = await fetch(url, { signal });
+		if (res.ok) {
+			return;
+		}
+		await new Promise((r) => setTimeout(r, 200));
+	}
+	signal.throwIfAborted();
 }
 
-test('worker becomes ready', async ({ signal }) => {
-  await pollUntilReady('http://localhost:4000/health', signal)
-}, 5000)
+test("worker becomes ready", async ({ signal }) => {
+	await pollUntilReady("http://localhost:4000/health", signal);
+}, 5000);
 ```
 
 ## See also
