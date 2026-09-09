@@ -5,8 +5,8 @@
  * call and the 201-vs-204 semantics of collaborator add — with no network.
  */
 import { describe, expect, it } from "vitest";
-import { createGithubClient } from "@/core/plugins/github/client";
 
+import { createGithubClient } from "@/core/plugins/github/client";
 import type { GithubFetch } from "@/core/plugins/github/types";
 
 type RecordedRequest = {
