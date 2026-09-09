@@ -73,18 +73,15 @@ function computeSupportInfo(
 ) {
 	const { major, minor } = version;
 	const f = (versions: string[]) => {
-		return versions
-			.map((v) => previousMajorLatestMinors[v] ?? v)
-			.filter((version) => {
-				if (!isValidVitestVersion(version)) {
-					return false;
-				}
+		const resolved: string[] = [];
+		for (const v of versions) {
+			const candidate = previousMajorLatestMinors[v] ?? v;
+			if (isValidVitestVersion(candidate) && !/-\d/.test(candidate)) {
 				// Negative versions are invalid
-				if (/-\d/.test(version)) {
-					return false;
-				}
-				return true;
-			});
+				resolved.push(candidate);
+			}
+		}
+		return resolved;
 	};
 
 	return {
@@ -119,52 +116,53 @@ function isValidVitestVersion(version: string) {
 </script>
 
 <template>
-  <div>
-    <ul>
-      <li v-if="supportInfo.regularPatches.length">
-        Regular patches are released for
-        <span v-html="versionsToText(supportInfo.regularPatches)" />.
-      </li>
-      <li v-if="supportInfo.importantFixes.length">
-        Important fixes and security patches are backported to
-        <span v-html="versionsToText(supportInfo.importantFixes)" />.
-      </li>
-      <li>
-        All versions before these are no longer supported. Users should upgrade
-        to receive updates.
-      </li>
-    </ul>
-    <p>
-      If you're using Vitest
-      <input
-        v-model="checkedVersion"
-        class="checked-input"
-        type="text"
-        placeholder="0.0.0"
-      >, it is
-      <strong :style="{ color: checkedResult.color }">{{
-        checkedResult.text
-      }}</strong>.
-    </p>
-  </div>
+	<div>
+		<ul>
+			<li v-if="supportInfo.regularPatches.length">
+				Regular patches are released for
+				<span v-html="versionsToText(supportInfo.regularPatches)" />.
+			</li>
+			<li v-if="supportInfo.importantFixes.length">
+				Important fixes and security patches are backported to
+				<span v-html="versionsToText(supportInfo.importantFixes)" />.
+			</li>
+			<li>
+				All versions before these are no longer supported. Users should upgrade
+				to receive updates.
+			</li>
+		</ul>
+		<p>
+			If you're using Vitest
+			<input
+				v-model="checkedVersion"
+				class="checked-input"
+				type="text"
+				placeholder="0.0.0"
+			/>, it is
+			<strong :style="{ color: checkedResult.color }">{{
+				checkedResult.text
+			}}</strong
+			>.
+		</p>
+	</div>
 </template>
 
 <style scoped>
 .checked-input {
-  display: inline-block;
-  padding: 0px 5px;
-  width: 100px;
-  color: var(--vp-c-text-1);
-  background: var(--vp-c-bg-soft);
-  font-size: var(--vp-code-font-size);
-  font-family: var(--vp-font-family-mono);
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 5px;
-  transition: border-color 0.1s;
+	display: inline-block;
+	padding: 0px 5px;
+	width: 100px;
+	color: var(--vp-c-text-1);
+	background: var(--vp-c-bg-soft);
+	font-size: var(--vp-code-font-size);
+	font-family: var(--vp-font-family-mono);
+	border: 1px solid var(--vp-c-divider);
+	border-radius: 5px;
+	transition: border-color 0.1s;
 }
 
 .checked-input:focus,
 .checked-input:hover {
-  border-color: var(--vp-c-brand);
+	border-color: var(--vp-c-brand);
 }
 </style>
