@@ -11,10 +11,10 @@ You can import reporters from `vitest/node` and extend them to create your custo
 In general, you don't need to create your reporter from scratch. `vitest` comes with several default reporting programs that you can extend.
 
 ```ts
-import { DefaultReporter } from 'vitest/node'
+import { DefaultReporter } from "vitest/node";
 
 export default class MyDefaultReporter extends DefaultReporter {
-  // do something
+	// do something
 }
 ```
 
@@ -27,30 +27,30 @@ Of course, you can create your reporter from scratch. Just implement the [`Repor
 And here is an example of a custom reporter:
 
 ```ts [custom-reporter.js]
-import type { Reporter } from 'vitest/node'
+import type { Reporter } from "vitest/node";
 
 export default class CustomReporter implements Reporter {
-  onTestModuleCollected(testModule) {
-    console.log(testModule.moduleId, 'is finished')
+	onTestModuleCollected(testModule) {
+		console.log(testModule.moduleId, "is finished");
 
-    for (const test of testModule.children.allTests()) {
-      console.log(test.name, test.result().state)
-    }
-  }
+		for (const test of testModule.children.allTests()) {
+			console.log(test.name, test.result().state);
+		}
+	}
 }
 ```
 
 Then you can use your custom reporter in the `vitest.config.ts` file:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import CustomReporter from './custom-reporter.js'
+import { defineConfig } from "vitest/config";
+import CustomReporter from "./custom-reporter.js";
 
 export default defineConfig({
-  test: {
-    reporters: [new CustomReporter()],
-  },
-})
+	test: {
+		reporters: [new CustomReporter()],
+	},
+});
 ```
 
 ## Reported Tasks
@@ -58,17 +58,17 @@ export default defineConfig({
 Reported [events](/api/advanced/reporters) receive tasks for [tests](/api/advanced/test-case), [suites](/api/advanced/test-suite) and [modules](/api/advanced/test-module):
 
 ```ts twoslash
-import type { Reporter, TestModule } from 'vitest/node'
+import type { Reporter, TestModule } from "vitest/node";
 
 class MyReporter implements Reporter {
-  onTestRunEnd(testModules: ReadonlyArray<TestModule>) {
-    for (const testModule of testModules) {
-      for (const task of testModule.children) {
-        //                          ^?
-        console.log('test run end', task.type, task.fullName)
-      }
-    }
-  }
+	onTestRunEnd(testModules: ReadonlyArray<TestModule>) {
+		for (const testModule of testModules) {
+			for (const task of testModule.children) {
+				//                          ^?
+				console.log("test run end", task.type, task.fullName);
+			}
+		}
+	}
 }
 ```
 
