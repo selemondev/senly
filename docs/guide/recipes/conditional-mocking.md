@@ -12,16 +12,16 @@ When a mock needs to return different values depending on the arguments it recei
 
 ```ts
 db.findById.mockImplementation((id) => {
-  if (id === 1) {
-    return Promise.resolve({ id: 1, name: 'Ella' })
-  }
+	if (id === 1) {
+		return Promise.resolve({ id: 1, name: "Ella" });
+	}
 
-  if (id === 2) {
-    return Promise.resolve({ id: 2, name: 'Gracie' })
-  }
+	if (id === 2) {
+		return Promise.resolve({ id: 2, name: "Gracie" });
+	}
 
-  return Promise.resolve(undefined)
-})
+	return Promise.resolve(undefined);
+});
 ```
 
 This works, but it becomes tedious because you have to write the argument-matching logic yourself. This is something that Vitest can handle for you when using the [`vi.when`](/api/vi#vi-when) <Version>5.0.0</Version> API.
@@ -37,31 +37,31 @@ Then attach an _action_ by calling a `then*` method. The action determines what 
 Multiple behaviors can be chained on the same spy:
 
 ```ts
-import { test, vi } from 'vitest'
-import { getUserById } from './user.ts'
+import { test, vi } from "vitest";
+import { getUserById } from "./user.ts";
 
-test('returns user data', async () => {
-  const db = { findById: vi.fn<FindById>() }
+test("returns user data", async () => {
+	const db = { findById: vi.fn<FindById>() };
 
-  vi.when(db.findById)
-    .calledWith(1)
-    .thenResolve({ id: 1, name: 'Ella' })
-    .calledWith(2)
-    .thenResolve({ id: 2, name: 'Gracie' })
+	vi.when(db.findById)
+		.calledWith(1)
+		.thenResolve({ id: 1, name: "Ella" })
+		.calledWith(2)
+		.thenResolve({ id: 2, name: "Gracie" });
 
-  await expect(getUserById(db, 1)).resolves.toEqual({ name: 'Ella' })
-  await expect(getUserById(db, 2)).resolves.toEqual({ name: 'Gracie' })
-})
+	await expect(getUserById(db, 1)).resolves.toEqual({ name: "Ella" });
+	await expect(getUserById(db, 2)).resolves.toEqual({ name: "Gracie" });
+});
 ```
 
 The same approach works across all mock outcome types. Here is the full set of actions and their equivalents:
 
-| Action | Equivalent to | Equivalent code |
-|---|---|---|
-| `thenReturn(value)` | `mockReturnValue(value)` | `return value` |
-| `thenThrow(error)` | `mockThrow(error)` | `throw error` |
+| Action               | Equivalent to              | Equivalent code                 |
+| -------------------- | -------------------------- | ------------------------------- |
+| `thenReturn(value)`  | `mockReturnValue(value)`   | `return value`                  |
+| `thenThrow(error)`   | `mockThrow(error)`         | `throw error`                   |
 | `thenResolve(value)` | `mockResolvedValue(value)` | `return Promise.resolve(value)` |
-| `thenReject(error)` | `mockRejectedValue(error)` | `return Promise.reject(error)` |
+| `thenReject(error)`  | `mockRejectedValue(error)` | `return Promise.reject(error)`  |
 
 ## Stacking actions
 
@@ -70,23 +70,23 @@ A single behavior can have multiple actions attached to it. When the behavior ma
 Because actions are evaluated in reverse registration order, indefinite actions should be registered first so that later finite actions can temporarily override them.
 
 ```ts
-import { test, vi } from 'vitest'
-import { readConfig } from './config.ts'
+import { test, vi } from "vitest";
+import { readConfig } from "./config.ts";
 
-test('retries after an initial failure', async () => {
-  const fetchInstance = vi.fn<() => Promise<unknown>>()
+test("retries after an initial failure", async () => {
+	const fetchInstance = vi.fn<() => Promise<unknown>>();
 
-  vi.when(fetchInstance)
-    .calledWith('/data/config.json')
-    .thenResolve(new Response('{ debug: true }'))
-    // ↳ indefinite fallback
-    .thenReject(new Error('network error'), { times: 1 })
-    // ↳ applied first and consumed after one call
+	vi.when(fetchInstance)
+		.calledWith("/data/config.json")
+		.thenResolve(new Response("{ debug: true }"))
+		// ↳ indefinite fallback
+		.thenReject(new Error("network error"), { times: 1 });
+	// ↳ applied first and consumed after one call
 
-  await expect(readConfig(fetchInstance)).resolves.toEqual({ debug: true })
+	await expect(readConfig(fetchInstance)).resolves.toEqual({ debug: true });
 
-  expect(fetchInstance).toHaveBeenCalledTimes(2)
-})
+	expect(fetchInstance).toHaveBeenCalledTimes(2);
+});
 ```
 
 For convenience, `then*Once` shorthands are available and equivalent to `{ times: 1 }`: `thenReturnOnce`, `thenResolveOnce`, `thenThrowOnce`, `thenRejectOnce`.
@@ -96,23 +96,23 @@ For convenience, `then*Once` shorthands are available and equivalent to `{ times
 `calledWith` supports [asymmetric matchers](/guide/learn/matchers#asymmetric-matchers). This is useful when you care about the shape or type of an argument rather than its exact value:
 
 ```ts
-test('sends email to each recipient', () => {
-  vi.when(sendEmail)
-    .calledWith(expect.stringContaining('@'))
-    .thenReturn({ ok: true, message: 'sent via external relay' })
-})
+test("sends email to each recipient", () => {
+	vi.when(sendEmail)
+		.calledWith(expect.stringContaining("@"))
+		.thenReturn({ ok: true, message: "sent via external relay" });
+});
 ```
 
 Behaviors, unlike actions, are matched in **first-in-first-out** order. The first behavior whose arguments match the call wins, just like a chain of `if/else` statements. Specific matchers must therefore be registered before broad ones.
 
 ```ts
-test('sends email to each recipient', () => {
-  vi.when(sendEmail)
-    .calledWith(expect.stringContaining('@internal.example.com'))
-    .thenReturn({ ok: true, message: 'sent via internal relay' })
-    .calledWith(expect.stringContaining('@'))
-    .thenReturn({ ok: true, message: 'sent via external relay' })
-})
+test("sends email to each recipient", () => {
+	vi.when(sendEmail)
+		.calledWith(expect.stringContaining("@internal.example.com"))
+		.thenReturn({ ok: true, message: "sent via internal relay" })
+		.calledWith(expect.stringContaining("@"))
+		.thenReturn({ ok: true, message: "sent via external relay" });
+});
 ```
 
 ::: warning Behavior Merging
@@ -122,27 +122,28 @@ This is especially important with broad asymmetric matchers:
 
 ```ts
 vi.when(getRole)
-  .calledWith(expect.any(String))
-  .thenReturn('user')
-  .calledWith('admin@example.com')
-  .thenReturnOnce('admin')
+	.calledWith(expect.any(String))
+	.thenReturn("user")
+	.calledWith("admin@example.com")
+	.thenReturnOnce("admin");
 ```
 
 Because the second registration is merged into the existing behavior, the `'admin'` action is not scoped to `'admin@example.com'`. Instead, it becomes the next action for the entire `expect.any(String)` behavior. The resulting behavior acts as if it had been written like this:
 
 ```ts
 vi.when(getRole)
-  .calledWith(expect.any(String))
-  .thenReturn('user')
-  .thenReturnOnce('admin')
+	.calledWith(expect.any(String))
+	.thenReturn("user")
+	.thenReturnOnce("admin");
 ```
 
 As a result, the first call with any string returns `'admin'`, while later calls return `'user'`:
 
 ```ts
-expect(getRole('user@example.com')).toBe('admin')
-expect(getRole('user@example.com')).toBe('user')
+expect(getRole("user@example.com")).toBe("admin");
+expect(getRole("user@example.com")).toBe("user");
 ```
+
 :::
 
 ## Handling unmatched calls
@@ -160,14 +161,14 @@ There are three ways to handle this differently:
 Pass `{ onUnmatched: 'throw' }` to throw whenever the spy is called with unregistered arguments:
 
 ```ts
-vi.when(db.findById, { onUnmatched: 'throw' })
-  .calledWith(1)
-  .thenResolve({ id: 1, name: 'Ella' })
+vi.when(db.findById, { onUnmatched: "throw" })
+	.calledWith(1)
+	.thenResolve({ id: 1, name: "Ella" });
 
-await expect(db.findById(1)).resolves.toMatchObject({ name: 'Ella' })
+await expect(db.findById(1)).resolves.toMatchObject({ name: "Ella" });
 await expect(db.findById(3)).rejects.toThrow(
-  'vi.when: no behavior defined when called with [3]',
-)
+	"vi.when: no behavior defined when called with [3]",
+);
 ```
 
 The error message includes the unmatched arguments. The error type and message are fixed and cannot be customized.
@@ -177,19 +178,18 @@ The error message includes the unmatched arguments. The error type and message a
 Pass a function to handle unmatched calls with custom logic, for example when a shared mock needs a different fallback per test.
 
 ```ts
-const db = { findById: vi.fn<FindById>() }
+const db = { findById: vi.fn<FindById>() };
 
-test('returns a placeholder for unknown ids', async () => {
-  vi.when(
-    db.findById,
-    { onUnmatched: id => Promise.resolve({ id, name: `User ${id}` }) }
-  )
-    .calledWith(1)
-    .thenResolve({ id: 1, name: 'Ella' })
+test("returns a placeholder for unknown ids", async () => {
+	vi.when(db.findById, {
+		onUnmatched: (id) => Promise.resolve({ id, name: `User ${id}` }),
+	})
+		.calledWith(1)
+		.thenResolve({ id: 1, name: "Ella" });
 
-  await expect(db.findById(1)).resolves.toMatchObject({ name: 'Ella' })
-  await expect(db.findById(42)).resolves.toMatchObject({ name: 'User 42' })
-})
+	await expect(db.findById(1)).resolves.toMatchObject({ name: "Ella" });
+	await expect(db.findById(42)).resolves.toMatchObject({ name: "User 42" });
+});
 ```
 
 The function is called with the same arguments as the spy and its return value is used directly as the spy's result. If it throws or returns a rejected promise, that error propagates to the caller just as it would from any action.
@@ -200,12 +200,12 @@ Registering a broad `calledWith` last acts as a fallback for calls that do not m
 
 ```ts
 vi.when(db.findById)
-  .calledWith(1)
-  .thenResolve({ id: 1, name: 'Ella' })
-  .calledWith(2)
-  .thenResolve({ id: 2, name: 'Gracie' })
-  .calledWith(expect.any(Number))
-  .thenReject(new Error('user not found'))
+	.calledWith(1)
+	.thenResolve({ id: 1, name: "Ella" })
+	.calledWith(2)
+	.thenResolve({ id: 2, name: "Gracie" })
+	.calledWith(expect.any(Number))
+	.thenReject(new Error("user not found"));
 ```
 
 ## Asserting that all behaviors were called
@@ -213,19 +213,20 @@ vi.when(db.findById)
 To check that all registered behaviors were actually matched and their actions consumed, the object returned by `vi.when` supports the [`toHaveBeenExhausted`](/api/expect#tohavebeenexhausted) assertion:
 
 ```ts
-test('loads both users', async () => {
-  const db = { findById: vi.fn<FindById>() }
+test("loads both users", async () => {
+	const db = { findById: vi.fn<FindById>() };
 
-  const w = vi.when(db.findById)
-    .calledWith(1)
-    .thenResolveOnce({ id: 1, name: 'Ella' })
-    .calledWith(2)
-    .thenResolveOnce({ id: 2, name: 'Gracie' })
+	const w = vi
+		.when(db.findById)
+		.calledWith(1)
+		.thenResolveOnce({ id: 1, name: "Ella" })
+		.calledWith(2)
+		.thenResolveOnce({ id: 2, name: "Gracie" });
 
-  await loadDashboard(db)
+	await loadDashboard(db);
 
-  expect(w).toHaveBeenExhausted()
-})
+	expect(w).toHaveBeenExhausted();
+});
 ```
 
 In this example, if `loadDashboard` only calls `findById(1)`, the test fails with a message listing the behaviors that were never matched:
@@ -250,16 +251,16 @@ Indefinite actions (no `times` limit) satisfy exhaustion checks after being used
 Declare the chain with `using` to scope behaviors to the current block and restore the spy automatically when execution leaves it.
 
 ```ts
-const spy = vi.fn(() => 'original')
+const spy = vi.fn(() => "original");
 
-test('with mocked behavior', () => {
-  using w = vi.when(spy).calledWith('hello').thenReturn('mocked')
-  expect(spy('hello')).toBe('mocked')
-}) // ← restored here
+test("with mocked behavior", () => {
+	using w = vi.when(spy).calledWith("hello").thenReturn("mocked");
+	expect(spy("hello")).toBe("mocked");
+}); // ← restored here
 
-test('without mocked behavior', () => {
-  expect(spy('hello')).toBe('original')
-})
+test("without mocked behavior", () => {
+	expect(spy("hello")).toBe("original");
+});
 ```
 
 ## See also
