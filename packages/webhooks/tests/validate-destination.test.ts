@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import type { HostnameResolver } from "../src/validate-destination.js";
 import { validateWebhookDestinationUrl } from "../src/validate-destination.js";
 
