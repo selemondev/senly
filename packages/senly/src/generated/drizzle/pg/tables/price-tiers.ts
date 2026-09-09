@@ -14,6 +14,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+
 import { currencyType } from "../enums";
 import { priceSchema } from "./prices__products";
 
