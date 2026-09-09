@@ -463,6 +463,22 @@ Boundary rules:
 4. **Shutdown**: SIGINT/SIGTERM → server.close + SDK `$context` teardown;
    exit code 1 on boot errors (Drizzle's `exit(0)` anti-pattern avoided).
 
+### UI stack policy (owner directive, 2026-09-08)
+
+- **Design system**: all Studio UI is built on `@senly/ui` (the existing
+  shadcn-style component library) — no parallel component set, no other UI
+  kit.
+- **TanStack-first packages**: wherever a frontend library need exists, use
+  the TanStack option before any alternative — Query (data), Router
+  (routing), Table (grids), Virtual (large lists), Form (forms), Store
+  (state), and **`@tanstack/hotkeys`** for the keyboard layer.
+- **Hotkeys-first UX**: every surfaced action has a binding (⌘K palette,
+  ⌥1-9 navigation, per-view shortcuts); TanStack Hotkeys' devtools and
+  cheatsheet utilities ship in dev builds.
+- Any UX/DX improvement with clear value (command palette, keyboard
+  shortcuts, optimistic updates, skeleton states, shareable URLs) defaults
+  to in-scope when its phase touches that surface.
+
 ### Package architecture
 
 ```
