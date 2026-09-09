@@ -133,9 +133,9 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
  * Initialize Senly.
  *
  * ```ts
- * import { createSenly } from "senly";
+ * import { createSenly } from "@senly/core";
  * import Redis from "ioredis";
- * import { ioRedisAdapter } from "senly/redis";
+ * import { ioRedisAdapter } from "@senly/core/redis";
  * import { resendAdapter } from "@senly/email/resend-adapter";
  *
  * const senly = createSenly({

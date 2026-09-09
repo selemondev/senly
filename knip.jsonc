@@ -3,6 +3,9 @@
 	// The docs workspace is upstream-theme template content; its scripts
 	// reference tooling that does not exist in this repo.
 	"ignoreWorkspaces": ["docs"],
+	// Root workspace link so tooling and REPL sessions can import the facade
+	// by package name; no root script imports it.
+	"ignoreDependencies": ["@senly/core"],
 	"workspaces": {
 		"packages/ui": {
 			// shadcn CLI + tailwind are used interactively (components.json) and
