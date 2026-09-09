@@ -12,21 +12,21 @@ These options are passed to the setup method of the current [environment](/confi
 ## Example
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    environmentOptions: {
-      jsdom: {
-        url: 'http://localhost:3000',
-      },
-      happyDOM: {
-        width: 300,
-        height: 400,
-      },
-    },
-  },
-})
+	test: {
+		environmentOptions: {
+			jsdom: {
+				url: "http://localhost:3000",
+			},
+			happyDOM: {
+				width: 300,
+				height: 400,
+			},
+		},
+	},
+});
 ```
 
 ::: warning
