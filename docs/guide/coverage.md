@@ -13,15 +13,15 @@ Both `v8` and `istanbul` support are optional. By default, `v8` will be used.
 You can select the coverage tool by setting `test.coverage.provider` to `v8` or `istanbul`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      provider: 'v8' // or 'istanbul'
-    },
-  },
-})
+	test: {
+		coverage: {
+			provider: "v8", // or 'istanbul'
+		},
+	},
+});
 ```
 
 When you start the Vitest process, it will prompt you to install the corresponding support package automatically.
@@ -29,12 +29,15 @@ When you start the Vitest process, it will prompt you to install the correspondi
 Or if you prefer to install them manually:
 
 ::: code-group
+
 ```bash [v8]
 npm i -D @vitest/coverage-v8
 ```
+
 ```bash [istanbul]
 npm i -D @vitest/coverage-istanbul
 ```
+
 :::
 
 ## V8 Provider
@@ -85,29 +88,30 @@ import Box from '../.vitepress/components/Box.vue'
 
 ```js
 // Simplified example of branch and function coverage counters
-const coverage = { // [!code ++]
-  branches: { 1: [0, 0] }, // [!code ++]
-  functions: { 1: 0 }, // [!code ++]
-} // [!code ++]
+const coverage = {
+	// [!code ++]
+	branches: { 1: [0, 0] }, // [!code ++]
+	functions: { 1: 0 }, // [!code ++]
+}; // [!code ++]
 
 export function getUsername(id) {
-  // Function coverage increased when this is invoked  // [!code ++]
-  coverage.functions['1']++ // [!code ++]
+	// Function coverage increased when this is invoked  // [!code ++]
+	coverage.functions["1"]++; // [!code ++]
 
-  if (id == null) {
-    // Branch coverage increased when this is invoked  // [!code ++]
-    coverage.branches['1'][0]++ // [!code ++]
+	if (id == null) {
+		// Branch coverage increased when this is invoked  // [!code ++]
+		coverage.branches["1"][0]++; // [!code ++]
 
-    throw new Error('User ID is required')
-  }
-  // Implicit else coverage increased when if-statement condition not met  // [!code ++]
-  coverage.branches['1'][1]++ // [!code ++]
+		throw new Error("User ID is required");
+	}
+	// Implicit else coverage increased when if-statement condition not met  // [!code ++]
+	coverage.branches["1"][1]++; // [!code ++]
 
-  return database.getUser(id)
+	return database.getUser(id);
 }
 
-globalThis.__VITEST_COVERAGE__ ||= {} // [!code ++]
-globalThis.__VITEST_COVERAGE__[filename] = coverage // [!code ++]
+globalThis.__VITEST_COVERAGE__ ||= {}; // [!code ++]
+globalThis.__VITEST_COVERAGE__[filename] = coverage; // [!code ++]
 ```
 
 - ✅ Works on any Javascript runtime
@@ -140,25 +144,28 @@ All coverage options are listed in [Coverage Config Reference](/config/coverage)
 To test with coverage enabled, you can pass the `--coverage` flag in CLI or set `coverage.enabled` in `vitest.config.ts`:
 
 ::: code-group
+
 ```json [package.json]
 {
-  "scripts": {
-    "test": "vitest",
-    "coverage": "vitest run --coverage"
-  }
+	"scripts": {
+		"test": "vitest",
+		"coverage": "vitest run --coverage"
+	}
 }
 ```
+
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      enabled: true
-    },
-  },
-})
+	test: {
+		coverage: {
+			enabled: true,
+		},
+	},
+});
 ```
+
 :::
 
 ## Including and Excluding Files from Coverage Report
@@ -169,17 +176,19 @@ By default Vitest will show only files that were imported during test run.
 To include uncovered files in the report, you'll need to configure [`coverage.include`](/config/coverage#coverage-include) with a pattern that will pick your source files:
 
 ::: code-group
+
 ```ts [vitest.config.ts] {6}
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      include: ['src/**/*.{ts,tsx}']
-    },
-  },
-})
+	test: {
+		coverage: {
+			include: ["src/**/*.{ts,tsx}"],
+		},
+	},
+});
 ```
+
 ```sh [Covered Files]
 ├── src
 │   ├── components
@@ -198,23 +207,26 @@ export default defineConfig({
 ├── tsup.config.ts        # [!code error]
 └── vitest.config.ts      # [!code error]
 ```
+
 :::
 
 To exclude files that are matching `coverage.include`, you can define an additional [`coverage.exclude`](/config/coverage#coverage-exclude):
 
 ::: code-group
+
 ```ts [vitest.config.ts] {7}
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: ['**/utils/users.ts']
-    },
-  },
-})
+	test: {
+		coverage: {
+			include: ["src/**/*.{ts,tsx}"],
+			exclude: ["**/utils/users.ts"],
+		},
+	},
+});
 ```
+
 ```sh [Covered Files]
 ├── src
 │   ├── components
@@ -233,6 +245,7 @@ export default defineConfig({
 ├── tsup.config.ts        # [!code error]
 └── vitest.config.ts      # [!code error]
 ```
+
 :::
 
 ## Custom Coverage Reporter
@@ -240,73 +253,76 @@ export default defineConfig({
 You can use custom coverage reporters by passing either the name of the package or absolute path in `test.coverage.reporter`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      reporter: [
-        // Specify reporter using name of the NPM package
-        ['@vitest/custom-coverage-reporter', { someOption: true }],
+	test: {
+		coverage: {
+			reporter: [
+				// Specify reporter using name of the NPM package
+				["@vitest/custom-coverage-reporter", { someOption: true }],
 
-        // Specify reporter using local path
-        '/absolute/path/to/custom-reporter.cjs',
-      ],
-    },
-  },
-})
+				// Specify reporter using local path
+				"/absolute/path/to/custom-reporter.cjs",
+			],
+		},
+	},
+});
 ```
 
 Custom reporters are loaded by `@vitest/istanbul-lib-report` and must match its reporter interface. See [built-in reporters' implementation](https://github.com/vitest-dev/istanbuljs/tree/main/packages/istanbul-lib-report/src/reports) for reference.
 
 ::: code-group
+
 ```js [custom-reporter.mjs]
-import { ReportBase } from '@vitest/istanbul-lib-report'
+import { ReportBase } from "@vitest/istanbul-lib-report";
 
 export default class CustomReporter extends ReportBase {
-  constructor(opts) {
-    super()
+	constructor(opts) {
+		super();
 
-    if (!opts.file) {
-      throw new Error('File is required as custom reporter parameter')
-    }
+		if (!opts.file) {
+			throw new Error("File is required as custom reporter parameter");
+		}
 
-    this.file = opts.file
-  }
+		this.file = opts.file;
+	}
 
-  onStart(root, context) {
-    this.contentWriter = context.writer.writeFile(this.file)
-    this.contentWriter.println('Start of custom coverage report ESM')
-  }
+	onStart(root, context) {
+		this.contentWriter = context.writer.writeFile(this.file);
+		this.contentWriter.println("Start of custom coverage report ESM");
+	}
 
-  onEnd() {
-    this.contentWriter.println('End of custom coverage report ESM')
-    this.contentWriter.close()
-  }
+	onEnd() {
+		this.contentWriter.println("End of custom coverage report ESM");
+		this.contentWriter.close();
+	}
 }
 ```
+
 ```js [custom-reporter.cjs]
-const { ReportBase } = require('@vitest/istanbul-lib-report')
+const { ReportBase } = require("@vitest/istanbul-lib-report");
 
 module.exports = class CustomReporter extends ReportBase {
-  constructor(opts) {
-    super()
+	constructor(opts) {
+		super();
 
-    // Options passed from configuration are available here
-    this.file = opts.file
-  }
+		// Options passed from configuration are available here
+		this.file = opts.file;
+	}
 
-  onStart(root, context) {
-    this.contentWriter = context.writer.writeFile(this.file)
-    this.contentWriter.println('Start of custom coverage report')
-  }
+	onStart(root, context) {
+		this.contentWriter = context.writer.writeFile(this.file);
+		this.contentWriter.println("Start of custom coverage report");
+	}
 
-  onEnd() {
-    this.contentWriter.println('End of custom coverage report')
-    this.contentWriter.close()
-  }
-}
+	onEnd() {
+		this.contentWriter.println("End of custom coverage report");
+		this.contentWriter.close();
+	}
+};
 ```
+
 :::
 
 ## Custom Coverage Provider
@@ -314,48 +330,48 @@ module.exports = class CustomReporter extends ReportBase {
 It's also possible to provide your custom coverage provider by passing `'custom'` in `test.coverage.provider`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    coverage: {
-      provider: 'custom',
-      customProviderModule: 'my-custom-coverage-provider'
-    },
-  },
-})
+	test: {
+		coverage: {
+			provider: "custom",
+			customProviderModule: "my-custom-coverage-provider",
+		},
+	},
+});
 ```
 
 The custom providers require a `customProviderModule` option which is a module name or path where to load the `CoverageProviderModule` from. It must export an object that implements `CoverageProviderModule` as default export:
 
 ```ts [my-custom-coverage-provider.ts]
 import type {
-  CoverageProvider,
-  CoverageProviderModule,
-  ResolvedCoverageOptions,
-  Vitest
-} from 'vitest'
+	CoverageProvider,
+	CoverageProviderModule,
+	ResolvedCoverageOptions,
+	Vitest,
+} from "vitest";
 
 const CustomCoverageProviderModule: CoverageProviderModule = {
-  getProvider(): CoverageProvider {
-    return new CustomCoverageProvider()
-  },
+	getProvider(): CoverageProvider {
+		return new CustomCoverageProvider();
+	},
 
-  // Implements rest of the CoverageProviderModule ...
-}
+	// Implements rest of the CoverageProviderModule ...
+};
 
 class CustomCoverageProvider implements CoverageProvider {
-  name = 'custom-coverage-provider'
-  options!: ResolvedCoverageOptions
+	name = "custom-coverage-provider";
+	options!: ResolvedCoverageOptions;
 
-  initialize(ctx: Vitest) {
-    this.options = ctx.config.coverage
-  }
+	initialize(ctx: Vitest) {
+		this.options = ctx.config.coverage;
+	}
 
-  // Implements rest of the CoverageProvider ...
+	// Implements rest of the CoverageProvider ...
 }
 
-export default CustomCoverageProviderModule
+export default CustomCoverageProviderModule;
 ```
 
 Please refer to the type definition for more details.
@@ -393,127 +409,137 @@ if (condition) {
 
 ```ts [lines: start/stop]
 /* istanbul ignore start -- @preserve */
-if (parameter) { // [!code error]
-  console.log('Ignored') // [!code error]
+if (parameter) {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
-else { // [!code error]
-  console.log('Ignored') // [!code error]
+else {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 /* istanbul ignore stop -- @preserve */
 
-console.log('Included')
+console.log("Included");
 
 /* v8 ignore start -- @preserve */
-if (parameter) { // [!code error]
-  console.log('Ignored') // [!code error]
+if (parameter) {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
-else { // [!code error]
-  console.log('Ignored') // [!code error]
+else {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 /* v8 ignore stop -- @preserve */
 
-console.log('Included')
+console.log("Included");
 ```
 
 ```ts [if else]
 /* v8 ignore if -- @preserve */
-if (parameter) { // [!code error]
-  console.log('Ignored') // [!code error]
+if (parameter) {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 else {
-  console.log('Included')
+	console.log("Included");
 }
 
 /* v8 ignore else -- @preserve */
 if (parameter) {
-  console.log('Included')
-}
-else { // [!code error]
-  console.log('Ignored') // [!code error]
+	console.log("Included");
+} else {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 ```
 
 ```ts [next node]
 /* v8 ignore next -- @preserve */
-console.log('Ignored') // [!code error]
-console.log('Included')
+console.log("Ignored"); // [!code error]
+console.log("Included");
 
 /* v8 ignore next -- @preserve */
-function ignored() { // [!code error]
-  console.log('all') // [!code error]
-  // [!code error]
-  console.log('lines') // [!code error]
-  // [!code error]
-  console.log('are') // [!code error]
-  // [!code error]
-  console.log('ignored') // [!code error]
+function ignored() {
+	// [!code error]
+	console.log("all"); // [!code error]
+	// [!code error]
+	console.log("lines"); // [!code error]
+	// [!code error]
+	console.log("are"); // [!code error]
+	// [!code error]
+	console.log("ignored"); // [!code error]
 } // [!code error]
 
 /* v8 ignore next -- @preserve */
-class Ignored { // [!code error]
-  ignored() {} // [!code error]
-  alsoIgnored() {} // [!code error]
+class Ignored {
+	// [!code error]
+	ignored() {} // [!code error]
+	alsoIgnored() {} // [!code error]
 } // [!code error]
 
 /* v8 ignore next -- @preserve */
 condition // [!code error]
-  ? console.log('ignored') // [!code error]
-  : console.log('also ignored') // [!code error]
+	? console.log("ignored") // [!code error]
+	: console.log("also ignored"); // [!code error]
 ```
 
 ```ts [try catch]
 /* v8 ignore next -- @preserve */
-try { // [!code error]
-  console.log('Ignored') // [!code error]
-} // [!code error]
-catch (error) { // [!code error]
-  console.log('Ignored') // [!code error]
+try {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
+} catch (error) {
+	// [!code error]
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 
 try {
-  console.log('Included')
-}
-catch (error) {
-  /* v8 ignore next -- @preserve */
-  console.log('Ignored') // [!code error]
-  /* v8 ignore next -- @preserve */
-  console.log('Ignored') // [!code error]
+	console.log("Included");
+} catch (error) {
+	/* v8 ignore next -- @preserve */
+	console.log("Ignored"); // [!code error]
+	/* v8 ignore next -- @preserve */
+	console.log("Ignored"); // [!code error]
 }
 
 // Requires rolldown-vite due to esbuild's lack of support.
 // See https://vite.dev/guide/rolldown.html#how-to-try-rolldown
 try {
-  console.log('Included')
-}
-catch (error) /* v8 ignore next */ { // [!code error]
-  console.log('Ignored') // [!code error]
+	console.log("Included");
+} catch (error) /* v8 ignore next */ {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 ```
 
 ```ts [switch case]
 switch (type) {
-  case 1:
-    return 'Included'
+	case 1:
+		return "Included";
 
-  /* v8 ignore next -- @preserve */
-  case 2: // [!code error]
-    return 'Ignored' // [!code error]
+	/* v8 ignore next -- @preserve */
+	case 2: // [!code error]
+		return "Ignored"; // [!code error]
 
-  case 3:
-    return 'Included'
+	case 3:
+		return "Included";
 
-  /* v8 ignore next -- @preserve */
-  default: // [!code error]
-    return 'Ignored' // [!code error]
+	/* v8 ignore next -- @preserve */
+	default: // [!code error]
+		return "Ignored"; // [!code error]
 }
 ```
 
 ```ts [whole file]
 /* v8 ignore file -- @preserve */
-export function ignored() { // [!code error]
-  return 'Whole file is ignored'// [!code error]
-}// [!code error]
+export function ignored() {
+	// [!code error]
+	return "Whole file is ignored"; // [!code error]
+} // [!code error]
 ```
+
 :::
 
 ## Coverage Performance
