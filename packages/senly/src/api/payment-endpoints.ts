@@ -4,6 +4,8 @@ import type {
 	InputContext,
 } from "better-call";
 import { toResponse } from "better-call";
+
+import type { PaymentEndpoint } from ".";
 import {
 	hasRequestState,
 	runWithEndpointContext,
@@ -11,7 +13,6 @@ import {
 } from "../context";
 import type { PaymentContext, RequestStateWeakMap } from "../types/context";
 import { isAPIErrorWithHeaders } from "../utils/is-api-error";
-import type { PaymentEndpoint } from ".";
 
 interface EndpointTree {
 	[key: string]:
@@ -20,9 +21,7 @@ interface EndpointTree {
 }
 
 type WrappedPaymentEndpoint = {
-	(
-		context?: UserInputContext,
-	): Promise<
+	(context?: UserInputContext): Promise<
 		| Response
 		| unknown
 		| {
