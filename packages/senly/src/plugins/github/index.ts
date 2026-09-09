@@ -24,6 +24,7 @@ import { ApiError } from "@senly/errors";
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
 import * as z from "zod";
+
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
@@ -31,6 +32,7 @@ import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
 import { sealSecret } from "@/core/security/secret-box";
+
 import { createGithubClient } from "./client";
 import type { GithubJobPayload, GithubPluginOptions } from "./types";
 
