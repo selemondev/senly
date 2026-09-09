@@ -13,13 +13,13 @@ Should Vitest automatically call [`vi.clearAllMocks()`](/api/vi#vi-clearallmocks
 This will clear mock history without affecting mock implementations.
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    clearMocks: false,
-  },
-})
+	test: {
+		clearMocks: false,
+	},
+});
 ```
 
 ::: warning
