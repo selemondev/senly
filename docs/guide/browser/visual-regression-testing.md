@@ -29,15 +29,15 @@ Visual regression testing acts as a safety net for your UI, automatically catchi
 Visual regression testing in Vitest can be done through the [`toMatchScreenshot` assertion](/api/browser/assertions#tomatchscreenshot):
 
 ```ts
-import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
+import { expect, test } from "vitest";
+import { page } from "vitest/browser";
 
-test('button renders in default state', async () => {
-  // render your component
+test("button renders in default state", async () => {
+	// render your component
 
-  // capture and compare screenshot
-  await expect(page.getByRole('button')).toMatchScreenshot()
-})
+	// capture and compare screenshot
+	await expect(page.getByRole("button")).toMatchScreenshot();
+});
 ```
 
 ## Getting started
@@ -73,48 +73,48 @@ For example, take a business requirement to sort recent purchases in a table by 
 Separating your visual suite from other tests gives you cleaner failure signals and a more deliberate update workflow. The recommended setup uses [projects](/guide/projects) with a `[name].vrt.test.[ext]` naming convention to keep them distinct, and runs them in headless mode for consistency. As the browser instance might have a different default size, it also sets a specific viewport size.
 
 ```ts [vitest.config.ts]
-import { defaultExclude, defineConfig } from 'vitest/config'
+import { defaultExclude, defineConfig } from "vitest/config";
 
-const vrtPattern = '**/*.vrt.test.[tj]s?(x)'
+const vrtPattern = "**/*.vrt.test.[tj]s?(x)";
 
 export default defineConfig({
-  test: {
-    // ...other configurations
-    projects: [
-      {
-        test: {
-          name: 'unit',
-          exclude: [vrtPattern, ...defaultExclude],
-        },
-      },
-      {
-        test: {
-          name: 'vrt',
-          browser: {
-            headless: true,
-            instances: [
-              {
-                browser: '[browser-name]',
-                viewport: { width: 1280, height: 720 },
-              },
-            ],
-          },
-          include: [vrtPattern],
-        },
-      },
-    ],
-  },
-})
+	test: {
+		// ...other configurations
+		projects: [
+			{
+				test: {
+					name: "unit",
+					exclude: [vrtPattern, ...defaultExclude],
+				},
+			},
+			{
+				test: {
+					name: "vrt",
+					browser: {
+						headless: true,
+						instances: [
+							{
+								browser: "[browser-name]",
+								viewport: { width: 1280, height: 720 },
+							},
+						],
+					},
+					include: [vrtPattern],
+				},
+			},
+		],
+	},
+});
 ```
 
 With this configuration in place, add scripts to launch each project separately:
 
 ```json [package.json]
 {
-  "scripts": {
-    "test:unit": "vitest --project unit",
-    "test:visual": "vitest --project vrt"
-  }
+	"scripts": {
+		"test:unit": "vitest --project unit",
+		"test:visual": "vitest --project vrt"
+	}
 }
 ```
 
@@ -152,6 +152,7 @@ By default, screenshots are organized as:
 ```
 
 The naming convention includes:
+
 - **Test name**: either the first argument of the `toMatchScreenshot()` call, or automatically generated from the test's name.
 - **Browser name**: depends on the configured browser provider, for example `chrome`, `chromium`, `firefox` or `webkit`.
 - **Platform**: `aix`, `darwin`, `freebsd`, `linux`, `openbsd`, `sunos`, or `win32`.
@@ -204,7 +205,7 @@ While in UI mode, Vitest shows a tabbed diff view with an A/B slider as shown be
   <img alt="Animated demo of the visual regression diff view, switching tabs and using the slider to reveal differences" img-light src="/visual-regression/diff-view-light.avif">
   <img alt="Animated demo of the visual regression diff view, switching tabs and using the slider to reveal differences" img-dark src="/visual-regression/diff-view-dark.avif">
 
-  <sup>An example of the visual regression diff UI, showing the "Diff", "Reference", "Actual", and "Slider" tabs, and how the slider reveals unexpected visual changes in a component.</sup>
+<sup>An example of the visual regression diff UI, showing the "Diff", "Reference", "Actual", and "Slider" tabs, and how the slider reveals unexpected visual changes in a component.</sup>
 </center>
 
 #### Understanding the diff image
@@ -360,12 +361,12 @@ Unless you explicitly want to test the whole page, prefer capturing specific com
 
 ```ts
 // ❌ Captures entire page; prone to unrelated changes
-await expect(page).toMatchScreenshot()
+await expect(page).toMatchScreenshot();
 
 // ✅ Captures only the component under test
 await expect(
-  page.getByRole('article', { name: 'Tote bag' })
-).toMatchScreenshot()
+	page.getByRole("article", { name: "Tote bag" }),
+).toMatchScreenshot();
 ```
 
 ### Handle dynamic content
@@ -396,18 +397,18 @@ If you prefer to disable all animations to save some execution time, continue re
 Animations can cause flaky tests. Disable them during testing by injecting a custom CSS snippet using [`setupFiles`](/config/setupfiles) or directly in your tests:
 
 ```ts
-const stylesheet = document.createElement('style')
+const stylesheet = document.createElement("style");
 
-stylesheet.textContent = /* css */`
+stylesheet.textContent = /* css */ `
   *, *::before, *::after {
     animation-duration: 0s !important;
     animation-delay: 0s !important;
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }
-`
+`;
 
-document.head.appendChild(stylesheet)
+document.head.appendChild(stylesheet);
 ```
 
 Alternatively, you can declare the CSS in a custom HTML template by using [`browser.testerHtmlPath`](/config/browser/testerhtmlpath).
@@ -434,7 +435,7 @@ Font availability and rendering varies significantly between systems. Some possi
 
   ```ts
   // wait for fonts to load
-  await document.fonts.ready
+  await document.fonts.ready;
 
   // continue with your tests
   ```
@@ -520,9 +521,10 @@ Then in your existing workflow run the visual tests:
 
 Running `vitest --update` locally would generate screenshots on your machine, defeating the whole point of a controlled environment. Instead, you need a way to trigger the update in CI where the environment matches the one that runs the tests.
 
-You don't want this to happen automatically on every PR <small>*(chaos!)*</small>. Instead, create a manually-triggered workflow that runs when there are intentional changes to the UI.
+You don't want this to happen automatically on every PR <small>_(chaos!)_</small>. Instead, create a manually-triggered workflow that runs when there are intentional changes to the UI.
 
 The workflow below:
+
 - Only runs on feature branches (never on main)
 - Credits the person who triggered it as co-author
 - Prevents concurrent runs on the same branch
@@ -550,8 +552,8 @@ on:
   workflow_dispatch: # manual trigger only
 
 env:
-  AUTHOR_NAME: 'github-actions[bot]'
-  AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com'
+  AUTHOR_NAME: "github-actions[bot]"
+  AUTHOR_EMAIL: "41898282+github-actions[bot]@users.noreply.github.com"
   COMMIT_MESSAGE: |
     test: update visual regression screenshots
 
@@ -764,8 +766,8 @@ Visual regression tests rely on screenshots remaining stable across runs. In pra
 
 1. It takes an initial screenshot (or uses the reference screenshot if available) as baseline
 1. It takes another screenshot and compares it with the baseline
-    - If the screenshots match, the page is stable and testing continues
-    - If they differ, Vitest uses the newest screenshot as the baseline and repeats
+   - If the screenshots match, the page is stable and testing continues
+   - If they differ, Vitest uses the newest screenshot as the baseline and repeats
 1. This continues until stability is achieved or the timeout is reached
 
 This ensures that transient visual changes (like loading spinners or animations) don't cause false positives. If something never stops animating, though, you'll hit the timeout, so consider [disabling animations during testing](#disable-animations).
