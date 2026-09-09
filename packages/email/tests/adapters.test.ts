@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { awsSesAdapter } from "../src/aws-ses-adapter/index.js";
 import { inboundAdapter } from "../src/inbound-adapter/index.js";
 import { mailerSendAdapter } from "../src/mailersend-adapter/index.js";
