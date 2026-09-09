@@ -39,138 +39,136 @@ The object key is the TypeScript property name. The string passed to each column
 
 ```ts
 import {
-  and,
-  column,
-  defineTable,
-  foreignKey,
-  freezeWhen,
-  index,
-  positive,
-  requiredWhen,
-  unique,
-  type InferInsert,
-  type InferPhysicalSelect,
-  type InferSelect,
+	and,
+	column,
+	defineTable,
+	foreignKey,
+	freezeWhen,
+	index,
+	positive,
+	requiredWhen,
+	unique,
+	type InferInsert,
+	type InferPhysicalSelect,
+	type InferSelect,
 } from "@senly/schema";
 
 export const workspaces = defineTable(
-  "workspaces",
-  {
-    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    slug: column.string("slug", { length: 80 }).notNull(),
-    name: column.string("name", { length: 160 }).notNull(),
-    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
-  },
-  (table) => [unique("workspaces_slug_key").on(table.slug)],
+	"workspaces",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		slug: column.string("slug", { length: 80 }).notNull(),
+		name: column.string("name", { length: 160 }).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [unique("workspaces_slug_key").on(table.slug)],
 );
 
 export const members = defineTable(
-  "members",
-  {
-    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    workspaceId: column.uuid("workspace_id").notNull(),
-    email: column.string("email", { length: 320 }).notNull(),
-    role: column
-      .enum("role", ["owner", "editor", "viewer"] as const, {
-        enumName: "member_role",
-      })
-      .notNull(),
-    displayName: column.string("display_name", { length: 120 }),
-    preferences: column
-      .json("preferences")
-      .$type<{ theme: "light" | "dark" }>(),
-    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
-  },
-  (table) => [
-    foreignKey("members_workspace_fk")
-      .columns(table.workspaceId)
-      .references((schema) => schema.workspaces!.id!)
-      .onDelete("restrict"),
-    unique("members_workspace_id_key").on(table.workspaceId, table.id),
-    unique("members_workspace_email_key").on(table.workspaceId, table.email),
-    index("members_workspace_idx").on(table.workspaceId),
-  ],
+	"members",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		email: column.string("email", { length: 320 }).notNull(),
+		role: column
+			.enum("role", ["owner", "editor", "viewer"] as const, {
+				enumName: "member_role",
+			})
+			.notNull(),
+		displayName: column.string("display_name", { length: 120 }),
+		preferences: column
+			.json("preferences")
+			.$type<{ theme: "light" | "dark" }>(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		foreignKey("members_workspace_fk")
+			.columns(table.workspaceId)
+			.references((schema) => schema.workspaces!.id!)
+			.onDelete("restrict"),
+		unique("members_workspace_id_key").on(table.workspaceId, table.id),
+		unique("members_workspace_email_key").on(table.workspaceId, table.email),
+		index("members_workspace_idx").on(table.workspaceId),
+	],
 );
 
 export const documents = defineTable(
-  "documents",
-  {
-    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    workspaceId: column.uuid("workspace_id").notNull(),
-    authorId: column.uuid("author_id").notNull(),
-    revision: column.integer("revision").notNull().default(1),
-    title: column.string("title", { length: 200 }).notNull(),
-    status: column
-      .enum("status", ["draft", "published", "archived"] as const, {
-        enumName: "document_status",
-      })
-      .notNull()
-      .default("draft"),
-    externalReference: column.string("external_reference", { length: 128 }),
-    publishedAt: column.timestamptz("published_at"),
-    deleted: column.boolean("deleted").notNull().default(false),
-    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
-  },
-  (table) => [
-    foreignKey("documents_workspace_fk")
-      .columns(table.workspaceId)
-      .references((schema) => schema.workspaces!.id!)
-      .onDelete("restrict"),
-    foreignKey("documents_author_fk")
-      .columns(table.workspaceId, table.authorId)
-      .references((schema) => [
-        schema.members!.workspaceId!,
-        schema.members!.id!,
-      ])
-      .onDelete("restrict"),
-    positive("documents_revision_positive", table.revision),
-    requiredWhen("documents_published_at_required", {
-      when: table.status.ne("draft"),
-      require: table.publishedAt,
-    }),
-    unique("documents_active_external_reference_key")
-      .on(table.workspaceId, table.externalReference)
-      .when(
-        and(table.deleted.eq(false), table.externalReference.isNotNull()),
-      ),
-    index("documents_author_idx").on(table.authorId),
-  ],
+	"documents",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		authorId: column.uuid("author_id").notNull(),
+		revision: column.integer("revision").notNull().default(1),
+		title: column.string("title", { length: 200 }).notNull(),
+		status: column
+			.enum("status", ["draft", "published", "archived"] as const, {
+				enumName: "document_status",
+			})
+			.notNull()
+			.default("draft"),
+		externalReference: column.string("external_reference", { length: 128 }),
+		publishedAt: column.timestamptz("published_at"),
+		deleted: column.boolean("deleted").notNull().default(false),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		foreignKey("documents_workspace_fk")
+			.columns(table.workspaceId)
+			.references((schema) => schema.workspaces!.id!)
+			.onDelete("restrict"),
+		foreignKey("documents_author_fk")
+			.columns(table.workspaceId, table.authorId)
+			.references((schema) => [
+				schema.members!.workspaceId!,
+				schema.members!.id!,
+			])
+			.onDelete("restrict"),
+		positive("documents_revision_positive", table.revision),
+		requiredWhen("documents_published_at_required", {
+			when: table.status.ne("draft"),
+			require: table.publishedAt,
+		}),
+		unique("documents_active_external_reference_key")
+			.on(table.workspaceId, table.externalReference)
+			.when(and(table.deleted.eq(false), table.externalReference.isNotNull())),
+		index("documents_author_idx").on(table.authorId),
+	],
 );
 
 export const accessReviews = defineTable(
-  "access_reviews",
-  {
-    id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-    workspaceId: column.uuid("workspace_id").notNull(),
-    subjectMemberId: column.uuid("subject_member_id").notNull(),
-    status: column
-      .enum("status", ["pending", "approved", "rejected"] as const, {
-        enumName: "access_review_status",
-      })
-      .notNull()
-      .default("pending"),
-    decidedAt: column.timestamptz("decided_at"),
-    createdAt: column.timestamptz("created_at").notNull().defaultNow(),
-  },
-  (table) => [
-    foreignKey("access_reviews_workspace_fk")
-      .columns(table.workspaceId)
-      .references((schema) => schema.workspaces!.id!)
-      .onDelete("restrict"),
-    foreignKey("access_reviews_subject_fk")
-      .columns(table.workspaceId, table.subjectMemberId)
-      .references((schema) => [
-        schema.members!.workspaceId!,
-        schema.members!.id!,
-      ])
-      .onDelete("restrict"),
-    requiredWhen("access_reviews_decided_at_required", {
-      when: table.status.ne("pending"),
-      require: table.decidedAt,
-    }),
-    index("access_reviews_subject_idx").on(table.subjectMemberId),
-    freezeWhen(table.status, ["approved", "rejected"]),
-  ],
+	"access_reviews",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		workspaceId: column.uuid("workspace_id").notNull(),
+		subjectMemberId: column.uuid("subject_member_id").notNull(),
+		status: column
+			.enum("status", ["pending", "approved", "rejected"] as const, {
+				enumName: "access_review_status",
+			})
+			.notNull()
+			.default("pending"),
+		decidedAt: column.timestamptz("decided_at"),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		foreignKey("access_reviews_workspace_fk")
+			.columns(table.workspaceId)
+			.references((schema) => schema.workspaces!.id!)
+			.onDelete("restrict"),
+		foreignKey("access_reviews_subject_fk")
+			.columns(table.workspaceId, table.subjectMemberId)
+			.references((schema) => [
+				schema.members!.workspaceId!,
+				schema.members!.id!,
+			])
+			.onDelete("restrict"),
+		requiredWhen("access_reviews_decided_at_required", {
+			when: table.status.ne("pending"),
+			require: table.decidedAt,
+		}),
+		index("access_reviews_subject_idx").on(table.subjectMemberId),
+		freezeWhen(table.status, ["approved", "rejected"]),
+	],
 );
 
 export type Member = InferSelect<typeof members>;
@@ -178,9 +176,9 @@ export type NewMember = InferInsert<typeof members>;
 export type StoredMember = InferPhysicalSelect<typeof members>;
 
 export const newMember: NewMember = {
-  workspaceId: "01965f4c-7c53-7000-8000-000000000001",
-  email: "owner@example.com",
-  role: "owner",
+	workspaceId: "01965f4c-7c53-7000-8000-000000000001",
+	email: "owner@example.com",
+	role: "owner",
 };
 ```
 
@@ -200,71 +198,71 @@ A plugin can contribute tables, extend existing tables, or do both.
 
 ```ts
 import {
-  column,
-  definePlugin,
-  foreignKey,
-  immutable,
-  index,
-  unique,
+	column,
+	definePlugin,
+	foreignKey,
+	immutable,
+	index,
+	unique,
 } from "@senly/schema";
 
 export const activityPlugin = definePlugin({
-  name: "activity",
-  tables: (schema) => ({
-    activityEvents: schema.table(
-      "activity_events",
-      {
-        id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-        workspaceId: column.uuid("workspace_id").notNull(),
-        memberId: column.uuid("member_id").notNull(),
-        action: column.string("action", { length: 80 }).notNull(),
-        externalReference: column.string("external_reference", { length: 128 }),
-        payload: column
-          .json("payload")
-          .$type<Record<string, unknown>>()
-          .notNull(),
-        occurredAt: column.timestamptz("occurred_at").notNull().defaultNow(),
-      },
-      (table) => [
-        foreignKey("activity_events_workspace_fk")
-          .columns(table.workspaceId)
-          .references((tables) => tables.workspaces!.id!)
-          .onDelete("restrict"),
-        foreignKey("activity_events_member_fk")
-          .columns(table.workspaceId, table.memberId)
-          .references((tables) => [
-            tables.members!.workspaceId!,
-            tables.members!.id!,
-          ])
-          .onDelete("restrict"),
-        index("activity_events_member_idx").on(table.memberId),
-        unique("activity_events_external_reference_key").on(
-          table.workspaceId,
-          table.externalReference,
-        ),
-        immutable(),
-      ],
-    ),
-  }),
-  extend: (schema) => ({
-    members: schema.extendTable("members", {
-      columns: {
-        activityReference: column.string("activity_reference", { length: 64 }),
-      },
-    }),
-  }),
+	name: "activity",
+	tables: (schema) => ({
+		activityEvents: schema.table(
+			"activity_events",
+			{
+				id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+				workspaceId: column.uuid("workspace_id").notNull(),
+				memberId: column.uuid("member_id").notNull(),
+				action: column.string("action", { length: 80 }).notNull(),
+				externalReference: column.string("external_reference", { length: 128 }),
+				payload: column
+					.json("payload")
+					.$type<Record<string, unknown>>()
+					.notNull(),
+				occurredAt: column.timestamptz("occurred_at").notNull().defaultNow(),
+			},
+			(table) => [
+				foreignKey("activity_events_workspace_fk")
+					.columns(table.workspaceId)
+					.references((tables) => tables.workspaces!.id!)
+					.onDelete("restrict"),
+				foreignKey("activity_events_member_fk")
+					.columns(table.workspaceId, table.memberId)
+					.references((tables) => [
+						tables.members!.workspaceId!,
+						tables.members!.id!,
+					])
+					.onDelete("restrict"),
+				index("activity_events_member_idx").on(table.memberId),
+				unique("activity_events_external_reference_key").on(
+					table.workspaceId,
+					table.externalReference,
+				),
+				immutable(),
+			],
+		),
+	}),
+	extend: (schema) => ({
+		members: schema.extendTable("members", {
+			columns: {
+				activityReference: column.string("activity_reference", { length: 64 }),
+			},
+		}),
+	}),
 });
 
 export const activityIntegrityPlugin = definePlugin({
-  name: "activity_integrity",
-  dependsOn: ["activity"] as const,
-  extend: (schema) => ({
-    activity_events: schema.extendTable("activity_events", {
-      columns: {
-        signature: column.string("signature", { length: 128 }),
-      },
-    }),
-  }),
+	name: "activity_integrity",
+	dependsOn: ["activity"] as const,
+	extend: (schema) => ({
+		activity_events: schema.extendTable("activity_events", {
+			columns: {
+				signature: column.string("signature", { length: 128 }),
+			},
+		}),
+	}),
 });
 ```
 
@@ -280,65 +278,60 @@ Pass application tables and plugins to `buildSchema`. Apply schema DDL before mu
 
 ```ts
 import {
-  buildSchema,
-  generateSQL,
-  generateTriggers,
-  SchemaError,
+	buildSchema,
+	generateSQL,
+	generateTriggers,
+	SchemaError,
 } from "@senly/schema/engine";
 import { activityIntegrityPlugin, activityPlugin } from "./plugins.js";
-import {
-  accessReviews,
-  documents,
-  members,
-  workspaces,
-} from "./schema.js";
+import { accessReviews, documents, members, workspaces } from "./schema.js";
 
 export const schema = buildSchema({
-  tables: {
-    workspaces,
-    members,
-    documents,
-    accessReviews,
-  },
-  plugins: [activityPlugin, activityIntegrityPlugin] as const,
+	tables: {
+		workspaces,
+		members,
+		documents,
+		accessReviews,
+	},
+	plugins: [activityPlugin, activityIntegrityPlugin] as const,
 });
 
 export const postgresDDL = generateSQL({
-  dialect: "postgres",
-  schema,
+	dialect: "postgres",
+	schema,
 }).sql;
 
 export const postgresGuards = generateTriggers({
-  dialect: "postgres",
-  schema,
+	dialect: "postgres",
+	schema,
 }).sql;
 
 export const mysqlDDL = generateSQL({
-  dialect: "mysql",
-  schema,
+	dialect: "mysql",
+	schema,
 }).sql;
 
 export const mysqlGuards = generateTriggers({
-  dialect: "mysql",
-  schema,
+	dialect: "mysql",
+	schema,
 }).sql;
 
 export const mysqlGuardScript = mysqlGuards.join("\n\n");
 
 export const compileSchema = () => {
-  try {
-    return buildSchema({
-      tables: { workspaces, members, documents, accessReviews },
-      plugins: [activityPlugin, activityIntegrityPlugin] as const,
-    });
-  } catch (error) {
-    if (error instanceof SchemaError) {
-      for (const issue of error.issues) {
-        console.error(issue.code, issue.table, issue.column, issue.message);
-      }
-    }
-    throw error;
-  }
+	try {
+		return buildSchema({
+			tables: { workspaces, members, documents, accessReviews },
+			plugins: [activityPlugin, activityIntegrityPlugin] as const,
+		});
+	} catch (error) {
+		if (error instanceof SchemaError) {
+			for (const issue of error.issues) {
+				console.error(issue.code, issue.table, issue.column, issue.message);
+			}
+		}
+		throw error;
+	}
 };
 ```
 
@@ -430,11 +423,11 @@ sequenceDiagram
   Generator-->>App: Rendered artifact
 ```
 
-| Input path | Compilation | Generation |
-| --- | --- | --- |
-| Before this change | Validate and freeze | Validate again, confirm immutability, then render |
-| Trusted compiler output | Validate, freeze, and register identity | Check identity, then render |
-| Any other schema object | Not applicable | Run full validation, then render |
+| Input path              | Compilation                             | Generation                                        |
+| ----------------------- | --------------------------------------- | ------------------------------------------------- |
+| Before this change      | Validate and freeze                     | Validate again, confirm immutability, then render |
+| Trusted compiler output | Validate, freeze, and register identity | Check identity, then render                       |
+| Any other schema object | Not applicable                          | Run full validation, then render                  |
 
 The fast path trusts identity, not immutability alone. A caller can freeze invalid hand-built IR, so every unregistered object still receives full validation.
 
@@ -444,14 +437,14 @@ The trust registry is a `WeakSet`. It does not keep compiled schemas alive after
 
 These results use the same deterministic 1,600-table fixture on an Apple M2 with Node.js 24.20.0.
 
-| Operation | Before | After | Reduction |
-| --- | ---: | ---: | ---: |
-| `buildSchema` | 136.981 ms | 131.728 ms | No material change |
-| PostgreSQL SQL | 102.970 ms | 13.010 ms | About 87% |
-| MySQL SQL | 112.725 ms | 21.488 ms | About 81% |
-| PostgreSQL triggers | 90.794 ms | 0.427 ms | About 99.5% |
-| MySQL triggers | 90.828 ms | 0.594 ms | About 99.3% |
-| Complete pipeline | 539.128 ms | 166.876 ms | About 69% |
+| Operation           |     Before |      After |          Reduction |
+| ------------------- | ---------: | ---------: | -----------------: |
+| `buildSchema`       | 136.981 ms | 131.728 ms | No material change |
+| PostgreSQL SQL      | 102.970 ms |  13.010 ms |          About 87% |
+| MySQL SQL           | 112.725 ms |  21.488 ms |          About 81% |
+| PostgreSQL triggers |  90.794 ms |   0.427 ms |        About 99.5% |
+| MySQL triggers      |  90.828 ms |   0.594 ms |        About 99.3% |
+| Complete pipeline   | 539.128 ms | 166.876 ms |          About 69% |
 
 `buildSchema` remained stable because the optimization does not change compilation. The generator reductions come from removing repeated validation.
 
@@ -459,14 +452,14 @@ These results use the same deterministic 1,600-table fixture on an Apple M2 with
 
 V8 allocation sampling includes objects collected during the workload. The values are estimates, not exact byte counts.
 
-| Operation | Before | After | Reduction |
-| --- | ---: | ---: | ---: |
-| `buildSchema` | 778 MiB | 783 MiB | No material change |
-| PostgreSQL SQL | 597 MiB | 79 MiB | About 87% |
-| MySQL SQL | 632 MiB | 119 MiB | About 81% |
-| PostgreSQL triggers | 512 MiB | 2.7 MiB | About 99.5% |
-| MySQL triggers | 511 MiB | 3.4 MiB | About 99.3% |
-| Complete pipeline | 1,995 MiB | 662 MiB | About 67% |
+| Operation           |    Before |   After |          Reduction |
+| ------------------- | --------: | ------: | -----------------: |
+| `buildSchema`       |   778 MiB | 783 MiB | No material change |
+| PostgreSQL SQL      |   597 MiB |  79 MiB |          About 87% |
+| MySQL SQL           |   632 MiB | 119 MiB |          About 81% |
+| PostgreSQL triggers |   512 MiB | 2.7 MiB |        About 99.5% |
+| MySQL triggers      |   511 MiB | 3.4 MiB |        About 99.3% |
+| Complete pipeline   | 1,995 MiB | 662 MiB |          About 67% |
 
 After garbage collection, the live 1,600-table results used 10.81 MiB for compiled IR and 3.27–6.84 MiB for generated SQL.
 
@@ -567,11 +560,11 @@ The Bun bundler emits two Node-compatible ESM entry points and shared chunks wit
 
 The harness accepts these environment variables:
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `SENLY_SCHEMA_ORACLE` | enabled when Docker is available | Set to `0` to skip live database tests. |
-| `SENLY_SCHEMA_RUNS` | `200` or `300`, depending on the suite | Sets the number of generated cases. |
-| `SENLY_SCHEMA_SEED` | `1584463873` | Sets the deterministic seed from an unsigned decimal value. |
+| Variable              | Default                                | Effect                                                      |
+| --------------------- | -------------------------------------- | ----------------------------------------------------------- |
+| `SENLY_SCHEMA_ORACLE` | enabled when Docker is available       | Set to `0` to skip live database tests.                     |
+| `SENLY_SCHEMA_RUNS`   | `200` or `300`, depending on the suite | Sets the number of generated cases.                         |
+| `SENLY_SCHEMA_SEED`   | `1584463873`                           | Sets the deterministic seed from an unsigned decimal value. |
 
 ## Design decisions
 
