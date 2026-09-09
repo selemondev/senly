@@ -1,4 +1,5 @@
 import { DrizzleAdapterError } from "@senly/errors";
+
 import type { ColumnIR, SchemaIR } from "./drizzle-ir";
 
 const KNOWN_COLUMN_TYPES = new Set<ColumnIR["type"]>([
