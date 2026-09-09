@@ -59,85 +59,93 @@ With this release we are removing the `experimental` tag from [Browser Mode](/gu
 To define a provider, you now need to install a separate package: [`@vitest/browser-playwright`](https://npmx.dev/package/@vitest/browser-playwright), [`@vitest/browser-webdriverio`](https://npmx.dev/package/@vitest/browser-webdriverio), or [`@vitest/browser-preview`](https://npmx.dev/package/@vitest/browser-preview). This makes it simpler to work with custom options and doesn't require adding `/// <reference` comments anymore.
 
 ::: code-group
+
 ```ts [playwright]
-import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright' // [!code ++]
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright"; // [!code ++]
 /// <reference path="@vitest/browser/providers/playwright" /> // [!code --]
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: 'playwright', // [!code --]
-      provider: playwright({ // [!code ++]
-        launchOptions: { // [!code ++]
-          slowMo: 100, // [!code ++]
-        }, // [!code ++]
-      }), // [!code ++]
-      instances: [
-        {
-          browser: 'chromium',
-          launch: { // [!code --]
-            slowMo: 100, // [!code --]
-          }, // [!code --]
-        },
-      ],
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: "playwright", // [!code --]
+			provider: playwright({
+				// [!code ++]
+				launchOptions: {
+					// [!code ++]
+					slowMo: 100, // [!code ++]
+				}, // [!code ++]
+			}), // [!code ++]
+			instances: [
+				{
+					browser: "chromium",
+					launch: {
+						// [!code --]
+						slowMo: 100, // [!code --]
+					}, // [!code --]
+				},
+			],
+		},
+	},
+});
 ```
+
 ```ts [webdriverio]
-import { defineConfig } from 'vitest/config'
-import { webdriverio } from '@vitest/browser-webdriverio' // [!code ++]
+import { defineConfig } from "vitest/config";
+import { webdriverio } from "@vitest/browser-webdriverio"; // [!code ++]
 /// <reference path="@vitest/browser/providers/webdriverio" /> // [!code --]
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: 'webdriverio', // [!code --]
-      provider: webdriverio({ // [!code ++]
-        capabilities: { // [!code ++]
-          browserVersion: '82', // [!code ++]
-        }, // [!code ++]
-      }),
-      instances: [
-        {
-          browser: 'chrome',
-          capabilities: { // [!code --]
-            browserVersion: '82', // [!code --]
-          }, // [!code --]
-        },
-      ],
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: "webdriverio", // [!code --]
+			provider: webdriverio({
+				// [!code ++]
+				capabilities: {
+					// [!code ++]
+					browserVersion: "82", // [!code ++]
+				}, // [!code ++]
+			}),
+			instances: [
+				{
+					browser: "chrome",
+					capabilities: {
+						// [!code --]
+						browserVersion: "82", // [!code --]
+					}, // [!code --]
+				},
+			],
+		},
+	},
+});
 ```
+
 ```ts [preview]
-import { defineConfig } from 'vitest/config'
-import { preview } from '@vitest/browser-preview' // [!code ++]
+import { defineConfig } from "vitest/config";
+import { preview } from "@vitest/browser-preview"; // [!code ++]
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: 'preview', // [!code --]
-      provider: preview(), // [!code ++]
-      instances: [
-        { browser: 'chrome' },
-      ],
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: "preview", // [!code --]
+			provider: preview(), // [!code ++]
+			instances: [{ browser: "chrome" }],
+		},
+	},
+});
 ```
+
 :::
 
 The context is no longer imported from `@vitest/browser/context` (but it will keep working until the next major version for better compatibility with tools that did not update yet), now just import from `vitest/browser`:
 
 ```ts
-import { page } from '@vitest/browser/context' // [!code --]
-import { page } from 'vitest/browser' // [!code ++]
+import { page } from "@vitest/browser/context"; // [!code --]
+import { page } from "vitest/browser"; // [!code ++]
 
-test('example', async () => {
-  await page.getByRole('button').click()
-})
+test("example", async () => {
+	await page.getByRole("button").click();
+});
 ```
 
 With these changes, the `@vitest/browser` package can be removed from your dependencies. It is now included in every provider package automatically.
@@ -150,15 +158,15 @@ Visual regression testing in Vitest can be done through the
 [`toMatchScreenshot` assertion](/api/browser/assertions.html#tomatchscreenshot):
 
 ```ts
-import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
+import { expect, test } from "vitest";
+import { page } from "vitest/browser";
 
-test('hero section looks correct', async () => {
-  // ...the rest of the test
+test("hero section looks correct", async () => {
+	// ...the rest of the test
 
-  // capture and compare screenshot
-  await expect(page.getByTestId('hero')).toMatchScreenshot('hero-section')
-})
+	// capture and compare screenshot
+	await expect(page.getByTestId("hero")).toMatchScreenshot("hero-section");
+});
 ```
 
 Vitest captures screenshots of your UI components and pages, then compares them against reference images to detect unintended visual changes.
@@ -167,10 +175,10 @@ Alongside this feature, Vitest also introduces a `toBeInViewport` matcher. It al
 
 ```ts
 // A specific element is in viewport.
-await expect.element(page.getByText('Welcome')).toBeInViewport()
+await expect.element(page.getByText("Welcome")).toBeInViewport();
 
 // 50% of a specific element should be in viewport
-await expect.element(page.getByText('To')).toBeInViewport({ ratio: 0.5 })
+await expect.element(page.getByText("To")).toBeInViewport({ ratio: 0.5 });
 ```
 
 ## Playwright Traces Support
@@ -187,18 +195,16 @@ The `frameLocator` method returns a `FrameLocator` instance that can be used to 
 Vitest now supports a new [`page.frameLocator`](/api/browser/context#framelocator) API (only with `playwright` provider).
 
 ```ts
-const frame = page.frameLocator(
-  page.getByTestId('iframe')
-)
+const frame = page.frameLocator(page.getByTestId("iframe"));
 
-await frame.getByText('Hello World').click() // ✅
-await frame.click() // ❌ Not available
+await frame.getByText("Hello World").click(); // ✅
+await frame.click(); // ❌ Not available
 ```
 
 Every locator now exposes a `length` property, allowing them to be used with `toHaveLength` matcher automatically:
 
 ```ts
-await expect.element(page.getByText('Item')).toHaveLength(3)
+await expect.element(page.getByText("Item")).toHaveLength(3);
 ```
 
 ## Improved Debugging
@@ -212,24 +218,24 @@ If you prefer configuring the debug options yourself, you can start Vitest with 
 When using `test.extend` with lifecycle hooks like `beforeEach` and `afterEach`, you can now reference them directly on the returned `test` object:
 
 ```ts
-import { test as baseTest } from 'vitest'
+import { test as baseTest } from "vitest";
 
 const test = baseTest.extend<{
-  todos: number[]
+	todos: number[];
 }>({
-  todos: async ({}, use) => {
-    await use([])
-  },
-})
+	todos: async ({}, use) => {
+		await use([]);
+	},
+});
 
 // Unlike global hooks, these hooks are aware of the extended context
 test.beforeEach(({ todos }) => {
-  todos.push(1)
-})
+	todos.push(1);
+});
 
 test.afterEach(({ todos }) => {
-  console.log(todos)
-})
+	console.log(todos);
+});
 ```
 
 ## `expect.assert`
@@ -240,20 +246,20 @@ Now Vitest exposes the same method on `expect` for an easy access. This is espec
 
 ```ts
 interface Cat {
-  __type: 'Cat'
-  mew(): void
+	__type: "Cat";
+	mew(): void;
 }
 interface Dog {
-  __type: 'Dog'
-  bark(): void
+	__type: "Dog";
+	bark(): void;
 }
-type Animal = Cat | Dog
+type Animal = Cat | Dog;
 
-const animal: Animal = { __type: 'Dog', bark: () => {} }
+const animal: Animal = { __type: "Dog", bark: () => {} };
 
-expect.assert(animal.__type === 'Dog')
+expect.assert(animal.__type === "Dog");
 // does not show a type error!
-expect(animal.bark()).toBeUndefined()
+expect(animal.bark()).toBeUndefined();
 ```
 
 ## `expect.schemaMatching`
@@ -263,29 +269,29 @@ Vitest 4 introduces a new asymmetric matcher called `expect.schemaMatching`. It 
 As a reminder, asymmetric matchers can be used in all `expect` matchers that check equality, including `toEqual`, `toStrictEqual`, `toMatchObject`, `toContainEqual`, `toThrow`, `toHaveBeenCalledWith`, `toHaveReturnedWith` and `toHaveBeenResolvedWith`.
 
 ```ts
-import { expect, test } from 'vitest'
-import { z } from 'zod'
-import * as v from 'valibot'
-import { type } from 'arktype'
+import { expect, test } from "vitest";
+import { z } from "zod";
+import * as v from "valibot";
+import { type } from "arktype";
 
-test('email validation', () => {
-  const user = { email: 'john@example.com' }
+test("email validation", () => {
+	const user = { email: "john@example.com" };
 
-  // using Zod
-  expect(user).toEqual({
-    email: expect.schemaMatching(z.string().email()),
-  })
+	// using Zod
+	expect(user).toEqual({
+		email: expect.schemaMatching(z.string().email()),
+	});
 
-  // using Valibot
-  expect(user).toEqual({
-    email: expect.schemaMatching(v.pipe(v.string(), v.email()))
-  })
+	// using Valibot
+	expect(user).toEqual({
+		email: expect.schemaMatching(v.pipe(v.string(), v.email())),
+	});
 
-  // using ArkType
-  expect(user).toEqual({
-    email: expect.schemaMatching(type('string.email')),
-  })
-})
+	// using ArkType
+	expect(user).toEqual({
+		email: expect.schemaMatching(type("string.email")),
+	});
+});
 ```
 
 ## Reporter Updates
@@ -294,12 +300,10 @@ The `basic` reporter was removed. You can use the `default` reporter with `summa
 
 ```ts
 export default defineConfig({
-  test: {
-    reporters: [
-      ['default', { summary: false }],
-    ],
-  },
-})
+	test: {
+		reporters: [["default", { summary: false }]],
+	},
+});
 ```
 
 The [`default`](/guide/reporters#default-reporter) reporter now only prints tests in a tree if there is only one test file running. If you want to always see tests printed as a tree, you can use a new [`tree`](/guide/reporters#tree-reporter) reporter.
@@ -307,13 +311,13 @@ The [`default`](/guide/reporters#default-reporter) reporter now only prints test
 The [`verbose`](/guide/reporters#verbose-reporter) reporter now always prints tests one by one when they are finished. Previously, this was done only in CI, and locally `verbose` would behave mostly like a `default` reporter. If you prefer to keep the old behaviour, you can conditionally use the `verbose` reporter only in CI by updating the config:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporter: process.env.CI ? 'verbose' : 'default',
-  },
-})
+	test: {
+		reporter: process.env.CI ? "verbose" : "default",
+	},
+});
 ```
 
 ## New API Methods
