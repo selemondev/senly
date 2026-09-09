@@ -31,6 +31,7 @@ import type {
 	InputContext,
 } from "better-call";
 import type { ConnectionOptions } from "bullmq";
+
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -172,6 +173,7 @@ import type {
 	WebhookEndpointUpdateRequest,
 } from "@/core/schemas";
 import type { Metadata } from "@/core/utils/metadata";
+
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
 import type { DbWebhookDelivery } from "../db/schema/db";
@@ -256,8 +258,7 @@ export interface ProviderEventRecord {
 	updated_at: number;
 }
 
-export interface AgentAuthorizationPolicyRecord
-	extends AgentAuthorizationPolicyResponse {}
+export interface AgentAuthorizationPolicyRecord extends AgentAuthorizationPolicyResponse {}
 
 export interface AgentIdentityRecord extends AgentIdentityResponse {}
 export interface AgentQuoteRecord extends AgentQuoteResponse {}
