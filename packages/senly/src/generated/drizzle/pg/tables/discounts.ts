@@ -17,6 +17,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { discountDuration, discountType } from "../enums";
 
 export const discountSchema: any = pgTable(
