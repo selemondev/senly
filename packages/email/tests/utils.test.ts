@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { EmailDeliveryError } from "../src/index.js";
 import { SenlyError } from "../src/index.js";
 import {
