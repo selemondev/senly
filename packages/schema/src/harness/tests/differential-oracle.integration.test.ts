@@ -17,6 +17,7 @@
  *   - the schema install failed — the fixture's DDL, not a semantic disagreement.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { generateSQL } from "@/engine/generators/sql";
 import { generateTriggers } from "@/engine/generators/triggers";
 import type { DifferentialOutcome } from "@/harness/conformance/differential-runner";
