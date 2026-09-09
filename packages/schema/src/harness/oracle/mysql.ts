@@ -14,6 +14,7 @@
  */
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { createConnection } from "mysql2/promise";
+
 import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 import type { Container } from "@/harness/oracle/docker";
 import { freePort, MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
