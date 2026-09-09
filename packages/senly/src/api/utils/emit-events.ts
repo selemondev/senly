@@ -1,6 +1,7 @@
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEventLogger } from "@/core/runtime/logging";
 import type { PaymentContext } from "@/core/types/context";
+
 import { redactEventValue } from "./event-schema";
 
 export const emitEvent = <T = unknown>(
