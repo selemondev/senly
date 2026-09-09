@@ -16,6 +16,7 @@
 
 import { ApiError, EndpointError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
+
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	deactivateLicenseKeyActivation,
