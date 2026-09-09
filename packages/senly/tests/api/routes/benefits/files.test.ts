@@ -8,6 +8,7 @@
 
 import { ApiError, EndpointError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
+
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { uploadBenefitFile } from "@/core/api/routes/benefits/files";
 import { memoryStorageAdapter } from "@/core/storage/memory-storage-adapter";
