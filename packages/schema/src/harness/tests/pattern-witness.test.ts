@@ -4,6 +4,7 @@
  * guessing; live oracle tests verify the witnesses on both targets.
  */
 import { describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import { check } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
