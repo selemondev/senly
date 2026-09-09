@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { PaymentIntentStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { PaymentIntentEvent } from "./payment_intent.machine";
 import { paymentIntentMachine } from "./payment_intent.machine";
 
