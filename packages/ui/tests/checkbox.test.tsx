@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { Checkbox } from "../src/checkbox";
 
 describe("Checkbox", () => {
