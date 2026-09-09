@@ -2,6 +2,7 @@
 
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 import { createContext, forwardRef, useContext, useState } from "react";
+
 import { cn } from "../lib/utils";
 
 interface SidebarContextValue {
