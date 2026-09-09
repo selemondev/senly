@@ -48,9 +48,9 @@ vitest src/user.test.js -t "sets the default role"
 You can also add [`.only`](/api/test#only) to the test itself:
 
 ```js
-test.only('sets the default role', () => {
-  // only this test runs in the file
-})
+test.only("sets the default role", () => {
+	// only this test runs in the file
+});
 ```
 
 If you have many failures and want to focus on the first one, use [`--bail`](/config/bail) to stop after a set number of failures:
@@ -69,33 +69,33 @@ This is one of the most common and frustrating issues. A test passes when you ru
 
 ```js
 // This is a problem: `users` is shared between tests
-const users = []
+const users = [];
 
-test('adds a user', () => {
-  users.push('Alice')
-  expect(users).toEqual(['Alice'])
-})
+test("adds a user", () => {
+	users.push("Alice");
+	expect(users).toEqual(["Alice"]);
+});
 
-test('starts empty', () => {
-  // This fails because 'Alice' is still in the array!
-  expect(users).toEqual([])
-})
+test("starts empty", () => {
+	// This fails because 'Alice' is still in the array!
+	expect(users).toEqual([]);
+});
 ```
 
 The fix is to reset the state before each test with [`beforeEach`](/api/hooks#beforeeach), or better yet, use [`test.extend`](/guide/test-context#extend-test-context) to create fresh state for each test automatically:
 
 ```js
-const test = baseTest.extend('users', () => [])
+const test = baseTest.extend("users", () => []);
 
-test('adds a user', ({ users }) => {
-  users.push('Alice')
-  expect(users).toEqual(['Alice'])
-})
+test("adds a user", ({ users }) => {
+	users.push("Alice");
+	expect(users).toEqual(["Alice"]);
+});
 
-test('starts empty', ({ users }) => {
-  // Passes: each test gets its own array
-  expect(users).toEqual([])
-})
+test("starts empty", ({ users }) => {
+	// Passes: each test gets its own array
+	expect(users).toEqual([]);
+});
 ```
 
 ### Async Issues
@@ -104,18 +104,18 @@ Tests that involve promises can fail intermittently or in confusing ways if the 
 
 ```js
 // This test always passes, even if fetchUser rejects!
-test('fetches user', () => {
-  // Missing await: the test finishes before the promise settles
-  expect(fetchUser(1)).resolves.toMatchObject({ name: 'Alice' })
-})
+test("fetches user", () => {
+	// Missing await: the test finishes before the promise settles
+	expect(fetchUser(1)).resolves.toMatchObject({ name: "Alice" });
+});
 ```
 
 Vitest will usually warn you about unawaited assertions at the end of the test. If you see that warning, add the missing `await`:
 
 ```js
-test('fetches user', async () => {
-  await expect(fetchUser(1)).resolves.toMatchObject({ name: 'Alice' })
-})
+test("fetches user", async () => {
+	await expect(fetchUser(1)).resolves.toMatchObject({ name: "Alice" });
+});
 ```
 
 If a test hangs and eventually times out, it usually means a promise never resolves. Check for missing callbacks, unresolved conditions, or deadlocks in the code you're testing.
@@ -137,13 +137,13 @@ If a mock from one test leaks into another, you'll get unexpected behavior. For 
 The easiest fix is to enable automatic mock restoration in your config:
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    restoreMocks: true,
-  },
-})
+	test: {
+		restoreMocks: true,
+	},
+});
 ```
 
 This calls [`mockRestore()`](/api/mock#mockrestore) on every mock after each test. See the [Mock Functions](/guide/learn/mock-functions#resetting-mocks) tutorial for more details.
@@ -155,15 +155,15 @@ This calls [`mockRestore()`](/api/mock#mockrestore) on every mock after each tes
 There's nothing wrong with adding `console.log` to your tests. It's the fastest way to inspect values and understand what's happening:
 
 ```js
-test('transforms data correctly', () => {
-  const input = getData()
-  console.log('input:', input)
+test("transforms data correctly", () => {
+	const input = getData();
+	console.log("input:", input);
 
-  const result = transform(input)
-  console.log('result:', result)
+	const result = transform(input);
+	console.log("result:", result);
 
-  expect(result).toMatchObject({ status: 'ok' })
-})
+	expect(result).toMatchObject({ status: "ok" });
+});
 ```
 
 Vitest displays console output inline with the test results, so you can see which test produced which log.
