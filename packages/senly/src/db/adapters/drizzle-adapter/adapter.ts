@@ -20,6 +20,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+
 import type {
 	DatabaseConnection,
 	DatabaseRuntime,
@@ -34,6 +35,7 @@ import type {
 } from "@/core/types/db/adapter-factory.interface";
 import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface";
 import type { SenlyOptions } from "@/core/types/init";
+
 import type { SchemaIR } from "../../runtime/drizzle-ir";
 
 /** @deprecated Use {@link DatabaseConnection}. Kept for backwards compatibility. */
