@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+
 import type { EmailAdapter } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
@@ -10,6 +11,7 @@ import {
 } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
 import { Worker } from "bullmq";
+
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -45,6 +47,7 @@ import type {
 import { omit } from "@/core/utils/omit";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 import type { ApiVersion } from "@/core/utils/version";
+
 import {
 	DEFAULT_WORKER_OPTIONS,
 	getWebhookRetryDelay,
