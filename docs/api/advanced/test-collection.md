@@ -9,9 +9,10 @@ Also note that the collection itself is an iterator:
 
 ```ts
 for (const child of module.children) {
-  console.log(child.type, child.name)
+	console.log(child.type, child.name);
 }
 ```
+
 :::
 
 ## size
@@ -25,7 +26,7 @@ This number includes only tests and suites at the top-level, it doesn't include 
 ## at
 
 ```ts
-function at(index: number): TestCase | TestSuite | undefined
+function at(index: number): TestCase | TestSuite | undefined;
 ```
 
 Returns the test or suite at a specific index. This method accepts negative indexes.
@@ -33,7 +34,7 @@ Returns the test or suite at a specific index. This method accepts negative inde
 ## array
 
 ```ts
-function array(): (TestCase | TestSuite)[]
+function array(): (TestCase | TestSuite)[];
 ```
 
 The same collection but as an array. This is useful if you want to use `Array` methods like `map` and `filter` that are not supported by the `TaskCollection` implementation.
@@ -41,32 +42,32 @@ The same collection but as an array. This is useful if you want to use `Array` m
 ## allSuites
 
 ```ts
-function allSuites(): Generator<TestSuite, undefined, void>
+function allSuites(): Generator<TestSuite, undefined, void>;
 ```
 
 Filters all suites that are part of this collection and its children.
 
 ```ts
 for (const suite of module.children.allSuites()) {
-  if (suite.errors().length) {
-    console.log('failed to collect', suite.errors())
-  }
+	if (suite.errors().length) {
+		console.log("failed to collect", suite.errors());
+	}
 }
 ```
 
 ## allTests
 
 ```ts
-function allTests(state?: TestState): Generator<TestCase, undefined, void>
+function allTests(state?: TestState): Generator<TestCase, undefined, void>;
 ```
 
 Filters all tests that are part of this collection and its children.
 
 ```ts
 for (const test of module.children.allTests()) {
-  if (test.result().state === 'pending') {
-    console.log('test', test.fullName, 'did not finish')
-  }
+	if (test.result().state === "pending") {
+		console.log("test", test.fullName, "did not finish");
+	}
 }
 ```
 
@@ -75,7 +76,7 @@ You can pass down a `state` value to filter tests by the state.
 ## tests
 
 ```ts
-function tests(state?: TestState): Generator<TestCase, undefined, void>
+function tests(state?: TestState): Generator<TestCase, undefined, void>;
 ```
 
 Filters only the tests that are part of this collection. You can pass down a `state` value to filter tests by the state.
@@ -83,7 +84,7 @@ Filters only the tests that are part of this collection. You can pass down a `st
 ## suites
 
 ```ts
-function suites(): Generator<TestSuite, undefined, void>
+function suites(): Generator<TestSuite, undefined, void>;
 ```
 
 Filters only the suites that are part of this collection.
