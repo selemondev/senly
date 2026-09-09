@@ -1,6 +1,8 @@
 import os from "node:os";
+
 import type { BenchOptions } from "vitest";
 import { bench, describe } from "vitest";
+
 import type { SchemaIR } from "../src/engine/index.js";
 import {
 	buildSchema,
