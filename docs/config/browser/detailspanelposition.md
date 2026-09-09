@@ -15,16 +15,16 @@ Controls the default position of the details panel in the Vitest UI when running
 - `'bottom'` - Shows the details panel at the bottom with a vertical split between the browser viewport and the details panel.
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      enabled: true,
-      detailsPanelPosition: 'bottom', // or 'right'
-    },
-  },
-})
+	test: {
+		browser: {
+			enabled: true,
+			detailsPanelPosition: "bottom", // or 'right'
+		},
+	},
+});
 ```
 
 ## Example
