@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { CheckoutSessionStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { CheckoutSessionEvent } from "./checkout_session.machine";
 import { checkoutSessionMachine } from "./checkout_session.machine";
 
