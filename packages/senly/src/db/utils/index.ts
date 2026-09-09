@@ -1,4 +1,5 @@
 import { uuidv7 } from "uuidv7";
+
 import type { Where } from "@/core/types/db/adapter";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
