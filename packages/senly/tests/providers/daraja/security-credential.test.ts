@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import { createPublicKey } from "node:crypto";
+
 import { afterEach, describe, expect, it } from "vitest";
+
 import {
 	getMpesaCertificate,
 	PRODUCTION_CERTIFICATE,
