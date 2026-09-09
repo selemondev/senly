@@ -5,7 +5,7 @@ outline: deep
 
 # Parallelism
 
-Vitest has two levels of parallelism: it can run multiple *test files* at the same time, and within each file it can run multiple *tests* at the same time. Understanding the difference between the two is important because they work differently and have different trade-offs.
+Vitest has two levels of parallelism: it can run multiple _test files_ at the same time, and within each file it can run multiple _tests_ at the same time. Understanding the difference between the two is important because they work differently and have different trade-offs.
 
 ## File Parallelism
 
@@ -29,68 +29,73 @@ Within a single file, Vitest runs tests sequentially by default. Tests execute i
 If the tests in a file are independent, you can opt into running them concurrently with the [`concurrent`](/api/test#test-concurrent) modifier:
 
 ```ts
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
-test.concurrent('fetches user profile', async () => {
-  const user = await fetchUser(1)
-  expect(user.name).toBe('Alice')
-})
+test.concurrent("fetches user profile", async () => {
+	const user = await fetchUser(1);
+	expect(user.name).toBe("Alice");
+});
 
-test.concurrent('fetches user posts', async () => {
-  const posts = await fetchPosts(1)
-  expect(posts).toHaveLength(3)
-})
+test.concurrent("fetches user posts", async () => {
+	const posts = await fetchPosts(1);
+	expect(posts).toHaveLength(3);
+});
 ```
 
 When tests are marked as `concurrent`, Vitest groups them together and runs them with [`Promise.all`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all). The number of tests running at once is bounded by the [`maxConcurrency`](/config/maxconcurrency) option.
 
 ::: tip When does `concurrent` actually help?
-Vitest doesn't create extra workers for concurrent tests — they all run in the same worker as the file they belong to. This means `concurrent` only speeds things up when your tests spend time *waiting* (on network requests, timers, file I/O, etc.). Purely synchronous tests won't benefit because they still block the single JavaScript thread:
+Vitest doesn't create extra workers for concurrent tests — they all run in the same worker as the file they belong to. This means `concurrent` only speeds things up when your tests spend time _waiting_ (on network requests, timers, file I/O, etc.). Purely synchronous tests won't benefit because they still block the single JavaScript thread:
 
 ```ts
 // These run one after another despite `concurrent`,
 // because there is nothing to await
-test.concurrent('the first test', () => {
-  expect(1).toBe(1)
-})
+test.concurrent("the first test", () => {
+	expect(1).toBe(1);
+});
 
-test.concurrent('the second test', () => {
-  expect(2).toBe(2)
-})
+test.concurrent("the second test", () => {
+	expect(2).toBe(2);
+});
 ```
+
 :::
 
 You can also apply `concurrent` to an entire suite:
 
 ```ts
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test } from "vitest";
 
-describe.concurrent('user API', () => {
-  test('fetches profile', async () => {
-    const user = await fetchUser(1)
-    expect(user.name).toBe('Alice')
-  })
+describe.concurrent("user API", () => {
+	test("fetches profile", async () => {
+		const user = await fetchUser(1);
+		expect(user.name).toBe("Alice");
+	});
 
-  test('fetches posts', async () => {
-    const posts = await fetchPosts(1)
-    expect(posts).toHaveLength(3)
-  })
-})
+	test("fetches posts", async () => {
+		const posts = await fetchPosts(1);
+		expect(posts).toHaveLength(3);
+	});
+});
 ```
 
-If you want *all* tests in your project to run concurrently by default, set [`sequence.concurrent`](/config/sequence#sequence-concurrent) to `true` in your config.
+If you want _all_ tests in your project to run concurrently by default, set [`sequence.concurrent`](/config/sequence#sequence-concurrent) to `true` in your config.
 
 You can opt individual tests or suites out of inherited concurrency with `concurrent: false`:
 
 ```ts
-test('uses a shared resource', { concurrent: false }, async () => {
-  // ...
-})
+test("uses a shared resource", { concurrent: false }, async () => {
+	// ...
+});
 
-describe('shared resource suite', { concurrent: false }, () => {
-  test('step 1', async () => { /* ... */ })
-  test('step 2', async () => { /* ... */ })
-})
+describe("shared resource suite", { concurrent: false }, () => {
+	test("step 1", async () => {
+		/* ... */
+	});
+	test("step 2", async () => {
+		/* ... */
+	});
+});
 ```
 
 ### Hooks with Concurrent Tests
