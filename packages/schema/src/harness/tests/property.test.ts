@@ -19,6 +19,7 @@
  * `SENLY_SCHEMA_RUNS=<n>` sets the search width.
  */
 import { describe, expect, it } from "vitest";
+
 import { SchemaError } from "@/engine/errors/schema-error";
 import type { GenConfig } from "@/harness/arbitrary";
 import {
