@@ -1,5 +1,6 @@
 import { ApiError, SenlyError } from "@senly/errors";
 import type { EndpointOptions } from "better-call";
+
 import * as CURRENT_SCHEMA_MODULE from "../schemas";
 import type { RegisteredSchemaModule } from "../schemas/registry";
 import { resolveSchemaVersion } from "../schemas/registry";
