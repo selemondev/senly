@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+
 import type { LogFieldInput, PublicLogger } from "@senly/logger";
+
 import type { RedisClient } from "../types/redis";
 
 export interface DuplicateWorkGuard {
