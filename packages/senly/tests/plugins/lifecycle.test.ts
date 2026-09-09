@@ -1,11 +1,11 @@
 import { EventsEnum } from "@senly/shared";
 import { describe, expect, test } from "vitest";
+
 import { runWithTransaction } from "@/core/context";
 import {
 	queuePluginLifecycleHook,
 	queuePluginLifecycleHookForEvent,
 } from "@/core/plugins/lifecycle";
-
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
