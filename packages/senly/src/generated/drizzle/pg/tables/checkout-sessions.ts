@@ -15,6 +15,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { checkoutSession, checkoutSessionStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
