@@ -148,8 +148,9 @@ Docs-level (not open source): [dashboard basics](https://docs.stripe.com/dashboa
 | Dashboard actions recorded as API activity                     | Stripe                       | SDK calls already emit events/audit logs — free                              | Yes                                     |
 | Explicit retry vs replay semantics                             | Stripe                       | `webhookDeliveries.replay` exists; document like Stripe's Resend             | Yes                                     |
 | schemaHash drift guard on mutating requests                    | Prisma classic               | cheap "reload Studio" protection                                             | Yes                                     |
-| Protocol version handshake                                     | Drizzle                      | bundled-with-package UI makes this unnecessary                               | No (UI ships locally)                   |
-| Hosted remote frontend                                         | Drizzle                      | security/IP leak; Senly bundles the UI locally                               | **No — rejected**                       |
+| Protocol version handshake                                     | Drizzle                      | hosted UI must adapt to installed connectors of many versions                | **Yes** (decoupled from npm version)    |
+| Hosted remote frontend + local connector                       | Drizzle                      | UI ships independently at studio.senly.app; safe ONLY with pairing token +   | **Yes — with token + origin pinning**   |
+|                                                                |                              | origin pinning (Drizzle shipped it with neither); localhost fallback bundled | (Drizzle's open variant stays rejected) |
 | Wildcard CORS + no auth localhost SQL                          | Drizzle                      | any website could run SQL/trigger payments                                   | **No — rejected; token+origin instead** |
 | Wildcard CORS + Private-Network-Access                         | Drizzle                      | n/a                                                                          | No                                      |
 | In-memory Prisma Client via fake generator                     | Prisma PCW                   | deep-coupling anti-pattern; Senly embeds its own SDK instead                 | No                                      |
@@ -168,7 +169,7 @@ Customers
 Catalog        Products · Prices · Discounts
 Payments       Payment Intents · Transactions · Receipts · Payment Methods
 Billing        Subscriptions · Invoices · Checkout · Usage · Benefits
-Developers     Webhooks · Events · Logs · Jobs
+Developers     Webhooks · Events · Logs · Jobs · API Reference
 Database       Tables · SQL
 ```
 
@@ -244,6 +245,29 @@ finders; bare strings search customer email/phone; results grouped by
 resource. Command palette (⌘K) on the same router. Stripe's lesson: search
 should _route_, not just list.
 
+### API Reference (internal, version-aware OpenAPI docs)
+
+A docs.stripe.com-style reference, but **internal to Studio and pinned to
+the connected instance's API version**. Senly is date-versioned
+(`options.version`, default `2026-08-27`; the schema registry, event
+`api_version`, and endpoint pinning all key off it) and runs locally — so
+the docs a developer sees must match the version their app actually runs,
+not whatever is newest on a public site.
+
+- The connector handshake reports `apiVersion`; the connector also serves
+  `/api/studio/openapi` returning the OpenAPI document generated from the
+  live endpoint tree (the same better-call OpenAPI metadata already behind
+  `/reference`), which naturally reflects plugin-contributed endpoints.
+- The Studio UI renders a searchable reference (endpoints, parameters,
+  request/response schemas, try-it against localhost via the connector).
+- Version switching: when multiple published API versions exist, the
+  reference can render any of them for comparison, with the instance's
+  version marked "connected". Spec sources are generated per version at
+  release time from the schema registry and shipped to the hosted UI (and
+  bundled with the connector for offline fallback).
+- This doubles as the public docs pipeline later: the same generated specs
+  can publish to the docs site — one source of truth, Stripe-style.
+
 ### SQL console & database explorer
 
 Layer B, powered server-side (never client-generated SQL on the wire):
@@ -266,14 +290,23 @@ Layer B, powered server-side (never client-generated SQL on the wire):
 ## D. Technical architecture
 
 ```
-senly studio  (bin from @senly/studio)
+Browser → https://studio.senly.app        (hosted UI — our domain)
+  │  session-bound: pairing token issued by the local connector
+  │  cross-origin fetch to https://127.0.0.1:<port> (see security)
+  ▼
+senly studio  (bin from @senly/studio — the LOCAL CONNECTOR)
   │  discovers senly.config.{ts,js,json} (cwd → parent walk), loads via tsx
   │  flags: --port --host(127.0.0.1) --no-open --read-only
   ▼
-Studio server — in-process Bun/Hono server, free port range 4983-4993
-  │  serves: bundled React UI (local assets) + API under /api/studio/*
-  │  auth: per-session random token (printed URL carries it; also required
-  │        as x-studio-token header), Origin allowlist, 127.0.0.1 bind
+Connector — in-process Bun/Hono server, free port range 4983-4993
+  │  serves: /api/studio/* JSON RPC + SSE + OpenAPI spec for the instance's
+  │           pinned API version; serves a bundled UI copy as offline
+  │           fallback (studio.senly.app is the primary experience)
+  │  auth: per-session random token (pairing), Origin pinned to
+  │        studio.senly.app (+ localhost fallback UI origin), 127.0.0.1 bind
+  │  handshake: { connectorVersion, protocolVersion, apiVersion } — the
+  │        hosted UI adapts to the connector AND renders version-correct
+  │        API docs (Drizzle's decoupled protocol-version pattern)
   ▼
 ┌──────────────────────────────────────────────────────────────┐
 │ Domain lane (Layer A)                                        │
@@ -290,13 +323,22 @@ Studio server — in-process Bun/Hono server, free port range 4983-4993
 Database (pg/mysql) · Redis (BullMQ) · Providers (Daraja) · Email/Storage
 ```
 
+**Why hosted UI + local connector (the Drizzle topology, minus its holes):**
+the UI updates independently of the installed package (no lockstep
+releases), one URL to bookmark, and the pairing token + origin pinning fix
+what Drizzle shipped open. All data still flows browser ↔ localhost —
+query results, payloads, and logs never transit our servers; the hosted
+page only ships code. The connector additionally serves a bundled copy of
+the same UI at its localhost URL as the offline/fallback path, so a plane
+ride doesn't kill Studio.
+
 Boundary rules:
 
-1. **CLI → Studio server**: in-process, no child process (Drizzle/Prisma
-   precedent). Config loaded once and handed over; no IPC needed.
-2. **UI → server**: one JSON RPC surface (`/api/studio/*`), token-authed,
-   versioned envelope; SSE endpoints for events/logs. The UI never sees DB
-   credentials, Redis, or provider secrets.
+2. **UI → connector**: the hosted UI at `studio.senly.app` (or the bundled
+   localhost fallback) talks to one JSON RPC surface (`/api/studio/*`),
+   token-authed, versioned envelope; SSE for events/logs. Cross-origin
+   calls carry the pairing token and are accepted only from the pinned
+   origins. The UI never sees DB credentials, Redis, or provider secrets.
 3. **Studio server → Senly**: `createSenly()` in the Studio process with
    `SENLY_STUDIO=1` (already implemented in `init/base.ts:196-204` — skips
    env validation for local developer sessions). One gap: `init()` also
@@ -317,8 +359,10 @@ packages/studio        → @senly/studio   (single package, drizzle-kit style)
   src/lanes/domain.ts  SDK embedding + internalAdapter reads
   src/lanes/database/  introspection + SQL executor (pg, mysql)
   src/lanes/jobs.ts    BullMQ inspection
-  ui/                  React app (reuses @senly/ui components), built and
-                       bundled into the package at build time
+  ui/                  React app (reuses @senly/ui components) — one build,
+                       two deployments: bundled into the package as the
+                       offline/local fallback, and published to
+                       studio.senly.app (the primary experience) from CI
 ```
 
 One package, not five. `@senly/studio` depends on `@senly/core` (embedded
@@ -348,9 +392,18 @@ UI badge ("domain operation" vs "raw database write") makes the lane visible.
 ### Security model (first-class, minimal)
 
 - Bind `127.0.0.1` by default; `--host` exists but prints a warning.
-- Per-session random token: generated at boot, embedded in the auto-opened
-  URL and required as `x-studio-token` on every API call; Origin checked
-  against the Studio origin (fixes the Drizzle any-website-runs-SQL hole).
+- **Pairing token (hosted-UI model)**: the connector generates a random
+  session token at boot and prints a pairing URL
+  (`https://studio.senly.app/#token=<token>&port=<port>`). The hosted UI
+  stores it for the session and sends it as `x-studio-token` on every call;
+  the connector rejects any request without it. A token alone is not enough:
+  the connector checks `Origin` against the pinned allowlist
+  (`https://studio.senly.app` + the bundled localhost fallback origin) and
+  answers the Chrome Private-Network-Access preflight only for those
+  origins — closing the Drizzle hole where ANY website could run SQL. Token
+  rotates per connector run; `senly studio --revoke` invalidates.
+  Cross-origin data policy: all query results/payloads/logs flow browser ↔
+  localhost only; our servers serve static UI code, never data.
 - `--read-only`: SDK lane restricted to reads (Prisma's unused whitelist
   idea, actually enforced), SQL executor pinned to a read-only session
   (`default_transaction_read_only` / mysql equivalent).
