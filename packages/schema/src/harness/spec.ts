@@ -331,7 +331,7 @@ const materializeCheck = (table: Refs, spec: CheckSpec): TableExtraInput => {
  * the compiled schema graph exactly as an author would.
  */
 export const materializeTable = (spec: TableSpec): TableBuilder => {
-	const columns: Record<string, unknown> = {};
+	const columns: Record<string, ColumnBuilder> = {};
 	for (const columnSpec of spec.columns) {
 		columns[columnSpec.property] = materializeColumn(columnSpec);
 	}
@@ -413,11 +413,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 		return out;
 	};
 
-	return defineTable(
-		spec.name,
-		columns as Record<string, ColumnBuilder>,
-		extras as never,
-	) as TableBuilder;
+	return defineTable(spec.name, columns, extras as never) as TableBuilder;
 };
 
 /**
