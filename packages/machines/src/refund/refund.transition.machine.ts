@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { RefundStatus } from "@senly/shared";
 import { createActor } from "xstate";
+
 import type { RefundEvent } from "./refund.machine";
 import { refundMachine } from "./refund.machine";
 
