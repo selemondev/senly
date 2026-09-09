@@ -7,6 +7,7 @@ import {
 	getEnvVar,
 	isDevelopment,
 	isProductionEnv,
+	isStudioRun,
 	isTest,
 } from "../src/env.js";
 
@@ -71,5 +72,25 @@ describe("environment helpers", () => {
 		expect(ENV.NODE_ENV).toBe("development");
 		expect(ENV.PACKAGE_VERSION).toBe("0.0.0");
 		expect(ENV.SENLY_URL).toBe("https://example.test");
+	});
+});
+
+describe("isStudioRun", () => {
+	const savedStudio = process.env.SENLY_STUDIO;
+
+	afterEach(() => {
+		if (savedStudio === undefined) delete process.env.SENLY_STUDIO;
+		else process.env.SENLY_STUDIO = savedStudio;
+	});
+
+	it("is true only for the exact studio sentinel", () => {
+		process.env.SENLY_STUDIO = "1";
+		expect(isStudioRun()).toBe(true);
+
+		delete process.env.SENLY_STUDIO;
+		expect(isStudioRun()).toBe(false);
+
+		process.env.SENLY_STUDIO = "true";
+		expect(isStudioRun()).toBe(false);
 	});
 });
