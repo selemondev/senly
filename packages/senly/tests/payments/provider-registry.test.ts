@@ -1,5 +1,6 @@
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test } from "vitest";
+
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type { PaymentProvider } from "@/core/payments/provider-registry";
 import {
