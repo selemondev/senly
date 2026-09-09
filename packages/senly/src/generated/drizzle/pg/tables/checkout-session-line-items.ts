@@ -13,6 +13,7 @@ import {
 	timestamp,
 	uuid,
 } from "drizzle-orm/pg-core";
+
 import { checkoutSessionSchema } from "./checkout-sessions";
 import { priceSchema } from "./prices__products";
 
