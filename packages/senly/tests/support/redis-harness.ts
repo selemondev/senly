@@ -6,6 +6,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+
 import type { ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
 
