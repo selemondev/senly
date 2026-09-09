@@ -1,5 +1,6 @@
 import type { SchemaInput } from "@senly/schema/engine";
 import type { Pool } from "pg";
+
 import type { DatabaseRuntime } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
