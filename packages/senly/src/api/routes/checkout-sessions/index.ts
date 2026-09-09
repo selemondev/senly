@@ -1,6 +1,7 @@
 import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import type { CheckoutSessionStatus } from "@senly/shared";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
@@ -32,6 +33,7 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+
 import { createPaymentEndpoint } from "../..";
 
 export const createCheckoutSession = (rateLimiter: RateLimiters) =>
