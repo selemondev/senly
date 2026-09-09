@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
+
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownMessage,
