@@ -12,6 +12,7 @@
 
 import fc from "fast-check";
 import { describe, it } from "vitest";
+
 import {
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
