@@ -2,7 +2,8 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getTunnelStatus, tunnelPlugin } from "@/core/plugins/tunnel";
+import type { CloudflarePlugin } from "@/core/plugins/tunnel";
+import { cloudflare } from "@/core/plugins/tunnel";
 import { createCloudflareClient } from "@/core/plugins/tunnel/cloudflare";
 import {
 	provisionTunnel,
@@ -59,6 +60,20 @@ const ENV_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARED_PATH",
 	"NODE_ENV",
 ] as const;
+
+/** Read per-instance status by driving the plugin's own rpc endpoint. */
+const readStatus = async (
+	plugin: CloudflarePlugin,
+	ctx: SenlyPluginContext,
+): Promise<unknown> => {
+	const tree = plugin.endpoints?.(ctx);
+	if (!tree) throw new Error("missing tunnel endpoints");
+	// better-call's ctx.json returns the body itself, not a Response.
+	return tree.status({
+		headers: new Headers(),
+		context: { options: { version: "2026-08-27" } },
+	});
+};
 
 describe("tunnel plugin", () => {
 	const savedEnv: Record<string, string | undefined> = {};
@@ -146,7 +161,8 @@ describe("tunnel plugin", () => {
 		const events: Array<{ type: string; data: unknown }> = [];
 		ctx.runtimeEvents.subscribe((event) => events.push(event));
 
-		await tunnelPlugin.init?.(ctx);
+		const plugin = cloudflare();
+		await plugin.init?.(ctx);
 
 		expect(events).toContainEqual(
 			expect.objectContaining({
@@ -154,7 +170,7 @@ describe("tunnel plugin", () => {
 				data: { url: "https://senly.myapp.dev" },
 			}),
 		);
-		expect(getTunnelStatus()).toMatchObject({
+		expect(await readStatus(plugin, ctx)).toMatchObject({
 			state: "connected",
 			url: "https://senly.myapp.dev",
 		});
@@ -168,10 +184,11 @@ describe("tunnel plugin", () => {
 		const events: Array<{ type: string }> = [];
 		ctx.runtimeEvents.subscribe((event) => events.push(event));
 
-		await tunnelPlugin.init?.(ctx);
+		const plugin = cloudflare();
+		await plugin.init?.(ctx);
 
 		expect(events).toHaveLength(0);
-		expect(getTunnelStatus()).toEqual({ state: "disabled" });
+		expect(await readStatus(plugin, ctx)).toEqual({ state: "disabled" });
 	});
 });
 
