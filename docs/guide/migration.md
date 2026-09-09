@@ -20,22 +20,22 @@ Vitest 5.0 requires Vite >= 6.4.0 and Node.js >= 22.12.0. Before proceeding with
 In practice this means a mock no longer carries calls from one test into the next:
 
 ```ts
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-const fn = vi.fn()
+const fn = vi.fn();
 
-test('first', () => {
-  fn()
-  expect(fn).toHaveBeenCalledTimes(1)
-})
+test("first", () => {
+	fn();
+	expect(fn).toHaveBeenCalledTimes(1);
+});
 
-test('second', () => {
-  fn()
-  // v4: the call from "first" was kept, so this was 2 // [!code --]
-  expect(fn).toHaveBeenCalledTimes(2) // [!code --]
-  // v5: history is cleared before each test, so only this test's call counts // [!code ++]
-  expect(fn).toHaveBeenCalledTimes(1) // [!code ++]
-})
+test("second", () => {
+	fn();
+	// v4: the call from "first" was kept, so this was 2 // [!code --]
+	expect(fn).toHaveBeenCalledTimes(2); // [!code --]
+	// v5: history is cleared before each test, so only this test's call counts // [!code ++]
+	expect(fn).toHaveBeenCalledTimes(1); // [!code ++]
+});
 ```
 
 Tests that record calls outside of the test body (for example in a setup file, at the top level of a module, or in a `beforeAll` hook) are the most affected, because that history is cleared before the test that asserts on it runs.
@@ -43,13 +43,13 @@ Tests that record calls outside of the test body (for example in a setup file, a
 To keep the previous behavior, set `clearMocks` back to `false`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    clearMocks: false, // [!code ++]
-  },
-})
+	test: {
+		clearMocks: false, // [!code ++]
+	},
+});
 ```
 
 ### `testNamePattern` Matches the `>`-Joined Full Name
@@ -59,9 +59,9 @@ export default defineConfig({
 Only patterns that span the boundary between two segments are affected:
 
 ```ts
-describe('math', () => {
-  test('adds', () => {})
-})
+describe("math", () => {
+	test("adds", () => {});
+});
 ```
 
 ```bash
@@ -76,24 +76,24 @@ To keep a pattern working regardless of the separator, match a single segment (`
 The [`extends`](/guide/projects#configuration) option now defaults to `true`: every project defined as an inline configuration in [`test.projects`](/guide/projects) inherits all options from the root configuration, including Vite options like `plugins` or `resolve.alias`. The options are merged with the same rules that applied to an explicit `extends: true` in Vitest 4:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  plugins: [react()],
-  test: {
-    projects: [
-      {
-        // v4: this project didn't apply the react plugin
-        // v5: the plugin is inherited from the root config
-        test: {
-          name: 'unit',
-          include: ['**/*.unit.test.ts'],
-        },
-      },
-    ],
-  },
-})
+	plugins: [react()],
+	test: {
+		projects: [
+			{
+				// v4: this project didn't apply the react plugin
+				// v5: the plugin is inherited from the root config
+				test: {
+					name: "unit",
+					include: ["**/*.unit.test.ts"],
+				},
+			},
+		],
+	},
+});
 ```
 
 Projects referenced as config files or directories are not affected; they still don't inherit any options from the root config.
@@ -101,22 +101,22 @@ Projects referenced as config files or directories are not affected; they still 
 Keep in mind that arrays are merged, not overridden: if the root config defines `setupFiles`, the project's own `setupFiles` are appended to the inherited ones. See [the projects guide](/guide/projects#configuration) for the merge rules and the few options that are never inherited. If you need the previous behavior, set `extends: false` in the project configuration:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    setupFiles: ['./setup.global.ts'],
-    projects: [
-      {
-        extends: false, // [!code ++]
-        test: {
-          name: 'unit',
-          setupFiles: ['./setup.unit.ts'],
-        },
-      },
-    ],
-  },
-})
+	test: {
+		setupFiles: ["./setup.global.ts"],
+		projects: [
+			{
+				extends: false, // [!code ++]
+				test: {
+					name: "unit",
+					setupFiles: ["./setup.unit.ts"],
+				},
+			},
+		],
+	},
+});
 ```
 
 ### Referenced Config Files Can Define Their Own Projects
@@ -126,21 +126,21 @@ A config file referenced in [`test.projects`](/guide/projects) that declares `pr
 In Vitest 4 the `projects` field of a referenced config was silently ignored. Check that your project configs don't carry a `projects` field unknowingly. The most common way to do that is merging a config that defines it:
 
 ```ts [packages/app/vitest.config.ts]
-import { defineProject, mergeConfig } from 'vitest/config'
-import rootConfig from '../../vitest.config' // [!code --]
-import sharedConfig from '../../vitest.shared' // [!code ++]
+import { defineProject, mergeConfig } from "vitest/config";
+import rootConfig from "../../vitest.config"; // [!code --]
+import sharedConfig from "../../vitest.shared"; // [!code ++]
 
 export default mergeConfig(
-  // the root config defines `test.projects`, so merging it
-  // would turn this project into a container for those projects
-  rootConfig, // [!code --]
-  sharedConfig, // [!code ++]
-  defineProject({
-    test: {
-      environment: 'jsdom',
-    },
-  }),
-)
+	// the root config defines `test.projects`, so merging it
+	// would turn this project into a container for those projects
+	rootConfig, // [!code --]
+	sharedConfig, // [!code ++]
+	defineProject({
+		test: {
+			environment: "jsdom",
+		},
+	}),
+);
 ```
 
 Since the inherited `projects` paths resolve relative to the referenced config, this misconfiguration usually fails loudly at startup with `Projects definition references a non-existing file or a directory`, `No projects were found in "..."`, or a circular `projects` definition error.
@@ -156,17 +156,14 @@ Note that this _only_ applies to inline projects. Projects referenced as config 
 The observable change: when the server is shared, the declaring config file is executed once instead of once per project, so its plugins are instantiated once and their `config` hooks no longer run for every project. If a plugin relies on being re-instantiated per project, disable the sharing:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    sharedViteServer: false, // [!code ++]
-    projects: [
-      { test: { name: 'unit' } },
-      { test: { name: 'integration' } },
-    ],
-  },
-})
+	test: {
+		sharedViteServer: false, // [!code ++]
+		projects: [{ test: { name: "unit" } }, { test: { name: "integration" } }],
+	},
+});
 ```
 
 ### Hoisted Mocking Calls Must Be at the Top Level
@@ -174,15 +171,15 @@ export default defineConfig({
 [`vi.mock`](/api/vi#vi-mock), [`vi.unmock`](/api/vi#vi-unmock), and [`vi.hoisted`](/api/vi#vi-hoisted) are hoisted to the top of the file and run before any surrounding code. Calling them inside a function, block, or `describe`/`test` callback previously only logged a warning. Vitest 5.0 now throws, because the call does not execute where it is written:
 
 ```ts
-describe('calculator', () => {
-  vi.mock('./calculator') // [!code --]
-})
+describe("calculator", () => {
+	vi.mock("./calculator"); // [!code --]
+});
 
-vi.mock('./calculator') // [!code ++]
+vi.mock("./calculator"); // [!code ++]
 
-describe('calculator', () => {
-  // ...
-})
+describe("calculator", () => {
+	// ...
+});
 ```
 
 The error reports every offending call and its location:
@@ -209,20 +206,20 @@ The mock's `prototype` is now chained to the implementation's prototype, so inst
 
 ```ts
 class Dog {
-  speak() {
-    return 'bark!'
-  }
+	speak() {
+		return "bark!";
+	}
 }
 
-const MockedDog = vi.fn(Dog)
-const dog = new MockedDog()
+const MockedDog = vi.fn(Dog);
+const dog = new MockedDog();
 
-typeof dog.speak // was 'undefined', now 'function'
-dog instanceof Dog // was false, now true
-dog instanceof MockedDog // true, as before
+typeof dog.speak; // was 'undefined', now 'function'
+dog instanceof Dog; // was false, now true
+dog instanceof MockedDog; // true, as before
 
 // the chain is visible on the mock itself
-Object.getPrototypeOf(MockedDog.prototype) // was Object.prototype, now Dog.prototype
+Object.getPrototypeOf(MockedDog.prototype); // was Object.prototype, now Dog.prototype
 ```
 
 Overriding methods on the mock's `prototype` still works and shadows the implementation, and [`mockReset`](/api/mock#mockreset) reverts the chain together with the implementation. See [Mocking Classes](/guide/mocking/classes) for details.
@@ -237,18 +234,22 @@ Removed, with replacements where applicable:
 
 ```ts
 // v4
-import { bench } from 'vitest' // [!code --]
+import { bench } from "vitest"; // [!code --]
 
-bench('sort', () => { // [!code --]
-  [3, 1, 2].sort() // [!code --]
-}) // [!code --]
+bench("sort", () => {
+	// [!code --]
+	[3, 1, 2].sort(); // [!code --]
+}); // [!code --]
 
 // v5
-import { test } from 'vitest' // [!code ++]
+import { test } from "vitest"; // [!code ++]
 
-test('sort', async ({ bench }) => { // [!code ++]
-  await bench('sort', () => { [3, 1, 2].sort() }).run() // [!code ++]
-}) // [!code ++]
+test("sort", async ({ bench }) => {
+	// [!code ++]
+	await bench("sort", () => {
+		[3, 1, 2].sort();
+	}).run(); // [!code ++]
+}); // [!code ++]
 ```
 
 - **`bench.skip`, `bench.only`, `bench.todo`** are removed. Use the regular `test.skip`, `test.only`, `test.todo` on the surrounding `test()` instead.
@@ -273,22 +274,22 @@ Vitest now mocks the [`Temporal`](https://developer.mozilla.org/en-US/docs/Web/J
 Previously `Temporal.Now` kept returning the real wall-clock time even when [`vi.useFakeTimers()`](/api/vi#vi-usefaketimers) was active. Now it follows the mocked clock:
 
 ```ts
-vi.useFakeTimers({ now: 0 })
+vi.useFakeTimers({ now: 0 });
 
-Temporal.Now.instant().epochMilliseconds // 0 (was the real time in v4)
+Temporal.Now.instant().epochMilliseconds; // 0 (was the real time in v4)
 ```
 
 The same applies to [`vi.setSystemTime()`](/api/vi#vi-setsystemtime), which previously mocked only `Date` when used without fake timers:
 
 ```ts
-vi.setSystemTime(0)
-Temporal.Now.instant().epochMilliseconds // 0 (was the real time in v4)
+vi.setSystemTime(0);
+Temporal.Now.instant().epochMilliseconds; // 0 (was the real time in v4)
 ```
 
 `Temporal` is part of the default set of faked APIs, so it is controlled by [`fakeTimers.toFake`](/config/#faketimers-tofake) and [`fakeTimers.toNotFake`](/config/#faketimers-tonotfake). To keep `Temporal` native, add it to `toNotFake`:
 
 ```ts
-vi.useFakeTimers({ toNotFake: ['Temporal'] })
+vi.useFakeTimers({ toNotFake: ["Temporal"] });
 ```
 
 ### `toThrow("")` Matches Any Error Message
@@ -296,14 +297,20 @@ vi.useFakeTimers({ toNotFake: ['Temporal'] })
 [`toThrow`](/api/expect#tothrow) (and its alias `toThrowError`) treats a string argument as a substring of the error message. In Vitest 4 an empty string was special-cased to the `/^$/` pattern, so it matched only an error whose message was empty. It now behaves like any other substring, and an empty string is contained in every message:
 
 ```ts
-expect(() => { throw new Error('boom') }).not.toThrow('') // [!code --]
-expect(() => { throw new Error('boom') }).toThrow('') // [!code ++]
+expect(() => {
+	throw new Error("boom");
+}).not.toThrow(""); // [!code --]
+expect(() => {
+	throw new Error("boom");
+}).toThrow(""); // [!code ++]
 ```
 
 To assert that a thrown error has an empty message, match the pattern explicitly:
 
 ```ts
-expect(() => { throw new Error('boom') }).not.toThrow(/^$/)
+expect(() => {
+	throw new Error("boom");
+}).not.toThrow(/^$/);
 ```
 
 ### Assertion Types Expose Return and Received Types
@@ -315,9 +322,9 @@ If you declare custom matchers, augment the `Matchers<R, T>` interface as shown 
 Code that refers to assertion types directly must also provide the return type first:
 
 ```ts
-Assertion<string> // [!code --]
-Assertion<void, string> // [!code ++]
-Assertion<Promise<void>, string> // asynchronous assertion
+Assertion<string>; // [!code --]
+Assertion<void, string>; // [!code ++]
+Assertion<Promise<void>, string>; // asynchronous assertion
 ```
 
 Vitest no longer reads custom matcher declarations from the global `jest.Matchers` interface. Libraries that support both Jest and Vitest should augment `jest.Matchers` and `vitest.Matchers` separately. This only affects TypeScript declarations; registering matchers with `expect.extend` works as before.
@@ -327,10 +334,15 @@ Vitest no longer reads custom matcher declarations from the global `jest.Matcher
 [`expect.poll`](/api/expect#poll) now rejects when its callback, or the polled assertion, does not settle within `timeout`. Previously a callback that resolved after the deadline, or an assertion that only passed on a late attempt, could still succeed. The callback now also receives an `AbortSignal` that aborts when the timeout elapses, so you can cancel in-flight work:
 
 ```ts
-await expect.poll(async ({ signal }) => {
-  const response = await fetch('/api/status', { signal })
-  return response.status
-}, { timeout: 1000 }).toBe(200)
+await expect
+	.poll(
+		async ({ signal }) => {
+			const response = await fetch("/api/status", { signal });
+			return response.status;
+		},
+		{ timeout: 1000 },
+	)
+	.toBe(200);
 ```
 
 A poll that legitimately needs more time should raise its `timeout`. Otherwise it fails with `expect.poll() function didn't resolve in time.` (or `expect.poll() assertion didn't resolve in time.`).
@@ -340,12 +352,12 @@ A poll that legitimately needs more time should raise its `timeout`. Otherwise i
 Asynchronous assertions, like `resolves`, `rejects` and `toMatchFileSnapshot`, now fail the test if they are not awaited. Previously, Vitest auto-awaited them at the end of the test and printed a warning:
 
 ```ts
-test('unawaited assertion', async () => {
-  // v4: prints a warning, the test passes // [!code --]
-  // v5: the test fails // [!code ++]
-  expect(promise).resolves.toBe(1) // [!code --]
-  await expect(promise).resolves.toBe(1) // [!code ++]
-})
+test("unawaited assertion", async () => {
+	// v4: prints a warning, the test passes // [!code --]
+	// v5: the test fails // [!code ++]
+	expect(promise).resolves.toBe(1); // [!code --]
+	await expect(promise).resolves.toBe(1); // [!code ++]
+});
 ```
 
 The reported error points to the assertion that was not awaited.
@@ -359,7 +371,9 @@ Two changes are specific to generated test titles:
 - A string value interpolated through a `$` placeholder is no longer wrapped in quotes:
 
 ```ts
-test.for([{ id: 'a1' }])('case $id', ({ id }) => { /* ... */ })
+test.for([{ id: "a1" }])("case $id", ({ id }) => {
+	/* ... */
+});
 // v4 title: case 'a1' // [!code --]
 // v5 title: case a1   // [!code ++]
 ```
@@ -371,20 +385,32 @@ test.for([{ id: 'a1' }])('case $id', ({ id }) => { /* ... */ })
 Vitest 5.0 removes the deprecated `test.sequential`, `describe.sequential`, and `sequential` test options. Use `concurrent: false` when you need a test or suite to opt out of inherited or globally configured concurrency.
 
 ```ts
-test.sequential('example', async () => { /* ... */ }) // [!code --]
-test('example', { concurrent: false }, async () => { /* ... */ }) // [!code ++]
+test.sequential("example", async () => {
+	/* ... */
+}); // [!code --]
+test("example", { concurrent: false }, async () => {
+	/* ... */
+}); // [!code ++]
 ```
 
 ```ts
-describe.sequential('suite', () => { /* ... */ }) // [!code --]
-describe('suite', { concurrent: false }, () => { /* ... */ }) // [!code ++]
+describe.sequential("suite", () => {
+	/* ... */
+}); // [!code --]
+describe("suite", { concurrent: false }, () => {
+	/* ... */
+}); // [!code ++]
 ```
 
 The same replacement applies to option objects:
 
 ```ts
-test('example', { sequential: true }, async () => { /* ... */ }) // [!code --]
-test('example', { concurrent: false }, async () => { /* ... */ }) // [!code ++]
+test("example", { sequential: true }, async () => {
+	/* ... */
+}); // [!code --]
+test("example", { concurrent: false }, async () => {
+	/* ... */
+}); // [!code ++]
 ```
 
 ### Locators in Commands are Serialized as Objects
@@ -397,15 +423,15 @@ Locators forwarded to [browser commands](/api/browser/commands) are now serializ
 Update any custom commands that accept a locator to destructure `selector` from the new object:
 
 ```ts
-import type { SerializedLocator } from '@vitest/browser'
-import type { BrowserCommandContext } from 'vitest/node'
+import type { SerializedLocator } from "@vitest/browser";
+import type { BrowserCommandContext } from "vitest/node";
 
 export async function customClick(
-  context: BrowserCommandContext,
-  selector: string, // [!code --]
-  { selector }: SerializedLocator, // [!code ++]
+	context: BrowserCommandContext,
+	selector: string, // [!code --]
+	{ selector }: SerializedLocator, // [!code ++]
 ) {
-  await context.page.locator(selector).click()
+	await context.page.locator(selector).click();
 }
 ```
 
@@ -416,8 +442,8 @@ Browser locators now match the text exactly by default, requiring a full, case-s
 ```ts
 // With exact: true (default), this only matches the string "Hello, World" exactly.
 // With exact: false, this matches "Hello, World!", "Say Hello, World", etc.
-const locator = page.getByText('Hello, World', { exact: true })
-await locator.click()
+const locator = page.getByText("Hello, World", { exact: true });
+await locator.click();
 ```
 
 ### `toHaveTextContent` Now Performs Strict Equality
@@ -426,13 +452,13 @@ The browser-mode [`toHaveTextContent`](/api/browser/assertions#tohavetextcontent
 
 ```ts
 // Partial or regex matches:
-await expect.element(banner).toHaveTextContent('Error') // [!code --]
-await expect.element(banner).toHaveTextContent(/error/i) // [!code --]
-await expect.element(banner).toMatchTextContent('Error') // [!code ++]
-await expect.element(banner).toMatchTextContent(/error/i) // [!code ++]
+await expect.element(banner).toHaveTextContent("Error"); // [!code --]
+await expect.element(banner).toHaveTextContent(/error/i); // [!code --]
+await expect.element(banner).toMatchTextContent("Error"); // [!code ++]
+await expect.element(banner).toMatchTextContent(/error/i); // [!code ++]
 
 // Exact matches stay on `toHaveTextContent`:
-await expect.element(banner).toHaveTextContent('Error!')
+await expect.element(banner).toHaveTextContent("Error!");
 ```
 
 ### `render` Is Async in `vitest-browser-vue` and `vitest-browser-svelte`
@@ -440,15 +466,15 @@ await expect.element(banner).toHaveTextContent('Error!')
 The companion component-testing packages [`vitest-browser-vue`](https://npmx.dev/package/vitest-browser-vue) and [`vitest-browser-svelte`](https://npmx.dev/package/vitest-browser-svelte) now return a promise from `render`, so the call must be awaited before you query the rendered output:
 
 ```ts
-import { render } from 'vitest-browser-vue'
-import Component from './Component.vue'
+import { render } from "vitest-browser-vue";
+import Component from "./Component.vue";
 
-test('renders', async () => {
-  const screen = render(Component) // [!code --]
-  const screen = await render(Component) // [!code ++]
+test("renders", async () => {
+	const screen = render(Component); // [!code --]
+	const screen = await render(Component); // [!code ++]
 
-  await expect.element(screen.getByRole('heading')).toBeVisible()
-})
+	await expect.element(screen.getByRole("heading")).toBeVisible();
+});
 ```
 
 ### Glob Coverage Thresholds No Longer Inherit `perFile`
@@ -457,19 +483,19 @@ test('renders', async () => {
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    coverage: {
-      thresholds: {
-        'perFile': true,
+	test: {
+		coverage: {
+			thresholds: {
+				perFile: true,
 
-        'src/utils/**': {
-          lines: 80,
-          perFile: true, // [!code ++]
-        },
-      },
-    },
-  },
-})
+				"src/utils/**": {
+					lines: 80,
+					perFile: true, // [!code ++]
+				},
+			},
+		},
+	},
+});
 ```
 
 ### Coverage `include` and `exclude` Match More Precisely
@@ -478,12 +504,12 @@ export default defineConfig({
 
 ```ts [vitest.config.ts]
 export default defineConfig({
-  test: {
-    coverage: {
-      include: ['src'], // matches src/**, not every path that contains "src"
-    },
-  },
-})
+	test: {
+		coverage: {
+			include: ["src"], // matches src/**, not every path that contains "src"
+		},
+	},
+});
 ```
 
 Review your `include` and `exclude` patterns after upgrading and confirm the reported file set is what you expect. Files that were previously matched only by the looser behavior may no longer be included.
@@ -508,8 +534,10 @@ The `originals` map returned by [`populateGlobal`](/guide/environment#custom-env
 If you restore them manually in a custom environment, use `Object.defineProperty` instead of an assignment:
 
 ```ts
-originals.forEach((value, key) => (global[key] = value)) // [!code --]
-originals.forEach((descriptor, key) => Object.defineProperty(global, key, descriptor)) // [!code ++]
+originals.forEach((value, key) => (global[key] = value)); // [!code --]
+originals.forEach((descriptor, key) =>
+	Object.defineProperty(global, key, descriptor),
+); // [!code ++]
 ```
 
 ### Browser Orchestrator URL Requires a Session
@@ -523,17 +551,17 @@ If you manually opened the browser preview by copying the Vite server URL or vis
 Browser mode now runs on a single Vite server configured by the top-level [`api`](/config/api) option; the default port in browser mode is still `63315`. The `browser.api` option is deprecated and no longer has any effect, so move its value to `api`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    api: { port: 4444 }, // [!code ++]
-    browser: {
-      enabled: true,
-      api: { port: 4444 }, // [!code --]
-    },
-  },
-})
+	test: {
+		api: { port: 4444 }, // [!code ++]
+		browser: {
+			enabled: true,
+			api: { port: 4444 }, // [!code --]
+		},
+	},
+});
 ```
 
 The already deprecated `browser.isolate` option now also prints a warning at startup; its value is still applied to the top-level [`isolate`](/config/isolate) option that replaces it.
@@ -560,22 +588,24 @@ This has now been fixed by introducing a dedicated option: `browser.expect.toMat
 - If you did not set `browser.screenshotDirectory`, no changes are required.
 - If you did set `browser.screenshotDirectory`, you must now explicitly configure the new option:
 
-    ```ts [vitest.config.ts]
-    export default defineConfig({
-      test: {
-        browser: {
-          screenshotDirectory: 'my-screenshots',
-          expect: { // [!code ++]
-            toMatchScreenshot: { // [!code ++]
-              screenshotDirectory: 'my-screenshots', // [!code ++]
-            }, // [!code ++]
-          }, // [!code ++]
-        },
-      },
-    })
-    ```
+  ```ts [vitest.config.ts]
+  export default defineConfig({
+  	test: {
+  		browser: {
+  			screenshotDirectory: "my-screenshots",
+  			expect: {
+  				// [!code ++]
+  				toMatchScreenshot: {
+  					// [!code ++]
+  					screenshotDirectory: "my-screenshots", // [!code ++]
+  				}, // [!code ++]
+  			}, // [!code ++]
+  		},
+  	},
+  });
+  ```
 
-    Then either move existing reference screenshots to the new location or regenerate them.
+  Then either move existing reference screenshots to the new location or regenerate them.
 
 ### Worker and Concurrency Ids Are 1-based
 
@@ -584,12 +614,12 @@ Worker and pool identifiers now start at `1` instead of `0`. This changes the va
 For custom reporters, the [`TestModule`](/api/advanced/test-module#diagnostic) diagnostics now expose both ids: the existing `workerId` (now 1-based) and a new `concurrencyId`.
 
 ```ts
-import type { Reporter, TestModule } from 'vitest/node'
+import type { Reporter, TestModule } from "vitest/node";
 
 class MyReporter implements Reporter {
-  onTestModuleEnd(testModule: TestModule) {
-    const { workerId, concurrencyId } = testModule.diagnostic()
-  }
+	onTestModuleEnd(testModule: TestModule) {
+		const { workerId, concurrencyId } = testModule.diagnostic();
+	}
 }
 ```
 
@@ -600,11 +630,11 @@ Node.js and browser tests run in separate pools and do not share these ids, so t
 The [`resolveConfig`](/guide/advanced/#resolveconfig) helper from `vitest/node` no longer returns a `{ vitestConfig, viteConfig }` pair. It resolves the config without creating a Vite server and returns the resolved Vite config; the fully resolved Vitest config is available on its `test` property:
 
 ```ts
-import { resolveConfig } from 'vitest/node'
+import { resolveConfig } from "vitest/node";
 
-const { viteConfig, vitestConfig } = await resolveConfig(options) // [!code --]
-const viteConfig = await resolveConfig(options) // [!code ++]
-const vitestConfig = viteConfig.test // [!code ++]
+const { viteConfig, vitestConfig } = await resolveConfig(options); // [!code --]
+const viteConfig = await resolveConfig(options); // [!code ++]
+const vitestConfig = viteConfig.test; // [!code ++]
 ```
 
 The Vitest 4 limitations are gone: the returned config now includes fully resolved `projects`, and `viteConfig.test` no longer holds partially resolved options.
@@ -656,11 +686,11 @@ That is, resetting a mock created by `vi.fn(impl)` will reset the mock implement
 Jest will recreate the mock state when `.mockClear` is called, meaning you always need to access it as a getter. Vitest, on the other hand, holds a persistent reference to the state, meaning you can reuse it:
 
 ```ts
-const mock = vi.fn()
-const state = mock.mock
-mock.mockClear()
+const mock = vi.fn();
+const state = mock.mock;
+mock.mockClear();
 
-expect(state).toBe(mock.mock) // fails in Jest
+expect(state).toBe(mock.mock); // fails in Jest
 ```
 
 ### Module Mocks
@@ -668,10 +698,11 @@ expect(state).toBe(mock.mock) // fails in Jest
 When mocking a module in Jest, the factory argument's return value is the default export. In Vitest, the factory argument has to return an object with each export explicitly defined. For example, the following `jest.mock` would have to be updated as follows:
 
 ```ts
-jest.mock('./some-path', () => 'hello') // [!code --]
-vi.mock('./some-path', () => ({ // [!code ++]
-  default: 'hello', // [!code ++]
-})) // [!code ++]
+jest.mock("./some-path", () => "hello"); // [!code --]
+vi.mock("./some-path", () => ({
+	// [!code ++]
+	default: "hello", // [!code ++]
+})); // [!code ++]
 ```
 
 For more details please refer to the [`vi.mock` api section](/api/vi#vi-mock).
@@ -685,8 +716,8 @@ Unlike Jest, mocked modules in `<root>/__mocks__` are not loaded unless `vi.mock
 If you are only partially mocking a package, you might have previously used Jest's function `requireActual`. In Vitest, you should replace these calls with `vi.importActual`.
 
 ```ts
-const { cloneDeep } = jest.requireActual('lodash/cloneDeep') // [!code --]
-const { cloneDeep } = await vi.importActual('lodash/cloneDeep') // [!code ++]
+const { cloneDeep } = jest.requireActual("lodash/cloneDeep"); // [!code --]
+const { cloneDeep } = await vi.importActual("lodash/cloneDeep"); // [!code ++]
 ```
 
 ### Extends mocking to external libraries
@@ -732,20 +763,23 @@ Vitest does not support the callback style of declaring tests. You can rewrite t
 `beforeAll`/`beforeEach` hooks may return [teardown function](/api/hooks#beforeach) in Vitest. Because of that you may need to rewrite your hooks declarations, if they return something other than `undefined` or `null`:
 
 ```ts
-beforeEach(() => setActivePinia(createTestingPinia())) // [!code --]
-beforeEach(() => { setActivePinia(createTestingPinia()) }) // [!code ++]
+beforeEach(() => setActivePinia(createTestingPinia())); // [!code --]
+beforeEach(() => {
+	setActivePinia(createTestingPinia());
+}); // [!code ++]
 ```
 
 In Jest hooks are called sequentially (one after another). By default, Vitest runs hooks in a stack. To use Jest's behavior, update [`sequence.hooks`](/config/sequence#sequence-hooks) option:
 
 ```ts
 export default defineConfig({
-  test: {
-    sequence: { // [!code ++]
-      hooks: 'list', // [!code ++]
-    } // [!code ++]
-  }
-})
+	test: {
+		sequence: {
+			// [!code ++]
+			hooks: "list", // [!code ++]
+		}, // [!code ++]
+	},
+});
 ```
 
 ### Types
@@ -753,9 +787,9 @@ export default defineConfig({
 Vitest doesn't have an equivalent to `jest` namespace, so you will need to import types directly from `vitest`:
 
 ```ts
-let fn: jest.Mock<(name: string) => number> // [!code --]
-import type { Mock } from 'vitest' // [!code ++]
-let fn: Mock<(name: string) => number> // [!code ++]
+let fn: jest.Mock<(name: string) => number>; // [!code --]
+import type { Mock } from "vitest"; // [!code ++]
+let fn: Mock<(name: string) => number>; // [!code ++]
 ```
 
 ### Timers
@@ -767,8 +801,8 @@ Vitest doesn't support Jest's legacy timers.
 If you used `jest.setTimeout`, you would need to migrate to `vi.setConfig`:
 
 ```ts
-jest.setTimeout(5_000) // [!code --]
-vi.setConfig({ testTimeout: 5_000 }) // [!code ++]
+jest.setTimeout(5_000); // [!code --]
+vi.setConfig({ testTimeout: 5_000 }); // [!code ++]
 ```
 
 ### Vue Snapshots
@@ -776,13 +810,13 @@ vi.setConfig({ testTimeout: 5_000 }) // [!code ++]
 This is not a Jest-specific feature, but if you previously were using Jest with vue-cli preset, you will need to install [`jest-serializer-vue`](https://github.com/eddyerburgh/jest-serializer-vue) package, and specify it in [`snapshotSerializers`](/config/snapshotserializers):
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    snapshotSerializers: ['jest-serializer-vue']
-  }
-})
+	test: {
+		snapshotSerializers: ["jest-serializer-vue"],
+	},
+});
 ```
 
 Otherwise your snapshots will have a lot of escaped `"` characters.
@@ -792,29 +826,33 @@ Otherwise your snapshots will have a lot of escaped `"` characters.
 Jest imports snapshot composables from `jest-snapshot`. In Vitest, use `Snapshots` from `vitest` instead:
 
 ```ts
-const { toMatchSnapshot } = require('jest-snapshot') // [!code --]
-import { Snapshots } from 'vitest' // [!code ++]
-const { toMatchSnapshot } = Snapshots // [!code ++]
+const { toMatchSnapshot } = require("jest-snapshot"); // [!code --]
+import { Snapshots } from "vitest"; // [!code ++]
+const { toMatchSnapshot } = Snapshots; // [!code ++]
 
 expect.extend({
-  toMatchTrimmedSnapshot(received: string, length: number) {
-    return toMatchSnapshot.call(this, received.slice(0, length))
-  },
-})
+	toMatchTrimmedSnapshot(received: string, length: number) {
+		return toMatchSnapshot.call(this, received.slice(0, length));
+	},
+});
 ```
 
 For inline snapshots, the same applies:
 
 ```ts
-const { toMatchInlineSnapshot } = require('jest-snapshot') // [!code --]
-import { Snapshots } from 'vitest' // [!code ++]
-const { toMatchInlineSnapshot } = Snapshots // [!code ++]
+const { toMatchInlineSnapshot } = require("jest-snapshot"); // [!code --]
+import { Snapshots } from "vitest"; // [!code ++]
+const { toMatchInlineSnapshot } = Snapshots; // [!code ++]
 
 expect.extend({
-  toMatchTrimmedInlineSnapshot(received: string, inlineSnapshot?: string) {
-    return toMatchInlineSnapshot.call(this, received.slice(0, 10), inlineSnapshot)
-  },
-})
+	toMatchTrimmedInlineSnapshot(received: string, inlineSnapshot?: string) {
+		return toMatchInlineSnapshot.call(
+			this,
+			received.slice(0, 10),
+			inlineSnapshot,
+		);
+	},
+});
 ```
 
 See [Custom Snapshot Matchers](/guide/snapshot#custom-snapshot-matchers) for the full guide.
@@ -829,30 +867,53 @@ Mocha and Vitest have similar test structures, but with some differences:
 
 ```ts
 // Mocha
-describe('suite', () => {
-  before(() => { /* setup */ })
-  after(() => { /* teardown */ })
-  beforeEach(() => { /* setup */ })
-  afterEach(() => { /* teardown */ })
+describe("suite", () => {
+	before(() => {
+		/* setup */
+	});
+	after(() => {
+		/* teardown */
+	});
+	beforeEach(() => {
+		/* setup */
+	});
+	afterEach(() => {
+		/* teardown */
+	});
 
-  it('test', () => {
-    // test code
-  })
-})
+	it("test", () => {
+		// test code
+	});
+});
 
 // Vitest - same structure works!
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'vitest'
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	it,
+} from "vitest";
 
-describe('suite', () => {
-  beforeAll(() => { /* setup */ })
-  afterAll(() => { /* teardown */ })
-  beforeEach(() => { /* setup */ })
-  afterEach(() => { /* teardown */ })
+describe("suite", () => {
+	beforeAll(() => {
+		/* setup */
+	});
+	afterAll(() => {
+		/* teardown */
+	});
+	beforeEach(() => {
+		/* setup */
+	});
+	afterEach(() => {
+		/* teardown */
+	});
 
-  it('test', () => {
-    // test code
-  })
-})
+	it("test", () => {
+		// test code
+	});
+});
 ```
 
 ### Assertions
@@ -861,12 +922,12 @@ Vitest includes Chai assertions by default, so Chai assertions work without chan
 
 ```ts
 // Both Mocha+Chai and Vitest
-import { expect } from 'vitest' // or 'chai' in Mocha
+import { expect } from "vitest"; // or 'chai' in Mocha
 
-expect(value).to.equal(42)
-expect(value).to.be.true
-expect(array).to.have.lengthOf(3)
-expect(obj).to.have.property('key')
+expect(value).to.equal(42);
+expect(value).to.be.true;
+expect(array).to.have.lengthOf(3);
+expect(obj).to.have.property("key");
 ```
 
 ### Spy/Mock Assertions
@@ -875,43 +936,43 @@ Vitest provides **Chai-style assertions** for spies and mocks, allowing you to m
 
 ```ts
 // Before (Mocha + Chai + Sinon)
-const sinon = require('sinon')
-const chai = require('chai')
-const sinonChai = require('sinon-chai')
-chai.use(sinonChai)
+const sinon = require("sinon");
+const chai = require("chai");
+const sinonChai = require("sinon-chai");
+chai.use(sinonChai);
 
-const spy = sinon.spy(obj, 'method')
-obj.method('arg1', 'arg2')
+const spy = sinon.spy(obj, "method");
+obj.method("arg1", "arg2");
 
-expect(spy).to.have.been.called
-expect(spy).to.have.been.calledOnce
-expect(spy).to.have.been.calledWith('arg1', 'arg2')
+expect(spy).to.have.been.called;
+expect(spy).to.have.been.calledOnce;
+expect(spy).to.have.been.calledWith("arg1", "arg2");
 
 // After (Vitest) - same assertion syntax!
-import { expect, vi } from 'vitest'
+import { expect, vi } from "vitest";
 
-const spy = vi.spyOn(obj, 'method')
-obj.method('arg1', 'arg2')
+const spy = vi.spyOn(obj, "method");
+obj.method("arg1", "arg2");
 
-expect(spy).to.have.been.called
-expect(spy).to.have.been.calledOnce
-expect(spy).to.have.been.calledWith('arg1', 'arg2')
+expect(spy).to.have.been.called;
+expect(spy).to.have.been.calledOnce;
+expect(spy).to.have.been.calledWith("arg1", "arg2");
 ```
 
 #### Complete Chai-Style Assertion Support
 
 Vitest supports all common sinon-chai assertions:
 
-| Sinon-Chai | Vitest | Description |
-|------------|--------|-------------|
-| `spy.called` | `called` | Spy was called at least once |
-| `spy.calledOnce` | `calledOnce` | Spy was called exactly once |
-| `spy.calledTwice` | `calledTwice` | Spy was called exactly twice |
-| `spy.calledThrice` | `calledThrice` | Spy was called exactly three times |
-| `spy.callCount(n)` | `callCount(n)` | Spy was called n times |
-| `spy.calledWith(...)` | `calledWith(...)` | Spy was called with specific args |
+| Sinon-Chai                | Vitest                | Description                            |
+| ------------------------- | --------------------- | -------------------------------------- |
+| `spy.called`              | `called`              | Spy was called at least once           |
+| `spy.calledOnce`          | `calledOnce`          | Spy was called exactly once            |
+| `spy.calledTwice`         | `calledTwice`         | Spy was called exactly twice           |
+| `spy.calledThrice`        | `calledThrice`        | Spy was called exactly three times     |
+| `spy.callCount(n)`        | `callCount(n)`        | Spy was called n times                 |
+| `spy.calledWith(...)`     | `calledWith(...)`     | Spy was called with specific args      |
 | `spy.calledOnceWith(...)` | `calledOnceWith(...)` | Spy was called once with specific args |
-| `spy.returned(value)` | `returned` | Spy returned specific value |
+| `spy.returned(value)`     | `returned`            | Spy returned specific value            |
 
 See the [Chai-Style Spy Assertions](/api/expect#chai-style-spy-assertions) documentation for the complete list.
 
@@ -921,15 +982,15 @@ Replace Sinon's spy/stub/mock creation with Vitest's `vi` utilities:
 
 ```ts
 // Sinon
-const sinon = require('sinon')
-const spy = sinon.spy()
-const stub = sinon.stub(obj, 'method')
-const mock = sinon.mock(obj)
+const sinon = require("sinon");
+const spy = sinon.spy();
+const stub = sinon.stub(obj, "method");
+const mock = sinon.mock(obj);
 
 // Vitest
-import { vi } from 'vitest'
-const spy = vi.fn()
-const stub = vi.spyOn(obj, 'method')
+import { vi } from "vitest";
+const spy = vi.fn();
+const stub = vi.spyOn(obj, "method");
 // Vitest doesn't have "mocks" - use spies instead
 ```
 
@@ -937,36 +998,36 @@ const stub = vi.spyOn(obj, 'method')
 
 ```ts
 // Sinon
-stub.returns(42)
-stub.onFirstCall().returns(1)
-stub.onSecondCall().returns(2)
+stub.returns(42);
+stub.onFirstCall().returns(1);
+stub.onSecondCall().returns(2);
 
 // Vitest
-stub.mockReturnValue(42)
-stub.mockReturnValueOnce(1)
-stub.mockReturnValueOnce(2)
+stub.mockReturnValue(42);
+stub.mockReturnValueOnce(1);
+stub.mockReturnValueOnce(2);
 ```
 
 ### Stubbing Implementations
 
 ```ts
 // Sinon
-stub.callsFake(arg => arg * 2)
+stub.callsFake((arg) => arg * 2);
 
 // Vitest
-stub.mockImplementation(arg => arg * 2)
+stub.mockImplementation((arg) => arg * 2);
 ```
 
 ### Restoring Spies
 
 ```ts
 // Sinon
-spy.restore()
-sinon.restore() // restore all
+spy.restore();
+sinon.restore(); // restore all
 
 // Vitest
-spy.mockRestore()
-vi.restoreAllMocks() // restore all
+spy.mockRestore();
+vi.restoreAllMocks(); // restore all
 ```
 
 ### Timers
@@ -975,15 +1036,15 @@ Both Sinon and Vitest use `@sinonjs/fake-timers` internally:
 
 ```ts
 // Sinon
-const clock = sinon.useFakeTimers()
-clock.tick(1000)
-clock.restore()
+const clock = sinon.useFakeTimers();
+clock.tick(1000);
+clock.restore();
 
 // Vitest
-import { vi } from 'vitest'
-vi.useFakeTimers()
-vi.advanceTimersByTime(1000)
-vi.useRealTimers()
+import { vi } from "vitest";
+vi.useFakeTimers();
+vi.advanceTimersByTime(1000);
+vi.useRealTimers();
 ```
 
 ### Key Differences
@@ -993,6 +1054,7 @@ vi.useRealTimers()
 3. **Parallel execution**: Vitest runs tests in parallel by default, Mocha runs sequentially
 
 For more information, see:
+
 - [Chai-Style Spy Assertions](/api/expect#chai-style-spy-assertions)
 - [Mocking Guide](/guide/mocking)
 - [Vi API](/api/vi)
