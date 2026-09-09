@@ -11,13 +11,13 @@ title: globals | Config
 By default, `vitest` does not provide global APIs for explicitness. If you prefer to use the APIs globally like Jest, you can pass the `--globals` option to CLI or add `globals: true` in the config.
 
 ```js
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    globals: true,
-  },
-})
+	test: {
+		globals: true,
+	},
+});
 ```
 
 ::: tip
@@ -28,9 +28,9 @@ To get TypeScript working with the global APIs, add `vitest/globals` to the `typ
 
 ```json [tsconfig.json]
 {
-  "compilerOptions": {
-    "types": ["vitest/globals"]
-  }
+	"compilerOptions": {
+		"types": ["vitest/globals"]
+	}
 }
 ```
 
@@ -38,9 +38,9 @@ If you have redefined your [`typeRoots`](https://www.typescriptlang.org/tsconfig
 
 ```json [tsconfig.json]
 {
-  "compilerOptions": {
-    "typeRoots": ["./types", "./node_modules/@types", "./node_modules"],
-    "types": ["vitest/globals"]
-  }
+	"compilerOptions": {
+		"typeRoots": ["./types", "./node_modules/@types", "./node_modules"],
+		"types": ["vitest/globals"]
+	}
 }
 ```
