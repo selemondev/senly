@@ -1,0 +1,409 @@
+# Senly Studio — Architecture Discovery & Design
+
+Date: 2026-09-08
+Status: Proposed (awaiting review)
+Scope: `@senly/studio` — the local developer dashboard/control plane for Senly
+
+## Problem
+
+Senly developers debug billing flows by juggling the API (REST clients), the
+database (SQL clients/GUIs), Redis (BullMQ state), log tails, and webhook
+retry logic. Every existing tool sees one slice — none understands Senly's
+domain. Senly Studio is the local interface that understands the domain:
+inspect and operate a Senly installation from one place.
+
+Senly Studio is **not a database GUI**. It is a control plane (Stripe-like)
+sitting on top of developer infrastructure tooling (Prisma/Drizzle/Supabase-
+like). This document records what was learned from studying those systems at
+source level, and the architecture it implies.
+
+---
+
+## A. Existing implementations
+
+### Drizzle Studio (drizzle-kit)
+
+Source: [drizzle-orm repo](https://github.com/drizzle-team/drizzle-orm),
+`drizzle-kit/src/serializer/studio.ts`, `drizzle-kit/src/cli/schema.ts:652-801`,
+`drizzle-kit/src/cli/commands/utils.ts:661-937`, `drizzle-kit/src/cli/connections.ts`.
+
+- CLI (brocli) → config discovery (`drizzle.config.ts → .js → .json`, CWD
+  only, loaded via tsx) → per-dialect factory → **in-process Hono server**
+  (no child process) on `127.0.0.1:4983`.
+- The entire backend API is **one POST route with a 4-message discriminated
+  union** (`init | proxy | tproxy | defaults`); the frontend runs SQL through
+  the generic proxy. Zero per-feature backend routes.
+- The UI is a **remotely hosted page** (`local.drizzle.studio`, Cloudflare)
+  that calls the local server cross-origin — with **wildcard CORS, a
+  Private-Network-Access header, and no auth token**
+  (`serializer/studio.ts:705-744`). Any website open in the browser can run
+  arbitrary SQL while Studio runs. Schema source files and a
+  credential-containing dbHash are handed to that remote page.
+- Other facts: closure-based driver abstraction (`proxy`/`transactionProxy`),
+  protocol version handshake (`'6.2'`) decoupled from npm version, raw-string
+  date parsing at the driver boundary, JSON-safety replacer (BigInt/Buffer),
+  mkcert localhost certs cached in a data dir, **no port-conflict handling,
+  `process.exit(0)` on error, no browser auto-open**.
+
+### Prisma Studio (classic, what `prisma studio` runs)
+
+Source: [prisma/prisma](https://github.com/prisma/prisma)
+`packages/cli/src/Studio.ts`; shipped tarballs `@prisma/studio-server@0.511.0`,
+`@prisma/studio-pcw@0.511.0`, `@prisma/studio-common@0.511.0` (old monorepo
+history was rewritten; read via jsdelivr).
+
+- CLI starts the server **in-process** (Express + prebuilt Vite SPA shipped in
+  the CLI package), picks a free port in **5555-5600**, opens the browser.
+- The UI talks to a **single gzipped `POST /api` RPC channel**; all data
+  access goes through PCW, which builds an **in-memory Prisma Client from the
+  schema** and executes **Prisma query args — zero SQL in Studio**. That is
+  the crucial property: Studio calls the same client the app calls.
+- `schemaHash` (md5) accompanies every mutating request; drift → hard error
+  "reload Studio" (`P500`).
+- A `readOnly` operation whitelist exists in PCW but the CLI never passes it.
+  No auth on `/api`; binds all interfaces when hostname unset.
+
+### Prisma studio-core (new architecture)
+
+Source: [prisma/studio](https://github.com/prisma/studio) @main =
+`@prisma/studio-core` 0.33.0 — `data/adapter.ts`, `data/executor.ts`,
+`data/query.ts`, `data/postgres-core/*`, `demo/ppg-dev/*`.
+
+- **Adapter (dialect SQL) × Executor (driver) split**: adapters compile
+  structured operations into `{sql, parameters}` via Kysely+DummyDriver
+  (wire-safe JSON); executors run them (postgres.js, mysql2, PGlite/WASM, or
+  a remote BFF HTTP client). Same adapter composes with any executor.
+- Table browser craft: **count+rows in one CTE** (`count(*)::text` cross
+  joined into the page query), numeric-cast ORDER BY, **PK-inferred row
+  identity** (tuple `IN` filters) for edits, `RETURNING *` write-back,
+  AbortSignal with **real cancellation** (`pg_cancel_backend`), guardrails
+  baked into SQL (`set_config('statement_timeout', …)` CTEs), EXPLAIN-based
+  SQL lint with 1s timeouts, single-query pg_catalog introspection returning
+  table+columns+PKs+FKs as JSON.
+- Repo discipline: normative `Architecture/*.md` docs with MUST/MUST-NOT
+  rules and "forbidden patterns" per subsystem.
+
+### Supabase Studio
+
+Source: [supabase/supabase](https://github.com/supabase/supabase)
+`apps/studio/` (moved from `studio/` in the 2025-26 restructure) —
+`data/sql/execute-sql-mutation.ts`, `packages/pg-meta/src/**`,
+`components/interfaces/SQLEditor/*`, `state/*`.
+
+- **Everything is client-generated SQL through one thin `/query` endpoint**;
+  `pg-meta` is now a client-side SQL-generation library with **branded
+  `SafeSqlFragment`/`UntrustedSqlFragment` types** — unsafe composition is a
+  compile error, and user-pasted SQL can only be executed at an explicit
+  user gesture (`acceptUntrustedSql()`).
+- SQL editor: selection-aware Cmd+Enter, ~1MB cap, **EXPLAIN-cost preflight
+  gate** (reject ≥ 200k cost), in-browser libpg-query parse for pre-run
+  analysis, error `LINE n:` highlighting, ephemeral results store (valtio
+  `ref()` to skip proxying rows).
+- Table editor: one mega-CTE introspection per table (cached 5min, hover
+  prefetch), CTE-first row fetching with **page-only column truncation**,
+  reltuples-gated estimated vs exact counts, optimistic edits via React
+  Query cache patch + rollback, **FK peek popover + "open table" deep link
+  with URL-encoded filter** (`column:eq:value`).
+- Logs: timestamp-cursor infinite scroll (50/page), filter-string compiler
+  over typed sources.
+
+### Stripe Dashboard
+
+Docs-level (not open source): [dashboard basics](https://docs.stripe.com/dashboard/basics),
+[webhooks](https://docs.stripe.com/webhooks),
+[developer dashboard](https://docs.stripe.com/development/dashboard),
+[Auchenberg's platform writeup](https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1).
+
+- **ID-prefix routing**: pasting `cus_…`/`pi_…` into search resolves straight
+  to the object's page.
+- **Events carry related objects**; detail pages show timelines of related
+  activity; webhook failures show per-attempt status/timing with a
+  **Resend** action whose semantics are explicit: manual resend does NOT
+  cancel the automatic retry cycle (duplicates are expected and must be
+  idempotent).
+- The defining control-plane trait: **the dashboard calls the same public
+  API the merchant's code calls**, so every dashboard action appears in
+  request logs. One source of truth; the dashboard is just another client.
+
+---
+
+## B. Patterns worth borrowing
+
+| Pattern                                                        | Source                       | Why useful for Senly                                                         | Borrow?                                 |
+| -------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------- | --------------------------------------- |
+| CLI launches in-process local Studio, opens browser            | Drizzle/Prisma               | `senly studio` DX; no child-process supervision needed                       | Yes                                     |
+| Config discovery `.ts→.js→.json`, loaded via tsx               | Drizzle                      | Senly host apps are TS; same ergonomics                                      | Yes                                     |
+| Free-port range instead of fixed port                          | Prisma (5555-5600)           | avoids Drizzle's EADDRINUSE crash                                            | Yes                                     |
+| UI calls the domain client, never raw SQL for domain ops       | Prisma classic, Stripe       | guarantees `API behavior === Studio behavior`; actions hit events/audit logs | **Yes — core decision**                 |
+| Single RPC endpoint over N REST routes                         | Drizzle/Prisma               | one auth path, one validation path, easy versioning                          | Yes                                     |
+| `{sql, parameters}` as data + dialect adapters                 | Prisma studio-core           | wire-safe, loggable SQL for the Layer-B explorer                             | Yes (server-side generated)             |
+| Adapter×Executor seam                                          | Prisma studio-core           | PG now, MySQL later, tests without drivers                                   | Yes (2 dialects only — smaller)         |
+| Count+rows single CTE, PK-inferred edits, RETURNING write-back | Prisma studio-core           | table browser correctness/perf                                               | Yes                                     |
+| Guardrails in SQL (statement_timeout CTEs, EXPLAIN lint)       | Prisma studio-core, Supabase | protects local DB from UI-triggered scans                                    | Yes                                     |
+| EXPLAIN-cost preflight + statement caps for the SQL console    | Supabase                     | safety without policy engines                                                | Yes                                     |
+| Branded SQL fragments / promote-at-gesture                     | Supabase                     | typed injection safety if client ever builds SQL                             | Yes for the SQL console                 |
+| FK peek popover + URL-encoded "open table" deep link           | Supabase                     | makes the relationship graph navigable                                       | Yes                                     |
+| ID-prefix global search routing                                | Stripe                       | `cus_…` → customer instantly; Senly IDs are prefixed                         | Yes                                     |
+| Event timeline w/ related objects on every resource page       | Stripe                       | `events` table already has `object_type/object_id`                           | **Yes — timeline is the spine**         |
+| Dashboard actions recorded as API activity                     | Stripe                       | SDK calls already emit events/audit logs — free                              | Yes                                     |
+| Explicit retry vs replay semantics                             | Stripe                       | `webhookDeliveries.replay` exists; document like Stripe's Resend             | Yes                                     |
+| schemaHash drift guard on mutating requests                    | Prisma classic               | cheap "reload Studio" protection                                             | Yes                                     |
+| Protocol version handshake                                     | Drizzle                      | bundled-with-package UI makes this unnecessary                               | No (UI ships locally)                   |
+| Hosted remote frontend                                         | Drizzle                      | security/IP leak; Senly bundles the UI locally                               | **No — rejected**                       |
+| Wildcard CORS + no auth localhost SQL                          | Drizzle                      | any website could run SQL/trigger payments                                   | **No — rejected; token+origin instead** |
+| Wildcard CORS + Private-Network-Access                         | Drizzle                      | n/a                                                                          | No                                      |
+| In-memory Prisma Client via fake generator                     | Prisma PCW                   | deep-coupling anti-pattern; Senly embeds its own SDK instead                 | No                                      |
+| Dual ESM/CJS + exports rigor at 5 packages                     | Prisma studio-core           | one package until a second consumer exists                                   | No                                      |
+| Platform auth/flags/telemetry machinery                        | Supabase                     | local tool; OS user + token is enough                                        | No                                      |
+
+---
+
+## C. Senly Studio product architecture
+
+### Navigation (hybrid, domain-first)
+
+```
+Overview
+Customers
+Catalog        Products · Prices · Discounts
+Payments       Payment Intents · Transactions · Receipts · Payment Methods
+Billing        Subscriptions · Invoices · Checkout · Usage · Benefits
+Developers     Webhooks · Events · Logs · Jobs
+Database       Tables · SQL
+```
+
+Organized around **Senly domain concepts first** (Studio's primary job is
+operating the domain), **developer infrastructure second** (Developers), and
+**raw database last** (the deliberate escape hatch). Alternatives considered:
+pure domain tree (hides debugging flows), database-first (a GUI — rejected),
+workflow-first ("get paid" funnels — good for merchants, wrong for
+developers). The hybrid above mirrors Stripe's grouping (Home/Payments/
+Balances/Customers/Developers) with Supabase-style depth at the bottom.
+
+### Resource model and pages
+
+Dedicated domain pages (Layer A), each with a consistent tab shape —
+**Details · Timeline · [domain children]**:
+
+| Resource        | Tabs                                                                                       | Notes                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Customer        | Details, Timeline, Payment Intents, Transactions, Subscriptions, Invoices, Payment Methods | create/edit via `senly.customers.*`; timeline from `events` by object ref                   |
+| PaymentIntent   | Details, **Timeline** (centerpiece), Transactions, Refunds                                 | timeline links intent → transactions → ledger entries → provider event → webhook deliveries |
+| Product         | Details, Prices, Benefits, Subscriptions                                                   |                                                                                             |
+| Price           | Details, Tiers                                                                             |                                                                                             |
+| Subscription    | Details, Timeline, Items, Seats, Invoices                                                  | actions: cancel/pause/resume (SDK ops)                                                      |
+| Invoice         | Details, Line Items, Payments                                                              | actions: finalize/pay/void (SDK ops)                                                        |
+| WebhookEndpoint | Details, Deliveries, Settings                                                              |                                                                                             |
+| WebhookDelivery | **Attempt history** (status code, latency, response body per attempt), Payload, Headers    | action: Retry (existing `replay` op)                                                        |
+| Event           | Payload, Deliveries                                                                        | replay paths                                                                                |
+| Transaction     | Details, Ledger Entries                                                                    | ledger view (immutable entries grouped by `entry_group_id`)                                 |
+
+Generic table explorer (Layer B) for everything else: seats, tiers,
+redemptions, meter credits/balances/consumptions, license activations,
+agent entities, audit logs, provider event records (raw).
+
+**Which layer wins:** every table in Layer A is _also_ reachable in the
+Database explorer — but writes there are raw SQL edits against tables,
+visually fenced, while domain pages write through the SDK. The UI states
+which lane you are in.
+
+### Webhook semantics (explicit, Stripe-informed)
+
+- **Retry delivery** = re-attempt this delivery row: `webhookDeliveries
+.replay` (sets PENDING, `next_retry_at=now`). Does not cancel any pending
+  automatic retry (Stripe parity: duplicates expected; consumer idempotency
+  via event idempotency keys).
+- **Replay event** = create fresh deliveries for an event to all matching
+  active endpoints (`replayWebhookDelivery(eventId, endpointId)` /
+  `replayFailedDeliveriesForEndpoint` already exist on the internal adapter —
+  expose one as an RPC).
+- **Regenerate payload** — not offered (payloads are immutable snapshots).
+- **Manual invoke** — dev-only "send test event" creating a synthetic event
+  through the same pipeline (`events.emit` path). Phase 9; not MVP.
+
+### Logs, events, jobs
+
+- **Events** = the unified activity model. The `events` table (typed,
+  idempotent, `object_type/object_id`, delivery counters) **is** the Studio
+  timeline foundation — no new event system to build. Every resource page
+  gets a timeline by filtering events on its object ref.
+- **Logs** = in-memory stream (`getRecentLogs` 100-buffer + SSE
+  `/logs/stream` with replay). Studio live-tails with level/domain/outcome
+  filters. Correlation drill-down uses the `related` log fields to link
+  payment intent ↔ event ↔ webhook ↔ job.
+- **Jobs** = BullMQ via `senly.$queues` (state lives in Redis; retention via
+  removeOnComplete/Fail). Studio lists per-queue jobs (waiting/active/
+  failed/completed) with payload, attempts, failedReason; retry action =
+  BullMQ `retryJob`. DB-backed job history is out of scope (no jobs table —
+  noted as a future schema decision, not invented now).
+
+### Search
+
+Global search = **ID-prefix router + email/phone lookup**: `cus_|pi_|txn_|sub_|inv_|evt_|whd_|price_|prod_` prefixes resolve via internalAdapter
+finders; bare strings search customer email/phone; results grouped by
+resource. Command palette (⌘K) on the same router. Stripe's lesson: search
+should _route_, not just list.
+
+### SQL console & database explorer
+
+Layer B, powered server-side (never client-generated SQL on the wire):
+
+- **Explorer**: single-query introspection per dialect (pg_catalog /
+  information_schema, Prisma's one-roundtrip JSON shape), count+rows CTE
+  pagination, PK-inferred row edits with `RETURNING` write-back, FK peek
+  popover + URL-encoded deep links, JSON cell viewer. Read-only mode
+  default-off but one flag away; destructive edits confirm.
+- **SQL console**: pg/mysql executor with `statement_timeout` + lock timeout
+  set per query, EXPLAIN lint with cost gate (Supabase pattern), selection-
+  aware Cmd+Enter, history/saved queries in localStorage (no backend),
+  autocomplete from introspection. DML allowed with per-statement
+  confirmation; DDL/dangerous keywords get explicit warnings. No multiple
+  implicit transactions — a "run in transaction" toggle wraps statements
+  explicitly.
+
+---
+
+## D. Technical architecture
+
+```
+senly studio  (bin from @senly/studio)
+  │  discovers senly.config.{ts,js,json} (cwd → parent walk), loads via tsx
+  │  flags: --port --host(127.0.0.1) --no-open --read-only
+  ▼
+Studio server — in-process Bun/Hono server, free port range 4983-4993
+  │  serves: bundled React UI (local assets) + API under /api/studio/*
+  │  auth: per-session random token (printed URL carries it; also required
+  │        as x-studio-token header), Origin allowlist, 127.0.0.1 bind
+  ▼
+┌──────────────────────────────────────────────────────────────┐
+│ Domain lane (Layer A)                                        │
+│   senly = await createSenly(config) with SENLY_STUDIO=1      │
+│   writes → senly.<ns>.<op>()  (same endpoint tree the API    │
+│            serves — one business-logic implementation)       │
+│   reads  → ctx.internalAdapter.* (cursor paginated, typed)   │
+│ Infra lane (Layer B)                                         │
+│   SQL/introspection → the same pg/mysql2 pool from config    │
+│   jobs  → senly.$queues (BullMQ getJobs/counts)              │
+│   live  → SSE proxy to /events/stream + /logs/stream         │
+└──────────────────────────────────────────────────────────────┘
+  ▼
+Database (pg/mysql) · Redis (BullMQ) · Providers (Daraja) · Email/Storage
+```
+
+Boundary rules:
+
+1. **CLI → Studio server**: in-process, no child process (Drizzle/Prisma
+   precedent). Config loaded once and handed over; no IPC needed.
+2. **UI → server**: one JSON RPC surface (`/api/studio/*`), token-authed,
+   versioned envelope; SSE endpoints for events/logs. The UI never sees DB
+   credentials, Redis, or provider secrets.
+3. **Studio server → Senly**: `createSenly()` in the Studio process with
+   `SENLY_STUDIO=1` (already implemented in `init/base.ts:196-204` — skips
+   env validation for local developer sessions). One gap: `init()` also
+   starts BullMQ workers and repeatable schedulers
+   (`context/init.ts:149-161`), which Studio must NOT duplicate alongside
+   the host app — Phase 1 extends the `SENLY_STUDIO` flag to boot the
+   context (adapter, queues, endpoints) without workers/schedulers, so
+   Studio observes while the host app's own process operates.
+4. **Shutdown**: SIGINT/SIGTERM → server.close + SDK `$context` teardown;
+   exit code 1 on boot errors (Drizzle's `exit(0)` anti-pattern avoided).
+
+### Package architecture
+
+```
+packages/studio        → @senly/studio   (single package, drizzle-kit style)
+  src/cli.ts           bin: senly-studio (+ future `senly studio` delegation)
+  src/server/          config discovery, HTTP server, token auth, RPC routes
+  src/lanes/domain.ts  SDK embedding + internalAdapter reads
+  src/lanes/database/  introspection + SQL executor (pg, mysql)
+  src/lanes/jobs.ts    BullMQ inspection
+  ui/                  React app (reuses @senly/ui components), built and
+                       bundled into the package at build time
+```
+
+One package, not five. `@senly/studio` depends on `@senly/core` (embedded
+SDK) and `@senly/ui` (existing shadcn-style component library). Splitting
+out `studio-ui`/`studio-server` happens only when a second consumer exists
+(YAGNI — the brief's own rule). Installed standalone like drizzle-kit:
+`bunx @senly/studio` or as a devDependency with a script.
+
+---
+
+## E. Domain vs database operations (the critical decision)
+
+| Operation                                                                                                        | Path                                                      | Rationale                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create/update/delete customer, product, price, discount, subscription, invoice, checkout, payment intent, refund | **SDK callables** `senly.<ns>.<op>()`                     | identical code to the mounted API: validation, events, webhook fan-out, ledger writes all fire; `API behavior === Studio behavior`; actions appear in events/audit logs (Stripe property) |
+| List/detail reads                                                                                                | `ctx.internalAdapter.*`                                   | the typed read surface the API itself uses; cursor pagination built in                                                                                                                    |
+| Retry/replay webhook delivery                                                                                    | SDK `webhookDeliveries.replay` (+ expose event replay op) | business semantics, not row updates                                                                                                                                                       |
+| Job retry                                                                                                        | BullMQ `queue.retryJob` via `$queues`                     | job state is Redis-owned                                                                                                                                                                  |
+| Table browsing, row filtering                                                                                    | direct SQL (read)                                         | Layer B exists precisely for raw inspection                                                                                                                                               |
+| Table row editing, record create/delete/duplicate                                                                | direct SQL (write) via explorer                           | fenced lane, confirmations, read-only switch — a developer tool privilege, never a domain shortcut                                                                                        |
+| SQL console                                                                                                      | direct SQL with timeouts + cost gate                      | as above                                                                                                                                                                                  |
+
+Rule: **if a domain concept exists for the entity, Studio writes through it;
+raw SQL writes are confined to the Database lane and marked as such.** The
+UI badge ("domain operation" vs "raw database write") makes the lane visible.
+
+### Security model (first-class, minimal)
+
+- Bind `127.0.0.1` by default; `--host` exists but prints a warning.
+- Per-session random token: generated at boot, embedded in the auto-opened
+  URL and required as `x-studio-token` on every API call; Origin checked
+  against the Studio origin (fixes the Drizzle any-website-runs-SQL hole).
+- `--read-only`: SDK lane restricted to reads (Prisma's unused whitelist
+  idea, actually enforced), SQL executor pinned to a read-only session
+  (`default_transaction_read_only` / mysql equivalent).
+- Environment awareness: `NODE_ENV`-driven banner (persistent colored bar +
+  page badge) — Development/Test/Staging/Production; production requires
+  typing the app name to confirm, once per session.
+- Destructive confirmations: DELETE-class SDK ops, SQL DELETE/UPDATE/DROP/
+  TRUNCATE, row deletes in explorer.
+- No remote access story, no tunnel exposure (the cloudflare tunnel plugin
+  is for provider callbacks, not Studio).
+
+### Extensibility (design-for, don't build yet)
+
+The Studio server derives its resource tree from the **same sources the SDK
+already exposes**: `senly.$context.pluginEndpoints` (plugin RPC namespaces),
+`pluginSchemas` (plugin tables → explorer entries), `pluginEvents` (plugin
+event types → timeline/filters). A plugin contributing endpoints/tables/
+events therefore appears in Studio without a Studio-specific registry — the
+navigation is generated from the running instance, not hardcoded. Dedicated
+plugin-contributed _pages_ are explicitly out of scope until a real plugin
+needs one.
+
+---
+
+## F. MVP and phases
+
+**MVP = Phases 1-3** — the smallest Studio that is already valuable: launch,
+see money moving, debug webhooks, tail logs.
+
+| Phase | Deliverable                                                                                                    | Independently testable via                                                          |
+| ----- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1     | Launcher + server + shell: config discovery, token auth, port range, browser open, UI scaffold with env banner | `senly-studio` boots against a fixture config; token/origin checks verified by test |
+| 2     | Domain lane: overview counters, Customers list/detail/create/edit, events timeline component                   | vitest against embedded SDK + test DB                                               |
+| 3     | Payment Intents + Transactions + webhook deliveries (attempt view, retry) + SSE log/event tails                | same                                                                                |
+| 4     | Catalog: products/prices/discounts CRUD via SDK                                                                | same                                                                                |
+| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same                                                                                |
+| 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
+| 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
+| 8     | SQL console (timeouts, cost gate, history)                                                                     | same                                                                                |
+| 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                 |
+
+Ordering rationale: the domain lane is the differentiator and needs no new
+infrastructure (SDK + internalAdapter already exist); the database explorer
+and SQL console come later because they need per-dialect SQL work and carry
+the safety surface. Every phase lands as atomic `feat(studio): …` commits.
+
+---
+
+## Research sources
+
+- Drizzle: [drizzle-team/drizzle-orm](https://github.com/drizzle-team/drizzle-orm) (`drizzle-kit/src/serializer/studio.ts`, `src/cli/schema.ts`, `src/cli/connections.ts`, `src/cli/commands/utils.ts`, `src/utils/certs.ts`, `src/api.ts`)
+- Prisma classic: [prisma/prisma](https://github.com/prisma/prisma) `packages/cli/src/Studio.ts`; `@prisma/studio-server@0.511.0`, `@prisma/studio-pcw@0.511.0`, `@prisma/studio-common@0.511.0` tarballs
+- Prisma studio-core: [prisma/studio](https://github.com/prisma/studio) (`data/adapter.ts`, `data/executor.ts`, `data/query.ts`, `data/postgres-core/`, `Architecture/*.md`)
+- Supabase: [supabase/supabase](https://github.com/supabase/supabase) `apps/studio/` + `packages/pg-meta/`
+- Stripe: [dashboard basics](https://docs.stripe.com/dashboard/basics), [webhooks & retries](https://docs.stripe.com/webhooks), [developer dashboard](https://docs.stripe.com/development/dashboard), [Auchenberg: Stripe developer platform](https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1)
+- Senly internals: `packages/senly/src/{init/base.ts,types/context/index.ts,db/adapters/internal-adapter.ts,api/routes/,queue/,runtime/events.ts}`, `packages/logger/src/stream.ts`
