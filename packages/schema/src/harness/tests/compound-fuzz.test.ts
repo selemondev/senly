@@ -7,6 +7,7 @@
  * does not model triggers; live guard suites cover them.
  */
 import { describe, expect, it } from "vitest";
+
 import {
 	COMPOUND_OPTIONS,
 	generateCompoundSchema,
