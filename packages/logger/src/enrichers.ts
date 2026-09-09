@@ -1,4 +1,5 @@
 import type { WideEvent } from "evlog";
+
 import type { LogFields } from "./fields.js";
 import type { LogEnricher } from "./logger.js";
 

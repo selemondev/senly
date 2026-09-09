@@ -2,6 +2,33 @@
   "name": "@senly/std-env",
   "version": "0.0.0",
   "description": "Runtime-neutral environment, configuration, terminal, and logging helpers for Senly.",
+  "keywords": [
+    "env",
+    "environment",
+    "runtime",
+    "senly",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/std-env"
+  },
+  "files": [
+    "dist",
+    "src/index.ts",
+    "src/env.ts",
+    "src/color-depth.ts",
+    "src/logger.ts",
+    "LICENSE"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -18,20 +45,15 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src/index.ts",
-    "src/env.ts",
-    "src/color-depth.ts",
-    "src/logger.ts",
-    "LICENSE"
-  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
-    "lint": "biome check . --error-on-warnings",
+    "lint": "oxlint .",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
     "check": "bun run lint && bun run typecheck && bun run test",
@@ -40,30 +62,7 @@
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "senly",
-    "environment",
-    "env",
-    "runtime",
-    "typescript"
-  ],
-  "license": "MIT",
-  "author": {
-    "name": "Selemon Brahanu ( selemondev )"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/selemondev/senly.git",
-    "directory": "packages/std-env"
-  },
-  "bugs": {
-    "url": "https://github.com/selemondev/senly/issues"
-  },
   "devDependencies": {
-    "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"

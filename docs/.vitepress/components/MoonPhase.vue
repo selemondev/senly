@@ -14,5 +14,5 @@ const phase = phases[Math.floor(Math.random() * phases.length)];
 </script>
 
 <template>
-  <span :aria-label="phase.alt">{{ phase.emoji }}</span>
+	<span :aria-label="phase.alt">{{ phase.emoji }}</span>
 </template>

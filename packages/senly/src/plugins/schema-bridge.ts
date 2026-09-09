@@ -20,27 +20,29 @@
  * ("better-auth", "@senly/xero").
  */
 import type { SchemaPlugin, TableBuilder, TableIR } from "@senly/schema/engine";
+
 import { pluginIdToNamespace } from "./collect";
 import type { SenlyAnyPlugin } from "./types";
 
 export const pluginSchemasToSchemaPlugins = (
 	plugins: readonly SenlyAnyPlugin[],
 ): SchemaPlugin[] =>
-	plugins
-		.filter(
-			(plugin) =>
-				plugin.schema !== undefined &&
-				Object.keys(plugin.schema.tables ?? {}).length > 0,
-		)
-		.map((plugin) => ({
-			name: pluginIdToNamespace(plugin.id),
-			tables: () =>
-				// Manifest tables may be TableBuilders or hand-built TableIR; the
-				// compiler's own input validation accepts both. The cast confines
-				// the manifest's loose `Record<string, unknown>` typing to this
-				// boundary — exactly like the adapter casts in plugin link code.
-				(plugin.schema?.tables ?? {}) as unknown as Record<
-					string,
-					TableBuilder | TableIR
-				>,
-		}));
+	plugins.flatMap((plugin) =>
+		plugin.schema !== undefined &&
+		Object.keys(plugin.schema.tables ?? {}).length > 0
+			? [
+					{
+						name: pluginIdToNamespace(plugin.id),
+						tables: () =>
+							// Manifest tables may be TableBuilders or hand-built TableIR; the
+							// compiler's own input validation accepts both. The cast confines
+							// the manifest's loose `Record<string, unknown>` typing to this
+							// boundary — exactly like the adapter casts in plugin link code.
+							(plugin.schema?.tables ?? {}) as unknown as Record<
+								string,
+								TableBuilder | TableIR
+							>,
+					},
+				]
+			: [],
+	);

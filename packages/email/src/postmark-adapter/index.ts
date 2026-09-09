@@ -1,4 +1,5 @@
 import postmark from "postmark";
+
 import type {
 	EmailAdapter,
 	EmailAdapterOptions,

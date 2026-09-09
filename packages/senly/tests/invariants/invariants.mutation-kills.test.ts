@@ -14,6 +14,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+
 import { checkInvariants } from "@/core/invariants/index";
 import type {
 	InvoiceRow,

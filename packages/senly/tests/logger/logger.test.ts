@@ -20,6 +20,7 @@ import {
 } from "@senly/logger/stream";
 import { EventsEnum, PaymentProviders } from "@senly/shared";
 import { describe, expect, test } from "vitest";
+
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import type { SenlyPluginLogger } from "@/core/plugins";

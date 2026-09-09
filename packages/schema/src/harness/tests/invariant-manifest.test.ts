@@ -4,6 +4,7 @@
  * otherwise remove its own detection.
  */
 import { describe, expect, it } from "vitest";
+
 import { MANIFEST, RETIRED } from "@/harness/invariant-manifest";
 import { INVARIANTS, KNOWN_FINDINGS } from "@/harness/invariants";
 

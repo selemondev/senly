@@ -21,17 +21,13 @@ This is the only option that doesn't override your configuration if you provide 
 ## Example
 
 ```js
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    exclude: [
-      '**/node_modules/**',
-      '**/dist/**',
-      './temp/**',
-    ],
-  },
-})
+	test: {
+		exclude: ["**/node_modules/**", "**/dist/**", "./temp/**"],
+	},
+});
 ```
 
 ::: tip
@@ -50,4 +46,5 @@ export default defineConfig({
   },
 })
 ```
+
 :::

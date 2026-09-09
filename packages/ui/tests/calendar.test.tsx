@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { Calendar } from "../src/calendar";
 
 describe("Calendar", () => {

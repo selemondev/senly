@@ -1,10 +1,13 @@
 import { Buffer } from "node:buffer";
 import { timingSafeEqual } from "node:crypto";
+
 import * as z from "zod";
+
 import { runWithTransaction } from "@/core/context";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+
 import { betterAuthErrors } from "./errors";
 import { betterAuthEvents } from "./events";
 import {

@@ -1,4 +1,5 @@
 import type { WideEvent } from "evlog";
+
 import type { LogLevel } from "./fields.js";
 
 /** Head-sampling rates and tail-retention rules. Rates are percentages. */

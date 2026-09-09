@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import {
 	canTransitionBenefitFulfillment,
 	transitionBenefitFulfillment,

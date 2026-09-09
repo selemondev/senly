@@ -62,32 +62,32 @@ This release adds support for the new Vite 8 version. Additionally, Vitest now u
 To use tags, define them in your configuration file. Each tag requires a `name` and can optionally include test options that apply to every test marked with that tag. For the full list of available options, see [`tags`](/config/tags).
 
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    tags: [
-      {
-        name: 'db',
-        description: 'Tests for database queries.',
-        timeout: 60_000,
-      },
-      {
-        name: 'flaky',
-        description: 'Flaky CI tests.',
-        retry: process.env.CI ? 3 : 0,
-      },
-    ],
-  },
-})
+	test: {
+		tags: [
+			{
+				name: "db",
+				description: "Tests for database queries.",
+				timeout: 60_000,
+			},
+			{
+				name: "flaky",
+				description: "Flaky CI tests.",
+				retry: process.env.CI ? 3 : 0,
+			},
+		],
+	},
+});
 ```
 
 With this configuration, you can apply `flaky` and `db` tags to your tests:
 
 ```ts
-test('flaky database test', { tags: ['flaky', 'db'] }, () => {
-  // ...
-})
+test("flaky database test", { tags: ["flaky", "db"] }, () => {
+	// ...
+});
 ```
 
 The test has a timeout of 60 seconds and will be retried 3 times on CI because these options were specified in the configuration file for `db` and `flaky` tags.
@@ -123,15 +123,15 @@ By default, Vitest runs all code inside Vite's [module runner](https://vite.dev/
 Vitest 4.1 introduces [`experimental.viteModuleRunner`](/config/experimental#experimental-vitemodulerunner), which lets you disable the module runner entirely and run tests with native `import` instead:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      viteModuleRunner: false,
-    },
-  },
-})
+	test: {
+		experimental: {
+			viteModuleRunner: false,
+		},
+	},
+});
 ```
 
 With this flag, **no file transforms are applied** — your test files, source code, and setup files are executed by Node.js directly. This means faster startup, closer-to-production behavior, and issues like incorrect `__dirname` injection or silently passing imports of nonexistent exports are caught early.
@@ -152,22 +152,22 @@ Vitest 4.1 introduces [`browser.detailsPanelPosition`](/config/browser/detailspa
   <img alt="Vitest UI with details at the bottom" img-light src="/ui/light-ui-details-bottom.png">
   <img alt="Vitest UI with details at the bottom" img-dark src="/ui/dark-ui-details-bottom.png">
 
-  <sup>An example of UI with the details panel at the bottom.</sup>
+<sup>An example of UI with the details panel at the bottom.</sup>
 </center>
 
 This is especially useful on smaller screens, where switching to a bottom panel leaves more horizontal space for your app:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      enabled: true,
-      detailsPanelPosition: 'bottom', // or 'right'
-    },
-  },
-})
+	test: {
+		browser: {
+			enabled: true,
+			detailsPanelPosition: "bottom", // or 'right'
+		},
+	},
+});
 ```
 
 You can also switch this directly from the UI via the new layout toggle button.
@@ -180,7 +180,7 @@ Vitest 4.1 brings major improvements to the [Playwright Trace Viewer](/guide/bro
   <img alt="Trace Viewer showing the trace timeline and rendered component" img-light src="/trace-viewer-light.png">
   <img alt="Trace Viewer showing the trace timeline and rendered component" img-dark src="/trace-viewer-dark.png">
 
-  <sup>An example of trace view with `expect.element` assertion failure highlighted.</sup>
+<sup>An example of trace view with `expect.element` assertion failure highlighted.</sup>
 </center>
 
 Framework libraries are also integrating with the trace. For example, [`vitest-browser-react`](https://github.com/vitest-community/vitest-browser-react)'s `render()` utility now automatically appears in the trace with rendered element highlighted.
@@ -188,21 +188,21 @@ Framework libraries are also integrating with the trace. For example, [`vitest-b
 For custom annotations, the new [`page.mark`](/api/browser/context#mark) and [`locator.mark`](/api/browser/locators#mark) APIs let you add your own markers to the trace:
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.mark('before sign in')
-await page.getByRole('button', { name: 'Sign in' }).click()
-await page.mark('after sign in')
+await page.mark("before sign in");
+await page.getByRole("button", { name: "Sign in" }).click();
+await page.mark("after sign in");
 ```
 
 You can also group a whole flow under one named entry:
 
 ```ts
-await page.mark('sign in flow', async () => {
-  await page.getByRole('textbox', { name: 'Email' }).fill('john@example.com')
-  await page.getByRole('textbox', { name: 'Password' }).fill('secret')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-})
+await page.mark("sign in flow", async () => {
+	await page.getByRole("textbox", { name: "Email" }).fill("john@example.com");
+	await page.getByRole("textbox", { name: "Password" }).fill("secret");
+	await page.getByRole("button", { name: "Sign in" }).click();
+});
 ```
 
 Read more in the [Trace View guide](/guide/browser/trace-view).
@@ -212,51 +212,50 @@ Read more in the [Trace View guide](/guide/browser/trace-view).
 Vitest 4.1 introduces a new [`test.extend`](/guide/test-context) pattern that supports type inference. You can return a value from the factory instead of calling the `use` function — TypeScript infers the type of each fixture from its return value, so you don't need to declare types manually.
 
 ```ts
-import { test as baseTest } from 'vitest'
+import { test as baseTest } from "vitest";
 
 export const test = baseTest
-  // Simple value - type is inferred as { port: number; host: string }
-  .extend('config', { port: 3000, host: 'localhost' })
-  // Function fixture - type is inferred from return value
-  .extend('server', async ({ config }) => {
-    // TypeScript knows config is { port: number; host: string }
-    return `http://${config.host}:${config.port}`
-  })
+	// Simple value - type is inferred as { port: number; host: string }
+	.extend("config", { port: 3000, host: "localhost" })
+	// Function fixture - type is inferred from return value
+	.extend("server", async ({ config }) => {
+		// TypeScript knows config is { port: number; host: string }
+		return `http://${config.host}:${config.port}`;
+	});
 ```
 
 For fixtures that need setup or cleanup logic, use a function. The `onCleanup` callback registers teardown logic that runs after the fixture's scope ends:
 
 ```ts
-import { test as baseTest } from 'vitest'
+import { test as baseTest } from "vitest";
 
-export const test = baseTest
-  .extend('tempFile', async ({}, { onCleanup }) => {
-    const filePath = `/tmp/test-${Date.now()}.txt`
-    await fs.writeFile(filePath, 'test data')
+export const test = baseTest.extend("tempFile", async ({}, { onCleanup }) => {
+	const filePath = `/tmp/test-${Date.now()}.txt`;
+	await fs.writeFile(filePath, "test data");
 
-    // Register cleanup - runs after test completes
-    onCleanup(() => fs.unlink(filePath))
+	// Register cleanup - runs after test completes
+	onCleanup(() => fs.unlink(filePath));
 
-    return filePath
-  })
+	return filePath;
+});
 ```
 
 In addition to this, Vitest now passes down `file` and `worker` contexts to `beforeAll`, `afterAll` and `aroundAll` hooks:
 
 ```ts
-import { test as baseTest } from 'vitest'
+import { test as baseTest } from "vitest";
 
 const test = baseTest
-  .extend('config', { scope: 'file' }, () => loadConfig())
-  .extend('db', { scope: 'file' }, ({ config }) => createDatabase(config.port))
+	.extend("config", { scope: "file" }, () => loadConfig())
+	.extend("db", { scope: "file" }, ({ config }) => createDatabase(config.port));
 
 test.beforeAll(async ({ db }) => {
-  await db.migrateUsers()
-})
+	await db.migrateUsers();
+});
 
 test.afterAll(async ({ db }) => {
-  await db.deleteUsers()
-})
+	await db.deleteUsers();
+});
 ```
 
 ::: warning
@@ -268,29 +267,29 @@ This change could be considered breaking. Previously Vitest passed down undocume
 The new `aroundEach` hook registers a callback function that wraps around each test within the current suite. The callback receives a `runTest` function that **must** be called to run the test. The `aroundAll` hook works similarly, but is called for every suite, not every test.
 
 You should use `aroundEach` when your test needs to run **inside a context** that wraps around it, such as:
+
 - Wrapping tests in [AsyncLocalStorage](https://nodejs.org/api/async_context.html#class-asynclocalstorage) context
 - Wrapping tests with tracing spans
 - Database transactions
 
 ```ts
-import { test as baseTest } from 'vitest'
+import { test as baseTest } from "vitest";
 
-const test = baseTest
-  .extend('db', async ({}, { onCleanup }) => {
-    // db is created before `aroundEach` hook
-    const db = await createTestDatabase()
-    onCleanup(() => db.close())
-    return db
-  })
+const test = baseTest.extend("db", async ({}, { onCleanup }) => {
+	// db is created before `aroundEach` hook
+	const db = await createTestDatabase();
+	onCleanup(() => db.close());
+	return db;
+});
 
 test.aroundEach(async (runTest, { db }) => {
-  await db.transaction(runTest)
-})
+	await db.transaction(runTest);
+});
 
-test('insert user', async ({ db }) => {
-  // called inside a transaction
-  await db.insert({ name: 'Alice' })
-})
+test("insert user", async ({ db }) => {
+	// called inside a transaction
+	await db.insert({ name: "Alice" });
+});
 ```
 
 ## Helper for Better Stack Traces
@@ -300,15 +299,15 @@ When a test fails inside a shared utility function, the stack trace usually poin
 [`vi.defineHelper`](/api/vi#vi-definehelper) wraps a function so that Vitest removes its internals from the stack trace and points the error back to the call site instead:
 
 ```ts
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
 const assertPair = vi.defineHelper((a, b) => {
-  expect(a).toEqual(b) // 🙅‍♂️ error code block will NOT point to here
-})
+	expect(a).toEqual(b); // 🙅‍♂️ error code block will NOT point to here
+});
 
-test('example', () => {
-  assertPair('left', 'right') // 🙆 but point to here
-})
+test("example", () => {
+	assertPair("left", "right"); // 🙆 but point to here
+});
 ```
 
 This is especially useful for custom assertion libraries and reusable test utilities where the call site is more meaningful than the implementation.
@@ -326,13 +325,13 @@ vitest --detect-async-leaks
 Or in config:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    detectAsyncLeaks: true,
-  },
-})
+	test: {
+		detectAsyncLeaks: true,
+	},
+});
 ```
 
 When enabled, Vitest uses `node:async_hooks` to report leaked async resources with source locations. Since this adds runtime overhead, it is best used while debugging.
@@ -361,25 +360,28 @@ The built-in [`github-actions` reporter](/guide/reporters#github-actions-reporte
   <img alt="GitHub Actions Job Summary" img-dark src="/github-actions-job-summary-dark.png">
   <img alt="GitHub Actions Job Summary" img-light src="/github-actions-job-summary-light.png">
 
-  <sup>An example of the job summary with flaky test details.</sup>
+<sup>An example of the job summary with flaky test details.</sup>
 </center>
 
 The summary is enabled by default when running in GitHub Actions and writes to the path specified by `$GITHUB_STEP_SUMMARY`. No configuration is needed in most cases. To disable it or customize the output path:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: [
-      ['github-actions', {
-        jobSummary: {
-          enabled: false, // or set `outputPath` to customize where the summary is written
-        },
-      }],
-    ],
-  },
-})
+	test: {
+		reporters: [
+			[
+				"github-actions",
+				{
+					jobSummary: {
+						enabled: false, // or set `outputPath` to customize where the summary is written
+					},
+				},
+			],
+		],
+	},
+});
 ```
 
 ## New `agent` Reporter to Reduce Token Usage
@@ -399,9 +401,9 @@ If you configure custom reporters, the automatic detection is skipped, so add `'
 Previously, making a mock throw required wrapping the error in a function: `mockImplementation(() => { throw new Error(...) })`. The new [`mockThrow`](/api/mock#mockthrow) and [`mockThrowOnce`](/api/mock#mockthrowonce) methods make this more concise and readable:
 
 ```ts
-const myMockFn = vi.fn()
-myMockFn.mockThrow(new Error('error message'))
-myMockFn() // throws Error<'error message'>
+const myMockFn = vi.fn();
+myMockFn.mockThrow(new Error("error message"));
+myMockFn(); // throws Error<'error message'>
 ```
 
 ## Strict Mode in WebdriverIO and Preview
@@ -411,10 +413,10 @@ Locating elements is now strict by default in `webdriverio` and `preview`, match
 If a locator resolves to multiple elements, Vitest throws a "strict mode violation" instead of silently picking one. This helps catch ambiguous queries early:
 
 ```ts
-const button = page.getByRole('button')
+const button = page.getByRole("button");
 
-await button.click() // throws if multiple buttons match
-await button.click({ strict: false }) // opt out and return first match
+await button.click(); // throws if multiple buttons match
+await button.click({ strict: false }); // opt out and return first match
 ```
 
 ## Chai-style Mocking Assertions
@@ -422,16 +424,16 @@ await button.click({ strict: false }) // opt out and return first match
 Vitest already supports chai-style assertions like `eql`, `throw`, and `be`. This release extends that support to mock assertions, making it easier to migrate from Sinon-based test suites without rewriting every expectation:
 
 ```ts
-import { expect, vi } from 'vitest'
+import { expect, vi } from "vitest";
 
-const fn = vi.fn()
+const fn = vi.fn();
 
-fn('example')
+fn("example");
 
-expect(fn).to.have.been.called // expect(fn).toHaveBeenCalled()
-expect(fn).to.have.been.calledWith('example') // expect(fn).toHaveBeenCalledWith('example')
-expect(fn).to.have.returned // expect(fn).toHaveReturned()
-expect(fn).to.have.callCount(1) // expect(fn).toHaveBeenCalledTimes(1)
+expect(fn).to.have.been.called; // expect(fn).toHaveBeenCalled()
+expect(fn).to.have.been.calledWith("example"); // expect(fn).toHaveBeenCalledWith('example')
+expect(fn).to.have.returned; // expect(fn).toHaveReturned()
+expect(fn).to.have.callCount(1); // expect(fn).toHaveBeenCalledTimes(1)
 ```
 
 ## Coverage `ignore start/stop` Ignore Hints
@@ -443,26 +445,30 @@ Due to the community's request, we've now implemented it back ourselves and exte
 
 ```ts
 /* istanbul ignore start -- @preserve */
-if (parameter) { // [!code error]
-  console.log('Ignored') // [!code error]
+if (parameter) {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
-else { // [!code error]
-  console.log('Ignored') // [!code error]
+else {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 /* istanbul ignore stop -- @preserve */
 
-console.log('Included')
+console.log("Included");
 
 /* v8 ignore start -- @preserve */
-if (parameter) { // [!code error]
-  console.log('Ignored') // [!code error]
+if (parameter) {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
-else { // [!code error]
-  console.log('Ignored') // [!code error]
+else {
+	// [!code error]
+	console.log("Ignored"); // [!code error]
 } // [!code error]
 /* v8 ignore stop -- @preserve */
 
-console.log('Included')
+console.log("Included");
 ```
 
 See [Coverage | Ignoring Code](/guide/coverage.html#ignoring-code) for more examples.

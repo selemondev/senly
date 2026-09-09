@@ -1,5 +1,6 @@
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
+
 import { publicIdSchema } from "@/core/utils/public-id";
 
 const IntegerSchema = z.number().int();

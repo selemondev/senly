@@ -36,19 +36,19 @@ The `--prof` option does not work with `pool: 'threads'` due to `node:worker_thr
 To pass these options to Vitest's test runner, define `execArgv` in your Vitest configuration:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    fileParallelism: false,
-    execArgv: [
-      '--cpu-prof',
-      '--cpu-prof-dir=test-runner-profile',
-      '--heap-prof',
-      '--heap-prof-dir=test-runner-profile'
-    ],
-  },
-})
+	test: {
+		fileParallelism: false,
+		execArgv: [
+			"--cpu-prof",
+			"--cpu-prof-dir=test-runner-profile",
+			"--heap-prof",
+			"--heap-prof-dir=test-runner-profile",
+		],
+	},
+});
 ```
 
 After the tests have run there should be a `test-runner-profile/*.cpuprofile` and `test-runner-profile/*.heapprofile` files generated. See [Inspecting profiling records](#inspecting-profiling-records) for instructions how to analyze these files.
@@ -85,7 +85,8 @@ You can also use [Vitest UI](/guide/ui) to debug slowness caused by barrel file.
 The example below shows how importing files without barrel file reduces amount of transformed files by ~85%.
 
 ::: code-group
-``` [File tree]
+
+```[File tree]
 ├── src
 │   └── utils
 │       ├── currency.ts
@@ -99,15 +100,17 @@ The example below shows how importing files without barrel file reduces amount o
 │   └── formatters.test.ts
 └── vitest.config.ts
 ```
-```ts [example.test.ts]
-import { expect, test } from 'vitest'
-import { formatter } from '../src/utils' // [!code --]
-import { formatter } from '../src/utils/formatters' // [!code ++]
 
-test('formatter works', () => {
-  expect(formatter).not.toThrow()
-})
+```ts [example.test.ts]
+import { expect, test } from "vitest";
+import { formatter } from "../src/utils"; // [!code --]
+import { formatter } from "../src/utils/formatters"; // [!code ++]
+
+test("formatter works", () => {
+	expect(formatter).not.toThrow();
+});
 ```
+
 :::
 
 <img src="/module-graph-barrel-file.png" alt="Vitest UI demonstrating barrel file issues" />
@@ -122,17 +125,17 @@ To see how files are transformed, you can open the "Module Info" view in the UI:
 Some modules just take a long time to load. To identify which modules are the slowest, enable [`experimental.importDurations`](/config/experimental#experimental-importdurations) in your configuration:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    experimental: {
-      importDurations: {
-        print: true,
-      },
-    },
-  },
-})
+	test: {
+		experimental: {
+			importDurations: {
+				print: true,
+			},
+		},
+	},
+});
 ```
 
 This will print a breakdown of the slowest imports after your tests finish:
@@ -161,8 +164,8 @@ Many libraries ship multiple entry points. Importing the main entry point (which
 For example, `date-fns` re-exports hundreds of functions from its main entry point. Instead of importing from the top-level module, import directly from the specific function:
 
 ```ts
-import { format } from 'date-fns' // [!code --]
-import { format } from 'date-fns/format' // [!code ++]
+import { format } from "date-fns"; // [!code --]
+import { format } from "date-fns/format"; // [!code ++]
 ```
 
 ### Use `resolve.alias` to Redirect Imports
@@ -170,18 +173,21 @@ import { format } from 'date-fns/format' // [!code ++]
 If a dependency doesn't provide granular entry points, or if third-party code imports the heavy entry point, you can use [`resolve.alias`](https://vite.dev/config/shared-options#resolve-alias) to redirect imports to a lighter alternative:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  resolve: {
-    alias: [
-      {
-        find: /^date-fns$/,
-        replacement: join(dirname(require.resolve('date-fns/package.json')), 'index.cjs'),
-      },
-    ]
-  },
-})
+	resolve: {
+		alias: [
+			{
+				find: /^date-fns$/,
+				replacement: join(
+					dirname(require.resolve("date-fns/package.json")),
+					"index.cjs",
+				),
+			},
+		],
+	},
+});
 ```
 
 ### Use the Dependency Optimizer
@@ -189,20 +195,20 @@ export default defineConfig({
 Vitest can bundle external libraries into a single file using [`deps.optimizer`](/config/deps#deps-optimizer), which reduces the overhead of importing packages with many internal modules:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    deps: {
-      optimizer: {
-        ssr: {
-          enabled: true,
-          include: ['date-fns'],
-        },
-      },
-    },
-  },
-})
+	test: {
+		deps: {
+			optimizer: {
+				ssr: {
+					enabled: true,
+					include: ["date-fns"],
+				},
+			},
+		},
+	},
+});
 ```
 
 This is especially effective for UI libraries and packages with deep import trees. Use `optimizer.ssr` for `node`/`edge` environments and `optimizer.client` for `jsdom`/`happy-dom` environments.

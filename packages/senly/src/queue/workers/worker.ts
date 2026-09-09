@@ -20,6 +20,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
@@ -87,6 +88,7 @@ import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 import type { ApiVersion } from "@/core/utils/version";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,

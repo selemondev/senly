@@ -25,6 +25,7 @@
 
 import { ApiError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
@@ -39,6 +40,7 @@ import type { BenefitGrantResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
+
 import { createPaymentEndpoint } from "../..";
 
 type PortalRouteContext = {

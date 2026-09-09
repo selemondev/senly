@@ -1,5 +1,6 @@
 import type { ClientOptions } from "inboundemail";
 import { Inbound } from "inboundemail";
+
 import type {
 	EmailAdapter,
 	EmailAdapterOptions,

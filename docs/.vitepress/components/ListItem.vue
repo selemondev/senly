@@ -43,65 +43,89 @@ onMounted(async () => {
 </script>
 
 <template>
-  <li :style="color">
-    <div ref="el" class="icon-container">
-      <div class="icon-wrapper" :class="state ? 'flip' : ''">
-        <svg xmlns="http://www.w3.org/2000/svg" width="1.2em" height="1.2em" viewBox="0 0 32 32" class="icon-spinner">
-          <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="8 4" />
-        </svg>
-      </div>
-      <div class="icon-wrapper" :class="state === 2 ? '' : 'flip'">
-        <Icon icon="carbon:close-outline" class="icon-error" width="1.2em" height="1.2em" />
-      </div>
-      <div class="icon-wrapper" :class="state === 1 ? '' : 'flip'">
-        <Icon icon="carbon:checkmark-outline" class="icon-success" width="1.2em" height="1.2em" />
-      </div>
-    </div>
-    <div>
-      <slot />
-    </div>
-  </li>
+	<li :style="color">
+		<div ref="el" class="icon-container">
+			<div class="icon-wrapper" :class="state ? 'flip' : ''">
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					width="1.2em"
+					height="1.2em"
+					viewBox="0 0 32 32"
+					class="icon-spinner"
+				>
+					<circle
+						cx="16"
+						cy="16"
+						r="13"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-dasharray="8 4"
+					/>
+				</svg>
+			</div>
+			<div class="icon-wrapper" :class="state === 2 ? '' : 'flip'">
+				<Icon
+					icon="carbon:close-outline"
+					class="icon-error"
+					width="1.2em"
+					height="1.2em"
+				/>
+			</div>
+			<div class="icon-wrapper" :class="state === 1 ? '' : 'flip'">
+				<Icon
+					icon="carbon:checkmark-outline"
+					class="icon-success"
+					width="1.2em"
+					height="1.2em"
+				/>
+			</div>
+		</div>
+		<div>
+			<slot />
+		</div>
+	</li>
 </template>
 
 <style scoped>
 .icon-container {
-  position: relative;
-  width: 1.2em;
-  height: 1.2em;
-  flex: none;
-  margin-top: auto;
-  margin-bottom: auto;
-  vertical-align: middle;
+	position: relative;
+	width: 1.2em;
+	height: 1.2em;
+	flex: none;
+	margin-top: auto;
+	margin-bottom: auto;
+	vertical-align: middle;
 }
 
 .icon-wrapper {
-  position: absolute;
-  transition: all 300ms;
+	position: absolute;
+	transition: all 300ms;
 }
 
 .flip {
-  transform: rotateY(90deg);
+	transform: rotateY(90deg);
 }
 
 .icon-spinner {
-  animation: spin 1s linear infinite;
-  color: var(--vp-c-yellow-1);
+	animation: spin 1s linear infinite;
+	color: var(--vp-c-yellow-1);
 }
 
 .icon-error {
-  color: var(--vp-c-red-1);
+	color: var(--vp-c-red-1);
 }
 
 .icon-success {
-  color: var(--color-brand);
+	color: var(--color-brand);
 }
 
 @keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
 }
 </style>

@@ -1,5 +1,7 @@
 import { SenlyError } from "@senly/errors";
+
 import { getTables } from "@/core/db/get-tables";
+
 import type { SenlyOptions } from "../init";
 import type {
 	DBAdapter,

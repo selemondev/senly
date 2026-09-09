@@ -2,6 +2,7 @@ import { ApiError } from "@senly/errors";
 import type { Providers } from "@senly/shared";
 import { AgentOrderStatus, Currency, PaymentProviders } from "@senly/shared";
 import { describe, expect, test } from "vitest";
+
 import {
 	buildAgentQuoteSnapshot,
 	evaluateAgentAuthorizationPolicy,

@@ -1,3 +1,5 @@
+import type { Column } from "drizzle-orm";
+
 import type {
 	CompiledDrizzleSchema,
 	Dialect,
@@ -16,7 +18,7 @@ export type DatabaseConnection = object;
 export type DrizzleRow = Record<string, unknown>;
 
 /** A reference to a compiled Drizzle table object. */
-export type DrizzleTable = object;
+export type DrizzleTable = Record<string, Column>;
 
 /**
  * A chainable, awaitable Drizzle query builder. Modelled loosely on purpose:

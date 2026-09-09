@@ -4,6 +4,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menubar as MenubarPrimitive } from "@base-ui/react/menubar";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 const Menubar = forwardRef<

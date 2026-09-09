@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+
 import type { SenlyEndpointRegistry, SenlyWrappedEndpointTree } from "./types";
 
 export class EndpointRegistry implements SenlyEndpointRegistry {

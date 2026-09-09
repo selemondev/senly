@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { SENLY_BASE_ERROR_CODES } from "../src/base-error-codes.js";
 import { defineErrorCodes } from "../src/types/error-codes.js";
 

@@ -75,13 +75,13 @@ You can follow the design process in [#7069](https://github.com/vitest-dev/vites
 Rejoice! No more separate files to define your [workspace](/guide/projects) - specify an array of projects using the `workspace` field in your `vitest.config` file:
 
 ```jsx
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    workspace: ['packages/*'],
-  },
-})
+	test: {
+		workspace: ["packages/*"],
+	},
+});
 ```
 
 ## Multi-Browser Configuration
@@ -89,28 +89,28 @@ export default defineConfig({
 Vitest 3 introduces a more performant way to run your browser tests in different browsers or setups. Instead of using the workspace, you can define an array of [`instances`](/guide/browser/multiple-setups) to run your browser tests in different setups:
 
 ```jsx
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: 'playwright',
-      instances: [
-        {
-          browser: 'chromium',
-          launch: { devtools: true },
-        },
-        {
-          browser: 'firefox',
-          setupFiles: ['./setup.firefox.ts'],
-          provide: {
-            secret: 'my-secret',
-          },
-        },
-      ],
-    }
-  }
-})
+	test: {
+		browser: {
+			provider: "playwright",
+			instances: [
+				{
+					browser: "chromium",
+					launch: { devtools: true },
+				},
+				{
+					browser: "firefox",
+					setupFiles: ["./setup.firefox.ts"],
+					provide: {
+						secret: "my-secret",
+					},
+				},
+			],
+		},
+	},
+});
 ```
 
 The main advantage of `instances` over `workspace` is a better caching strategy - Vitest creates only a single Vite server to serve files, which are processed only once, independent of how many browsers you test.

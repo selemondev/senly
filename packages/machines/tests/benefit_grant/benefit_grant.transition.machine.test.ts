@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { BenefitGrantStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import {
 	canTransitionBenefitGrant,
 	transitionBenefitGrant,

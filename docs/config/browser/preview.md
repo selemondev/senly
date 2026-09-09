@@ -7,17 +7,17 @@ The `preview` provider's main functionality is to show tests in a real browser e
 To see your tests running in a real browser, you need to install the [`@vitest/browser-preview`](https://npmx.dev/package/@vitest/browser-preview) npm package and specify its `preview` export in the `test.browser.provider` property of your config:
 
 ```ts [vitest.config.js]
-import { preview } from '@vitest/browser-preview'
-import { defineConfig } from 'vitest/config'
+import { preview } from "@vitest/browser-preview";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: preview(),
-      instances: [{ browser: 'chromium' }]
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: preview(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
 
 This will open a new browser window using your default browser to run the tests. You can configure which browser to use by setting the `browser` property in the `instances` array. Vitest will try to open that browser automatically, but it might not work in some environments. In that case, you can manually open the provided URL in your desired browser.

@@ -20,26 +20,26 @@ override these defaults at the assertion level when needed for specific test cas
 :::
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      enabled: true,
-      expect: {
-        toMatchScreenshot: {
-          comparatorName: 'pixelmatch',
-          comparatorOptions: {
-            threshold: 0.2,
-            allowedMismatchedPixels: 100,
-          },
-          resolveScreenshotPath: ({ arg, browserName, ext, testFileName }) =>
-            `custom-screenshots/${testFileName}/${arg}-${browserName}${ext}`,
-        },
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			enabled: true,
+			expect: {
+				toMatchScreenshot: {
+					comparatorName: "pixelmatch",
+					comparatorOptions: {
+						threshold: 0.2,
+						allowedMismatchedPixels: 100,
+					},
+					resolveScreenshotPath: ({ arg, browserName, ext, testFileName }) =>
+						`custom-screenshots/${testFileName}/${arg}-${browserName}${ext}`,
+				},
+			},
+		},
+	},
+});
 ```
 
 [All options available in the `toMatchScreenshot` assertion](/api/browser/assertions#options)
@@ -71,15 +71,15 @@ receives an object with the following properties:
   without arguments this will be the auto-generated name.
 
   ```ts
-  test('calls `onClick`', () => {
-    expect(locator).toMatchScreenshot()
-    // arg = "calls-onclick-1"
-  })
+  test("calls `onClick`", () => {
+  	expect(locator).toMatchScreenshot();
+  	// arg = "calls-onclick-1"
+  });
 
-  expect(locator).toMatchScreenshot('foo/bar/baz.png')
+  expect(locator).toMatchScreenshot("foo/bar/baz.png");
   // arg = "foo/bar/baz"
 
-  expect(locator).toMatchScreenshot('../foo/bar/baz.png')
+  expect(locator).toMatchScreenshot("../foo/bar/baz.png");
   // arg = "foo/bar/baz"
   ```
 
@@ -133,7 +133,7 @@ For example, to group screenshots by browser:
 
 ```ts
 resolveScreenshotPath: ({ arg, browserName, ext, root, testFileName }) =>
-  `${root}/screenshots/${browserName}/${testFileName}/${arg}${ext}`
+	`${root}/screenshots/${browserName}/${testFileName}/${arg}${ext}`;
 ```
 
 ## browser.expect.toMatchScreenshot.resolveDiffPath
@@ -148,8 +148,15 @@ fail. Receives the same data object as
 For example, to store diffs in a subdirectory of attachments:
 
 ```ts
-resolveDiffPath: ({ arg, attachmentsDir, browserName, ext, root, testFileName }) =>
-  `${root}/${attachmentsDir}/screenshot-diffs/${testFileName}/${arg}-${browserName}${ext}`
+resolveDiffPath: ({
+	arg,
+	attachmentsDir,
+	browserName,
+	ext,
+	root,
+	testFileName,
+}) =>
+	`${root}/${attachmentsDir}/screenshot-diffs/${testFileName}/${arg}-${browserName}${ext}`;
 ```
 
 ## browser.expect.toMatchScreenshot.comparators
@@ -161,81 +168,83 @@ Register custom screenshot comparison algorithms, like [SSIM](https://en.wikiped
 To create a custom comparator, you need to register it in your config. If using TypeScript, declare its options in the `ScreenshotComparatorRegistry` interface.
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 // 1. Declare the comparator's options type
-declare module 'vitest/browser' {
-  interface ScreenshotComparatorRegistry {
-    myCustomComparator: {
-      sensitivity?: number
-      ignoreColors?: boolean
-    }
-  }
+declare module "vitest/browser" {
+	interface ScreenshotComparatorRegistry {
+		myCustomComparator: {
+			sensitivity?: number;
+			ignoreColors?: boolean;
+		};
+	}
 }
 
 // 2. Implement the comparator
 export default defineConfig({
-  test: {
-    browser: {
-      expect: {
-        toMatchScreenshot: {
-          comparators: {
-            myCustomComparator: async (
-              reference,
-              actual,
-              {
-                createDiff, // always provided by Vitest
-                sensitivity = 0.01,
-                ignoreColors = false,
-              }
-            ) => {
-              // ...algorithm implementation
-              return { pass, diff, message }
-            },
-          },
-        },
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			expect: {
+				toMatchScreenshot: {
+					comparators: {
+						myCustomComparator: async (
+							reference,
+							actual,
+							{
+								createDiff, // always provided by Vitest
+								sensitivity = 0.01,
+								ignoreColors = false,
+							},
+						) => {
+							// ...algorithm implementation
+							return { pass, diff, message };
+						},
+					},
+				},
+			},
+		},
+	},
+});
 ```
 
 Then use it in your tests:
 
 ```ts
 await expect(locator).toMatchScreenshot({
-  comparatorName: 'myCustomComparator',
-  comparatorOptions: {
-    sensitivity: 0.08,
-    ignoreColors: true,
-  },
-})
+	comparatorName: "myCustomComparator",
+	comparatorOptions: {
+		sensitivity: 0.08,
+		ignoreColors: true,
+	},
+});
 ```
 
 **Comparator Function Signature:**
 
 ```ts
 type Comparator<Options> = (
-  reference: {
-    metadata: { height: number; width: number }
-    data: TypedArray
-  },
-  actual: {
-    metadata: { height: number; width: number }
-    data: TypedArray
-  },
-  options: {
-    createDiff: boolean
-  } & Options
-) => Promise<{
-  pass: boolean
-  diff: TypedArray | null
-  message: string | null
-}> | {
-  pass: boolean
-  diff: TypedArray | null
-  message: string | null
-}
+	reference: {
+		metadata: { height: number; width: number };
+		data: TypedArray;
+	},
+	actual: {
+		metadata: { height: number; width: number };
+		data: TypedArray;
+	},
+	options: {
+		createDiff: boolean;
+	} & Options,
+) =>
+	| Promise<{
+			pass: boolean;
+			diff: TypedArray | null;
+			message: string | null;
+	  }>
+	| {
+			pass: boolean;
+			diff: TypedArray | null;
+			message: string | null;
+	  };
 ```
 
 The `reference` and `actual` images are decoded using the appropriate codec (currently only PNG). The `data` property is a flat `TypedArray` (`Buffer`, `Uint8Array`, or `Uint8ClampedArray`) containing pixel data in RGBA format:
@@ -256,11 +265,12 @@ The `options` parameter in `toMatchScreenshot()` is optional, so users might not
 
 ```ts
 myCustomComparator: (
-  reference,
-  actual,
-  { createDiff, threshold = 0.1, maxDiff = 100 },
+	reference,
+	actual,
+	{ createDiff, threshold = 0.1, maxDiff = 100 },
 ) => {
-  // ...comparison logic
-}
+	// ...comparison logic
+};
 ```
+
 :::

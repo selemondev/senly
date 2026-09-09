@@ -8,7 +8,7 @@ title: name | Config
 
 ```ts
 interface UserConfig {
-  name?: string | { label: string; color?: LabelColor }
+	name?: string | { label: string; color?: LabelColor };
 }
 ```
 
@@ -32,27 +32,30 @@ The displayed colors depend on your terminal’s color scheme. In the UI, colors
 ## Example
 
 ::: code-group
+
 ```js [string]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    name: 'unit',
-  },
-})
+	test: {
+		name: "unit",
+	},
+});
 ```
+
 ```js [object]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    name: {
-      label: 'unit',
-      color: 'blue',
-    },
-  },
-})
+	test: {
+		name: {
+			label: "unit",
+			color: "blue",
+		},
+	},
+});
 ```
+
 :::
 
 This property is mostly useful if you have several projects as it helps distinguish them in your terminal:
@@ -82,7 +85,7 @@ Vitest automatically assigns a name when none is provided. Resolution order:
 - If the project is specified by a config file or directory, Vitest uses the package.json's `name` field.
 - If there is no `package.json`, Vitest falls back to the project folder's basename.
 - If the project is defined inline in the `projects` array (an object), Vitest assigns a numeric name equal to that project's array index (0-based).
-:::
+  :::
 
 ::: warning
 Note that projects cannot have the same name. Vitest will throw an error during the config resolution.

@@ -23,31 +23,25 @@ The name of the tag. This is what you use in the `tags` option in tests.
 
 ```ts
 export default defineConfig({
-  test: {
-    tags: [
-      { name: 'unit' },
-      { name: 'e2e' },
-    ],
-  },
-})
+	test: {
+		tags: [{ name: "unit" }, { name: "e2e" }],
+	},
+});
 ```
 
 ::: tip
 If you are using TypeScript, you can enforce what tags are available by augmenting the `TestTags` type with a property that contains a union of strings (make sure this file is included by your `tsconfig`):
 
 ```ts [vitest.shims.ts]
-import 'vitest'
+import "vitest";
 
-declare module 'vitest' {
-  interface TestTags {
-    tags:
-      | 'frontend'
-      | 'backend'
-      | 'db'
-      | 'flaky'
-  }
+declare module "vitest" {
+	interface TestTags {
+		tags: "frontend" | "backend" | "db" | "flaky";
+	}
 }
 ```
+
 :::
 
 ## description
@@ -58,15 +52,15 @@ A human-readable description for the tag. This will be shown in UI and inside er
 
 ```ts
 export default defineConfig({
-  test: {
-    tags: [
-      {
-        name: 'slow',
-        description: 'Tests that take a long time to run.',
-      },
-    ],
-  },
-})
+	test: {
+		tags: [
+			{
+				name: "slow",
+				description: "Tests that take a long time to run.",
+			},
+		],
+	},
+});
 ```
 
 ## priority
@@ -78,21 +72,21 @@ Priority for merging options when multiple tags with the same options are applie
 
 ```ts
 export default defineConfig({
-  test: {
-    tags: [
-      {
-        name: 'flaky',
-        timeout: 30_000,
-        priority: 1, // higher priority
-      },
-      {
-        name: 'db',
-        timeout: 60_000,
-        priority: 2, // lower priority
-      },
-    ],
-  },
-})
+	test: {
+		tags: [
+			{
+				name: "flaky",
+				timeout: 30_000,
+				priority: 1, // higher priority
+			},
+			{
+				name: "db",
+				timeout: 60_000,
+				priority: 2, // lower priority
+			},
+		],
+	},
+});
 ```
 
 When a test has both tags, the `timeout` will be `30_000` because `flaky` has a higher priority.
@@ -110,37 +104,37 @@ Tags also cannot apply other [tags](/api/test#tags) via these options.
 ## Example
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    tags: [
-      {
-        name: 'unit',
-        description: 'Unit tests.',
-      },
-      {
-        name: 'e2e',
-        description: 'End-to-end tests.',
-        timeout: 60_000,
-      },
-      {
-        name: 'flaky',
-        description: 'Flaky tests that need retries.',
-        retry: process.env.CI ? 3 : 0,
-        priority: 1,
-      },
-      {
-        name: 'slow',
-        description: 'Slow tests.',
-        timeout: 120_000,
-      },
-      {
-        name: 'skip-ci',
-        description: 'Tests to skip in CI.',
-        skip: !!process.env.CI,
-      },
-    ],
-  },
-})
+	test: {
+		tags: [
+			{
+				name: "unit",
+				description: "Unit tests.",
+			},
+			{
+				name: "e2e",
+				description: "End-to-end tests.",
+				timeout: 60_000,
+			},
+			{
+				name: "flaky",
+				description: "Flaky tests that need retries.",
+				retry: process.env.CI ? 3 : 0,
+				priority: 1,
+			},
+			{
+				name: "slow",
+				description: "Slow tests.",
+				timeout: 120_000,
+			},
+			{
+				name: "skip-ci",
+				description: "Tests to skip in CI.",
+				skip: !!process.env.CI,
+			},
+		],
+	},
+});
 ```

@@ -6,6 +6,7 @@ import type {
 	KeyboardEvent,
 } from "react";
 import { forwardRef, useMemo, useRef } from "react";
+
 import { cn } from "../lib/utils";
 
 type InputOTPProps = Omit<ComponentPropsWithoutRef<"div">, "onChange"> & {

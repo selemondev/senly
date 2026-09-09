@@ -8,119 +8,135 @@ You can specify a path to your test runner with the `runner` option in your conf
 
 ```ts
 export interface VitestRunner {
-  /**
-   * First thing that's getting called before actually collecting and running tests.
-   */
-  onBeforeCollect?: (paths: string[]) => unknown
-  /**
-   * Called after collecting tests and before "onBeforeRun".
-   */
-  onCollected?: (files: File[]) => unknown
+	/**
+	 * First thing that's getting called before actually collecting and running tests.
+	 */
+	onBeforeCollect?: (paths: string[]) => unknown;
+	/**
+	 * Called after collecting tests and before "onBeforeRun".
+	 */
+	onCollected?: (files: File[]) => unknown;
 
-  /**
-   * Called when test runner should cancel next test runs.
-   * Runner should listen for this method and mark tests and suites as skipped in
-   * "onBeforeRunSuite" and "onBeforeRunTask" when called.
-   */
-  onCancel?: (reason: CancelReason) => unknown
+	/**
+	 * Called when test runner should cancel next test runs.
+	 * Runner should listen for this method and mark tests and suites as skipped in
+	 * "onBeforeRunSuite" and "onBeforeRunTask" when called.
+	 */
+	onCancel?: (reason: CancelReason) => unknown;
 
-  /**
-   * Called before running a single test. Doesn't have "result" yet.
-   */
-  onBeforeRunTask?: (test: Test) => unknown
-  /**
-   * Called before actually running the test function. Already has "result" with "state" and "startTime".
-   */
-  onBeforeTryTask?: (test: Test, options: { retry: number; repeats: number }) => unknown
-  /**
-   * Called after result and state are set.
-   */
-  onAfterRunTask?: (test: Test) => unknown
-  /**
-   * Called right after running the test function. Doesn't have new state yet. Will not be called, if the test function throws.
-   */
-  onAfterTryTask?: (test: Test, options: { retry: number; repeats: number }) => unknown
-  /**
-   * Called after the retry resolution happened. Unlike `onAfterTryTask`, the test now has a new state.
-   * All `after` hooks were also called by this point.
-   */
-  onAfterRetryTask?: (test: Test, options: { retry: number; repeats: number }) => unknown
+	/**
+	 * Called before running a single test. Doesn't have "result" yet.
+	 */
+	onBeforeRunTask?: (test: Test) => unknown;
+	/**
+	 * Called before actually running the test function. Already has "result" with "state" and "startTime".
+	 */
+	onBeforeTryTask?: (
+		test: Test,
+		options: { retry: number; repeats: number },
+	) => unknown;
+	/**
+	 * Called after result and state are set.
+	 */
+	onAfterRunTask?: (test: Test) => unknown;
+	/**
+	 * Called right after running the test function. Doesn't have new state yet. Will not be called, if the test function throws.
+	 */
+	onAfterTryTask?: (
+		test: Test,
+		options: { retry: number; repeats: number },
+	) => unknown;
+	/**
+	 * Called after the retry resolution happened. Unlike `onAfterTryTask`, the test now has a new state.
+	 * All `after` hooks were also called by this point.
+	 */
+	onAfterRetryTask?: (
+		test: Test,
+		options: { retry: number; repeats: number },
+	) => unknown;
 
-  /**
-   * Called before running a single suite. Doesn't have "result" yet.
-   */
-  onBeforeRunSuite?: (suite: Suite) => unknown
-  /**
-   * Called after running a single suite. Has state and result.
-   */
-  onAfterRunSuite?: (suite: Suite) => unknown
+	/**
+	 * Called before running a single suite. Doesn't have "result" yet.
+	 */
+	onBeforeRunSuite?: (suite: Suite) => unknown;
+	/**
+	 * Called after running a single suite. Has state and result.
+	 */
+	onAfterRunSuite?: (suite: Suite) => unknown;
 
-  /**
-   * If defined, will be called instead of usual Vitest suite partition and handling.
-   * "before" and "after" hooks will not be ignored.
-   */
-  runSuite?: (suite: Suite) => Promise<void>
-  /**
-   * If defined, will be called instead of usual Vitest handling. Useful, if you have your custom test function.
-   * "before" and "after" hooks will not be ignored.
-   */
-  runTask?: (test: TaskPopulated) => Promise<void>
+	/**
+	 * If defined, will be called instead of usual Vitest suite partition and handling.
+	 * "before" and "after" hooks will not be ignored.
+	 */
+	runSuite?: (suite: Suite) => Promise<void>;
+	/**
+	 * If defined, will be called instead of usual Vitest handling. Useful, if you have your custom test function.
+	 * "before" and "after" hooks will not be ignored.
+	 */
+	runTask?: (test: TaskPopulated) => Promise<void>;
 
-  /**
-   * Called, when a task is updated. The same as "onTaskUpdate" in a reporter, but this is running in the same thread as tests.
-   */
-  onTaskUpdate?: (task: [string, TaskResult | undefined, TaskMeta | undefined][]) => Promise<void>
+	/**
+	 * Called, when a task is updated. The same as "onTaskUpdate" in a reporter, but this is running in the same thread as tests.
+	 */
+	onTaskUpdate?: (
+		task: [string, TaskResult | undefined, TaskMeta | undefined][],
+	) => Promise<void>;
 
-  /**
-   * Called before running all tests in collected paths.
-   */
-  onBeforeRunFiles?: (files: File[]) => unknown
-  /**
-   * Called right after running all tests in collected paths.
-   */
-  onAfterRunFiles?: (files: File[]) => unknown
-  /**
-   * Called when new context for a test is defined. Useful, if you want to add custom properties to the context.
-   * If you only want to define custom context with a runner, consider using "beforeAll" in "setupFiles" instead.
-   */
-  extendTaskContext?: (context: TestContext) => TestContext
-  /**
-   * Called when certain files are imported. Can be called in two situations: to collect tests and to import setup files.
-   */
-  importFile: (filepath: string, source: VitestRunnerImportSource) => unknown
-  /**
-   * Function that is called when the runner attempts to get the value when `test.extend` is used with `{ injected: true }`
-   */
-  injectValue?: (key: string) => unknown
-  /**
-   * Publicly available configuration.
-   */
-  config: SerializedConfig
-  /**
-   * The name of the current pool. Can affect how stack trace is inferred on the server side.
-   */
-  pool?: string
+	/**
+	 * Called before running all tests in collected paths.
+	 */
+	onBeforeRunFiles?: (files: File[]) => unknown;
+	/**
+	 * Called right after running all tests in collected paths.
+	 */
+	onAfterRunFiles?: (files: File[]) => unknown;
+	/**
+	 * Called when new context for a test is defined. Useful, if you want to add custom properties to the context.
+	 * If you only want to define custom context with a runner, consider using "beforeAll" in "setupFiles" instead.
+	 */
+	extendTaskContext?: (context: TestContext) => TestContext;
+	/**
+	 * Called when certain files are imported. Can be called in two situations: to collect tests and to import setup files.
+	 */
+	importFile: (filepath: string, source: VitestRunnerImportSource) => unknown;
+	/**
+	 * Function that is called when the runner attempts to get the value when `test.extend` is used with `{ injected: true }`
+	 */
+	injectValue?: (key: string) => unknown;
+	/**
+	 * Publicly available configuration.
+	 */
+	config: SerializedConfig;
+	/**
+	 * The name of the current pool. Can affect how stack trace is inferred on the server side.
+	 */
+	pool?: string;
 }
 ```
 
 When initiating this class, Vitest passes down Vitest config, - you should expose it as a `config` property:
 
 ```ts [runner.ts]
-import type { RunnerTestFile, SerializedConfig, TestRunner, VitestTestRunner } from 'vitest'
+import type {
+	RunnerTestFile,
+	SerializedConfig,
+	TestRunner,
+	VitestTestRunner,
+} from "vitest";
 
 class CustomRunner extends TestRunner implements VitestTestRunner {
-  public config: SerializedConfig
+	public config: SerializedConfig;
 
-  constructor(config: SerializedConfig) {
-    this.config = config
-  }
+	constructor(config: SerializedConfig) {
+		this.config = config;
+	}
 
-  onAfterRunFiles(files: RunnerTestFile[]) {
-    console.log('finished running', files)
-  }
+	onAfterRunFiles(files: RunnerTestFile[]) {
+		console.log("finished running", files);
+	}
 }
 
-export default CustomRunner
+export default CustomRunner;
 ```
 
 ::: warning
@@ -130,11 +146,12 @@ Vitest also injects an instance of `ModuleRunner` from `vite/module-runner` as `
 
 ```ts
 export default class Runner {
-  async importFile(filepath: string) {
-    await this.moduleRunner.import(filepath)
-  }
+	async importFile(filepath: string) {
+		await this.moduleRunner.import(filepath);
+	}
 }
 ```
+
 :::
 
 ::: warning
@@ -157,28 +174,28 @@ Suites and tests are called `tasks` internally. Vitest runner initiates a `File`
 
 ```ts
 interface File extends Suite {
-  /**
-   * The name of the pool that the file belongs to.
-   * @default 'forks'
-   */
-  pool?: string
-  /**
-   * The path to the file in UNIX format.
-   */
-  filepath: string
-  /**
-   * The name of the test project the file belongs to.
-   */
-  projectName: string | undefined
-  /**
-   * The time it took to collect all tests in the file.
-   * This time also includes importing all the file dependencies.
-   */
-  collectDuration?: number
-  /**
-   * The time it took to import the setup file.
-   */
-  setupDuration?: number
+	/**
+	 * The name of the pool that the file belongs to.
+	 * @default 'forks'
+	 */
+	pool?: string;
+	/**
+	 * The path to the file in UNIX format.
+	 */
+	filepath: string;
+	/**
+	 * The name of the test project the file belongs to.
+	 */
+	projectName: string | undefined;
+	/**
+	 * The time it took to collect all tests in the file.
+	 * This time also includes importing all the file dependencies.
+	 */
+	collectDuration?: number;
+	/**
+	 * The time it took to import the setup file.
+	 */
+	setupDuration?: number;
 }
 ```
 
@@ -186,15 +203,15 @@ Every suite has a `tasks` property that is populated during collection phase. It
 
 ```ts
 interface Suite extends TaskBase {
-  type: 'suite'
-  /**
-   * File task. It's the root task of the file.
-   */
-  file: File
-  /**
-   * An array of tasks that are part of the suite.
-   */
-  tasks: Task[]
+	type: "suite";
+	/**
+	 * File task. It's the root task of the file.
+	 */
+	file: File;
+	/**
+	 * An array of tasks that are part of the suite.
+	 */
+	tasks: Task[];
 }
 ```
 
@@ -202,27 +219,27 @@ Every task has a `suite` property that references a suite it is located in. If `
 
 ```ts
 interface Test<ExtraContext = object> extends TaskBase {
-  type: 'test'
-  /**
-   * Test context that will be passed to the test function.
-   */
-  context: TestContext & ExtraContext
-  /**
-   * File task. It's the root task of the file.
-   */
-  file: File
-  /**
-   * Whether the task was skipped by calling `context.skip()`.
-   */
-  pending?: boolean
-  /**
-   * Whether the task should succeed if it fails. If the task fails, it will be marked as passed.
-   */
-  fails?: boolean
-  /**
-   * Store promises (from async expects) to wait for them before finishing the test
-   */
-  promises?: Promise<any>[]
+	type: "test";
+	/**
+	 * Test context that will be passed to the test function.
+	 */
+	context: TestContext & ExtraContext;
+	/**
+	 * File task. It's the root task of the file.
+	 */
+	file: File;
+	/**
+	 * Whether the task was skipped by calling `context.skip()`.
+	 */
+	pending?: boolean;
+	/**
+	 * Whether the task should succeed if it fails. If the task fails, it will be marked as passed.
+	 */
+	fails?: boolean;
+	/**
+	 * Store promises (from async expects) to wait for them before finishing the test
+	 */
+	promises?: Promise<any>[];
 }
 ```
 
@@ -230,45 +247,47 @@ Every task can have a `result` field. Suites can only have this field if an erro
 
 ```ts
 export interface TaskResult {
-  /**
-   * State of the task. Inherits the `task.mode` during collection.
-   * When the task has finished, it will be changed to `pass` or `fail`.
-   * - **pass**: task ran successfully
-   * - **fail**: task failed
-   */
-  state: TaskState
-  /**
-   * Errors that occurred during the task execution. It is possible to have several errors
-   * if `expect.soft()` failed multiple times.
-   */
-  errors?: TestError[]
-  /**
-   * How long in milliseconds the task took to run.
-   */
-  duration?: number
-  /**
-   * Time in milliseconds when the task started running.
-   */
-  startTime?: number
-  /**
-   * Heap size in bytes after the task finished.
-   * Only available if `logHeapUsage` option is set and `process.memoryUsage` is defined.
-   */
-  heap?: number
-  /**
-   * State of related to this task hooks. Useful during reporting.
-   */
-  hooks?: Partial<Record<'afterAll' | 'beforeAll' | 'beforeEach' | 'afterEach', TaskState>>
-  /**
-   * The amount of times the task was retried. The task is retried only if it
-   * failed and `retry` option is set.
-   */
-  retryCount?: number
-  /**
-   * The amount of times the task was repeated. The task is repeated only if
-   * `repeats` option is set. This number also contains `retryCount`.
-   */
-  repeatCount?: number
+	/**
+	 * State of the task. Inherits the `task.mode` during collection.
+	 * When the task has finished, it will be changed to `pass` or `fail`.
+	 * - **pass**: task ran successfully
+	 * - **fail**: task failed
+	 */
+	state: TaskState;
+	/**
+	 * Errors that occurred during the task execution. It is possible to have several errors
+	 * if `expect.soft()` failed multiple times.
+	 */
+	errors?: TestError[];
+	/**
+	 * How long in milliseconds the task took to run.
+	 */
+	duration?: number;
+	/**
+	 * Time in milliseconds when the task started running.
+	 */
+	startTime?: number;
+	/**
+	 * Heap size in bytes after the task finished.
+	 * Only available if `logHeapUsage` option is set and `process.memoryUsage` is defined.
+	 */
+	heap?: number;
+	/**
+	 * State of related to this task hooks. Useful during reporting.
+	 */
+	hooks?: Partial<
+		Record<"afterAll" | "beforeAll" | "beforeEach" | "afterEach", TaskState>
+	>;
+	/**
+	 * The amount of times the task was retried. The task is retried only if it
+	 * failed and `retry` option is set.
+	 */
+	retryCount?: number;
+	/**
+	 * The amount of times the task was repeated. The task is repeated only if
+	 * `repeats` option is set. This number also contains `retryCount`.
+	 */
+	repeatCount?: number;
 }
 ```
 
@@ -279,54 +298,49 @@ Vitest exposes `createTaskCollector` utility to create your own `test` method. I
 A task is an object that is part of a suite. It is automatically added to the current suite with a `suite.task` method:
 
 ```js [custom.js]
-export { afterAll, beforeAll, describe, TestRunner } from 'vitest'
+export { afterAll, beforeAll, describe, TestRunner } from "vitest";
 
 // this function will be called during collection phase:
 // don't call function handler here, add it to suite tasks
 // with "getCurrentSuite().task()" method
 // note: createTaskCollector provides support for "todo"/"each"/...
 export const myCustomTask = TestRunner.createTaskCollector(
-  function (name, fn, timeout) {
-    TestRunner.getCurrentSuite().task(name, {
-      ...this, // so "todo"/"skip"/... is tracked correctly
-      meta: {
-        customPropertyToDifferentiateTask: true
-      },
-      handler: fn,
-      timeout,
-    })
-  }
-)
+	function (name, fn, timeout) {
+		TestRunner.getCurrentSuite().task(name, {
+			...this, // so "todo"/"skip"/... is tracked correctly
+			meta: {
+				customPropertyToDifferentiateTask: true,
+			},
+			handler: fn,
+			timeout,
+		});
+	},
+);
 ```
 
 ```js [tasks.test.js]
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  myCustomTask
-} from './custom.js'
-import { gardener } from './gardener.js'
+import { afterAll, beforeAll, describe, myCustomTask } from "./custom.js";
+import { gardener } from "./gardener.js";
 
-describe('take care of the garden', () => {
-  beforeAll(() => {
-    gardener.putWorkingClothes()
-  })
+describe("take care of the garden", () => {
+	beforeAll(() => {
+		gardener.putWorkingClothes();
+	});
 
-  myCustomTask('weed the grass', () => {
-    gardener.weedTheGrass()
-  })
-  myCustomTask.todo('mow the lawn', () => {
-    gardener.mowerTheLawn()
-  })
-  myCustomTask('water flowers', () => {
-    gardener.waterFlowers()
-  })
+	myCustomTask("weed the grass", () => {
+		gardener.weedTheGrass();
+	});
+	myCustomTask.todo("mow the lawn", () => {
+		gardener.mowerTheLawn();
+	});
+	myCustomTask("water flowers", () => {
+		gardener.waterFlowers();
+	});
 
-  afterAll(() => {
-    gardener.goHome()
-  })
-})
+	afterAll(() => {
+		gardener.goHome();
+	});
+});
 ```
 
 ```bash

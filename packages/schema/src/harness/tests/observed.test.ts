@@ -3,6 +3,7 @@
  * drift comparator so it cannot silently ignore those differences.
  */
 import { describe, expect, it } from "vitest";
+
 import type { Observed } from "@/harness/oracle/observed";
 import {
 	canonicalType,

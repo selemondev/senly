@@ -7,7 +7,7 @@ outline: deep
 Vitest provides utility functions to help you out through its `vi` helper. You can access it globally (when [globals configuration](/config/globals) is enabled), or import it from `vitest` directly:
 
 ```js
-import { vi } from 'vitest'
+import { vi } from "vitest";
 ```
 
 ## Mock Modules
@@ -18,21 +18,18 @@ This section describes the API that you can use when [mocking a module](/guide/m
 
 ```ts
 interface MockOptions {
-  spy?: boolean
+	spy?: boolean;
 }
 
 interface MockFactory<T> {
-  (importOriginal: () => T): unknown
+	(importOriginal: () => T): unknown;
 }
 
-function mock(
-  path: string,
-  factory?: MockOptions | MockFactory<unknown>
-): void
+function mock(path: string, factory?: MockOptions | MockFactory<unknown>): void;
 function mock<T>(
-  module: Promise<T>,
-  factory?: MockOptions | MockFactory<T>
-): void
+	module: Promise<T>,
+	factory?: MockOptions | MockFactory<T>,
+): void;
 ```
 
 Substitutes all imported modules from provided `path` with another module. You can use configured Vite aliases inside a path. The call to `vi.mock` is hoisted, so it doesn't matter where you call it. It will always be executed before all imports. If you need to reference some variables outside of its scope, you can define them inside [`vi.hoisted`](#vi-hoisted) and reference them inside `vi.mock`.
@@ -54,36 +51,36 @@ Unlike in `jest`, the factory can be asynchronous. You can use [`vi.importActual
 You can also provide an object with a `spy` property instead of a factory function. If `spy` is `true`, then Vitest will automock the module as usual, but it won't override the implementation of exports. This is useful if you just want to assert that the exported method was called correctly by another method.
 
 ```ts
-import { calculator } from './src/calculator.ts'
+import { calculator } from "./src/calculator.ts";
 
-vi.mock('./src/calculator.ts', { spy: true })
+vi.mock("./src/calculator.ts", { spy: true });
 
 // calls the original implementation,
 // but allows asserting the behaviour later
-const result = calculator(1, 2)
+const result = calculator(1, 2);
 
-expect(result).toBe(3)
-expect(calculator).toHaveBeenCalledWith(1, 2)
-expect(calculator).toHaveReturnedWith(3)
+expect(result).toBe(3);
+expect(calculator).toHaveBeenCalledWith(1, 2);
+expect(calculator).toHaveReturnedWith(3);
 ```
 
 Vitest also supports a module promise instead of a string in the `vi.mock` and `vi.doMock` methods for better IDE support. When the file is moved, the path will be updated, and `importOriginal` inherits the type automatically. Using this signature will also enforce factory return type to be compatible with the original module (keeping exports optional).
 
 ```ts twoslash
 // @filename: ./path/to/module.js
-export declare function total(...numbers: number[]): number
+export declare function total(...numbers: number[]): number;
 // @filename: test.js
-import { vi } from 'vitest'
+import { vi } from "vitest";
 // ---cut---
-vi.mock(import('./path/to/module.js'), async (importOriginal) => {
-  const mod = await importOriginal() // type is inferred
-  //    ^?
-  return {
-    ...mod,
-    // replace some exports
-    total: vi.fn(),
-  }
-})
+vi.mock(import("./path/to/module.js"), async (importOriginal) => {
+	const mod = await importOriginal(); // type is inferred
+	//    ^?
+	return {
+		...mod,
+		// replace some exports
+		total: vi.fn(),
+	};
+});
 ```
 
 Under the hood, Vitest still operates on a string and not a module object.
@@ -102,39 +99,41 @@ If you need to use variables inside the factory, try [`vi.doMock`](#vi-domock). 
 You can also reference variables defined by `vi.hoisted` method if it was declared before `vi.mock`:
 
 ```ts
-import { namedExport } from './path/to/module.js'
+import { namedExport } from "./path/to/module.js";
 
 const mocks = vi.hoisted(() => {
-  return {
-    namedExport: vi.fn(),
-  }
-})
+	return {
+		namedExport: vi.fn(),
+	};
+});
 
-vi.mock('./path/to/module.js', () => {
-  return {
-    namedExport: mocks.namedExport,
-  }
-})
+vi.mock("./path/to/module.js", () => {
+	return {
+		namedExport: mocks.namedExport,
+	};
+});
 
-vi.mocked(namedExport).mockReturnValue(100)
+vi.mocked(namedExport).mockReturnValue(100);
 
-expect(namedExport()).toBe(100)
-expect(namedExport).toBe(mocks.namedExport)
+expect(namedExport()).toBe(100);
+expect(namedExport).toBe(mocks.namedExport);
 ```
+
 :::
 
 ::: warning
 If you are mocking a module with default export, you will need to provide a `default` key within the returned factory function object. This is an ES module-specific caveat; therefore, `jest` documentation may differ as `jest` uses CommonJS modules. For example,
 
 ```ts
-vi.mock('./path/to/module.js', () => {
-  return {
-    default: { myDefaultKey: vi.fn() },
-    namedExport: vi.fn(),
-    // etc...
-  }
-})
+vi.mock("./path/to/module.js", () => {
+	return {
+		default: { myDefaultKey: vi.fn() },
+		namedExport: vi.fn(),
+		// etc...
+	};
+});
 ```
+
 :::
 
 If there is a `__mocks__` folder alongside a file that you are mocking, and the factory is not provided, Vitest will try to find a file with the same name in the `__mocks__` subfolder and use it as an actual module. If you are mocking a dependency, Vitest will try to find a `__mocks__` folder in the [root](/config/root) of the project (default is `process.cwd()`). You can tell Vitest where the dependencies are located through the [`deps.moduleDirectories`](/config/deps#deps-moduledirectories) config option.
@@ -155,18 +154,18 @@ For example, you have this file structure:
 If you call `vi.mock` in a test file without a factory or options provided, it will find a file in the `__mocks__` folder to use as a module:
 
 ```ts [increment.test.js]
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
 // axios is a default export from `__mocks__/axios.js`
-import axios from 'axios'
+import axios from "axios";
 
 // increment is a named export from `src/__mocks__/increment.js`
-import { increment } from '../increment.js'
+import { increment } from "../increment.js";
 
-vi.mock('axios')
-vi.mock('../increment.js')
+vi.mock("axios");
+vi.mock("../increment.js");
 
-axios.get(`/apples/${increment(1)}`)
+axios.get(`/apples/${increment(1)}`);
 ```
 
 ::: warning
@@ -179,13 +178,13 @@ If there is no `__mocks__` folder or a factory provided, Vitest will import the 
 
 ```ts
 function doMock(
-  path: string,
-  factory?: MockOptions | MockFactory<unknown>
-): Disposable
+	path: string,
+	factory?: MockOptions | MockFactory<unknown>,
+): Disposable;
 function doMock<T>(
-  module: Promise<T>,
-  factory?: MockOptions | MockFactory<T>
-): Disposable
+	module: Promise<T>,
+	factory?: MockOptions | MockFactory<T>,
+): Disposable;
 ```
 
 The same as [`vi.mock`](#vi-mock), but it's not hoisted to the top of the file, so you can reference variables in the global file scope. The next [dynamic import](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/import) of the module will be mocked.
@@ -194,72 +193,71 @@ The same as [`vi.mock`](#vi-mock), but it's not hoisted to the top of the file, 
 This will not mock modules that were imported before this was called. Don't forget that all static imports in ESM are always [hoisted](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import#hoisting), so putting this before static import will not force it to be called before the import:
 
 ```ts
-vi.doMock('./increment.js') // this will be called _after_ the import statement
+vi.doMock("./increment.js"); // this will be called _after_ the import statement
 
-import { increment } from './increment.js'
+import { increment } from "./increment.js";
 ```
+
 :::
 
 ```ts [increment.js]
 export function increment(number) {
-  return number + 1
+	return number + 1;
 }
 ```
 
 ```ts [increment.test.js]
-import { beforeEach, test } from 'vitest'
-import { increment } from './increment.js'
+import { beforeEach, test } from "vitest";
+import { increment } from "./increment.js";
 
 // the module is not mocked, because vi.doMock is not called yet
-increment(1) === 2
+increment(1) === 2;
 
-let mockedIncrement = 100
+let mockedIncrement = 100;
 
 beforeEach(() => {
-  // you can access variables inside a factory
-  vi.doMock('./increment.js', () => ({ increment: () => ++mockedIncrement }))
-})
+	// you can access variables inside a factory
+	vi.doMock("./increment.js", () => ({ increment: () => ++mockedIncrement }));
+});
 
-test('importing the next module imports mocked one', async () => {
-  // original import WAS NOT MOCKED, because vi.doMock is evaluated AFTER imports
-  expect(increment(1)).toBe(2)
-  const { increment: mockedIncrement } = await import('./increment.js')
-  // new dynamic import returns mocked module
-  expect(mockedIncrement(1)).toBe(101)
-  expect(mockedIncrement(1)).toBe(102)
-  expect(mockedIncrement(1)).toBe(103)
-})
+test("importing the next module imports mocked one", async () => {
+	// original import WAS NOT MOCKED, because vi.doMock is evaluated AFTER imports
+	expect(increment(1)).toBe(2);
+	const { increment: mockedIncrement } = await import("./increment.js");
+	// new dynamic import returns mocked module
+	expect(mockedIncrement(1)).toBe(101);
+	expect(mockedIncrement(1)).toBe(102);
+	expect(mockedIncrement(1)).toBe(103);
+});
 ```
 
 ::: tip
 In environments that support [Explicit Resource Management](https://github.com/tc39/proposal-explicit-resource-management), you can use `using` on the value returned from `vi.doMock()` to automatically call [`vi.doUnmock()`](#vi-dounmock) on the mocked module when the containing block is exited. This is especially useful when mocking a dynamically imported module for a single test case.
 
 ```ts
-it('uses a mocked version of my-module', () => {
-  using _mockDisposable = vi.doMock('my-module')
+it("uses a mocked version of my-module", () => {
+	using _mockDisposable = vi.doMock("my-module");
 
-  const myModule = await import('my-module') // mocked
+	const myModule = await import("my-module"); // mocked
 
-  // my-module is restored here
-})
+	// my-module is restored here
+});
 
-it('uses the normal version of my-module again', () => {
-  const myModule = await import('my-module') // not mocked
-})
+it("uses the normal version of my-module again", () => {
+	const myModule = await import("my-module"); // not mocked
+});
 ```
+
 :::
 
 ### vi.mocked
 
 ```ts
+function mocked<T>(object: T, deep?: boolean): MaybeMockedDeep<T>;
 function mocked<T>(
-  object: T,
-  deep?: boolean
-): MaybeMockedDeep<T>
-function mocked<T>(
-  object: T,
-  options?: { partial?: boolean; deep?: boolean }
-): MaybePartiallyMockedDeep<T>
+	object: T,
+	options?: { partial?: boolean; deep?: boolean },
+): MaybePartiallyMockedDeep<T>;
 ```
 
 Type helper for TypeScript. Just returns the object that was passed.
@@ -268,62 +266,67 @@ When `partial` is `true` it will expect a `Partial<T>` as a return value. By def
 
 ```ts [example.ts]
 export function add(x: number, y: number): number {
-  return x + y
+	return x + y;
 }
 
 export function fetchSomething(): Promise<Response> {
-  return fetch('https://vitest.dev/')
+	return fetch("https://vitest.dev/");
 }
 
-export function getUser(): { name: string; address: { city: string; zip: string } } {
-  return { name: 'John', address: { city: 'New York', zip: '10001' } }
+export function getUser(): {
+	name: string;
+	address: { city: string; zip: string };
+} {
+	return { name: "John", address: { city: "New York", zip: "10001" } };
 }
 ```
 
 ```ts [example.test.ts]
-import * as example from './example'
+import * as example from "./example";
 
-vi.mock('./example')
+vi.mock("./example");
 
-test('1 + 1 equals 10', async () => {
-  vi.mocked(example.add).mockReturnValue(10)
-  expect(example.add(1, 1)).toBe(10)
-})
+test("1 + 1 equals 10", async () => {
+	vi.mocked(example.add).mockReturnValue(10);
+	expect(example.add(1, 1)).toBe(10);
+});
 
-test('mock return value with only partially correct typing', async () => {
-  vi.mocked(example.fetchSomething).mockResolvedValue(new Response('hello'))
-  vi.mocked(example.fetchSomething, { partial: true }).mockResolvedValue({ ok: false })
-  // vi.mocked(example.someFn).mockResolvedValue({ ok: false }) // this is a type error
-})
+test("mock return value with only partially correct typing", async () => {
+	vi.mocked(example.fetchSomething).mockResolvedValue(new Response("hello"));
+	vi.mocked(example.fetchSomething, { partial: true }).mockResolvedValue({
+		ok: false,
+	});
+	// vi.mocked(example.someFn).mockResolvedValue({ ok: false }) // this is a type error
+});
 
-test('mock return value with deep partial typing', async () => {
-  vi.mocked(example.getUser, { partial: true, deep: true }).mockReturnValue({
-    address: { city: 'Los Angeles' },
-  })
-  expect(example.getUser().address.city).toBe('Los Angeles')
-})
+test("mock return value with deep partial typing", async () => {
+	vi.mocked(example.getUser, { partial: true, deep: true }).mockReturnValue({
+		address: { city: "Los Angeles" },
+	});
+	expect(example.getUser().address.city).toBe("Los Angeles");
+});
 ```
 
 ### vi.importActual
 
 ```ts
-function importActual<T>(path: string): Promise<T>
+function importActual<T>(path: string): Promise<T>;
 ```
 
 Imports module, bypassing all checks if it should be mocked. Can be useful if you want to mock module partially.
 
 ```ts
-vi.mock('./example.js', async () => {
-  const originalModule = await vi.importActual('./example.js')
+vi.mock("./example.js", async () => {
+	const originalModule = await vi.importActual("./example.js");
 
-  return { ...originalModule, get: vi.fn() }
-})
+	return { ...originalModule, get: vi.fn() };
+});
 ```
 
 ### vi.importMock
 
 ```ts
-function importMock<T>(path: string): Promise<MaybeMockedDeep<T>>
+function importMock<T>(path: string): Promise<MaybeMockedDeep<T>>;
 ```
 
 Imports a module with all of its properties (including nested properties) mocked. Follows the same rules that [`vi.mock`](#vi-mock) does. For the rules applied, see [algorithm](/guide/mocking/modules#automocking-algorithm).
@@ -331,7 +334,7 @@ Imports a module with all of its properties (including nested properties) mocked
 ### vi.unmock
 
 ```ts
-function unmock(path: string | Promise<Module>): void
+function unmock(path: string | Promise<Module>): void;
 ```
 
 Removes module from the mocked registry. All calls to import will return the original module even if it was mocked before. This call is hoisted to the top of the file, so it will only unmock modules that were defined in `setupFiles`, for example.
@@ -339,71 +342,71 @@ Removes module from the mocked registry. All calls to import will return the ori
 ### vi.doUnmock
 
 ```ts
-function doUnmock(path: string | Promise<Module>): void
+function doUnmock(path: string | Promise<Module>): void;
 ```
 
 The same as [`vi.unmock`](#vi-unmock), but is not hoisted to the top of the file. The next import of the module will import the original module instead of the mock. This will not unmock previously imported modules.
 
 ```ts [increment.js]
 export function increment(number) {
-  return number + 1
+	return number + 1;
 }
 ```
 
 ```ts [increment.test.js]
-import { increment } from './increment.js'
+import { increment } from "./increment.js";
 
 // increment is already mocked, because vi.mock is hoisted
-increment(1) === 100
+increment(1) === 100;
 
 // this is hoisted, and factory is called before the import on line 1
-vi.mock('./increment.js', () => ({ increment: () => 100 }))
+vi.mock("./increment.js", () => ({ increment: () => 100 }));
 
 // all calls are mocked, and `increment` always returns 100
-increment(1) === 100
-increment(30) === 100
+increment(1) === 100;
+increment(30) === 100;
 
 // this is not hoisted, so other import will return unmocked module
-vi.doUnmock('./increment.js')
+vi.doUnmock("./increment.js");
 
 // this STILL returns 100, because `vi.doUnmock` doesn't reevaluate a module
-increment(1) === 100
-increment(30) === 100
+increment(1) === 100;
+increment(30) === 100;
 
 // the next import is unmocked, now `increment` is the original function that returns count + 1
-const { increment: unmockedIncrement } = await import('./increment.js')
+const { increment: unmockedIncrement } = await import("./increment.js");
 
-unmockedIncrement(1) === 2
-unmockedIncrement(30) === 31
+unmockedIncrement(1) === 2;
+unmockedIncrement(30) === 31;
 ```
 
 ### vi.resetModules
 
 ```ts
-function resetModules(): Vitest
+function resetModules(): Vitest;
 ```
 
 Resets modules registry by clearing the cache of all modules. This allows modules to be reevaluated when reimported. Top-level imports cannot be re-evaluated. Might be useful to isolate modules where local state conflicts between tests.
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
-import { data } from './data.js' // Will not get reevaluated beforeEach test
+import { data } from "./data.js"; // Will not get reevaluated beforeEach test
 
 beforeEach(() => {
-  vi.resetModules()
-})
+	vi.resetModules();
+});
 
-test('change state', async () => {
-  const mod = await import('./some/path.js') // Will get reevaluated
-  mod.changeLocalState('new value')
-  expect(mod.getLocalState()).toBe('new value')
-})
+test("change state", async () => {
+	const mod = await import("./some/path.js"); // Will get reevaluated
+	mod.changeLocalState("new value");
+	expect(mod.getLocalState()).toBe("new value");
+});
 
-test('module has old state', async () => {
-  const mod = await import('./some/path.js') // Will get reevaluated
-  expect(mod.getLocalState()).toBe('old value')
-})
+test("module has old state", async () => {
+	const mod = await import("./some/path.js"); // Will get reevaluated
+	expect(mod.getLocalState()).toBe("old value");
+});
 ```
 
 ::: warning
@@ -413,26 +416,26 @@ Does not reset mocks registry. To clear mocks registry, use [`vi.unmock`](#vi-un
 ### vi.dynamicImportSettled
 
 ```ts
-function dynamicImportSettled(): Promise<void>
+function dynamicImportSettled(): Promise<void>;
 ```
 
 Wait for all imports to load. Useful, if you have a synchronous call that starts importing a module that you cannot wait otherwise.
 
 ```ts
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
 // cannot track import because Promise is not returned
 function renderComponent() {
-  import('./component.js').then(({ render }) => {
-    render()
-  })
+	import("./component.js").then(({ render }) => {
+		render();
+	});
 }
 
-test('operations are resolved', async () => {
-  renderComponent()
-  await vi.dynamicImportSettled()
-  expect(document.querySelector('.component')).not.toBeNull()
-})
+test("operations are resolved", async () => {
+	renderComponent();
+	await vi.dynamicImportSettled();
+	expect(document.querySelector(".component")).not.toBeNull();
+});
 ```
 
 ::: tip
@@ -448,39 +451,41 @@ This section describes how to work with [method mocks](/api/mock) and replace en
 ### vi.fn
 
 ```ts
-function fn(fn?: Procedure | Constructable): Mock
+function fn(fn?: Procedure | Constructable): Mock;
 ```
 
 Creates a spy on a function, but can also be initiated without one. Every time a function is invoked, it stores its call arguments, returns, and instances. Additionally, you can manipulate its behavior with [methods](/api/mock).
 If no function is given, mock will return `undefined` when invoked.
 
 ```ts
-const getApples = vi.fn(() => 0)
+const getApples = vi.fn(() => 0);
 
-getApples()
+getApples();
 
-expect(getApples).toHaveBeenCalled()
-expect(getApples).toHaveReturnedWith(0)
+expect(getApples).toHaveBeenCalled();
+expect(getApples).toHaveReturnedWith(0);
 
-getApples.mockReturnValueOnce(5)
+getApples.mockReturnValueOnce(5);
 
-const res = getApples()
-expect(res).toBe(5)
-expect(getApples).toHaveNthReturnedWith(2, 5)
+const res = getApples();
+expect(res).toBe(5);
+expect(getApples).toHaveNthReturnedWith(2, 5);
 ```
 
 You can also pass down a class to `vi.fn`:
 
 ```ts
-const Cart = vi.fn(class {
-  get() {
-    return 0
-  }
-})
+const Cart = vi.fn(
+	class {
+		get() {
+			return 0;
+		}
+	},
+);
 
-const cart = new Cart()
-expect(Cart).toHaveBeenCalled()
-expect(cart.get()).toBe(0)
+const cart = new Cart();
+expect(Cart).toHaveBeenCalled();
+expect(cart.get()).toBe(0);
 ```
 
 Instances keep the prototype chain of the implementation class, so its prototype methods are available on instances, and `instanceof` checks against the implementation class pass. See [Mocking Classes](/guide/mocking/classes) for details.
@@ -488,45 +493,48 @@ Instances keep the prototype chain of the implementation class, so its prototype
 ### vi.mockObject <Version>3.2.0</Version>
 
 ```ts
-function mockObject<T>(value: T, options?: MockOptions): MaybeMockedDeep<T>
+function mockObject<T>(value: T, options?: MockOptions): MaybeMockedDeep<T>;
 ```
 
 Deeply mocks properties and methods of a given object in the same way as `vi.mock()` mocks module exports. See [automocking](/guide/mocking.html#automocking-algorithm) for the detail.
 
 ```ts
 const original = {
-  simple: () => 'value',
-  nested: {
-    method: () => 'real'
-  },
-  prop: 'foo',
-}
+	simple: () => "value",
+	nested: {
+		method: () => "real",
+	},
+	prop: "foo",
+};
 
-const mocked = vi.mockObject(original)
-expect(mocked.simple()).toBe(undefined)
-expect(mocked.nested.method()).toBe(undefined)
-expect(mocked.prop).toBe('foo')
+const mocked = vi.mockObject(original);
+expect(mocked.simple()).toBe(undefined);
+expect(mocked.nested.method()).toBe(undefined);
+expect(mocked.prop).toBe("foo");
 
-mocked.simple.mockReturnValue('mocked')
-mocked.nested.method.mockReturnValue('mocked nested')
+mocked.simple.mockReturnValue("mocked");
+mocked.nested.method.mockReturnValue("mocked nested");
 
-expect(mocked.simple()).toBe('mocked')
-expect(mocked.nested.method()).toBe('mocked nested')
+expect(mocked.simple()).toBe("mocked");
+expect(mocked.nested.method()).toBe("mocked nested");
 ```
 
 Just like `vi.mock()`, you can pass `{ spy: true }` as a second argument to keep function implementations:
 
 ```ts
-const spied = vi.mockObject(original, { spy: true })
-expect(spied.simple()).toBe('value')
-expect(spied.simple).toHaveBeenCalled()
-expect(spied.simple.mock.results[0]).toEqual({ type: 'return', value: 'value' })
+const spied = vi.mockObject(original, { spy: true });
+expect(spied.simple()).toBe("value");
+expect(spied.simple).toHaveBeenCalled();
+expect(spied.simple.mock.results[0]).toEqual({
+	type: "return",
+	value: "value",
+});
 ```
 
 ### vi.isMockFunction
 
 ```ts
-function isMockFunction(fn: unknown): asserts fn is Mock
+function isMockFunction(fn: unknown): asserts fn is Mock;
 ```
 
 Checks that a given parameter is a mock function. If you are using TypeScript, it will also narrow down its type.
@@ -534,7 +542,7 @@ Checks that a given parameter is a mock function. If you are using TypeScript, i
 ### vi.clearAllMocks
 
 ```ts
-function clearAllMocks(): Vitest
+function clearAllMocks(): Vitest;
 ```
 
 Calls [`.mockClear()`](/api/mock#mockclear) on all spies.
@@ -543,7 +551,7 @@ This will clear mock history without affecting mock implementations.
 ### vi.resetAllMocks
 
 ```ts
-function resetAllMocks(): Vitest
+function resetAllMocks(): Vitest;
 ```
 
 Calls [`.mockReset()`](/api/mock#mockreset) on all spies.
@@ -552,7 +560,7 @@ This will clear mock history and reset each mock's implementation.
 ### vi.restoreAllMocks
 
 ```ts
-function restoreAllMocks(): Vitest
+function restoreAllMocks(): Vitest;
 ```
 
 This restores all original implementations on spies created with [`vi.spyOn`](#vi-spyon).
@@ -569,52 +577,55 @@ Note that unlike [`mock.mockRestore`](/api/mock#mockrestore), `vi.restoreAllMock
 
 ```ts
 function spyOn<T, K extends keyof T>(
-  object: T,
-  key: K,
-  accessor?: 'get' | 'set'
-): Mock<T[K]>
+	object: T,
+	key: K,
+	accessor?: "get" | "set",
+): Mock<T[K]>;
 ```
 
 Creates a spy on a method or getter/setter of an object similar to [`vi.fn()`](#vi-fn). It returns a [mock function](/api/mock).
 
 ```ts
-let apples = 0
+let apples = 0;
 const cart = {
-  getApples: () => 42,
-}
+	getApples: () => 42,
+};
 
-const spy = vi.spyOn(cart, 'getApples').mockImplementation(() => apples)
-apples = 1
+const spy = vi.spyOn(cart, "getApples").mockImplementation(() => apples);
+apples = 1;
 
-expect(cart.getApples()).toBe(1)
+expect(cart.getApples()).toBe(1);
 
-expect(spy).toHaveBeenCalled()
-expect(spy).toHaveReturnedWith(1)
+expect(spy).toHaveBeenCalled();
+expect(spy).toHaveReturnedWith(1);
 ```
 
 If the spying method is a class definition, the mock implementations have to use the `function` or the `class` keyword:
 
 ```ts {12-14,16-20}
 const cart = {
-  Apples: class Apples {
-    getApples() {
-      return 42
-    }
-  }
-}
+	Apples: class Apples {
+		getApples() {
+			return 42;
+		}
+	},
+};
 
-const spy = vi.spyOn(cart, 'Apples')
-  .mockImplementation(() => ({ getApples: () => 0 })) // [!code --]
-  // with a function keyword
-  .mockImplementation(function () {
-    this.getApples = () => 0
-  })
-  // with a custom class
-  .mockImplementation(class MockApples {
-    getApples() {
-      return 0
-    }
-  })
+const spy = vi
+	.spyOn(cart, "Apples")
+	.mockImplementation(() => ({ getApples: () => 0 })) // [!code --]
+	// with a function keyword
+	.mockImplementation(function () {
+		this.getApples = () => 0;
+	})
+	// with a custom class
+	.mockImplementation(
+		class MockApples {
+			getApples() {
+				return 0;
+			}
+		},
+	);
 ```
 
 If you provide an arrow function, you will get [`<anonymous> is not a constructor` error](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Errors/Not_a_constructor) when the mock is called.
@@ -625,13 +636,14 @@ With a class implementation, instances keep the prototype chain of that class: p
 In environments that support [Explicit Resource Management](https://github.com/tc39/proposal-explicit-resource-management), you can use `using` instead of `const` to automatically call `mockRestore` on any mocked function when the containing block is exited. This is especially useful for spied methods:
 
 ```ts
-it('calls console.log', () => {
-  using spy = vi.spyOn(console, 'log').mockImplementation(() => {})
-  debug('message')
-  expect(spy).toHaveBeenCalled()
-})
+it("calls console.log", () => {
+	using spy = vi.spyOn(console, "log").mockImplementation(() => {});
+	debug("message");
+	expect(spy).toHaveBeenCalled();
+});
 // console.log is restored here
 ```
+
 :::
 
 ::: tip
@@ -639,31 +651,32 @@ You can call [`vi.restoreAllMocks`](#vi-restoreallmocks) inside [`afterEach`](/a
 
 ```ts
 const cart = {
-  getApples: () => 42,
-}
+	getApples: () => 42,
+};
 
-const spy = vi.spyOn(cart, 'getApples').mockReturnValue(10)
+const spy = vi.spyOn(cart, "getApples").mockReturnValue(10);
 
-console.log(cart.getApples()) // 10
-vi.restoreAllMocks()
-console.log(cart.getApples()) // 42
-spy.mockReturnValue(10)
-console.log(cart.getApples()) // still 42!
+console.log(cart.getApples()); // 10
+vi.restoreAllMocks();
+console.log(cart.getApples()); // 42
+spy.mockReturnValue(10);
+console.log(cart.getApples()); // still 42!
 ```
+
 :::
 
 ::: tip
 It is not possible to spy on exported methods in [Browser Mode](/guide/browser/). Instead, you can spy on every exported method by calling `vi.mock("./file-path.js", { spy: true })`. This will mock every export but keep its implementation intact, allowing you to assert if the method was called correctly.
 
 ```ts
-import { calculator } from './src/calculator.ts'
+import { calculator } from "./src/calculator.ts";
 
-vi.mock('./src/calculator.ts', { spy: true })
+vi.mock("./src/calculator.ts", { spy: true });
 
-calculator(1, 2)
+calculator(1, 2);
 
-expect(calculator).toHaveBeenCalledWith(1, 2)
-expect(calculator).toHaveReturned(3)
+expect(calculator).toHaveBeenCalledWith(1, 2);
+expect(calculator).toHaveReturned(3);
 ```
 
 And while it is possible to spy on exports in `jsdom` or other Node.js environments, this might change in the future.
@@ -673,149 +686,148 @@ And while it is possible to spy on exports in `jsdom` or other Node.js environme
 
 ```ts
 function stubEnv<T extends string>(
-  name: T,
-  value: T extends 'PROD' | 'DEV' | 'SSR' ? boolean : string | undefined
-): Vitest
+	name: T,
+	value: T extends "PROD" | "DEV" | "SSR" ? boolean : string | undefined,
+): Vitest;
 ```
 
 Changes the value of environmental variable on `process.env` and `import.meta.env`. You can restore its value by calling `vi.unstubAllEnvs`.
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
 // `process.env.NODE_ENV` and `import.meta.env.NODE_ENV`
 // are "development" before calling "vi.stubEnv"
 
-vi.stubEnv('NODE_ENV', 'production')
+vi.stubEnv("NODE_ENV", "production");
 
-process.env.NODE_ENV === 'production'
-import.meta.env.NODE_ENV === 'production'
+process.env.NODE_ENV === "production";
+import.meta.env.NODE_ENV === "production";
 
-vi.stubEnv('NODE_ENV', undefined)
+vi.stubEnv("NODE_ENV", undefined);
 
-process.env.NODE_ENV === undefined
-import.meta.env.NODE_ENV === undefined
+process.env.NODE_ENV === undefined;
+import.meta.env.NODE_ENV === undefined;
 
 // doesn't change other envs
-import.meta.env.MODE === 'development'
+import.meta.env.MODE === "development";
 ```
 
 :::tip
 You can also change the value by simply assigning it, but you won't be able to use `vi.unstubAllEnvs` to restore previous value:
 
 ```ts
-import.meta.env.MODE = 'test'
+import.meta.env.MODE = "test";
 ```
+
 :::
 
 ### vi.unstubAllEnvs {#vi-unstuballenvs}
 
 ```ts
-function unstubAllEnvs(): Vitest
+function unstubAllEnvs(): Vitest;
 ```
 
 Restores all `import.meta.env` and `process.env` values that were changed with `vi.stubEnv`. When it's called for the first time, Vitest remembers the original value and will store it, until `unstubAllEnvs` is called again.
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
 // `process.env.NODE_ENV` and `import.meta.env.NODE_ENV`
 // are "development" before calling stubEnv
 
-vi.stubEnv('NODE_ENV', 'production')
+vi.stubEnv("NODE_ENV", "production");
 
-process.env.NODE_ENV === 'production'
-import.meta.env.NODE_ENV === 'production'
+process.env.NODE_ENV === "production";
+import.meta.env.NODE_ENV === "production";
 
-vi.stubEnv('NODE_ENV', 'staging')
+vi.stubEnv("NODE_ENV", "staging");
 
-process.env.NODE_ENV === 'staging'
-import.meta.env.NODE_ENV === 'staging'
+process.env.NODE_ENV === "staging";
+import.meta.env.NODE_ENV === "staging";
 
-vi.unstubAllEnvs()
+vi.unstubAllEnvs();
 
 // restores to the value that were stored before the first "stubEnv" call
-process.env.NODE_ENV === 'development'
-import.meta.env.NODE_ENV === 'development'
+process.env.NODE_ENV === "development";
+import.meta.env.NODE_ENV === "development";
 ```
 
 ### vi.stubGlobal
 
 ```ts
-function stubGlobal(
-  name: string | number | symbol,
-  value: unknown
-): Vitest
+function stubGlobal(name: string | number | symbol, value: unknown): Vitest;
 ```
 
 Changes the value of global variable. You can restore its original value by calling `vi.unstubAllGlobals`.
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
 // `innerWidth` is "0" before calling stubGlobal
 
-vi.stubGlobal('innerWidth', 100)
+vi.stubGlobal("innerWidth", 100);
 
-innerWidth === 100
-globalThis.innerWidth === 100
+innerWidth === 100;
+globalThis.innerWidth === 100;
 // if you are using jsdom or happy-dom
-window.innerWidth === 100
+window.innerWidth === 100;
 ```
 
 :::tip
 You can also change the value by simply assigning it to `globalThis` or `window` (if you are using `jsdom` or `happy-dom` environment), but you won't be able to use `vi.unstubAllGlobals` to restore original value:
 
 ```ts
-globalThis.innerWidth = 100
+globalThis.innerWidth = 100;
 // if you are using jsdom or happy-dom
-window.innerWidth = 100
+window.innerWidth = 100;
 ```
+
 :::
 
 ### vi.unstubAllGlobals {#vi-unstuballglobals}
 
 ```ts
-function unstubAllGlobals(): Vitest
+function unstubAllGlobals(): Vitest;
 ```
 
 Restores all global values on `globalThis`/`global` (and `window`/`top`/`self`/`parent`, if you are using `jsdom` or `happy-dom` environment) that were changed with `vi.stubGlobal`. When it's called for the first time, Vitest remembers the original value and will store it, until `unstubAllGlobals` is called again.
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
-const Mock = vi.fn()
+const Mock = vi.fn();
 
 // IntersectionObserver is "undefined" before calling "stubGlobal"
 
-vi.stubGlobal('IntersectionObserver', Mock)
+vi.stubGlobal("IntersectionObserver", Mock);
 
-IntersectionObserver === Mock
-global.IntersectionObserver === Mock
-globalThis.IntersectionObserver === Mock
+IntersectionObserver === Mock;
+global.IntersectionObserver === Mock;
+globalThis.IntersectionObserver === Mock;
 // if you are using jsdom or happy-dom
-window.IntersectionObserver === Mock
+window.IntersectionObserver === Mock;
 
-vi.unstubAllGlobals()
+vi.unstubAllGlobals();
 
-globalThis.IntersectionObserver === undefined
-'IntersectionObserver' in globalThis === false
+globalThis.IntersectionObserver === undefined;
+"IntersectionObserver" in globalThis === false;
 // throws ReferenceError, because it's not defined
-IntersectionObserver === undefined
+IntersectionObserver === undefined;
 ```
 
 ### vi.when <Version>5.0.0</Version> {#vi-when}
 
 ```ts
 interface WhenOptions {
-  onUnmatched?: 'throw' | 'passthrough' | ((...args: unknown[]) => unknown)
+	onUnmatched?: "throw" | "passthrough" | ((...args: unknown[]) => unknown);
 }
 
 interface BehaviorOptions {
-  times?: number
+	times?: number;
 }
 
-function when(spy: Mock, options?: WhenOptions): When
+function when(spy: Mock, options?: WhenOptions): When;
 ```
 
 Defines per-argument behaviors on a spy, replacing its implementation for the duration of the `when` chain.
@@ -823,44 +835,40 @@ Defines per-argument behaviors on a spy, replacing its implementation for the du
 Call `.calledWith(...args)` on the returned object to specify which call arguments to match, then chain one or more `then*` methods to declare what the spy should return, throw, or resolve when invoked with those arguments. Arguments are matched with deep equality and support asymmetric matchers such as `expect.any()`.
 
 ```ts
-const spy = vi.fn()
+const spy = vi.fn();
 
-vi.when(spy)
-  .calledWith(1)
-  .thenReturn('one')
-  .calledWith(2)
-  .thenReturn('two')
+vi.when(spy).calledWith(1).thenReturn("one").calledWith(2).thenReturn("two");
 
-expect(spy(1)).toBe('one')
-expect(spy(2)).toBe('two')
+expect(spy(1)).toBe("one");
+expect(spy(2)).toBe("two");
 ```
 
 Available `then*` methods:
 
-| Method | Description |
-|--------|-------------|
-| `thenReturn(value, options?)` | Returns `value`. |
-| `thenReturnOnce(value)` | Returns `value` once, then falls back. |
-| `thenThrow(error, options?)` | Throws `error`. |
-| `thenThrowOnce(error)` | Throws `error` once, then falls back. |
+| Method                         | Description                                |
+| ------------------------------ | ------------------------------------------ |
+| `thenReturn(value, options?)`  | Returns `value`.                           |
+| `thenReturnOnce(value)`        | Returns `value` once, then falls back.     |
+| `thenThrow(error, options?)`   | Throws `error`.                            |
+| `thenThrowOnce(error)`         | Throws `error` once, then falls back.      |
 | `thenResolve(value, options?)` | Returns a resolved `Promise` with `value`. |
-| `thenResolveOnce(value)` | Resolves once, then falls back. |
-| `thenReject(error, options?)` | Returns a rejected `Promise` with `error`. |
-| `thenRejectOnce(error)` | Rejects once, then falls back. |
+| `thenResolveOnce(value)`       | Resolves once, then falls back.            |
+| `thenReject(error, options?)`  | Returns a rejected `Promise` with `error`. |
+| `thenRejectOnce(error)`        | Rejects once, then falls back.             |
 
 The optional `times` option limits how many times a behavior applies before being exhausted. Behaviors registered for the same arguments are consumed last-in-first-out: the most recently registered behavior is tried first, and once exhausted, earlier ones act as fallbacks.
 
 ```ts
-const spy = vi.fn<(key: string) => string>()
+const spy = vi.fn<(key: string) => string>();
 
 vi.when(spy)
-  .calledWith('theme')
-  .thenReturn('light') // fallback, applies indefinitely
-  .thenReturn('dark', { times: 2 }) // applied first for the next 2 calls
+	.calledWith("theme")
+	.thenReturn("light") // fallback, applies indefinitely
+	.thenReturn("dark", { times: 2 }); // applied first for the next 2 calls
 
-expect(spy('theme')).toBe('dark')
-expect(spy('theme')).toBe('dark')
-expect(spy('theme')).toBe('light') // falls back
+expect(spy("theme")).toBe("dark");
+expect(spy("theme")).toBe("dark");
+expect(spy("theme")).toBe("light"); // falls back
 ```
 
 When called with arguments that match no registered behavior, the spy falls through to its original implementation by default. Use the `onUnmatched` option to change this:
@@ -870,66 +878,64 @@ When called with arguments that match no registered behavior, the spy falls thro
 - a function: called with the unmatched arguments; its return value is used
 
 ```ts
-const spy = vi.fn<(id: number) => string>()
+const spy = vi.fn<(id: number) => string>();
 
-vi.when(spy, { onUnmatched: 'throw' })
-  .calledWith(1)
-  .thenReturn('Alice')
+vi.when(spy, { onUnmatched: "throw" }).calledWith(1).thenReturn("Alice");
 
-expect(spy(1)).toBe('Alice')
-expect(() => spy(99)).toThrow() // no behavior defined for 99
+expect(spy(1)).toBe("Alice");
+expect(() => spy(99)).toThrow(); // no behavior defined for 99
 ```
 
 The `When` object returned by `vi.when` supports the [`toHaveBeenExhausted` assertion](/api/expect#tohavebeenexhausted), which passes once every registered behavior has been consumed.
 
 ```ts
-const spy = vi.fn()
-const w = vi.when(spy)
-  .calledWith(1)
-  .thenReturnOnce('once')
-  .calledWith(2)
-  .thenReturn('always')
+const spy = vi.fn();
+const w = vi
+	.when(spy)
+	.calledWith(1)
+	.thenReturnOnce("once")
+	.calledWith(2)
+	.thenReturn("always");
 
-expect(w).not.toHaveBeenExhausted()
+expect(w).not.toHaveBeenExhausted();
 
-spy(1) // consumes the `thenReturnOnce` behavior
-spy(2) // satisfies `thenReturn` (called at least once)
+spy(1); // consumes the `thenReturnOnce` behavior
+spy(2); // satisfies `thenReturn` (called at least once)
 
-expect(w).toHaveBeenExhausted()
+expect(w).toHaveBeenExhausted();
 ```
 
 ::: tip
 In environments that support [Explicit Resource Management](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Resource_management), you can use `using` instead of `const` to automatically restore the spy's original implementation when the containing block exits:
 
 ```ts
-const spy = vi.fn(() => 'original')
+const spy = vi.fn(() => "original");
 
 {
-  using w = vi.when(spy)
-    .calledWith('hello')
-    .thenReturn('mocked')
+	using w = vi.when(spy).calledWith("hello").thenReturn("mocked");
 
-  expect(spy('hello')).toBe('mocked')
+	expect(spy("hello")).toBe("mocked");
 } // ← spy's original implementation is restored here
 
-expect(spy('hello')).toBe('original')
+expect(spy("hello")).toBe("original");
 ```
+
 :::
 
 ### vi.isWhenChain <Version>5.0.0</Version> {#vi-iswhenchain}
 
 ```ts
-function isWhenChain(input: object): input is When
+function isWhenChain(input: object): input is When;
 ```
 
 Returns `true` if the given value is a `When` chain created by [`vi.when`](#vi-when). If you are using TypeScript, it will also narrow down its type.
 
 ```ts
-const spy = vi.fn()
-const w = vi.when(spy).calledWith(1).thenReturn(0)
+const spy = vi.fn();
+const w = vi.when(spy).calledWith(1).thenReturn(0);
 
-expect(vi.isWhenChain(w)).toBe(true)
-expect(vi.isWhenChain(spy)).toBe(false)
+expect(vi.isWhenChain(w)).toBe(true);
+expect(vi.isWhenChain(spy)).toBe(false);
 ```
 
 ## Fake Timers
@@ -939,16 +945,16 @@ This sections describes how to work with [fake timers](/guide/mocking/timers).
 ### vi.advanceTimersByTime
 
 ```ts
-function advanceTimersByTime(ms: number): Vitest
+function advanceTimersByTime(ms: number): Vitest;
 ```
 
 This method will invoke every initiated timer until the specified number of milliseconds is passed or the queue is empty - whatever comes first.
 
 ```ts
-let i = 0
-setInterval(() => console.log(++i), 50)
+let i = 0;
+setInterval(() => console.log(++i), 50);
 
-vi.advanceTimersByTime(150)
+vi.advanceTimersByTime(150);
 
 // log: 1
 // log: 2
@@ -958,16 +964,16 @@ vi.advanceTimersByTime(150)
 ### vi.advanceTimersByTimeAsync
 
 ```ts
-function advanceTimersByTimeAsync(ms: number): Promise<Vitest>
+function advanceTimersByTimeAsync(ms: number): Promise<Vitest>;
 ```
 
 This method will invoke every initiated timer until the specified number of milliseconds is passed or the queue is empty - whatever comes first. This will include asynchronously set timers.
 
 ```ts
-let i = 0
-setInterval(() => Promise.resolve().then(() => console.log(++i)), 50)
+let i = 0;
+setInterval(() => Promise.resolve().then(() => console.log(++i)), 50);
 
-await vi.advanceTimersByTimeAsync(150)
+await vi.advanceTimersByTimeAsync(150);
 
 // log: 1
 // log: 2
@@ -977,63 +983,63 @@ await vi.advanceTimersByTimeAsync(150)
 ### vi.advanceTimersToNextTimer
 
 ```ts
-function advanceTimersToNextTimer(): Vitest
+function advanceTimersToNextTimer(): Vitest;
 ```
 
 Will call next available timer. Useful to make assertions between each timer call. You can chain call it to manage timers by yourself.
 
 ```ts
-let i = 0
-setInterval(() => console.log(++i), 50)
+let i = 0;
+setInterval(() => console.log(++i), 50);
 
 vi.advanceTimersToNextTimer() // log: 1
-  .advanceTimersToNextTimer() // log: 2
-  .advanceTimersToNextTimer() // log: 3
+	.advanceTimersToNextTimer() // log: 2
+	.advanceTimersToNextTimer(); // log: 3
 ```
 
 ### vi.advanceTimersToNextTimerAsync
 
 ```ts
-function advanceTimersToNextTimerAsync(): Promise<Vitest>
+function advanceTimersToNextTimerAsync(): Promise<Vitest>;
 ```
 
 Will call next available timer and wait until it's resolved if it was set asynchronously. Useful to make assertions between each timer call.
 
 ```ts
-let i = 0
-setInterval(() => Promise.resolve().then(() => console.log(++i)), 50)
+let i = 0;
+setInterval(() => Promise.resolve().then(() => console.log(++i)), 50);
 
-await vi.advanceTimersToNextTimerAsync() // log: 1
-expect(console.log).toHaveBeenCalledWith(1)
+await vi.advanceTimersToNextTimerAsync(); // log: 1
+expect(console.log).toHaveBeenCalledWith(1);
 
-await vi.advanceTimersToNextTimerAsync() // log: 2
-await vi.advanceTimersToNextTimerAsync() // log: 3
+await vi.advanceTimersToNextTimerAsync(); // log: 2
+await vi.advanceTimersToNextTimerAsync(); // log: 3
 ```
 
 ### vi.advanceTimersToNextFrame {#vi-advancetimerstonextframe}
 
 ```ts
-function advanceTimersToNextFrame(): Vitest
+function advanceTimersToNextFrame(): Vitest;
 ```
 
 Similar to [`vi.advanceTimersByTime`](/api/vi#vi-advancetimersbytime), but will advance timers by the milliseconds needed to execute callbacks currently scheduled with `requestAnimationFrame`.
 
 ```ts
-let frameRendered = false
+let frameRendered = false;
 
 requestAnimationFrame(() => {
-  frameRendered = true
-})
+	frameRendered = true;
+});
 
-vi.advanceTimersToNextFrame()
+vi.advanceTimersToNextFrame();
 
-expect(frameRendered).toBe(true)
+expect(frameRendered).toBe(true);
 ```
 
 ### vi.getTimerCount
 
 ```ts
-function getTimerCount(): number
+function getTimerCount(): number;
 ```
 
 Get the number of waiting timers.
@@ -1041,7 +1047,7 @@ Get the number of waiting timers.
 ### vi.clearAllTimers
 
 ```ts
-function clearAllTimers(): void
+function clearAllTimers(): void;
 ```
 
 Removes all timers that are scheduled to run. These timers will never run in the future.
@@ -1049,7 +1055,7 @@ Removes all timers that are scheduled to run. These timers will never run in the
 ### vi.getMockedSystemTime
 
 ```ts
-function getMockedSystemTime(): Date | null
+function getMockedSystemTime(): Date | null;
 ```
 
 Returns mocked current date. If date is not mocked the method will return `null`.
@@ -1057,7 +1063,7 @@ Returns mocked current date. If date is not mocked the method will return `null`
 ### vi.getRealSystemTime
 
 ```ts
-function getRealSystemTime(): number
+function getRealSystemTime(): number;
 ```
 
 When using `vi.useFakeTimers`, `Date.now` calls are mocked. If you need to get real time in milliseconds, you can call this function.
@@ -1065,7 +1071,7 @@ When using `vi.useFakeTimers`, `Date.now` calls are mocked. If you need to get r
 ### vi.runAllTicks
 
 ```ts
-function runAllTicks(): Vitest
+function runAllTicks(): Vitest;
 ```
 
 Calls every microtask that was queued by `process.nextTick`. This will also run all microtasks scheduled by themselves.
@@ -1073,22 +1079,22 @@ Calls every microtask that was queued by `process.nextTick`. This will also run 
 ### vi.runAllTimers
 
 ```ts
-function runAllTimers(): Vitest
+function runAllTimers(): Vitest;
 ```
 
 This method will invoke every initiated timer until the timer queue is empty. It means that every timer called during `runAllTimers` will be fired. If you have an infinite interval, it will throw after 10 000 tries (can be configured with [`fakeTimers.loopLimit`](/config/faketimers#faketimers-looplimit)).
 
 ```ts
-let i = 0
-setTimeout(() => console.log(++i))
+let i = 0;
+setTimeout(() => console.log(++i));
 const interval = setInterval(() => {
-  console.log(++i)
-  if (i === 3) {
-    clearInterval(interval)
-  }
-}, 50)
+	console.log(++i);
+	if (i === 3) {
+		clearInterval(interval);
+	}
+}, 50);
 
-vi.runAllTimers()
+vi.runAllTimers();
 
 // log: 1
 // log: 2
@@ -1098,7 +1104,7 @@ vi.runAllTimers()
 ### vi.runAllTimersAsync
 
 ```ts
-function runAllTimersAsync(): Promise<Vitest>
+function runAllTimersAsync(): Promise<Vitest>;
 ```
 
 This method will asynchronously invoke every initiated timer until the timer queue is empty. It means that every timer called during `runAllTimersAsync` will be fired even asynchronous timers. If you have an infinite interval,
@@ -1106,10 +1112,10 @@ it will throw after 10 000 tries (can be configured with [`fakeTimers.loopLimit`
 
 ```ts
 setTimeout(async () => {
-  console.log(await Promise.resolve('result'))
-}, 100)
+	console.log(await Promise.resolve("result"));
+}, 100);
 
-await vi.runAllTimersAsync()
+await vi.runAllTimersAsync();
 
 // log: result
 ```
@@ -1117,16 +1123,16 @@ await vi.runAllTimersAsync()
 ### vi.runOnlyPendingTimers
 
 ```ts
-function runOnlyPendingTimers(): Vitest
+function runOnlyPendingTimers(): Vitest;
 ```
 
 This method will call every timer that was initiated after [`vi.useFakeTimers`](#vi-usefaketimers) call. It will not fire any timer that was initiated during its call.
 
 ```ts
-let i = 0
-setInterval(() => console.log(++i), 50)
+let i = 0;
+setInterval(() => console.log(++i), 50);
 
-vi.runOnlyPendingTimers()
+vi.runOnlyPendingTimers();
 
 // log: 1
 ```
@@ -1134,25 +1140,25 @@ vi.runOnlyPendingTimers()
 ### vi.runOnlyPendingTimersAsync
 
 ```ts
-function runOnlyPendingTimersAsync(): Promise<Vitest>
+function runOnlyPendingTimersAsync(): Promise<Vitest>;
 ```
 
 This method will asynchronously call every timer that was initiated after [`vi.useFakeTimers`](#vi-usefaketimers) call, even asynchronous ones. It will not fire any timer that was initiated during its call.
 
 ```ts
 setTimeout(() => {
-  console.log(1)
-}, 100)
+	console.log(1);
+}, 100);
 setTimeout(() => {
-  Promise.resolve().then(() => {
-    console.log(2)
-    setInterval(() => {
-      console.log(3)
-    }, 40)
-  })
-}, 10)
+	Promise.resolve().then(() => {
+		console.log(2);
+		setInterval(() => {
+			console.log(3);
+		}, 40);
+	});
+}, 10);
 
-await vi.runOnlyPendingTimersAsync()
+await vi.runOnlyPendingTimersAsync();
 
 // log: 2
 // log: 3
@@ -1163,7 +1169,7 @@ await vi.runOnlyPendingTimersAsync()
 ### vi.setSystemTime
 
 ```ts
-function setSystemTime(date: string | number | Date): Vitest
+function setSystemTime(date: string | number | Date): Vitest;
 ```
 
 If fake timers are enabled, this method simulates a user changing the system clock (will affect date related API like `hrtime`, `performance.now` or `new Date()`) - however, it will not fire any timers. If fake timers are not enabled, this method will only mock `Date.*` and `Temporal.Now.*` calls.
@@ -1173,20 +1179,20 @@ Useful if you need to test anything that depends on the current date - for examp
 Accepts the same string and number arguments as the `Date`.
 
 ```ts
-const date = new Date(1998, 11, 19)
+const date = new Date(1998, 11, 19);
 
-vi.useFakeTimers()
-vi.setSystemTime(date)
+vi.useFakeTimers();
+vi.setSystemTime(date);
 
-expect(Date.now()).toBe(date.valueOf())
+expect(Date.now()).toBe(date.valueOf());
 
-vi.useRealTimers()
+vi.useRealTimers();
 ```
 
 ### vi.useFakeTimers
 
 ```ts
-function useFakeTimers(config?: FakeTimersConfig): Vitest
+function useFakeTimers(config?: FakeTimersConfig): Vitest;
 ```
 
 To enable mocking timers, you need to call this method. It will wrap all further calls to timers (such as `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `setImmediate`, `clearImmediate`, and `Date`) until [`vi.useRealTimers()`](#vi-userealtimers) is called.
@@ -1204,10 +1210,10 @@ You can use `toFake` to specify which timers to mock, or `toNotFake` to specify 
 
 ```ts
 // only mock setTimeout and clearTimeout
-vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 // mock all timers except setInterval
-vi.useFakeTimers({ toNotFake: ['setInterval'] })
+vi.useFakeTimers({ toNotFake: ["setInterval"] });
 ```
 
 ### vi.setTimerTickMode <Version>4.1.0</Version> {#vi-settimertickmode}
@@ -1225,35 +1231,35 @@ When `mode` is `'interval'`, you can also provide an `interval` in milliseconds.
 **Example:**
 
 ```ts
-import { vi } from 'vitest'
+import { vi } from "vitest";
 
-vi.useFakeTimers()
+vi.useFakeTimers();
 
 // Manual mode (default)
-vi.setTimerTickMode('manual')
+vi.setTimerTickMode("manual");
 
-let i = 0
-setInterval(() => console.log(++i), 50)
+let i = 0;
+setInterval(() => console.log(++i), 50);
 
-vi.advanceTimersByTime(150) // logs 1, 2, 3
+vi.advanceTimersByTime(150); // logs 1, 2, 3
 
 // nextTimerAsync mode
-vi.setTimerTickMode('nextTimerAsync')
+vi.setTimerTickMode("nextTimerAsync");
 
 // Timers will advance automatically after each macrotask
-await new Promise(resolve => setTimeout(resolve, 150)) // logs 4, 5, 6
+await new Promise((resolve) => setTimeout(resolve, 150)); // logs 4, 5, 6
 
 // interval mode (default when 'fakeTimers.shouldAdvanceTime' is `true`)
-vi.setTimerTickMode('interval', 50)
+vi.setTimerTickMode("interval", 50);
 
 // Timers will advance automatically every 50ms
-await new Promise(resolve => setTimeout(resolve, 150)) // logs 7, 8, 9
+await new Promise((resolve) => setTimeout(resolve, 150)); // logs 7, 8, 9
 ```
 
 ### vi.isFakeTimers {#vi-isfaketimers}
 
 ```ts
-function isFakeTimers(): boolean
+function isFakeTimers(): boolean;
 ```
 
 Returns `true` if fake timers are enabled.
@@ -1261,7 +1267,7 @@ Returns `true` if fake timers are enabled.
 ### vi.useRealTimers
 
 ```ts
-function useRealTimers(): Vitest
+function useRealTimers(): Vitest;
 ```
 
 When timers have run out, you may call this method to return mocked timers to its original implementations. All timers that were scheduled before will be discarded.
@@ -1274,9 +1280,9 @@ A set of useful helper functions that Vitest provides.
 
 ```ts
 function waitFor<T>(
-  callback: WaitForCallback<T>,
-  options?: number | WaitForOptions
-): Promise<T>
+	callback: WaitForCallback<T>,
+	options?: number | WaitForOptions,
+): Promise<T>;
 ```
 
 Wait for the callback to execute successfully. If the callback throws an error or returns a rejected promise it will continue to wait until it succeeds or times out.
@@ -1286,27 +1292,27 @@ If options is set to a number, the effect is equivalent to setting `{ timeout: o
 This is very useful when you need to wait for some asynchronous action to complete, for example, when you start a server and need to wait for it to start.
 
 ```ts
-import { expect, test, vi } from 'vitest'
-import { createServer } from './server.js'
+import { expect, test, vi } from "vitest";
+import { createServer } from "./server.js";
 
-test('Server started successfully', async () => {
-  const server = createServer()
+test("Server started successfully", async () => {
+	const server = createServer();
 
-  await vi.waitFor(
-    () => {
-      if (!server.isReady) {
-        throw new Error('Server not started')
-      }
+	await vi.waitFor(
+		() => {
+			if (!server.isReady) {
+				throw new Error("Server not started");
+			}
 
-      console.log('Server started')
-    },
-    {
-      timeout: 500, // default is 1000
-      interval: 20, // default is 50
-    }
-  )
-  expect(server.isReady).toBe(true)
-})
+			console.log("Server started");
+		},
+		{
+			timeout: 500, // default is 1000
+			interval: 20, // default is 50
+		},
+	);
+	expect(server.isReady).toBe(true);
+});
 ```
 
 It also works for asynchronous callbacks
@@ -1314,25 +1320,28 @@ It also works for asynchronous callbacks
 ```ts
 // @vitest-environment jsdom
 
-import { expect, test, vi } from 'vitest'
-import { getDOMElementAsync, populateDOMAsync } from './dom.js'
+import { expect, test, vi } from "vitest";
+import { getDOMElementAsync, populateDOMAsync } from "./dom.js";
 
-test('Element exists in a DOM', async () => {
-  // start populating DOM
-  populateDOMAsync()
+test("Element exists in a DOM", async () => {
+	// start populating DOM
+	populateDOMAsync();
 
-  const element = await vi.waitFor(async () => {
-    // try to get the element until it exists
-    const element = await getDOMElementAsync() as HTMLElement | null
-    expect(element).toBeTruthy()
-    expect(element.dataset.initialized).toBeTruthy()
-    return element
-  }, {
-    timeout: 500, // default is 1000
-    interval: 20, // default is 50
-  })
-  expect(element).toBeInstanceOf(HTMLElement)
-})
+	const element = await vi.waitFor(
+		async () => {
+			// try to get the element until it exists
+			const element = (await getDOMElementAsync()) as HTMLElement | null;
+			expect(element).toBeTruthy();
+			expect(element.dataset.initialized).toBeTruthy();
+			return element;
+		},
+		{
+			timeout: 500, // default is 1000
+			interval: 20, // default is 50
+		},
+	);
+	expect(element).toBeInstanceOf(HTMLElement);
+});
 ```
 
 If `vi.useFakeTimers` is used, `vi.waitFor` automatically calls `vi.advanceTimersByTime(interval)` in every check callback.
@@ -1341,9 +1350,9 @@ If `vi.useFakeTimers` is used, `vi.waitFor` automatically calls `vi.advanceTimer
 
 ```ts
 function waitUntil<T>(
-  callback: WaitUntilCallback<T>,
-  options?: number | WaitUntilOptions
-): Promise<T>
+	callback: WaitUntilCallback<T>,
+	options?: number | WaitUntilOptions,
+): Promise<T>;
 ```
 
 This is similar to `vi.waitFor`, but if the callback throws any errors, execution is immediately interrupted and an error message is received. If the callback returns falsy value, the next check will continue until truthy value is returned. This is useful when you need to wait for something to exist before taking the next step.
@@ -1351,26 +1360,23 @@ This is similar to `vi.waitFor`, but if the callback throws any errors, executio
 Look at the example below. We can use `vi.waitUntil` to wait for the element to appear on the page, and then we can do something with the element.
 
 ```ts
-import { expect, test, vi } from 'vitest'
+import { expect, test, vi } from "vitest";
 
-test('Element render correctly', async () => {
-  const element = await vi.waitUntil(
-    () => document.querySelector('.element'),
-    {
-      timeout: 500, // default is 1000
-      interval: 20, // default is 50
-    }
-  )
+test("Element render correctly", async () => {
+	const element = await vi.waitUntil(() => document.querySelector(".element"), {
+		timeout: 500, // default is 1000
+		interval: 20, // default is 50
+	});
 
-  // do something with the element
-  expect(element.querySelector('.element-child')).toBeTruthy()
-})
+	// do something with the element
+	expect(element.querySelector(".element-child")).toBeTruthy();
+});
 ```
 
 ### vi.hoisted {#vi-hoisted}
 
 ```ts
-function hoisted<T>(factory: () => T): T
+function hoisted<T>(factory: () => T): T;
 ```
 
 All static `import` statements in ES modules are hoisted to the top of the file, so any code that is defined before the imports will actually be executed after imports are evaluated.
@@ -1397,9 +1403,11 @@ import { value } from './some/module.js'
 Running code before the imports means that you cannot access imported variables because they are not defined yet:
 
 ```ts
-import { value } from './some/module.js'
+import { value } from "./some/module.js";
 
-vi.hoisted(() => { value }) // throws an error // [!code warning]
+vi.hoisted(() => {
+	value;
+}); // throws an error // [!code warning]
 ```
 
 This code will produce an error:
@@ -1412,8 +1420,8 @@ If you need to access a variable from another module inside of `vi.hoisted`, use
 
 ```ts
 await vi.hoisted(async () => {
-  const { value } = await import('./some/module.js')
-})
+	const { value } = await import("./some/module.js");
+});
 ```
 
 However, it is discourage to import anything inside of `vi.hoisted` because imports are already hoisted - if you need to execute something before the tests are running, just execute it in the imported module itself.
@@ -1422,61 +1430,61 @@ However, it is discourage to import anything inside of `vi.hoisted` because impo
 This method returns the value that was returned from the factory. You can use that value in your `vi.mock` factories if you need easy access to locally defined variables:
 
 ```ts
-import { expect, vi } from 'vitest'
-import { originalMethod } from './path/to/module.js'
+import { expect, vi } from "vitest";
+import { originalMethod } from "./path/to/module.js";
 
 const { mockedMethod } = vi.hoisted(() => {
-  return { mockedMethod: vi.fn() }
-})
+	return { mockedMethod: vi.fn() };
+});
 
-vi.mock('./path/to/module.js', () => {
-  return { originalMethod: mockedMethod }
-})
+vi.mock("./path/to/module.js", () => {
+	return { originalMethod: mockedMethod };
+});
 
-mockedMethod.mockReturnValue(100)
-expect(originalMethod()).toBe(100)
+mockedMethod.mockReturnValue(100);
+expect(originalMethod()).toBe(100);
 ```
 
 Note that this method can also be called asynchronously even if your environment doesn't support top-level await:
 
 ```ts
 const json = await vi.hoisted(async () => {
-  const response = await fetch('https://jsonplaceholder.typicode.com/posts')
-  return response.json()
-})
+	const response = await fetch("https://jsonplaceholder.typicode.com/posts");
+	return response.json();
+});
 ```
 
 ### vi.setConfig
 
 ```ts
-function setConfig(config: RuntimeOptions): void
+function setConfig(config: RuntimeOptions): void;
 ```
 
 Updates config for the current test file. This method supports only config options that will affect the current test file:
 
 ```ts
 vi.setConfig({
-  allowOnly: true,
-  testTimeout: 10_000,
-  hookTimeout: 10_000,
-  clearMocks: true,
-  restoreMocks: true,
-  fakeTimers: {
-    now: new Date(2021, 11, 19),
-    // supports the whole object
-  },
-  maxConcurrency: 10,
-  sequence: {
-    hooks: 'stack'
-    // supports only "sequence.hooks"
-  }
-})
+	allowOnly: true,
+	testTimeout: 10_000,
+	hookTimeout: 10_000,
+	clearMocks: true,
+	restoreMocks: true,
+	fakeTimers: {
+		now: new Date(2021, 11, 19),
+		// supports the whole object
+	},
+	maxConcurrency: 10,
+	sequence: {
+		hooks: "stack",
+		// supports only "sequence.hooks"
+	},
+});
 ```
 
 ### vi.resetConfig
 
 ```ts
-function resetConfig(): void
+function resetConfig(): void;
 ```
 
 If [`vi.setConfig`](#vi-setconfig) was called before, this will reset config to the original state.
@@ -1484,7 +1492,7 @@ If [`vi.setConfig`](#vi-setconfig) was called before, this will reset config to 
 ### vi.defineHelper <Version>4.1.0</Version> {#vi-definehelper}
 
 ```ts
-function defineHelper<F extends (...args: any) => any>(fn: F): F
+function defineHelper<F extends (...args: any) => any>(fn: F): F;
 ```
 
 Wraps a function to create an assertion helper. When an assertion fails inside the helper, the error stack trace will point to where the helper was called, not inside the helper itself. This makes it easier to identify the source of test failures when using custom assertion functions.
@@ -1492,20 +1500,21 @@ Wraps a function to create an assertion helper. When an assertion fails inside t
 Works with both synchronous and asynchronous functions, and supports `expect.soft()`.
 
 ```ts
-import { expect, vi } from 'vitest'
+import { expect, vi } from "vitest";
 
 const assertPair = vi.defineHelper((a, b) => {
-  expect(a).toEqual(b)
-})
+	expect(a).toEqual(b);
+});
 
-test('example', () => {
-  assertPair('left', 'right') // Error points to this line
-})
+test("example", () => {
+	assertPair("left", "right"); // Error points to this line
+});
 ```
 
 Example output:
 
 <!-- eslint-skip -->
+
 ```js
 FAIL  example.test.ts > example
 AssertionError: expected 'left' to deeply equal 'right'

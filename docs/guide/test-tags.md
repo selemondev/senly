@@ -15,14 +15,14 @@ A tag captures that kind of category: the definition holds the shared options, a
 
 ## When to reach for tags
 
-| If you want to… | Use |
-| --- | --- |
-| Apply timeout/retry to a *category* of tests | **Tags** |
-| Mark cross-cutting categories (`flaky`, `slow`, `frontend`) scattered across many files | **Tags** |
-| Conditionally run expensive setup based on what's filtered | **Tags** + [`matchesTags`](#checking-tags-filter-at-runtime) |
-| Run a subset by test name match | [`-t` / `testNamePattern`](/config/testnamepattern) |
-| Run a subset by file path | `--include` / `--exclude` |
-| Run different files with different *runner settings* (isolation, pool, environment) | [Test Projects](/guide/projects) |
+| If you want to…                                                                         | Use                                                          |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Apply timeout/retry to a _category_ of tests                                            | **Tags**                                                     |
+| Mark cross-cutting categories (`flaky`, `slow`, `frontend`) scattered across many files | **Tags**                                                     |
+| Conditionally run expensive setup based on what's filtered                              | **Tags** + [`matchesTags`](#checking-tags-filter-at-runtime) |
+| Run a subset by test name match                                                         | [`-t` / `testNamePattern`](/config/testnamepattern)          |
+| Run a subset by file path                                                               | `--include` / `--exclude`                                    |
+| Run different files with different _runner settings_ (isolation, pool, environment)     | [Test Projects](/guide/projects)                             |
 
 You can combine projects and tags. A test that sits in a `Sequential` project can also carry a `flaky` tag, and Vitest applies both.
 
@@ -33,49 +33,45 @@ Tags must be defined in your configuration file. By default, Vitest does not pro
 You must define a `name` of the tag, and you may define additional options that will be applied to every test marked with the tag, e.g., a `timeout`, or `retry`. For the full list of available options, see [`tags`](/config/tags).
 
 ```ts [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    tags: [
-      {
-        name: 'frontend',
-        description: 'Tests written for frontend.',
-      },
-      {
-        name: 'backend',
-        description: 'Tests written for backend.',
-      },
-      {
-        name: 'db',
-        description: 'Tests for database queries.',
-        timeout: 60_000,
-      },
-      {
-        name: 'flaky',
-        description: 'Flaky CI tests.',
-        retry: process.env.CI ? 3 : 0,
-        timeout: 30_000,
-        priority: 1,
-      },
-    ],
-  },
-})
+	test: {
+		tags: [
+			{
+				name: "frontend",
+				description: "Tests written for frontend.",
+			},
+			{
+				name: "backend",
+				description: "Tests written for backend.",
+			},
+			{
+				name: "db",
+				description: "Tests for database queries.",
+				timeout: 60_000,
+			},
+			{
+				name: "flaky",
+				description: "Flaky CI tests.",
+				retry: process.env.CI ? 3 : 0,
+				timeout: 30_000,
+				priority: 1,
+			},
+		],
+	},
+});
 ```
 
 If you are using TypeScript, you can enforce what tags are available by augmenting the `TestTags` type with a property that contains a union of strings (make sure this file is included by your `tsconfig`):
 
 ```ts [vitest.shims.ts]
-import 'vitest'
+import "vitest";
 
-declare module 'vitest' {
-  interface TestTags {
-    tags:
-      | 'frontend'
-      | 'backend'
-      | 'db'
-      | 'flaky'
-  }
+declare module "vitest" {
+	interface TestTags {
+		tags: "frontend" | "backend" | "db" | "flaky";
+	}
 }
 ```
 
@@ -94,29 +90,29 @@ To print it in JSON, pass down `--list-tags=json`:
 
 ```json
 {
-  "tags": [
-    {
-      "name": "frontend",
-      "description": "Tests written for frontend."
-    },
-    {
-      "name": "backend",
-      "description": "Tests written for backend."
-    },
-    {
-      "name": "db",
-      "description": "Tests for database queries.",
-      "timeout": 60000
-    },
-    {
-      "name": "flaky",
-      "description": "Flaky CI tests.",
-      "retry": 0,
-      "timeout": 30000,
-      "priority": 1
-    }
-  ],
-  "projects": []
+	"tags": [
+		{
+			"name": "frontend",
+			"description": "Tests written for frontend."
+		},
+		{
+			"name": "backend",
+			"description": "Tests written for backend."
+		},
+		{
+			"name": "db",
+			"description": "Tests for database queries.",
+			"timeout": 60000
+		},
+		{
+			"name": "flaky",
+			"description": "Flaky CI tests.",
+			"retry": 0,
+			"timeout": 30000,
+			"priority": 1
+		}
+	],
+	"projects": []
 }
 ```
 
@@ -125,7 +121,7 @@ To print it in JSON, pass down `--list-tags=json`:
 If several tags define the same option and are applied to the same test, they are resolved by `priority` first (lower number wins), then by the order they appear in the test's `tags` array. Tags without a `priority` are merged first and overridden by higher-priority ones:
 
 ```ts
-test('flaky database test', { tags: ['flaky', 'db'] })
+test("flaky database test", { tags: ["flaky", "db"] });
 // { timeout: 30_000, retry: 3 }
 ```
 
@@ -134,7 +130,7 @@ The `timeout` is 30 seconds (not 60) because `flaky` has priority `1` while `db`
 Options defined on the test itself always win:
 
 ```ts
-test('flaky database test', { tags: ['flaky', 'db'], timeout: 120_000 })
+test("flaky database test", { tags: ["flaky", "db"], timeout: 120_000 });
 // { timeout: 120_000, retry: 3 }
 ```
 
@@ -143,21 +139,21 @@ test('flaky database test', { tags: ['flaky', 'db'], timeout: 120_000 })
 You can apply tags to individual tests or entire suites using the `tags` option:
 
 ```ts
-import { describe, test } from 'vitest'
+import { describe, test } from "vitest";
 
-test('renders homepage', { tags: ['frontend'] }, () => {
-  // ...
-})
+test("renders homepage", { tags: ["frontend"] }, () => {
+	// ...
+});
 
-describe('API endpoints', { tags: ['backend'] }, () => {
-  test('returns user data', () => {
-    // This test inherits the "backend" tag from the parent suite
-  })
+describe("API endpoints", { tags: ["backend"] }, () => {
+	test("returns user data", () => {
+		// This test inherits the "backend" tag from the parent suite
+	});
 
-  test('validates input', { tags: ['validation'] }, () => {
-    // This test has both "backend" (inherited) and "validation" tags
-  })
-})
+	test("validates input", { tags: ["validation"] }, () => {
+		// This test has both "backend" (inherited) and "validation" tags
+	});
+});
 ```
 
 Tags are inherited from parent suites, so all tests inside a tagged `describe` block will automatically have that tag.
@@ -171,9 +167,9 @@ It's also possible to define `tags` for every test in the file by using JSDoc's 
  * @module-tag acceptance
  */
 
-test('dashboard renders items', () => {
-  // ...
-})
+test("dashboard renders items", () => {
+	// ...
+});
 ```
 
 ::: danger
@@ -212,6 +208,7 @@ describe('forms', () => {
   })
 })
 ```
+
 :::
 
 ## Filtering Tests by Tag
@@ -231,22 +228,21 @@ If you are running Vitest UI, you can start a filter with a `tag:` prefix to fil
 If you are using a programmatic API, you can pass down a `tagsFilter` option to [`startVitest`](/guide/advanced/#startvitest) or [`createVitest`](/guide/advanced/#createvitest):
 
 ```ts
-import { startVitest } from 'vitest/node'
+import { startVitest } from "vitest/node";
 
 await startVitest([], {
-  tagsFilter: ['frontend and backend'],
-})
+	tagsFilter: ["frontend and backend"],
+});
 ```
 
 Or you can create a [test specification](/api/advanced/test-specification) with your custom filters:
 
 ```ts
-const specification = vitest.getRootProject().createSpecification(
-  '/path-to-file.js',
-  {
-    testTagsFilter: ['frontend and backend'],
-  },
-)
+const specification = vitest
+	.getRootProject()
+	.createSpecification("/path-to-file.js", {
+		testTagsFilter: ["frontend and backend"],
+	});
 ```
 
 ### Syntax
@@ -325,14 +321,14 @@ vitest --tags-filter="unit || e2e" --tags-filter="!slow"
 You can use `TestRunner.matchesTags` to check whether the current tags filter matches a set of tags. This is useful for conditionally running expensive setup logic only when relevant tests are included:
 
 ```ts
-import { beforeAll, TestRunner } from 'vitest'
+import { beforeAll, TestRunner } from "vitest";
 
 beforeAll(async () => {
-  // Seed database when "vitest --tags-filter db" is used
-  if (TestRunner.matchesTags(['db'])) {
-    await seedDatabase()
-  }
-})
+	// Seed database when "vitest --tags-filter db" is used
+	if (TestRunner.matchesTags(["db"])) {
+		await seedDatabase();
+	}
+});
 ```
 
 The method accepts an array of tags and returns `true` if the current `--tags-filter` would include a test with those tags. If no tags filter is active, it always returns `true`.

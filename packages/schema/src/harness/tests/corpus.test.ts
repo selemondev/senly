@@ -6,6 +6,7 @@
  * metadata together. Never change an expectation only to make the test pass.
  */
 import { describe, expect, it } from "vitest";
+
 import { loadCorpus, replay } from "@/harness/corpus";
 import { KNOWN_FINDINGS } from "@/harness/invariants";
 

@@ -19,30 +19,30 @@ To get started, put a `if (import.meta.vitest)` block at the end of your source 
 ```ts [src/index.ts]
 // the implementation
 export function add(...args: number[]) {
-  return args.reduce((a, b) => a + b, 0)
+	return args.reduce((a, b) => a + b, 0);
 }
 
 // in-source test suites
 if (import.meta.vitest) {
-  const { it, expect } = import.meta.vitest
-  it('add', () => {
-    expect(add()).toBe(0)
-    expect(add(1)).toBe(1)
-    expect(add(1, 2, 3)).toBe(6)
-  })
+	const { it, expect } = import.meta.vitest;
+	it("add", () => {
+		expect(add()).toBe(0);
+		expect(add(1)).toBe(1);
+		expect(add(1, 2, 3)).toBe(6);
+	});
 }
 ```
 
 Update the `includeSource` config for Vitest to grab the files under `src/`:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    includeSource: ['src/**/*.{js,ts}'], // [!code ++]
-  },
-})
+	test: {
+		includeSource: ["src/**/*.{js,ts}"], // [!code ++]
+	},
+});
 ```
 
 Then you can start to test!
@@ -58,79 +58,88 @@ For the production build, you will need to set the `define` options in your conf
 ```ts [vite.config.ts]
 /// <reference types="vitest/config" />
 
-import { defineConfig } from 'vite'
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  test: {
-    includeSource: ['src/**/*.{js,ts}'],
-  },
-  define: { // [!code ++]
-    'import.meta.vitest': 'undefined', // [!code ++]
-  }, // [!code ++]
-})
+	test: {
+		includeSource: ["src/**/*.{js,ts}"],
+	},
+	define: {
+		// [!code ++]
+		"import.meta.vitest": "undefined", // [!code ++]
+	}, // [!code ++]
+});
 ```
 
 ### Other Bundlers
 
 ::: details Rolldown
+
 ```js [rolldown.config.js]
-import { defineConfig } from 'rolldown/config'
+import { defineConfig } from "rolldown/config";
 
 export default defineConfig({
-  transform: {
-    define: { // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    }, // [!code ++]
-  },
-})
+	transform: {
+		define: {
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}, // [!code ++]
+	},
+});
 ```
 
 Learn more: [Rolldown](https://rolldown.rs/)
 :::
 
 ::: details Rollup
+
 ```js [rollup.config.js]
-import replace from '@rollup/plugin-replace' // [!code ++]
+import replace from "@rollup/plugin-replace"; // [!code ++]
 
 export default {
-  plugins: [
-    replace({ // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    }) // [!code ++]
-  ],
-  // other options
-}
+	plugins: [
+		replace({
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}), // [!code ++]
+	],
+	// other options
+};
 ```
 
 Learn more: [Rollup](https://rollupjs.org/)
 :::
 
 ::: details unbuild
+
 ```js [build.config.js]
-import { defineBuildConfig } from 'unbuild'
+import { defineBuildConfig } from "unbuild";
 
 export default defineBuildConfig({
-  replace: { // [!code ++]
-    'import.meta.vitest': 'undefined', // [!code ++]
-  }, // [!code ++]
-  // other options
-})
+	replace: {
+		// [!code ++]
+		"import.meta.vitest": "undefined", // [!code ++]
+	}, // [!code ++]
+	// other options
+});
 ```
 
 Learn more: [unbuild](https://github.com/unjs/unbuild)
 :::
 
 ::: details webpack
+
 ```js [webpack.config.js]
-const webpack = require('webpack')
+const webpack = require("webpack");
 
 module.exports = {
-  plugins: [
-    new webpack.DefinePlugin({ // [!code ++]
-      'import.meta.vitest': 'undefined', // [!code ++]
-    })// [!code ++]
-  ],
-}
+	plugins: [
+		new webpack.DefinePlugin({
+			// [!code ++]
+			"import.meta.vitest": "undefined", // [!code ++]
+		}), // [!code ++]
+	],
+};
 ```
 
 Learn more: [webpack](https://webpack.js.org/plugins/define-plugin/)
@@ -142,11 +151,11 @@ To get TypeScript support for `import.meta.vitest`, add `vitest/importMeta` to y
 
 ```json [tsconfig.json]
 {
-  "compilerOptions": {
-    "types": [
-      "vitest/importMeta" // [!code ++]
-    ]
-  }
+	"compilerOptions": {
+		"types": [
+			"vitest/importMeta" // [!code ++]
+		]
+	}
 }
 ```
 

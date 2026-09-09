@@ -1,5 +1,7 @@
 import type { Dialect } from "kysely";
 import { Kysely, PostgresDialect } from "kysely";
+import type { Pool } from "pg";
+
 import type { KyselyDatabaseType } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -67,7 +69,7 @@ export const createKyselyAdapter = async (config: SenlyOptions) => {
 
 	if ("connect" in db) {
 		dialect = new PostgresDialect({
-			pool: db as unknown as import("pg").Pool,
+			pool: db as unknown as Pool,
 		});
 	}
 

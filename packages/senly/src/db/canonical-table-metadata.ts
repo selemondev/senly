@@ -1,6 +1,7 @@
 import type { ColumnIR, TableIR } from "@senly/schema/engine";
 import { renderExpression } from "@senly/schema/engine";
 import { uuidv7 } from "uuidv7";
+
 import {
 	compileSenlySchemaAtVersion,
 	TABLE_VERSION_LAYERS,

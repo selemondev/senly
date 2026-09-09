@@ -11,29 +11,29 @@ Use [`projects`](/guide/projects) to apply [`isolate: false`](/config/isolate) t
 ## Pattern
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          // Non-isolated unit tests
-          name: 'Unit tests',
-          isolate: false,
-          exclude: ['**.integration.test.ts'],
-        },
-      },
-      {
-        test: {
-          // Isolated integration tests
-          name: 'Integration tests',
-          include: ['**.integration.test.ts'],
-        },
-      },
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					// Non-isolated unit tests
+					name: "Unit tests",
+					isolate: false,
+					exclude: ["**.integration.test.ts"],
+				},
+			},
+			{
+				test: {
+					// Isolated integration tests
+					name: "Integration tests",
+					include: ["**.integration.test.ts"],
+				},
+			},
+		],
+	},
+});
 ```
 
 ## When isolation matters

@@ -1,5 +1,6 @@
 // types/db.ts
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
+
 // Drizzle row inference needs the generated Drizzle tables (not the DSL
 // source-of-truth in db/schema, which carries the portable definitions).
 import type * as schema from "@/core/generated/drizzle/pg/schema";

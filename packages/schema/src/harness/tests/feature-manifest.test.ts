@@ -7,6 +7,7 @@
  * remains unverified and fails this suite.
  */
 import { describe, expect, it } from "vitest";
+
 import {
 	FEATURE_MANIFEST,
 	manifestViolations,

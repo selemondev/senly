@@ -13,35 +13,35 @@ Enable trace-view collection for browser tests. Vitest captures DOM snapshots fo
 
 ```ts
 export default defineConfig({
-  test: {
-    browser: {
-      traceView: true,
-    },
-  },
-})
+	test: {
+		browser: {
+			traceView: true,
+		},
+	},
+});
 ```
 
 Use the object form to enable additional snapshot fidelity options:
 
 ```ts
 export default defineConfig({
-  test: {
-    browser: {
-      traceView: {
-        enabled: true,
-        inlineImages: true,
-        recordCanvas: true,
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			traceView: {
+				enabled: true,
+				inlineImages: true,
+				recordCanvas: true,
+			},
+		},
+	},
+});
 ```
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `enabled` | `false` | Enables Vitest trace-view artifact collection. |
+| Option         | Default | Description                                                                                         |
+| -------------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `enabled`      | `false` | Enables Vitest trace-view artifact collection.                                                      |
 | `inlineImages` | `false` | Inlines loaded `<img>` pixels into snapshots for more portable replay, useful in the HTML reporter. |
-| `recordCanvas` | `false` | Captures canvas pixels in snapshots. |
+| `recordCanvas` | `false` | Captures canvas pixels in snapshots.                                                                |
 
 ## browser.traceView.enabled {#traceview-enabled}
 

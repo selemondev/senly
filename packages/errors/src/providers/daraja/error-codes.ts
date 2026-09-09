@@ -1,4 +1,5 @@
 import { PaymentProviders } from "@senly/shared";
+
 import type { ProviderAdapter } from "../../types";
 import { normalizeProviderErrorCode } from "../../utils";
 import type { CanonicalDarajaErrorCode } from "./registry";

@@ -16,10 +16,12 @@
  * schema the company ships. If it does not hold, nothing else matters.
  */
 import assert from "node:assert/strict";
+
 import type { SchemaIR } from "@senly/schema/engine";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, it } from "vitest";
+
 import {
 	compileSenlySchemaAtVersion,
 	resolveSenlyTablesAtVersion,

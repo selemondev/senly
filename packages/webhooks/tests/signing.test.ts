@@ -1,5 +1,6 @@
 import { WebHookTrigger } from "@senly/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import {
 	extractKey,
 	SENLY_HEADERS,

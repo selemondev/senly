@@ -15,6 +15,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { seatStatus } from "../enums";
 import { subscriptionItemSchema } from "./subscription-items";
 

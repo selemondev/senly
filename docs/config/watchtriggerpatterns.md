@@ -12,21 +12,21 @@ Vitest reruns tests based on the module graph which is populated by static and d
 To correctly rerun those tests, you can define a regex pattern and a function that returns a list of test files to run.
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    watchTriggerPatterns: [
-      {
-        pattern: /src\/(mailers|templates)\/(.*)\.(ts|html|txt)$/,
-        testsToRun: (id, match) => {
-          // relative to the root value
-          return `./api/tests/mailers/${match[2]}.test.ts`
-        },
-      },
-    ],
-  },
-})
+	test: {
+		watchTriggerPatterns: [
+			{
+				pattern: /src\/(mailers|templates)\/(.*)\.(ts|html|txt)$/,
+				testsToRun: (id, match) => {
+					// relative to the root value
+					return `./api/tests/mailers/${match[2]}.test.ts`;
+				},
+			},
+		],
+	},
+});
 ```
 
 ::: warning

@@ -2,10 +2,12 @@ import { logger as ttyLogger } from "@senly/std-env";
 import type { DrainContext, RequestLogger, WideEvent } from "evlog";
 import { createLogger, createRequestLogger, initLogger } from "evlog";
 import { createDrainPipeline } from "evlog/pipeline";
+
 import type { LogFieldInput, LogFields } from "./fields.js";
 import type { RedactionConfig } from "./redact.js";
 import {
 	ensureGlobalRegExp,
+	isRecordLike,
 	redactLogValue,
 	redactStringValue,
 } from "./redact.js";
@@ -413,11 +415,7 @@ const redactRuntimeError = (error: Error | string): Error | string => {
 	if (typeof error === "string") return redactStringValue(error, config.redact);
 
 	const redacted = redactLogValue(error, config.redact);
-	if (
-		redacted === null ||
-		typeof redacted !== "object" ||
-		Array.isArray(redacted)
-	) {
+	if (!isRecordLike(redacted) || Array.isArray(redacted)) {
 		return redactStringValue(error.message, config.redact);
 	}
 	const message =
@@ -433,9 +431,14 @@ const redactRuntimeError = (error: Error | string): Error | string => {
 	if ("stack" in redacted && typeof redacted.stack === "string") {
 		safeError.stack = redacted.stack;
 	}
-	for (const key of ["code", "status", "statusText", "statusCode", "data"]) {
-		if (key in redacted)
-			Reflect.set(safeError, key, Reflect.get(redacted, key));
+	for (const key of [
+		"code",
+		"status",
+		"statusText",
+		"statusCode",
+		"data",
+	] as const) {
+		if (key in redacted) Reflect.set(safeError, key, redacted[key]);
 	}
 	return safeError;
 };

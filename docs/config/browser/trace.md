@@ -24,24 +24,25 @@ This options supports the following values:
 
 ```ts
 interface TraceOptions {
-  mode: 'on' | 'off' | 'on-first-retry' | 'on-all-retries' | 'retain-on-failure'
-  /**
-   * The directory where all traces will be stored. By default, Vitest
-   * stores all traces in `__traces__` folder close to the test file.
-   */
-  tracesDir?: string
-  /**
-   * Whether to capture screenshots during tracing. Screenshots are used to build a timeline preview.
-   * @default true
-   */
-  screenshots?: boolean
-  /**
-   * If this option is true tracing will
-   * - capture DOM snapshot on every action
-   * - record network activity
-   * @default true
-   */
-  snapshots?: boolean
+	mode:
+		"on" | "off" | "on-first-retry" | "on-all-retries" | "retain-on-failure";
+	/**
+	 * The directory where all traces will be stored. By default, Vitest
+	 * stores all traces in `__traces__` folder close to the test file.
+	 */
+	tracesDir?: string;
+	/**
+	 * Whether to capture screenshots during tracing. Screenshots are used to build a timeline preview.
+	 * @default true
+	 */
+	screenshots?: boolean;
+	/**
+	 * If this option is true tracing will
+	 * - capture DOM snapshot on every action
+	 * - record network activity
+	 * @default true
+	 */
+	snapshots?: boolean;
 }
 ```
 

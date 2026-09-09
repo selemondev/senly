@@ -14,8 +14,10 @@
 
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
+
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+
 import { createSlackClient } from "./client";
 import type { SlackJobPayload, SlackPluginOptions } from "./types";
 

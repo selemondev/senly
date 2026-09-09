@@ -280,9 +280,12 @@ export const compareObserved = (
 
 		const uniqueKey = (lists: string[][]): string =>
 			sortKeyLists(
-				lists
-					.map((list) => list.filter((name) => !ignore(name)).map(key))
-					.filter((list) => list.length > 0),
+				lists.flatMap((list) => {
+					const keys = list.flatMap((name) =>
+						ignore(name) ? [] : [key(name)],
+					);
+					return keys.length > 0 ? [keys] : [];
+				}),
 			)
 				.map((list) => list.join("+"))
 				.join(" | ");
@@ -312,8 +315,7 @@ export const compareObserved = (
 
 		const checkKey = (names: string[]): string =>
 			names
-				.filter((name) => !ignoreCheck(name))
-				.map(key)
+				.flatMap((name) => (ignoreCheck(name) ? [] : [key(name)]))
 				.sort()
 				.join(" | ");
 		if (checkKey(a.checks) !== checkKey(b.checks)) {

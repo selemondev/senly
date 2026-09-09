@@ -15,6 +15,7 @@
 
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { generateSQL } from "@/engine/generators/sql";
 import {
 	generateTriggers,

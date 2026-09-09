@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { column, defineTable } from "@/builder/index";
 import { buildSchema, toSchemaIR } from "@/engine/compiler";
 import type { SchemaIR } from "@/engine/ir";

@@ -44,38 +44,38 @@ To control test isolation or the order of tests inside a project, use the [`isol
 Consider this example:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          name: 'slow',
-          sequence: {
-            groupOrder: 0,
-          },
-        },
-      },
-      {
-        test: {
-          name: 'fast',
-          sequence: {
-            groupOrder: 0,
-          },
-        },
-      },
-      {
-        test: {
-          name: 'flaky',
-          sequence: {
-            groupOrder: 1,
-          },
-        },
-      },
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					name: "slow",
+					sequence: {
+						groupOrder: 0,
+					},
+				},
+			},
+			{
+				test: {
+					name: "fast",
+					sequence: {
+						groupOrder: 0,
+					},
+				},
+			},
+			{
+				test: {
+					name: "flaky",
+					sequence: {
+						groupOrder: 1,
+					},
+				},
+			},
+		],
+	},
+});
 ```
 
 Tests in these projects will run in this order:
@@ -87,6 +87,7 @@ Tests in these projects will run in this order:
 
  1. flaky |> runs after slow and fast alone
 ```
+
 :::
 
 ## sequence.shuffle

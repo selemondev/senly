@@ -6,14 +6,14 @@ You can only create a specification by calling [`createSpecification`](/api/adva
 
 ```ts
 const specification = project.createSpecification(
-  resolve('./example.test.ts'),
-  {
-    testLines: [20, 40],
-    testNamePattern: /hello world/,
-    testIds: ['1223128da3_0_0_0', '1223128da3_0_0'],
-    testTagsFilter: ['frontend and backend'],
-  } // optional test filters
-)
+	resolve("./example.test.ts"),
+	{
+		testLines: [20, 40],
+		testNamePattern: /hello world/,
+		testIds: ["1223128da3_0_0_0", "1223128da3_0_0"],
+		testTagsFilter: ["frontend and backend"],
+	}, // optional test filters
+);
 ```
 
 `createSpecification` expects resolved module identifier. It doesn't auto-resolve the file or check that it exists on the file system.
@@ -31,9 +31,9 @@ This references the [`TestProject`](/api/advanced/test-project) that the test mo
 The ID of the module in Vite's module graph. Usually, it's an absolute file path using posix separator:
 
 ```ts
-'C:/Users/Documents/project/example.test.ts' // ✅
-'/Users/mac/project/example.test.ts' // ✅
-'C:\\Users\\Documents\\project\\example.test.ts' // ❌
+"C:/Users/Documents/project/example.test.ts"; // ✅
+"/Users/mac/project/example.test.ts"; // ✅
+"C:\\Users\\Documents\\project\\example.test.ts"; // ❌
 ```
 
 ## testModule
@@ -55,12 +55,14 @@ This is an array of lines in the source code where the test files are defined. T
 Note that if there is no test on at least one of the lines, the whole suite will fail. An example of a correct `testLines` configuration:
 
 ::: code-group
+
 ```ts [script.js]
 const specification = project.createSpecification(
-  resolve('./example.test.ts'),
-  [3, 8, 9],
-)
+	resolve("./example.test.ts"),
+	[3, 8, 9],
+);
 ```
+
 ```ts:line-numbers{3,8,9} [example.test.js]
 import { test, describe } from 'vitest'
 
@@ -73,6 +75,7 @@ describe('a group of tests', () => { // [!code error]
   test.skip('skipped test')
 })
 ```
+
 :::
 
 ## testNamePattern <Version>4.1.0</Version> {#testnamepattern}
@@ -90,7 +93,7 @@ The [tags filter](/guide/test-tags#syntax) that a test must pass in order to be 
 ## toJSON
 
 ```ts
-function toJSON(): SerializedTestSpecification
+function toJSON(): SerializedTestSpecification;
 ```
 
 `toJSON` generates a JSON-friendly object that can be consumed by the [Browser Mode](/guide/browser/) or [Vitest UI](/guide/ui).

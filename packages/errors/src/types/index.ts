@@ -1,4 +1,5 @@
 import type { PaymentProvider } from "@senly/shared";
+
 import type { CanonicalDarajaErrorCode } from "../providers/daraja/registry";
 export type ProviderErrorCode = string | number;
 export type ProviderId = PaymentProvider;
