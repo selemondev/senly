@@ -32,13 +32,13 @@ The UI is interactive and requires a running Vite server, so make sure to run Vi
 UI can also be used as a reporter. Use `'html'` reporter in your Vitest configuration to generate HTML output and preview the results of your tests:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: ['html'],
-  },
-})
+	test: {
+		reporters: ["html"],
+	},
+});
 ```
 
 You can check your coverage report in Vitest UI: see [Vitest UI Coverage](/guide/coverage#vitest-ui) for more details.
@@ -83,6 +83,7 @@ When you use `singleFile: true`, you can upload the report as a single file and 
     path: .vitest/index.html
     archive: false
 ```
+
 :::
 
 ## Module Graph
