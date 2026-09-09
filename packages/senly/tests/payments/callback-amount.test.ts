@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 
 describe("isCallbackAmountAcceptable (F2)", () => {
