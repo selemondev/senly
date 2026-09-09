@@ -36,20 +36,20 @@ Note that since test modules can run in parallel, Vitest will report them in par
 This guide lists all supported reporter methods. However, don't forget that instead of creating your own reporter, you can [extend existing one](/guide/advanced/reporters) instead:
 
 ```ts [custom-reporter.js]
-import { BaseReporter } from 'vitest/node'
+import { BaseReporter } from "vitest/node";
 
 export default class CustomReporter extends BaseReporter {
-  onTestRunEnd(testModules, errors) {
-    console.log(testModule.length, 'tests finished running')
-    super.onTestRunEnd(testModules, errors)
-  }
+	onTestRunEnd(testModules, errors) {
+		console.log(testModule.length, "tests finished running");
+		super.onTestRunEnd(testModules, errors);
+	}
 }
 ```
 
 ## onInit
 
 ```ts
-function onInit(vitest: Vitest): Awaitable<void>
+function onInit(vitest: Vitest): Awaitable<void>;
 ```
 
 This method is called when [Vitest](/api/advanced/vitest) was initiated or started, but before the tests were filtered.
@@ -61,33 +61,35 @@ Internally this method is called inside [`vitest.start`](/api/advanced/vitest#st
 Note that you can also get access to `vitest` instance from test cases, suites and test modules via a [`project`](/api/advanced/test-project) property, but it might also be useful to store a reference to `vitest` in this method.
 
 ::: details Example
+
 ```ts
-import type { Reporter, TestSpecification, Vitest } from 'vitest/node'
+import type { Reporter, TestSpecification, Vitest } from "vitest/node";
 
 class MyReporter implements Reporter {
-  private vitest!: Vitest
+	private vitest!: Vitest;
 
-  onInit(vitest: Vitest) {
-    this.vitest = vitest
-  }
+	onInit(vitest: Vitest) {
+		this.vitest = vitest;
+	}
 
-  onTestRunStart(specifications: TestSpecification[]) {
-    console.log(
-      specifications.length,
-      'test files will run in',
-      this.vitest.config.root,
-    )
-  }
+	onTestRunStart(specifications: TestSpecification[]) {
+		console.log(
+			specifications.length,
+			"test files will run in",
+			this.vitest.config.root,
+		);
+	}
 }
 
-export default new MyReporter()
+export default new MyReporter();
 ```
+
 :::
 
 ## onBrowserInit {#onbrowserinit}
 
 ```ts
-function onBrowserInit(project: TestProject): Awaitable<void>
+function onBrowserInit(project: TestProject): Awaitable<void>;
 ```
 
 This method is called when the browser instance is initiated. It receives an instance of the project for which the browser is initiated. `project.browser` will always be defined when this method is called.
@@ -95,9 +97,7 @@ This method is called when the browser instance is initiated. It receives an ins
 ## onTestRunStart
 
 ```ts
-function onTestRunStart(
-  specifications: TestSpecification[]
-): Awaitable<void>
+function onTestRunStart(specifications: TestSpecification[]): Awaitable<void>;
 ```
 
 This method is called when a new test run has started. It receives an array of [test specifications](/api/advanced/test-specification) scheduled to run. This array is readonly and available only for information purposes.
@@ -105,27 +105,29 @@ This method is called when a new test run has started. It receives an array of [
 If Vitest didn't find any test files to run, this event will be invoked with an empty array, and then [`onTestRunEnd`](#ontestrunend) will be called immediately after.
 
 ::: details Example
+
 ```ts
-import type { Reporter, TestSpecification } from 'vitest/node'
+import type { Reporter, TestSpecification } from "vitest/node";
 
 class MyReporter implements Reporter {
-  onTestRunStart(specifications: TestSpecification[]) {
-    console.log(specifications.length, 'test files will run')
-  }
+	onTestRunStart(specifications: TestSpecification[]) {
+		console.log(specifications.length, "test files will run");
+	}
 }
 
-export default new MyReporter()
+export default new MyReporter();
 ```
+
 :::
 
 ## onTestRunEnd
 
 ```ts
 function onTestRunEnd(
-  testModules: ReadonlyArray<TestModule>,
-  unhandledErrors: ReadonlyArray<SerializedError>,
-  reason: TestRunEndReason
-): Awaitable<void>
+	testModules: ReadonlyArray<TestModule>,
+	unhandledErrors: ReadonlyArray<SerializedError>,
+	reason: TestRunEndReason,
+): Awaitable<void>;
 ```
 
 This method is called after all tests have finished running and the coverage merged all reports, if it's enabled. Note that you can get the coverage information in [`onCoverage`](#oncoverage) hook.
@@ -143,56 +145,63 @@ The third argument indicated why the test run was finished:
 If Vitest didn't find any test files to run, this event will be invoked with empty arrays of modules and errors, and the state will depend on the value of [`config.passWithNoTests`](/config/passwithnotests).
 
 ::: details Example
+
 ```ts
 import type {
-  Reporter,
-  SerializedError,
-  TestModule,
-  TestRunEndReason,
-  TestSpecification
-} from 'vitest/node'
+	Reporter,
+	SerializedError,
+	TestModule,
+	TestRunEndReason,
+	TestSpecification,
+} from "vitest/node";
 
 class MyReporter implements Reporter {
-  onTestRunEnd(
-    testModules: ReadonlyArray<TestModule>,
-    unhandledErrors: ReadonlyArray<SerializedError>,
-    reason: TestRunEndReason,
-  ) {
-    if (reason === 'passed') {
-      testModules.forEach(module => console.log(module.moduleId, 'succeeded'))
-    }
-    else if (reason === 'failed') {
-      // note that this will skip possible errors in suites
-      // you can get them from testSuite.errors()
-      for (const testCase of testModules.children.allTests()) {
-        if (testCase.result().state === 'failed') {
-          console.log(testCase.fullName, 'in', testCase.module.moduleId, 'failed')
-          console.log(testCase.result().errors)
-        }
-      }
-    }
-    else {
-      console.log('test run was interrupted, skipping report')
-    }
-  }
+	onTestRunEnd(
+		testModules: ReadonlyArray<TestModule>,
+		unhandledErrors: ReadonlyArray<SerializedError>,
+		reason: TestRunEndReason,
+	) {
+		if (reason === "passed") {
+			testModules.forEach((module) =>
+				console.log(module.moduleId, "succeeded"),
+			);
+		} else if (reason === "failed") {
+			// note that this will skip possible errors in suites
+			// you can get them from testSuite.errors()
+			for (const testCase of testModules.children.allTests()) {
+				if (testCase.result().state === "failed") {
+					console.log(
+						testCase.fullName,
+						"in",
+						testCase.module.moduleId,
+						"failed",
+					);
+					console.log(testCase.result().errors);
+				}
+			}
+		} else {
+			console.log("test run was interrupted, skipping report");
+		}
+	}
 }
 
-export default new MyReporter()
+export default new MyReporter();
 ```
+
 :::
 
 ## onCoverage
 
 ```ts
-function onCoverage(coverage: unknown): Awaitable<void>
+function onCoverage(coverage: unknown): Awaitable<void>;
 ```
 
 This hook is called after coverage results have been processed. Coverage provider's reporters are called after this hook. The typings of `coverage` depends on the `coverage.provider`. For Vitest's default built-in providers you can import the types from `@vitest/istanbul-lib-coverage` package:
 
 ```ts
-import type { CoverageMap } from '@vitest/istanbul-lib-coverage'
+import type { CoverageMap } from "@vitest/istanbul-lib-coverage";
 
-declare function onCoverage(coverage: CoverageMap): Awaitable<void>
+declare function onCoverage(coverage: CoverageMap): Awaitable<void>;
 ```
 
 If Vitest didn't perform any coverage, this hook is not called.
@@ -200,7 +209,7 @@ If Vitest didn't perform any coverage, this hook is not called.
 ## onTestModuleQueued
 
 ```ts
-function onTestModuleQueued(testModule: TestModule): Awaitable<void>
+function onTestModuleQueued(testModule: TestModule): Awaitable<void>;
 ```
 
 This method is called right before Vitest imports the setup file and the test module itself. This means that `testModule` will have no [`children`](/api/advanced/test-suite#children) yet, but you can start reporting it as the next test to run.
@@ -208,7 +217,7 @@ This method is called right before Vitest imports the setup file and the test mo
 ## onTestModuleCollected
 
 ```ts
-function onTestModuleCollected(testModule: TestModule): Awaitable<void>
+function onTestModuleCollected(testModule: TestModule): Awaitable<void>;
 ```
 
 This method is called when all tests inside the file were collected, meaning [`testModule.children`](/api/advanced/test-suite#children) collection is populated, but tests don't have any results yet.
@@ -216,7 +225,7 @@ This method is called when all tests inside the file were collected, meaning [`t
 ## onTestModuleStart
 
 ```ts
-function onTestModuleStart(testModule: TestModule): Awaitable<void>
+function onTestModuleStart(testModule: TestModule): Awaitable<void>;
 ```
 
 This method is called right after [`onTestModuleCollected`](#ontestmodulecollected) unless Vitest runs in collection mode ([`vitest.collect()`](/api/advanced/vitest#collect) or `vitest collect` in the CLI), in this case it will not be called at all because there are no tests to run.
@@ -224,7 +233,7 @@ This method is called right after [`onTestModuleCollected`](#ontestmodulecollect
 ## onTestModuleEnd
 
 ```ts
-function onTestModuleEnd(testModule: TestModule): Awaitable<void>
+function onTestModuleEnd(testModule: TestModule): Awaitable<void>;
 ```
 
 This method is called when every test in the module finished running. This means, every test inside [`testModule.children`](/api/advanced/test-suite#children) will have a `test.result()` that is not equal to `pending`.
@@ -232,7 +241,7 @@ This method is called when every test in the module finished running. This means
 ## onHookStart
 
 ```ts
-function onHookStart(context: ReportedHookContext): Awaitable<void>
+function onHookStart(context: ReportedHookContext): Awaitable<void>;
 ```
 
 This method is called when any of these hooks have started running:
@@ -253,7 +262,7 @@ If `beforeEach` or `afterEach` are started, the `entity` will always be [`TestCa
 ## onHookEnd
 
 ```ts
-function onHookEnd(context: ReportedHookContext): Awaitable<void>
+function onHookEnd(context: ReportedHookContext): Awaitable<void>;
 ```
 
 This method is called when any of these hooks have finished running:
@@ -274,7 +283,7 @@ If `beforeEach` or `afterEach` have finished, the `entity` will always be [`Test
 ## onTestSuiteReady
 
 ```ts
-function onTestSuiteReady(testSuite: TestSuite): Awaitable<void>
+function onTestSuiteReady(testSuite: TestSuite): Awaitable<void>;
 ```
 
 This method is called before the suite starts to run its tests. This method is also called if the suite was skipped.
@@ -284,7 +293,7 @@ If the file doesn't have any suites, this method will not be called. Consider us
 ## onTestSuiteResult
 
 ```ts
-function onTestSuiteResult(testSuite: TestSuite): Awaitable<void>
+function onTestSuiteResult(testSuite: TestSuite): Awaitable<void>;
 ```
 
 This method is called after the suite has finished running tests. This method is also called if the suite was skipped.
@@ -294,7 +303,7 @@ If the file doesn't have any suites, this method will not be called. Consider us
 ## onTestCaseReady
 
 ```ts
-function onTestCaseReady(testCase: TestCase): Awaitable<void>
+function onTestCaseReady(testCase: TestCase): Awaitable<void>;
 ```
 
 This method is called before the test starts to run or it was skipped. Note that `beforeEach` and `afterEach` hooks are considered part of the test because they can influence the result.
@@ -306,7 +315,7 @@ Notice that it's possible to have [`testCase.result()`](/api/advanced/test-case#
 ## onTestCaseResult
 
 ```ts
-function onTestCaseResult(testCase: TestCase): Awaitable<void>
+function onTestCaseResult(testCase: TestCase): Awaitable<void>;
 ```
 
 This method is called when the test has finished running or was just skipped. Note that this will be called after the `afterEach` hook is finished, if there are any.
@@ -317,9 +326,9 @@ At this point, [`testCase.result()`](/api/advanced/test-case#result) will have n
 
 ```ts
 function onTestCaseAnnotate(
-  testCase: TestCase,
-  annotation: TestAnnotation,
-): Awaitable<void>
+	testCase: TestCase,
+	annotation: TestAnnotation,
+): Awaitable<void>;
 ```
 
 The `onTestCaseAnnotate` hook is associated with the [`context.annotate`](/guide/test-context#annotate) method. When `annotate` is invoked, Vitest serialises it and sends the same attachment to the main thread where reporter can interact with it.
@@ -330,9 +339,9 @@ If the path is specified, Vitest stores it in a separate directory (configured b
 
 ```ts
 function onTestCaseArtifactRecord(
-  testCase: TestCase,
-  artifact: TestArtifact,
-): Awaitable<void>
+	testCase: TestCase,
+	artifact: TestArtifact,
+): Awaitable<void>;
 ```
 
 The `onTestCaseArtifactRecord` hook is associated with the [`recordArtifact`](/api/advanced/artifacts#recordartifact) utility. When `recordArtifact` is invoked, Vitest serialises it and sends the same attachment to the main thread where reporter can interact with it.
