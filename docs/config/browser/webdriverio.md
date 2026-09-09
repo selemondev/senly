@@ -7,17 +7,17 @@ The WebdriverIO provider ([`@vitest/browser-webdriverio`](https://github.com/vit
 To run tests using WebdriverIO, you need to install the [`@vitest/browser-webdriverio`](https://npmx.dev/package/@vitest/browser-webdriverio) npm package and specify its `webdriverio` export in the `test.browser.provider` property of your config:
 
 ```ts [vitest.config.js]
-import { webdriverio } from '@vitest/browser-webdriverio'
-import { defineConfig } from 'vitest/config'
+import { webdriverio } from "@vitest/browser-webdriverio";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: webdriverio(),
-      instances: [{ browser: 'chrome' }]
-    },
-  },
-})
+	test: {
+		browser: {
+			provider: webdriverio(),
+			instances: [{ browser: "chrome" }],
+		},
+	},
+});
 ```
 
 You can configure all the parameters that [`remote`](https://webdriver.io/docs/api/modules/#remoteoptions-modifier) function accepts:
