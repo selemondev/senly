@@ -5,6 +5,7 @@
  * child is therefore lowered to parent-trigger DML.
  */
 import { describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import {
 	foreignKey,
