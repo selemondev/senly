@@ -270,20 +270,66 @@ not whatever is newest on a public site.
 
 ### SQL console & database explorer
 
-Layer B, powered server-side (never client-generated SQL on the wire):
+Layer B, powered server-side (never client-generated SQL on the wire).
+The experience bar is set by three tools studied for this design:
+[frectonz SQL Studio](https://sql-studio-docs.frectonz.et/) (zero-config
+single-binary explorer: overview dashboards, table metadata cards with
+creation SQL, infinite-scroll grids, ERD viewer),
+[Conar](https://conar.app/) (Monaco + AI assist: natural-language→SQL,
+plain-English filters, swappable models), and above all
+[data-peek](https://www.datapeek.dev/) — **the standard**: keyboard-first,
+sub-2s cold start, inline edits with SQL preview, query telemetry, watch
+mode, column statistics, EXPLAIN trees, BYOK AI that never brokers traffic.
+
+Core (Phases 7-8):
 
 - **Explorer**: single-query introspection per dialect (pg_catalog /
   information_schema, Prisma's one-roundtrip JSON shape), count+rows CTE
   pagination, PK-inferred row edits with `RETURNING` write-back, FK peek
-  popover + URL-encoded deep links, JSON cell viewer. Read-only mode
-  default-off but one flag away; destructive edits confirm.
+  popover + URL-encoded deep links, JSON cell viewer. Table pages show
+  **metadata cards + creation DDL** (`SHOW CREATE TABLE` / pg DDL) — the
+  frectonz pattern. Read-only mode default-off but one flag away;
+  destructive edits confirm.
 - **SQL console**: pg/mysql executor with `statement_timeout` + lock timeout
   set per query, EXPLAIN lint with cost gate (Supabase pattern), selection-
-  aware Cmd+Enter, history/saved queries in localStorage (no backend),
+  aware ⌘↵ run, ⌘⇧F format, ⌘E export (CSV/JSON/TSV/INSERTs — no wizards),
+  history/saved queries in localStorage (no backend), schema-aware Monaco
   autocomplete from introspection. DML allowed with per-statement
-  confirmation; DDL/dangerous keywords get explicit warnings. No multiple
-  implicit transactions — a "run in transaction" toggle wraps statements
-  explicitly.
+  confirmation; DDL/dangerous keywords get explicit warnings. A "run in
+  transaction" toggle wraps statements explicitly — no implicit multi-
+  statement transactions.
+- **Keyboard-first, ⌘K everywhere** (the data-peek standard): every SQL
+  surface reachable without the mouse; the command palette doubles as the
+  shortcut reference.
+- **Inline editing with SQL preview**: click a cell → edit → Studio shows
+  the exact `UPDATE` it will run → commit or undo (data-peek pattern —
+  preview-before-write fits Senly's lane-discipline rule).
+- **Query telemetry**: wall time / plan time / execute time per run, shown
+  in the results bar; **EXPLAIN ANALYZE rendered as a tree**, not a wall of
+  text.
+- **Column statistics**: one click profiles a column (min/max/avg/null
+  rate/histogram/top values) — the fastest way to understand a billing
+  table's shape.
+- **Watch mode**: pin a SELECT, re-run on a cadence with cell-level diff
+  highlights; refuses to poll anything but SELECT (data-peek semantics —
+  local cadence, not SSE).
+
+Later (Phase 9 polish):
+
+- **ERD viewer**: interactive entity-relationship diagram from the
+  introspected FK graph (frectonz/data-peek pattern — trivially valuable
+  for Senly's 52-table schema; relations already known to the schema
+  registry).
+- **AI assist, BYOK**: natural-language→SQL and plain-English filters
+  (Conar's core, data-peek's BYOK discipline): keys configured locally in
+  the connector, never brokered through our servers; generated SQL lands in
+  the editor as untrusted text the developer reviews and runs — never
+  auto-executed.
+- **Missing index hints** and **health monitor** (active queries, locks,
+  table sizes, kill-query) — Postgres-first, MySQL best-effort.
+- **Data masking**: blur sensitive columns for demos/screenshots, seeded
+  from Senly's existing redaction config (`@senly/logger` redact rules) so
+  phone numbers stay masked consistently across logs and Studio.
 
 ---
 
@@ -459,4 +505,5 @@ the safety surface. Every phase lands as atomic `feat(studio): …` commits.
 - Prisma studio-core: [prisma/studio](https://github.com/prisma/studio) (`data/adapter.ts`, `data/executor.ts`, `data/query.ts`, `data/postgres-core/`, `Architecture/*.md`)
 - Supabase: [supabase/supabase](https://github.com/supabase/supabase) `apps/studio/` + `packages/pg-meta/`
 - Stripe: [dashboard basics](https://docs.stripe.com/dashboard/basics), [webhooks & retries](https://docs.stripe.com/webhooks), [developer dashboard](https://docs.stripe.com/development/dashboard), [Auchenberg: Stripe developer platform](https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1)
+- SQL tooling: [frectonz SQL Studio](https://sql-studio-docs.frectonz.et/), [Conar](https://conar.app/), [data-peek](https://www.datapeek.dev/) (the UX standard)
 - Senly internals: `packages/senly/src/{init/base.ts,types/context/index.ts,db/adapters/internal-adapter.ts,api/routes/,queue/,runtime/events.ts}`, `packages/logger/src/stream.ts`
