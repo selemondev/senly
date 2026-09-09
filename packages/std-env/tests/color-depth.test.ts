@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { getColorDepth } from "../src/color-depth.js";
 
 const COLOR_ENV_KEYS = [
