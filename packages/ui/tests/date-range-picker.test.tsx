@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { DateRangePicker } from "../src/date-range-picker";
 
 const minDate = new Date(2026, 8, 4);
@@ -48,9 +49,7 @@ describe("DateRangePicker", () => {
 		const markup = renderToStaticMarkup(<DateRangePicker minDate={minDate} />);
 		const disabledDays = [
 			...markup.matchAll(/rdp-disabled[^>]*data-day="([^"]+)"/g),
-		]
-			.map((m) => m[1])
-			.filter((day) => day.startsWith("2026-09"));
+		].flatMap((m) => (m[1].startsWith("2026-09") ? [m[1]] : []));
 
 		expect(disabledDays).toEqual(["2026-09-01", "2026-09-02", "2026-09-03"]);
 	});
