@@ -15,6 +15,7 @@
  * two would disagree.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import type { CaseOutcomes } from "@/harness/conformance/semantic-runner";
 import { runLiveSemantics } from "@/harness/conformance/semantic-runner";
 import {
