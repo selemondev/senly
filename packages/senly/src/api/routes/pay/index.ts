@@ -20,6 +20,7 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
@@ -39,6 +40,7 @@ import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+
 import { createPaymentEndpoint } from "../..";
 
 type PayRouteContext = {
