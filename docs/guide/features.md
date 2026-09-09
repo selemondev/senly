@@ -58,27 +58,39 @@ Learn more about [Test Filtering](/guide/filtering).
 Use `.concurrent` in consecutive tests to start them in parallel.
 
 ```ts
-import { describe, it } from 'vitest'
+import { describe, it } from "vitest";
 
 // The two tests marked with concurrent will be started in parallel
-describe('suite', () => {
-  it('serial test', async () => { /* ... */ })
-  it.concurrent('concurrent test 1', async ({ expect }) => { /* ... */ })
-  it.concurrent('concurrent test 2', async ({ expect }) => { /* ... */ })
-})
+describe("suite", () => {
+	it("serial test", async () => {
+		/* ... */
+	});
+	it.concurrent("concurrent test 1", async ({ expect }) => {
+		/* ... */
+	});
+	it.concurrent("concurrent test 2", async ({ expect }) => {
+		/* ... */
+	});
+});
 ```
 
 If you use `.concurrent` on a suite, every test in it will be started in parallel.
 
 ```ts
-import { describe, it } from 'vitest'
+import { describe, it } from "vitest";
 
 // All tests within this suite will be started in parallel
-describe.concurrent('suite', () => {
-  it('concurrent test 1', async ({ expect }) => { /* ... */ })
-  it('concurrent test 2', async ({ expect }) => { /* ... */ })
-  it.concurrent('concurrent test 3', async ({ expect }) => { /* ... */ })
-})
+describe.concurrent("suite", () => {
+	it("concurrent test 1", async ({ expect }) => {
+		/* ... */
+	});
+	it("concurrent test 2", async ({ expect }) => {
+		/* ... */
+	});
+	it.concurrent("concurrent test 3", async ({ expect }) => {
+		/* ... */
+	});
+});
 ```
 
 You can also use `.skip`, `.only`, and `.todo` with concurrent suites and tests. Read more in the [API Reference](/api/test#test-concurrent).
@@ -92,12 +104,12 @@ When running concurrent tests, Snapshots and Assertions must use `expect` from t
 [Jest-compatible](https://jestjs.io/docs/snapshot-testing) snapshot support.
 
 ```ts
-import { expect, it } from 'vitest'
+import { expect, it } from "vitest";
 
-it('renders correctly', () => {
-  const result = render()
-  expect(result).toMatchSnapshot()
-})
+it("renders correctly", () => {
+	const result = render();
+	expect(result).toMatchSnapshot();
+});
 ```
 
 Learn more at [Snapshot](/guide/snapshot).
@@ -113,43 +125,46 @@ Notice that if you are using third-party libraries that add matchers, setting [`
 Vitest provides `jest`-compatible APIs on `vi` object.
 
 ```ts
-import { expect, vi } from 'vitest'
+import { expect, vi } from "vitest";
 
-const fn = vi.fn()
+const fn = vi.fn();
 
-fn('hello', 1)
+fn("hello", 1);
 
-expect(vi.isMockFunction(fn)).toBe(true)
-expect(fn.mock.calls[0]).toEqual(['hello', 1])
+expect(vi.isMockFunction(fn)).toBe(true);
+expect(fn.mock.calls[0]).toEqual(["hello", 1]);
 
-fn.mockImplementation((arg: string) => arg)
+fn.mockImplementation((arg: string) => arg);
 
-fn('world', 2)
+fn("world", 2);
 
-expect(fn.mock.results[1].value).toBe('world')
+expect(fn.mock.results[1].value).toBe("world");
 ```
 
 Vitest supports both [happy-dom](https://github.com/capricorn86/happy-dom) or [jsdom](https://github.com/jsdom/jsdom) for mocking DOM and browser APIs. They don't come with Vitest, you will need to install them separately:
 
 ::: code-group
+
 ```bash [happy-dom]
 $ npm i -D happy-dom
 ```
+
 ```bash [jsdom]
 $ npm i -D jsdom
 ```
+
 :::
 
 After that, change the `environment` option in your config file:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    environment: 'happy-dom', // or 'jsdom', 'node'
-  },
-})
+	test: {
+		environment: "happy-dom", // or 'jsdom', 'node'
+	},
+});
 ```
 
 Learn more at [Mocking](/guide/mocking).
@@ -160,10 +175,10 @@ Vitest supports Native code coverage via [`v8`](https://v8.dev/blog/javascript-c
 
 ```json [package.json]
 {
-  "scripts": {
-    "test": "vitest",
-    "coverage": "vitest run --coverage"
-  }
+	"scripts": {
+		"test": "vitest",
+		"coverage": "vitest run --coverage"
+	}
 }
 ```
 
@@ -178,17 +193,17 @@ This makes the tests share the same closure as the implementations and able to t
 ```ts [src/index.ts]
 // the implementation
 export function add(...args: number[]): number {
-  return args.reduce((a, b) => a + b, 0)
+	return args.reduce((a, b) => a + b, 0);
 }
 
 // in-source test suites
 if (import.meta.vitest) {
-  const { it, expect } = import.meta.vitest
-  it('add', () => {
-    expect(add()).toBe(0)
-    expect(add(1)).toBe(1)
-    expect(add(1, 2, 3)).toBe(6)
-  })
+	const { it, expect } = import.meta.vitest;
+	it("add", () => {
+		expect(add()).toBe(0);
+		expect(add(1)).toBe(1);
+		expect(add(1, 2, 3)).toBe(6);
+	});
 }
 ```
 
@@ -199,23 +214,23 @@ Learn more at [In-source testing](/guide/in-source).
 You can run benchmark tests with [`bench`](/api/test#bench) function via [Tinybench](https://github.com/tinylibs/tinybench) to compare performance results.
 
 ```ts [sort.bench.ts]
-import { bench, describe } from 'vitest'
+import { bench, describe } from "vitest";
 
-describe('sort', () => {
-  bench('normal', () => {
-    const x = [1, 5, 4, 2, 3]
-    x.sort((a, b) => {
-      return a - b
-    })
-  })
+describe("sort", () => {
+	bench("normal", () => {
+		const x = [1, 5, 4, 2, 3];
+		x.sort((a, b) => {
+			return a - b;
+		});
+	});
 
-  bench('reverse', () => {
-    const x = [1, 5, 4, 2, 3]
-    x.reverse().sort((a, b) => {
-      return a - b
-    })
-  })
-})
+	bench("reverse", () => {
+		const x = [1, 5, 4, 2, 3];
+		x.reverse().sort((a, b) => {
+			return a - b;
+		});
+	});
+});
 ```
 
 <img alt="Benchmark report" img-dark src="https://github.com/vitest-dev/vitest/assets/4232207/6f0383ea-38ba-4f14-8a05-ab243afea01d">
@@ -226,16 +241,16 @@ describe('sort', () => {
 You can [write tests](/guide/testing-types) to catch type regressions. Vitest comes with [`expect-type`](https://github.com/mmkal/expect-type) package to provide you with a similar and easy to understand API.
 
 ```ts [types.test-d.ts]
-import { assertType, expectTypeOf, test } from 'vitest'
-import { mount } from './mount.js'
+import { assertType, expectTypeOf, test } from "vitest";
+import { mount } from "./mount.js";
 
-test('my types work properly', () => {
-  expectTypeOf(mount).toBeFunction()
-  expectTypeOf(mount).parameter(0).toExtend<{ name: string }>()
+test("my types work properly", () => {
+	expectTypeOf(mount).toBeFunction();
+	expectTypeOf(mount).parameter(0).toExtend<{ name: string }>();
 
-  // @ts-expect-error name is a string
-  assertType(mount({ name: 42 }))
-})
+	// @ts-expect-error name is a string
+	assertType(mount({ name: 42 }));
+});
 ```
 
 ## Sharding
@@ -256,15 +271,15 @@ See [`Improving Performance | Sharding`](/guide/improving-performance#sharding) 
 Vitest exclusively autoloads environment variables prefixed with `VITE_` from `.env` files to maintain compatibility with frontend-related tests, adhering to [Vite's established convention](https://vitejs.dev/guide/env-and-mode.html#env-files). To load every environmental variable from `.env` files anyway, you can use `loadEnv` method imported from `vite`:
 
 ```ts [vitest.config.ts]
-import { loadEnv } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { loadEnv } from "vite";
+import { defineConfig } from "vitest/config";
 
 export default defineConfig(({ mode }) => ({
-  test: {
-    // mode defines what ".env.{mode}" file to choose if exists
-    env: loadEnv(mode, process.cwd(), ''),
-  },
-}))
+	test: {
+		// mode defines what ".env.{mode}" file to choose if exists
+		env: loadEnv(mode, process.cwd(), ""),
+	},
+}));
 ```
 
 ## Unhandled Errors
@@ -274,26 +289,29 @@ By default, Vitest catches and reports all [unhandled rejections](https://develo
 You can disable this behaviour by catching them manually. Vitest assumes the callback is handled by you and won't report the error.
 
 ::: code-group
+
 ```ts [setup.node.js]
 // in Node.js
-process.on('unhandledRejection', () => {
-  // your own handler
-})
+process.on("unhandledRejection", () => {
+	// your own handler
+});
 
-process.on('uncaughtException', () => {
-  // your own handler
-})
+process.on("uncaughtException", () => {
+	// your own handler
+});
 ```
+
 ```ts [setup.browser.js]
 // in the browser
-window.addEventListener('error', () => {
-  // your own handler
-})
+window.addEventListener("error", () => {
+	// your own handler
+});
 
-window.addEventListener('unhandledrejection', () => {
-  // your own handler
-})
+window.addEventListener("unhandledrejection", () => {
+	// your own handler
+});
 ```
+
 :::
 
 Alternatively, you can also ignore reported errors with a [`dangerouslyIgnoreUnhandledErrors`](/config/dangerouslyignoreunhandlederrors) option. Vitest will still report them, but they won't affect the test result (exit code won't be changed).
@@ -301,15 +319,15 @@ Alternatively, you can also ignore reported errors with a [`dangerouslyIgnoreUnh
 If you need to test that error was not caught, you can create a test that looks like this:
 
 ```ts
-test('my function throws uncaught error', async ({ onTestFinished }) => {
-  const unhandledRejectionListener = vi.fn()
-  process.on('unhandledRejection', unhandledRejectionListener)
-  onTestFinished(() => {
-    process.off('unhandledRejection', unhandledRejectionListener)
-  })
+test("my function throws uncaught error", async ({ onTestFinished }) => {
+	const unhandledRejectionListener = vi.fn();
+	process.on("unhandledRejection", unhandledRejectionListener);
+	onTestFinished(() => {
+		process.off("unhandledRejection", unhandledRejectionListener);
+	});
 
-  callMyFunctionThatRejectsError()
+	callMyFunctionThatRejectsError();
 
-  await expect.poll(unhandledRejectionListener).toHaveBeenCalled()
-})
+	await expect.poll(unhandledRejectionListener).toHaveBeenCalled();
+});
 ```
