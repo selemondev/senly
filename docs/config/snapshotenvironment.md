@@ -13,13 +13,13 @@ This object should have the shape of `SnapshotEnvironment` and is used to resolv
 
 ```ts
 export interface SnapshotEnvironment {
-  getVersion: () => string
-  getHeader: () => string
-  resolvePath: (filepath: string) => Promise<string>
-  resolveRawPath: (testPath: string, rawPath: string) => Promise<string>
-  saveSnapshotFile: (filepath: string, snapshot: string) => Promise<void>
-  readSnapshotFile: (filepath: string) => Promise<string | null>
-  removeSnapshotFile: (filepath: string) => Promise<void>
+	getVersion: () => string;
+	getHeader: () => string;
+	resolvePath: (filepath: string) => Promise<string>;
+	resolveRawPath: (testPath: string, rawPath: string) => Promise<string>;
+	saveSnapshotFile: (filepath: string, snapshot: string) => Promise<void>;
+	readSnapshotFile: (filepath: string) => Promise<string | null>;
+	removeSnapshotFile: (filepath: string) => Promise<void>;
 }
 ```
 
