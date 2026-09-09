@@ -25,8 +25,6 @@ export const createSseResponse = (
 	const stream = new ReadableStream<Uint8Array>({
 		start: (controller) => {
 			let closed = false;
-			let unsubscribe: (() => void) | undefined;
-			let heartbeat: ReturnType<typeof setInterval> | undefined;
 
 			cleanup = () => {
 				if (closed) return;
@@ -47,11 +45,11 @@ export const createSseResponse = (
 				}
 			};
 
-			heartbeat = setInterval(() => {
+			const heartbeat = setInterval(() => {
 				send(`: keepalive ${Date.now()}\n\n`);
 			}, heartbeatMs);
 
-			unsubscribe = subscribe({ send });
+			const unsubscribe = subscribe({ send });
 			options?.signal?.addEventListener("abort", cleanup, { once: true });
 		},
 		cancel: () => {

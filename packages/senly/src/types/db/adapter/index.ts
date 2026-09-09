@@ -1,5 +1,6 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type { SenlyOptions } from "@/core/types/init";
+
 import type { AdapterFactoryConfig } from "../adapter-factory.interface";
 import type { CustomAdapter, DBAdapterSchemaCreation } from "../db.interface";
 

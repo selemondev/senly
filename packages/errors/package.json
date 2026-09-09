@@ -2,11 +2,37 @@
   "name": "@senly/errors",
   "version": "0.1.0",
   "description": "Framework errors, error codes, typed error helpers, and the provider error registry for Senly.",
+  "keywords": [
+    "error-codes",
+    "errors",
+    "provider-errors",
+    "senly",
+    "typescript"
+  ],
+  "homepage": "https://github.com/selemondev/senly/tree/main/packages/errors#readme",
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/errors"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "sideEffects": false,
   "exports": {
     ".": {
       "dev-source": {
@@ -55,18 +81,15 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src",
-    "README.md",
-    "LICENSE"
-  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts ./src/types/index.ts ./src/shared/index.ts ./src/utils.ts ./src/base-error-codes.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
-    "lint": "biome check . --error-on-warnings",
+    "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -75,36 +98,12 @@
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "senly",
-    "errors",
-    "error-codes",
-    "provider-errors",
-    "typescript"
-  ],
-  "license": "MIT",
-  "author": {
-    "name": "Selemon Brahanu ( selemondev )"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/selemondev/senly.git",
-    "directory": "packages/errors"
-  },
-  "homepage": "https://github.com/selemondev/senly/tree/main/packages/errors#readme",
-  "bugs": {
-    "url": "https://github.com/selemondev/senly/issues"
-  },
   "dependencies": {
     "@senly/shared": "workspace:*",
     "better-call": "^1.3.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"

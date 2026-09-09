@@ -16,6 +16,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { webhookEventShape } from "../enums";
 
 export const webHookEndpointSchema: any = pgTable(

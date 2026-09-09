@@ -2,6 +2,7 @@ import { column, defineTable, foreignKey } from "@senly/schema";
 import type { SchemaIR } from "@senly/schema/engine";
 import { buildSchema, toSchemaIR } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
+
 import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
 import type { TableVersionLayer } from "@/core/schema-registry";
 import {

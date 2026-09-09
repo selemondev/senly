@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { SCHEMA_VERSION_REGISTRY } from "@/core/schemas/registry";
 import {
 	computeSchemaVersionLock,

@@ -13,7 +13,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { compileSenlySchemaAtVersion } from "@/core/schema-registry";
+
 import type { RegisteredSchemaVersion } from "./registry";
 import { SCHEMA_VERSION_REGISTRY } from "./registry";
 

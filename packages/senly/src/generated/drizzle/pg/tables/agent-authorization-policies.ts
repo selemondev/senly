@@ -16,6 +16,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { agentIdentitySchema } from "./agent-identities";
 
 export const agentAuthorizationPolicySchema: any = pgTable(

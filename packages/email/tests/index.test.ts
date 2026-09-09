@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import type { EmailMessage } from "../src/index.js";
 import { defineEmailAdapter } from "../src/index.js";
 

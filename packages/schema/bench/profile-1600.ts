@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { Session } from "node:inspector/promises";
 import os from "node:os";
 import { basename, resolve } from "node:path";
+
 import type { SchemaIR } from "../src/engine/index.js";
 import {
 	buildSchema,

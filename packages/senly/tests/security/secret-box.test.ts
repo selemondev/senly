@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
 
 const SECRET = "test-instance-secret-with-enough-entropy-1234567890";

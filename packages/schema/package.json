@@ -2,6 +2,37 @@
   "name": "@senly/schema",
   "version": "0.0.0",
   "description": "Typed portable database schemas and DDL generation for PostgreSQL and MySQL.",
+  "keywords": [
+    "database",
+    "ddl",
+    "mysql",
+    "postgresql",
+    "schema",
+    "senly",
+    "typescript"
+  ],
+  "homepage": "https://github.com/selemondev/senly/tree/main/packages/schema#readme",
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/schema"
+  },
+  "files": [
+    "dist",
+    "src/index.ts",
+    "src/builder",
+    "src/engine",
+    "src/internal",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -27,15 +58,9 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src/index.ts",
-    "src/builder",
-    "src/engine",
-    "src/internal",
-    "README.md",
-    "LICENSE"
-  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
@@ -47,7 +72,7 @@
     "bench:scaling": "bun run bench:json && bun run bench:analyze",
     "profile:build": "bun build ./bench/profile-1600.ts --outdir ./benchmark-results --target node --format esm --sourcemap=linked --packages external",
     "profile:core": "bun run profile:build && node --expose-gc ./benchmark-results/profile-1600.js",
-    "lint": "biome check . --error-on-warnings",
+    "lint": "oxlint .",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts src/harness/tests",
     "check": "bun run lint && bun run typecheck && bun run test",
@@ -56,33 +81,7 @@
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "senly",
-    "schema",
-    "database",
-    "ddl",
-    "postgresql",
-    "mysql",
-    "typescript"
-  ],
-  "license": "MIT",
-  "author": {
-    "name": "Selemon Brahanu ( selemondev )"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/selemondev/senly.git",
-    "directory": "packages/schema"
-  },
-  "bugs": {
-    "url": "https://github.com/selemondev/senly/issues"
-  },
-  "homepage": "https://github.com/selemondev/senly/tree/main/packages/schema#readme",
   "devDependencies": {
-    "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
     "@types/pg": "^8.11.10",
     "mysql2": "^3.23.2",

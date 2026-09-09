@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { ioRedisAdapter } from "../src/ioredis-adapter.js";
 import { upstashAdapter } from "../src/upstash-adapter.js";
 

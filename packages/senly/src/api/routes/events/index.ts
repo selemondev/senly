@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
@@ -17,6 +18,7 @@ import type { EventListRequest, EventType } from "@/core/schemas";
 import { EventListRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+
 import { createPaymentEndpoint } from "../..";
 
 const streamEventsQuerySchema = z.object({

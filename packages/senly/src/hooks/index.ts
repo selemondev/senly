@@ -1,4 +1,5 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
+
 import { createAppLogger } from "@senly/logger";
 
 export type { AsyncLocalStorage };

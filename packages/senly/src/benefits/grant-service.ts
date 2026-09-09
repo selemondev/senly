@@ -6,6 +6,7 @@ import {
 	EventsEnum,
 	LicenseKeyStatus,
 } from "@senly/shared";
+
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -15,6 +16,7 @@ import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { buildBenefitPortalUrl } from "@/core/utils/checkout-links";
+
 import { signBenefitPortalToken } from "./benefit-portal-token";
 import {
 	DEFAULT_LICENSE_KEY_PREFIX,

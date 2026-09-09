@@ -2,6 +2,32 @@
   "name": "@senly/redis",
   "version": "0.0.0",
   "description": "Provider-neutral Redis contracts and client adapters for Senly.",
+  "keywords": [
+    "adapter",
+    "redis",
+    "senly",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/redis"
+  },
+  "files": [
+    "dist",
+    "src/index.ts",
+    "src/ioredis-adapter.ts",
+    "src/upstash-adapter.ts",
+    "src/rate-limit-script.ts",
+    "LICENSE"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -36,20 +62,15 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src/index.ts",
-    "src/ioredis-adapter.ts",
-    "src/upstash-adapter.ts",
-    "src/rate-limit-script.ts",
-    "LICENSE"
-  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts ./src/ioredis-adapter.ts ./src/upstash-adapter.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
-    "lint": "biome check . --error-on-warnings",
+    "lint": "oxlint .",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
     "check": "bun run lint && bun run typecheck && bun run test",
@@ -58,29 +79,7 @@
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
   },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "senly",
-    "redis",
-    "adapter",
-    "typescript"
-  ],
-  "license": "MIT",
-  "author": {
-    "name": "Selemon Brahanu ( selemondev )"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/selemondev/senly.git",
-    "directory": "packages/redis"
-  },
-  "bugs": {
-    "url": "https://github.com/selemondev/senly/issues"
-  },
   "devDependencies": {
-    "@biomejs/biome": "2.5.10",
     "@types/bun": "^1.4.0",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"

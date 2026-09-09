@@ -25,6 +25,7 @@ import type {
 	ColumnIR,
 	ColumnRef,
 	ExpressionIR,
+	SchemaIR,
 	SchemaPlugin,
 	TableBuilder,
 	TableIR,
@@ -1933,7 +1934,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 export const VALID_PLUGIN_CASES: readonly {
 	description: string;
 	input: BuildSchemaInput;
-	expect(schema: import("@/engine/ir").SchemaIR): void;
+	expect(schema: SchemaIR): void;
 }[] = [
 	{
 		description: "a plugin contributing a table",

@@ -1,7 +1,9 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError } from "@senly/errors";
 import { isDevelopment } from "@senly/std-env";
+
 import { getAdapter } from "@/core/db/adapters/get-adapter";
+
 import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";

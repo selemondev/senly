@@ -16,6 +16,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { webhookEventStatus, webhookTrigger } from "../enums";
 import { eventSchema } from "./events";
 import { webHookEndpointSchema } from "./webhook-endpoints";

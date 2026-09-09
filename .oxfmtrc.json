@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "useTabs": true,
+  "printWidth": 80,
+  "sortImports": {},
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/coverage/**",
+    "**/build/**",
+    "**/.next/**",
+    "**/.svelte-kit/**",
+    "**/.contentlayer/**",
+    "**/.turbo/**",
+    "**/.nuxt/**",
+    "**/.source/**",
+    "**/routeTree.gen.ts",
+    "**/.cache/**",
+    "**/.tsc/**",
+    "**/playwright-report/**",
+    "tools/oxlint/anti-slop/**",
+    "docs/.vitepress/dist/**",
+    "**/node_modules/**"
+  ],
+  "overrides": [
+    {
+      "files": ["**/*.json"],
+      "options": {
+        "useTabs": false,
+        "tabWidth": 2
+      }
+    }
+  ]
+}

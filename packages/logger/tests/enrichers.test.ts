@@ -1,5 +1,6 @@
 import type { WideEvent } from "evlog";
 import { describe, expect, it } from "vitest";
+
 import { createEnricher, createRuntimeEnricher } from "../src/enrichers.js";
 
 const event = (fields: Partial<WideEvent> = {}): WideEvent => ({
