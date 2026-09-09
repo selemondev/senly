@@ -185,7 +185,7 @@
 	box-shadow:
 		0 0 0 2px var(--senly-color-card, #ffffff),
 		0 0 0 5px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+			color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
 /* Range band: tint across the row, rounded at the row edges. */
