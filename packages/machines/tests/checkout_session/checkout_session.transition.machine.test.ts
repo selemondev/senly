@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { CheckoutSessionStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import {
 	canTransitionCheckoutSession,
 	transitionCheckoutSession,
