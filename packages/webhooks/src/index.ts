@@ -1,6 +1,7 @@
 import { WebhookVerificationError } from "@senly/errors";
 import type { WebHookTrigger } from "@senly/shared";
 import { subtle } from "uncrypto";
+
 import {
 	SECRET_PREFIX,
 	SENLY_HEADERS,
