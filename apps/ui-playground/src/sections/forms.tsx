@@ -41,6 +41,7 @@ import { Toggle } from "@senly/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import type { JSX, ReactNode } from "react";
 import { useState } from "react";
+
 import { Panel, Row, Section, Stack } from "../harness";
 
 const BUTTON_VARIANTS = [
