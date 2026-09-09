@@ -3,6 +3,7 @@
   "include": ["./src", "./tests"],
   "compilerOptions": {
     "paths": {
+      "@/core/*": ["../senly/src/*"],
       "@/studio/*": ["./src/*"]
     },
     "types": ["node", "bun"]
