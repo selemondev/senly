@@ -6,6 +6,7 @@ import type {
 	CheckoutSessionMode,
 	Currency,
 	Discount,
+	EventsEnum,
 	Price,
 	Product,
 	Providers,
@@ -17,7 +18,6 @@ import {
 	BenefitFulfillmentStatus,
 	CheckoutSessionStatus,
 	CollectionMethod,
-	EventsEnum,
 	InvoiceStatus,
 	Model,
 	PauseBehavior,
@@ -32,6 +32,7 @@ import {
 	WebhookEventShape,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
+
 import { runWithTransaction } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
@@ -175,6 +176,7 @@ import {
 	normalizeCheckoutBaseUrl,
 } from "@/core/utils/checkout-links";
 import type { Metadata } from "@/core/utils/metadata";
+
 import { getAdapterOperations } from "../hooks";
 import {
 	addPrefix,
@@ -671,13 +673,10 @@ const subscriptionResponse = (
 	items: DbSubscriptionItem[],
 	prices: DbPrice[],
 ) => {
-	const itemResponses = items
-		.map((item) => {
-			const price = prices.find((p) => p.id === item.price_id);
-			if (!price) return null;
-			return subscriptionItemResponse(item, price);
-		})
-		.filter((item): item is NonNullable<typeof item> => item !== null);
+	const itemResponses = items.flatMap((item) => {
+		const price = prices.find((p) => p.id === item.price_id);
+		return price ? [subscriptionItemResponse(item, price)] : [];
+	});
 
 	return {
 		id: addPrefix("subscriptions", result.id),
