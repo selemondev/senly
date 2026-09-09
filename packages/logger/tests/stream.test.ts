@@ -1,5 +1,6 @@
 import type { WideEvent } from "evlog";
 import { afterEach, describe, expect, it } from "vitest";
+
 import {
 	createLogStream,
 	getDefaultLogStream,
