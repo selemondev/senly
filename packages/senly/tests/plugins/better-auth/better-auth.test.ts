@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import type {
 	PluginNamespacesFromPlugins,
