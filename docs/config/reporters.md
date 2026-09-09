@@ -8,10 +8,10 @@ title: reporters | Config
 
 ```ts
 interface UserConfig {
-  reporters?: ConfigReporter | Array<ConfigReporter>
+	reporters?: ConfigReporter | Array<ConfigReporter>;
 }
 
-type ConfigReporter = string | Reporter | [string, object?]
+type ConfigReporter = string | Reporter | [string, object?];
 ```
 
 - **Default:** [`'default'`](/guide/reporters#default-reporter). See [Default Reporters](/guide/reporters#default-reporters) for environment-specific behavior.
@@ -48,26 +48,26 @@ Note that the [coverage](/guide/coverage) feature uses a different [`coverage.re
 ## Example
 
 ::: code-group
+
 ```js [vitest.config.js]
-import { configDefaults, defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    reporters: [
-      ...configDefaults.reporters,
-      // conditional reporter
-      ...(process.env.CI ? ['html'] : []),
-      // custom reporter from npm package
-      // options are passed down as a tuple
-      [
-        'vitest-sonar-reporter',
-        { outputFile: 'sonar-report.xml' }
-      ],
-    ]
-  }
-})
+	test: {
+		reporters: [
+			...configDefaults.reporters,
+			// conditional reporter
+			...(process.env.CI ? ["html"] : []),
+			// custom reporter from npm package
+			// options are passed down as a tuple
+			["vitest-sonar-reporter", { outputFile: "sonar-report.xml" }],
+		],
+	},
+});
 ```
+
 ```bash [CLI]
 vitest --reporter=github-actions --reporter=junit
 ```
+
 :::
