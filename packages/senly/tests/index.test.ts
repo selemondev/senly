@@ -3,6 +3,7 @@ import { defineTable } from "@senly/schema";
 import { PaymentProviders } from "@senly/shared";
 import { sign } from "@senly/webhooks";
 import { describe, expect, it } from "vitest";
+
 import {
 	createSenly,
 	createSenlyEndpoint,
