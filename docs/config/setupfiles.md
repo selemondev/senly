@@ -27,19 +27,20 @@ If [isolation](/config/isolate) is disabled, imported modules are cached, but th
 For example, you may rely on a global variable:
 
 ```ts
-import { config } from '@some-testing-lib'
+import { config } from "@some-testing-lib";
 
 if (!globalThis.setupInitialized) {
-  config.plugins = [myCoolPlugin]
-  computeHeavyThing()
-  globalThis.setupInitialized = true
+	config.plugins = [myCoolPlugin];
+	computeHeavyThing();
+	globalThis.setupInitialized = true;
 }
 
 // hooks reset before each test file
 afterEach(() => {
-  cleanup()
-})
+	cleanup();
+});
 
-globalThis.resetBeforeEachTest = true
+globalThis.resetBeforeEachTest = true;
 ```
+
 :::
