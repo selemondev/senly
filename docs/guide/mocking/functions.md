@@ -15,51 +15,49 @@ If you need a mock to return different values depending on the arguments it rece
 ## Example
 
 ```js
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const messages = {
-  items: [
-    { message: 'Simple test message', from: 'Testman' },
-    // ...
-  ],
-  addItem(item) {
-    messages.items.push(item)
-    messages.callbacks.forEach(callback => callback(item))
-  },
-  onItem(callback) {
-    messages.callbacks.push(callback)
-  },
-  getLatest, // can also be a `getter or setter if supported`
-}
+	items: [
+		{ message: "Simple test message", from: "Testman" },
+		// ...
+	],
+	addItem(item) {
+		messages.items.push(item);
+		messages.callbacks.forEach((callback) => callback(item));
+	},
+	onItem(callback) {
+		messages.callbacks.push(callback);
+	},
+	getLatest, // can also be a `getter or setter if supported`
+};
 
 function getLatest(index = messages.items.length - 1) {
-  return messages.items[index]
+	return messages.items[index];
 }
 
-it('should get the latest message with a spy', () => {
-  const spy = vi.spyOn(messages, 'getLatest')
-  expect(spy.getMockName()).toEqual('getLatest')
+it("should get the latest message with a spy", () => {
+	const spy = vi.spyOn(messages, "getLatest");
+	expect(spy.getMockName()).toEqual("getLatest");
 
-  expect(messages.getLatest()).toEqual(
-    messages.items.at(-1),
-  )
+	expect(messages.getLatest()).toEqual(messages.items.at(-1));
 
-  expect(spy).toHaveBeenCalledTimes(1)
+	expect(spy).toHaveBeenCalledTimes(1);
 
-  spy.mockImplementationOnce(() => 'access-restricted')
-  expect(messages.getLatest()).toEqual('access-restricted')
+	spy.mockImplementationOnce(() => "access-restricted");
+	expect(messages.getLatest()).toEqual("access-restricted");
 
-  expect(spy).toHaveBeenCalledTimes(2)
-})
+	expect(spy).toHaveBeenCalledTimes(2);
+});
 
-it('passing down the mock', () => {
-  const callback = vi.fn()
-  messages.onItem(callback)
+it("passing down the mock", () => {
+	const callback = vi.fn();
+	messages.onItem(callback);
 
-  messages.addItem({ message: 'Another test message', from: 'Testman' })
-  expect(callback).toHaveBeenCalledWith({
-    message: 'Another test message',
-    from: 'Testman',
-  })
-})
+	messages.addItem({ message: "Another test message", from: "Testman" });
+	expect(callback).toHaveBeenCalledWith({
+		message: "Another test message",
+		from: "Testman",
+	});
+});
 ```
