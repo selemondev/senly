@@ -614,14 +614,12 @@ export interface PluginSchemaBuilder<
 		name: string,
 		columns: TColumnsInput,
 		extras?:
-			| ((
-					table: {
-						[K in keyof NormalizeColumnInputs<TColumnsInput>]: ColumnRef<
-							NormalizeColumnInputs<TColumnsInput>[K],
-							SchemaContext<TAvailableTables>
-						> & { propertyName: Extract<K, string> };
-					},
-			  ) => Record<string, TableExtraInput> | TableExtraInput[])
+			| ((table: {
+					[K in keyof NormalizeColumnInputs<TColumnsInput>]: ColumnRef<
+						NormalizeColumnInputs<TColumnsInput>[K],
+						SchemaContext<TAvailableTables>
+					> & { propertyName: Extract<K, string> };
+			  }) => Record<string, TableExtraInput> | TableExtraInput[])
 			| undefined,
 	): TableBuilder<NormalizeColumnInputs<TColumnsInput>>;
 	extendTable<
@@ -632,20 +630,20 @@ export interface PluginSchemaBuilder<
 		extension: {
 			columns?: TColumnsInput | undefined;
 			extras?:
-				| ((
-						table: {
-							[K in keyof MergeColumns<
+				| ((table: {
+						[
+							K in keyof MergeColumns<
 								ColumnsOf<TAvailableTables[TName]>,
 								NormalizeColumnInputs<TColumnsInput>
-							>]: ColumnRef<
-								MergeColumns<
-									ColumnsOf<TAvailableTables[TName]>,
-									NormalizeColumnInputs<TColumnsInput>
-								>[K],
-								SchemaContext<TAvailableTables>
-							> & { propertyName: Extract<K, string> };
-						},
-				  ) => Record<string, TableExtraInput> | TableExtraInput[])
+							>
+						]: ColumnRef<
+							MergeColumns<
+								ColumnsOf<TAvailableTables[TName]>,
+								NormalizeColumnInputs<TColumnsInput>
+							>[K],
+							SchemaContext<TAvailableTables>
+						> & { propertyName: Extract<K, string> };
+				  }) => Record<string, TableExtraInput> | TableExtraInput[])
 				| undefined;
 		},
 	): TableExtension<
@@ -720,7 +718,7 @@ export type SchemaTablesOf<TSchema> =
 		: TSchema extends {
 					tables: infer TTables extends Record<string, SchemaTableInput>;
 					plugins?: infer TPlugins;
-				}
+			  }
 			? TPlugins extends readonly SchemaPlugin[]
 				? ComposePlugins<TTables, TPlugins>
 				: TTables
@@ -796,10 +794,9 @@ export type InferSelect<TTable extends TableIR> = {
 };
 
 export type InferInsert<TTable extends TableIR> = {
-	[K in Exclude<
-		keyof TTable["columns"],
-		OptionalInsertKeys<TTable["columns"]>
-	>]: SelectColumnValue<TTable["columns"][K]>;
+	[
+		K in Exclude<keyof TTable["columns"], OptionalInsertKeys<TTable["columns"]>>
+	]: SelectColumnValue<TTable["columns"][K]>;
 } & {
 	[K in OptionalInsertKeys<TTable["columns"]>]?: SelectColumnValue<
 		TTable["columns"][K]
@@ -818,11 +815,13 @@ export type InferInsert<TTable extends TableIR> = {
  * else's mapping conventions.
  */
 type InferPhysicalSelectColumns<TColumns extends Record<string, ColumnIR>> = {
-	[K in keyof TColumns as TColumns[K] extends {
-		name: infer TName extends string;
-	}
-		? TName
-		: never]: SelectColumnValue<TColumns[K]>;
+	[
+		K in keyof TColumns as TColumns[K] extends {
+			name: infer TName extends string;
+		}
+			? TName
+			: never
+	]: SelectColumnValue<TColumns[K]>;
 };
 
 export type InferPhysicalSelect<TTable extends TableIR> =
@@ -831,18 +830,22 @@ export type InferPhysicalSelect<TTable extends TableIR> =
 		: never;
 
 type InferPhysicalInsertColumns<TColumns extends Record<string, ColumnIR>> = {
-	[K in Exclude<
-		keyof TColumns,
-		OptionalInsertKeys<TColumns>
-	> as TColumns[K] extends { name: infer TName extends string }
-		? TName
-		: never]: SelectColumnValue<TColumns[K]>;
+	[
+		K in Exclude<
+			keyof TColumns,
+			OptionalInsertKeys<TColumns>
+		> as TColumns[K] extends { name: infer TName extends string }
+			? TName
+			: never
+	]: SelectColumnValue<TColumns[K]>;
 } & {
-	[K in OptionalInsertKeys<TColumns> as TColumns[K] extends {
-		name: infer TName extends string;
-	}
-		? TName
-		: never]?: SelectColumnValue<TColumns[K]>;
+	[
+		K in OptionalInsertKeys<TColumns> as TColumns[K] extends {
+			name: infer TName extends string;
+		}
+			? TName
+			: never
+	]?: SelectColumnValue<TColumns[K]>;
 };
 
 /** Insert payload keyed by physical column name. See {@link InferPhysicalSelect}. */
