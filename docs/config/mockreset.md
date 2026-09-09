@@ -13,13 +13,13 @@ Should Vitest automatically call [`vi.resetAllMocks()`](/api/vi#vi-resetallmocks
 This will clear mock history and reset each implementation.
 
 ```js [vitest.config.js]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    mockReset: true,
-  },
-})
+	test: {
+		mockReset: true,
+	},
+});
 ```
 
 ::: warning
