@@ -1,4 +1,5 @@
 import { EmailParams, MailerSend, Recipient, Sender } from "mailersend";
+
 import type {
 	EmailAdapter,
 	EmailAdapterOptions,
