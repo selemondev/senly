@@ -10,6 +10,7 @@
  * leg.
  */
 import { describe, expect, it } from "vitest";
+
 import { oracleVerdict } from "@/harness/conformance/differential-runner";
 import { buildTenantPayments } from "@/harness/conformance/tenant-payments";
 import { TENANT_PAYMENT_DIFFERENTIAL_CASES } from "@/harness/conformance/tenant-payments-differential";
