@@ -15,13 +15,13 @@ By default, every file that Vitest transforms has access to these variables even
 To make the module environment stricter and closer to the target runtime, you can disable this behaviour:
 
 ```js
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    injectCjsGlobals: false,
-  },
-})
+	test: {
+		injectCjsGlobals: false,
+	},
+});
 ```
 
 When this option is disabled, only modules that are detected to be CommonJS receive these variables. CommonJS modules always keep them because they are part of the module scope, without them the module cannot be evaluated at all. The module type is detected the same way Node.js does it:
