@@ -7,21 +7,21 @@ outline: deep
 The community [`vitest-browser-vue`](https://npmx.dev/package/vitest-browser-vue) package renders [Vue](https://vuejs.org/) components in [Browser Mode](/guide/browser/).
 
 ```ts
-import { render } from 'vitest-browser-vue'
-import { expect, test } from 'vitest'
-import Component from './Component.vue'
+import { render } from "vitest-browser-vue";
+import { expect, test } from "vitest";
+import Component from "./Component.vue";
 
-test('counter button increments the count', async () => {
-  const screen = await render(Component, {
-    props: {
-      initialCount: 1,
-    }
-  })
+test("counter button increments the count", async () => {
+	const screen = await render(Component, {
+		props: {
+			initialCount: 1,
+		},
+	});
 
-  await screen.getByRole('button', { name: 'Increment' }).click()
+	await screen.getByRole("button", { name: "Increment" }).click();
 
-  await expect.element(screen.getByText('Count is 2')).toBeVisible()
-})
+	await expect.element(screen.getByText("Count is 2")).toBeVisible();
+});
 ```
 
 ::: warning
@@ -38,9 +38,9 @@ The package exposes two entry points: `vitest-browser-vue` and `vitest-browser-v
 
 ```ts
 export function render(
-  component: Component,
-  options?: ComponentRenderOptions,
-): Promise<RenderResult>
+	component: Component,
+	options?: ComponentRenderOptions,
+): Promise<RenderResult>;
 ```
 
 The `render` function records a `vue.render` trace mark, visible in the [Trace View](/guide/browser/trace-view).
@@ -56,13 +56,13 @@ By default, Vitest will create a `div`, append it to `document.body`, and render
 For example, if you are unit testing a `tbody` element, it cannot be a child of a `div`. In this case, you can specify a `table` as the render container.
 
 ```js
-const table = document.createElement('table')
+const table = document.createElement("table");
 
 const { container } = await render(TableBody, {
-  props,
-  // ⚠️ appending the element to `body` manually before rendering
-  container: document.body.appendChild(table),
-})
+	props,
+	// ⚠️ appending the element to `body` manually before rendering
+	container: document.body.appendChild(table),
+});
 ```
 
 #### baseElement
@@ -74,9 +74,9 @@ If the `container` is specified, then this defaults to that, otherwise this defa
 In addition to documented return value, the `render` function also returns all available [locators](/api/browser/locators) relative to the [`baseElement`](#baseelement), including [custom ones](/api/browser/locators#custom-locators).
 
 ```ts
-const screen = await render(TableBody, { props })
+const screen = await render(TableBody, { props });
 
-await screen.getByRole('link', { name: 'Expand' }).click()
+await screen.getByRole("link", { name: "Expand" }).click();
 ```
 
 #### container
@@ -102,24 +102,24 @@ The queries returned by the `render` looks into `baseElement`, so you can use qu
 The [locator](/api/browser/locators) of your `container`. It is useful to use queries scoped only to your component, or pass it down to other assertions:
 
 ```js
-import { render } from 'vitest-browser-vue'
+import { render } from "vitest-browser-vue";
 
 const { locator } = await render(NumberDisplay, {
-  props: { number: 2 }
-})
+	props: { number: 2 },
+});
 
-await locator.getByRole('button').click()
-await expect.element(locator).toHaveTextContent('Hello World')
+await locator.getByRole("button").click();
+await expect.element(locator).toHaveTextContent("Hello World");
 ```
 
 #### debug
 
 ```ts
 function debug(
-  el?: HTMLElement | HTMLElement[] | Locator | Locator[],
-  maxLength?: number,
-  options?: PrettyDOMOptions,
-): void
+	el?: HTMLElement | HTMLElement[] | Locator | Locator[],
+	maxLength?: number,
+	options?: PrettyDOMOptions,
+): void;
 ```
 
 This method is a shortcut for `console.log(prettyDOM(baseElement))`. It will print the DOM content of the container or specified elements to the console.
@@ -127,7 +127,7 @@ This method is a shortcut for `console.log(prettyDOM(baseElement))`. It will pri
 #### rerender
 
 ```ts
-function rerender(props: Partial<Props>): Promise<void>
+function rerender(props: Partial<Props>): Promise<void>;
 ```
 
 Also records a `vue.rerender` trace mark in the [Trace View](/guide/browser/trace-view).
@@ -135,18 +135,18 @@ Also records a `vue.rerender` trace mark in the [Trace View](/guide/browser/trac
 It is better if you test the component that's doing the prop updating to ensure that the props are being updated correctly to avoid relying on implementation details in your tests. That said, if you'd prefer to update the props of a rendered component in your test, this function can be used to update props of the rendered component.
 
 ```js
-import { render } from 'vitest-browser-vue'
+import { render } from "vitest-browser-vue";
 
-const { rerender } = await render(NumberDisplay, { props: { number: 1 } })
+const { rerender } = await render(NumberDisplay, { props: { number: 1 } });
 
 // re-render the same component with different props
-await rerender({ number: 2 })
+await rerender({ number: 2 });
 ```
 
 #### unmount
 
 ```ts
-function unmount(): Promise<void>
+function unmount(): Promise<void>;
 ```
 
 This will cause the rendered component to be unmounted. Also records a `vue.unmount` trace mark in the [Trace View](/guide/browser/trace-view). This is useful for testing what happens when your component is removed from the page (like testing that you don't leave event handlers hanging around causing memory leaks).
@@ -154,8 +154,8 @@ This will cause the rendered component to be unmounted. Also records a `vue.unmo
 #### emitted
 
 ```ts
-function emitted<T = unknown>(): Record<string, T[]>
-function emitted<T = unknown[]>(eventName: string): undefined | T[]
+function emitted<T = unknown>(): Record<string, T[]>;
+function emitted<T = unknown[]>(eventName: string): undefined | T[];
 ```
 
 Returns the emitted events from the Component.
@@ -167,7 +167,7 @@ Emitted values are an implementation detail not exposed directly to the user, so
 ## cleanup
 
 ```ts
-export function cleanup(): void
+export function cleanup(): void;
 ```
 
 Remove all components rendered with [`render`](#render).
@@ -177,19 +177,17 @@ Remove all components rendered with [`render`](#render).
 To extend locator queries, see [`"Custom Locators"`](/api/browser/locators#custom-locators). For example, to make `render` return a new custom locator, define it using the `locators.extend` API:
 
 ```js {5-7,12}
-import { locators } from 'vitest/browser'
-import { render } from 'vitest-browser-vue'
+import { locators } from "vitest/browser";
+import { render } from "vitest-browser-vue";
 
 locators.extend({
-  getByArticleTitle(title) {
-    return `[data-title="${title}"]`
-  },
-})
+	getByArticleTitle(title) {
+		return `[data-title="${title}"]`;
+	},
+});
 
-const screen = await render(Component)
-await expect.element(
-  screen.getByArticleTitle('Hello World')
-).toBeVisible()
+const screen = await render(Component);
+await expect.element(screen.getByArticleTitle("Hello World")).toBeVisible();
 ```
 
 ## Configuration
@@ -197,11 +195,11 @@ await expect.element(
 You can configure [Vue Test Utils](https://test-utils.vuejs.org/api/#config) options by assigning properties to the `config` export (available in both `vitest-browser-vue` and `vitest-browser-vue/pure`):
 
 ```js
-import { config } from 'vitest-browser-vue/pure'
+import { config } from "vitest-browser-vue/pure";
 
 config.global.stubs.CustomComponent = {
-  template: '<div></div>',
-}
+	template: "<div></div>",
+};
 ```
 
 ## See also
