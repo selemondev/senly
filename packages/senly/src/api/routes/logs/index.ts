@@ -1,6 +1,7 @@
 import { getRecentLogs, subscribeToLogs } from "@senly/logger/stream";
 import type { WideEvent } from "evlog";
 import * as z from "zod";
+
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { openapi } from "@/core/api/utils/openapi";
@@ -11,6 +12,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { createSseResponse } from "@/core/api/utils/sse";
 import type { RateLimiters } from "@/core/types/redis";
+
 import { createPaymentEndpoint } from "../..";
 
 const streamLogsQuerySchema = z.object({
