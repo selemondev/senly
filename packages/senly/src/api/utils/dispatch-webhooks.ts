@@ -1,5 +1,6 @@
 import { createLogContext } from "@senly/logger";
 import type { EventsEnum } from "@senly/shared";
+
 import { stripPrefix } from "@/core/db/utils";
 import { enqueueWebhookDelivery } from "@/core/queue/queues/jobs";
 import type { EventResponse } from "@/core/schemas";
