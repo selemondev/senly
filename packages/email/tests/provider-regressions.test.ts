@@ -1,37 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { awsSesAdapter } from "../src/aws-ses-adapter/index.js";
 import { SenlyError } from "../src/index.js";
+import { resendAdapter } from "../src/resend-adapter/index.js";
+import type { ResendClient } from "../src/resend-adapter/index.js";
+import { sendgridAdapter } from "../src/sendgrid-adapter/index.js";
+import type { SendGridClient } from "../src/sendgrid-adapter/index.js";
 
 const providerMocks = vi.hoisted(() => ({
-	resendSend: vi.fn(),
+	resendSend: vi.fn<ResendClient["emails"]["send"]>(),
 	sendgridKeys: [] as string[],
 }));
 
-vi.mock("@sendgrid/mail", () => {
-	class MailService {
-		private apiKey = "";
-
-		setApiKey(apiKey: string) {
-			this.apiKey = apiKey;
-		}
-
+const createSendGridClient = (): SendGridClient => {
+	let apiKey = "";
+	return {
+		setApiKey(key: string) {
+			apiKey = key;
+		},
 		async send() {
-			providerMocks.sendgridKeys.push(this.apiKey);
-			return [{ headers: {} }, {}];
-		}
-	}
+			providerMocks.sendgridKeys.push(apiKey);
+			return [{ statusCode: 202, body: {}, headers: {} }, {}];
+		},
+	};
+};
 
-	return { default: new MailService() };
+const createResendClient = (): ResendClient => ({
+	emails: { send: providerMocks.resendSend },
 });
-
-vi.mock("resend", () => ({
-	Resend: class {
-		emails = { send: providerMocks.resendSend };
-	},
-}));
-
-import { awsSesAdapter } from "../src/aws-ses-adapter/index.js";
-import { resendAdapter } from "../src/resend-adapter/index.js";
-import { sendgridAdapter } from "../src/sendgrid-adapter/index.js";
 
 const message = {
 	to: "customer@example.test",
@@ -50,10 +46,12 @@ describe("provider adapter regressions", () => {
 		const first = sendgridAdapter({
 			from: "first@example.test",
 			apiKey: "first",
+			client: createSendGridClient(),
 		});
 		const second = sendgridAdapter({
 			from: "second@example.test",
 			apiKey: "second",
+			client: createSendGridClient(),
 		});
 
 		await first.send(message);
@@ -80,10 +78,12 @@ describe("provider adapter regressions", () => {
 				name: "rate_limit_exceeded",
 				statusCode: 429,
 			},
+			headers: null,
 		});
 		const adapter = resendAdapter({
 			from: "billing@example.test",
 			apiKey: "re_test",
+			client: createResendClient(),
 		});
 
 		await expect(adapter.send(message)).rejects.toMatchObject({
@@ -101,10 +101,12 @@ describe("provider adapter regressions", () => {
 				name: "validation_error",
 				statusCode: 422,
 			},
+			headers: null,
 		});
 		const adapter = resendAdapter({
 			from: "billing@example.test",
 			apiKey: "re_test",
+			client: createResendClient(),
 		});
 
 		await expect(adapter.send(message)).rejects.toMatchObject({
