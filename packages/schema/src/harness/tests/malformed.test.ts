@@ -10,7 +10,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
+
 import { column } from "@/builder/column";
 import { defineTable } from "@/builder/table";
 import { buildSchema, markPluginArtifactsOrphaned } from "@/engine/compiler";
