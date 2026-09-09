@@ -9,6 +9,7 @@
  * are compared byte-for-byte against a run that never faulted.
  */
 import { describe, expect, it } from "vitest";
+
 import { ALL_HAZARDS_CONFIG, generateSpec } from "@/harness/arbitrary";
 import type { FaultOutcome } from "@/harness/faults";
 import {
