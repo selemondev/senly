@@ -8,6 +8,7 @@ export {
 	isDevelopment,
 	isProduction,
 	isProductionEnv,
+	isStudioRun,
 	isTest,
 	nodeENV,
 } from "./env.js";
