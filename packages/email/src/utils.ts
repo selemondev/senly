@@ -1,8 +1,10 @@
 import type { EmailAdapterOptions, SendParams } from "./index.js";
 import { EmailDeliveryError, SenlyError } from "./index.js";
 
-export interface NormalizedSendParams
-	extends Omit<SendParams, "to" | "cc" | "bcc"> {
+export interface NormalizedSendParams extends Omit<
+	SendParams,
+	"to" | "cc" | "bcc"
+> {
 	to: string[];
 	cc?: string[];
 	bcc?: string[];
