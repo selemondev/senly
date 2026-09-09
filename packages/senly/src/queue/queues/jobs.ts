@@ -1,4 +1,5 @@
 import type { JobsOptions } from "bullmq";
+
 import type {
 	EmailJobData,
 	InternalQueues,
