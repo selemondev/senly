@@ -1,5 +1,6 @@
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+
 import { createProviderError } from "../src/index.js";
 import { DARAJA_ERROR_ADAPTER } from "../src/providers/daraja/error-codes.js";
 import { getProviderAdapter } from "../src/providers/utils/index.js";
