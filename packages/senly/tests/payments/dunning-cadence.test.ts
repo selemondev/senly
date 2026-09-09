@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+
 import {
 	DUNNING_SCAN_LEAD_DAYS,
 	planDunningAction,
