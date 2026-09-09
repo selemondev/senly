@@ -1,6 +1,7 @@
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
 import type { ConnectionOptions } from "bullmq";
+
 import type { SenlyAnyPlugin } from "../plugins/types";
 import type { ApiVersion } from "../utils/version";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
