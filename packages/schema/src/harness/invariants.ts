@@ -277,15 +277,19 @@ const representation: Invariant[] = [
 			schema.tables.flatMap((table) => {
 				const names = physicalNames(table);
 				return allExpressions(table).flatMap(({ object, expression }) =>
-					[...expressionColumns(expression)]
-						.filter((column) => !names.has(column))
-						.map((column) => ({
-							id: "REF-003",
-							status: "enforced" as const,
-							table: table.name,
-							object,
-							message: `expression on "${object}" reads unknown column "${column}"`,
-						})),
+					[...expressionColumns(expression)].flatMap((column) =>
+						names.has(column)
+							? []
+							: [
+									{
+										id: "REF-003",
+										status: "enforced" as const,
+										table: table.name,
+										object,
+										message: `expression on "${object}" reads unknown column "${column}"`,
+									},
+								],
+					),
 				);
 			}),
 	},
