@@ -13,6 +13,7 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
 import { checkoutSessionSchema } from "./checkout-sessions";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 
