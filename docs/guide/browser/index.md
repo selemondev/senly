@@ -19,18 +19,23 @@ If you are looking for documentation for `expect`, `vi` or any general API like 
 For easier setup, you can use `vitest init browser` command to install required dependencies and create browser configuration.
 
 ::: code-group
+
 ```bash [npm]
 npx vitest init browser
 ```
+
 ```bash [yarn]
 yarn exec vitest init browser
 ```
+
 ```bash [pnpm]
 pnpx vitest init browser
 ```
+
 ```bash [bun]
 bunx vitest init browser
 ```
+
 :::
 
 ### Manual Installation
@@ -40,18 +45,23 @@ You can also install packages manually. Vitest always requires a provider to be 
 If you want to just preview how your tests look, you can use the `preview` provider:
 
 ::: code-group
+
 ```bash [npm]
 npm install -D vitest @vitest/browser-preview
 ```
+
 ```bash [yarn]
 yarn add -D vitest @vitest/browser-preview
 ```
+
 ```bash [pnpm]
 pnpm add -D vitest @vitest/browser-preview
 ```
+
 ```bash [bun]
 bun add -D vitest @vitest/browser-preview
 ```
+
 :::
 
 ::: warning
@@ -64,35 +74,45 @@ If you don't already use one of these tools, we recommend starting with Playwrig
 [Playwright](https://npmx.dev/package/playwright) is a framework for Web Testing and Automation.
 
 ::: code-group
+
 ```bash [npm]
 npm install -D vitest @vitest/browser-playwright
 ```
+
 ```bash [yarn]
 yarn add -D vitest @vitest/browser-playwright
 ```
+
 ```bash [pnpm]
 pnpm add -D vitest @vitest/browser-playwright
 ```
+
 ```bash [bun]
 bun add -D vitest @vitest/browser-playwright
 ```
+
 == WebdriverIO
 
 [WebdriverIO](https://npmx.dev/package/webdriverio) allows you to run tests locally using the WebDriver protocol.
 
 ::: code-group
+
 ```bash [npm]
 npm install -D vitest @vitest/browser-webdriverio
 ```
+
 ```bash [yarn]
 yarn add -D vitest @vitest/browser-webdriverio
 ```
+
 ```bash [pnpm]
 pnpm add -D vitest @vitest/browser-webdriverio
 ```
+
 ```bash [bun]
 bun add -D vitest @vitest/browser-webdriverio
 ```
+
 :::
 
 ## Configuration
@@ -100,21 +120,19 @@ bun add -D vitest @vitest/browser-webdriverio
 To activate browser mode in your Vitest configuration, set the `browser.enabled` field to `true` in your Vitest configuration file. Here is an example configuration using the browser field:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright(),
-      enabled: true,
-      // at least one instance is required
-      instances: [
-        { browser: 'chromium' },
-      ],
-    },
-  }
-})
+	test: {
+		browser: {
+			provider: playwright(),
+			enabled: true,
+			// at least one instance is required
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
 
 ::: info
@@ -124,115 +142,112 @@ Vitest assigns port `63315` to avoid conflicts with the development server, allo
 If you have not used Vite before, make sure you have your framework's plugin installed and specified in the config. Some frameworks might require extra configuration to work - check their Vite related documentation to be sure.
 
 ::: code-group
+
 ```ts [react]
-import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  plugins: [react()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-      ],
-    }
-  }
-})
+	plugins: [react()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 ```ts [vue]
-import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright'
-import vue from '@vitejs/plugin-vue'
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright";
+import vue from "@vitejs/plugin-vue";
 
 export default defineConfig({
-  plugins: [vue()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-      ],
-    }
-  }
-})
+	plugins: [vue()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 ```ts [svelte]
-import { defineConfig } from 'vitest/config'
-import { svelte } from '@sveltejs/vite-plugin-svelte'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  plugins: [svelte()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-      ],
-    }
-  }
-})
+	plugins: [svelte()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 ```ts [solid]
-import { defineConfig } from 'vitest/config'
-import solidPlugin from 'vite-plugin-solid'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import solidPlugin from "vite-plugin-solid";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  plugins: [solidPlugin()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-      ],
-    }
-  }
-})
+	plugins: [solidPlugin()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 ```ts [marko]
-import { defineConfig } from 'vitest/config'
-import marko from '@marko/vite'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import marko from "@marko/vite";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  plugins: [marko()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-      ],
-    }
-  }
-})
+	plugins: [marko()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 ```ts [qwik]
-import { defineConfig } from 'vitest/config'
-import { qwikVite } from '@builder.io/qwik/optimizer'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import { qwikVite } from "@builder.io/qwik/optimizer";
+import { playwright } from "@vitest/browser-playwright";
 
 // optional, run the tests in SSR mode
-import { testSSR } from 'vitest-browser-qwik/ssr-plugin'
+import { testSSR } from "vitest-browser-qwik/ssr-plugin";
 
 export default defineConfig({
-  plugins: [testSSR(), qwikVite()],
-  test: {
-    browser: {
-      enabled: true,
-      provider: playwright(),
-      instances: [{ browser: 'chromium' }]
-    },
-  },
-})
+	plugins: [testSSR(), qwikVite()],
+	test: {
+		browser: {
+			enabled: true,
+			provider: playwright(),
+			instances: [{ browser: "chromium" }],
+		},
+	},
+});
 ```
+
 :::
 
 If you need to run some tests using Node-based runner, you can define a [`projects`](/guide/projects) option with separate configurations for different testing strategies:
@@ -240,45 +255,43 @@ If you need to run some tests using Node-based runner, you can define a [`projec
 {#projects-config}
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  test: {
-    projects: [
-      {
-        test: {
-          // an example of file based convention,
-          // you don't have to follow it
-          include: [
-            'tests/unit/**/*.{test,spec}.ts',
-            'tests/**/*.unit.{test,spec}.ts',
-          ],
-          name: 'unit',
-          environment: 'node',
-        },
-      },
-      {
-        test: {
-          // an example of file based convention,
-          // you don't have to follow it
-          include: [
-            'tests/browser/**/*.{test,spec}.ts',
-            'tests/**/*.browser.{test,spec}.ts',
-          ],
-          name: 'browser',
-          browser: {
-            enabled: true,
-            provider: playwright(),
-            instances: [
-              { browser: 'chromium' },
-            ],
-          },
-        },
-      },
-    ],
-  },
-})
+	test: {
+		projects: [
+			{
+				test: {
+					// an example of file based convention,
+					// you don't have to follow it
+					include: [
+						"tests/unit/**/*.{test,spec}.ts",
+						"tests/**/*.unit.{test,spec}.ts",
+					],
+					name: "unit",
+					environment: "node",
+				},
+			},
+			{
+				test: {
+					// an example of file based convention,
+					// you don't have to follow it
+					include: [
+						"tests/browser/**/*.{test,spec}.ts",
+						"tests/**/*.browser.{test,spec}.ts",
+					],
+					name: "browser",
+					browser: {
+						enabled: true,
+						provider: playwright(),
+						instances: [{ browser: "chromium" }],
+					},
+				},
+			},
+		],
+	},
+});
 ```
 
 ## Browser Option Types
@@ -339,18 +352,18 @@ When using headless mode, Vitest won't open the UI automatically. If you want to
 Here's an example configuration enabling headless mode:
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright'
+import { defineConfig } from "vitest/config";
+import { playwright } from "@vitest/browser-playwright";
 
 export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright(),
-      enabled: true,
-      headless: true,
-    },
-  }
-})
+	test: {
+		browser: {
+			provider: playwright(),
+			enabled: true,
+			headless: true,
+		},
+	},
+});
 ```
 
 You can also set headless mode using the `--browser.headless` flag in the CLI, like this:
@@ -370,25 +383,29 @@ Headless mode is not available by default. You need to use either [`playwright`]
 By default, you don't need any external packages to work with the Browser Mode:
 
 ```js [example.test.js]
-import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
-import { render } from './my-render-function.js'
+import { expect, test } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "./my-render-function.js";
 
-test('properly handles form inputs', async () => {
-  render() // mount DOM elements
+test("properly handles form inputs", async () => {
+	render(); // mount DOM elements
 
-  // Asserts initial state.
-  await expect.element(page.getByText('Hi, my name is Alice')).toBeInTheDocument()
+	// Asserts initial state.
+	await expect
+		.element(page.getByText("Hi, my name is Alice"))
+		.toBeInTheDocument();
 
-  // Get the input DOM node by querying the associated label.
-  const usernameInput = page.getByLabelText(/username/i)
+	// Get the input DOM node by querying the associated label.
+	const usernameInput = page.getByLabelText(/username/i);
 
-  // Type the name into the input. This already validates that the input
-  // is filled correctly, no need to check the value manually.
-  await usernameInput.fill('Bob')
+	// Type the name into the input. This already validates that the input
+	// is filled correctly, no need to check the value manually.
+	await usernameInput.fill("Bob");
 
-  await expect.element(page.getByText('Hi, my name is Bob')).toBeInTheDocument()
-})
+	await expect
+		.element(page.getByText("Hi, my name is Bob"))
+		.toBeInTheDocument();
+});
 ```
 
 However, Vitest also provides packages to render components for several popular frameworks out of the box:
@@ -409,120 +426,131 @@ If your framework is not represented, feel free to create your own package - it 
 Besides rendering components and locating elements, you will also need to make assertions. Vitest forks the [`@testing-library/jest-dom`](https://github.com/testing-library/jest-dom) library to provide a wide range of DOM assertions out of the box. Read more at the [Assertions API](/api/browser/assertions).
 
 ```ts
-import { expect } from 'vitest'
-import { page } from 'vitest/browser'
+import { expect } from "vitest";
+import { page } from "vitest/browser";
 // element is rendered correctly
-await expect.element(page.getByText('Hello World')).toBeInTheDocument()
+await expect.element(page.getByText("Hello World")).toBeInTheDocument();
 ```
 
 Vitest exposes a [Context API](/api/browser/context) with a small set of utilities that might be useful to you in tests. For example, if you need to make an interaction, like clicking an element or typing text into an input, you can use `userEvent` from `vitest/browser`. Read more at the [Interactivity API](/api/browser/interactivity).
 
 ```ts
-import { page, userEvent } from 'vitest/browser'
-await userEvent.fill(page.getByLabelText(/username/i), 'Alice')
+import { page, userEvent } from "vitest/browser";
+await userEvent.fill(page.getByLabelText(/username/i), "Alice");
 // or just locator.fill
-await page.getByLabelText(/username/i).fill('Alice')
+await page.getByLabelText(/username/i).fill("Alice");
 ```
 
 ::: code-group
+
 ```ts [vue]
-import { render } from 'vitest-browser-vue'
-import Component from './Component.vue'
+import { render } from "vitest-browser-vue";
+import Component from "./Component.vue";
 
-test('properly handles v-model', async () => {
-  const screen = await render(Component)
+test("properly handles v-model", async () => {
+	const screen = await render(Component);
 
-  // Asserts initial state.
-  await expect.element(screen.getByText('Hi, my name is Alice')).toBeInTheDocument()
+	// Asserts initial state.
+	await expect
+		.element(screen.getByText("Hi, my name is Alice"))
+		.toBeInTheDocument();
 
-  // Get the input DOM node by querying the associated label.
-  const usernameInput = screen.getByLabelText(/username/i)
+	// Get the input DOM node by querying the associated label.
+	const usernameInput = screen.getByLabelText(/username/i);
 
-  // Type the name into the input. This already validates that the input
-  // is filled correctly, no need to check the value manually.
-  await usernameInput.fill('Bob')
+	// Type the name into the input. This already validates that the input
+	// is filled correctly, no need to check the value manually.
+	await usernameInput.fill("Bob");
 
-  await expect.element(screen.getByText('Hi, my name is Bob')).toBeInTheDocument()
-})
+	await expect
+		.element(screen.getByText("Hi, my name is Bob"))
+		.toBeInTheDocument();
+});
 ```
+
 ```ts [svelte]
-import { render } from 'vitest-browser-svelte'
-import { expect, test } from 'vitest'
+import { render } from "vitest-browser-svelte";
+import { expect, test } from "vitest";
 
-import Greeter from './greeter.svelte'
+import Greeter from "./greeter.svelte";
 
-test('greeting appears on click', async () => {
-  const screen = await render(Greeter, { name: 'World' })
+test("greeting appears on click", async () => {
+	const screen = await render(Greeter, { name: "World" });
 
-  const button = screen.getByRole('button')
-  await button.click()
-  const greeting = screen.getByText(/hello world/iu)
+	const button = screen.getByRole("button");
+	await button.click();
+	const greeting = screen.getByText(/hello world/iu);
 
-  await expect.element(greeting).toBeInTheDocument()
-})
+	await expect.element(greeting).toBeInTheDocument();
+});
 ```
+
 ```tsx [react]
-import { render } from 'vitest-browser-react'
-import Fetch from './fetch'
+import { render } from "vitest-browser-react";
+import Fetch from "./fetch";
 
-test('loads and displays greeting', async () => {
-  // Render a React element into the DOM
-  const screen = render(<Fetch url="/greeting" />)
+test("loads and displays greeting", async () => {
+	// Render a React element into the DOM
+	const screen = render(<Fetch url="/greeting" />);
 
-  await screen.getByText('Load Greeting').click()
-  // wait before throwing an error if it cannot find an element
-  const heading = screen.getByRole('heading')
+	await screen.getByText("Load Greeting").click();
+	// wait before throwing an error if it cannot find an element
+	const heading = screen.getByRole("heading");
 
-  // assert that the alert message is correct
-  await expect.element(heading).toHaveTextContent('hello there')
-  await expect.element(screen.getByRole('button')).toBeDisabled()
-})
+	// assert that the alert message is correct
+	await expect.element(heading).toHaveTextContent("hello there");
+	await expect.element(screen.getByRole("button")).toBeDisabled();
+});
 ```
+
 ```ts [lit]
-import { render } from 'vitest-browser-lit'
-import { html } from 'lit'
-import './greeter-button'
+import { render } from "vitest-browser-lit";
+import { html } from "lit";
+import "./greeter-button";
 
-test('greeting appears on click', async () => {
-  const screen = render(html`<greeter-button name="World"></greeter-button>`)
+test("greeting appears on click", async () => {
+	const screen = render(html`<greeter-button name="World"></greeter-button>`);
 
-  const button = screen.getByRole('button')
-  await button.click()
-  const greeting = screen.getByText(/hello world/iu)
+	const button = screen.getByRole("button");
+	await button.click();
+	const greeting = screen.getByText(/hello world/iu);
 
-  await expect.element(greeting).toBeInTheDocument()
-})
+	await expect.element(greeting).toBeInTheDocument();
+});
 ```
+
 ```tsx [preact]
-import { render } from 'vitest-browser-preact'
-import { createElement } from 'preact'
-import Greeting from '.Greeting'
+import { render } from "vitest-browser-preact";
+import { createElement } from "preact";
+import Greeting from ".Greeting";
 
-test('greeting appears on click', async () => {
-  const screen = render(<Greeting />)
+test("greeting appears on click", async () => {
+	const screen = render(<Greeting />);
 
-  const button = screen.getByRole('button')
-  await button.click()
-  const greeting = screen.getByText(/hello world/iu)
+	const button = screen.getByRole("button");
+	await button.click();
+	const greeting = screen.getByText(/hello world/iu);
 
-  await expect.element(greeting).toBeInTheDocument()
-})
+	await expect.element(greeting).toBeInTheDocument();
+});
 ```
+
 ```tsx [qwik]
-import { render } from 'vitest-browser-qwik'
-import Greeting from './greeting'
+import { render } from "vitest-browser-qwik";
+import Greeting from "./greeting";
 
-test('greeting appears on click', async () => {
-  // renderSSR and renderHook are also available
-  const screen = render(<Greeting />)
+test("greeting appears on click", async () => {
+	// renderSSR and renderHook are also available
+	const screen = render(<Greeting />);
 
-  const button = screen.getByRole('button')
-  await button.click()
-  const greeting = screen.getByText(/hello world/iu)
+	const button = screen.getByRole("button");
+	await button.click();
+	const greeting = screen.getByText(/hello world/iu);
 
-  await expect.element(greeting).toBeInTheDocument()
-})
+	await expect.element(greeting).toBeInTheDocument();
+});
 ```
+
 :::
 
 Vitest doesn't support all frameworks out of the box, but you can use external tools to run tests with these frameworks. We also encourage the community to create their own `vitest-browser` wrappers - if you have one, feel free to add it to the examples above.
@@ -539,49 +567,52 @@ You can also see more examples in [`browser-examples`](https://github.com/vitest
 :::
 
 ::: code-group
+
 ```tsx [solid]
 // based on @testing-library/solid API
 // https://testing-library.com/docs/solid-testing-library/api
 
-import { render } from '@testing-library/solid'
+import { render } from "@testing-library/solid";
 
-it('uses params', async () => {
-  const App = () => (
-    <>
-      <Route
-        path="/ids/:id"
-        component={() => (
-          <p>
-            Id:
-            {useParams()?.id}
-          </p>
-        )}
-      />
-      <Route path="/" component={() => <p>Start</p>} />
-    </>
-  )
-  const { baseElement } = render(() => <App />, { location: 'ids/1234' })
-  const screen = page.elementLocator(baseElement)
+it("uses params", async () => {
+	const App = () => (
+		<>
+			<Route
+				path="/ids/:id"
+				component={() => (
+					<p>
+						Id:
+						{useParams()?.id}
+					</p>
+				)}
+			/>
+			<Route path="/" component={() => <p>Start</p>} />
+		</>
+	);
+	const { baseElement } = render(() => <App />, { location: "ids/1234" });
+	const screen = page.elementLocator(baseElement);
 
-  await expect.screen(screen.getByText('Id: 1234')).toBeInTheDocument()
-})
+	await expect.screen(screen.getByText("Id: 1234")).toBeInTheDocument();
+});
 ```
+
 ```ts [marko]
 // based on @testing-library/marko API
 // https://testing-library.com/docs/marko-testing-library/api
 
-import { render, screen } from '@marko/testing-library'
-import Greeting from './greeting.marko'
+import { render, screen } from "@marko/testing-library";
+import Greeting from "./greeting.marko";
 
-test('renders a message', async () => {
-  const { baseElement } = await render(Greeting, { name: 'Marko' })
-  const screen = page.elementLocator(baseElement)
-  await expect.element(screen.getByText(/Marko/)).toBeInTheDocument()
-  expect(container.firstChild).toMatchInlineSnapshot(`
+test("renders a message", async () => {
+	const { baseElement } = await render(Greeting, { name: "Marko" });
+	const screen = page.elementLocator(baseElement);
+	await expect.element(screen.getByText(/Marko/)).toBeInTheDocument();
+	expect(container.firstChild).toMatchInlineSnapshot(`
     <h1>Hello, Marko!</h1>
-  `)
-})
+  `);
+});
 ```
+
 :::
 
 ## Limitations
@@ -597,39 +628,42 @@ In such situations, Vitest provides default mocks with default returned values f
 Browser Mode uses the browser's native ESM support to serve modules. The module namespace object is sealed and can't be reconfigured, unlike in Node.js tests where Vitest can patch the Module Runner. This means you can't call `vi.spyOn` on an imported object:
 
 ```ts
-import { vi } from 'vitest'
-import * as module from './module.js'
+import { vi } from "vitest";
+import * as module from "./module.js";
 
-vi.spyOn(module, 'method') // ❌ throws an error
+vi.spyOn(module, "method"); // ❌ throws an error
 ```
 
 To bypass this limitation, Vitest supports `{ spy: true }` option in `vi.mock('./module.js')`. This will automatically spy on every export in the module without replacing them with fake ones.
 
 ```ts
-import { vi } from 'vitest'
-import * as module from './module.js'
+import { vi } from "vitest";
+import * as module from "./module.js";
 
-vi.mock('./module.js', { spy: true })
+vi.mock("./module.js", { spy: true });
 
 vi.mocked(module.method).mockImplementation(() => {
-  // ...
-})
+	// ...
+});
 ```
 
 However, the only way to mock exported _variables_ is to export a method that will change the internal value:
 
 ::: code-group
+
 ```js [module.js]
-export let MODE = 'test'
+export let MODE = "test";
 export function changeMode(newMode) {
-  MODE = newMode
+	MODE = newMode;
 }
 ```
-```js [module.test.ts]
-import { expect } from 'vitest'
-import { changeMode, MODE } from './module.js'
 
-changeMode('production')
-expect(MODE).toBe('production')
+```js [module.test.ts]
+import { expect } from "vitest";
+import { changeMode, MODE } from "./module.js";
+
+changeMode("production");
+expect(MODE).toBe("production");
 ```
+
 :::
