@@ -1,9 +1,12 @@
 import { SenlyError } from "@senly/errors";
 import type { Kysely } from "kysely";
 import type { Pool } from "pg";
+
+import type { MySqlPool } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+
 import { getBaseAdapter } from "./get-base-adapter";
 
 // The runtime model/field set is resolved dynamically, so the Kysely instance
@@ -33,9 +36,8 @@ export const getAdapter = async (
 
 		// Kysely shapes — legacy compatibility path.
 		if ("db" in db || "dialect" in db || "createDriver" in db) {
-			const { createKyselyAdapter, kyselyAdapter } = await import(
-				"./kysely-adapter"
-			);
+			const { createKyselyAdapter, kyselyAdapter } =
+				await import("./kysely-adapter");
 			const { kysely, transaction } = await createKyselyAdapter(opts);
 			if (!kysely) {
 				throw new SenlyError("Failed to initialize database adapter");
@@ -59,10 +61,9 @@ export const getAdapter = async (
 		// Native mysql2 pool → MySqlRuntime → runtime-backed Query Layer.
 		if ("getConnection" in db) {
 			const { createMySqlRuntime } = await import("@/core/db/runtime");
-			const runtime = await createMySqlRuntime(
-				db as unknown as import("@/core/db/runtime").MySqlPool,
-				{ portableSchema: senlySchema },
-			);
+			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {
+				portableSchema: senlySchema,
+			});
 			return drizzleAdapter(runtime)(opts);
 		}
 
