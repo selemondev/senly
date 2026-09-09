@@ -7,6 +7,7 @@
  * discord / benefits-portal test seams. No network, no Redis, no Postgres.
  */
 import { describe, expect, it } from "vitest";
+
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { signOAuthState } from "@/core/benefits/oauth-state";
