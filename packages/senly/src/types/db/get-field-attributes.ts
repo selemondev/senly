@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+
 import type { SenlyOptions } from "../init";
 import type { SenlyDBSchema } from "./db.interface";
 import { initGetDefaultFieldName } from "./get-default-field-name";
