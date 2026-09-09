@@ -11,24 +11,24 @@ Tests deal with possibly-null values everywhere. `document.querySelector` return
 ## Pattern
 
 ```ts
-import { expect, test } from 'vitest'
+import { expect, test } from "vitest";
 
-test('reads stored user', () => {
-  const cache = new Map<string, { id: string; name: string }>()
-  cache.set('alice', { id: '1', name: 'Alice' })
+test("reads stored user", () => {
+	const cache = new Map<string, { id: string; name: string }>();
+	cache.set("alice", { id: "1", name: "Alice" });
 
-  const user = cache.get('alice') // typed as `{ id, name } | undefined`
-  expect.assert(user) // throws if undefined, narrows below
-  expect(user.name).toBe('Alice') // no `!`, no `as`, type is `{ id, name }`
-})
+	const user = cache.get("alice"); // typed as `{ id, name } | undefined`
+	expect.assert(user); // throws if undefined, narrows below
+	expect(user.name).toBe("Alice"); // no `!`, no `as`, type is `{ id, name }`
+});
 ```
 
 The same shape collapses any "look up a value, check it exists, then use it" sequence:
 
 ```ts
-const job = queue.find(j => j.id === 'build-42') // Job | undefined
-expect.assert(job)
-job.cancel() // narrowed to Job
+const job = queue.find((j) => j.id === "build-42"); // Job | undefined
+expect.assert(job);
+job.cancel(); // narrowed to Job
 ```
 
 ## Why `toBeTruthy` doesn't narrow
@@ -42,19 +42,19 @@ job.cancel() // narrowed to Job
 `expect.assert` accepts any boolean expression and applies the same narrowing TypeScript would do for an `if` branch. That covers `typeof` and `instanceof` checks:
 
 ```ts
-expect.assert(typeof input === 'string')
-input.toUpperCase() // input is `string`
+expect.assert(typeof input === "string");
+input.toUpperCase(); // input is `string`
 
-expect.assert(error instanceof MyError)
-expect(error.code).toBe('E_FOO') // error is `MyError`
+expect.assert(error instanceof MyError);
+expect(error.code).toBe("E_FOO"); // error is `MyError`
 ```
 
 For common shapes there are pre-built helpers from chai's [`assert` API](/api/assert), reachable via the same `expect.assert` namespace:
 
 ```ts
-expect.assert.isDefined(maybeUser) // narrows away `undefined`
-expect.assert.isString(input) // narrows to string
-expect.assert.instanceOf(error, MyError) // narrows to MyError
+expect.assert.isDefined(maybeUser); // narrows away `undefined`
+expect.assert.isString(input); // narrows to string
+expect.assert.instanceOf(error, MyError); // narrows to MyError
 ```
 
 ## See also
