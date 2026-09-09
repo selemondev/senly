@@ -12,15 +12,15 @@ control standard, at Clerk's product density.
 
 ## Decisions
 
-| Area | Decision |
-| --- | --- |
-| Typeface | `Inter Variable` via `@fontsource-variable/inter`, imported by `tokens.css`; `font-feature-settings: "cv01","ss03","cv11"`; tracking `0` at body sizes, `-0.01em` (lg) — matches measured Clerk sign-up component |
-| Type scale | `sm` 12/16 · `base` 13/18 · `lg` 16/24. Weights 400 body · 500 labels/controls · 600 titles |
-| Neutrals | Clerk's cool ramp: `#f7f7f8` canvas · `#ffffff` surface · `#f0f0f2` muted · `#e6e6ea` raised · `#5f5f6f` secondary · `#131316` ink. Dark: `#131316` · `#1b1b1f` · `#212126` · `#2b2b34` · `#a3a3ad` · `#f6f6f7` |
-| Edges | Alpha borders (`rgb(ink / 8%)` border, `/ 12%` input) so edges sit on any surface |
-| Brand | `primary` `#e04e00` fill with white text (AA 4.5:1); `brand` `#ff5800` accent for links, focus ring, badges, charts |
-| Density | Controls 32px default (`sm` 28, `lg` 36), menu items 28px, table rows 40px, icon slot 16px |
-| Radius | 6px controls · 8px cards/popovers · 12px dialogs/sheets |
+| Area       | Decision                                                                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typeface   | `Inter Variable` via `@fontsource-variable/inter`, imported by `tokens.css`; `font-feature-settings: "cv01","ss03","cv11"`; tracking `0` at body sizes, `-0.01em` (lg) — matches measured Clerk sign-up component |
+| Type scale | `sm` 12/16 · `base` 13/18 · `lg` 16/24. Weights 400 body · 500 labels/controls · 600 titles                                                                                                                       |
+| Neutrals   | Clerk's cool ramp: `#f7f7f8` canvas · `#ffffff` surface · `#f0f0f2` muted · `#e6e6ea` raised · `#5f5f6f` secondary · `#131316` ink. Dark: `#131316` · `#1b1b1f` · `#212126` · `#2b2b34` · `#a3a3ad` · `#f6f6f7`   |
+| Edges      | Alpha borders (`rgb(ink / 8%)` border, `/ 12%` input) so edges sit on any surface                                                                                                                                 |
+| Brand      | `primary` `#e04e00` fill with white text (AA 4.5:1); `brand` `#ff5800` accent for links, focus ring, badges, charts                                                                                               |
+| Density    | Controls 32px default (`sm` 28, `lg` 36), menu items 28px, table rows 40px, icon slot 16px                                                                                                                        |
+| Radius     | 6px controls · 8px cards/popovers · 12px dialogs/sheets                                                                                                                                                           |
 
 ## Rules every component follows
 
