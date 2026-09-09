@@ -35,6 +35,15 @@
       "import": "./dist/storage/index.js",
       "default": "./dist/storage/index.js"
     },
+    "./plugins": {
+      "dev-source": {
+        "types": "./src/plugins/builtin.ts",
+        "default": "./dist/plugins/builtin.js"
+      },
+      "types": "./dist/plugins/builtin.d.ts",
+      "import": "./dist/plugins/builtin.js",
+      "default": "./dist/plugins/builtin.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
