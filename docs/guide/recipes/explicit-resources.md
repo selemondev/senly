@@ -13,17 +13,17 @@ This works for [`vi.spyOn`](/api/vi#vi-spyon), [`vi.fn`](/api/vi#vi-fn), and [`v
 ## Pattern
 
 ```ts
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi } from "vitest";
 
 function debug(message: string) {
-  console.log(message)
+	console.log(message);
 }
 
-it('calls console.log', () => {
-  using spy = vi.spyOn(console, 'log').mockImplementation(() => {})
-  debug('message')
-  expect(spy).toHaveBeenCalled()
-})
+it("calls console.log", () => {
+	using spy = vi.spyOn(console, "log").mockImplementation(() => {});
+	debug("message");
+	expect(spy).toHaveBeenCalled();
+});
 
 // console.log is restored here without an afterEach
 ```
@@ -31,19 +31,19 @@ it('calls console.log', () => {
 The same pattern works with `vi.doMock`, which returns a disposable that queues an unmock when the scope exits:
 
 ```ts
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi } from "vitest";
 
-it('uses the mocked module, then the real one', async () => {
-  {
-    using _mock = vi.doMock('./users', () => ({
-      loadUser: () => ({ id: '1', name: 'Alice' }),
-    }))
-    const { loadUser } = await import('./users')
-    expect(loadUser('alice').name).toBe('Alice')
-  }
+it("uses the mocked module, then the real one", async () => {
+	{
+		using _mock = vi.doMock("./users", () => ({
+			loadUser: () => ({ id: "1", name: "Alice" }),
+		}));
+		const { loadUser } = await import("./users");
+		expect(loadUser("alice").name).toBe("Alice");
+	}
 
-  // ./users is unmocked from here on
-})
+	// ./users is unmocked from here on
+});
 ```
 
 ## Scoped to any block
@@ -51,23 +51,24 @@ it('uses the mocked module, then the real one', async () => {
 `using` is block-scoped, so you can install a spy for just part of a test. This is the case neither `afterEach` nor `onTestFinished` covers, since both run after the test ends:
 
 ```ts
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi } from "vitest";
 
-it('only mocks fetch for the auth call', async () => {
-  // real fetch here
-  await preloadConfig()
+it("only mocks fetch for the auth call", async () => {
+	// real fetch here
+	await preloadConfig();
 
-  {
-    using fetchSpy = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('{"ok":true}'))
+	{
+		using fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response('{"ok":true}'));
 
-    await login('alice', 'secret')
-    expect(fetchSpy).toHaveBeenCalledOnce()
-  }
+		await login("alice", "secret");
+		expect(fetchSpy).toHaveBeenCalledOnce();
+	}
 
-  // real fetch is back
-  await reportSuccess()
-})
+	// real fetch is back
+	await reportSuccess();
+});
 ```
 
 This is also a way to avoid turning on the global [`restoreMocks: true`](/config/restoremocks) config when only a handful of calls actually need restoration.
@@ -82,15 +83,15 @@ This is also a way to avoid turning on the global [`restoreMocks: true`](/config
 If your environment doesn't support it yet, the closest equivalent for whole-test cleanup is [`onTestFinished`](/api/hooks#ontestfinished), which registers the cleanup inline and runs after the test completes regardless of pass or failure:
 
 ```ts
-import { expect, it, onTestFinished, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from "vitest";
 
-it('calls console.log', () => {
-  const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
-  onTestFinished(() => spy.mockRestore())
+it("calls console.log", () => {
+	const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+	onTestFinished(() => spy.mockRestore());
 
-  debug('message')
-  expect(spy).toHaveBeenCalled()
-})
+	debug("message");
+	expect(spy).toHaveBeenCalled();
+});
 ```
 
 `onTestFinished` can't tear down a spy mid-test the way `using` can, so the block-scoped pattern above remains specific to ERM.
