@@ -3,6 +3,7 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
+
 import { cn } from "../lib/utils";
 
 type SwitchProps = ComponentPropsWithoutRef<typeof SwitchPrimitive.Root>;
