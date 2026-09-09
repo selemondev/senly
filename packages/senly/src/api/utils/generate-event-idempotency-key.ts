@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
+
 import { EventsEnum } from "@senly/shared";
+
 import { stripPrefix } from "@/core/db/utils";
 
 const ONE_TIME_EVENTS = new Set<EventsEnum>([
