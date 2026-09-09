@@ -27,15 +27,15 @@ Enable trace view with the [`browser.traceView`](/config/browser/traceview) opti
 ::: code-group
 
 ```ts [vitest.config.ts]
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      traceView: true,
-    },
-  },
-})
+	test: {
+		browser: {
+			traceView: true,
+		},
+	},
+});
 ```
 
 ```bash [CLI]
@@ -56,7 +56,6 @@ Selecting a step also opens its source location in the Editor tab when that loca
 
 <small>Example replay uses [Vuetify's](https://github.com/vuetifyjs/vuetify) `VDateInput` component.</small>
 
-
 ## Common Setups
 
 <!--
@@ -72,23 +71,23 @@ TODO: The browser UI / Vitest UI / browser driver combinations are not specific 
 
 `browser.traceView` records traces. The browser mode, UI, and reporter options determine where you inspect them.
 
-| Goal | Configuration | Result |
-| --- | --- | --- |
-| Add trace replay to the normal local browser UI | `vitest --browser.traceView` | Uses the default local headed browser UI and adds trace replay for recorded tests. |
-| Debug locally with a headless browser | `vitest --browser.traceView --browser.headless --ui` | The browser runs headless, while Vitest UI shows recorded trace steps and snapshots. |
+| Goal                                                      | Configuration                                                                 | Result                                                                                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Add trace replay to the normal local browser UI           | `vitest --browser.traceView`                                                  | Uses the default local headed browser UI and adds trace replay for recorded tests.                       |
+| Debug locally with a headless browser                     | `vitest --browser.traceView --browser.headless --ui`                          | The browser runs headless, while Vitest UI shows recorded trace steps and snapshots.                     |
 | Debug locally with a visible browser window and Vitest UI | `vitest --browser.traceView --browser.headless=false --browser.ui=false --ui` | Vitest UI shows recorded trace steps and snapshots, while tests run in a separate headed browser window. |
-| Generate a static report for CI or run mode | `vitest run --browser.traceView --reporter=html` | The HTML report includes the trace viewer for recorded tests. |
+| Generate a static report for CI or run mode               | `vitest run --browser.traceView --reporter=html`                              | The HTML report includes the trace viewer for recorded tests.                                            |
 
 ## Relation to Playwright Traces
 
 `browser.traceView` and [`browser.trace`](/config/browser/trace) are independent features:
 
-|                        | `browser.traceView`                                       | `browser.trace`                                |
-| ---------------------- | --------------------------------------------------------- | ---------------------------------------------- |
-| Provider support       | All providers (playwright, webdriverio, preview)          | Playwright only                                |
-| Viewer                 | Browser UI / Vitest UI / HTML reporter                    | Playwright Trace Viewer / trace.playwright.dev |
+|                        | `browser.traceView`                                      | `browser.trace`                                |
+| ---------------------- | -------------------------------------------------------- | ---------------------------------------------- |
+| Provider support       | All providers (playwright, webdriverio, preview)         | Playwright only                                |
+| Viewer                 | Browser UI / Vitest UI / HTML reporter                   | Playwright Trace Viewer / trace.playwright.dev |
 | Format                 | [rrweb](https://github.com/rrweb-io/rrweb) DOM snapshots | Playwright `.trace.zip`                        |
-| Requires external tool | No                                                        | Yes (`npx playwright show-trace`)              |
+| Requires external tool | No                                                       | Yes (`npx playwright show-trace`)              |
 
 You can enable both at the same time. See [Playwright Traces](./playwright-traces) for the `browser.trace` workflow.
 
@@ -109,37 +108,37 @@ In Vitest UI, trace entries are streamed as the test runs, so you can inspect re
 You can insert your own named entries with `page.mark()` and `locator.mark()`:
 
 ```ts
-import { page } from 'vitest/browser'
+import { page } from "vitest/browser";
 
-await page.mark('content rendered')
+await page.mark("content rendered");
 
-await page.getByRole('button', { name: 'Sign in' }).mark('sign in button')
+await page.getByRole("button", { name: "Sign in" }).mark("sign in button");
 ```
 
 You can also pass a callback to `page.mark()`. Note that grouping is not currently supported — each inner action is recorded individually, and the mark entry appears at the end:
 
 ```ts
-await page.mark('sign in flow', async () => {
-  await page.getByRole('textbox', { name: 'Email' }).fill('john@example.com')
-  await page.getByRole('textbox', { name: 'Password' }).fill('secret')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-})
+await page.mark("sign in flow", async () => {
+	await page.getByRole("textbox", { name: "Email" }).fill("john@example.com");
+	await page.getByRole("textbox", { name: "Password" }).fill("secret");
+	await page.getByRole("button", { name: "Sign in" }).click();
+});
 ```
 
 Use [`vi.defineHelper()`](/api/vi#vi-defineHelper) to make entries from reusable helpers point to the call site rather than the helper's internals:
 
 ```ts
-import { vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { vi } from "vitest";
+import { page } from "vitest/browser";
 
 const renderContent = vi.defineHelper(async (html: string) => {
-  document.body.innerHTML = html
-  await page.elementLocator(document.body).mark('render')
-})
+	document.body.innerHTML = html;
+	await page.elementLocator(document.body).mark("render");
+});
 
-test('shows button', async () => {
-  await renderContent('<button>Hello</button>') // trace entry points here
-})
+test("shows button", async () => {
+	await renderContent("<button>Hello</button>"); // trace entry points here
+});
 ```
 
 ## Retries and Repeats
@@ -155,19 +154,19 @@ Stylesheets are captured through the browser's CSSOM. Readable `<style>` tags an
 Enable additional fidelity options with the object form:
 
 ```ts
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: {
-    browser: {
-      traceView: {
-        enabled: true,
-        inlineImages: true,
-        recordCanvas: true,
-      },
-    },
-  },
-})
+	test: {
+		browser: {
+			traceView: {
+				enabled: true,
+				inlineImages: true,
+				recordCanvas: true,
+			},
+		},
+	},
+});
 ```
 
 `inlineImages` stores loaded `<img>` pixels in the trace snapshot. This is mostly useful for the HTML reporter, where the report should be portable without depending on external image URLs. This is pixel capture, not original resource capture: SVGs are rasterized, animated images are not preserved as animations, and CSS background images or fonts are not covered. Cross-origin images need CORS-readable pixels to be inlined; otherwise they can still render from the external URL if it remains reachable.
