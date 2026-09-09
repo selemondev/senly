@@ -2,6 +2,29 @@
   "name": "@senly/core",
   "version": "0.0.0",
   "description": "Unified entry point for Senly's core billing contracts, schema tools, and webhooks.",
+  "keywords": [
+    "billing",
+    "mobile-money",
+    "senly",
+    "typescript"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/senly"
+  },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -45,17 +68,15 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src",
-    "LICENSE"
-  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
-    "lint": "biome check . --error-on-warnings",
+    "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
     "check": "bun run lint && bun run check-types && bun run test",
@@ -63,30 +84,6 @@
     "publish:dry-run": "bun publish --dry-run",
     "prepublishOnly": "bun run check",
     "prepack": "bun run build"
-  },
-  "engines": {
-    "node": ">=24"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "senly",
-    "billing",
-    "mobile-money",
-    "typescript"
-  ],
-  "license": "MIT",
-  "author": {
-    "name": "Selemon Brahanu ( selemondev )"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/selemondev/senly.git",
-    "directory": "packages/senly"
-  },
-  "bugs": {
-    "url": "https://github.com/selemondev/senly/issues"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1085.0",
@@ -116,15 +113,17 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.10",
     "@cloudflare/workers-types": "^4.20250121.0",
     "@opentelemetry/api": "^1.9.1",
     "@types/bun": "^1.4.0",
     "@types/opossum": "^8.1.9",
     "@types/pg": "^8.20.0",
     "fast-check": "^4.8.0",
-    "typescript": "7.0.2",
     "ioredis": "^5.10.1",
+    "typescript": "7.0.2",
     "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
