@@ -1,0 +1,32 @@
+{
+  "name": "@senly/studio-reference",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Senly Studio API reference: a standalone SPA that renders the connected instance's OpenAPI document with Fumadocs.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev:reference": "vite",
+    "build:reference": "vite build",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --project tsconfig.json"
+  },
+  "dependencies": {
+    "fumadocs-core": "^16.15.0",
+    "fumadocs-openapi": "^11.4.2",
+    "fumadocs-ui": "^16.15.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "shiki": "^4.4.3",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.3.3",
+    "typescript": "7.0.2",
+    "vite": "^6.3.5"
+  }
+}
