@@ -217,9 +217,12 @@ export const renderExpression = (
 		return `${operand(expression.expression)} ${expression.kind === "not_in" ? "not in" : "in"} (${values})`;
 	}
 	if (expression.kind === "like") {
-		const literal = escapeLikeLiteral(expression.pattern);
-		const pattern = `%${literal}%`;
-		return `${operand(expression.expression)} like ${stringLiteral(dialect, pattern)} escape ${stringLiteral(dialect, "!")}`;
+		// `pattern` IS a LIKE pattern, authored as such (`like("https://%")`).
+		// Escaping its wildcards or wrapping it in `%…%` would describe a
+		// different predicate than the one written, so it is emitted verbatim as
+		// a string literal and carries no ESCAPE clause. Contrast the `matches`
+		// branch below, which lowers a regex *literal* and must escape it.
+		return `${operand(expression.expression)} like ${stringLiteral(dialect, expression.pattern)}`;
 	}
 	if (expression.kind === "matches") {
 		const parsed = parsePortableRegexPattern(expression.pattern);
