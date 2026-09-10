@@ -13,11 +13,20 @@
         ".vitepress/dist/**"
       ]
     },
+    "@senly/studio#build": {
+      "dependsOn": ["^build", "@senly/studio-reference#build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["ui/dist/**"]
+    },
     "lint": {
       "dependsOn": ["^lint"]
     },
     "check-types": {
       "dependsOn": ["^check-types"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"]
     },
     "dev": {
       "cache": false,
