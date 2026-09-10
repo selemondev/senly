@@ -1,4 +1,6 @@
 import { createDatabaseLane } from "../lanes/database";
+import { createReferenceLane } from "../lanes/reference";
+import type { ReferenceContext } from "../lanes/reference";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
@@ -96,11 +98,17 @@ export type StudioSession = {
 // instance, never studio's own copy.
 // `$schema` is the instance's compiled SchemaIR; the lane only needs the
 // declared table names, to mark which tables Senly owns.
+// `$context` is the booted PaymentContext, which createSenly exposes as a
+// promise. It is typed here as studio's own `ReferenceContext` (the shape the
+// bundled generator needs) rather than re-declared: the app's copy of
+// @senly/core may be a different release, and what matters is that the object
+// structurally carries what generation reads.
 type VersionedInstance = ResolvedInstance["instance"] & {
 	$schema?: {
 		schemaVersion?: string;
 		tables?: ReadonlyArray<{ name: string }>;
 	};
+	$context?: Promise<ReferenceContext>;
 };
 
 const resolveApiVersion = (instance: VersionedInstance): string => {
@@ -136,9 +144,10 @@ export const launchStudio = async (input: {
 	const instance: VersionedInstance = resolved.instance;
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
+	const apiVersion = resolveApiVersion(instance);
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
-		apiVersion: resolveApiVersion(instance),
+		apiVersion,
 		appName: instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
 		readOnly: input.flags.readOnly,
@@ -153,11 +162,27 @@ export const launchStudio = async (input: {
 		readOnly: input.flags.readOnly,
 	});
 
+	// The reference lane owns its own failure: an instance whose context never
+	// boots — or one predating `$context` — must still leave a running
+	// connector with a working explorer, and answer `no_reference` on the
+	// reference routes only. So the promise is handed over unawaited.
+	const reference = createReferenceLane({
+		ctxPromise:
+			instance.$context ??
+			Promise.reject(
+				new StudioInstanceError(
+					`"${resolved.path}" exports a senly instance without a \`$context\`, so its endpoint tree cannot be read.`,
+				),
+			),
+		options: { pinnedVersion: apiVersion },
+	});
+
 	const server = await startStudioConnector({
 		port,
 		token,
 		handshake,
 		database,
+		reference,
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
