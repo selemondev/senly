@@ -1,0 +1,29 @@
+/*
+ * Order matters: Tailwind's own layers first, then the Fumadocs colour palette
+ * (`neutral`), then the Fumadocs UI preset that maps that palette onto its
+ * component classes, then the OpenAPI preset that adds the reference-specific
+ * pieces (method badges, schema tables, playground).
+ */
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "fumadocs-openapi/css/preset.css";
+
+/*
+ * Tailwind v4 discovers utility classes by scanning sources. The Fumadocs
+ * packages ship pre-built class names inside `dist`, which the default scan
+ * skips because it honours `.gitignore`.
+ */
+@source "../node_modules/fumadocs-ui/dist";
+@source "../node_modules/fumadocs-openapi/dist";
+@source "../node_modules/@fumadocs/api-docs/dist";
+
+html,
+body,
+#root {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+}
