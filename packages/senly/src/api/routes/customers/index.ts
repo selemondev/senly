@@ -202,6 +202,24 @@ const emitCustomerFailure = (
 	});
 };
 
+const customerExample = {
+	id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	object: "customer",
+	email: "amina.wanjiru@example.co.ke",
+	first_name: "Amina",
+	last_name: "Wanjiru",
+	phone_number: "+254712345678",
+	external_id: "crm_8842",
+	default_payment_method: null,
+	deleted: false,
+	deleted_at: null,
+	metadata: {
+		plan_tier: "growth",
+	},
+	created_at: 1756290000,
+	updated_at: null,
+};
+
 export const createCustomer = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/customers",
@@ -215,6 +233,8 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 					body: {} as CustomerCreate,
 				},
 				openapi: openapi({
+					summary: "Create a customer",
+					tags: ["Customers"],
 					description: "Create a new customer",
 					requestBody: {
 						content: {
@@ -265,6 +285,16 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 									},
 									required: ["email", "first_name"],
 								},
+								example: {
+									email: "amina.wanjiru@example.co.ke",
+									first_name: "Amina",
+									last_name: "Wanjiru",
+									phone_number: "+254712345678",
+									external_id: "crm_8842",
+									metadata: {
+										plan_tier: "growth",
+									},
+								},
 							},
 						},
 					},
@@ -275,6 +305,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: customerResponseSchema,
+									example: customerExample,
 								},
 							},
 						},
@@ -473,6 +504,8 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a customer",
+					tags: ["Customers"],
 					description: "Retrieve an existing customer by ID",
 					parameters: [
 						{
@@ -492,6 +525,7 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: customerResponseSchema,
+									example: customerExample,
 								},
 							},
 						},
@@ -570,6 +604,8 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					body: {} as CustomerUpdate,
 				},
 				openapi: openapi({
+					summary: "Update a customer",
+					tags: ["Customers"],
 					description:
 						"Update an existing customer. Only the provided fields will be updated.",
 					parameters: [
@@ -632,6 +668,12 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									phone_number: "+254722334455",
+									metadata: {
+										plan_tier: "scale",
+									},
+								},
 							},
 						},
 					},
@@ -642,6 +684,14 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: customerResponseSchema,
+									example: {
+										...customerExample,
+										phone_number: "+254722334455",
+										metadata: {
+											plan_tier: "scale",
+										},
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -882,6 +932,8 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Delete a customer",
+					tags: ["Customers"],
 					description:
 						"Permanently delete a customer. This cannot be undone. Any active subscriptions on the customer must be canceled first.",
 					parameters: [
@@ -917,6 +969,11 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 											},
 										},
 										required: ["id", "object", "deleted"],
+									},
+									example: {
+										id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+										object: "customer",
+										deleted: true,
 									},
 								},
 							},
@@ -1093,6 +1150,8 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 					query: {} as CustomerList,
 				},
 				openapi: openapi({
+					summary: "List customers",
+					tags: ["Customers"],
 					description:
 						"List all customers, with optional filtering and cursor-based pagination.",
 					parameters: [
@@ -1188,6 +1247,12 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 											},
 										},
 										required: ["object", "data", "has_more", "url"],
+									},
+									example: {
+										object: "list",
+										data: [customerExample],
+										has_more: false,
+										url: "/v1/customers",
 									},
 								},
 							},
