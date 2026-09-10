@@ -1,15 +1,6 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { Skeleton } from "@senly/ui/skeleton";
 import { getRouteApi } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, Sigma } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -29,15 +20,15 @@ import { useDatabaseClient } from "./client";
 
 import "./database.css";
 import { DatabaseErrorPanel } from "./errors";
-import { FilterBar } from "./filter-bar";
+import { FilterChips } from "./filter-bar";
 import { RowSheet } from "./row-sheet";
 import type { RowField } from "./row-sheet";
-import { encodeFilter, PAGE_SIZES, rowsQueryFromSearch } from "./search";
+import { encodeFilter, rowsQueryFromSearch } from "./search";
 import type { TableSearch } from "./search";
+import { StructureView } from "./structure";
+import { ExplorerToolbar } from "./toolbar";
 
 const route = getRouteApi("/database/$table");
-
-const EXACT_COUNT = new Intl.NumberFormat();
 
 /** Rows a skeleton stands in for, so the grid area keeps its height. */
 const SKELETON_ROWS = 12;
@@ -82,6 +73,9 @@ export const DatabaseTablePage = (): ReactElement => {
 	const count = useTableRowCount(client, query, countFor === countKey);
 
 	const [activeRow, setActiveRow] = useState<number | null>(null);
+	// Visibility is a glance, not a view: it stays out of the URL so a shared
+	// link never hides a column from the person opening it.
+	const [hidden, setHidden] = useState<Record<string, true>>({});
 
 	const meta =
 		snapshot.data?.tables.find(
@@ -102,17 +96,25 @@ export const DatabaseTablePage = (): ReactElement => {
 	for (const column of meta?.columns ?? []) columnsByName[column.name] = column;
 	const foreignKeys = foreignKeysByColumn(meta);
 
-	const gridColumns: DataGridColumn[] = columnNames.map((name) => {
+	// One pass over the columns yields both halves of the projection: the
+	// grid's own column list, and the cell positions a hidden column removes
+	// from every row (the grid reads rows positionally).
+	const gridColumns: DataGridColumn[] = [];
+	const keptIndexes: number[] = [];
+	for (let index = 0; index < columnNames.length; index++) {
+		const name = columnNames[index];
+		if (name === undefined || hidden[name] === true) continue;
 		const column = columnsByName[name];
-		return {
+		keptIndexes.push(index);
+		gridColumns.push({
 			id: name,
 			header: name,
 			dataType: column?.dataType ?? "unknown",
 			isPrimaryKey: column?.isPrimaryKey ?? false,
 			nullable: column?.nullable ?? true,
 			foreignKey: foreignKeys[name] ?? null,
-		};
-	});
+		});
+	}
 
 	const sort: DataGridSort | null =
 		query.sort === undefined
@@ -120,7 +122,14 @@ export const DatabaseTablePage = (): ReactElement => {
 			: { column: query.sort.column, direction: query.sort.direction };
 
 	const pageRows = page?.rows ?? [];
+	const gridRows =
+		keptIndexes.length === columnNames.length
+			? pageRows
+			: pageRows.map((row) => keptIndexes.map((index) => row[index] ?? null));
+
 	const exact = count.data?.count;
+	// The row sheet shows the whole row, including columns folded out of the
+	// grid: the reader asked for this record, not for the current projection.
 	const activeValues = activeRow === null ? undefined : pageRows[activeRow];
 	const fields: RowField[] =
 		activeValues === undefined
@@ -149,168 +158,132 @@ export const DatabaseTablePage = (): ReactElement => {
 		);
 	}
 
+	const structure = search.view === "structure";
+
 	return (
 		<div className="db-table">
-			<header className="db-table__head">
-				<h1 className="db-table__title">{table}</h1>
-				{search.schema === "public" ? null : (
-					<Badge variant="outline">{search.schema}</Badge>
-				)}
-				{meta?.senlyOwned === true ? (
-					<Badge variant="secondary">senly</Badge>
-				) : null}
-				<span className="db-table__facts">
-					{gridColumns.length} columns
-					{meta?.approximateRowCount === null ||
-					meta?.approximateRowCount === undefined
-						? ""
-						: ` · ~${EXACT_COUNT.format(meta.approximateRowCount)} rows`}
-				</span>
-				<div className="db-table__spacer" />
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={rows.isFetching}
-					onClick={() => {
-						void rows.refetch();
-					}}
-				>
-					<RefreshCw size={14} aria-hidden="true" />
-					Refresh
-				</Button>
-			</header>
-
-			<FilterBar
-				// Remounting per table resets the draft filter to that table's
-				// own columns without an effect chasing the change.
-				key={`${search.schema}.${table}`}
-				columns={meta?.columns ?? []}
+			<ExplorerToolbar
+				table={table}
+				search={search}
+				columns={columnNames}
+				filterColumns={meta?.columns ?? []}
 				filters={query.filters}
-				onChange={(next: RowFilter[]) =>
+				onFiltersChange={(next: RowFilter[]) =>
 					setSearch({ filter: next.map(encodeFilter), offset: 0 })
 				}
+				sort={sort}
+				onSortChange={(next) =>
+					setSearch({
+						sort:
+							next === null ? undefined : `${next.column}:${next.direction}`,
+						offset: 0,
+					})
+				}
+				hidden={hidden}
+				onHiddenChange={setHidden}
+				tookMs={page?.tookMs ?? null}
+				limit={query.limit}
+				onLimitChange={(next) => setSearch({ limit: next, offset: 0 })}
+				rangeStart={pageRows.length === 0 ? 0 : query.offset + 1}
+				rangeEnd={query.offset + pageRows.length}
+				total={exact ?? null}
+				counting={count.isFetching}
+				onCount={() => setCountFor(countKey)}
+				canPrevious={query.offset > 0}
+				canNext={
+					exact === undefined
+						? pageRows.length >= query.limit
+						: query.offset + query.limit < exact
+				}
+				onPrevious={() =>
+					setSearch({ offset: Math.max(0, query.offset - query.limit) })
+				}
+				onNext={() => setSearch({ offset: query.offset + query.limit })}
+				isFetching={structure ? snapshot.isFetching : rows.isFetching}
+				onRefresh={() => {
+					if (structure) void snapshot.refetch();
+					else void rows.refetch();
+				}}
 			/>
 
-			{rows.error !== null ? (
-				<DatabaseErrorPanel
-					error={rows.error}
-					onRetry={() => {
-						void rows.refetch();
-					}}
-				>
-					{query.filters.length === 0 ? null : (
-						<div className="db-error__actions">
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => setSearch({ filter: [], offset: 0 })}
-							>
-								Clear filters
-							</Button>
-						</div>
-					)}
-				</DatabaseErrorPanel>
-			) : rows.isPending ? (
-				<div className="db-table__skeleton" aria-busy="true">
-					{Array.from({ length: SKELETON_ROWS }, (_, row) => (
-						<Skeleton key={row} className="db-table__skeleton-row" />
-					))}
-				</div>
-			) : (
-				<DataGrid
-					columns={gridColumns}
-					rows={pageRows}
-					rowOffset={page?.offset ?? query.offset}
-					sort={sort}
-					onSortChange={(next) =>
-						setSearch({
-							sort:
-								next === null ? undefined : `${next.column}:${next.direction}`,
-							offset: 0,
-						})
-					}
-					onRowActivate={setActiveRow}
-					isFetching={rows.isFetching}
-					emptyMessage={
-						query.filters.length === 0
-							? "This table has no rows."
-							: "No rows match these filters."
-					}
-				/>
-			)}
-
-			<footer className="db-table__footer">
-				<Select
-					value={String(query.limit)}
-					onValueChange={(next: unknown) => {
-						const size = Number(next);
-						if (Number.isFinite(size)) setSearch({ limit: size, offset: 0 });
-					}}
-				>
-					<SelectTrigger className="db-table__page-size">
-						<SelectValue>
-							{(selected: unknown) => `${String(selected)} rows`}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						{PAGE_SIZES.map((size) => (
-							<SelectItem key={size} value={String(size)}>
-								{size} rows
-							</SelectItem>
+			{structure ? (
+				meta === null ? (
+					<div className="db-table__skeleton" aria-busy="true">
+						{Array.from({ length: SKELETON_ROWS }, (_, row) => (
+							<Skeleton key={row} className="db-table__skeleton-row" />
 						))}
-					</SelectContent>
-				</Select>
+					</div>
+				) : (
+					<StructureView meta={meta} />
+				)
+			) : (
+				<>
+					{query.filters.length === 0 ? null : (
+						<FilterChips
+							filters={query.filters}
+							onChange={(next: RowFilter[]) =>
+								setSearch({ filter: next.map(encodeFilter), offset: 0 })
+							}
+						/>
+					)}
 
-				{page?.limitClamped === true ? (
-					<span className="db-table__note">page size clamped by the lane</span>
-				) : null}
+					{page?.limitClamped === true ? (
+						<p className="db-table__note">
+							The lane clamped this page size to {page.rows.length} rows.
+						</p>
+					) : null}
 
-				<span className="db-table__range">
-					{pageRows.length === 0
-						? "No rows"
-						: `Showing ${EXACT_COUNT.format(query.offset + 1)}–${EXACT_COUNT.format(query.offset + pageRows.length)}`}
-					{exact === undefined ? "" : ` of ${EXACT_COUNT.format(exact)}`}
-				</span>
-
-				{exact === undefined ? (
-					<Button
-						variant="ghost"
-						size="xs"
-						disabled={count.isFetching}
-						onClick={() => setCountFor(countKey)}
-					>
-						<Sigma size={13} aria-hidden="true" />
-						{count.isFetching ? "Counting…" : "Count rows"}
-					</Button>
-				) : null}
-
-				<div className="db-table__spacer" />
-
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={query.offset === 0}
-					onClick={() =>
-						setSearch({ offset: Math.max(0, query.offset - query.limit) })
-					}
-				>
-					<ChevronLeft size={14} aria-hidden="true" />
-					Previous
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={
-						exact === undefined
-							? pageRows.length < query.limit
-							: query.offset + query.limit >= exact
-					}
-					onClick={() => setSearch({ offset: query.offset + query.limit })}
-				>
-					Next
-					<ChevronRight size={14} aria-hidden="true" />
-				</Button>
-			</footer>
+					{rows.error !== null ? (
+						<DatabaseErrorPanel
+							error={rows.error}
+							onRetry={() => {
+								void rows.refetch();
+							}}
+						>
+							{query.filters.length === 0 ? null : (
+								<div className="db-error__actions">
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => setSearch({ filter: [], offset: 0 })}
+									>
+										Clear filters
+									</Button>
+								</div>
+							)}
+						</DatabaseErrorPanel>
+					) : rows.isPending ? (
+						<div className="db-table__skeleton" aria-busy="true">
+							{Array.from({ length: SKELETON_ROWS }, (_, row) => (
+								<Skeleton key={row} className="db-table__skeleton-row" />
+							))}
+						</div>
+					) : (
+						<DataGrid
+							columns={gridColumns}
+							rows={gridRows}
+							rowOffset={page?.offset ?? query.offset}
+							sort={sort}
+							onSortChange={(next) =>
+								setSearch({
+									sort:
+										next === null
+											? undefined
+											: `${next.column}:${next.direction}`,
+									offset: 0,
+								})
+							}
+							onRowActivate={setActiveRow}
+							isFetching={rows.isFetching}
+							emptyMessage={
+								query.filters.length === 0
+									? "This table has no rows."
+									: "No rows match these filters."
+							}
+						/>
+					)}
+				</>
+			)}
 
 			<RowSheet
 				open={activeRow !== null}
