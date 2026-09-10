@@ -1,6 +1,6 @@
 /*
  * Cell rendering. Every value form fills its grid cell exactly once, clips
- * with an ellipsis rather than reflowing the 30px row, and reads its colors
+ * with an ellipsis rather than reflowing the 32px row, and reads its colors
  * from the `--senly-color-*` token layer (light values kept as fallbacks).
  */
 
@@ -23,6 +23,7 @@
 		monospace
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 }
 
 .senly-cell--numeric {
@@ -38,6 +39,41 @@
 
 .senly-cell--bytes {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/*
+ * A foreign-key value: shrink-wrapped into a pill so the eye reads it as a
+ * pointer at another row. The hairline edge is what keeps it legible when the
+ * row is hovered or active, since those states paint the same neutral step of
+ * the ramp that fills the pill.
+ */
+.senly-cell--reference {
+	/* inline-block, not inline-flex: the pill has to shrink-wrap its value and
+	   still clip a long key with an ellipsis. */
+	display: inline-block;
+	width: auto;
+	max-width: 100%;
+	padding: 1px 6px;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: 4px;
+	background: var(--senly-color-accent, #f0f0f2);
+	color: var(--senly-color-accent-foreground, #131316);
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SFMono-Regular",
+		Menlo,
+		Consolas,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+/* A right-aligned column keeps its edge: the pill shrank, so the alignment
+   has to come from the margin rather than `text-align`. */
+.senly-cell--reference.senly-cell--numeric {
+	margin-left: auto;
 }
 
 .senly-cell--json {
@@ -56,6 +92,10 @@
 		monospace
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
+	/* A button does not inherit type: the row's rhythm has to be restated or
+	   the preview sits a pixel off every other cell. */
+	line-height: var(--senly-leading-sm, 1rem);
+	letter-spacing: 0.6px;
 	text-align: left;
 	text-decoration: underline dotted var(--senly-color-muted-foreground, #5f5f6f);
 	text-underline-offset: 2px;
