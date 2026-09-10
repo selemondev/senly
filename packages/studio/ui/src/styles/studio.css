@@ -154,6 +154,13 @@ body {
 	margin-left: auto;
 }
 
+/* Sits next to the label, not pushed to the row's edge: it qualifies the
+   destination rather than annotating the row. */
+.studio-nav__external {
+	margin-left: 2px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
 /* Iconless items (the API resources) align with their icon-bearing siblings. */
 .studio-sidebar [data-slot="sidebar-menu-button"][data-iconless="true"] {
 	padding-left: 27px;
