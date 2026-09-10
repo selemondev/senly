@@ -1,4 +1,5 @@
 import {
+	BookOpen,
 	Database,
 	LayoutDashboard,
 	ScrollText,
@@ -24,6 +25,8 @@ export type NavItem = {
 	icon?: LucideIcon;
 	to?: string;
 	phase?: number;
+	/** Leaves the control plane for a separate surface (the docs site). */
+	external?: boolean;
 };
 
 export type NavGroup = { id: string; label?: string; items: NavItem[] };
@@ -58,7 +61,6 @@ export const NAV_GROUPS: NavGroup[] = [
 			{ id: "benefits", label: "Benefits", phase: 5 },
 			{ id: "events", label: "Events", phase: 3 },
 			{ id: "webhooks", label: "Webhooks", phase: 3 },
-			{ id: "api-reference", label: "API Reference", phase: 9 },
 		],
 	},
 	{
@@ -77,6 +79,21 @@ export const NAV_GROUPS: NavGroup[] = [
 		items: [
 			{ id: "tables", label: "Tables", icon: Database, to: "/database" },
 			{ id: "sql", label: "SQL", icon: Terminal, phase: 8 },
+		],
+	},
+	{
+		// The reference is a different kind of surface: a documentation site
+		// generated from the connected instance's OpenAPI document, not a
+		// control-plane page. It sits last and is marked as leaving the app.
+		id: "reference",
+		items: [
+			{
+				id: "api-reference",
+				label: "API Reference",
+				icon: BookOpen,
+				external: true,
+				phase: 9,
+			},
 		],
 	},
 ];
