@@ -251,6 +251,11 @@ const ConnectedShell = ({
 	const navigate = useNavigate();
 	const location = useLocation();
 
+	// The reference is a separate app the connector hosts, so it pairs the
+	// same way the shell did: token in the fragment, which it strips on
+	// arrival. Built from the connector's own address, never the dev proxy.
+	const referenceHref = `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
+
 	const actions = useMemo<StudioAction[]>(() => {
 		const list: StudioAction[] = [
 			{
@@ -346,20 +351,31 @@ const ConnectedShell = ({
 									{group.items.map((item) => {
 										const Icon = item.icon;
 										const to = item.to;
+										// External items live on the connector, not in this
+										// router: they need the run's pairing fragment, so the
+										// href is built here rather than declared in the model.
+										const externalHref =
+											item.external === true ? referenceHref : undefined;
+										const disabled =
+											to === undefined && externalHref === undefined;
 										return (
 											<SidebarMenuItem key={item.id}>
 												<SidebarMenuButton
 													isActive={isNavActive(location.pathname, to)}
-													disabled={to === undefined}
+													disabled={disabled}
 													data-iconless={
 														Icon === undefined ? "true" : undefined
 													}
 													title={
-														to === undefined
+														disabled
 															? `${item.label} lands in phase ${item.phase}`
-															: undefined
+															: externalHref
 													}
 													onClick={() => {
+														if (externalHref !== undefined) {
+															window.open(externalHref, "_blank", "noopener");
+															return;
+														}
 														if (to !== undefined) void navigate({ to });
 													}}
 												>
@@ -374,7 +390,7 @@ const ConnectedShell = ({
 															className="studio-nav__external"
 														/>
 													) : null}
-													{to === undefined ? (
+													{disabled ? (
 														<Badge
 															variant="secondary"
 															className="studio-nav__phase"
