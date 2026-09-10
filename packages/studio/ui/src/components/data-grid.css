@@ -1,11 +1,13 @@
 /*
- * Grid chrome: 30px rows, hairline borders, no zebra striping — density first,
- * like a database client rather than a report. Colors come from the
+ * Grid chrome: 32px rows, hairline borders, no zebra striping — density first,
+ * like a database client rather than a report. The geometry and typography
+ * match a professional SQL explorer (32px rhythm, monospace 12px/16px cells
+ * with 0.6px tracking, sans 12px/550 headers); the colors come from the
  * `--senly-color-*` token layer with the light values as fallbacks, so both
  * themes are covered by the same rules.
  */
 
-/* The 30px row rhythm is measured by the virtualizer, so borders must sit
+/* The 32px row rhythm is measured by the virtualizer, so borders must sit
    inside the box whether or not the host app ships a global reset. */
 .senly-grid,
 .senly-grid *,
@@ -20,8 +22,16 @@
 	overflow: auto;
 	background: var(--senly-color-background, #f7f7f8);
 	color: var(--senly-color-foreground, #131316);
-	font-size: var(--senly-text-base, 0.8125rem);
-	line-height: var(--senly-leading-base, 1.125rem);
+	font-family: var(
+		--senly-font-sans,
+		"Inter Variable",
+		Inter,
+		ui-sans-serif,
+		system-ui,
+		sans-serif
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 	font-variant-numeric: tabular-nums;
 	outline: none;
 	overscroll-behavior: contain;
@@ -40,27 +50,29 @@
 	z-index: 2;
 }
 
+/* 32px, kept in lockstep with `ROW_HEIGHT` in data-grid.tsx: the virtualizer
+   positions rows from that number, so the two must not drift. */
 .senly-grid__row {
 	display: flex;
 	align-items: stretch;
-	height: 30px;
+	height: 32px;
 	background-color: var(--senly-color-background, #f7f7f8);
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 .senly-grid__row--head {
 	background-color: var(--senly-color-card, #ffffff);
-	font-weight: 500;
 }
 
 /* --- row number gutter --------------------------------------------------- */
 
+/* Width is measured from the widest visible row number and applied inline, so
+   a 40-row page does not pay for a six-digit gutter. */
 .senly-grid__gutter {
 	position: sticky;
 	left: 0;
 	z-index: 1;
-	flex: 0 0 60px;
-	width: 60px;
+	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
@@ -79,12 +91,15 @@
 		monospace
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 	user-select: none;
 }
 
+/* Holds the header's own surface even while the row is hovered, so the sticky
+   corner never lights up with the data rows. */
 .senly-grid__gutter--head {
 	z-index: 3;
-	justify-content: center;
+	background-color: var(--senly-color-card, #ffffff);
 }
 
 /* --- cells --------------------------------------------------------------- */
@@ -97,12 +112,35 @@
 	padding: 0 8px;
 	overflow: hidden;
 	border-right: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SFMono-Regular",
+		Menlo,
+		Consolas,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	letter-spacing: 0.6px;
 }
 
+/* Headers are label type, not data type: sans, one notch heavier, muted. */
 .senly-grid__cell--head {
 	position: relative;
 	padding-right: 0;
 	background-color: var(--senly-color-card, #ffffff);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(
+		--senly-font-sans,
+		"Inter Variable",
+		Inter,
+		ui-sans-serif,
+		system-ui,
+		sans-serif
+	);
+	font-weight: 550;
 }
 
 .senly-grid__cell[data-active="true"] {
@@ -135,7 +173,6 @@
 	background: none;
 	color: inherit;
 	font: inherit;
-	font-weight: 500;
 	text-align: left;
 	cursor: pointer;
 }
@@ -145,19 +182,24 @@
 	outline-offset: -1px;
 }
 
+/* The name is what gives way in a narrow column: it clips, and the type badge
+   beside it stays whole (a half-spelled type is worse than none). */
 .senly-grid__head-name {
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+/* The physical type rides beside the name as a lighter monospace annotation
+   (`name varchar(15)`), so the column's shape is readable without a click. */
 .senly-grid__head-type {
 	flex: 0 0 auto;
-	max-width: 40%;
+	max-width: 50%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-family: var(
 		--senly-font-mono,
 		ui-monospace,
@@ -166,8 +208,10 @@
 		Consolas,
 		monospace
 	);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 400;
+	font-size: 10px;
+	font-weight: 550;
+	letter-spacing: 0.4px;
+	opacity: 0.6;
 }
 
 .senly-grid__flag {
@@ -175,15 +219,16 @@
 	align-items: center;
 	gap: 2px;
 	flex: 0 0 auto;
-	padding: 0 3px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	height: 16px;
+	padding: 0 4px;
 	border-radius: var(--senly-radius-small, 0.25rem);
-	background: var(--senly-color-muted, #f0f0f2);
+	background: var(--senly-color-accent, #f0f0f2);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: inherit;
 	font-size: 9px;
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-caps, 0.04em);
-	line-height: 14px;
+	letter-spacing: 0.4px;
+	line-height: 16px;
 }
 
 .senly-grid__flag--fk {
@@ -194,8 +239,9 @@
 	display: inline-flex;
 	flex: 0 0 auto;
 	margin-left: auto;
+	padding-left: 4px;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	opacity: 0.4;
+	opacity: 0.45;
 }
 
 .senly-grid__sort[data-active="true"] {
@@ -225,9 +271,11 @@
 	user-select: none;
 }
 
+/* The grab area stays 6px wide; only a 2px rule lights up, so the hint reads
+   as a column edge rather than a block of brand color. */
 .senly-grid__resizer:hover,
 .senly-grid__cell--head[data-resizing="true"] .senly-grid__resizer {
-	background: var(--senly-color-ring, #ff5800);
+	box-shadow: inset -2px 0 0 0 var(--senly-color-ring, #ff5800);
 }
 
 /* --- body ---------------------------------------------------------------- */
