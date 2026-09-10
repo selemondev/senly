@@ -89,7 +89,15 @@ export const DatabaseTablePage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	const page = rows.data;
+	// `keepPreviousData` is what stops within-table paging from flashing, but
+	// across tables it would hand us the previous table's rows while the new
+	// query resolves — one table's data under another's header. The page says
+	// which table it belongs to, so anything else counts as absent.
+	const fresh =
+		rows.data !== undefined &&
+		rows.data.table === table &&
+		rows.data.schema === search.schema;
+	const page = fresh ? rows.data : undefined;
 	const columnNames =
 		page?.columns ?? meta?.columns.map((column) => column.name) ?? [];
 	const columnsByName: Record<string, TableMeta["columns"][number]> = {};
@@ -252,7 +260,7 @@ export const DatabaseTablePage = (): ReactElement => {
 								</div>
 							)}
 						</DatabaseErrorPanel>
-					) : rows.isPending ? (
+					) : rows.isPending || !fresh ? (
 						<div className="db-table__skeleton" aria-busy="true">
 							{Array.from({ length: SKELETON_ROWS }, (_, row) => (
 								<Skeleton key={row} className="db-table__skeleton-row" />
