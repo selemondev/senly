@@ -134,6 +134,8 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} },
 				openapi: openapi({
+					summary: "Retrieve a benefit portal",
+					tags: ["Benefits"],
 					description:
 						"Retrieve the token-bearer customer's benefit entitlements for the " +
 						"hosted `/benefits/:token` portal. Lists every GRANTED benefit with " +
@@ -313,6 +315,8 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} },
 				openapi: openapi({
+					summary: "Download a benefit portal file",
+					tags: ["Benefits"],
 					description:
 						"Issue a short-lived signed download URL for a benefit file, after " +
 						"confirming the token-bearer customer is entitled to the file's " +
