@@ -258,6 +258,8 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as AgentIdentityCreateRequest },
 				openapi: openapi({
+					summary: "Create an agent identity",
+					tags: ["Agents"],
 					description: "Create an agent identity.",
 					responses: {
 						"201": { description: "Created", headers: { ...commonHeaders } },
@@ -329,6 +331,22 @@ export const retrieveAgentIdentity = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentIdentity",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve an agent identity",
+					tags: ["Agents"],
+					description: "Retrieve an agent identity by ID.",
+					responses: {
+						"200": {
+							description: "Agent identity retrieved",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent identity not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.findAgentIdentityById(
@@ -353,7 +371,24 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 			operationId: "updateAgentIdentity",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			body: agentIdentityUpdateRequestSchema,
-			metadata: { $Infer: { body: {} as AgentIdentityUpdateRequest } },
+			metadata: {
+				$Infer: { body: {} as AgentIdentityUpdateRequest },
+				openapi: openapi({
+					summary: "Update an agent identity",
+					tags: ["Agents"],
+					description: "Update an agent identity.",
+					responses: {
+						"200": {
+							description: "Agent identity updated",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent identity not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const startedAt = Date.now();
@@ -434,7 +469,22 @@ export const listAgentIdentities = (rateLimiter: RateLimiters) =>
 			operationId: "listAgentIdentities",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentIdentityListRequestSchema,
-			metadata: { $Infer: { query: {} as AgentIdentityListRequest } },
+			metadata: {
+				$Infer: { query: {} as AgentIdentityListRequest },
+				openapi: openapi({
+					summary: "List agent identities",
+					tags: ["Agents"],
+					description: "List agent identities.",
+					responses: {
+						"200": {
+							description: "Agent identities listed",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.listAgentIdentities(
@@ -457,6 +507,20 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			body: agentAuthorizationPolicyCreateRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentAuthorizationPolicyCreateRequest },
+				openapi: openapi({
+					summary: "Create an authorization policy",
+					tags: ["Agents"],
+					description: "Create an agent authorization policy.",
+					responses: {
+						"201": {
+							description: "Agent authorization policy created",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
 			},
 		},
 		async (ctx) => {
@@ -527,6 +591,22 @@ export const retrieveAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentAuthorizationPolicy",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve an authorization policy",
+					tags: ["Agents"],
+					description: "Retrieve an agent authorization policy by ID.",
+					responses: {
+						"200": {
+							description: "Agent authorization policy retrieved",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent authorization policy not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result =
@@ -554,6 +634,21 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			body: agentAuthorizationPolicyUpdateRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentAuthorizationPolicyUpdateRequest },
+				openapi: openapi({
+					summary: "Update an authorization policy",
+					tags: ["Agents"],
+					description: "Update an agent authorization policy.",
+					responses: {
+						"200": {
+							description: "Agent authorization policy updated",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent authorization policy not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
 			},
 		},
 		async (ctx) => {
@@ -637,6 +732,19 @@ export const listAgentAuthorizationPolicies = (rateLimiter: RateLimiters) =>
 			query: agentAuthorizationPolicyListRequestSchema,
 			metadata: {
 				$Infer: { query: {} as AgentAuthorizationPolicyListRequest },
+				openapi: openapi({
+					summary: "List authorization policies",
+					tags: ["Agents"],
+					description: "List agent authorization policies.",
+					responses: {
+						"200": {
+							description: "Agent authorization policies listed",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
 			},
 		},
 		async (ctx) => {
@@ -664,7 +772,28 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 			operationId: "createAgentQuote",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentQuoteCreateRequestSchema,
-			metadata: { $Infer: { body: {} as AgentQuoteCreateRequest } },
+			metadata: {
+				$Infer: { body: {} as AgentQuoteCreateRequest },
+				openapi: openapi({
+					summary: "Create an agent quote",
+					tags: ["Agents"],
+					description:
+						"Create an agent quote for a customer under an authorization policy.",
+					responses: {
+						"201": {
+							description: "Agent quote created",
+							headers: { ...commonHeaders },
+						},
+						"400": { description: "Authorization policy mismatch" },
+						"404": {
+							description: "Customer or authorization policy not found",
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const startedAt = Date.now();
@@ -796,6 +925,22 @@ export const retrieveAgentQuote = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentQuote",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve an agent quote",
+					tags: ["Agents"],
+					description: "Retrieve an agent quote by ID.",
+					responses: {
+						"200": {
+							description: "Agent quote retrieved",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent quote not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.findAgentQuoteById(
@@ -820,7 +965,22 @@ export const listAgentQuotes = (rateLimiter: RateLimiters) =>
 			operationId: "listAgentQuotes",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentQuoteListRequestSchema,
-			metadata: { $Infer: { query: {} as AgentQuoteListRequest } },
+			metadata: {
+				$Infer: { query: {} as AgentQuoteListRequest },
+				openapi: openapi({
+					summary: "List agent quotes",
+					tags: ["Agents"],
+					description: "List agent quotes.",
+					responses: {
+						"200": {
+							description: "Agent quotes listed",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.listAgentQuotes(
@@ -849,7 +1009,28 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 			operationId: "createAgentOrder",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentOrderCreateRequestSchema,
-			metadata: { $Infer: { body: {} as AgentOrderCreateRequest } },
+			metadata: {
+				$Infer: { body: {} as AgentOrderCreateRequest },
+				openapi: openapi({
+					summary: "Create an agent order",
+					tags: ["Agents"],
+					description: "Create an agent order from an open agent quote.",
+					responses: {
+						"200": {
+							description: "Agent order created",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent quote not found" },
+						"409": {
+							description:
+								"Agent quote expired, already used, or policy mismatch",
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const startedAt = Date.now();
@@ -1153,6 +1334,22 @@ export const retrieveAgentOrder = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentOrder",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve an agent order",
+					tags: ["Agents"],
+					description: "Retrieve an agent order by ID.",
+					responses: {
+						"200": {
+							description: "Agent order retrieved",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent order not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.findAgentOrderById(
@@ -1177,7 +1374,22 @@ export const listAgentOrders = (rateLimiter: RateLimiters) =>
 			operationId: "listAgentOrders",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentOrderListRequestSchema,
-			metadata: { $Infer: { query: {} as AgentOrderListRequest } },
+			metadata: {
+				$Infer: { query: {} as AgentOrderListRequest },
+				openapi: openapi({
+					summary: "List agent orders",
+					tags: ["Agents"],
+					description: "List agent orders.",
+					responses: {
+						"200": {
+							description: "Agent orders listed",
+							headers: { ...commonHeaders },
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const result = await ctx.context.internalAdapter.listAgentOrders(
@@ -1209,6 +1421,8 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as AgentOrderApproveRequest },
 				openapi: openapi({
+					summary: "Approve an agent order",
+					tags: ["Agents"],
 					description:
 						"Record one human approval attestation. The host must authenticate and authorize the approver.",
 					responses: {
@@ -1495,6 +1709,8 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as AgentOrderRejectRequest },
 				openapi: openapi({
+					summary: "Reject an agent order",
+					tags: ["Agents"],
 					description:
 						"Record a human rejection before checkout creation. The host must authenticate and authorize the reviewer.",
 					responses: {
@@ -1690,6 +1906,23 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listAgentOrderApprovals",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				openapi: openapi({
+					summary: "List agent order approvals",
+					tags: ["Agents"],
+					description:
+						"List the human approval attestations recorded for an agent order.",
+					responses: {
+						"200": {
+							description: "Agent order approvals listed",
+							headers: { ...commonHeaders },
+						},
+						"404": { description: "Agent order not found" },
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
 		},
 		async (ctx) => {
 			const orderId = stripPrefix(ctx.params.id);
@@ -1718,6 +1951,30 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 			body: agentOrderCreateCheckoutSessionRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentOrderCreateCheckoutSessionRequest },
+				openapi: openapi({
+					summary: "Create an order checkout session",
+					tags: ["Agents"],
+					description: "Create a checkout session for an approved agent order.",
+					responses: {
+						"200": {
+							description: "Checkout session created",
+							headers: { ...commonHeaders },
+						},
+						"400": {
+							description: "Payment method required or provider mismatch",
+						},
+						"404": {
+							description: "Agent order, customer, or payment method not found",
+						},
+						"409": {
+							description:
+								"Agent order not approved or payment already in progress",
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
 			},
 		},
 		async (ctx) => {
