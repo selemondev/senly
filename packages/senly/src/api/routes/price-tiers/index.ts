@@ -403,6 +403,8 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
+					summary: "Create price tiers",
+					tags: ["Price Tiers"],
 					description:
 						"Create price tiers for a TIERED or VOLUME pricing model price. " +
 						"Tiers must be provided in ascending order by up_to, with exactly one tier having up_to as null and that tier must be last. " +
@@ -652,6 +654,8 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
+					summary: "Replace price tiers",
+					tags: ["Price Tiers"],
 					description:
 						"Replace all price tiers for a TIERED or VOLUME pricing model price. " +
 						"This atomically deletes all existing tiers and creates the new set. " +
@@ -872,6 +876,8 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "List price tiers",
+					tags: ["Price Tiers"],
 					description:
 						"List all price tiers for a TIERED or VOLUME pricing model price, sorted by up_to in ascending order with the infinity tier last.",
 					responses: {
@@ -967,6 +973,8 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Delete price tiers",
+					tags: ["Price Tiers"],
 					description:
 						"Delete all price tiers for a TIERED or VOLUME pricing model price.",
 					responses: {
