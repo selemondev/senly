@@ -109,6 +109,28 @@ body {
 
 /* --- connected shell ----------------------------------------------------- */
 
+/*
+ * The library's sidebar provider grows with its content (`min-height: 100%`),
+ * so a nav taller than the window pushed the whole app into a document
+ * scroll. Studio owns the viewport instead: the frame is exactly one screen
+ * tall and the nav scrolls inside its own column.
+ */
+.senly-sidebar-provider {
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.studio-sidebar {
+	height: 100%;
+	min-height: 0;
+}
+
+.studio-sidebar .senly-sidebar__content {
+	min-height: 0;
+	overflow-y: auto;
+}
+
 .studio-sidebar__header {
 	display: flex;
 	flex-direction: column;
@@ -136,6 +158,9 @@ body {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
 }
 
 .studio-header {
