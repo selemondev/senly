@@ -266,6 +266,8 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentMethodCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a payment method",
+					tags: ["Payment Methods"],
 					description:
 						"Create a new payment method and attach it to a customer. " +
 						"Payment methods are created attached; use the attach endpoint to re-attach a previously detached payment method. " +
@@ -486,6 +488,8 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a payment method",
+					tags: ["Payment Methods"],
 					description: "Retrieve a payment method by its ID.",
 					parameters: [
 						{
@@ -577,6 +581,8 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentMethodUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a payment method",
+					tags: ["Payment Methods"],
 					description:
 						"Update a payment method. Only metadata can be modified.",
 					parameters: [
@@ -767,6 +773,8 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentMethodAttachRequest,
 				},
 				openapi: openapi({
+					summary: "Attach a payment method",
+					tags: ["Payment Methods"],
 					description:
 						"Attach a payment method to a customer. " +
 						"This is intended for re-attaching a previously detached payment method. " +
@@ -1006,6 +1014,8 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Detach a payment method",
+					tags: ["Payment Methods"],
 					description:
 						"Detach a payment method from its customer. The payment method still exists but is no longer associated with any customer. Cannot detach if it's the default payment method on an active subscription.",
 					parameters: [
@@ -1199,6 +1209,8 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Delete a payment method",
+					tags: ["Payment Methods"],
 					description:
 						"Permanently delete a payment method. Must be detached first. Cannot delete if referenced by active subscriptions.",
 					parameters: [
@@ -1377,6 +1389,8 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 					query: {} as PaymentMethodListRequest,
 				},
 				openapi: openapi({
+					summary: "List payment methods",
+					tags: ["Payment Methods"],
 					description:
 						"List payment methods, with optional filtering by customer and provider.",
 					parameters: [
