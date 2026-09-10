@@ -4,6 +4,9 @@ import {
 	createRouter,
 } from "@tanstack/react-router";
 
+import { CustomerDetailPage } from "./routes/customers/detail";
+import { CustomersListPage } from "./routes/customers/list";
+import { customersSearchSchema } from "./routes/customers/search";
 import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
@@ -41,10 +44,32 @@ const databaseTableRoute = createRoute({
 	component: DatabaseTablePage,
 });
 
+const customersRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/customers",
+});
+
+const customersListRoute = createRoute({
+	getParentRoute: () => customersRoute,
+	path: "/",
+	// Every field self-heals, so a hand-edited URL degrades to the newest
+	// page instead of throwing into an error boundary.
+	validateSearch: (input: Record<string, unknown>) =>
+		customersSearchSchema.parse(input),
+	component: CustomersListPage,
+});
+
+const customerDetailRoute = createRoute({
+	getParentRoute: () => customersRoute,
+	path: "$id",
+	component: CustomerDetailPage,
+});
+
 // Code-based routes, not file-based: the route set is small, every page is
 // eagerly loaded for instant navigation, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	overviewRoute,
+	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
 	databaseRoute.addChildren([databaseIndexRoute, databaseTableRoute]),
 ]);
 
