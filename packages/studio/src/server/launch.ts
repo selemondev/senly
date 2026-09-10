@@ -75,8 +75,13 @@ export const launchStudio = async (input: {
 	pickPort(preferred?: number): Promise<number>;
 	openBrowser(url: string): Promise<void>;
 }): Promise<StudioSession> => {
-	// resolveInstance sets the studio sentinel on env itself, before the app
-	// module's createSenly boot runs at import time.
+	// The worker/scheduler boot gate reads process.env live, so the studio
+	// sentinel must be set there too — a library caller may pass a detached
+	// env object the gate would never see. Studio processes are single-tenant
+	// (one instance per process), so the sentinel stays set for the process
+	// lifetime. resolveInstance also writes it onto the injected env, before
+	// the app module's createSenly boot runs at import time.
+	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
 		cwd: input.cwd,
 		instancePath: input.flags.instancePath,

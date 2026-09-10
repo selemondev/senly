@@ -81,6 +81,7 @@ describe("launchStudio", () => {
 			'export const senly = { options: { appName: "launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
 		);
 		const env: NodeJS.ProcessEnv = {};
+		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const openedUrls: string[] = [];
 		const session = await launchStudio({
 			flags: parseStudioFlags(["app.ts"]),
@@ -93,6 +94,7 @@ describe("launchStudio", () => {
 		});
 		try {
 			expect(env.SENLY_STUDIO).toBe("1");
+			expect(process.env.SENLY_STUDIO).toBe("1");
 			expect(session.handshake.appName).toBe("launch-test");
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
@@ -102,6 +104,11 @@ describe("launchStudio", () => {
 			expect(openedUrls).toEqual([session.url]);
 		} finally {
 			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
 		}
 
 		// The connector is gone: the next fetch either refuses or 404s.
