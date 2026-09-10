@@ -11,9 +11,9 @@ export const main = async (args: string[]): Promise<number> => {
 			flags.host !== "localhost"
 		) {
 			// The connector always binds 127.0.0.1 in Phase 1; the flag is
-			// accepted and warned about only.
+			// accepted but ignored.
 			console.warn(
-				`warning: binding ${flags.host} exposes studio beyond localhost.`,
+				"warning: --host is accepted but ignored in Phase 1; the connector binds 127.0.0.1.",
 			);
 		}
 
