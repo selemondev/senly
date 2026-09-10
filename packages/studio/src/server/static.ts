@@ -1,14 +1,14 @@
 /**
- * Static hosting for the reference SPA's built bundle.
+ * Static hosting for studio's built bundles: the shell at the server root and
+ * the API Reference under `/reference/`.
  *
- * The connector serves the bundle itself so the API Reference needs no second
- * server and no second pairing step: it is loaded from the same origin the
- * data lanes answer on, which is also what keeps it inside the guard's origin
- * allowlist.
+ * The connector serves them itself so neither needs a second server nor a
+ * second pairing step: they load from the same origin the data lanes answer
+ * on, which is also what keeps them inside the guard's origin allowlist.
  *
  * These asset routes are deliberately UNAUTHENTICATED. A browser fetching
  * `<script src>` or a stylesheet cannot attach `x-studio-token`, so a token
- * check here would only mean "the reference never loads". Nothing here is
+ * check here would only mean "the UI never loads". Nothing here is
  * sensitive — it is the same public bundle every install ships. The token
  * guard stays where the data is, on `/api/studio/**`, and that is what
  * actually gates access to the instance.
@@ -32,16 +32,18 @@ export type StaticAsset = {
 	body: string | Uint8Array;
 };
 
-export type ReferenceAssets = {
-	/** Absolute path of the bundle root this instance serves from. */
+export type StaticAssets = {
+	/** Absolute path of the bundle root this mount serves from. */
 	root: string;
 	/**
-	 * Answer a request under {@link REFERENCE_APP_BASE}. Never throws: every
-	 * failure — traversal, a missing file, an unbuilt bundle — comes back as a
-	 * response.
+	 * Answer a request addressed to this mount. Never throws: every failure —
+	 * traversal, a missing file, an unbuilt bundle — comes back as a response.
 	 */
 	serve(pathname: string): Promise<StaticAsset>;
 };
+
+/** The mount hosting the reference SPA under {@link REFERENCE_APP_BASE}. */
+export type ReferenceAssets = StaticAssets;
 
 /**
  * `packages/studio/reference/dist`, resolved relative to THIS module rather
@@ -71,7 +73,8 @@ const CONTENT_TYPES: Record<string, string> = {
 	".yaml": "text/yaml; charset=utf-8",
 };
 
-const text = (status: number, body: string): StaticAsset => ({
+/** A plain-text answer: the shape every refusal in here takes. */
+export const textAsset = (status: number, body: string): StaticAsset => ({
 	status,
 	headers: {
 		"content-type": "text/plain; charset=utf-8",
@@ -80,16 +83,6 @@ const text = (status: number, body: string): StaticAsset => ({
 	},
 	body,
 });
-
-const missingBuild = (root: string): StaticAsset =>
-	text(
-		503,
-		[
-			"The Senly Studio API Reference has not been built.",
-			`Expected the bundle at ${root}.`,
-			`Build it with: ${REFERENCE_BUILD_COMMAND}`,
-		].join("\n"),
-	);
 
 const decodePath = (raw: string): string | null => {
 	try {
@@ -125,77 +118,115 @@ const readAsset = async (file: string): Promise<Uint8Array | null> => {
 	}
 };
 
-const assetHeaders = (
+/**
+ * Body plus headers for a hit. An html body is handed to `transformHtml`
+ * first, so `content-length` is measured on what actually goes out.
+ */
+const hit = (
 	file: string,
 	body: Uint8Array,
-): Record<string, string> => {
+	transformHtml: ((html: string) => string) | undefined,
+): StaticAsset => {
 	const extension = extname(file).toLowerCase();
 	const html = extension === ".html";
+	const sent =
+		html && transformHtml !== undefined
+			? new TextEncoder().encode(transformHtml(new TextDecoder().decode(body)))
+			: body;
 	return {
-		"content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
-		"content-length": String(body.byteLength),
-		// Vite fingerprints everything under assets/, so those are immutable;
-		// the entry html must never be cached or a rebuilt bundle keeps
-		// pointing at deleted chunks.
-		"cache-control": html
-			? "no-store"
-			: file.includes(`${sep}assets${sep}`)
-				? "public, max-age=31536000, immutable"
-				: "no-cache",
+		status: 200,
+		headers: {
+			"content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
+			"content-length": String(sent.byteLength),
+			// Vite fingerprints everything under assets/, so those are
+			// immutable; the entry html must never be cached or a rebuilt
+			// bundle keeps pointing at deleted chunks.
+			"cache-control": html
+				? "no-store"
+				: file.includes(`${sep}assets${sep}`)
+					? "public, max-age=31536000, immutable"
+					: "no-cache",
+		},
+		body: sent,
 	};
 };
 
-export const createReferenceAssets = (input?: {
-	/** Bundle root; defaults to {@link defaultReferenceRoot}. */
-	root?: string | undefined;
-}): ReferenceAssets => {
-	const root = resolve(input?.root ?? defaultReferenceRoot());
+/**
+ * Host a built SPA bundle under `base`. One implementation serves both
+ * studio bundles; the differences between them are the three inputs below.
+ */
+export const createStaticAssets = (input: {
+	/** Bundle root. Resolved once, and every request stays inside it. */
+	root: string;
+	/** Url prefix this mount answers under; `""` for the server root. */
+	base: string;
+	/** Answer for a request that arrives before the bundle was built. */
+	missing: (context: { root: string; target: string }) => StaticAsset;
+	/** Rewrites html bodies before they are measured and sent. */
+	transformHtml?: ((html: string) => string) | undefined;
+}): StaticAssets => {
+	const root = resolve(input.root);
 	const indexFile = join(root, INDEX);
 
 	const serve = async (pathname: string): Promise<StaticAsset> => {
-		if (pathname === REFERENCE_APP_BASE) {
+		if (input.base !== "" && pathname === input.base) {
 			// Without the trailing slash the browser resolves the document's
-			// own relative urls one level up, and every asset 404s.
+			// own relative urls one level up, and every asset 404s. The root
+			// mount cannot hit this: its paths already start with the slash.
 			return {
 				status: 308,
 				headers: {
-					location: `${REFERENCE_APP_BASE}/`,
+					location: `${input.base}/`,
 					"content-length": "0",
 				},
 				body: "",
 			};
 		}
 
-		const requested = decodePath(pathname.slice(REFERENCE_APP_BASE.length + 1));
-		if (requested === null) return text(400, "malformed asset path");
+		const requested = decodePath(pathname.slice(input.base.length + 1));
+		if (requested === null) return textAsset(400, "malformed asset path");
 
 		const target = requested === "" ? INDEX : requested;
 		const file = resolveInRoot(root, target);
 		if (file === null) {
-			return text(403, "that path resolves outside the reference bundle.");
+			return textAsset(403, "that path resolves outside the bundle.");
 		}
 
 		// Checked per request, not once at startup: the bundle may well be
 		// built while this connector is already running.
-		if (!existsSync(indexFile)) return missingBuild(root);
+		if (!existsSync(indexFile)) return input.missing({ root, target });
 
 		const body = await readAsset(file);
-		if (body !== null)
-			return { status: 200, headers: assetHeaders(file, body), body };
+		if (body !== null) return hit(file, body, input.transformHtml);
 
 		// A request that names a file type asked for that file; answering the
 		// SPA's html would only be a mime error further down. Extensionless
 		// paths are client routes, and those belong to the SPA.
-		if (extname(target) !== "") return text(404, `no such asset: ${target}`);
+		if (extname(target) !== "")
+			return textAsset(404, `no such asset: ${target}`);
 
 		const index = await readAsset(indexFile);
-		if (index === null) return missingBuild(root);
-		return {
-			status: 200,
-			headers: assetHeaders(indexFile, index),
-			body: index,
-		};
+		if (index === null) return input.missing({ root, target });
+		return hit(indexFile, index, input.transformHtml);
 	};
 
 	return { root, serve };
 };
+
+export const createReferenceAssets = (input?: {
+	/** Bundle root; defaults to {@link defaultReferenceRoot}. */
+	root?: string | undefined;
+}): ReferenceAssets =>
+	createStaticAssets({
+		root: input?.root ?? defaultReferenceRoot(),
+		base: REFERENCE_APP_BASE,
+		missing: ({ root }) =>
+			textAsset(
+				503,
+				[
+					"The Senly Studio API Reference has not been built.",
+					`Expected the bundle at ${root}.`,
+					`Build it with: ${REFERENCE_BUILD_COMMAND}`,
+				].join("\n"),
+			),
+	});
