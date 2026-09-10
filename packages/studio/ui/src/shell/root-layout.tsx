@@ -56,6 +56,17 @@ const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
 
+/**
+ * A section stays highlighted while you are anywhere inside it — the explorer
+ * navigates to `/database/<table>`, and Tables must not un-highlight there.
+ * `/` is exact-matched or it would own every route.
+ */
+const isNavActive = (pathname: string, to: string | undefined): boolean => {
+	if (to === undefined) return false;
+	if (to === "/") return pathname === "/";
+	return pathname === to || pathname.startsWith(`${to}/`);
+};
+
 export const RootLayout = () => {
 	const { session, unpair } = useSession();
 	const { theme, toggleTheme } = useTheme();
@@ -236,9 +247,7 @@ const ConnectedShell = ({
 										return (
 											<SidebarMenuItem key={item.id}>
 												<SidebarMenuButton
-													isActive={
-														to !== undefined && location.pathname === to
-													}
+													isActive={isNavActive(location.pathname, to)}
 													disabled={to === undefined}
 													title={
 														to === undefined
