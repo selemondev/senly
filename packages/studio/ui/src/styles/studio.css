@@ -154,6 +154,67 @@ body {
 	margin-left: auto;
 }
 
+/* Iconless items (the API resources) align with their icon-bearing siblings. */
+.studio-sidebar [data-slot="sidebar-menu-button"][data-iconless="true"] {
+	padding-left: 27px;
+}
+
+.studio-sidebar__footer {
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+}
+
+.studio-settings {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 320px;
+	padding: 12px;
+}
+
+.studio-settings__title {
+	margin: 0;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.studio-settings__row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.studio-settings__facts {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+}
+
+.studio-settings__facts dt {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.studio-settings__facts dd {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 2px 0 0;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	overflow-wrap: anywhere;
+}
+
+.studio-settings__actions {
+	display: flex;
+	gap: 6px;
+}
+
 .studio-main {
 	display: flex;
 	flex-direction: column;
