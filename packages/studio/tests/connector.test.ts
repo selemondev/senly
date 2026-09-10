@@ -18,12 +18,13 @@ let nextPort = PORT_RANGE_MIN;
 
 const bootConnector = async (
 	readOnly = false,
+	appName = "connector-test",
 ): Promise<{ url: string; token: string }> => {
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: "0.0.0",
 		apiVersion: "2026-08-27",
-		appName: "connector-test",
+		appName,
 		nodeEnv: "development",
 		readOnly,
 	});
@@ -42,6 +43,13 @@ describe("studio connector", () => {
 		const page = await (await fetch(url)).text();
 		expect(page).toContain("Senly Studio");
 		expect(page).toContain("development");
+	});
+
+	it("escapes markup-bearing app names in the shell page", async () => {
+		const { url } = await bootConnector(false, `"<script>alert(1)</script>"`);
+		const page = await (await fetch(url)).text();
+		expect(page).not.toContain("<script>");
+		expect(page).toContain("&quot;&lt;script&gt;alert(1)&lt;/script&gt;&quot;");
 	});
 
 	it("guards the handshake endpoint with the pairing token", async () => {
