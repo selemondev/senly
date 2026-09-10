@@ -6,8 +6,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev:reference": "vite",
-    "build:reference": "vite build",
+    "dev": "vite",
+    "build": "vite build",
+    "dev:reference": "bun run dev",
+    "build:reference": "bun run build",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --project tsconfig.json"
   },
