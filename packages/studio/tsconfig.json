@@ -2,11 +2,10 @@
   "extends": "../../tsconfig.base.json",
   "include": ["./src", "./tests"],
   // The database lane's integration test drives the shared Postgres harness in
-  // packages/senly/tests/support. Pulling that file in would drag the whole
-  // @senly/core source tree into this composite project (every one of its files
-  // sits outside this package's rootDir), so the harness-backed suite stays out
-  // of the type program — the same arrangement senly's own harness tests have,
-  // where `packages/senly/tsconfig.json` only includes `./src`.
+  // packages/senly/tests/support, whose files sit outside this package's
+  // rootDir — a combination a composite project rejects (TS6059). It is kept
+  // out of THIS program only; `tsconfig.tests.json` is a non-composite,
+  // check-only program that does cover it, and `check-types` runs both.
   "exclude": [
     "**/dist/**",
     "**/node_modules/**",
