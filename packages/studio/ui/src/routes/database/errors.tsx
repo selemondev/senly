@@ -1,0 +1,138 @@
+import { Button } from "@senly/ui/button";
+import { TriangleAlert } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
+
+import type { DatabaseErrorCode } from "../../../../src/lanes/database/contract";
+import { ConnectorError } from "../../lib/connector";
+import { DatabaseLaneError } from "../../lib/database-client";
+
+type LaneCopy = { title: string; body: string };
+
+/**
+ * Every code the lane can name gets a sentence about what to do next. The
+ * point of the typed envelope is that the explorer explains the cause; a raw
+ * driver message would leave the reader guessing.
+ */
+const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
+	no_sql_access: {
+		title: "No database driver to read",
+		body: "This app passed an adapter factory to createSenly({ database }), so Senly holds a factory and not a driver. Nothing the explorer can run a query through survives the boot.",
+	},
+	unsupported_dialect: {
+		title: "Unsupported database",
+		body: "The explorer reads Postgres today. The driver this app booted with is a different engine, so schema and row reads are turned off rather than guessed at.",
+	},
+	unknown_table: {
+		title: "Table not in the snapshot",
+		body: "The connector does not know this table. It may have been dropped, or the snapshot predates a migration — refresh the schema and pick the table again.",
+	},
+	unknown_column: {
+		title: "Column not in the snapshot",
+		body: "A sort or filter names a column this table does not have. Clear it, or refresh the schema if the table changed under you.",
+	},
+	invalid_query: {
+		title: "The lane refused this query",
+		body: "The connector rejected the request before it reached the database. Clear the filters and sort to get back to a plain page.",
+	},
+	timeout: {
+		title: "The query timed out",
+		body: "The statement ran longer than the lane allows. Narrow it with a filter, drop the sort, or use a smaller page size.",
+	},
+	query_failed: {
+		title: "The database rejected the query",
+		body: "The statement reached the database and came back as an error. The message below is the database's own.",
+	},
+};
+
+/** The `database` values that keep raw reads possible, as passed to createSenly. */
+const READABLE_DRIVERS = [
+	"database: new Pool({ connectionString })",
+	'database: { db: kyselyInstance, type: "postgres" }',
+	'database: { dialect: new PostgresDialect({ pool }), type: "postgres" }',
+];
+
+const CONNECTOR_COPY: Record<string, LaneCopy> = {
+	unreachable: {
+		title: "The connector stopped answering",
+		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
+	},
+	unauthorized: {
+		title: "The pairing token is stale",
+		body: "The connector rotates its token every run. Open the pairing link the current run printed.",
+	},
+	forbidden: {
+		title: "This origin is not allowed",
+		body: "The connector refused this page's origin. Open Studio from the URL the connector printed.",
+	},
+	protocol: {
+		title: "Unexpected connector response",
+		body: "The connector answered with something the database lane does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+	},
+};
+
+const explain = (error: Error): LaneCopy => {
+	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
+	if (error instanceof ConnectorError) {
+		return (
+			CONNECTOR_COPY[error.kind] ?? {
+				title: "The connector failed",
+				body: error.message,
+			}
+		);
+	}
+	return { title: "Something went wrong", body: error.message };
+};
+
+export const DatabaseErrorPanel = ({
+	error,
+	onRetry,
+	children,
+}: {
+	error: Error;
+	onRetry?: () => void;
+	children?: ReactNode;
+}): ReactElement => {
+	const copy = explain(error);
+	const code = error instanceof DatabaseLaneError ? error.code : null;
+
+	return (
+		<div className="db-error" role="alert">
+			<div className="db-error__head">
+				<TriangleAlert size={16} aria-hidden="true" />
+				<h2 className="db-error__title">{copy.title}</h2>
+				{code === null ? null : <code className="db-error__code">{code}</code>}
+			</div>
+			<p className="db-error__body">{copy.body}</p>
+
+			{code === "no_sql_access" ? (
+				<div className="db-error__fix">
+					<p className="db-error__hint">
+						Pass the driver itself to <code>createSenly</code> and the explorer
+						reads through it — Senly keeps the object verbatim:
+					</p>
+					<ul className="db-error__drivers">
+						{READABLE_DRIVERS.map((driver) => (
+							<li key={driver}>
+								<code>{driver}</code>
+							</li>
+						))}
+					</ul>
+				</div>
+			) : null}
+
+			{code === "query_failed" || code === null ? (
+				<p className="db-error__detail">{error.message}</p>
+			) : null}
+
+			{children}
+
+			{onRetry === undefined ? null : (
+				<div className="db-error__actions">
+					<Button variant="outline" size="sm" onClick={onRetry}>
+						Try again
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+};
