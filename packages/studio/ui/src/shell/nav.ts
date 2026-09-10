@@ -1,40 +1,27 @@
 import {
-	BookOpen,
-	Boxes,
-	CreditCard,
 	Database,
-	FileText,
-	Gauge,
-	Gift,
 	LayoutDashboard,
-	ListTree,
-	Percent,
-	Receipt,
-	RefreshCw,
-	Repeat,
 	ScrollText,
 	Search,
-	ShoppingCart,
-	Tag,
 	Terminal,
-	Users,
-	Wallet,
-	Webhook,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
- * The sidebar's information architecture, in the spec's order: domain groups
- * first (the money -> the machine -> the metal), the raw database lane last.
+ * The sidebar's information architecture: Overview, then every API resource,
+ * then the running system, then the raw database lane.
  *
  * `to` is set only for surfaces that exist today. Everything else carries the
  * phase that builds it and renders disabled — the nav doubles as the roadmap
  * instead of linking to screens that would lie about being implemented.
+ *
+ * `icon` is optional on purpose: the API list is a long, uniform index of
+ * resources, and sixteen icons there read as noise rather than navigation.
  */
 export type NavItem = {
 	id: string;
 	label: string;
-	icon: LucideIcon;
+	icon?: LucideIcon;
 	to?: string;
 	phase?: number;
 };
@@ -56,37 +43,22 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "api",
 		label: "API",
 		items: [
-			{ id: "customers", label: "Customers", icon: Users, phase: 2 },
-			{ id: "products", label: "Products", icon: Boxes, phase: 4 },
-			{ id: "prices", label: "Prices", icon: Tag, phase: 4 },
-			{ id: "discounts", label: "Discounts", icon: Percent, phase: 4 },
-			{
-				id: "payment-intents",
-				label: "Payment Intents",
-				icon: CreditCard,
-				phase: 3,
-			},
-			{ id: "transactions", label: "Transactions", icon: RefreshCw, phase: 3 },
-			{ id: "receipts", label: "Receipts", icon: Receipt, phase: 3 },
-			{
-				id: "payment-methods",
-				label: "Payment Methods",
-				icon: Wallet,
-				phase: 3,
-			},
-			{ id: "subscriptions", label: "Subscriptions", icon: Repeat, phase: 5 },
-			{ id: "invoices", label: "Invoices", icon: FileText, phase: 5 },
-			{ id: "checkout", label: "Checkout", icon: ShoppingCart, phase: 5 },
-			{ id: "usage", label: "Usage", icon: Gauge, phase: 5 },
-			{ id: "benefits", label: "Benefits", icon: Gift, phase: 5 },
-			{ id: "events", label: "Events", icon: ListTree, phase: 3 },
-			{ id: "webhooks", label: "Webhooks", icon: Webhook, phase: 3 },
-			{
-				id: "api-reference",
-				label: "API Reference",
-				icon: BookOpen,
-				phase: 9,
-			},
+			{ id: "customers", label: "Customers", phase: 2 },
+			{ id: "products", label: "Products", phase: 4 },
+			{ id: "prices", label: "Prices", phase: 4 },
+			{ id: "discounts", label: "Discounts", phase: 4 },
+			{ id: "payment-intents", label: "Payment Intents", phase: 3 },
+			{ id: "transactions", label: "Transactions", phase: 3 },
+			{ id: "receipts", label: "Receipts", phase: 3 },
+			{ id: "payment-methods", label: "Payment Methods", phase: 3 },
+			{ id: "subscriptions", label: "Subscriptions", phase: 5 },
+			{ id: "invoices", label: "Invoices", phase: 5 },
+			{ id: "checkout", label: "Checkout", phase: 5 },
+			{ id: "usage", label: "Usage", phase: 5 },
+			{ id: "benefits", label: "Benefits", phase: 5 },
+			{ id: "events", label: "Events", phase: 3 },
+			{ id: "webhooks", label: "Webhooks", phase: 3 },
+			{ id: "api-reference", label: "API Reference", phase: 9 },
 		],
 	},
 	{
