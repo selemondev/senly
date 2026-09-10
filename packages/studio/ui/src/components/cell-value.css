@@ -1,0 +1,127 @@
+/*
+ * Cell rendering. Every value form fills its grid cell exactly once, clips
+ * with an ellipsis rather than reflowing the 30px row, and reads its colors
+ * from the `--senly-color-*` token layer (light values kept as fallbacks).
+ */
+
+.senly-cell {
+	display: block;
+	width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.senly-cell--mono {
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SFMono-Regular",
+		Menlo,
+		Consolas,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.senly-cell--numeric {
+	text-align: right;
+}
+
+/* Italic + muted, so a NULL can never be confused with the text "NULL". */
+.senly-cell--null {
+	font-style: italic;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 0.75;
+}
+
+.senly-cell--bytes {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.senly-cell--json {
+	appearance: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--senly-color-foreground, #131316);
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SFMono-Regular",
+		Menlo,
+		Consolas,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	text-align: left;
+	text-decoration: underline dotted var(--senly-color-muted-foreground, #5f5f6f);
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.senly-cell--json:hover {
+	text-decoration-style: solid;
+}
+
+.senly-cell--json:focus-visible {
+	outline: 1px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -1px;
+}
+
+/* --- expanded json ------------------------------------------------------- */
+
+.senly-cell-popover {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 260px;
+	max-width: min(520px, 90vw);
+	padding: 8px;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background: var(--senly-color-popover, #ffffff);
+	color: var(--senly-color-popover-foreground, #131316);
+	box-shadow: var(--senly-shadow-floating, 0 8px 24px rgb(19 19 22 / 12%));
+}
+
+.senly-cell-popover__bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.senly-cell-popover__kind {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: var(--senly-tracking-caps, 0.02em);
+}
+
+.senly-cell-popover__icon {
+	width: 12px;
+	height: 12px;
+}
+
+.senly-cell-popover__body {
+	max-height: 320px;
+	margin: 0;
+	overflow: auto;
+	padding: 8px;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: var(--senly-color-muted, #f0f0f2);
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SFMono-Regular",
+		Menlo,
+		Consolas,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	tab-size: 2;
+	white-space: pre;
+}
