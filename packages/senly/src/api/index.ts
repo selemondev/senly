@@ -720,13 +720,21 @@ export const getEndpoints = <O extends SenlyOptions>(
 	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };
 };
 
-export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
-	const rateLimiter = createRateLimiters();
-	const endpoints = {
-		...createEndpointTree(rateLimiter),
+/**
+ * The exact flat endpoint map `router()` mounts: the built-in endpoint tree
+ * plus the instance's plugin namespaces. Exposed so the OpenAPI generator
+ * documents the same routes the router serves.
+ */
+export const getRouterEndpoints = <O extends SenlyOptions>(
+	ctx: PaymentContext<O>,
+): Record<string, unknown> =>
+	flattenEndpoints({
+		...createEndpointTree(createRateLimiters()),
 		...ctx.pluginNamespaces,
-	};
-	const flat = flattenEndpoints(endpoints);
+	});
+
+export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
+	const flat = getRouterEndpoints(ctx);
 	const basePath = new URL(ctx.baseURL).pathname;
 
 	return createRouter(flat as Parameters<typeof createRouter>[0], {
