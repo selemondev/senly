@@ -6,7 +6,7 @@
  * The lane is stubbed here on purpose — the SQL behaviour is proven against
  * real postgres in `database-lane.test.ts`; this file is about the wire.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import type { DatabaseLane } from "../src/lanes/database";
 import {
@@ -28,8 +28,12 @@ import { generatePairingToken } from "../src/server/security";
 
 const servers: Array<() => Promise<void>> = [];
 
-afterEach(async () => {
+afterAll(async () => {
 	await Promise.all(servers.splice(0).map((stop) => stop()));
+});
+
+afterEach(() => {
+	laneState.failure = null;
 });
 
 const SNAPSHOT: SchemaSnapshot = {
@@ -82,24 +86,29 @@ const COUNT: RowCount = {
 	tookMs: 1,
 };
 
-/** A lane that answers from canned data, or fails with the code under test. */
-const stubLane = (failure?: DatabaseErrorCode): DatabaseLane => {
-	const fail = (): never => {
-		throw new StudioDatabaseError(
-			// SAFETY: only reached when `failure` is set; the outer guards below
-			// return the canned payloads otherwise.
-			failure as DatabaseErrorCode,
-			`stub failure: ${failure}`,
-		);
-	};
-	return {
-		schema: async () => (failure === undefined ? SNAPSHOT : fail()),
-		rows: async (query: RowsQuery) =>
-			failure === undefined ? { ...PAGE, offset: query.offset } : fail(),
-		count: async () => (failure === undefined ? COUNT : fail()),
-		refresh: async () => (failure === undefined ? SNAPSHOT : fail()),
-		close: async () => undefined,
-	};
+/**
+ * One lane for the whole file, with a settable failure. The connectors below
+ * stay up for the suite: booting and stopping a connector per test recycles
+ * ports inside the narrow studio range, and fetch's keep-alive pool then
+ * hands a later request a socket it opened against the stopped server —
+ * undici reports that as UND_ERR_SOCKET.
+ */
+const laneState: { failure: DatabaseErrorCode | null } = { failure: null };
+
+const answer = <T>(value: T): T => {
+	if (laneState.failure === null) return value;
+	throw new StudioDatabaseError(
+		laneState.failure,
+		`stub failure: ${laneState.failure}`,
+	);
+};
+
+const stubLane: DatabaseLane = {
+	schema: async () => answer(SNAPSHOT),
+	rows: async (query: RowsQuery) => answer({ ...PAGE, offset: query.offset }),
+	count: async () => answer(COUNT),
+	refresh: async () => answer(SNAPSHOT),
+	close: async () => undefined,
 };
 
 const boot = async (
@@ -131,24 +140,31 @@ const laneBody = async (
 };
 
 describe("studio database routes", () => {
-	it("requires the pairing token and an allowed origin", async () => {
-		const { url, token } = await boot(stubLane());
+	let served: { url: string; token: string };
+	let bare: { url: string; token: string };
 
-		const anonymous = await fetch(`${url}${DATABASE_LANE_BASE}/schema`);
+	beforeAll(async () => {
+		served = await boot(stubLane);
+		bare = await boot();
+	});
+
+	it("requires the pairing token and an allowed origin", async () => {
+		const anonymous = await fetch(`${served.url}${DATABASE_LANE_BASE}/schema`);
 		expect(anonymous.status).toBe(401);
 
-		const foreign = await fetch(`${url}${DATABASE_LANE_BASE}/schema`, {
-			headers: { "x-studio-token": token, origin: "https://evil.example" },
+		const foreign = await fetch(`${served.url}${DATABASE_LANE_BASE}/schema`, {
+			headers: {
+				"x-studio-token": served.token,
+				origin: "https://evil.example",
+			},
 		});
 		expect(foreign.status).toBe(403);
 	});
 
 	it("serves the snapshot and echoes the allowlisted origin", async () => {
-		const { url, token } = await boot(stubLane());
-
-		const response = await fetch(`${url}${DATABASE_LANE_BASE}/schema`, {
+		const response = await fetch(`${served.url}${DATABASE_LANE_BASE}/schema`, {
 			headers: {
-				"x-studio-token": token,
+				"x-studio-token": served.token,
 				origin: "https://studio.senly.app",
 			},
 		});
@@ -161,7 +177,6 @@ describe("studio database routes", () => {
 	});
 
 	it("reads the rows query through the contract's decoder", async () => {
-		const { url, token } = await boot(stubLane());
 		const query: RowsQuery = {
 			table: "customers",
 			schema: "public",
@@ -172,12 +187,12 @@ describe("studio database routes", () => {
 		};
 
 		const rows = await fetch(
-			`${url}${DATABASE_LANE_BASE}/rows?${encodeRowsQuery(query)}`,
-			{ headers: { "x-studio-token": token } },
+			`${served.url}${DATABASE_LANE_BASE}/rows?${encodeRowsQuery(query)}`,
+			{ headers: { "x-studio-token": served.token } },
 		);
 		const count = await fetch(
-			`${url}${DATABASE_LANE_BASE}/count?table=customers&schema=public`,
-			{ headers: { "x-studio-token": token } },
+			`${served.url}${DATABASE_LANE_BASE}/count?table=customers&schema=public`,
+			{ headers: { "x-studio-token": served.token } },
 		);
 
 		expect(rows.status).toBe(200);
@@ -188,11 +203,9 @@ describe("studio database routes", () => {
 	});
 
 	it("rejects a query the contract cannot parse", async () => {
-		const { url, token } = await boot(stubLane());
-
 		const response = await fetch(
-			`${url}${DATABASE_LANE_BASE}/rows?table=customers&limit=${ROWS_LIMIT_MAX + 1}`,
-			{ headers: { "x-studio-token": token } },
+			`${served.url}${DATABASE_LANE_BASE}/rows?table=customers&limit=${ROWS_LIMIT_MAX + 1}`,
+			{ headers: { "x-studio-token": served.token } },
 		);
 
 		expect(response.status).toBe(400);
@@ -210,10 +223,11 @@ describe("studio database routes", () => {
 		];
 
 		for (const [code, status] of expected) {
-			const { url, token } = await boot(stubLane(code));
-			const response = await fetch(`${url}${DATABASE_LANE_BASE}/schema`, {
-				headers: { "x-studio-token": token },
-			});
+			laneState.failure = code;
+			const response = await fetch(
+				`${served.url}${DATABASE_LANE_BASE}/schema`,
+				{ headers: { "x-studio-token": served.token } },
+			);
 			expect(response.status).toBe(status);
 			expect(await laneBody(response)).toEqual({
 				code,
@@ -223,10 +237,8 @@ describe("studio database routes", () => {
 	});
 
 	it("answers 501 when the connector has no database lane", async () => {
-		const { url, token } = await boot();
-
-		const response = await fetch(`${url}${DATABASE_LANE_BASE}/schema`, {
-			headers: { "x-studio-token": token },
+		const response = await fetch(`${bare.url}${DATABASE_LANE_BASE}/schema`, {
+			headers: { "x-studio-token": bare.token },
 		});
 
 		expect(response.status).toBe(501);
@@ -234,14 +246,12 @@ describe("studio database routes", () => {
 	});
 
 	it("refuses anything but GET, and still 404s unknown lane paths", async () => {
-		const { url, token } = await boot(stubLane());
-
-		const posted = await fetch(`${url}${DATABASE_LANE_BASE}/rows`, {
+		const posted = await fetch(`${served.url}${DATABASE_LANE_BASE}/rows`, {
 			method: "POST",
-			headers: { "x-studio-token": token },
+			headers: { "x-studio-token": served.token },
 		});
-		const unknown = await fetch(`${url}${DATABASE_LANE_BASE}/nope`, {
-			headers: { "x-studio-token": token },
+		const unknown = await fetch(`${served.url}${DATABASE_LANE_BASE}/nope`, {
+			headers: { "x-studio-token": served.token },
 		});
 
 		expect((await laneBody(posted)).code).toBe("invalid_query");
