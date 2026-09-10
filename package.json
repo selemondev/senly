@@ -11,7 +11,8 @@
     "packages": [
       "apps/*",
       "docs",
-      "packages/*"
+      "packages/*",
+      "packages/studio/reference"
     ],
     "catalog": {
       "@iconify-json/carbon": "^1.2.26",
