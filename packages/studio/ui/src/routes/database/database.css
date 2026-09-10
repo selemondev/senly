@@ -7,7 +7,9 @@
 .db-shell {
 	display: grid;
 	grid-template-columns: 232px minmax(0, 1fr);
-	height: 100%;
+	/* Set by the layout from a live measurement; the fallback keeps the grid
+	   scrollable during the first paint and if the effect never runs. */
+	height: var(--db-shell-height, 70vh);
 	min-height: 0;
 }
 
@@ -191,6 +193,17 @@
 	flex-direction: column;
 	min-height: 0;
 	height: 100%;
+}
+
+/*
+ * The grid ships as `height: 100%`, which as a flex item would claim the
+ * whole column and push the pagination footer off screen. Sizing it from
+ * the leftover space is the container's job, so it happens here.
+ */
+.db-table > .senly-grid {
+	flex: 1 1 0;
+	min-height: 0;
+	height: auto;
 }
 
 .db-table__head {
