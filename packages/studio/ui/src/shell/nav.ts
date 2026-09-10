@@ -46,7 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "api",
 		label: "API",
 		items: [
-			{ id: "customers", label: "Customers", phase: 2 },
+			{ id: "customers", label: "Customers", to: "/customers" },
 			{ id: "products", label: "Products", phase: 4 },
 			{ id: "prices", label: "Prices", phase: 4 },
 			{ id: "discounts", label: "Discounts", phase: 4 },
@@ -84,7 +84,9 @@ export const NAV_GROUPS: NavGroup[] = [
 	{
 		// The reference is a different kind of surface: a documentation site
 		// generated from the connected instance's OpenAPI document, not a
-		// control-plane page. It sits last and is marked as leaving the app.
+		// control-plane page. It sits last, is marked as leaving the app, and
+		// resolves its href at render time because the destination lives on
+		// the connector and needs this run's pairing fragment.
 		id: "reference",
 		items: [
 			{
@@ -92,7 +94,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				label: "API Reference",
 				icon: BookOpen,
 				external: true,
-				phase: 9,
 			},
 		],
 	},
