@@ -1,10 +1,22 @@
 {
   "extends": "../../tsconfig.base.json",
   "include": ["./src", "./tests"],
+  // The database lane's integration test drives the shared Postgres harness in
+  // packages/senly/tests/support. Pulling that file in would drag the whole
+  // @senly/core source tree into this composite project (every one of its files
+  // sits outside this package's rootDir), so the harness-backed suite stays out
+  // of the type program — the same arrangement senly's own harness tests have,
+  // where `packages/senly/tsconfig.json` only includes `./src`.
+  "exclude": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "./tests/database-lane.test.ts"
+  ],
   "compilerOptions": {
     "paths": {
       "@/core/*": ["../senly/src/*"],
-      "@/studio/*": ["./src/*"]
+      "@/studio/*": ["./src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
     },
     "types": ["node", "bun"]
   }
