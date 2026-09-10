@@ -1,4 +1,5 @@
 import { createDatabaseLane } from "../lanes/database";
+import { createDomainLane, domainRoutes } from "../lanes/domain";
 import { createReferenceLane } from "../lanes/reference";
 import type { ReferenceContext } from "../lanes/reference";
 import { CONNECTOR_VERSION } from "../version";
@@ -177,12 +178,26 @@ export const launchStudio = async (input: {
 		options: { pinnedVersion: apiVersion },
 	});
 
+	// Same reasoning for the domain lane: it reads Senly objects through the
+	// booted context, so an instance whose context never resolves degrades to
+	// `domain_unavailable` on its own routes instead of failing the boot.
+	const domainLane = createDomainLane({
+		ctxPromise:
+			instance.$context ??
+			Promise.reject(
+				new StudioInstanceError(
+					`"${resolved.path}" exports a senly instance without a \`$context\`, so its senly objects cannot be read.`,
+				),
+			),
+	});
+
 	const server = await startStudioConnector({
 		port,
 		token,
 		handshake,
 		database,
 		reference,
+		domain: domainRoutes(domainLane),
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
