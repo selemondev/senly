@@ -102,7 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "database",
 		label: "Database",
 		items: [
-			{ id: "tables", label: "Tables", icon: Database, phase: 7 },
+			{ id: "tables", label: "Tables", icon: Database, to: "/database" },
 			{ id: "sql", label: "SQL", icon: Terminal, phase: 8 },
 		],
 	},
