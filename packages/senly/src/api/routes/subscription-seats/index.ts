@@ -211,6 +211,8 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionSeatAssignRequest,
 				},
 				openapi: openapi({
+					summary: "Assign a subscription seat",
+					tags: ["Subscription Seats"],
 					description:
 						"Assign a seat to a subscription item. The number of ASSIGNED seats " +
 						"may not exceed the subscription item's quantity. Re-assigning an " +
@@ -463,6 +465,8 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Revoke a subscription seat",
+					tags: ["Subscription Seats"],
 					description:
 						"Revoke a seat. Transitions the seat from ASSIGNED to REVOKED and " +
 						"frees capacity. Revoking an already-revoked seat returns a 409.",
@@ -642,6 +646,8 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 					query: {} as SubscriptionSeatListRequest,
 				},
 				openapi: openapi({
+					summary: "List subscription seats",
+					tags: ["Subscription Seats"],
 					description:
 						"List seats for a subscription item, optionally filtered by status.",
 					parameters: [
