@@ -113,8 +113,19 @@ describe("launchStudio", () => {
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
 			).toBe(true);
-			const page = await (await fetch(session.url)).text();
-			expect(page).toContain("launch-test");
+			// `/` now serves the shell bundle when one is built, so the served
+			// instance identity is read where this case is named for it: the
+			// handshake lane, reached with the token from the pairing url.
+			const token = new URLSearchParams(
+				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+			).get("token");
+			const served = await fetch(`${session.url}/api/studio/handshake`, {
+				headers: { "x-studio-token": token ?? "" },
+			});
+			expect(served.status).toBe(200);
+			// SAFETY: the connector answers the handshake envelope.
+			const envelope = (await served.json()) as { appName?: string };
+			expect(envelope.appName).toBe("launch-test");
 			expect(openedUrls).toEqual([session.url]);
 		} finally {
 			await session.stop();
