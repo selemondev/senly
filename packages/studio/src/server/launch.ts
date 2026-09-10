@@ -1,3 +1,5 @@
+import { DEFAULT_VERSION } from "@senly/core";
+
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
@@ -85,7 +87,7 @@ export const launchStudio = async (input: {
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
-		apiVersion: resolved.instance.options.version ?? "2026-08-27",
+		apiVersion: resolved.instance.options.version ?? DEFAULT_VERSION,
 		appName: resolved.instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
 		readOnly: input.flags.readOnly,
