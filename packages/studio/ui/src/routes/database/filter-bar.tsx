@@ -57,7 +57,11 @@ export const FilterBar = ({
 	onChange: (next: RowFilter[]) => void;
 }): ReactElement => {
 	const [open, setOpen] = useState(false);
-	const [column, setColumn] = useState(columns[0]?.name ?? "");
+	// The default is derived, not seeded into state: this bar mounts while the
+	// schema is still loading, and a seeded `columns[0]` would stay empty
+	// forever once the columns arrive.
+	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
+	const column = chosenColumn ?? columns[0]?.name ?? "";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
 
@@ -118,7 +122,7 @@ export const FilterBar = ({
 					>
 						<Select
 							value={column}
-							onValueChange={(next: unknown) => setColumn(String(next))}
+							onValueChange={(next: unknown) => setChosenColumn(String(next))}
 						>
 							<SelectTrigger className="db-filters__control">
 								<SelectValue />
