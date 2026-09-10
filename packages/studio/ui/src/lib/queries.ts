@@ -1,8 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 
+import type {
+	RowCount,
+	RowsPage,
+	RowsQuery,
+	SchemaSnapshot,
+} from "../../../src/lanes/database/contract";
 import type { ConnectorClient, Handshake } from "./connector";
 import { ConnectorError } from "./connector";
+import { DatabaseLaneError } from "./database-client";
+import type { DatabaseClient } from "./database-client";
 
 /**
  * Invalidation roots live beside the leaf keys so a mutation can drop every
@@ -12,7 +20,36 @@ export const studioQueryKeys = {
 	// Keyed by pairing: a new connector run must not read a previous run's
 	// cached error or identity.
 	handshake: (clientId: string): string[] => ["handshake", clientId],
+	database: {
+		/** Root for the lane: invalidating this drops schema, rows and counts. */
+		all: (clientId: string): unknown[] => ["database", clientId],
+		schema: (clientId: string): unknown[] => ["database", clientId, "schema"],
+		rows: (clientId: string, query: RowsQuery): unknown[] => [
+			"database",
+			clientId,
+			"rows",
+			query,
+		],
+		// Keyed by the filters too, not the table alone: a filtered count and
+		// the table's total are different numbers and must not share an entry.
+		count: (clientId: string, query: RowsQuery): unknown[] => [
+			"database",
+			clientId,
+			"count",
+			{ schema: query.schema, table: query.table, filters: query.filters },
+		],
+	},
 };
+
+/**
+ * Neither a dead connector nor a lane error the server named on purpose is a
+ * transient failure: both are screens the user has to act on, so retrying
+ * them behind the user's back only delays the explanation.
+ */
+const retryTransportOnly = (failureCount: number, error: Error): boolean =>
+	error instanceof ConnectorError || error instanceof DatabaseLaneError
+		? false
+		: failureCount < 1;
 
 export const useHandshake = (
 	client: ConnectorClient,
@@ -28,4 +65,55 @@ export const useHandshake = (
 		// error worth retrying behind the user's back.
 		retry: (failureCount, error) =>
 			error instanceof ConnectorError ? false : failureCount < 1,
+	});
+
+/**
+ * The schema is stable for a connector run in every practical sense — a
+ * migration during a session is the exception — so it is cached for a minute
+ * and otherwise refreshed on demand from the explorer's refresh action.
+ */
+export const useSchemaSnapshot = (
+	client: DatabaseClient,
+): UseQueryResult<SchemaSnapshot, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.database.schema(client.id),
+		queryFn: ({ signal }) => client.fetchSchemaSnapshot(signal),
+		staleTime: 60_000,
+		refetchOnWindowFocus: false,
+		retry: retryTransportOnly,
+	});
+
+/**
+ * `keepPreviousData` is what makes paging and sorting feel like a table
+ * instead of a page load: the previous page stays on screen (dimmed by the
+ * grid's `isFetching`) rather than collapsing to a skeleton on every step.
+ */
+export const useTableRows = (
+	client: DatabaseClient,
+	query: RowsQuery,
+): UseQueryResult<RowsPage, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.database.rows(client.id, query),
+		queryFn: ({ signal }) => client.fetchRows(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+/**
+ * An exact count is a full scan on a large table, so it never runs with the
+ * page: the footer asks for it only when the user presses the count button.
+ */
+export const useTableRowCount = (
+	client: DatabaseClient,
+	query: RowsQuery,
+	enabled: boolean,
+): UseQueryResult<RowCount, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.database.count(client.id, query),
+		queryFn: ({ signal }) => client.fetchRowCount(query, signal),
+		enabled,
+		staleTime: 60_000,
+		refetchOnWindowFocus: false,
+		retry: retryTransportOnly,
 	});
