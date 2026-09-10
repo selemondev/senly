@@ -56,6 +56,20 @@ describe("parseStudioFlags", () => {
 		).toBe("positional.ts");
 	});
 
+	it("takes an optional --dev-ui port without swallowing the instance path", () => {
+		expect(parseStudioFlags(["--dev-ui"]).devUiPort).toBe(4400);
+		expect(parseStudioFlags(["--dev-ui", "5173"]).devUiPort).toBe(5173);
+
+		// The path must survive: a non-numeric neighbour is not a port.
+		const withPath = parseStudioFlags(["--dev-ui", "./src/app.ts"]);
+		expect(withPath).toMatchObject({
+			devUiPort: 4400,
+			instancePath: "./src/app.ts",
+		});
+
+		expect(parseStudioFlags(["a.ts"]).devUiPort).toBeUndefined();
+	});
+
 	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(
