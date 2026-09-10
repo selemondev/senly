@@ -21,14 +21,28 @@
   },
   "scripts": {
     "lint": "oxlint .",
-    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "dev:ui": "vite ui",
+    "build:ui": "vite build ui",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project ui/tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests"
   },
   "dependencies": {
-    "@senly/core": "workspace:*"
+    "@senly/core": "workspace:*",
+    "@senly/ui": "workspace:*",
+    "@tanstack/react-hotkeys": "^0.10.0",
+    "@tanstack/react-query": "^5.102.8",
+    "@tanstack/react-router": "^1.170.34",
+    "lucide-react": "^1.44.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^4.4.1",
     "typescript": "7.0.2",
+    "vite": "^6.3.5",
     "vitest": "^4.1.11"
   }
 }
