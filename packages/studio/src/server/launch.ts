@@ -1,3 +1,4 @@
+import { createDatabaseLane } from "../lanes/database";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
@@ -73,8 +74,13 @@ export type StudioSession = {
 // (packages/senly/src/init/base.ts). Studio's bundled @senly/core can be a
 // different release than the app's, so the fallback reads the imported
 // instance, never studio's own copy.
+// `$schema` is the instance's compiled SchemaIR; the lane only needs the
+// declared table names, to mark which tables Senly owns.
 type VersionedInstance = ResolvedInstance["instance"] & {
-	$schema?: { schemaVersion?: string };
+	$schema?: {
+		schemaVersion?: string;
+		tables?: ReadonlyArray<{ name: string }>;
+	};
 };
 
 const resolveApiVersion = (instance: VersionedInstance): string => {
@@ -107,17 +113,32 @@ export const launchStudio = async (input: {
 		env: input.env,
 	});
 
+	const instance: VersionedInstance = resolved.instance;
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
-		apiVersion: resolveApiVersion(resolved.instance),
-		appName: resolved.instance.options.appName ?? "Senly",
+		apiVersion: resolveApiVersion(instance),
+		appName: instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
 		readOnly: input.flags.readOnly,
 	});
 
-	const server = await startStudioConnector({ port, token, handshake });
+	// `options.database` is the caller's original driver object, preserved
+	// verbatim by createPaymentContext — the only raw-read handle a booted
+	// instance leaves behind.
+	const database = createDatabaseLane({
+		database: instance.options.database,
+		schemaIR: instance.$schema,
+		readOnly: input.flags.readOnly,
+	});
+
+	const server = await startStudioConnector({
+		port,
+		token,
+		handshake,
+		database,
+	});
 	const url = server.url;
 	const pairingUrl = `https://studio.senly.app/#token=${token}&port=${port}`;
 
