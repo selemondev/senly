@@ -7,10 +7,18 @@ import type {
 	RowsQuery,
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
+import type {
+	CustomerDetail,
+	CustomerList,
+	CustomerListQueryInput,
+	DomainOverview,
+} from "../../../src/lanes/domain/contract";
 import type { ConnectorClient, Handshake } from "./connector";
 import { ConnectorError } from "./connector";
 import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
+import { DomainLaneError } from "./domain-client";
+import type { DomainClient } from "./domain-client";
 
 /**
  * Invalidation roots live beside the leaf keys so a mutation can drop every
@@ -39,6 +47,25 @@ export const studioQueryKeys = {
 			{ schema: query.schema, table: query.table, filters: query.filters },
 		],
 	},
+	domain: {
+		/** Root for the lane: invalidating this drops counters and customers. */
+		all: (clientId: string): unknown[] => ["domain", clientId],
+		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
+		// The cursor is part of the key: two pages of the same filter are two
+		// different answers, and stepping back must hit the entry it left.
+		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"customers",
+			query,
+		],
+		customer: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"customer",
+			id,
+		],
+	},
 };
 
 /**
@@ -47,7 +74,9 @@ export const studioQueryKeys = {
  * them behind the user's back only delays the explanation.
  */
 const retryTransportOnly = (failureCount: number, error: Error): boolean =>
-	error instanceof ConnectorError || error instanceof DatabaseLaneError
+	error instanceof ConnectorError ||
+	error instanceof DatabaseLaneError ||
+	error instanceof DomainLaneError
 		? false
 		: failureCount < 1;
 
@@ -115,5 +144,50 @@ export const useTableRowCount = (
 		enabled,
 		staleTime: 60_000,
 		refetchOnWindowFocus: false,
+		retry: retryTransportOnly,
+	});
+
+/**
+ * The counters are aggregates over the whole instance: cheap to be a few
+ * seconds stale, expensive to recompute on every navigation back to the
+ * dashboard. The poll keeps an open dashboard roughly live without making
+ * the page feel like it reloads.
+ */
+export const useDomainOverview = (
+	client: DomainClient,
+): UseQueryResult<DomainOverview, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.overview(client.id),
+		queryFn: ({ signal }) => client.fetchOverview(signal),
+		staleTime: 10_000,
+		refetchInterval: 30_000,
+		retry: retryTransportOnly,
+	});
+
+/**
+ * `keepPreviousData` is what keeps cursor paging from flashing: the page the
+ * reader is looking at stays put (dimmed by the grid's `isFetching`) while
+ * the next cursor resolves, instead of collapsing to a skeleton every step.
+ */
+export const useCustomerList = (
+	client: DomainClient,
+	query: CustomerListQueryInput,
+): UseQueryResult<CustomerList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customers(client.id, query),
+		queryFn: ({ signal }) => client.fetchCustomers(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCustomer = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<CustomerDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customer(client.id, id),
+		queryFn: ({ signal }) => client.fetchCustomer(id, signal),
+		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
