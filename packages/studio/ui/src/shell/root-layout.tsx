@@ -2,6 +2,13 @@ import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Kbd } from "@senly/ui/kbd";
 import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@senly/ui/popover";
+import { Separator } from "@senly/ui/separator";
+import {
 	Sidebar,
 	SidebarContent,
 	SidebarFooter,
@@ -19,7 +26,7 @@ import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { Moon, Search, Sun } from "lucide-react";
+import { Moon, Search, Settings, Sun } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -126,6 +133,101 @@ const ThemeButton = ({
 	>
 		{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
 	</Button>
+);
+
+/**
+ * Studio's configuration lives behind one gear at the bottom of the nav, the
+ * way Drizzle Studio does it — the top bar stays for the work, not the
+ * chrome. Everything the old header badges carried is in here, plus the
+ * session actions that used to be palette-only.
+ */
+const SettingsMenu = ({
+	handshake,
+	target,
+	theme,
+	onToggleTheme,
+	onRefresh,
+	onUnpair,
+}: {
+	handshake: Handshake;
+	target: string;
+	theme: "light" | "dark";
+	onToggleTheme: () => void;
+	onRefresh: () => void;
+	onUnpair: () => void;
+}) => (
+	<Popover>
+		<PopoverTrigger
+			render={
+				<Button variant="ghost" size="icon-sm" aria-label="Settings">
+					<Settings size={15} aria-hidden="true" />
+				</Button>
+			}
+		/>
+		<PopoverContent align="start" side="top" className="studio-settings">
+			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
+
+			<div className="studio-settings__row">
+				<span>Appearance</span>
+				<Button variant="outline" size="xs" onClick={onToggleTheme}>
+					{theme === "dark" ? (
+						<Sun size={13} aria-hidden="true" />
+					) : (
+						<Moon size={13} aria-hidden="true" />
+					)}
+					<span>{theme === "dark" ? "Dark" : "Light"}</span>
+				</Button>
+			</div>
+
+			<Separator />
+
+			<dl className="studio-settings__facts">
+				<div>
+					<dt>Instance</dt>
+					<dd>{handshake.appName}</dd>
+				</div>
+				<div>
+					<dt>Environment</dt>
+					<dd>
+						<Badge
+							variant={
+								handshake.environment === "production"
+									? "destructive"
+									: "secondary"
+							}
+						>
+							{handshake.environment}
+						</Badge>
+						{handshake.readOnly ? (
+							<Badge variant="secondary">read-only</Badge>
+						) : null}
+					</dd>
+				</div>
+				<div>
+					<dt>Connector</dt>
+					<dd>{target}</dd>
+				</div>
+				<div>
+					<dt>Versions</dt>
+					<dd>
+						connector {handshake.connectorVersion} · protocol{" "}
+						{handshake.protocolVersion} · api {handshake.apiVersion}
+					</dd>
+				</div>
+			</dl>
+
+			<Separator />
+
+			<div className="studio-settings__actions">
+				<Button variant="outline" size="xs" onClick={onRefresh}>
+					Refresh status
+				</Button>
+				<Button variant="outline" size="xs" onClick={onUnpair}>
+					Forget pairing
+				</Button>
+			</div>
+		</PopoverContent>
+	</Popover>
 );
 
 const ConnectedShell = ({
@@ -249,6 +351,9 @@ const ConnectedShell = ({
 												<SidebarMenuButton
 													isActive={isNavActive(location.pathname, to)}
 													disabled={to === undefined}
+													data-iconless={
+														Icon === undefined ? "true" : undefined
+													}
 													title={
 														to === undefined
 															? `${item.label} lands in phase ${item.phase}`
@@ -258,7 +363,9 @@ const ConnectedShell = ({
 														if (to !== undefined) void navigate({ to });
 													}}
 												>
-													<Icon size={15} aria-hidden="true" />
+													{Icon === undefined ? null : (
+														<Icon size={15} aria-hidden="true" />
+													)}
 													<span>{item.label}</span>
 													{to === undefined ? (
 														<Badge
@@ -277,8 +384,16 @@ const ConnectedShell = ({
 						))}
 					</SidebarContent>
 					<SidebarFooter className="studio-sidebar__footer">
-						<span>connector {handshake.connectorVersion}</span>
-						<span>api {handshake.apiVersion}</span>
+						<SettingsMenu
+							handshake={handshake}
+							target={session.client.target}
+							theme={theme}
+							onToggleTheme={onToggleTheme}
+							onRefresh={() => {
+								void refetch();
+							}}
+							onUnpair={onUnpair}
+						/>
 					</SidebarFooter>
 				</Sidebar>
 				<SidebarInset className="studio-main">
@@ -295,20 +410,9 @@ const ConnectedShell = ({
 							<span>Search actions</span>
 							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
 						</Button>
+						{/* Environment and versions live in Settings now; a
+						    non-development connector still gets the banner above. */}
 						<div className="studio-header__spacer" />
-						{handshake.readOnly ? (
-							<Badge variant="secondary">read-only</Badge>
-						) : null}
-						<Badge
-							variant={
-								handshake.environment === "production"
-									? "destructive"
-									: "secondary"
-							}
-						>
-							{handshake.environment}
-						</Badge>
-						<ThemeButton theme={theme} onToggle={onToggleTheme} />
 					</header>
 					<main className="studio-content">
 						<Outlet />
