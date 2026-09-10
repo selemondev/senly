@@ -60,6 +60,32 @@ export const isNumericType = (dataType: string): boolean =>
 export const isTimestampType = (dataType: string): boolean =>
 	TIMESTAMP_TYPES[bareType(dataType)] === true;
 
+/**
+ * Postgres spells a handful of types in full words. The column header shows
+ * the type in a 10px badge beside the name, where `character varying` would
+ * ellipsise into nothing useful, so the canonical short spelling is what gets
+ * painted — with any precision or array suffix kept, and the full spelling
+ * still reachable through the header's tooltip.
+ */
+const TYPE_ALIASES: Record<string, string> = {
+	"bit varying": "varbit",
+	character: "char",
+	"character varying": "varchar",
+	"double precision": "float8",
+	"time with time zone": "timetz",
+	"time without time zone": "time",
+	"timestamp with time zone": "timestamptz",
+	"timestamp without time zone": "timestamp",
+};
+
+export const compactType = (dataType: string): string => {
+	const suffixAt = dataType.search(/[([]/);
+	const head = (suffixAt < 0 ? dataType : dataType.slice(0, suffixAt)).trim();
+	const alias = TYPE_ALIASES[head.toLowerCase()];
+	if (alias === undefined) return dataType.trim();
+	return suffixAt < 0 ? alias : `${alias}${dataType.slice(suffixAt).trim()}`;
+};
+
 /** A base64 binary cell, as the wire contract encodes `bytea`. */
 export const isCellBytes = (value: CellValue): value is CellBytes => {
 	if (value === null || typeof value !== "object") return false;
