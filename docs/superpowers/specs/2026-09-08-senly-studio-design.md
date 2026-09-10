@@ -1,7 +1,7 @@
 # Senly Studio — Architecture Discovery & Design
 
-Date: 2026-09-08
-Status: Proposed (awaiting review)
+Date: 2026-09-08 (amended 2026-09-10 with the as-built state)
+Status: Accepted — blocks marked **As built** describe shipped code
 Scope: `@senly/studio` — the local developer dashboard/control plane for Senly
 
 ## Problem
@@ -165,20 +165,19 @@ Docs-level (not open source): [dashboard basics](https://docs.stripe.com/dashboa
 
 ```
 Overview
-Customers
-Catalog        Products · Prices · Discounts
-Payments       Payment Intents · Transactions · Receipts · Payment Methods
-Billing        Subscriptions · Invoices · Checkout · Usage · Benefits
-System         Events · Webhooks · Logs · Jobs
-API Reference
+API            Customers · Products · Prices · Discounts ·
+               Payment Intents · Transactions · Receipts · Payment Methods ·
+               Subscriptions · Invoices · Checkout · Usage · Benefits ·
+               Events · Webhooks
+System         Logs · Jobs
 Database       Tables · SQL
+API Reference  (external — leaves the control plane)
 ```
 
-Organized as **the money → the machine → the metal**: domain concepts
-first (Studio's primary job is operating the domain), the **running
-system's behavior and state** second (System: event/webhook/log streams
-plus job queues), and **raw database last** (the deliberate escape
-hatch).
+Organized as **the money → the machine → the metal**: the API's own
+resources first (Studio's primary job is operating the domain), the
+**running system's behavior and state** second (System: log stream plus
+job queues), and **raw database last** (the deliberate escape hatch).
 
 There is deliberately **no "Developers" group**: Stripe needs one because
 its dashboard also serves finance and support users; Senly Studio's entire
@@ -192,6 +191,22 @@ good for merchants, wrong for developers), and "Activity"/"Observability"
 as the system group's name ("Activity" collides with per-resource
 Timeline/Activity tabs; "Observability" is jargon and mislabels job
 state).
+
+**As built** (`packages/studio/ui/src/shell/nav.ts`): the subsystem groups
+(Catalog · Payments · Billing) collapsed into **one flat API group listing
+every resource** in the order the reference documents them — grouping by
+internal subsystem split pages a developer reaches for together, and the
+group labels were the only thing the split bought. Events and Webhooks
+moved out of System into API for the same reason: they are API resources.
+System is now what the running process does (Logs, Jobs). Database sits
+above the reference, and **API Reference is last and marked external** —
+it is a documentation surface, not a control-plane page, so following it
+leaves the app. The nav doubles as the roadmap: an item with no surface
+yet renders disabled with its phase number instead of linking to a screen
+that would lie about being implemented; `Overview` and `Database → Tables`
+are the two live entries today. Icons are deliberately absent from the API
+index — sixteen icons in a uniform list read as noise. Settings are not in
+the nav list at all: they live behind a gear in its footer (section D).
 
 ### Resource model and pages
 
@@ -321,19 +336,92 @@ the connected instance's API version**. Senly is date-versioned
 the docs a developer sees must match the version their app actually runs,
 not whatever is newest on a public site.
 
-- The connector handshake reports `apiVersion`; the connector also serves
-  `/api/studio/openapi` returning the OpenAPI document generated from the
-  live endpoint tree (the same better-call OpenAPI metadata already behind
-  `/reference`), which naturally reflects plugin-contributed endpoints.
-- The Studio UI renders a searchable reference (endpoints, parameters,
-  request/response schemas, try-it against localhost via the connector).
-- Version switching: when multiple published API versions exist, the
-  reference can render any of them for comparison, with the instance's
-  version marked "connected". Spec sources are generated per version at
-  release time from the schema registry and shipped to the hosted UI (and
-  bundled with the connector for offline fallback).
-- This doubles as the public docs pipeline later: the same generated specs
-  can publish to the docs site — one source of truth, Stripe-style.
+**As built (2026-09-10).** Three pieces: a generator in `@senly/core`, a
+connector lane, and a standalone documentation SPA.
+
+**Senly owns its OpenAPI 3.1 generator.** The original plan was to reuse
+the better-call `generator()` already behind the SDK's `/reference` route.
+Reading it (`better-call/dist/openapi.mjs`) disqualified it: it keeps a
+**module-level `paths` accumulator shared across calls**, emits **only GET
+and POST** — silently dropping every PUT/PATCH/DELETE endpoint, ~29 of
+Senly's — **overwrites `paths[path]`** so two methods on one path collide,
+always emits an **empty `components.schemas`** (so every `$ref` in the
+document dangles and renders as a blank schema), tags everything
+**`Default`**, hardcodes `info.title`, and leaves rou3 `:id` syntax in the
+paths. Those are not gaps to work around; each one corrupts the document.
+`packages/senly/src/api/openapi/generate.ts` (exported as
+`@senly/core/openapi`) replaces it with a **pure function of its inputs**:
+
+- `buildOpenApiDocument({ ctx, version?, serverUrl? })` walks the live
+  endpoint tree (`getRouterEndpoints`), so plugin-contributed endpoints
+  appear without a registry, and skips `metadata.SERVER_ONLY`.
+- rou3 → OpenAPI path templates (`:id` → `{id}`, `**:rest` → `{rest}`,
+  bare `**`/`*` → `{path}`/`{wildcard}`, de-duplicated when repeated);
+  every method on a path is its own operation; better-call's wildcard
+  method `"*"` expands to the five concrete operations.
+- tags come from the endpoint's declared `metadata.openapi.tags`, falling
+  back to a display name derived from the first path segment, so the
+  sidebar groups by resource instead of one `Default` bucket.
+- `components.schemas` is resolved **through the version registry**: the
+  transitive closure of `$ref`s is converted from Zod to JSON Schema
+  (request schemas through zod's `input` view), schema-local `$defs` are
+  hoisted into components, and `assertNoDanglingRefs` walks the finished
+  document and **fails loudly** rather than shipping a broken schema.
+- `listApiVersions()` reports the registry's versions and the latest.
+
+**The connector generates in process.** It already holds the booted
+instance, so there is no build step, no artifact to ship, and no way for
+the document to drift from the code being debugged.
+`packages/studio/src/lanes/reference/` serves two GET routes **behind the
+existing token + origin guard**: `/api/studio/reference/versions` →
+`{ versions, current }` (with `current` overridden to the version the
+booted instance pins, when that version is registered) and
+`/api/studio/reference/schema?version=<date>`. Documents are generated
+once per version per connector run and cached; a failed generation is not
+cached. Stable error codes: `invalid_version` (400 — validated by the lane,
+because the generator throws an undiscriminable `SenlyError`),
+`method_not_allowed` (405), `no_reference` (501 — the instance's context
+never booted), `generation_failed` (500, first line only, no stack).
+
+**The reference UI is a separate app, on purpose.**
+`packages/studio/reference` (`@senly/studio-reference`) is a standalone
+**Fumadocs + Tailwind v4** SPA with its own Vite build, which the
+connector serves at `/reference/` from `reference/dist`
+(`src/server/static.ts`: 308 redirect on the bare mount, immutable
+caching for hashed assets, `no-store` for `index.html`, SPA fallback for
+extensionless paths, 403 on traversal, and a 503 naming the build command
+when the bundle is missing). Fumadocs is the fastest way to a
+Stripe-grade operation page — sidebar, schema tables, playground, code
+samples — but it brings Tailwind v4 and Radix, and Studio's shell is
+`@senly/ui` with **no Tailwind**. A separate app with a separate build is
+what lets both statements stay true; the reference is the **only** Studio
+surface allowed those dependencies, and it is quarantined from
+`@senly/ui` in return. The bundle itself is served **outside** the token
+guard: a browser loading html/js/css cannot attach `x-studio-token`, the
+bundle is the same public asset every install ships, and the guard stays
+where the instance's data is (`/api/studio/**`). The SPA carries pairing
+and deep links in one hash
+(`#token=…&port=…&version=…&op=CreateCustomer`), the format pairing
+already uses.
+
+**Versioning, v1.** The reference documents **the version the instance
+pins**, resolving every schema through the version registry; the picker
+lists the registry's versions and marks the connected one. There is
+exactly one today (`2026-08-27`). Per-endpoint `sinceVersion` /
+`removedInVersion` gating is **explicitly deferred until a second version
+exists**: with one version every gate is a no-op that cannot be tested, and
+the shape of the annotation should be decided against a real deprecation.
+
+**Known gap.** Route metadata was never written for documentation: most
+endpoints carried neither `tags` nor a `summary`, so the first generated
+document grouped operations by path segment and titled them from their
+operation id. A metadata back-fill across the route tree gives every
+endpoint exactly one `tags: ["<Resource>"]` and a short imperative
+`summary`; the generator's derivation stays as the fallback for
+plugin-contributed endpoints.
+
+This doubles as the public docs pipeline later: the same generated
+documents can publish to the docs site — one source of truth, Stripe-style.
 
 ### SQL console & database explorer
 
@@ -381,6 +469,60 @@ Core (Phases 7-8):
   highlights; refuses to poll anything but SELECT (data-peek semantics —
   local cadence, not SSE).
 
+**As built (2026-09-10) — the read half.**
+
+- **Wire contract first**
+  (`packages/studio/src/lanes/database/contract.ts`): zod schemas and
+  types imported by **both** the connector routes and the UI, free of
+  node/browser APIs, so the two can never disagree about a query string or
+  a cell encoding. The UI's URL state decodes through the contract's own
+  `decodeRowsQuery`.
+- **Routes** (token-guarded, GET only): `/api/studio/database/schema`,
+  `/rows`, `/count`.
+- **Reads are read-only and transactional.** `SqlExecutor.query` _is_ the
+  transactional unit: `begin read only` → `set local statement_timeout`
+  (5s) → statement → `commit` on one pinned connection, rolling back on
+  failure. `set local` reverts with the transaction, so a pooled
+  connection handed back to the app carries no leftover budget, and the
+  read-only fence is enforced by Postgres itself, not by string matching.
+- **Introspection** is one pass over `pg_catalog` per capture: columns
+  (type, length, nullability, default, generated, enum members), primary
+  keys, foreign keys (with on-delete/on-update), indexes, and `reltuples`
+  as `approximateRowCount` (null before the table is analyzed — an
+  estimate that lies is worse than none). `senlyOwned` comes from the
+  instance's compiled `$schema`, so the sidebar can separate Senly's
+  tables from the host app's.
+- **Rows**: identifiers validated against the snapshot, every value bound,
+  the filter operator set from the contract, limits clamped, and the
+  primary key always appended to `ORDER BY` so offset paging cannot repeat
+  or skip a row. Cells cross the wire JSON-safe: bigint/numeric as decimal
+  strings, `bytea` as `{ $bytes, length }`, timestamps as ISO strings,
+  json/jsonb parsed through.
+- **Stable error codes** instead of driver text: `no_sql_access` (the app
+  passed an adapter factory, so no driver survives on `options.database`
+  and raw reads are impossible), `unsupported_dialect`, `unknown_table`,
+  `unknown_column`, `invalid_query`, `timeout` (SQLSTATE 57014),
+  `query_failed`. Each maps to an HTTP status and to a UI panel that
+  explains the cause instead of showing a stack.
+- **Postgres only today** (`KyselyDatabaseType` has a single member).
+  Studio does not import `kysely` — the driver shapes are matched
+  structurally, so Studio is not pinned to the app's kysely release.
+- **Explorer UI** (`packages/studio/ui/src/routes/database/**`) at
+  Drizzle Studio's measured density: a 208px table list (schema selector,
+  search with `/`, Senly vs Application grouping, abbreviated row counts),
+  one 48px toolbar (panel collapse, **DATA** / **STRUCTURE** tabs,
+  Filters · Sort · Columns, query time, page size, paging, refresh), a
+  virtualized grid on 32px rows with 12px/16px monospace cells, compacted
+  type badges, foreign-key values as reference pills, drag-resize with
+  full-width fill, a roving active cell with `Mod+C`, and a row sheet.
+  STRUCTURE renders columns, indexes and foreign keys from the snapshot.
+- **State lives in the URL** (table, schema, view, sort, filters, limit,
+  offset), so any view is a shareable link that cold-loads identically.
+  Counts are estimates until asked: the exact count is an on-demand
+  button, not a cost paid on every page.
+- **No writes.** The lane is read-only in both senses today: inline edits,
+  the SQL console, and the write lane's confirmations are still ahead.
+
 Later (Phase 9 polish):
 
 - **ERD viewer**: interactive entity-relationship diagram from the
@@ -414,12 +556,15 @@ senly studio [instance-path]  (bin from @senly/studio — the LOCAL CONNECTOR)
   │  — the same resolution the Senly schema CLI's --instance uses. There is
   │  NO senly.config.* file, ever: the developer's code where they call
   │  createSenly is the single source of truth, imported under SENLY_STUDIO=1.
-  │  flags: --port --host(127.0.0.1) --no-open --read-only
+  │  flags: --port --host(127.0.0.1) --no-open --read-only --dev-ui [port]
   ▼
-Connector — in-process Bun/Hono server, free port range 4983-4993
-  │  serves: /api/studio/* JSON RPC + SSE + OpenAPI spec for the instance's
-  │           pinned API version; serves a bundled UI copy as offline
-  │           fallback (studio.senly.app is the primary experience)
+Connector — in-process node:http server, free port range 4983-4993
+  │  serves: /api/studio/* JSON RPC + SSE, /api/studio/database/* (read),
+  │           /api/studio/reference/{versions,schema} (OpenAPI 3.1 for the
+  │           instance's pinned API version, generated in process);
+  │           serves a bundled UI copy as offline fallback
+  │           (studio.senly.app is the primary experience) and the
+  │           reference SPA, unguarded static assets, at /reference/
   │  auth: per-session random token (pairing), Origin pinned to
   │        studio.senly.app (+ localhost fallback UI origin), 127.0.0.1 bind
   │  handshake: { connectorVersion, protocolVersion, apiVersion } — the
@@ -433,7 +578,8 @@ Connector — in-process Bun/Hono server, free port range 4983-4993
 │            serves — one business-logic implementation)       │
 │   reads  → ctx.internalAdapter.* (cursor paginated, typed)   │
 │ Infra lane (Layer B)                                         │
-│   SQL/introspection → the same pg/mysql2 pool from config    │
+│   SQL/introspection → the app's own driver, read-only txns   │
+│   reference → buildOpenApiDocument(ctx) from @senly/core     │
 │   jobs  → senly.$queues (BullMQ getJobs/counts)              │
 │   live  → SSE proxy to /events/stream + /logs/stream         │
 └──────────────────────────────────────────────────────────────┘
@@ -489,33 +635,70 @@ Boundary rules:
   Local Network Access prompt, and no dev-only entry in the connector's
   origin allowlist. The proxy answers `599` when the upstream connection is
   refused, so the UI renders the same "no connector" state it shows in
-  production, where the direct fetch simply throws.
+  production, where the direct fetch simply throws. The connector's
+  `--dev-ui [port]` flag prints a third pairing line with the run's token
+  already spliced in (`Dev UI pairing: http://localhost:4400/#token=…&port=…`),
+  so pairing the dev UI is one click instead of a copy-paste.
 - **Pairing is captured on `hashchange` as well as page load**: following a
   fresh pairing link from an already-open Studio is a hash-only navigation
   that never reloads the document, and the handshake query is keyed by
   pairing so a new connector run cannot read the previous run's cached
   error.
+- **Settings live behind a gear at the bottom of the nav** (as built), the
+  way Drizzle Studio does it — appearance, environment, connector /
+  protocol / API versions, the connector target, and the session actions
+  that used to be palette-only. The header carries the work, not the
+  chrome; the environment banner still renders above everything for a
+  non-development connector.
 
 ### Package architecture
 
 ```
-packages/studio        → @senly/studio   (single package, drizzle-kit style)
-  src/cli.ts           bin: senly-studio (+ future `senly studio` delegation)
-  src/server/          config discovery, HTTP server, token auth, RPC routes
-  src/lanes/domain.ts  SDK embedding + internalAdapter reads
-  src/lanes/database/  introspection + SQL executor (pg, mysql)
-  src/lanes/jobs.ts    BullMQ inspection
-  ui/                  React app (reuses @senly/ui components) — one build,
-                       two deployments: bundled into the package as the
-                       offline/local fallback, and published to
-                       studio.senly.app (the primary experience) from CI
+packages/studio          → @senly/studio   (single package, drizzle-kit style)
+  src/cli.ts             bin: senly-studio (+ future `senly studio` delegation)
+  src/server/            instance resolution, HTTP server, token auth, RPC
+                         routes, static hosting for the reference bundle
+  src/lanes/domain.ts    SDK embedding + internalAdapter reads
+  src/lanes/database/    introspection + read-only SQL executor (postgres)
+  src/lanes/reference/   OpenAPI generation, per-version cache, versions route
+  src/lanes/jobs.ts      BullMQ inspection
+  ui/                    React app (reuses @senly/ui components) — one build,
+                         two deployments: bundled into the package as the
+                         offline/local fallback, and published to
+                         studio.senly.app (the primary experience) from CI
+  reference/             @senly/studio-reference: the standalone Fumadocs +
+                         Tailwind v4 documentation SPA, built separately and
+                         served by the connector at /reference/
+apps/studio-fixture      → @senly/studio-fixture (private): the host app
+                         Studio is developed and verified against
 ```
 
 One package, not five. `@senly/studio` depends on `@senly/core` (embedded
 SDK) and `@senly/ui` (existing shadcn-style component library). Splitting
 out `studio-ui`/`studio-server` happens only when a second consumer exists
 (YAGNI — the brief's own rule). Installed standalone like drizzle-kit:
-`bunx @senly/studio` or as a devDependency with a script.
+`bunx @senly/studio` or as a devDependency with a script. The one
+deliberate exception is `reference/`: it is a sibling app with its own
+dependency set precisely so Fumadocs' Tailwind/Radix stack cannot leak
+into the `@senly/ui` shell (section C, API Reference).
+
+**Development harness (as built).** `apps/studio-fixture` exists so Studio
+is always built against real SQL — real Postgres enums, real foreign keys,
+real `information_schema` — instead of a mock. It runs
+`postgres:16-alpine` and `redis:7-alpine` on deliberately non-default host
+ports (55432 / 56379), applies the generated Senly DDL (49 tables) and
+seeds deterministic rows across ten tables (fixed clock, one PRNG seed,
+index-derived UUIDs), so screenshots and tests stay stable:
+
+```bash
+cd apps/studio-fixture && bun run up && bun run seed   # containers + data
+bunx senly-studio ./apps/studio-fixture/src/senly.ts   # from the repo root
+```
+
+Redis is required even though Studio enqueues nothing: `createSenly`
+builds its BullMQ queues on every boot, and studio mode only skips workers
+and repeatable schedulers. `bun run down` removes the containers and keeps
+the named volume, so the seeded data survives a restart.
 
 ---
 
@@ -639,6 +822,19 @@ Ordering rationale: the domain lane is the differentiator and needs no new
 infrastructure (SDK + internalAdapter already exist); the database explorer
 and SQL console come later because they need per-dialect SQL work and carry
 the safety surface. Every phase lands as atomic `feat(studio): …` commits.
+
+**As built (2026-09-10).** Phase 1 shipped (connector, token + origin
+guard, port range, handshake, shell). The order after it changed: the
+**database explorer (Phase 7) shipped next**, read-only, because it needs
+no domain-lane decisions and it is what makes the fixture app worth
+booting; the **API Reference** shipped alongside it rather than at Phase 9,
+because the generator it needs turned out to be a Senly-owned component
+(section C) that the rest of the docs story depends on. Phases 2-6 — the
+domain lane, its writes, and the jobs inspector — are still ahead, and the
+nav renders them as disabled entries carrying their phase number. The
+reference's remaining work (per-endpoint version gating, search over
+operations, the hosted publish path) is planned in
+`docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
 
 ---
 
