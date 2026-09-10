@@ -152,6 +152,8 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 					body: {} as DiscountCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a discount",
+					tags: ["Discounts"],
 					description:
 						"Create a new discount. A discount defines a reusable set of rules that can be scoped to specific products, prices, or customers.",
 					requestBody: {
@@ -709,6 +711,8 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a discount",
+					tags: ["Discounts"],
 					description:
 						"Retrieve a discount by its ID, including its product, price, and customer associations.",
 					parameters: [
@@ -908,6 +912,8 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					body: {} as DiscountUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a discount",
+					tags: ["Discounts"],
 					description:
 						"Update an existing discount. Only name, description, active status, and metadata can be modified.",
 					parameters: [
@@ -1213,6 +1219,8 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Delete a discount",
+					tags: ["Discounts"],
 					description:
 						"Delete a discount. Existing redemptions are preserved for audit purposes but the discount can no longer be applied.",
 					parameters: [
@@ -1411,6 +1419,8 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 			query: discountListRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "List discounts",
+					tags: ["Discounts"],
 					description:
 						"List all discounts, with optional filtering and cursor-based pagination.",
 					parameters: [
