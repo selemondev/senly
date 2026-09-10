@@ -77,12 +77,28 @@ const StructuredCell = ({
 	);
 };
 
+/**
+ * How a scalar value is framed. `reference` marks a foreign-key value, which
+ * reads as a small pill: it points at a row somewhere else, so it is a handle
+ * rather than prose. Structured, binary and NULL cells keep their own
+ * presentation — a pill around `NULL` would claim a target that is not there.
+ */
+export type CellValueVariant = "plain" | "reference";
+
+/** Class list for one scalar cell, in the order the stylesheet expects. */
+const cellClass = (modifiers: string, variant: CellValueVariant): string =>
+	variant === "reference"
+		? `senly-cell${modifiers} senly-cell--reference`
+		: `senly-cell${modifiers}`;
+
 export const CellValueView = ({
 	value,
 	dataType,
+	variant = "plain",
 }: {
 	value: CellValue;
 	dataType: string;
+	variant?: CellValueVariant;
 }): ReactElement => {
 	if (value === null) {
 		return (
@@ -94,7 +110,7 @@ export const CellValueView = ({
 
 	if (typeof value === "boolean") {
 		return (
-			<span className="senly-cell senly-cell--mono">
+			<span className={cellClass(" senly-cell--mono", variant)}>
 				{value ? "true" : "false"}
 			</span>
 		);
@@ -102,7 +118,9 @@ export const CellValueView = ({
 
 	if (typeof value === "number") {
 		return (
-			<span className="senly-cell senly-cell--mono senly-cell--numeric">
+			<span
+				className={cellClass(" senly-cell--mono senly-cell--numeric", variant)}
+			>
 				{String(value)}
 			</span>
 		);
@@ -125,7 +143,7 @@ export const CellValueView = ({
 		const formatted = formatTimestamp(value);
 		if (formatted !== null) {
 			return (
-				<span className="senly-cell senly-cell--mono" title={value}>
+				<span className={cellClass(" senly-cell--mono", variant)} title={value}>
 					{formatted}
 				</span>
 			);
@@ -137,11 +155,10 @@ export const CellValueView = ({
 	const numeric = isNumericType(dataType);
 	return (
 		<span
-			className={
-				numeric
-					? "senly-cell senly-cell--mono senly-cell--numeric"
-					: "senly-cell"
-			}
+			className={cellClass(
+				numeric ? " senly-cell--mono senly-cell--numeric" : "",
+				variant,
+			)}
 			title={value.length > TITLE_THRESHOLD ? value : undefined}
 		>
 			{value}
