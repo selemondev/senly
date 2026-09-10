@@ -1,0 +1,229 @@
+/**
+ * Wire contract for the domain lane (Phase 2): the Senly-object surface —
+ * overview counters and the customer explorer — as opposed to the raw table
+ * reads of the database lane.
+ *
+ * Imported by BOTH the connector routes and the studio shell, so this module
+ * stays free of node/browser APIs: zod schemas, inferred types and constants
+ * only.
+ *
+ * Two conventions hold across every payload here:
+ * - Timestamps cross the wire as ISO 8601 strings. The SDK's own responses
+ *   carry unix seconds; the lane converts once, at the edge, so the UI never
+ *   has to guess a unit.
+ * - Money crosses the wire as an integer in the currency's minor unit, always
+ *   next to the `currency` it belongs to. Nothing is pre-formatted and nothing
+ *   is scaled: a formatter needs both halves, and a float would lose cents.
+ */
+import * as z from "zod";
+
+export const DOMAIN_LANE_BASE = "/api/studio/domain";
+
+export const CUSTOMERS_LIMIT_DEFAULT = 25;
+export const CUSTOMERS_LIMIT_MAX = 100;
+
+/**
+ * How many rows each related list on the customer detail carries. The detail
+ * view is a summary, not a paged explorer: the dedicated list surfaces page.
+ */
+export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
+
+/** The window the overview's `…24h` counters look back over. */
+export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Errors the lane reports with a stable code so the UI can explain them:
+ * - `unknown_customer`: no such customer on this instance (or it is deleted).
+ * - `domain_unavailable`: the instance's `$context` never booted, so no
+ *   domain read is possible at all. Nothing the caller can fix.
+ * - `invalid_query`: the request's query string did not parse.
+ */
+export const domainErrorCodeSchema = z.enum([
+	"unknown_customer",
+	"domain_unavailable",
+	"invalid_query",
+]);
+export type DomainErrorCode = z.infer<typeof domainErrorCodeSchema>;
+
+export const domainErrorSchema = z.object({
+	code: domainErrorCodeSchema,
+	message: z.string(),
+});
+export type DomainErrorBody = z.infer<typeof domainErrorSchema>;
+
+/**
+ * The overview's headline numbers.
+ *
+ * `customers` and `products` exclude soft-deleted rows, matching what the SDK
+ * itself lists. The `…24h` pair counts rows created inside
+ * {@link OVERVIEW_WINDOW_MS} of the moment the overview was generated.
+ */
+export const domainCountersSchema = z.object({
+	customers: z.number().int(),
+	products: z.number().int(),
+	activeSubscriptions: z.number().int(),
+	openInvoices: z.number().int(),
+	paymentIntents24h: z.number().int(),
+	failedWebhooks24h: z.number().int(),
+});
+export type DomainCounters = z.infer<typeof domainCountersSchema>;
+
+export const domainOverviewSchema = z.object({
+	counters: domainCountersSchema,
+	/** When the counters were read, as an ISO 8601 string. */
+	generatedAt: z.string(),
+});
+export type DomainOverview = z.infer<typeof domainOverviewSchema>;
+
+/**
+ * A customer as the explorer's grid shows it. `id` is the public, prefixed id
+ * (`cus_…`) the SDK hands out — the same value the detail route and the list
+ * cursors take.
+ */
+export const customerSummarySchema = z.object({
+	id: z.string(),
+	email: z.string().nullable(),
+	phoneNumber: z.string().nullable(),
+	firstName: z.string().nullable(),
+	lastName: z.string().nullable(),
+	externalId: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CustomerSummary = z.infer<typeof customerSummarySchema>;
+
+/**
+ * What `GET /api/studio/domain/customers` answers.
+ *
+ * `hasMore` is the SDK's own over-fetch-by-one verdict, not a total-count
+ * comparison: the lane never counts a table to page it.
+ */
+export const customerListSchema = z.object({
+	data: z.array(customerSummarySchema),
+	hasMore: z.boolean(),
+});
+export type CustomerList = z.infer<typeof customerListSchema>;
+
+export const customerSubscriptionSchema = z.object({
+	id: z.string(),
+	status: z.string(),
+	collectionMethod: z.string(),
+	cancelAtPeriodEnd: z.boolean(),
+	canceledAt: z.string().nullable(),
+	currentPeriodStart: z.string(),
+	currentPeriodEnd: z.string(),
+	createdAt: z.string(),
+});
+export type CustomerSubscription = z.infer<typeof customerSubscriptionSchema>;
+
+export const customerPaymentIntentSchema = z.object({
+	id: z.string(),
+	status: z.string(),
+	provider: z.string(),
+	/** Minor units of {@link customerPaymentIntentSchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	createdAt: z.string(),
+});
+export type CustomerPaymentIntent = z.infer<typeof customerPaymentIntentSchema>;
+
+export const customerInvoiceSchema = z.object({
+	id: z.string(),
+	number: z.string(),
+	status: z.string(),
+	/** Minor units of {@link customerInvoiceSchema.shape.currency}. */
+	total: z.number().int(),
+	/** Minor units, and what a "pay now" action would charge. */
+	amountDue: z.number().int(),
+	currency: z.string(),
+	dueDate: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
+
+/**
+ * What `GET /api/studio/domain/customers/<id>` answers: the customer plus the
+ * three related lists, each capped at {@link CUSTOMER_DETAIL_RELATED_LIMIT}
+ * and newest first.
+ */
+export const customerDetailSchema = z.object({
+	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
+	subscriptions: z.array(customerSubscriptionSchema),
+	paymentIntents: z.array(customerPaymentIntentSchema),
+	invoices: z.array(customerInvoiceSchema),
+});
+export type CustomerDetail = z.infer<typeof customerDetailSchema>;
+
+/**
+ * The customer list's query.
+ *
+ * The cursors are the SDK's, and so are their semantics: the underlying
+ * `listCustomers` sorts by id DESCENDING over time-ordered (uuidv7) ids, so
+ * the newest customer comes first and `endingBefore: <last id on this page>`
+ * is what walks FORWARD into older rows.
+ *
+ * `startingAfter` selects rows newer than the cursor, but under that same
+ * descending sort it returns the NEWEST such rows — which is the first page,
+ * not the page immediately before the current one. A "previous page" button
+ * should therefore replay the `endingBefore` cursor it used to reach the
+ * earlier page (a cursor stack), not derive one from `startingAfter`. Studio
+ * forwards the SDK's window verbatim instead of running a second, disagreeing
+ * pagination model over the same ids.
+ *
+ * The two cursors are mutually exclusive.
+ */
+export const customerListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(CUSTOMERS_LIMIT_MAX)
+			.default(CUSTOMERS_LIMIT_DEFAULT),
+		startingAfter: z.string().min(1).optional(),
+		endingBefore: z.string().min(1).optional(),
+		email: z.string().min(1).optional(),
+		phone: z.string().min(1).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type CustomerListQuery = z.infer<typeof customerListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type CustomerListQueryInput = z.input<typeof customerListQuerySchema>;
+
+/** Serialize a customer list query into the query string the route accepts. */
+export const encodeCustomerListQuery = (
+	query: CustomerListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.email !== undefined) params.set("email", query.email);
+	if (query.phone !== undefined) params.set("phone", query.phone);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeCustomerListQuery}. */
+export const decodeCustomerListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<CustomerListQuery> => {
+	const limit = params.get("limit");
+	return customerListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		email: params.get("email") ?? undefined,
+		phone: params.get("phone") ?? undefined,
+	});
+};
