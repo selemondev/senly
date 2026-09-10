@@ -1,8 +1,11 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
-import { pickFreePort } from "../src/server/ports";
 import { generatePairingToken } from "../src/server/security";
+import { bootOnFreePort } from "./support/free-port";
 
 const servers: Array<() => Promise<void>> = [];
 
@@ -29,11 +32,17 @@ const bootConnector = async (
 		nodeEnv: "development",
 		readOnly,
 	});
-	const server = await startStudioConnector({
-		port: await pickFreePort(),
-		token,
-		handshake,
-	});
+	const server = await bootOnFreePort((port) =>
+		startStudioConnector({
+			port,
+			token,
+			handshake,
+			// `/` serves the shell bundle wherever one is built, so these
+			// cases aim at a root that never exists: what they are about is
+			// the banner page the connector falls back to.
+			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
+		}),
+	);
 	servers.push(server.stop);
 	return { url: server.url, token };
 };
