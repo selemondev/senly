@@ -6,6 +6,15 @@ const BANNER_COLORS: Record<string, string> = {
 	production: "#dc2626",
 };
 
+/** Escape markup-bearing values before they land in the HTML shell. */
+const escapeHtml = (value: string): string =>
+	value
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&#39;");
+
 /** Phase-1 shell: inert page proving the connection; the React app lands in Phase 2. */
 export const renderShellPage = (
 	handshake: HandshakeInfo,
@@ -14,7 +23,7 @@ export const renderShellPage = (
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Senly Studio — ${handshake.appName}</title>
+<title>Senly Studio — ${escapeHtml(handshake.appName)}</title>
 <style>
 	body { margin: 0; font-family: ui-sans-serif, system-ui, sans-serif; background: #0a0a0a; color: #fafafa; }
 	.banner { padding: 10px 16px; font-weight: 600; letter-spacing: 0.02em; color: #fff; }
@@ -29,8 +38,8 @@ export const renderShellPage = (
 </div>
 <main>
 	<h1>Senly Studio</h1>
-	<p>Connected to <strong>${handshake.appName}</strong>.</p>
-	<pre>${JSON.stringify(handshake, null, 2)}</pre>
+	<p>Connected to <strong>${escapeHtml(handshake.appName)}</strong>.</p>
+	<pre>${escapeHtml(JSON.stringify(handshake, null, 2))}</pre>
 </main>
 </body>
 </html>`;
