@@ -207,7 +207,7 @@ const invoiceExample = {
 	customer_phone: "+254712345678",
 	lines: [
 		{
-			id: "il_01923f3a-7c2e-7000-8000-000000000041",
+			id: "il_41",
 			object: "invoice_item",
 			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
 			description: "Growth plan (monthly)",
