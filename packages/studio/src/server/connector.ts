@@ -19,10 +19,23 @@ import {
 	DATABASE_ERROR_STATUS,
 	StudioDatabaseError,
 } from "../lanes/database/errors";
+import type { ReferenceLane } from "../lanes/reference";
+import {
+	REFERENCE_APP_BASE,
+	REFERENCE_LANE_BASE,
+	REFERENCE_VERSION_PARAM,
+} from "../lanes/reference/contract";
+import {
+	REFERENCE_ERROR_STATUS,
+	StudioReferenceError,
+	toReferenceError,
+} from "../lanes/reference/errors";
 import type { HandshakeInfo } from "./handshake";
 import { createStudioGuard, studioOriginAllowlist } from "./security";
 import type { StudioGuard } from "./security";
 import { renderShellPage } from "./shell";
+import { createReferenceAssets } from "./static";
+import type { ReferenceAssets } from "./static";
 
 export { buildHandshake } from "./handshake";
 export type { HandshakeInfo } from "./handshake";
@@ -40,6 +53,14 @@ export const startStudioConnector = async (options: {
 	handshake: HandshakeInfo;
 	/** Absent when the connector runs without a readable database. */
 	database?: DatabaseLane | undefined;
+	/** Absent when the instance's context could not be reached. */
+	reference?: ReferenceLane | undefined;
+	/**
+	 * Hosting for the reference SPA's built bundle. Defaults to the bundle
+	 * shipped beside this package, which answers with an actionable message
+	 * when it has not been built yet.
+	 */
+	referenceAssets?: ReferenceAssets | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
 	const allowedOrigins = studioOriginAllowlist(options.port);
 	const guard = createStudioGuard(options.token, allowedOrigins);
@@ -52,6 +73,8 @@ export const startStudioConnector = async (options: {
 			shellHtml,
 			handshake: options.handshake,
 			database: options.database ?? null,
+			reference: options.reference ?? null,
+			referenceAssets: options.referenceAssets ?? createReferenceAssets(),
 		});
 	});
 
@@ -90,6 +113,8 @@ type HandleContext = {
 	shellHtml: string;
 	handshake: HandshakeInfo;
 	database: DatabaseLane | null;
+	reference: ReferenceLane | null;
+	referenceAssets: ReferenceAssets;
 };
 
 const headerGet = (
@@ -104,7 +129,7 @@ const headerGet = (
 const respond = (
 	response: ServerResponse,
 	status: number,
-	body: string,
+	body: string | Uint8Array,
 	headers: Record<string, string>,
 ): void => {
 	response.writeHead(status, headers);
@@ -170,6 +195,29 @@ const handle = (
 		// The lane reads asynchronously; `serveDatabase` owns the response and
 		// answers every failure itself, so nothing can escape this handler.
 		void serveDatabase(request, response, url, ctx, corsOrigin);
+		return;
+	}
+
+	if (
+		url.pathname === `${REFERENCE_LANE_BASE}/versions` ||
+		url.pathname === `${REFERENCE_LANE_BASE}/schema`
+	) {
+		// Generation is asynchronous; `serveReference` owns the response and
+		// answers every failure itself, so nothing can escape this handler.
+		void serveReference(request, response, url, ctx, corsOrigin);
+		return;
+	}
+
+	if (
+		url.pathname === REFERENCE_APP_BASE ||
+		url.pathname.startsWith(`${REFERENCE_APP_BASE}/`)
+	) {
+		// Intentionally OUTSIDE the guard: a browser loading html, scripts and
+		// stylesheets cannot attach `x-studio-token`, so a token check here
+		// would only stop the reference from ever loading. The bundle is the
+		// same public asset every install ships; the token guard stays on the
+		// `/api/studio/**` lanes, which is what exposes instance data.
+		void serveReferenceAsset(request, response, url, ctx);
 		return;
 	}
 
@@ -271,4 +319,105 @@ const serveDatabase = async (
 			headers,
 		);
 	}
+};
+
+const readReference = async (
+	lane: ReferenceLane,
+	url: URL,
+): Promise<unknown> => {
+	if (url.pathname === `${REFERENCE_LANE_BASE}/versions`)
+		return lane.versions();
+
+	const requested = url.searchParams.get(REFERENCE_VERSION_PARAM);
+	return lane.schema(requested ?? undefined);
+};
+
+const serveReference = async (
+	request: IncomingMessage,
+	response: ServerResponse,
+	url: URL,
+	ctx: HandleContext,
+	corsOrigin: string | null,
+): Promise<void> => {
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+	};
+	// Echo the allowlisted origin on every answer, errors included: the hosted
+	// UI cannot read a 401 body it is not allowed to see.
+	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+
+	const verdict = ctx.guard.authorize({
+		headers: { get: (name: string) => headerGet(request.headers, name) },
+		url: url.href,
+	});
+	if (!verdict.ok) {
+		respond(
+			response,
+			verdict.status,
+			JSON.stringify({ error: verdict.reason }),
+			headers,
+		);
+		return;
+	}
+
+	const failure =
+		request.method === "GET"
+			? null
+			: new StudioReferenceError(
+					"method_not_allowed",
+					`the reference lane is read-only; ${request.method ?? "that method"} is not allowed.`,
+				);
+	const lane = ctx.reference;
+	if (failure !== null || lane === null) {
+		const error =
+			failure ??
+			new StudioReferenceError(
+				"no_reference",
+				"this connector was started without a reference lane, so no api document can be generated.",
+			);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			headers,
+		);
+		return;
+	}
+
+	try {
+		respond(
+			response,
+			200,
+			JSON.stringify(await readReference(lane, url)),
+			headers,
+		);
+	} catch (error) {
+		const mapped = toReferenceError(error);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[mapped.code],
+			JSON.stringify({ code: mapped.code, message: mapped.message }),
+			headers,
+		);
+	}
+};
+
+const serveReferenceAsset = async (
+	request: IncomingMessage,
+	response: ServerResponse,
+	url: URL,
+	ctx: HandleContext,
+): Promise<void> => {
+	if (request.method !== "GET" && request.method !== "HEAD") {
+		respond(response, 405, "method not allowed", {
+			"content-type": "text/plain; charset=utf-8",
+			allow: "GET, HEAD",
+		});
+		return;
+	}
+
+	// node drops the body itself on a HEAD response while keeping the headers,
+	// so GET and HEAD share one path here.
+	const asset = await ctx.referenceAssets.serve(url.pathname);
+	respond(response, asset.status, asset.body, asset.headers);
 };
