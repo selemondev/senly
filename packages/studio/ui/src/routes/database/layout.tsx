@@ -7,7 +7,7 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
 import { useSchemaSnapshot } from "../../lib/queries";
@@ -23,6 +23,9 @@ const COMPACT_COUNT = new Intl.NumberFormat(undefined, {
 });
 
 const DATABASE_PREFIX = "/database/";
+
+/** Below this the grid is unusable, so the page scrolls instead. */
+const MIN_SHELL_HEIGHT = 360;
 
 /**
  * `/` is a bare key, so it has to stand down while the user is typing —
@@ -87,13 +90,60 @@ const TableRow = ({
 	</li>
 );
 
+/**
+ * The explorer needs a definite height: the grid scrolls inside it and only
+ * virtualises rows when its scroller is bounded. A percentage cannot supply
+ * one — the shell above sizes itself with `min-height`, so the box we would
+ * resolve against is the one our own rows just grew. Measuring the distance
+ * from our top edge to the bottom of the viewport does, and it keeps the
+ * pagination footer on screen at any window size.
+ */
+const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
+	useEffect(() => {
+		const element = target.current;
+		if (element === null) return;
+
+		let applied = 0;
+		const sync = (): void => {
+			const parent = element.parentElement;
+			const gap =
+				parent === null
+					? 0
+					: Number.parseFloat(getComputedStyle(parent).paddingBottom);
+			const height = Math.max(
+				MIN_SHELL_HEIGHT,
+				window.innerHeight - element.getBoundingClientRect().top - gap,
+			);
+			// The observer watches a box this write can resize, so ignoring
+			// sub-pixel deltas is what stops the loop.
+			if (Math.abs(height - applied) < 1) return;
+			applied = height;
+			element.style.setProperty("--db-shell-height", `${height}px`);
+		};
+
+		sync();
+		// Chrome above the explorer can appear at runtime (the environment
+		// banner), which no resize event announces.
+		const observer = new ResizeObserver(sync);
+		observer.observe(document.body);
+		window.addEventListener("resize", sync);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", sync);
+		};
+	}, [target]);
+};
+
 export const DatabaseLayout = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
 	const location = useLocation();
 	const [needle, setNeedle] = useState("");
 	const searchRef = useRef<HTMLInputElement>(null);
+	const shellRef = useRef<HTMLDivElement>(null);
 	const editableFocused = useEditableFocus();
+
+	useMeasuredHeight(shellRef);
 
 	useHotkey({ key: "/" }, () => searchRef.current?.focus(), {
 		enabled: !editableFocused,
@@ -120,7 +170,7 @@ export const DatabaseLayout = (): ReactElement => {
 	const matched = groups.senly.length + groups.host.length;
 
 	return (
-		<div className="db-shell">
+		<div className="db-shell" ref={shellRef}>
 			<aside className="db-tables" aria-label="Database tables">
 				<div className="db-tables__head">
 					<Input
