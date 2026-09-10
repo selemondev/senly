@@ -1,0 +1,34 @@
+{
+  "name": "@senly/studio",
+  "version": "0.0.0",
+  "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
+  "license": "MIT",
+  "bin": {
+    "senly-studio": "./src/cli.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/server/launch.ts",
+        "default": "./dist/server/launch.js"
+      },
+      "types": "./dist/server/launch.d.ts",
+      "import": "./dist/server/launch.js",
+      "default": "./dist/server/launch.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts tests"
+  },
+  "dependencies": {
+    "@senly/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

@@ -221,6 +221,20 @@
         "vitest": "^4.1.11",
       },
     },
+    "packages/studio": {
+      "name": "@senly/studio",
+      "version": "0.0.0",
+      "bin": {
+        "senly-studio": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@senly/core": "workspace:*",
+      },
+      "devDependencies": {
+        "typescript": "7.0.2",
+        "vitest": "^4.1.11",
+      },
+    },
     "packages/ui": {
       "name": "@senly/ui",
       "version": "0.0.0",
@@ -1052,6 +1066,8 @@
     "@senly/shared": ["@senly/shared@workspace:packages/shared"],
 
     "@senly/std-env": ["@senly/std-env@workspace:packages/std-env"],
+
+    "@senly/studio": ["@senly/studio@workspace:packages/studio"],
 
     "@senly/ui": ["@senly/ui@workspace:packages/ui"],
 
