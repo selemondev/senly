@@ -483,6 +483,18 @@ Boundary rules:
 - Any UX/DX improvement with clear value (command palette, keyboard
   shortcuts, optimistic updates, skeleton states, shareable URLs) defaults
   to in-scope when its phase touches that surface.
+- **UI dev flow** (as built): `bun run dev:ui` in `packages/studio` serves
+  the app from Vite on port 4400 and proxies `/connector/*` to the running
+  connector, so dev traffic is same-origin — no CORS preflight, no Chrome
+  Local Network Access prompt, and no dev-only entry in the connector's
+  origin allowlist. The proxy answers `599` when the upstream connection is
+  refused, so the UI renders the same "no connector" state it shows in
+  production, where the direct fetch simply throws.
+- **Pairing is captured on `hashchange` as well as page load**: following a
+  fresh pairing link from an already-open Studio is a hash-only navigation
+  that never reloads the document, and the handshake query is keyed by
+  pairing so a new connector run cannot read the previous run's cached
+  error.
 
 ### Package architecture
 
