@@ -1,0 +1,25 @@
+{
+  "name": "@senly/studio-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fixture host app that boots a real Senly instance against containerised Postgres and Redis so Studio can be developed against real SQL.",
+  "type": "module",
+  "scripts": {
+    "up": "bun src/containers.ts up",
+    "down": "bun src/containers.ts down",
+    "seed": "bun src/seed.ts",
+    "check-types": "tsc --noEmit --project tsconfig.json",
+    "lint": "oxlint ."
+  },
+  "dependencies": {
+    "@senly/core": "workspace:*",
+    "@senly/redis": "workspace:*",
+    "ioredis": "^5.10.1",
+    "pg": "^8.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "@types/pg": "^8.20.0",
+    "typescript": "7.0.2"
+  }
+}
