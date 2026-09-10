@@ -23,7 +23,7 @@
     "lint": "oxlint .",
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
-    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project ui/tsconfig.json",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests"
   },
   "dependencies": {
