@@ -4,11 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-	DEFAULT_INSTANCE_PATH,
-	StudioInstanceError,
-	resolveInstance,
-} from "../src/server/instance";
+import { StudioInstanceError, resolveInstance } from "../src/server/instance";
 
 const sandboxes: string[] = [];
 
@@ -76,13 +72,18 @@ describe("resolveInstance", () => {
 		});
 		await expect(attempt).rejects.toThrowError(StudioInstanceError);
 		await expect(attempt).rejects.toThrowError(path);
+		await expect(attempt).rejects.toThrowError(
+			"it has both `handler` and `options.database`",
+		);
 	});
 
 	it("rejects naming the default path when no instance module exists", async () => {
 		const dir = await makeDir();
 		const defaultAttempt = resolveInstance({ cwd: dir, env: {} });
 		await expect(defaultAttempt).rejects.toThrowError(StudioInstanceError);
-		await expect(defaultAttempt).rejects.toThrowError(DEFAULT_INSTANCE_PATH);
+		await expect(defaultAttempt).rejects.toThrowError(
+			"no instance path given; tried the default ./src/senly.ts",
+		);
 	});
 
 	it("rejects naming an explicit path that does not exist", async () => {
@@ -95,5 +96,8 @@ describe("resolveInstance", () => {
 		});
 		await expect(attempt).rejects.toThrowError(StudioInstanceError);
 		await expect(attempt).rejects.toThrowError(missing);
+		// The explicit-path branch names the given path and must not claim a
+		// default was tried.
+		await expect(attempt).rejects.not.toThrowError("tried the default");
 	});
 });
