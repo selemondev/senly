@@ -121,6 +121,8 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			metadata: {
 				openapi: openapi({
+					summary: "Upload a benefit file",
+					tags: ["Benefits"],
 					description:
 						"Upload a file for a FILE_DOWNLOADS benefit (multipart/form-data, " +
 						"field `file`). Streams the bytes to the configured StorageAdapter " +
@@ -255,6 +257,8 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "List benefit files",
+					tags: ["Benefits"],
 					description: "List the files attached to a FILE_DOWNLOADS benefit.",
 					responses: {
 						"200": {
@@ -289,6 +293,8 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Delete a benefit file",
+					tags: ["Benefits"],
 					description:
 						"Delete a benefit file: removes the object from storage " +
 						"(best-effort) and the `benefit_files` row.",
