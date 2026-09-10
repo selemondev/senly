@@ -1,4 +1,5 @@
 import {
+	BookOpen,
 	Boxes,
 	CreditCard,
 	Database,
@@ -45,22 +46,20 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "root",
 		items: [
 			{ id: "overview", label: "Overview", icon: LayoutDashboard, to: "/" },
-			{ id: "customers", label: "Customers", icon: Users, phase: 2 },
 		],
 	},
 	{
-		id: "catalog",
-		label: "Catalog",
+		// Every resource Senly exposes over its API lives here, in the order the
+		// API reference documents them: money first, then the machinery around
+		// it. Grouping by internal subsystem (Catalog/Payments/Billing) split
+		// pages that a developer reaches for together.
+		id: "api",
+		label: "API",
 		items: [
+			{ id: "customers", label: "Customers", icon: Users, phase: 2 },
 			{ id: "products", label: "Products", icon: Boxes, phase: 4 },
 			{ id: "prices", label: "Prices", icon: Tag, phase: 4 },
 			{ id: "discounts", label: "Discounts", icon: Percent, phase: 4 },
-		],
-	},
-	{
-		id: "payments",
-		label: "Payments",
-		items: [
 			{
 				id: "payment-intents",
 				label: "Payment Intents",
@@ -75,25 +74,27 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: Wallet,
 				phase: 3,
 			},
-		],
-	},
-	{
-		id: "billing",
-		label: "Billing",
-		items: [
 			{ id: "subscriptions", label: "Subscriptions", icon: Repeat, phase: 5 },
 			{ id: "invoices", label: "Invoices", icon: FileText, phase: 5 },
 			{ id: "checkout", label: "Checkout", icon: ShoppingCart, phase: 5 },
 			{ id: "usage", label: "Usage", icon: Gauge, phase: 5 },
 			{ id: "benefits", label: "Benefits", icon: Gift, phase: 5 },
+			{ id: "events", label: "Events", icon: ListTree, phase: 3 },
+			{ id: "webhooks", label: "Webhooks", icon: Webhook, phase: 3 },
+			{
+				id: "api-reference",
+				label: "API Reference",
+				icon: BookOpen,
+				phase: 9,
+			},
 		],
 	},
 	{
+		// The running system rather than the API surface: what it did and what
+		// it is doing.
 		id: "system",
 		label: "System",
 		items: [
-			{ id: "events", label: "Events", icon: ListTree, phase: 3 },
-			{ id: "webhooks", label: "Webhooks", icon: Webhook, phase: 3 },
 			{ id: "logs", label: "Logs", icon: ScrollText, phase: 3 },
 			{ id: "jobs", label: "Jobs", icon: Search, phase: 6 },
 		],
