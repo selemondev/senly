@@ -19,6 +19,9 @@ import {
 	DATABASE_ERROR_STATUS,
 	StudioDatabaseError,
 } from "../lanes/database/errors";
+import type { DomainRoute } from "../lanes/domain";
+import { DOMAIN_LANE_BASE, matchDomainRoute } from "../lanes/domain";
+import { DOMAIN_ERROR_STATUS } from "../lanes/domain/errors";
 import type { ReferenceLane } from "../lanes/reference";
 import {
 	REFERENCE_APP_BASE,
@@ -34,8 +37,10 @@ import type { HandshakeInfo } from "./handshake";
 import { createStudioGuard, studioOriginAllowlist } from "./security";
 import type { StudioGuard } from "./security";
 import { renderShellPage } from "./shell";
+import { createShellAssets } from "./shell-bundle";
+import type { ShellAssets } from "./shell-bundle";
 import { createReferenceAssets } from "./static";
-import type { ReferenceAssets } from "./static";
+import type { ReferenceAssets, StaticAssets } from "./static";
 
 export { buildHandshake } from "./handshake";
 export type { HandshakeInfo } from "./handshake";
@@ -61,21 +66,36 @@ export const startStudioConnector = async (options: {
 	 * when it has not been built yet.
 	 */
 	referenceAssets?: ReferenceAssets | undefined;
+	/**
+	 * Root of the studio shell's built bundle, served at the connector's
+	 * root path. Defaults to the bundle shipped beside this package, and
+	 * falls back to the environment-banner page until it has been built.
+	 * A path rather than a whole mount, because the page it falls back to is
+	 * always this connector's own banner shell.
+	 */
+	shellRoot?: string | undefined;
+	/** Absent when the instance's context could not be reached. */
+	domain?: DomainRoute[] | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
 	const allowedOrigins = studioOriginAllowlist(options.port);
-	const guard = createStudioGuard(options.token, allowedOrigins);
-	const shellHtml = renderShellPage(options.handshake);
+	// Built once at boot, not per request: the guard, the banner page and both
+	// asset mounts are fixed for the life of this connector.
+	const ctx: HandleContext = {
+		guard: createStudioGuard(options.token, allowedOrigins),
+		allowedOrigins,
+		handshake: options.handshake,
+		database: options.database ?? null,
+		domain: options.domain ?? null,
+		reference: options.reference ?? null,
+		referenceAssets: options.referenceAssets ?? createReferenceAssets(),
+		shellAssets: createShellAssets({
+			root: options.shellRoot,
+			shellHtml: renderShellPage(options.handshake),
+		}),
+	};
 
 	const server = createServer((request, response) => {
-		handle(request, response, {
-			guard,
-			allowedOrigins,
-			shellHtml,
-			handshake: options.handshake,
-			database: options.database ?? null,
-			reference: options.reference ?? null,
-			referenceAssets: options.referenceAssets ?? createReferenceAssets(),
-		});
+		handle(request, response, ctx);
 	});
 
 	await new Promise<void>((resolve, reject) => {
@@ -110,9 +130,10 @@ export const startStudioConnector = async (options: {
 type HandleContext = {
 	guard: StudioGuard;
 	allowedOrigins: string[];
-	shellHtml: string;
+	shellAssets: ShellAssets;
 	handshake: HandshakeInfo;
 	database: DatabaseLane | null;
+	domain: DomainRoute[] | null;
 	reference: ReferenceLane | null;
 	referenceAssets: ReferenceAssets;
 };
@@ -155,12 +176,8 @@ const handle = (
 
 	const url = new URL(request.url ?? "/", "http://127.0.0.1");
 
-	if (url.pathname === "/") {
-		respond(response, 200, ctx.shellHtml, {
-			"content-type": "text/html; charset=utf-8",
-		});
-		return;
-	}
+	// `/` is NOT handled here: it is the shell bundle's index, served by the
+	// root static mount at the bottom of this function.
 
 	if (url.pathname === "/api/studio/handshake") {
 		const verdict = ctx.guard.authorize({
@@ -209,6 +226,17 @@ const handle = (
 	}
 
 	if (
+		url.pathname === DOMAIN_LANE_BASE ||
+		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
+	) {
+		// The lane owns its own url shapes, query parsing and error
+		// translation; `serveDomain` matches the request against its route
+		// table and answers every failure itself.
+		void serveDomain(request, response, url, ctx, corsOrigin);
+		return;
+	}
+
+	if (
 		url.pathname === REFERENCE_APP_BASE ||
 		url.pathname.startsWith(`${REFERENCE_APP_BASE}/`)
 	) {
@@ -217,11 +245,109 @@ const handle = (
 		// would only stop the reference from ever loading. The bundle is the
 		// same public asset every install ships; the token guard stays on the
 		// `/api/studio/**` lanes, which is what exposes instance data.
-		void serveReferenceAsset(request, response, url, ctx);
+		void serveAsset(request, response, url, ctx.referenceAssets);
 		return;
 	}
 
-	respond(response, 404, "not found", { "content-type": "text/plain" });
+	if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+		// Api traffic bottoms out BEFORE the root mount: the shell's SPA
+		// fallback answers html for any unmatched path, and a client fetching
+		// a route that does not exist has to read a json 404 rather than a
+		// page it cannot parse.
+		respond(
+			response,
+			404,
+			JSON.stringify({
+				code: "unknown_route",
+				message: `no studio route answers ${url.pathname}.`,
+			}),
+			{ "content-type": "application/json" },
+		);
+		return;
+	}
+
+	// Everything left is the shell: `/`, its hashed assets, and its client
+	// routes. Unauthenticated for the same reason `/reference/**` is — a
+	// browser loading a document cannot attach `x-studio-token`.
+	void serveAsset(request, response, url, ctx.shellAssets);
+};
+
+/**
+ * Answer a domain-lane request. The lane's route table owns path matching,
+ * query parsing and error mapping, so this only enforces the guard and the
+ * read-only method, then serializes what the route returns.
+ */
+const serveDomain = async (
+	request: IncomingMessage,
+	response: ServerResponse,
+	url: URL,
+	ctx: HandleContext,
+	corsOrigin: string | null,
+): Promise<void> => {
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+	};
+	// Echo the allowlisted origin on errors too, or the UI cannot read them.
+	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+
+	const verdict = ctx.guard.authorize({
+		headers: { get: (name: string) => headerGet(request.headers, name) },
+		url: url.href,
+	});
+	if (!verdict.ok) {
+		respond(
+			response,
+			verdict.status,
+			JSON.stringify({ error: verdict.reason }),
+			headers,
+		);
+		return;
+	}
+
+	const routes = ctx.domain;
+	if (routes === null) {
+		respond(
+			response,
+			DOMAIN_ERROR_STATUS.domain_unavailable,
+			JSON.stringify({
+				code: "domain_unavailable",
+				message:
+					"this connector was started without a domain lane, so no senly objects can be read.",
+			}),
+			headers,
+		);
+		return;
+	}
+
+	if (request.method !== "GET") {
+		respond(
+			response,
+			405,
+			JSON.stringify({
+				code: "invalid_query",
+				message: `the domain lane is read-only; ${request.method ?? "that method"} is not allowed.`,
+			}),
+			headers,
+		);
+		return;
+	}
+
+	const route = matchDomainRoute(routes, url);
+	if (route === null) {
+		respond(
+			response,
+			404,
+			JSON.stringify({
+				code: "unknown_route",
+				message: `no domain route answers ${url.pathname}.`,
+			}),
+			headers,
+		);
+		return;
+	}
+
+	const result = await route.handle(url);
+	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
 const readDatabase = async (
@@ -402,11 +528,12 @@ const serveReference = async (
 	}
 };
 
-const serveReferenceAsset = async (
+/** Answers for both static mounts: the shell at `/` and `/reference/`. */
+const serveAsset = async (
 	request: IncomingMessage,
 	response: ServerResponse,
 	url: URL,
-	ctx: HandleContext,
+	assets: StaticAssets,
 ): Promise<void> => {
 	if (request.method !== "GET" && request.method !== "HEAD") {
 		respond(response, 405, "method not allowed", {
@@ -418,6 +545,6 @@ const serveReferenceAsset = async (
 
 	// node drops the body itself on a HEAD response while keeping the headers,
 	// so GET and HEAD share one path here.
-	const asset = await ctx.referenceAssets.serve(url.pathname);
+	const asset = await assets.serve(url.pathname);
 	respond(response, asset.status, asset.body, asset.headers);
 };
