@@ -184,6 +184,8 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 					body: {} as ProductCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a product",
+					tags: ["Products"],
 					description: "Create a new product.",
 					requestBody: {
 						content: {
@@ -451,6 +453,8 @@ export const retrieveProduct = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a product",
+					tags: ["Products"],
 					description: "Retrieve a product by its ID.",
 					parameters: [
 						{
@@ -546,6 +550,8 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					body: {} as ProductUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a product",
+					tags: ["Products"],
 					description:
 						"Update an existing product. Only the provided fields will be updated.",
 					parameters: [
@@ -897,6 +903,8 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Delete a product",
+					tags: ["Products"],
 					description:
 						"Delete a product. A product can only be deleted if it has no active prices.",
 					parameters: [
@@ -1084,6 +1092,8 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 					query: {} as ProductListRequest,
 				},
 				openapi: openapi({
+					summary: "List products",
+					tags: ["Products"],
 					description:
 						"List all products, with optional filtering and cursor-based pagination.",
 					parameters: [
