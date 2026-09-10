@@ -51,6 +51,8 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve an event",
+					tags: ["Events"],
 					description:
 						"Retrieve an event by its ID. Events are created when actions happen " +
 						"in your application (e.g. a payment intent succeeds, a subscription is created). " +
@@ -125,6 +127,8 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 					query: {} as EventListRequest,
 				},
 				openapi: openapi({
+					summary: "List events",
+					tags: ["Events"],
 					description:
 						"List events with optional filtering by type, object type, and object ID. " +
 						"Events are returned in reverse chronological order (newest first). " +
@@ -312,6 +316,8 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 					query: {} as z.infer<typeof streamEventsQuerySchema>,
 				},
 				openapi: openapi({
+					summary: "Stream events",
+					tags: ["Events"],
 					description:
 						"Stream live Senly runtime events over Server-Sent Events.",
 					parameters: [
