@@ -23,8 +23,8 @@ import type {
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
-import { pickFreePort } from "../src/server/ports";
 import { generatePairingToken } from "../src/server/security";
+import { bootOnFreePort } from "./support/free-port";
 
 const servers: Array<() => Promise<void>> = [];
 
@@ -115,19 +115,20 @@ const boot = async (
 	database?: DatabaseLane,
 ): Promise<{ url: string; token: string }> => {
 	const token = generatePairingToken();
-	const port = await pickFreePort();
-	const server = await startStudioConnector({
-		port,
-		token,
-		handshake: buildHandshake({
-			connectorVersion: "0.0.0",
-			apiVersion: "2026-08-27",
-			appName: "database-routes-test",
-			nodeEnv: "development",
-			readOnly: true,
+	const server = await bootOnFreePort((port) =>
+		startStudioConnector({
+			port,
+			token,
+			handshake: buildHandshake({
+				connectorVersion: "0.0.0",
+				apiVersion: "2026-08-27",
+				appName: "database-routes-test",
+				nodeEnv: "development",
+				readOnly: true,
+			}),
+			database,
 		}),
-		database,
-	});
+	);
 	servers.push(server.stop);
 	return { url: server.url, token };
 };
