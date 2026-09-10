@@ -43,8 +43,11 @@ const testContext = {
 
 type Operation = {
 	operationId: string;
+	summary?: string;
+	description?: string;
 	tags?: string[];
 	parameters?: { name: string; in: string }[];
+	requestBody?: unknown;
 	responses?: Record<string, unknown>;
 };
 
@@ -169,6 +172,43 @@ describe("buildOpenApiDocument", () => {
 		expect(pathItem(document, "/customers/{id}").get?.operationId).toBe(
 			"retrieveCustomer",
 		);
+	});
+
+	test("carries the endpoint's openapi metadata through verbatim", () => {
+		const declared = Object.values(getRouterEndpoints(testContext)).find(
+			(endpoint) =>
+				typeof endpoint === "function" &&
+				"options" in endpoint &&
+				// SAFETY: endpoint options are the better-call options object.
+				(endpoint.options as { operationId?: string }).operationId ===
+					"createCheckoutSession",
+		);
+
+		expect(declared).toBeDefined();
+		// SAFETY: guarded above; the endpoint declares `metadata.openapi`.
+		const source = (
+			declared as {
+				options: {
+					metadata: {
+						openapi: {
+							summary: string;
+							description: string;
+							requestBody: unknown;
+							responses: Record<string, unknown>;
+						};
+					};
+				};
+			}
+		).options.metadata.openapi;
+		const emitted = pathItem(document, "/checkout/sessions").post;
+
+		expect(emitted?.summary).toBe(source.summary);
+		expect(emitted?.description).toBe(source.description);
+		// Deep equality covers the media-type `example` payloads, which the
+		// reference playground renders as the pre-filled request body.
+		expect(emitted?.requestBody).toEqual(source.requestBody);
+		expect(emitted?.responses).toEqual(source.responses);
+		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
 	test("tags every operation and mirrors those tags at the top level", () => {
