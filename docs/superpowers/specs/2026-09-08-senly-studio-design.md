@@ -407,8 +407,13 @@ Browser → https://studio.senly.app        (hosted UI — our domain)
   │  session-bound: pairing token issued by the local connector
   │  cross-origin fetch to https://127.0.0.1:<port> (see security)
   ▼
-senly studio  (bin from @senly/studio — the LOCAL CONNECTOR)
-  │  discovers senly.config.{ts,js,json} (cwd → parent walk), loads via tsx
+senly studio [instance-path]  (bin from @senly/studio — the LOCAL CONNECTOR)
+  │  imports the APPLICATION'S OWN MODULE (default ./src/senly.ts, or a
+  │  positional path / --instance <file>) and finds the constructed senly
+  │  instance by shape: an export with both `options.database` and `handler`
+  │  — the same resolution the Senly schema CLI's --instance uses. There is
+  │  NO senly.config.* file, ever: the developer's code where they call
+  │  createSenly is the single source of truth, imported under SENLY_STUDIO=1.
   │  flags: --port --host(127.0.0.1) --no-open --read-only
   ▼
 Connector — in-process Bun/Hono server, free port range 4983-4993
