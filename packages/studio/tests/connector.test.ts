@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
-import { PORT_RANGE_MIN } from "../src/server/ports";
+import { pickFreePort } from "../src/server/ports";
 import { generatePairingToken } from "../src/server/security";
 
 const servers: Array<() => Promise<void>> = [];
@@ -14,7 +14,8 @@ afterEach(async () => {
 // Sharing one port lets fetch's keep-alive pool hand a later test the socket
 // it opened against the previous (now-stopped) server, which undici surfaces
 // as UND_ERR_SOCKET; distinct ports mean distinct origins and fresh sockets.
-let nextPort = PORT_RANGE_MIN;
+// Probing for a free one (rather than counting up from the range floor) also
+// keeps the suite green while a developer runs their own connector.
 
 const bootConnector = async (
 	readOnly = false,
@@ -29,7 +30,7 @@ const bootConnector = async (
 		readOnly,
 	});
 	const server = await startStudioConnector({
-		port: nextPort++,
+		port: await pickFreePort(),
 		token,
 		handshake,
 	});
