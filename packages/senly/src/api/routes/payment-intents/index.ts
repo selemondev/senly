@@ -352,6 +352,31 @@ const recoverPaymentIntentInitiationFailure = async (
 	);
 };
 
+const paymentIntentExample = {
+	id: "pi_01923f3a-7c2e-7000-8000-000000000050",
+	object: "payment_intent",
+	amount: 250000,
+	currency: "KES",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	phone_number: "+254712345678",
+	provider: "DARAJA",
+	status: "REQUIRES_CONFIRMATION",
+	provider_transaction_id: null,
+	provider_metadata: null,
+	idempotency_key: null,
+	description: "Growth plan for August",
+	subscription_id: null,
+	invoice_id: null,
+	last_error: null,
+	metadata: {
+		order_id: "ord_8842",
+	},
+	created_at: 1756290000,
+	updated_at: null,
+	completed_at: null,
+	canceled_at: null,
+};
+
 export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/payment_intents",
@@ -365,6 +390,8 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentIntentCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a payment intent",
+					tags: ["Payment Intents"],
 					description:
 						"Create a payment intent to initiate a mobile money payment. " +
 						"The payment intent starts in REQUIRES_CONFIRMATION status and must be " +
@@ -430,6 +457,17 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									amount: 250000,
+									currency: "KES",
+									phone_number: "+254712345678",
+									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+									provider: "DARAJA",
+									description: "Growth plan for August",
+									metadata: {
+										order_id: "ord_8842",
+									},
+								},
 							},
 						},
 					},
@@ -440,6 +478,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentResponseOpenApiSchema,
+									example: paymentIntentExample,
 								},
 							},
 						},
@@ -769,6 +808,8 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a payment intent",
+					tags: ["Payment Intents"],
 					description:
 						"Retrieve a payment intent by its ID. Returns the full payment intent " +
 						"object including current status, provider details, and any errors.",
@@ -779,6 +820,13 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentResponseOpenApiSchema,
+									example: {
+										...paymentIntentExample,
+										status: "SUCCEEDED",
+										provider_transaction_id: "SFJ4X2K9QW",
+										updated_at: 1756293600,
+										completed_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -856,6 +904,8 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentIntentUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a payment intent",
+					tags: ["Payment Intents"],
 					description:
 						"Update a payment intent. Only payment intents with status " +
 						"REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED can be updated. " +
@@ -890,6 +940,10 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									amount: 300000,
+									description: "Growth plan for August (revised)",
+								},
 							},
 						},
 					},
@@ -900,6 +954,12 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentResponseOpenApiSchema,
+									example: {
+										...paymentIntentExample,
+										amount: 300000,
+										description: "Growth plan for August (revised)",
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1111,6 +1171,8 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 					query: {} as PaymentIntentListRequest,
 				},
 				openapi: openapi({
+					summary: "List payment intents",
+					tags: ["Payment Intents"],
 					description:
 						"List payment intents with optional filtering by customer and status. " +
 						"Results are sorted by creation date descending and support cursor-based pagination.",
@@ -1176,6 +1238,12 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentListResponseOpenApiSchema,
+									example: {
+										object: "list",
+										data: [paymentIntentExample],
+										has_more: false,
+										url: "/v1/payment_intents",
+									},
 								},
 							},
 						},
@@ -1284,6 +1352,8 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentIntentConfirmRequest,
 				},
 				openapi: openapi({
+					summary: "Confirm a payment intent",
+					tags: ["Payment Intents"],
 					description:
 						"Confirm a payment intent and trigger the mobile money STK push to the customer's phone. " +
 						"The payment intent must be in REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED status. " +
@@ -1304,6 +1374,9 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									phone_number: "+254712345678",
+								},
 							},
 						},
 					},
@@ -1315,6 +1388,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentResponseOpenApiSchema,
+									example: {
+										...paymentIntentExample,
+										status: "PROCESSING",
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1571,6 +1649,8 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 					body: {} as PaymentIntentCancelRequest,
 				},
 				openapi: openapi({
+					summary: "Cancel a payment intent",
+					tags: ["Payment Intents"],
 					description:
 						"Cancel a payment intent. Payment intents can be canceled from " +
 						"REQUIRES_CONFIRMATION, REQUIRES_ACTION, PROCESSING, or FAILED status. " +
@@ -1590,6 +1670,9 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									cancellation_reason: "requested_by_customer",
+								},
 							},
 						},
 					},
@@ -1601,6 +1684,12 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: paymentIntentResponseOpenApiSchema,
+									example: {
+										...paymentIntentExample,
+										status: "CANCELED",
+										updated_at: 1756293600,
+										canceled_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1786,6 +1875,8 @@ export const receiveDarajaCallback = (rateLimiter: RateLimiters) =>
 			metadata: {
 				SERVER_ONLY: true,
 				openapi: openapi({
+					summary: "Receive a Daraja callback",
+					tags: ["Payment Intents"],
 					description: "Receive asynchronous Daraja callback payloads.",
 					responses: {
 						"200": {
