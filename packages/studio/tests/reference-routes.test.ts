@@ -25,13 +25,13 @@ import type {
 	OpenApiDocument,
 } from "../src/lanes/reference/contract";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
-import { pickFreePort } from "../src/server/ports";
 import { generatePairingToken } from "../src/server/security";
 import {
 	createReferenceAssets,
 	REFERENCE_BUILD_COMMAND,
 } from "../src/server/static";
 import type { ReferenceAssets } from "../src/server/static";
+import { bootOnFreePort } from "./support/free-port";
 
 const servers: Array<() => Promise<void>> = [];
 const temporaryRoots: string[] = [];
@@ -75,20 +75,21 @@ const boot = async (options: {
 	referenceAssets?: ReferenceAssets;
 }): Promise<{ url: string; token: string }> => {
 	const token = generatePairingToken();
-	const port = await pickFreePort();
-	const server = await startStudioConnector({
-		port,
-		token,
-		handshake: buildHandshake({
-			connectorVersion: "0.0.0",
-			apiVersion: "2026-08-27",
-			appName: "reference-routes-test",
-			nodeEnv: "development",
-			readOnly: true,
+	const server = await bootOnFreePort((port) =>
+		startStudioConnector({
+			port,
+			token,
+			handshake: buildHandshake({
+				connectorVersion: "0.0.0",
+				apiVersion: "2026-08-27",
+				appName: "reference-routes-test",
+				nodeEnv: "development",
+				readOnly: true,
+			}),
+			reference: options.reference,
+			referenceAssets: options.referenceAssets,
 		}),
-		reference: options.reference,
-		referenceAssets: options.referenceAssets,
-	});
+	);
 	servers.push(server.stop);
 	return { url: server.url, token };
 };
