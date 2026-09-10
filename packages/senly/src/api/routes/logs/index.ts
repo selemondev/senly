@@ -46,6 +46,8 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 					query: {} as z.infer<typeof streamLogsQuerySchema>,
 				},
 				openapi: openapi({
+					summary: "Stream logs",
+					tags: ["Logs"],
 					description:
 						"Stream redacted runtime log records over Server-Sent Events. " +
 						"On connect, recent buffered records are replayed (after " +
