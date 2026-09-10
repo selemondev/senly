@@ -46,6 +46,8 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as LicenseKeyValidateRequest },
 				openapi: openapi({
+					summary: "Validate a license key",
+					tags: ["License Keys"],
 					description:
 						"Validate a license key. Returns a structured result (never the " +
 						"full key). Invalid/revoked/disabled/expired keys return " +
@@ -193,6 +195,8 @@ export const retrieveLicenseKey = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a license key",
+					tags: ["License Keys"],
 					description: "Retrieve a license key by its ID (management).",
 					responses: {
 						"200": {
@@ -231,6 +235,8 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as LicenseKeyListRequest },
 				openapi: openapi({
+					summary: "List license keys",
+					tags: ["License Keys"],
 					description:
 						"List license keys, optionally filtered by customer/status.",
 					responses: {
@@ -282,6 +288,8 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as LicenseKeyUpdateRequest },
 				openapi: openapi({
+					summary: "Update a license key",
+					tags: ["License Keys"],
 					description:
 						"Update a license key (merchant management). Change status " +
 						"(disable/enable/revoke) and/or limits and expiry. Revoked keys " +
@@ -393,6 +401,8 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "List license key activations",
+					tags: ["License Keys"],
 					description:
 						"List a license key's active (non-deactivated) activations.",
 					responses: {
@@ -436,6 +446,8 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			metadata: {
 				openapi: openapi({
+					summary: "Deactivate a license key activation",
+					tags: ["License Keys"],
 					description:
 						"Deactivate (soft-delete) an activation, freeing an activation " +
 						"slot for the license key.",
