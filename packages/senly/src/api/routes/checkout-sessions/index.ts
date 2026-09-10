@@ -593,9 +593,9 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+										$ref: "#/components/schemas/CheckoutSession",
 									},
-									example: checkoutSessionPublicExample,
+									example: checkoutSessionExample,
 								},
 							},
 						},
@@ -697,9 +697,9 @@ export const retrieveCheckoutSessionByPublicToken = (
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSession",
+										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
 									},
-									example: checkoutSessionExample,
+									example: checkoutSessionPublicExample,
 								},
 							},
 						},
