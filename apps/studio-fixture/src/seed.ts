@@ -1089,6 +1089,11 @@ const main = async () => {
 	await seedWebhookEndpoints();
 	await seedWebhookDeliveries();
 
+	// Studio's table list shows `pg_class.reltuples`, which stays at -1 until
+	// the planner has seen the table — without this every freshly seeded table
+	// would report an unknown row count.
+	await pool.query("analyze");
+
 	console.log("\nseeded rows");
 	for (const table of SEEDED_TABLES) {
 		const counted = await pool.query<{ total: number }>(
