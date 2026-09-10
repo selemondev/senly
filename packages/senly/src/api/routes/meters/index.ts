@@ -57,6 +57,8 @@ export const createMeter = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as MeterCreate },
 				openapi: openapi({
+					summary: "Create a meter",
+					tags: ["Meters"],
 					description: "Create a usage meter.",
 					responses: responses("Meter created", "201"),
 				}),
@@ -77,6 +79,8 @@ export const retrieveMeter = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a meter",
+					tags: ["Meters"],
 					description: "Retrieve a usage meter.",
 					responses: responses("Meter retrieved"),
 				}),
@@ -103,6 +107,8 @@ export const updateMeter = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as MeterUpdate },
 				openapi: openapi({
+					summary: "Update a meter",
+					tags: ["Meters"],
 					description: "Update a usage meter.",
 					responses: responses("Meter updated"),
 				}),
@@ -130,6 +136,8 @@ export const listMeters = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as MeterList },
 				openapi: openapi({
+					summary: "List meters",
+					tags: ["Meters"],
 					description: "List usage meters.",
 					responses: responses("Meters listed"),
 				}),
@@ -160,6 +168,8 @@ export const getMeterUsage = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as MeterUsageQuery },
 				openapi: openapi({
+					summary: "Retrieve meter usage",
+					tags: ["Meters"],
 					description: "Calculate customer usage and available credits.",
 					responses: responses("Meter usage calculated"),
 				}),
@@ -194,6 +204,8 @@ export const createMeterEvent = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as UsageEventCreate },
 				openapi: openapi({
+					summary: "Create a meter event",
+					tags: ["Meters"],
 					description: "Record an idempotent meter event.",
 					responses: responses("Meter event recorded", "201"),
 				}),
@@ -214,6 +226,8 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 			params: usageEventRetrieveSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a meter event",
+					tags: ["Meters"],
 					description: "Retrieve a meter event.",
 					responses: responses("Meter event retrieved"),
 				}),
@@ -242,6 +256,8 @@ export const listMeterEvents = (r: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as UsageEventList },
 				openapi: openapi({
+					summary: "List meter events",
+					tags: ["Meters"],
 					description: "List meter events.",
 					responses: responses("Meter events listed"),
 				}),
