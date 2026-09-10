@@ -74,7 +74,7 @@
     "profile:core": "bun run profile:build && node --expose-gc ./benchmark-results/profile-1600.js",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts src/harness/tests",
+    "test": "vitest run --config ../../vitest.config.ts src",
     "check": "bun run lint && bun run typecheck && bun run test",
     "pack:dry-run": "bun pm pack --dry-run",
     "publish:dry-run": "bun publish --dry-run",
