@@ -1,6 +1,6 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError } from "@senly/errors";
-import { isDevelopment } from "@senly/std-env";
+import { isDevelopment, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
 
@@ -146,34 +146,38 @@ export const init = async <Options extends SenlyOptions>(
 		baseURL: ctx.baseURL,
 		tunnelURL: ctx.tunnelURL,
 	});
-	createWorkers({
-		context: runtimeCtx,
-		connection: queueConnection,
-		prefix: "senly",
-		adapter: runtimeCtx.adapter,
-		internalAdapter: ctx.internalAdapter,
-		apiVersion: ctx.version as ApiVersion,
-		darajaClient,
-		breakers: createProviderCircuitBreakers(),
-		queues: internalQueues,
-		webhookSecret: ctx.secret,
-		emailAdapter: options.email as EmailAdapter | undefined,
-	});
+	// Studio connectors observe but never operate: workers and repeatable
+	// schedulers belong to the host app's process (spec section D, rule 3).
+	if (!isStudioRun()) {
+		createWorkers({
+			context: runtimeCtx,
+			connection: queueConnection,
+			prefix: "senly",
+			adapter: runtimeCtx.adapter,
+			internalAdapter: ctx.internalAdapter,
+			apiVersion: ctx.version as ApiVersion,
+			darajaClient,
+			breakers: createProviderCircuitBreakers(),
+			queues: internalQueues,
+			webhookSecret: ctx.secret,
+			emailAdapter: options.email as EmailAdapter | undefined,
+		});
 
-	// Register the recurring/repeatable job schedulers (dunning, refund, ledger
-	// conservation, benefit-fulfillment sweeps, …) once the workers that consume
-	// them exist. Previously this only ran in tests, so none of the scheduled
-	// sweeps fired at runtime. `upsertJobScheduler` is idempotent, so re-running
-	// init re-upserts harmlessly (no double-registration). Best-effort: a Redis
-	// hiccup here must not tear down workers that already started successfully —
-	// the schedulers self-heal on the next boot.
-	try {
-		await registerScheduledJobs(internalQueues);
-	} catch (error) {
-		ctx.logger.error(
-			error instanceof Error ? error : new Error(String(error)),
-			{ details: { operation: "register_scheduled_jobs" } },
-		);
+		// Register the recurring/repeatable job schedulers (dunning, refund, ledger
+		// conservation, benefit-fulfillment sweeps, …) once the workers that consume
+		// them exist. Previously this only ran in tests, so none of the scheduled
+		// sweeps fired at runtime. `upsertJobScheduler` is idempotent, so re-running
+		// init re-upserts harmlessly (no double-registration). Best-effort: a Redis
+		// hiccup here must not tear down workers that already started successfully —
+		// the schedulers self-heal on the next boot.
+		try {
+			await registerScheduledJobs(internalQueues);
+		} catch (error) {
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{ details: { operation: "register_scheduled_jobs" } },
+			);
+		}
 	}
 
 	return ctx as PaymentContext<Options>;

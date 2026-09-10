@@ -1,0 +1,141 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { StudioInstanceError } from "../src/server/instance";
+import {
+	launchStudio,
+	parseStudioFlags,
+	StudioFlagError,
+} from "../src/server/launch";
+
+const sandboxes: string[] = [];
+
+const makeDir = async (): Promise<string> => {
+	const dir = join(
+		tmpdir(),
+		`senly-studio-launch-${process.pid}-${Math.random().toString(36).slice(2)}`,
+	);
+	await mkdir(dir, { recursive: true });
+	sandboxes.push(dir);
+	return dir;
+};
+
+afterEach(async () => {
+	await Promise.all(
+		sandboxes
+			.splice(0)
+			.map((dir) => rm(dir, { recursive: true, force: true }).catch(() => {})),
+	);
+});
+
+describe("parseStudioFlags", () => {
+	it("parses a positional instance path plus flags", () => {
+		const flags = parseStudioFlags([
+			"./src/app.ts",
+			"--port",
+			"4990",
+			"--read-only",
+			"--no-open",
+		]);
+		expect(flags).toEqual({
+			instancePath: "./src/app.ts",
+			port: 4990,
+			host: undefined,
+			open: false,
+			readOnly: true,
+		});
+	});
+
+	it("treats --instance like a positional and lets the positional win", () => {
+		expect(parseStudioFlags(["--instance", "x.ts"]).instancePath).toBe("x.ts");
+		expect(
+			parseStudioFlags(["positional.ts", "--instance", "flag.ts"]).instancePath,
+		).toBe("positional.ts");
+	});
+
+	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
+		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
+		expect(() => parseStudioFlags(["--wat"])).toThrowError(
+			/usage: senly-studio \[instance-path\]/,
+		);
+		expect(() => parseStudioFlags(["--port", "abc"])).toThrowError(
+			StudioFlagError,
+		);
+		expect(() => parseStudioFlags(["a.ts", "b.ts"])).toThrowError(
+			StudioFlagError,
+		);
+	});
+});
+
+describe("launchStudio", () => {
+	it("boots the resolved instance and serves its handshake", async () => {
+		// 24983 sits outside the 4983-4993 studio range, where the connector
+		// tests bind in parallel test files, and below the OS ephemeral range,
+		// so no other socket can hold it.
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+		);
+		const env: NodeJS.ProcessEnv = {};
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const openedUrls: string[] = [];
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts"]),
+			cwd: dir,
+			env,
+			pickPort: async () => 24983,
+			openBrowser: async (url) => {
+				openedUrls.push(url);
+			},
+		});
+		try {
+			expect(env.SENLY_STUDIO).toBe("1");
+			expect(process.env.SENLY_STUDIO).toBe("1");
+			expect(session.handshake.appName).toBe("launch-test");
+			expect(
+				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
+			).toBe(true);
+			const page = await (await fetch(session.url)).text();
+			expect(page).toContain("launch-test");
+			expect(openedUrls).toEqual([session.url]);
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+
+		// The connector is gone: the next fetch either refuses or 404s.
+		const stopped = await fetch(session.url).then(
+			(response) => response.status === 404,
+			() => true,
+		);
+		expect(stopped).toBe(true);
+	});
+
+	it("rejects with the instance error when no module resolves", async () => {
+		const dir = await makeDir();
+		let caught: unknown;
+		try {
+			await launchStudio({
+				flags: parseStudioFlags([]),
+				cwd: dir,
+				env: {},
+				pickPort: async () => 4983,
+				openBrowser: async () => {},
+			});
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(StudioInstanceError);
+		expect(
+			caught instanceof Error && caught.message.includes("./src/senly.ts"),
+		).toBe(true);
+	});
+});
