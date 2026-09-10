@@ -1,0 +1,334 @@
+import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
+import { Kbd } from "@senly/ui/kbd";
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarFooter,
+	SidebarGroup,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarInset,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+	SidebarProvider,
+	SidebarTrigger,
+} from "@senly/ui/sidebar";
+import { Toaster } from "@senly/ui/toast";
+import { formatForDisplay } from "@tanstack/react-hotkeys";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
+import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { Moon, Search, Sun } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
+
+import type { Handshake } from "../lib/connector";
+import { useHandshake } from "../lib/queries";
+import { useTheme } from "../lib/theme";
+import { ActionHotkeys, useRegisterActions } from "./action-registry";
+import type { StudioAction } from "./action-registry";
+import { CommandPalette } from "./command-palette";
+import { ConnectionContext } from "./connection";
+import {
+	ConnectorErrorState,
+	ConnectorLoading,
+	NotPairedState,
+} from "./connection-states";
+import { NAV_GROUPS, routableNavItems } from "./nav";
+import { useSession } from "./session";
+import type { StudioSession } from "./session";
+// Hotkeys use the object form: the library's type-safe string union is too
+// large for TypeScript to carry through our own action types.
+const NAV_HOTKEYS: RawHotkey[] = [
+	{ key: "1", alt: true },
+	{ key: "2", alt: true },
+	{ key: "3", alt: true },
+	{ key: "4", alt: true },
+	{ key: "5", alt: true },
+	{ key: "6", alt: true },
+	{ key: "7", alt: true },
+	{ key: "8", alt: true },
+	{ key: "9", alt: true },
+];
+
+const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
+const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
+const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
+
+export const RootLayout = () => {
+	const { session, unpair } = useSession();
+	const { theme, toggleTheme } = useTheme();
+
+	if (session === null) {
+		return (
+			<BareFrame theme={theme} onToggleTheme={toggleTheme}>
+				<NotPairedState />
+			</BareFrame>
+		);
+	}
+
+	return (
+		<ConnectedShell
+			session={session}
+			onUnpair={unpair}
+			theme={theme}
+			onToggleTheme={toggleTheme}
+		/>
+	);
+};
+
+/** Chrome for the states where there is no connector identity to show yet. */
+const BareFrame = ({
+	children,
+	theme,
+	onToggleTheme,
+}: {
+	children: ReactNode;
+	theme: "light" | "dark";
+	onToggleTheme: () => void;
+}) => (
+	<div className="studio-bare">
+		<header className="studio-bare__header">
+			<span className="studio-brand">Senly Studio</span>
+			<ThemeButton theme={theme} onToggle={onToggleTheme} />
+		</header>
+		<main className="studio-bare__main">{children}</main>
+		<Toaster />
+	</div>
+);
+
+const ThemeButton = ({
+	theme,
+	onToggle,
+}: {
+	theme: "light" | "dark";
+	onToggle: () => void;
+}) => (
+	<Button
+		variant="ghost"
+		size="icon-sm"
+		onClick={onToggle}
+		aria-label={
+			theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+		}
+	>
+		{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+	</Button>
+);
+
+const ConnectedShell = ({
+	session,
+	onUnpair,
+	theme,
+	onToggleTheme,
+}: {
+	session: StudioSession;
+	onUnpair: () => void;
+	theme: "light" | "dark";
+	onToggleTheme: () => void;
+}) => {
+	const {
+		data: handshake,
+		error,
+		isPending,
+		refetch,
+	} = useHandshake(session.client);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const navigate = useNavigate();
+	const location = useLocation();
+
+	const actions = useMemo<StudioAction[]>(() => {
+		const list: StudioAction[] = [
+			{
+				id: "palette.open",
+				label: "Open command palette",
+				group: "Studio",
+				hotkey: PALETTE_HOTKEY,
+				keywords: ["command", "search"],
+				run: () => setPaletteOpen(true),
+			},
+			{
+				id: "theme.toggle",
+				label:
+					theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+				group: "Studio",
+				hotkey: THEME_HOTKEY,
+				keywords: ["dark", "light", "appearance"],
+				run: onToggleTheme,
+			},
+			{
+				id: "connector.refresh",
+				label: "Refresh connector status",
+				group: "Studio",
+				hotkey: REFRESH_HOTKEY,
+				keywords: ["reload", "handshake"],
+				run: () => {
+					void refetch();
+				},
+			},
+			{
+				id: "connector.unpair",
+				label: "Forget this pairing",
+				group: "Studio",
+				keywords: ["token", "re-pair", "sign out"],
+				run: onUnpair,
+			},
+		];
+
+		const routable = routableNavItems();
+		for (let index = 0; index < routable.length; index++) {
+			const item = routable[index];
+			if (item?.to === undefined) continue;
+			const to = item.to;
+			list.push({
+				id: `nav.${item.id}`,
+				label: `Go to ${item.label}`,
+				group: "Navigation",
+				hotkey: NAV_HOTKEYS[index],
+				run: () => {
+					void navigate({ to });
+				},
+			});
+		}
+		return list;
+	}, [theme, onToggleTheme, onUnpair, refetch, navigate]);
+
+	useRegisterActions(actions);
+
+	if (handshake === undefined) {
+		return (
+			<BareFrame theme={theme} onToggleTheme={onToggleTheme}>
+				{isPending ? (
+					<ConnectorLoading />
+				) : (
+					<ConnectorErrorState
+						error={error ?? new Error("The connector did not answer.")}
+						baseUrl={session.client.target}
+						onRetry={() => {
+							void refetch();
+						}}
+						onUnpair={onUnpair}
+					/>
+				)}
+			</BareFrame>
+		);
+	}
+
+	return (
+		<ConnectionContext.Provider value={{ client: session.client, handshake }}>
+			<SidebarProvider>
+				<Sidebar className="studio-sidebar">
+					<SidebarHeader className="studio-sidebar__header">
+						<span className="studio-brand">Senly Studio</span>
+						<span className="studio-sidebar__app">{handshake.appName}</span>
+					</SidebarHeader>
+					<SidebarContent>
+						{NAV_GROUPS.map((group) => (
+							<SidebarGroup key={group.id}>
+								{group.label === undefined ? null : (
+									<SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+								)}
+								<SidebarMenu>
+									{group.items.map((item) => {
+										const Icon = item.icon;
+										const to = item.to;
+										return (
+											<SidebarMenuItem key={item.id}>
+												<SidebarMenuButton
+													isActive={
+														to !== undefined && location.pathname === to
+													}
+													disabled={to === undefined}
+													title={
+														to === undefined
+															? `${item.label} lands in phase ${item.phase}`
+															: undefined
+													}
+													onClick={() => {
+														if (to !== undefined) void navigate({ to });
+													}}
+												>
+													<Icon size={15} aria-hidden="true" />
+													<span>{item.label}</span>
+													{to === undefined ? (
+														<Badge
+															variant="secondary"
+															className="studio-nav__phase"
+														>
+															P{item.phase}
+														</Badge>
+													) : null}
+												</SidebarMenuButton>
+											</SidebarMenuItem>
+										);
+									})}
+								</SidebarMenu>
+							</SidebarGroup>
+						))}
+					</SidebarContent>
+					<SidebarFooter className="studio-sidebar__footer">
+						<span>connector {handshake.connectorVersion}</span>
+						<span>api {handshake.apiVersion}</span>
+					</SidebarFooter>
+				</Sidebar>
+				<SidebarInset className="studio-main">
+					<EnvironmentBanner handshake={handshake} />
+					<header className="studio-header">
+						<SidebarTrigger />
+						<Button
+							variant="outline"
+							size="sm"
+							className="studio-header__palette"
+							onClick={() => setPaletteOpen(true)}
+						>
+							<Search size={14} aria-hidden="true" />
+							<span>Search actions</span>
+							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
+						</Button>
+						<div className="studio-header__spacer" />
+						{handshake.readOnly ? (
+							<Badge variant="secondary">read-only</Badge>
+						) : null}
+						<Badge
+							variant={
+								handshake.environment === "production"
+									? "destructive"
+									: "secondary"
+							}
+						>
+							{handshake.environment}
+						</Badge>
+						<ThemeButton theme={theme} onToggle={onToggleTheme} />
+					</header>
+					<main className="studio-content">
+						<Outlet />
+					</main>
+				</SidebarInset>
+			</SidebarProvider>
+			<CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+			<ActionHotkeys />
+			<Toaster />
+		</ConnectionContext.Provider>
+	);
+};
+
+/**
+ * Non-development environments get a persistent bar, not a badge: the review
+ * called out that a mislabelled environment is how someone edits production
+ * believing it is local.
+ */
+const EnvironmentBanner = ({ handshake }: { handshake: Handshake }) => {
+	if (handshake.environment === "development") return null;
+	return (
+		<div
+			className="studio-env-banner"
+			data-environment={handshake.environment}
+			role="status"
+		>
+			{handshake.environment === "production"
+				? `Connected to PRODUCTION — ${handshake.appName}`
+				: `Connected to a test environment — ${handshake.appName}`}
+		</div>
+	);
+};
