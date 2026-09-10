@@ -14,10 +14,18 @@ export type StudioFlags = {
 	host?: string;
 	open: boolean;
 	readOnly: boolean;
+	/**
+	 * Port of a local Vite dev server running the Studio UI from source. Set
+	 * it and the CLI prints a pairing URL for that server, so working on the
+	 * UI does not mean hand-splicing the run's token into a localhost URL.
+	 */
+	devUiPort?: number;
 };
 
+export const DEV_UI_DEFAULT_PORT = 4400;
+
 const USAGE =
-	"usage: senly-studio [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only]";
+	"usage: senly-studio [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only] [--dev-ui [port]]";
 
 export const parseStudioFlags = (args: string[]): StudioFlags => {
 	const flags: StudioFlags = { open: true, readOnly: false };
@@ -49,6 +57,16 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 			flags.open = false;
 		} else if (arg === "--read-only") {
 			flags.readOnly = true;
+		} else if (arg === "--dev-ui") {
+			// The port is optional, so the next argument is consumed only when it
+			// is a bare number — `--dev-ui ./app.ts` must keep the instance path.
+			const candidate = args[index + 1];
+			if (candidate !== undefined && /^\d+$/.test(candidate)) {
+				flags.devUiPort = Number.parseInt(candidate, 10);
+				index++;
+			} else {
+				flags.devUiPort = DEV_UI_DEFAULT_PORT;
+			}
 		} else if (arg.startsWith("-")) {
 			throw new StudioFlagError(`unknown flag '${arg}'. ${USAGE}`);
 		} else if (positionalPath === undefined) {
@@ -64,6 +82,8 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 export type StudioSession = {
 	url: string;
 	pairingUrl: string;
+	/** Pairing URL for a local dev-server UI; set only with `--dev-ui`. */
+	devPairingUrl?: string;
 	handshake: HandshakeInfo;
 	stop(): Promise<void>;
 };
@@ -140,13 +160,19 @@ export const launchStudio = async (input: {
 		database,
 	});
 	const url = server.url;
-	const pairingUrl = `https://studio.senly.app/#token=${token}&port=${port}`;
+	const fragment = `#token=${token}&port=${port}`;
+	const pairingUrl = `https://studio.senly.app/${fragment}`;
+	const devPairingUrl =
+		input.flags.devUiPort === undefined
+			? undefined
+			: `http://localhost:${input.flags.devUiPort}/${fragment}`;
 
-	if (input.flags.open) await input.openBrowser(url);
+	if (input.flags.open) await input.openBrowser(devPairingUrl ?? url);
 
 	return {
 		url,
 		pairingUrl,
+		devPairingUrl,
 		handshake,
 		stop: server.stop,
 	};
