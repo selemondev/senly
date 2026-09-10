@@ -1,0 +1,275 @@
+/**
+ * Raw-read access to whatever driver the app handed `createSenly`.
+ *
+ * A booted instance exposes no raw-SQL path: the adapter is model-typed and
+ * the payment context keeps no driver handle. The one thing that survives
+ * verbatim is `senly.options.database`, so the lane detects that object with
+ * the same predicates the SDK's own adapter router uses
+ * (packages/senly/src/db/adapters/get-adapter.ts).
+ *
+ * Every statement runs alone inside `begin read only` with a
+ * `statement_timeout`, on one connection. That makes the read path
+ * structurally incapable of writing — no flag to forget, no allowlist to keep
+ * in sync — and bounds a careless filter to the lane's budget.
+ *
+ * The kysely shapes are driven structurally (compiled raw queries, the
+ * dialect's own driver) rather than through an imported `Kysely`: studio must
+ * read the app's driver without pinning the app's kysely release.
+ */
+import { StudioDatabaseError, toDatabaseError } from "./errors";
+
+export type SqlExecutor = {
+	dialect: "postgres";
+	query<T>(text: string, params: readonly unknown[]): Promise<{ rows: T[] }>;
+	close?(): Promise<void>;
+};
+
+/** Per-statement budget. Long enough for a cold count, short enough to fail. */
+export const STATEMENT_TIMEOUT_MS = 5000;
+
+type QueryRows = { rows?: unknown[] };
+
+/** Runs one statement on an already-acquired connection. */
+type RunStatement = (
+	text: string,
+	params: readonly unknown[],
+) => Promise<QueryRows>;
+
+/** Acquires one connection, runs the callback, always releases. */
+type WithConnection = <T>(
+	run: (statement: RunStatement) => Promise<T>,
+) => Promise<T>;
+
+type PgClientLike = {
+	query(text: string, params?: readonly unknown[]): Promise<QueryRows>;
+	release(): void;
+};
+type PgPoolLike = { connect(): Promise<PgClientLike> };
+
+/**
+ * Shape-compatible with kysely's `CompiledQuery`. Drivers read `sql` and
+ * `parameters`; the raw node and query id ride along so an executor that
+ * inspects them behaves exactly as it would for `CompiledQuery.raw`.
+ */
+type CompiledQueryLike = {
+	sql: string;
+	parameters: readonly unknown[];
+	query: {
+		kind: "RawNode";
+		sqlFragments: readonly string[];
+		parameters: readonly unknown[];
+	};
+	queryId: { queryId: string };
+};
+
+type ConnectionLike = {
+	executeQuery(query: CompiledQueryLike): Promise<QueryRows>;
+};
+
+type KyselyLike = ConnectionLike & {
+	connection(): {
+		execute<T>(run: (connected: KyselyLike) => Promise<T>): Promise<T>;
+	};
+};
+
+type DriverLike = {
+	init?(): Promise<void>;
+	acquireConnection(): Promise<ConnectionLike>;
+	releaseConnection(connection: ConnectionLike): Promise<void>;
+	destroy?(): Promise<void>;
+};
+
+type DialectLike = { createDriver(): DriverLike };
+
+const compileRaw = (
+	sql: string,
+	parameters: readonly unknown[],
+): CompiledQueryLike => ({
+	sql,
+	parameters,
+	query: { kind: "RawNode", sqlFragments: [sql], parameters: [] },
+	queryId: { queryId: "senly-studio" },
+});
+
+/**
+ * A driver handle mid-detection: every member reads as `unknown`, so a probe
+ * has to prove a shape before anything is called.
+ */
+type DriverCandidate = Record<string, unknown>;
+
+const asCandidate = (value: unknown): DriverCandidate | null =>
+	// SAFETY: a non-null object viewed through a string index; every member
+	// still reads as `unknown` and is checked before it is used.
+	value instanceof Object ? (value as DriverCandidate) : null;
+
+const isPgPool = (database: DriverCandidate): database is PgPoolLike =>
+	typeof database.connect === "function";
+
+const isKyselyHolder = (
+	database: DriverCandidate,
+): database is { db: KyselyLike } => {
+	const kysely = asCandidate(database.db);
+	return (
+		kysely !== null &&
+		typeof kysely.executeQuery === "function" &&
+		typeof kysely.connection === "function"
+	);
+};
+
+const isDialectHolder = (
+	database: DriverCandidate,
+): database is { dialect: DialectLike } =>
+	typeof asCandidate(database.dialect)?.createDriver === "function";
+
+const isDialect = (database: DriverCandidate): database is DialectLike =>
+	typeof database.createDriver === "function";
+
+/**
+ * Wrap a connection provider so each statement is its own read-only,
+ * time-boxed transaction, with driver failures translated to lane errors.
+ */
+const readOnly = (
+	withConnection: WithConnection,
+	timeoutMs: number,
+): SqlExecutor["query"] => {
+	// `set local` takes a literal, not a bind parameter, so the budget is
+	// forced to an integer before it reaches the statement text.
+	const budget = Math.max(1, Math.floor(timeoutMs));
+	return async <T>(text: string, params: readonly unknown[]) => {
+		try {
+			return await withConnection(async (statement) => {
+				await statement("begin read only", []);
+				try {
+					// `set local` reverts with the transaction, so the budget
+					// never leaks onto a pooled connection the app reuses.
+					await statement(`set local statement_timeout = ${budget}`, []);
+					const result = await statement(text, params);
+					await statement("commit", []);
+					// SAFETY: `query<T>` is a caller-declared row shape; the
+					// driver returns whatever the statement selected, exactly as
+					// `pool.query<T>` does.
+					return { rows: (result.rows ?? []) as T[] };
+				} catch (error) {
+					await statement("rollback", []).catch(() => undefined);
+					throw error;
+				}
+			});
+		} catch (error) {
+			throw toDatabaseError(error);
+		}
+	};
+};
+
+const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor => ({
+	dialect: "postgres",
+	query: readOnly(async (run) => {
+		const client = await pool.connect();
+		try {
+			return await run((text, params) => client.query(text, params));
+		} finally {
+			client.release();
+		}
+	}, timeoutMs),
+});
+
+const kyselyExecutor = (
+	kysely: KyselyLike,
+	timeoutMs: number,
+): SqlExecutor => ({
+	dialect: "postgres",
+	query: readOnly(
+		(run) =>
+			// `connection()` pins one connection for the callback: without it the
+			// transaction and the statement could land on different sessions.
+			kysely
+				.connection()
+				.execute((connected) =>
+					run((text, params) =>
+						connected.executeQuery(compileRaw(text, params)),
+					),
+				),
+		timeoutMs,
+	),
+});
+
+const dialectExecutor = (
+	dialect: DialectLike,
+	timeoutMs: number,
+): SqlExecutor => {
+	const driver = dialect.createDriver();
+	let started: Promise<void> | null = null;
+	const start = (): Promise<void> =>
+		(started ??= Promise.resolve(driver.init?.()).then(() => undefined));
+
+	return {
+		dialect: "postgres",
+		query: readOnly(async (run) => {
+			await start();
+			const connection = await driver.acquireConnection();
+			try {
+				return await run((text, params) =>
+					connection.executeQuery(compileRaw(text, params)),
+				);
+			} finally {
+				await driver.releaseConnection(connection);
+			}
+		}, timeoutMs),
+		// The driver belongs to the lane, so the lane tears it down. Call this
+		// at connector shutdown: a dialect built over a pool the app also uses
+		// shares that pool, and kysely's driver ends it on destroy.
+		close: async () => {
+			if (started !== null) await driver.destroy?.();
+		},
+	};
+};
+
+const describe = (database: unknown): string => {
+	if (database === null) return "null";
+	if (database === undefined) return "undefined";
+	if (typeof database !== "object") return typeof database;
+	const name = database.constructor?.name;
+	return name === undefined || name === "Object"
+		? `an object with keys [${Object.keys(database).join(", ")}]`
+		: `a ${name} instance`;
+};
+
+/**
+ * Resolve a read-only SQL executor from `senly.options.database`, or explain
+ * why the explorer cannot read this instance. `timeoutMs` is the per-statement
+ * budget every read runs under.
+ */
+export const resolveSqlExecutor = (
+	database: unknown,
+	timeoutMs: number = STATEMENT_TIMEOUT_MS,
+): SqlExecutor => {
+	if (typeof database === "function") {
+		throw new StudioDatabaseError(
+			"no_sql_access",
+			"this app passed an adapter factory to `createSenly({ database })` (e.g. `drizzleAdapter(db)`), which keeps no driver on `senly.options.database` — Studio has nothing to read tables through. Pass a `pg` Pool or a Kysely dialect instead to use the database explorer.",
+		);
+	}
+
+	const candidate = asCandidate(database);
+	if (candidate !== null) {
+		// Same order as the SDK's adapter router: kysely shapes first, then the
+		// native pools, so studio reads through whatever it actually booted on.
+		if (isKyselyHolder(candidate))
+			return kyselyExecutor(candidate.db, timeoutMs);
+		if (isDialectHolder(candidate)) {
+			return dialectExecutor(candidate.dialect, timeoutMs);
+		}
+		if (isDialect(candidate)) return dialectExecutor(candidate, timeoutMs);
+		if (isPgPool(candidate)) return poolExecutor(candidate, timeoutMs);
+		if (typeof candidate.getConnection === "function") {
+			throw new StudioDatabaseError(
+				"unsupported_dialect",
+				"`senly.options.database` is a mysql2 pool; the database explorer reads postgres only. Everything else in Studio still works.",
+			);
+		}
+	}
+
+	throw new StudioDatabaseError(
+		"unsupported_dialect",
+		`Studio could not recognize \`senly.options.database\` (${describe(database)}). The database explorer reads a \`pg\` Pool, a Kysely instance (\`{ db }\`), or a Kysely dialect.`,
+	);
+};
