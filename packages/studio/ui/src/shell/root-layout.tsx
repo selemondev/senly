@@ -26,7 +26,7 @@ import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { Moon, Search, Settings, Sun } from "lucide-react";
+import { ArrowUpRight, Moon, Search, Settings, Sun } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -367,6 +367,13 @@ const ConnectedShell = ({
 														<Icon size={15} aria-hidden="true" />
 													)}
 													<span>{item.label}</span>
+													{item.external === true ? (
+														<ArrowUpRight
+															size={13}
+															aria-hidden="true"
+															className="studio-nav__external"
+														/>
+													) : null}
 													{to === undefined ? (
 														<Badge
 															variant="secondary"
