@@ -50,9 +50,17 @@ export const tableSearchSchema = z.object({
 	offset: z.coerce.number().int().min(0).catch(0),
 	sort: z.string().regex(SORT_PATTERN).optional().catch(undefined),
 	filter: z.preprocess(toFilterList, z.array(z.string())).catch([]),
+	/**
+	 * Which face of the table is on screen. It lives in the URL so a
+	 * structure view is shareable and survives a reload; the rows query
+	 * ignores it, so switching faces never refetches.
+	 */
+	view: z.enum(["data", "structure"]).catch("data"),
 });
 
 export type TableSearch = z.infer<typeof tableSearchSchema>;
+
+export type TableView = TableSearch["view"];
 
 /** The search a table link starts from: first page, no sort, no filters. */
 export const initialTableSearch = (schema: string): TableSearch => ({
@@ -60,6 +68,7 @@ export const initialTableSearch = (schema: string): TableSearch => ({
 	limit: ROWS_LIMIT_DEFAULT,
 	offset: 0,
 	filter: [],
+	view: "data",
 });
 
 export const encodeFilter = (filter: RowFilter): string => {
