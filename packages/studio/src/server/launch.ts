@@ -1,9 +1,8 @@
-import { DEFAULT_VERSION } from "@senly/core";
-
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
-import { resolveInstance } from "./instance";
+import { resolveInstance, StudioInstanceError } from "./instance";
+import type { ResolvedInstance } from "./instance";
 import { generatePairingToken } from "./security";
 
 export class StudioFlagError extends Error {}
@@ -68,6 +67,26 @@ export type StudioSession = {
 	stop(): Promise<void>;
 };
 
+// The booted instance carries its resolved api version in two places: an
+// explicit `options.version`, or — when the app set none — the default its own
+// @senly/core copy stamped onto `$schema.schemaVersion` at createSenly time
+// (packages/senly/src/init/base.ts). Studio's bundled @senly/core can be a
+// different release than the app's, so the fallback reads the imported
+// instance, never studio's own copy.
+type VersionedInstance = ResolvedInstance["instance"] & {
+	$schema?: { schemaVersion?: string };
+};
+
+const resolveApiVersion = (instance: VersionedInstance): string => {
+	const version = instance.options.version ?? instance.$schema?.schemaVersion;
+	if (version === undefined) {
+		throw new StudioInstanceError(
+			"Could not resolve the booted instance's api version: neither options.version nor $schema.schemaVersion is present.",
+		);
+	}
+	return version;
+};
+
 export const launchStudio = async (input: {
 	flags: StudioFlags;
 	cwd: string;
@@ -92,7 +111,7 @@ export const launchStudio = async (input: {
 	const token = generatePairingToken();
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
-		apiVersion: resolved.instance.options.version ?? DEFAULT_VERSION,
+		apiVersion: resolveApiVersion(resolved.instance),
 		appName: resolved.instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
 		readOnly: input.flags.readOnly,
