@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
+import { PORT_RANGE_MIN } from "../src/server/ports";
 import { generatePairingToken } from "../src/server/security";
 
 const servers: Array<() => Promise<void>> = [];
@@ -8,6 +9,12 @@ const servers: Array<() => Promise<void>> = [];
 afterEach(async () => {
 	await Promise.all(servers.splice(0).map((stop) => stop()));
 });
+
+// Each test boots its connector on a fresh port inside the studio range.
+// Sharing one port lets fetch's keep-alive pool hand a later test the socket
+// it opened against the previous (now-stopped) server, which undici surfaces
+// as UND_ERR_SOCKET; distinct ports mean distinct origins and fresh sockets.
+let nextPort = PORT_RANGE_MIN;
 
 const bootConnector = async (
 	readOnly = false,
@@ -20,7 +27,11 @@ const bootConnector = async (
 		nodeEnv: "development",
 		readOnly,
 	});
-	const server = await startStudioConnector({ port: 4983, token, handshake });
+	const server = await startStudioConnector({
+		port: nextPort++,
+		token,
+		handshake,
+	});
 	servers.push(server.stop);
 	return { url: server.url, token };
 };
