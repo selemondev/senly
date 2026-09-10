@@ -281,6 +281,8 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 					body: {} as PriceCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a price",
+					tags: ["Prices"],
 					description:
 						"Create a new price for a product. Prices define how much and how often to charge.",
 					requestBody: {
@@ -541,6 +543,8 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a price",
+					tags: ["Prices"],
 					description: "Retrieve a price by its ID.",
 					parameters: [
 						{
@@ -631,6 +635,8 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					body: {} as PriceUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a price",
+					tags: ["Prices"],
 					description:
 						"Update an existing price. Only active status and metadata can be modified.",
 					parameters: [
@@ -861,6 +867,8 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Archive a price",
+					tags: ["Prices"],
 					description:
 						"Archive a price. Archived prices can no longer be used for new subscriptions or purchases.",
 					parameters: [
@@ -1021,6 +1029,8 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 					query: {} as PriceListRequest,
 				},
 				openapi: openapi({
+					summary: "List prices",
+					tags: ["Prices"],
 					description: "List all prices with optional filtering.",
 					parameters: [
 						{
