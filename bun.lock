@@ -20,6 +20,21 @@
         "vitest": "^4.1.11",
       },
     },
+    "apps/studio-fixture": {
+      "name": "@senly/studio-fixture",
+      "version": "0.0.0",
+      "dependencies": {
+        "@senly/core": "workspace:*",
+        "@senly/redis": "workspace:*",
+        "ioredis": "^5.10.1",
+        "pg": "^8.21.0",
+      },
+      "devDependencies": {
+        "@types/node": "^26.4.0",
+        "@types/pg": "^8.20.0",
+        "typescript": "7.0.2",
+      },
+    },
     "apps/ui-playground": {
       "name": "@senly/ui-playground",
       "version": "0.0.0",
@@ -1085,6 +1100,8 @@
     "@senly/std-env": ["@senly/std-env@workspace:packages/std-env"],
 
     "@senly/studio": ["@senly/studio@workspace:packages/studio"],
+
+    "@senly/studio-fixture": ["@senly/studio-fixture@workspace:apps/studio-fixture"],
 
     "@senly/ui": ["@senly/ui@workspace:packages/ui"],
 
