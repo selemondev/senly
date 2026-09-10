@@ -28,6 +28,8 @@ export const retrieveWebhookDelivery = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a webhook delivery",
+					tags: ["Webhook Deliveries"],
 					responses: {
 						"200": {
 							description: "Webhook delivery retrieved",
@@ -70,6 +72,8 @@ export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as WebhookDeliveryListRequest },
 				openapi: openapi({
+					summary: "List webhook deliveries",
+					tags: ["Webhook Deliveries"],
 					responses: {
 						"200": {
 							description: "Webhook deliveries listed",
@@ -117,6 +121,8 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			metadata: {
 				openapi: openapi({
+					summary: "Replay a webhook delivery",
+					tags: ["Webhook Deliveries"],
 					responses: {
 						"200": {
 							description: "Webhook delivery queued for replay",
