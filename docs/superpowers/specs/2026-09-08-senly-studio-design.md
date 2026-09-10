@@ -405,7 +405,7 @@ Later (Phase 9 polish):
 ```
 Browser → https://studio.senly.app        (hosted UI — our domain)
   │  session-bound: pairing token issued by the local connector
-  │  cross-origin fetch to https://127.0.0.1:<port> (see security)
+  │  cross-origin fetch to http://127.0.0.1:<port> (see security)
   ▼
 senly studio [instance-path]  (bin from @senly/studio — the LOCAL CONNECTOR)
   │  imports the APPLICATION'S OWN MODULE (default ./src/senly.ts, or a
@@ -548,6 +548,50 @@ UI badge ("domain operation" vs "raw database write") makes the lane visible.
   TRUNCATE, row deletes in explorer.
 - No remote access story, no tunnel exposure (the cloudflare tunnel plugin
   is for provider callbacks, not Studio).
+
+### Triage amendments (independent review, 2026-09-09 — all owner-approved)
+
+- **Streaming auth = fetch-streaming.** All SSE surfaces (events/logs) are
+  consumed via `fetch()` with the `x-studio-token` header — never
+  `EventSource`, which cannot set headers. The UI implements retry +
+  `Last-Event-ID` resumption itself. No ticket endpoints, no credentials in
+  query strings.
+- **Token-in-hash hygiene**: hosted UI stores the pairing token in
+  `sessionStorage` (never localStorage), strips the hash via
+  `history.replaceState` after capture, and ships a strict CSP with zero
+  third-party scripts.
+- **Hosted-UI hardening, staged**: hardened CI-only publish account + CSP +
+  deployment transparency when the hosted UI first deploys (Phase 2);
+  connector-side append-only audit log of every RPC (lane, op, actor) and
+  the SQL-write lane flag land with Phase 3 (first writes); `--read-only`
+  is the default outside Development from Phase 2. The hosted origin is
+  RCE-by-design into paired connectors — it is treated as a production
+  trust boundary, not a static site.
+- **LNA-denied recovery**: if Chrome's one-time Local Network Access prompt
+  is denied, the documented recovery is the bundled localhost UI (same
+  build), which is never LNA-gated. Safari's https→loopback mixed-content
+  treatment is less settled than Chrome/Firefox — the localhost fallback
+  sidesteps it.
+- **Instance resolution contract** (Phase 2): explicit named export `senly`
+  wins → unique shape match → hard error listing every candidate export
+  found. The chosen export is logged. Contract: the instance module must
+  not side-effect at import (documented); the connector imports it in a
+  **child process** (crash isolation + restart-on-edit).
+- **Environment derivation**: `--env development|test|staging|production`
+  flag overrides; NODE_ENV is the fallback; production still requires
+  typing the app name once per session. The banner never trusts an
+  unvalidated NODE_ENV alone.
+- **Actor attribution**: domain-lane writes execute with a `studio:dev`
+  actor so events/audit logs attribute Studio actions correctly (the
+  Stripe property).
+- **Version compatibility is owned**: the handshake's `apiVersion` is read
+  from the imported instance's own resolved core (never studio's
+  dependency copy); a compat CI matrix (published connector range × hosted
+  UI) plus `minConnectorVersion` in the handshake + upgrade banner is a
+  Phase 2 deliverable.
+- **`--revoke` is cut** — per-run token rotation makes it moot.
+- **Origin allowlist evolution**: allowlist is versioned with
+  `protocolVersion`; `--extra-origin` exists for preview deployments.
 
 ### Extensibility (design-for, don't build yet)
 
