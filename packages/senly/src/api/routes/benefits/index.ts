@@ -103,6 +103,8 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as BenefitCreateRequest },
 				openapi: openapi({
+					summary: "Create a benefit",
+					tags: ["Benefits"],
 					description:
 						"Create a benefit. `properties` are validated against the benefit " +
 						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG).",
@@ -197,6 +199,8 @@ export const retrieveBenefit = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a benefit",
+					tags: ["Benefits"],
 					description: "Retrieve a benefit by its ID.",
 					responses: {
 						"200": {
@@ -234,6 +238,8 @@ export const listBenefits = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as BenefitListRequest },
 				openapi: openapi({
+					summary: "List benefits",
+					tags: ["Benefits"],
 					description: "List benefits, filtered by type/active. Newest first.",
 					responses: {
 						"200": {
@@ -270,6 +276,8 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as BenefitUpdateRequest },
 				openapi: openapi({
+					summary: "Update a benefit",
+					tags: ["Benefits"],
 					description:
 						"Update a benefit. `type` and `slug` are immutable; `properties` " +
 						"are validated against the stored benefit type.",
@@ -394,6 +402,8 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Delete a benefit",
+					tags: ["Benefits"],
 					description:
 						"Soft-delete a benefit. Rejected if it has any GRANTED grants.",
 					responses: {
@@ -502,6 +512,8 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as ProductBenefitAttachRequest },
 				openapi: openapi({
+					summary: "Attach a benefit to a product",
+					tags: ["Benefits"],
 					description: "Attach a benefit to a product.",
 					responses: {
 						"201": {
@@ -576,6 +588,8 @@ export const detachProductBenefit = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Detach a benefit from a product",
+					tags: ["Benefits"],
 					description: "Detach a benefit from a product.",
 					responses: {
 						"200": {
@@ -623,6 +637,8 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "List product benefits",
+					tags: ["Benefits"],
 					description: "List the benefits attached to a product.",
 					responses: {
 						"200": {
