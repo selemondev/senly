@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // The harness-backed lane suite imports packages/senly/tests/support, whose
+  // files sit outside this package's rootDir — that combination is what a
+  // composite project rejects (TS6059/TS6307), not the code itself. A
+  // non-composite, check-only program covers those tests instead of leaving
+  // them unchecked.
+  "include": ["./tests", "./src"],
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "emitDeclarationOnly": false,
+    // noEmit means rootDir only shapes the (unused) output layout; widening
+    // it to the workspace root is what lets the harness import resolve.
+    "rootDir": "../..",
+    "incremental": false,
+    "noEmit": true,
+    "paths": {
+      "@/core/*": ["../senly/src/*"],
+      "@/studio/*": ["./src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
+    },
+    "types": ["node", "bun"]
+  }
+}
