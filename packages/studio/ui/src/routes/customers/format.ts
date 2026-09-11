@@ -1,3 +1,5 @@
+import type { BadgeProps } from "@senly/ui/badge";
+
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 
 /**
@@ -47,6 +49,12 @@ const DATE_TIME = new Intl.DateTimeFormat("en-US", {
 	timeStyle: "short",
 });
 
+const DATE = new Intl.DateTimeFormat("en-US", {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+});
+
 /** ISO string in, local wall-clock out; an unparseable value stays visible. */
 export const formatDateTime = (iso: string | null): string => {
 	if (iso === null) return "—";
@@ -55,16 +63,73 @@ export const formatDateTime = (iso: string | null): string => {
 };
 
 /**
- * A customer with neither name nor email is still a row someone has to
- * recognise, so the id is the last resort rather than an empty cell.
+ * `Dec 25, 2025`: what a reader scanning a list of people needs. The exact
+ * instant is not lost — every caller puts the ISO string in a `title`, so the
+ * precise value is one hover away instead of occupying a column.
  */
-export const customerLabel = (customer: CustomerSummary): string => {
+export const formatDate = (iso: string | null): string => {
+	if (iso === null) return "—";
+	const at = new Date(iso);
+	return Number.isNaN(at.getTime()) ? iso : DATE.format(at);
+};
+
+/**
+ * What to call this customer on screen.
+ *
+ * A seeded instance is full of customers who never gave a name, and an email
+ * address is how their owner thinks of them — so the address's local part
+ * stands in for the name rather than leaving the identity column half empty.
+ * The id is the last resort: a customer with nothing else is still someone
+ * who has to be recognisable in a list.
+ */
+export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]
 		.filter((part): part is string => part !== null && part !== "")
 		.join(" ");
 	if (name !== "") return name;
-	return customer.email ?? customer.phoneNumber ?? customer.id;
+	if (customer.email !== null && customer.email !== "") {
+		const at = customer.email.indexOf("@");
+		return at === -1 ? customer.email : customer.email.slice(0, at);
+	}
+	return customer.phoneNumber ?? customer.id;
 };
+
+/**
+ * Up to two letters for the avatar. `.`, `_` and `-` inside an email's local
+ * part are word breaks in practice (`terry.njoroge39` -> `TN`), so they are
+ * treated as such before the initials are taken.
+ */
+export const customerInitials = (customer: CustomerSummary): string => {
+	const words = customerName(customer)
+		.replace(/[._\-+]+/g, " ")
+		.split(/\s+/)
+		.map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
+		.filter((word) => word !== "");
+	if (words.length === 0) return "?";
+	const first = words[0] ?? "";
+	const second = words[1];
+	const letters =
+		second === undefined ? first.slice(0, 2) : `${first[0]}${second[0]}`;
+	return letters.toUpperCase();
+};
+
+/**
+ * Status vocabulary of the payments domain, mapped onto the four variants
+ * `@senly/ui` actually has: the terminal-good states read as an emphasis
+ * badge, the terminal-bad ones as destructive, and everything in between
+ * (PENDING, OPEN, REQUIRES_ACTION, …) stays quiet rather than being dressed
+ * up in a variant the library would have to invent.
+ */
+const STATUS_VARIANTS: Record<string, BadgeProps["variant"]> = {
+	SUCCEEDED: "default",
+	ACTIVE: "default",
+	PAID: "default",
+	FAILED: "destructive",
+	CANCELED: "destructive",
+};
+
+export const statusVariant = (status: string): BadgeProps["variant"] =>
+	STATUS_VARIANTS[status.toUpperCase()] ?? "secondary";
 
 /** `null` and `""` both mean "nothing to show" in a dense table. */
 export const orDash = (value: string | null | undefined): string =>
