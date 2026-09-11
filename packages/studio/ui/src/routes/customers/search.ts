@@ -8,8 +8,8 @@ import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contra
 
 /**
  * The customers list keeps its whole state in the URL: the page size, the
- * cursor it is sitting on, the trail it took to get there, and the filter it
- * was reached by. A shared link reproduces the exact page, and a reload does
+ * cursor it is sitting on, the trail it took to get there, and the term it
+ * was searched by. A shared link reproduces the exact page, and a reload does
  * not throw the reader back to the first page.
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
@@ -56,13 +56,16 @@ export const customersSearchSchema = z.object({
 	 * newer than this id", which is a filter, not a previous page.
 	 */
 	starting_after: z.string().min(1).optional().catch(undefined),
-	email: z.string().optional().catch(undefined),
-	phone: z.string().optional().catch(undefined),
+	/**
+	 * The one term the list is searched by: matched as a case-insensitive
+	 * substring of a customer's email, phone number, first name or last name.
+	 */
+	q: z.string().optional().catch(undefined),
 });
 
 export type CustomersSearch = z.infer<typeof customersSearchSchema>;
 
-/** The search a customers link starts from: newest page, no filter. */
+/** The search a customers link starts from: newest page, no search term. */
 export const initialCustomersSearch: CustomersSearch = {
 	limit: CUSTOMERS_LIMIT_DEFAULT,
 	trail: [],
@@ -71,12 +74,15 @@ export const initialCustomersSearch: CustomersSearch = {
 /** Turn the validated search into the wire query the lane's list route reads. */
 export const customerQueryFromSearch = (
 	search: CustomersSearch,
-): CustomerListQueryInput => ({
-	limit: search.limit,
-	startingAfter: search.starting_after,
-	endingBefore: search.ending_before,
-	// An empty filter box is no filter: the lane's schema rejects `""`, and
-	// sending it would turn a cleared box into an invalid_query.
-	email: search.email === "" ? undefined : search.email,
-	phone: search.phone === "" ? undefined : search.phone,
-});
+): CustomerListQueryInput => {
+	const term = (search.q ?? "").trim();
+	const query: CustomerListQueryInput = {
+		limit: search.limit,
+		startingAfter: search.starting_after,
+		endingBefore: search.ending_before,
+	};
+	// An empty box is no search: the lane's schema rejects `""`, and sending
+	// it would turn a cleared box into an invalid_query.
+	if (term !== "") query.search = term;
+	return query;
+};
