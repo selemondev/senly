@@ -7,6 +7,11 @@ import {
   resolvedTypeMatches,
   type TypeAliasEnvironment,
 } from "../shared/type-alias-resolution.ts";
+import {
+  configuredUntypedMarkers,
+  hasUntypedJustification,
+  untypedMarkerPattern,
+} from "../shared/untyped-justification.ts";
 
 type FunctionWithReturnType =
   | ESTree.ArrowFunctionExpression
@@ -23,15 +28,31 @@ export const noUnknownReturnsRule = defineRule({
     type: "problem",
     docs: {
       description:
-        "Disallow functions whose explicit return contract is unknown or Promise<unknown>.",
+        "Disallow functions whose explicit return contract is unknown or Promise<unknown>, unless a STRUCTURAL comment states why the value has no domain type.",
     },
     messages: {
       unknownReturn:
         "This function exposes `unknown` to its caller. Parse the value at its boundary and return a named domain type.",
     },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          markers: {
+            type: "array",
+            items: { type: "string", minLength: 1 },
+            minItems: 1,
+            uniqueItems: true,
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
+    defaultOptions: [{ markers: ["STRUCTURAL"] }],
   },
   createOnce(context) {
     let environment: TypeAliasEnvironment | null = null;
+    const patterns = new Map<string, RegExp>();
 
     const resolvesToUnknown = (type: ESTree.TSType): boolean =>
       environment !== null &&
@@ -57,6 +78,11 @@ export const noUnknownReturnsRule = defineRule({
       const annotation = node.returnType;
       if (annotation === null || annotation === undefined) return;
       if (!resolvesToUnknown(annotation.typeAnnotation)) return;
+      const markers = configuredUntypedMarkers(context.options?.[0]);
+      const patternKey = markers.join("\u0000");
+      const pattern = patterns.get(patternKey) ?? untypedMarkerPattern(markers);
+      patterns.set(patternKey, pattern);
+      if (hasUntypedJustification(context.sourceCode, node, pattern)) return;
       context.report({ node: annotation.typeAnnotation, messageId: "unknownReturn" });
     };
 
