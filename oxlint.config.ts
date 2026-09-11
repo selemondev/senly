@@ -25,14 +25,24 @@ export default defineConfig({
 	rules: {
 		// anti-slop: reject low-evidence TypeScript patterns.
 		//
-		// Migration state: the evidence-hygiene rules marked "warn" flag 2,408
+		// Migration state: the evidence-hygiene rules marked "warn" flag 2,359
 		// sites across the codebase (1,222 unannotated assertions alone). They
 		// are active and visible, but advisory until each category is
 		// refactored; the rest enforce as errors today.
 		//
-		// Cleared so far: `no-shape-in-symbol-names`, which now errors — the
-		// webhook event-shape contract is exempted per-file at the bottom of
-		// this file, and every other site was renamed for its domain role.
+		// Cleared: `no-shape-in-symbol-names`, which now errors. The webhook
+		// event-shape contract is exempted per-file at the bottom of this file;
+		// every other site was renamed for its domain role.
+		//
+		// In progress, `no-unknown-parameters`: 174 -> 124. Every caught
+		// throwable now uses the rule's sanctioned `cause` name. What is left
+		// is a long tail needing per-site judgement, and it includes two shapes
+		// the rule cannot currently tell apart from slop: a boundary decoder
+		// whose first statement is `schema.parse(param)` — which is exactly
+		// what the message asks for — and a structural primitive whose contract
+		// really is "any value" (deep clone, deep equal, stable hashing). Those
+		// need either a rule that recognises them or a justified override, not
+		// a fake type.
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "warn",
