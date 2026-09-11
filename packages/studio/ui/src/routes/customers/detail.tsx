@@ -29,7 +29,7 @@ import {
 	formatDateTime,
 	formatMoney,
 	orDash,
-	statusVariant,
+	statusTone,
 } from "./format";
 import { initialCustomersSearch } from "./search";
 
@@ -436,7 +436,11 @@ export const CustomerDetailPage = (): ReactElement => {
 							<RowLink table="subscriptions" id={subscription.id} />
 						</TableCell>
 						<TableCell>
-							<Badge variant={statusVariant(subscription.status)}>
+							<Badge
+								variant="secondary"
+								className="domain-status"
+								data-tone={statusTone(subscription.status)}
+							>
 								{subscription.status}
 							</Badge>
 							{subscription.cancelAtPeriodEnd ? (
@@ -464,7 +468,11 @@ export const CustomerDetailPage = (): ReactElement => {
 							<RowLink table="payment_intents" id={intent.id} />
 						</TableCell>
 						<TableCell>
-							<Badge variant={statusVariant(intent.status)}>
+							<Badge
+								variant="secondary"
+								className="domain-status"
+								data-tone={statusTone(intent.status)}
+							>
 								{intent.status}
 							</Badge>
 						</TableCell>
@@ -502,7 +510,11 @@ export const CustomerDetailPage = (): ReactElement => {
 							</div>
 						</TableCell>
 						<TableCell>
-							<Badge variant={statusVariant(invoice.status)}>
+							<Badge
+								variant="secondary"
+								className="domain-status"
+								data-tone={statusTone(invoice.status)}
+							>
 								{invoice.status}
 							</Badge>
 						</TableCell>
