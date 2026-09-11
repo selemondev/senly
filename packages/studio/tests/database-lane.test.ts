@@ -368,13 +368,15 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		expect(JSON.parse(JSON.stringify(page.rows))).toEqual(page.rows);
 	});
 
-	it("clamps a limit past the lane's maximum and says so", async () => {
+	it("never reads more rows than its maximum, whatever the limit", async () => {
+		// The wire schema rejects an over-max `limit` with `invalid_query`
+		// (see `tests/database-routes.test.ts`); this clamp is the lane's own
+		// bound, so an in-process caller cannot widen the read either.
 		const page = await lane.rows(notesQuery({ limit: ROWS_LIMIT_MAX + 1 }));
 		expect(page.limit).toBe(ROWS_LIMIT_MAX);
-		expect(page.limitClamped).toBe(true);
 
 		const within = await lane.rows(notesQuery({ limit: 3 }));
-		expect(within.limitClamped).toBe(false);
+		expect(within.limit).toBe(3);
 		expect(within.rows).toHaveLength(3);
 	});
 

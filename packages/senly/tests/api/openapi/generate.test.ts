@@ -7,7 +7,9 @@
  * consecutive calls diverge.
  */
 
+import { SenlyError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import { getRouterEndpoints } from "@/core/api";
 import type { OpenApiDocument } from "@/core/api/openapi/generate";
@@ -15,8 +17,10 @@ import {
 	assertNoDanglingRefs,
 	buildOpenApiDocument,
 	listApiVersions,
+	readVersionedSchema,
 } from "@/core/api/openapi/generate";
 import type { PaymentContext } from "@/core/types/context";
+import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
 const VERSION = "2026-08-27";
 
@@ -97,6 +101,43 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 
 		collectRefs(value, out);
 	}
+};
+
+type RouterEndpoint = {
+	path: string;
+	options: {
+		method?: unknown;
+		body?: unknown;
+		operationId?: string;
+		metadata?: {
+			SERVER_ONLY?: boolean;
+			senly?: { bodySchemaName?: string };
+			openapi?: { requestBody?: unknown };
+		};
+	};
+};
+
+/**
+ * SAFETY: better-call endpoints are callable objects carrying the `path` and
+ * `options` the route declared — exactly the fields the generator reads, so
+ * these assertions read the same source of truth the generator does.
+ */
+const routerEndpoints = (): RouterEndpoint[] =>
+	Object.values(getRouterEndpoints(testContext)).filter(
+		(value): value is RouterEndpoint =>
+			typeof value === "function" && "path" in value && "options" in value,
+	);
+
+const routerEndpoint = (operationId: string): RouterEndpoint => {
+	const found = routerEndpoints().find(
+		(endpoint) => endpoint.options.operationId === operationId,
+	);
+
+	if (!found) {
+		throw new Error(`No router endpoint declares operationId ${operationId}`);
+	}
+
+	return found;
 };
 
 const document = await buildOpenApiDocument({ ctx: testContext });
@@ -211,6 +252,121 @@ describe("buildOpenApiDocument", () => {
 		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
+	test("synthesizes a request body from the schema the endpoint validates", () => {
+		// Neither endpoint hand-wrote `metadata.openapi.requestBody`, so both
+		// rendered in the reference with no body and an empty playground.
+		expect(pathItem(document, "/refunds").post?.requestBody).toEqual({
+			required: true,
+			content: {
+				"application/json": {
+					schema: { $ref: "#/components/schemas/RefundCreateRequest" },
+				},
+			},
+		});
+		expect(pathItem(document, "/meters").post?.requestBody).toEqual({
+			required: true,
+			content: {
+				"application/json": {
+					schema: { $ref: "#/components/schemas/MeterCreate" },
+				},
+			},
+		});
+
+		// A `$ref` the components block does not answer renders as an empty
+		// schema, so the referenced body has to be the real thing.
+		expect(document.components.schemas.RefundCreateRequest).toMatchObject({
+			type: "object",
+			required: ["payment_intent_id"],
+			properties: {
+				payment_intent_id: { type: "string" },
+				amount: { type: "integer" },
+			},
+		});
+	});
+
+	test("marks a body required only when the schema refuses an absent one", () => {
+		// `refundProcessRequestSchema` accepts `undefined`, so the body is
+		// omittable and must not be advertised as required.
+		expect(
+			pathItem(document, "/refunds/{id}/process").post?.requestBody,
+		).toEqual({
+			content: {
+				"application/json": {
+					schema: { $ref: "#/components/schemas/RefundProcessRequest" },
+				},
+			},
+		});
+	});
+
+	test("never overwrites a hand-written requestBody", () => {
+		const endpoint = routerEndpoint("createCheckoutSession");
+
+		// Synthesis would otherwise have fired here: the endpoint's body schema
+		// is registered, so the runtime options recorded its export name.
+		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
+			"CheckoutSessionCreateRequestSchema",
+		);
+
+		const emitted = pathItem(document, "/checkout/sessions").post?.requestBody;
+
+		expect(emitted).toEqual(endpoint.options.metadata?.openapi?.requestBody);
+		expect(JSON.stringify(emitted)).not.toContain("#/components/schemas/");
+	});
+
+	test("documents a body for every operation whose endpoint validates one", () => {
+		const missing: string[] = [];
+		let covered = 0;
+
+		for (const endpoint of routerEndpoints()) {
+			if (
+				!endpoint.options.metadata?.senly?.bodySchemaName ||
+				endpoint.options.metadata.SERVER_ONLY === true
+			) {
+				continue;
+			}
+
+			const template = endpoint.path.replace(/:([^/]+)/g, "{$1}");
+			const method = String(endpoint.options.method).toLowerCase();
+			const operation = pathItem(document, template)[method];
+			if (!operation) {
+				continue;
+			}
+
+			covered += 1;
+			if (!operation.requestBody) {
+				missing.push(`${method.toUpperCase()} ${template}`);
+			}
+		}
+
+		expect(missing).toEqual([]);
+		// Guards the assertion against going vacuous if the seam is removed.
+		expect(covered).toBeGreaterThan(40);
+	});
+
+	test("reads the recorded schema name, never re-validating at the endpoint", () => {
+		const endpoint = routerEndpoint("createRefund");
+
+		// The version middleware owns runtime body validation, so a registered
+		// body schema MUST stay erased to `z.any()` on the endpoint. The
+		// generator documents it from the recorded export name instead.
+		expect(endpoint.options.body).toBeInstanceOf(z.ZodAny);
+		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
+			"refundCreateRequestSchema",
+		);
+	});
+
+	test("never documents a default it computed from the clock", () => {
+		// `usageEventCreateSchema.timestamp` is `.default(() => new Date())` and
+		// zod evaluates that getter while converting, so emitting the value
+		// would document the moment of generation as the field's default — and
+		// make two builds of the same document differ.
+		const usageEvent = document.components.schemas.UsageEventCreate;
+
+		expect(usageEvent).toHaveProperty("properties.timestamp", {});
+		// The literal default next to it is a real constant and stays.
+		expect(usageEvent).toHaveProperty("properties.properties.default", {});
+	});
+
 	test("tags every operation and mirrors those tags at the top level", () => {
 		const used = new Set<string>();
 		for (const { template, method, operation } of operations) {
@@ -294,7 +450,19 @@ describe("buildOpenApiDocument", () => {
 		expect(() => assertNoDanglingRefs(document)).not.toThrow();
 	});
 
-	test("assertNoDanglingRefs rejects a document with a missing component", () => {
+	test("reports a component with no registered schema instead of throwing", () => {
+		// SAFETY: a name the schema registry does not export. `getSchema`
+		// throws on it; the generator's guarded read must degrade to `null` so
+		// the component is simply absent and the dangling-`$ref` check names
+		// it, rather than turning the whole document into a 500.
+		const unregistered = "notARegisteredSchema" as Parameters<
+			typeof readVersionedSchema
+		>[1];
+
+		expect(() => getSchema(VERSION, unregistered)).toThrow();
+		expect(readVersionedSchema(VERSION, unregistered)).toBeNull();
+		expect(getSchemaNameForComponent("NotGenerated")).toBeNull();
+
 		const broken: OpenApiDocument = {
 			...document,
 			paths: {
@@ -315,7 +483,10 @@ describe("buildOpenApiDocument", () => {
 			},
 		};
 
-		expect(() => assertNoDanglingRefs(broken)).toThrow(/NotGenerated/);
+		expect(() => assertNoDanglingRefs(broken)).toThrow(SenlyError);
+		expect(() => assertNoDanglingRefs(broken)).toThrow(
+			/no component schema was generated for: NotGenerated/,
+		);
 	});
 
 	test("excludes SERVER_ONLY endpoints that the router still mounts", () => {
@@ -382,5 +553,33 @@ describe("listApiVersions", () => {
 		expect(versions).toContain(VERSION);
 		expect(versions).toEqual([...versions].sort());
 		expect(versions).toContain(current);
+	});
+
+	test("drops deprecated versions and lands current on the newest live one", () => {
+		// The real registry is a compile-time constant with no registration
+		// API, so passing a snapshot is the only way to reach the deprecated
+		// branch without mutating module state.
+		const { versions, current } = listApiVersions({
+			"2025-01-01": { deprecated: true },
+			"2026-08-27": { deprecated: false },
+			"2027-01-01": { deprecated: true },
+		});
+
+		expect(versions).toEqual(["2026-08-27"]);
+		expect(current).toBe("2026-08-27");
+	});
+
+	test("only offers versions the generator can actually build", async () => {
+		const { versions, current } = listApiVersions();
+
+		expect(versions.length).toBeGreaterThan(0);
+		expect(versions).toContain(current);
+
+		for (const version of versions) {
+			const built = await buildOpenApiDocument({ ctx: testContext, version });
+
+			expect(built.info.version).toBe(version);
+			expect(() => assertNoDanglingRefs(built)).not.toThrow();
+		}
 	});
 });

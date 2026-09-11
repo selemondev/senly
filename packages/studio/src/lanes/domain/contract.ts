@@ -154,6 +154,19 @@ export const customerDetailSchema = z.object({
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
 /**
+ * A customer's public id: the `cus_` prefix the SDK issues wrapped around the
+ * row's uuid. Cursors and the detail path are matched against this shape so a
+ * mistyped id is a caller error the lane names, rather than a uuid parse
+ * failure deep in the driver that surfaces as "the instance is unreachable".
+ */
+export const customerIdSchema = z
+	.string()
+	.regex(
+		/^cus_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a customer id of the form cus_<uuid>",
+	);
+
+/**
  * The customer list's query.
  *
  * The cursors are the SDK's, and so are their semantics: the underlying
@@ -179,8 +192,8 @@ export const customerListQuerySchema = z
 			.min(1)
 			.max(CUSTOMERS_LIMIT_MAX)
 			.default(CUSTOMERS_LIMIT_DEFAULT),
-		startingAfter: z.string().min(1).optional(),
-		endingBefore: z.string().min(1).optional(),
+		startingAfter: customerIdSchema.optional(),
+		endingBefore: customerIdSchema.optional(),
 		email: z.string().min(1).optional(),
 		phone: z.string().min(1).optional(),
 	})

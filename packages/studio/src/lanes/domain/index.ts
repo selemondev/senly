@@ -13,11 +13,15 @@
  * already own their own error translation, so mounting the lane is a five-line
  * hookup and this module stays free of `node:http`.
  */
-import { decodeCustomerListQuery, DOMAIN_LANE_BASE } from "./contract";
+import {
+	customerListQuerySchema,
+	decodeCustomerListQuery,
+	DOMAIN_LANE_BASE,
+} from "./contract";
 import type {
 	CustomerDetail,
 	CustomerList,
-	CustomerListQuery,
+	CustomerListQueryInput,
 	DomainOverview,
 } from "./contract";
 import {
@@ -57,7 +61,12 @@ export { DOMAIN_ERROR_STATUS, StudioDomainError } from "./errors";
 export type DomainLane = {
 	/** Counters read fresh: the overview is a live dashboard, not a snapshot. */
 	overview(): Promise<DomainOverview>;
-	listCustomers(query: CustomerListQuery): Promise<CustomerList>;
+	/**
+	 * Validates and defaults its own query, so callers hand over what they
+	 * have: a bad cursor rejects with `invalid_query` rather than reaching a
+	 * uuid comparison.
+	 */
+	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	/** Rejects with `unknown_customer` when the id resolves to nothing. */
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 };
@@ -134,7 +143,24 @@ export const createDomainLane = (input: {
 				generatedAt: at.toISOString(),
 			};
 		},
-		listCustomers: (query) => run((ctx) => readCustomers(ctx, query)),
+		listCustomers: (query) => {
+			// The route parses the query string, but the lane is exported on its
+			// own: a malformed cursor must be named here too, or it reaches a
+			// uuid comparison and reports itself as the instance being down.
+			const parsed = customerListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				const issue = parsed.error.issues[0];
+				return Promise.reject(
+					new StudioDomainError(
+						"invalid_query",
+						issue === undefined
+							? "the customer query could not be parsed."
+							: `${issue.path.join(".") || "query"}: ${issue.message}`,
+					),
+				);
+			}
+			return run((ctx) => readCustomers(ctx, parsed.data));
+		},
 		getCustomer: (customerId) =>
 			run((ctx) => readCustomerDetail(ctx, customerId)),
 	};

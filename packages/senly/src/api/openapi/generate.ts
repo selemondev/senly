@@ -60,6 +60,9 @@ export type BuildOpenApiDocumentInput<
 
 type JsonRecord = Record<string, unknown>;
 
+/** The registered schema exports `getSchema` can resolve. */
+type RegisteredSchemaName = Parameters<typeof getSchema>[1];
+
 /** OpenAPI operation keys, in the order they are emitted under a path item. */
 const METHOD_ORDER = [
 	"get",
@@ -104,6 +107,21 @@ const TAG_DISPLAY_NAMES: Record<string, string> = {
 /** Export names of request schemas convert with zod's `input` view. */
 const REQUEST_SCHEMA_PATTERN =
 	/(?:Request|Create|Update|Retrieve|Delete|List|Query)Schema$/;
+
+/** The only media type Senly's endpoints accept a body in. */
+const JSON_MEDIA_TYPE = "application/json";
+
+/**
+ * Methods whose request body has no defined semantics. A synthesized body is
+ * suppressed for these, so a wildcard endpoint (`"*"`, expanded to five
+ * operations) never documents a GET body.
+ */
+const BODYLESS_METHODS: Record<string, true> = {
+	get: true,
+	head: true,
+	options: true,
+	trace: true,
+};
 
 const isRecord = (value: unknown): value is JsonRecord =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -181,6 +199,14 @@ type DocumentedEndpoint = {
 	methods: string[];
 	operationId: string | null;
 	openapi: JsonRecord;
+	/**
+	 * The endpoint's declared body schema, when the router still carries it.
+	 * Registered schemas are erased to `z.any()` at runtime; those arrive as
+	 * `bodySchemaName` instead.
+	 */
+	body: unknown;
+	/** Export name of the registered body schema the runtime options erased. */
+	bodySchemaName: string | null;
 };
 
 const readMethods = (value: unknown): string[] => {
@@ -247,6 +273,7 @@ const readEndpoint = (
 	}
 
 	const openapi = isRecord(metadata.openapi) ? metadata.openapi : {};
+	const senly = isRecord(metadata.senly) ? metadata.senly : {};
 	const topLevelOperationId =
 		typeof options.operationId === "string" ? options.operationId : null;
 	const metadataOperationId =
@@ -260,6 +287,9 @@ const readEndpoint = (
 		// only ever read it from `metadata.openapi`.
 		operationId: topLevelOperationId ?? metadataOperationId,
 		openapi,
+		body: options.body,
+		bodySchemaName:
+			typeof senly.bodySchemaName === "string" ? senly.bodySchemaName : null,
 	};
 };
 
@@ -441,6 +471,102 @@ const hoistDefs = (
 };
 
 /**
+ * Marker `override` leaves on a schema whose `default` zod is about to compute
+ * by calling a getter. zod writes `default` AFTER `override` runs, so the
+ * value cannot be blanked in place; `dropComputedDefaults` removes both keys.
+ */
+const COMPUTED_DEFAULT = "x-senly-computed-default";
+
+const dropComputedDefaults = (node: unknown): unknown => {
+	if (Array.isArray(node)) {
+		return node.map(dropComputedDefaults);
+	}
+
+	if (!isRecord(node)) {
+		return node;
+	}
+
+	const computed = node[COMPUTED_DEFAULT] === true;
+	const result: JsonRecord = {};
+	for (const [key, value] of Object.entries(node)) {
+		if (key === COMPUTED_DEFAULT || (computed && key === "default")) {
+			continue;
+		}
+
+		result[key] = dropComputedDefaults(value);
+	}
+
+	return result;
+};
+
+/**
+ * Converts a Zod schema to the JSON Schema the document carries, without any
+ * default that a reader cannot rely on.
+ *
+ * zod keeps `.default()` behind a getter that CALLS a function default while
+ * converting, and the function itself is closed over and unreachable — so a
+ * computed default can only be recognized from what two reads give back. An
+ * unstable value, or a `Date` (a wall-clock reading, whose two reads can land
+ * in the same millisecond), is not a documentable constant:
+ * `z.coerce.date().default(() => new Date())` would otherwise stamp the moment
+ * of generation into the document and break this generator's "two consecutive
+ * builds deep-equal" contract. A literal default — `.default(10)`,
+ * `.default({})` — is stable and is kept.
+ */
+const toJsonSchema = (
+	schema: z.ZodType,
+	io: "input" | "output",
+): JsonRecord | null => {
+	const converted = z.toJSONSchema(schema, {
+		io,
+		unrepresentable: "any",
+		cycles: "ref",
+		reused: "inline",
+		override: ({ zodSchema, jsonSchema }) => {
+			const def = zodSchema._zod.def;
+			if (def.type !== "default" && def.type !== "prefault") {
+				return;
+			}
+
+			const value: unknown = def.defaultValue;
+			if (
+				value instanceof Date ||
+				JSON.stringify(value) !== JSON.stringify(def.defaultValue)
+			) {
+				jsonSchema[COMPUTED_DEFAULT] = true;
+			}
+		},
+	});
+
+	const normalized = dropComputedDefaults(converted);
+	return isRecord(normalized) ? normalized : null;
+};
+
+/**
+ * `getSchema` throws for a deprecated version and for a schema the requested
+ * version's module does not export. Neither is a reason to turn the whole
+ * document into a 500: a component left unresolved is named by the
+ * dangling-`$ref` check, and a request schema a version does not carry simply
+ * documents no body.
+ *
+ * Exported for the test that pins the guard — `getSchema` throwing while this
+ * returns `null` is the whole behaviour.
+ */
+export const readVersionedSchema = (
+	version: ApiVersion,
+	schemaName: RegisteredSchemaName,
+): z.ZodType | null => {
+	let schema: unknown;
+	try {
+		schema = getSchema(version, schemaName);
+	} catch {
+		return null;
+	}
+
+	return schema instanceof z.ZodType ? schema : null;
+};
+
+/**
  * Resolves one `#/components/schemas/<name>` target through the version
  * registry and converts the Zod schema to JSON Schema. Returns `null` when the
  * component has no registered schema — the dangling-`$ref` check reports it.
@@ -454,19 +580,16 @@ const resolveComponent = (
 		return null;
 	}
 
-	const schema: unknown = getSchema(version, schemaName);
-	if (!(schema instanceof z.ZodType)) {
+	const schema = readVersionedSchema(version, schemaName);
+	if (!schema) {
 		return null;
 	}
 
-	const converted = z.toJSONSchema(schema, {
-		io: REQUEST_SCHEMA_PATTERN.test(schemaName) ? "input" : "output",
-		unrepresentable: "any",
-		cycles: "ref",
-		reused: "inline",
-	});
-
-	if (!isRecord(converted)) {
+	const converted = toJsonSchema(
+		schema,
+		REQUEST_SCHEMA_PATTERN.test(schemaName) ? "input" : "output",
+	);
+	if (!converted) {
 		return null;
 	}
 
@@ -477,6 +600,78 @@ const componentNameFromRef = (ref: string): string | null =>
 	ref.startsWith(COMPONENT_REF_PREFIX)
 		? ref.slice(COMPONENT_REF_PREFIX.length)
 		: null;
+
+/**
+ * The component a registered request schema is emitted under, or `null` when a
+ * `$ref` would not round-trip: the component name must resolve back to this
+ * same export, and `resolveComponent` must convert it with `io: "input"`, or
+ * the reference would point at the response view of a request schema.
+ */
+const componentNameForRequestSchema = (schemaName: string): string | null => {
+	if (!REQUEST_SCHEMA_PATTERN.test(schemaName)) {
+		return null;
+	}
+
+	const componentName = toPascalCase(schemaName.replace(/Schema$/, ""));
+	return getSchemaNameForComponent(componentName) === schemaName
+		? componentName
+		: null;
+};
+
+/**
+ * Synthesizes the request body an endpoint documents from the Zod schema it
+ * validates bodies against, so an endpoint that never hand-wrote
+ * `metadata.openapi.requestBody` still renders a body and a usable playground.
+ *
+ * `buildRuntimeEndpointOptions` swaps a registered body schema for `z.any()`
+ * (the version middleware validates instead) and records the export name, so
+ * the name is resolved through the version registry: the body documented for
+ * version X is the schema version X registered, not whatever the current
+ * module exports. Route-local schemas are not registered, are therefore still
+ * on `options.body`, and convert inline.
+ */
+const buildRequestBody = (
+	version: ApiVersion,
+	endpoint: DocumentedEndpoint,
+): JsonRecord | null => {
+	const schemaName = endpoint.bodySchemaName;
+	let schema: z.ZodType | null = null;
+	let componentName: string | null = null;
+
+	if (schemaName) {
+		// SAFETY: `metadata.senly.bodySchemaName` is written by
+		// `buildRuntimeEndpointOptions` from `getSchemaNameForValue`, whose
+		// return type IS the registered-name union; better-call's `metadata`
+		// index signature widens it to `string` on the way back out.
+		// `readVersionedSchema` returns `null` rather than throwing if this
+		// version does not register the name after all.
+		const registeredName = schemaName as RegisteredSchemaName;
+		schema = readVersionedSchema(version, registeredName);
+		componentName = componentNameForRequestSchema(registeredName);
+	} else if (endpoint.body instanceof z.ZodType) {
+		schema = endpoint.body;
+	}
+
+	if (!schema) {
+		return null;
+	}
+
+	const converted = componentName
+		? { $ref: `${COMPONENT_REF_PREFIX}${componentName}` }
+		: toJsonSchema(schema, "input");
+	if (!converted) {
+		return null;
+	}
+
+	const requestBody: JsonRecord = {};
+	// A schema that accepts `undefined` documents a body the caller may omit.
+	if (!schema.safeParse(undefined).success) {
+		requestBody.required = true;
+	}
+
+	requestBody.content = { [JSON_MEDIA_TYPE]: { schema: converted } };
+	return requestBody;
+};
 
 /**
  * Resolves the transitive closure of component refs reachable from `paths`,
@@ -611,12 +806,29 @@ const resolveServerUrl = <Options extends SenlyOptions>(
 	return `${origin}${basePath}` || "/";
 };
 
-export const listApiVersions = (): { versions: string[]; current: string } => ({
-	versions: Object.keys(API_VERSIONS).sort((left, right) =>
-		left.localeCompare(right),
-	),
-	current: LATEST_VERSION,
-});
+/** Version metadata `listApiVersions` reads; the registry is the real source. */
+type ApiVersionSummary = { deprecated: boolean };
+
+/**
+ * The versions a document consumer (the reference's version selector) may
+ * choose from. Deprecated versions are excluded because `getSchema` refuses
+ * them, so offering one would hand the caller a choice the generator cannot
+ * build; `current` follows the same filter rather than naming a version that
+ * is not on the list.
+ *
+ * `registry` exists so the deprecated branch is reachable from a test: the
+ * real registry is a compile-time constant with no registration API, so a
+ * snapshot is the only alternative to mutating module state.
+ */
+export const listApiVersions = (
+	registry: Record<string, ApiVersionSummary> = API_VERSIONS,
+): { versions: string[]; current: string } => {
+	const versions = Object.keys(registry)
+		.filter((version) => registry[version]?.deprecated !== true)
+		.sort((left, right) => left.localeCompare(right));
+
+	return { versions, current: versions.at(-1) ?? LATEST_VERSION };
+};
 
 export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 	input: BuildOpenApiDocumentInput<Options>,
@@ -640,6 +852,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		paths[template] = pathItem;
 
 		const parameters = buildParameters(endpoint.openapi, params);
+		const requestBody = buildRequestBody(version, endpoint);
 		const tags = readTags(endpoint.openapi, template);
 		for (const tag of tags) {
 			tagNames.add(tag);
@@ -677,8 +890,12 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.parameters = structuredClone(parameters);
 			}
 
+			// An endpoint's hand-written body always wins over the synthesized
+			// one; the generator never second-guesses declared metadata.
 			if (isRecord(endpoint.openapi.requestBody)) {
 				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
+			} else if (requestBody && !BODYLESS_METHODS[method]) {
+				operation.requestBody = structuredClone(requestBody);
 			}
 
 			operation.responses = isRecord(endpoint.openapi.responses)
