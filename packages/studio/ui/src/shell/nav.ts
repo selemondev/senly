@@ -6,15 +6,58 @@
  * phase that builds it and renders disabled — the nav doubles as the roadmap
  * instead of linking to screens that would lie about being implemented.
  *
- * No icons, deliberately. Sixteen API resources have no honest iconography —
- * a Price and a Discount are not different shapes — so icons could only ever
- * decorate part of the list, and a half-iconned sidebar forces the rest into
- * a hanging indent that reads as misalignment. The group labels carry the
- * structure instead, which is how an API reference indexes itself.
+ * Every row carries an icon, so the column is uniform rather than a mix of
+ * iconned and bare rows at a hanging indent. Where a resource has no obvious
+ * shape the icon states what it *does* — a price is an amount, usage is a
+ * meter, a benefit is an entitlement.
+ *
+ * The icons come from lucide-animated (`src/icons`): each is a Motion
+ * component whose gesture is authored for that specific glyph, driven from
+ * the row's own hover through its imperative handle.
  */
+import type {
+	ForwardRefExoticComponent,
+	HTMLAttributes,
+	RefAttributes,
+} from "react";
+
+import { BadgePercentIcon } from "../icons/badge-percent";
+import { BookTextIcon } from "../icons/book-text";
+import { BoxIcon } from "../icons/box";
+import { CartIcon } from "../icons/cart";
+import { CreditCardIcon } from "../icons/credit-card";
+import { DollarSignIcon } from "../icons/dollar-sign";
+import { FileTextIcon } from "../icons/file-text";
+import { GaugeIcon } from "../icons/gauge";
+import { HistoryIcon } from "../icons/history";
+import { LayoutGridIcon } from "../icons/layout-grid";
+import { ReceiptIcon } from "../icons/receipt";
+import { RefreshCWIcon } from "../icons/refresh-cw";
+import { TerminalIcon } from "../icons/terminal";
+import { TicketIcon } from "../icons/ticket";
+import { TimerIcon } from "../icons/timer";
+import { TrendingUpDownIcon } from "../icons/trending-up-down";
+import { UsersIcon } from "../icons/users";
+import { WalletIcon } from "../icons/wallet";
+import { WebhookIcon } from "../icons/webhook";
+import { ZapIcon } from "../icons/zap";
+
+/** What every lucide-animated component exposes so a parent can drive it. */
+export type NavIconHandle = {
+	startAnimation: () => void;
+	stopAnimation: () => void;
+};
+
+export type NavIcon = ForwardRefExoticComponent<
+	HTMLAttributes<HTMLDivElement> & {
+		size?: number;
+	} & RefAttributes<NavIconHandle>
+>;
+
 export type NavItem = {
 	id: string;
 	label: string;
+	icon: NavIcon;
 	to?: string;
 	phase?: number;
 	/** Leaves the control plane for a separate surface (the docs site). */
@@ -32,21 +75,46 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "api",
 		label: "API",
 		items: [
-			{ id: "customers", label: "Customers", to: "/customers" },
-			{ id: "products", label: "Products", phase: 4 },
-			{ id: "prices", label: "Prices", phase: 4 },
-			{ id: "discounts", label: "Discounts", phase: 4 },
-			{ id: "payment-intents", label: "Payment Intents", phase: 3 },
-			{ id: "transactions", label: "Transactions", phase: 3 },
-			{ id: "receipts", label: "Receipts", phase: 3 },
-			{ id: "payment-methods", label: "Payment Methods", phase: 3 },
-			{ id: "subscriptions", label: "Subscriptions", phase: 5 },
-			{ id: "invoices", label: "Invoices", phase: 5 },
-			{ id: "checkout", label: "Checkout", phase: 5 },
-			{ id: "usage", label: "Usage", phase: 5 },
-			{ id: "benefits", label: "Benefits", phase: 5 },
-			{ id: "events", label: "Events", phase: 3 },
-			{ id: "webhooks", label: "Webhooks", phase: 3 },
+			{
+				id: "customers",
+				label: "Customers",
+				icon: UsersIcon,
+				to: "/customers",
+			},
+			{ id: "products", label: "Products", icon: BoxIcon, phase: 4 },
+			{ id: "prices", label: "Prices", icon: DollarSignIcon, phase: 4 },
+			{ id: "discounts", label: "Discounts", icon: BadgePercentIcon, phase: 4 },
+			{
+				id: "payment-intents",
+				label: "Payment Intents",
+				icon: CreditCardIcon,
+				phase: 3,
+			},
+			{
+				id: "transactions",
+				label: "Transactions",
+				icon: TrendingUpDownIcon,
+				phase: 3,
+			},
+			{ id: "receipts", label: "Receipts", icon: ReceiptIcon, phase: 3 },
+			{
+				id: "payment-methods",
+				label: "Payment Methods",
+				icon: WalletIcon,
+				phase: 3,
+			},
+			{
+				id: "subscriptions",
+				label: "Subscriptions",
+				icon: RefreshCWIcon,
+				phase: 5,
+			},
+			{ id: "invoices", label: "Invoices", icon: FileTextIcon, phase: 5 },
+			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
+			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
+			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
+			{ id: "events", label: "Events", icon: ZapIcon, phase: 3 },
+			{ id: "webhooks", label: "Webhooks", icon: WebhookIcon, phase: 3 },
 		],
 	},
 	{
@@ -55,16 +123,16 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "system",
 		label: "System",
 		items: [
-			{ id: "logs", label: "Logs", phase: 3 },
-			{ id: "jobs", label: "Jobs", phase: 6 },
+			{ id: "logs", label: "Logs", icon: HistoryIcon, phase: 3 },
+			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
 		],
 	},
 	{
 		id: "database",
 		label: "Database",
 		items: [
-			{ id: "tables", label: "Tables", to: "/database" },
-			{ id: "sql", label: "SQL", phase: 8 },
+			{ id: "tables", label: "Tables", icon: LayoutGridIcon, to: "/database" },
+			{ id: "sql", label: "SQL", icon: TerminalIcon, phase: 8 },
 		],
 	},
 	{
@@ -78,6 +146,7 @@ export const NAV_GROUPS: NavGroup[] = [
 			{
 				id: "api-reference",
 				label: "API Reference",
+				icon: BookTextIcon,
 				external: true,
 			},
 		],
