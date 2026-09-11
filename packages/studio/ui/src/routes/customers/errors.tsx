@@ -87,13 +87,16 @@ export const DomainErrorPanel = ({
 				<p className="domain-error__detail">{error.message}</p>
 			) : null}
 
-			{children}
-
-			{onRetry === undefined ? null : (
+			{onRetry === undefined && children === undefined ? null : (
+				// One row for every way out of this screen: a retry and whatever
+				// the page adds (clearing a search that found nothing to read).
 				<div className="domain-error__actions">
-					<Button variant="outline" size="sm" onClick={onRetry}>
-						Try again
-					</Button>
+					{onRetry === undefined ? null : (
+						<Button variant="outline" size="sm" onClick={onRetry}>
+							Try again
+						</Button>
+					)}
+					{children}
 				</div>
 			)}
 		</div>
