@@ -138,6 +138,9 @@ const getSubscriptionErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	};
 };
 
+// STRUCTURAL: translates a caught throwable into an ApiError when it recognises
+// one, and otherwise returns the caught value unchanged for the caller to
+// rethrow — a JS throwable has no type to name on either side.
 const mapSubscriptionRouteError = (cause: unknown): unknown => {
 	if (
 		cause instanceof CodedError &&

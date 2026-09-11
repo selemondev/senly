@@ -12,6 +12,10 @@ import type { ConnectionOptions } from "bullmq";
  *  - otherwise an ioredis raw client's `options` (host/port) is used;
  *  - otherwise `null`, and the caller must fail startup rather than silently
  *    letting BullMQ fall back to a default localhost instance.
+ *
+ * STRUCTURAL: the raw client is whichever Redis surface the application
+ * configured — ioredis, Upstash REST, or a custom adapter — and only ioredis
+ * carries the `options` read below, so no client type can be required here.
  */
 export const resolveQueueConnection = (
 	rawClient: unknown,

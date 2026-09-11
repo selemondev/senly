@@ -119,12 +119,15 @@ export const compileRelations = (
 	const plan = planRelations(ir, propsByTable);
 	const result: Record<string, unknown> = {};
 
-	// Drizzle's `relations` generics describe the exact relation map; we build it
-	// dynamically from the IR, so the call is typed loosely at this one boundary.
+	// STRUCTURAL: Drizzle's `relations` generics describe the exact relation map,
+	// which the compiler builds dynamically from the IR, so the `one`/`many`
+	// helpers it hands the callback have no statically known shape here.
 	type RelationHelpers = {
 		one: (...args: unknown[]) => unknown;
 		many: (...args: unknown[]) => unknown;
 	};
+	// STRUCTURAL: that same dynamic map makes `relations`' own overloads
+	// uncallable, so this view names the call without claiming its types.
 	const makeRelations = relations as unknown as (
 		table: unknown,
 		callback: (helpers: RelationHelpers) => Record<string, unknown>,

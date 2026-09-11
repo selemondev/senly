@@ -8,6 +8,9 @@ import type { AsyncLocalStorage } from "node:async_hooks";
 class AsyncLocalStoragePolyfill<T> {
 	#current: T | undefined = undefined;
 
+	// STRUCTURAL: `run` relays the callback's own result untouched, and callers
+	// only ever see this class through node's `typeof AsyncLocalStorage`, so
+	// restating node's generics here would buy nothing but a cast.
 	run(store: T, fn: () => unknown): unknown {
 		const prev = this.#current;
 		this.#current = store;
