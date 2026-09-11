@@ -210,9 +210,8 @@ export const readRows = async (
 	query: RowsQuery,
 ): Promise<RowsPage> => {
 	const table = findTable(snapshot, query.schema, query.table);
-	// The wire schema caps the limit, but a programmatic caller can ask for
-	// more; the lane clamps and says so rather than rejecting the page.
-	const limitClamped = query.limit > ROWS_LIMIT_MAX;
+	// The wire schema rejects an over-max limit outright; this clamp is the
+	// lane's own bound, so an in-process caller cannot widen the read.
 	const limit = Math.min(Math.max(Math.floor(query.limit), 1), ROWS_LIMIT_MAX);
 	const offset = Math.max(Math.floor(query.offset), 0);
 
@@ -239,7 +238,6 @@ export const readRows = async (
 		),
 		limit,
 		offset,
-		limitClamped,
 		tookMs: elapsedSince(started),
 	};
 };
