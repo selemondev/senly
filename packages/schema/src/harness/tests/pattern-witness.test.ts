@@ -36,8 +36,8 @@ describe("pattern-with-witness", () => {
 		const plan = checkFor("like", "A%");
 		const direct = plan.sequences.find((s) => s.id.endsWith("/direct"));
 		expect(direct, "the check must now be attackable").toBeDefined();
-		const value = (direct?.attack as { values: Record<string, unknown> }).values
-			.name as string;
+		const attack = direct?.attack as { values: Record<string, unknown> };
+		const value = attack.values.name as string;
 		// A digit — caseless, so MySQL's case-insensitive LIKE cannot match it to
 		// the required leading 'A'.
 		expect(value).toMatch(/^[0-9]/);
@@ -48,8 +48,8 @@ describe("pattern-with-witness", () => {
 		const plan = checkFor("matches", "^\\+254");
 		const direct = plan.sequences.find((s) => s.id.endsWith("/direct"));
 		expect(direct).toBeDefined();
-		const value = (direct?.attack as { values: Record<string, unknown> }).values
-			.name as string;
+		const attack = direct?.attack as { values: Record<string, unknown> };
+		const value = attack.values.name as string;
 		expect(value.startsWith("+254")).toBe(false);
 	});
 

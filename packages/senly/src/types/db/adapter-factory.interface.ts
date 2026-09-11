@@ -61,7 +61,7 @@ export const createAdapterFactory =
 
 		const adapter: DBAdapter = {
 			id: cfg.adapterId,
-			options: { adapterConfig: cfg, ...(adapterInstance.options ?? {}) },
+			options: { adapterConfig: cfg, ...adapterInstance.options },
 
 			transaction: async (cb) => {
 				if (transactionFn) return transactionFn(cb);
