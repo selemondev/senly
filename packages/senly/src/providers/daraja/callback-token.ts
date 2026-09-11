@@ -89,8 +89,17 @@ const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {
 	return stk as Record<string, unknown>;
 };
 
+/**
+ * The minimal STK shape the token layer discriminates on: enough to tell an
+ * STK result apart from the transaction-status, reversal and C2B results that
+ * share the route, and to let a caller reach the node without re-checking.
+ */
+export type StkCallbackBody = {
+	Body: { stkCallback: Record<string, unknown> };
+};
+
 /** Whether a raw callback body is an STK push result (`Body.stkCallback`). */
-export const isStkCallbackBody = (body: unknown): boolean =>
+export const isStkCallbackBody = (body: unknown): body is StkCallbackBody =>
 	stkCallbackNode(body) !== null;
 
 /**

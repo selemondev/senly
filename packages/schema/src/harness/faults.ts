@@ -223,14 +223,14 @@ export const observeErrorChannel = (
 	specs: readonly SchemaSpec[],
 ): ErrorChannelReport => {
 	const report: ErrorChannelReport = { schemaErrors: 0, rawThrows: [] };
-	const record = (stage: string, error: unknown): void => {
-		if (error instanceof SchemaError) {
+	const record = (stage: string, cause: unknown): void => {
+		if (cause instanceof SchemaError) {
 			report.schemaErrors += 1;
 			return;
 		}
 		report.rawThrows.push({
 			stage,
-			message: String((error as Error)?.message ?? error).split("\n")[0] ?? "",
+			message: String((cause as Error)?.message ?? cause).split("\n")[0] ?? "",
 		});
 	};
 

@@ -221,9 +221,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
 };
 
 const extractDatabaseDriverError = (
-	error: unknown,
+	cause: unknown,
 ): DatabaseDriverError | null => {
-	let currentError = error as DatabaseDriverError | undefined;
+	let currentError = cause as DatabaseDriverError | undefined;
 
 	while (currentError) {
 		if (currentError.code || currentError.constraint || currentError.detail) {
@@ -273,16 +273,16 @@ const formatErrorCodePrefix = (resource: string): string => {
 	return resource.toUpperCase().replace(/\s+/g, "_");
 };
 
-const getEndpointErrorDetails = (error: unknown) => {
-	if (error instanceof EndpointError) {
+const getEndpointErrorDetails = (cause: unknown) => {
+	if (cause instanceof EndpointError) {
 		return {
-			originalError: error.cause,
-			requestContext: error.requestContext,
+			originalError: cause.cause,
+			requestContext: cause.requestContext,
 		};
 	}
 
 	return {
-		originalError: error,
+		originalError: cause,
 		requestContext: undefined,
 	};
 };
@@ -291,8 +291,8 @@ const formatFieldName = (field: string): string => {
 	return field.replace(/_/g, " ");
 };
 
-const createPersistenceApiError = (error: unknown): ApiError | null => {
-	const { originalError, requestContext } = getEndpointErrorDetails(error);
+const createPersistenceApiError = (cause: unknown): ApiError | null => {
+	const { originalError, requestContext } = getEndpointErrorDetails(cause);
 	const databaseError = extractDatabaseDriverError(originalError);
 
 	if (!databaseError) {

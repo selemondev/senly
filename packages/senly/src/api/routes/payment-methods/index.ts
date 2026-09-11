@@ -166,20 +166,20 @@ const getPaymentMethodApiEventMeta = (
 			}
 		: null;
 
-const getPaymentMethodErrorMeta = (error: unknown): SenlyErrorEventMeta => {
-	if (error instanceof ApiError) {
+const getPaymentMethodErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -187,7 +187,7 @@ const getPaymentMethodErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
@@ -197,9 +197,9 @@ const getPaymentMethodErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 // ApiError the pre-checks throw, so a concurrent request that slips past the
 // check-then-act SELECT gets a clean 4xx instead of a raw 500. Matches on the
 // index name in the driver's error message (mirrors the customers route).
-const mapPaymentMethodUniqueViolation = (error: unknown): ApiError | null => {
-	if (!(error instanceof Error)) return null;
-	const message = error.message;
+const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
+	if (!(cause instanceof Error)) return null;
+	const message = cause.message;
 	if (message.includes("payment_method_customer_phone_idx")) {
 		return new ApiError(
 			"A payment method with this phone number already exists for this customer",
