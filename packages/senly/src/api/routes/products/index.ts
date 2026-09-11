@@ -81,20 +81,20 @@ const getProductApiEventMeta = (
 			}
 		: null;
 
-const getProductErrorMeta = (error: unknown): SenlyErrorEventMeta => {
-	if (error instanceof ApiError) {
+const getProductErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -102,25 +102,25 @@ const getProductErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
 };
 
 const mapProductRouteError = (
-	error: unknown,
+	cause: unknown,
 	attemptedName?: string,
 ): unknown => {
 	if (
-		error instanceof ApiError ||
-		!(error instanceof Error) ||
+		cause instanceof ApiError ||
+		!(cause instanceof Error) ||
 		!attemptedName
 	) {
-		return error;
+		return cause;
 	}
 
-	const message = error.message.toLowerCase();
+	const message = cause.message.toLowerCase();
 
 	if (
 		message.includes("product_name_unique_idx") ||
@@ -134,7 +134,7 @@ const mapProductRouteError = (
 		);
 	}
 
-	return error;
+	return cause;
 };
 
 const emitProductFailure = (

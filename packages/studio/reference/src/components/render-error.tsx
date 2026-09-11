@@ -21,9 +21,9 @@ type State = {
 export class RenderErrorBoundary extends Component<Props, State> {
 	state: State = { error: null };
 
-	static getDerivedStateFromError(thrown: unknown): State {
+	static getDerivedStateFromError(cause: unknown): State {
 		return {
-			error: thrown instanceof Error ? thrown : new Error(String(thrown)),
+			error: cause instanceof Error ? cause : new Error(String(cause)),
 		};
 	}
 

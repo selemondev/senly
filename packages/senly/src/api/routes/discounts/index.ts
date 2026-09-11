@@ -75,20 +75,20 @@ const getDiscountApiEventMeta = (
 			}
 		: null;
 
-const getDiscountErrorMeta = (error: unknown): SenlyErrorEventMeta => {
-	if (error instanceof ApiError) {
+const getDiscountErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -96,7 +96,7 @@ const getDiscountErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
