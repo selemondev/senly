@@ -493,6 +493,82 @@ body {
 	overflow-wrap: anywhere;
 }
 
+/* --- report an issue ------------------------------------------------------ */
+
+/*
+ * Same 498px surface as personalization, so the two dialogs the gear opens
+ * are the same object at the same size.
+ */
+.studio-report {
+	width: min(498px, calc(100vw - 32px));
+	max-width: min(498px, calc(100vw - 32px));
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.studio-report__title {
+	margin: 0;
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+}
+
+.studio-report__field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.studio-report__field textarea {
+	resize: vertical;
+}
+
+/*
+ * Collapsed by default but never hidden: the reporter can read exactly what
+ * they are attaching before it goes anywhere.
+ */
+.studio-report__diagnostics {
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-control, 0.375rem);
+	padding: 8px 10px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.studio-report__diagnostics summary {
+	cursor: pointer;
+}
+
+.studio-report__diagnostics pre {
+	margin: 8px 0 0;
+	overflow-x: auto;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 11px;
+	line-height: 16px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.studio-report__actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+/* Says where the button goes, next to the button that goes there. */
+.studio-report__note {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 11px;
+	line-height: 15px;
+}
+
+.studio-report__buttons {
+	display: flex;
+	flex: none;
+	gap: 8px;
+}
+
 /* --- personalization ------------------------------------------------------ */
 
 /*
