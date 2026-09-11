@@ -18,6 +18,7 @@ import {
 	isStructuredCell,
 	isTimestampType,
 } from "./cell-text";
+import { JsonCode } from "./json-code";
 
 import "./cell-value.css";
 
@@ -71,7 +72,9 @@ const StructuredCell = ({
 						{copied ? "Copied" : "Copy"}
 					</Button>
 				</div>
-				<pre className="senly-cell-popover__body">{pretty}</pre>
+				<pre className="senly-cell-popover__body">
+					<JsonCode value={pretty} />
+				</pre>
 			</PopoverContent>
 		</Popover>
 	);

@@ -145,6 +145,10 @@
 	height: 12px;
 }
 
+/*
+ * The scroll box and its metrics only. Colour, mono family and wrapping come
+ * from `.senly-json` inside it, so a code colour is never defined twice.
+ */
 .senly-cell-popover__body {
 	max-height: 320px;
 	margin: 0;
@@ -152,16 +156,6 @@
 	padding: 8px;
 	border-radius: var(--senly-radius-small, 0.25rem);
 	background: var(--senly-color-muted, #f0f0f2);
-	font-family: var(
-		--senly-font-mono,
-		ui-monospace,
-		"SFMono-Regular",
-		Menlo,
-		Consolas,
-		monospace
-	);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
-	tab-size: 2;
-	white-space: pre;
 }
