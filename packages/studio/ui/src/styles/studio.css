@@ -305,10 +305,24 @@ body {
  * The reference leaves the application, so it is pinned to the foot of the
  * rail against a hairline rather than trailing the database section, where
  * the same gap would read as a section it had lost its heading to.
+ *
+ * The rule carries its own line rather than a `border-top`, because
+ * `margin-top: auto` overrides the 8px every other section gets and
+ * collapses to nothing once the rail is full — a split screen, or the API
+ * section expanded. The border then landed flush under the Database
+ * heading, whose hover fill painted straight over it. As a ruled element
+ * the gap is its margin, so it holds at every height.
  */
 .studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
 	margin-top: auto;
-	padding-top: 8px;
+	padding-top: 0;
+}
+
+.studio-sidebar
+	[data-slot="sidebar-group"]:last-child.studio-nav-group--top::before {
+	content: "";
+	display: block;
+	margin: 8px 0;
 	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
