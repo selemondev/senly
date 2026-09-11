@@ -1,13 +1,3 @@
-import {
-	BookOpen,
-	Database,
-	LayoutDashboard,
-	ScrollText,
-	Search,
-	Terminal,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-
 /**
  * The sidebar's information architecture: Overview, then every API resource,
  * then the running system, then the raw database lane.
@@ -16,13 +6,15 @@ import type { LucideIcon } from "lucide-react";
  * phase that builds it and renders disabled — the nav doubles as the roadmap
  * instead of linking to screens that would lie about being implemented.
  *
- * `icon` is optional on purpose: the API list is a long, uniform index of
- * resources, and sixteen icons there read as noise rather than navigation.
+ * No icons, deliberately. Sixteen API resources have no honest iconography —
+ * a Price and a Discount are not different shapes — so icons could only ever
+ * decorate part of the list, and a half-iconned sidebar forces the rest into
+ * a hanging indent that reads as misalignment. The group labels carry the
+ * structure instead, which is how an API reference indexes itself.
  */
 export type NavItem = {
 	id: string;
 	label: string;
-	icon?: LucideIcon;
 	to?: string;
 	phase?: number;
 	/** Leaves the control plane for a separate surface (the docs site). */
@@ -34,9 +26,7 @@ export type NavGroup = { id: string; label?: string; items: NavItem[] };
 export const NAV_GROUPS: NavGroup[] = [
 	{
 		id: "root",
-		items: [
-			{ id: "overview", label: "Overview", icon: LayoutDashboard, to: "/" },
-		],
+		items: [{ id: "overview", label: "Overview", to: "/" }],
 	},
 	{
 		// Every resource Senly exposes over its API lives here, in the order the
@@ -69,16 +59,16 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "system",
 		label: "System",
 		items: [
-			{ id: "logs", label: "Logs", icon: ScrollText, phase: 3 },
-			{ id: "jobs", label: "Jobs", icon: Search, phase: 6 },
+			{ id: "logs", label: "Logs", phase: 3 },
+			{ id: "jobs", label: "Jobs", phase: 6 },
 		],
 	},
 	{
 		id: "database",
 		label: "Database",
 		items: [
-			{ id: "tables", label: "Tables", icon: Database, to: "/database" },
-			{ id: "sql", label: "SQL", icon: Terminal, phase: 8 },
+			{ id: "tables", label: "Tables", to: "/database" },
+			{ id: "sql", label: "SQL", phase: 8 },
 		],
 	},
 	{
@@ -92,7 +82,6 @@ export const NAV_GROUPS: NavGroup[] = [
 			{
 				id: "api-reference",
 				label: "API Reference",
-				icon: BookOpen,
 				external: true,
 			},
 		],
