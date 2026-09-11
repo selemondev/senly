@@ -411,17 +411,35 @@ paths. Those are not gaps to work around; each one corrupts the document.
   transitive closure of `$ref`s is converted from Zod to JSON Schema
   (request schemas through zod's `input` view), schema-local `$defs` are
   hoisted into components, and `assertNoDanglingRefs` walks the finished
-  document and **fails loudly** rather than shipping a broken schema.
-- `listApiVersions()` reports the registry's versions and the latest.
+  document and **fails loudly** rather than shipping a broken schema. A
+  component whose schema is not registered for the version resolves to
+  `null` and is reported by that walk, instead of turning the whole
+  document into a `generation_failed` 500.
+- an endpoint that declares no `metadata.openapi.requestBody` but carries a
+  real `options.body` schema gets one **synthesized** through the same
+  registry path, so a write operation cannot render with an empty
+  playground just because nobody hand-wrote its body block.
+- `listApiVersions()` reports the registry's **non-deprecated** versions,
+  with `current` the newest of those — never a version missing from the
+  list, and never one `getSchema` would refuse to build.
 
 **What it emits today** (probe over `buildOpenApiDocument` with the same
 four-field stub context `packages/senly/tests/api/openapi/generate.test.ts`
 uses, which reads the real endpoint tree and the real schema registry):
-**86 paths, 139 operations, 16 component schemas and 24 tags** — 63 GET,
+**86 paths, 139 operations, 51 component schemas and 24 tags** — 63 GET,
 47 POST, 12 PUT, 3 PATCH, 14 DELETE — with every operation carrying
-exactly one tag and a summary, and `assertNoDanglingRefs` walking the
-finished document clean. better-call's generator would have emitted 110 of
-those operations and collapsed the 86 paths into far fewer keys.
+exactly one tag and a summary, 56 of them carrying a request body, and
+`assertNoDanglingRefs` walking the finished document clean. better-call's
+generator would have emitted 110 of those operations and collapsed the 86
+paths into far fewer keys.
+
+Purity is load-bearing rather than decorative, and it caught a real
+leak: zod computes `usageEventCreateSchema.timestamp`'s default by calling
+`() => new Date()`, so the emitted document changed between two builds of
+the same context. The generator drops a default it had to call a getter to
+read and keeps literal ones — `.default(10)`, `.default({})`, the 63 the
+document carries today — because a document that differs run to run cannot
+be cached per version, and a docs diff has to mean an API change.
 
 **The connector generates in process.** It already holds the booted
 instance, so there is no build step, no artifact to ship, and no way for
@@ -460,8 +478,10 @@ already uses.
 
 **Versioning, v1.** The reference documents **the version the instance
 pins**, resolving every schema through the version registry; the picker
-lists the registry's versions and marks the connected one. There is
-exactly one today (`2026-08-27`). Per-endpoint `sinceVersion` /
+lists the registry's **non-deprecated** versions and marks the connected
+one — a deprecated version is one `getSchema` refuses, so offering it would
+be a dropdown entry that can only fail. There is exactly one today
+(`2026-08-27`). Per-endpoint `sinceVersion` /
 `removedInVersion` gating is **explicitly deferred until a second version
 exists**: with one version every gate is a no-op that cannot be tested, and
 the shape of the annotation should be decided against a real deprecation.
