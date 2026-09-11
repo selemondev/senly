@@ -274,10 +274,15 @@ connector answers `invalid_query` to anything else.
   it. The detail resolves the public `cus_…` id and carries three related
   lists (subscriptions, payment intents, invoices) capped at ten rows each,
   newest first, because the detail is a summary and the dedicated list
-  surfaces are the paged explorers. An unknown id answers
-  `unknown_customer`; an instance whose context never booted answers
-  `domain_unavailable` on these routes alone, leaving the rest of the
-  connector up.
+  surfaces are the paged explorers. Three stable codes cover the failures:
+  `invalid_query` (a query the contract cannot parse, an id that is not one
+  public `cus_…` segment, or a non-GET method), `unknown_customer` (no such
+  customer on this instance, or it is deleted), and `domain_unavailable`
+  (the instance's `$context` never booted, or a read against a booted one
+  failed) — the last on these routes alone, leaving the rest of the
+  connector up. A driver message never reaches the wire: it goes to the
+  connector's own output, where the developer who started it can read it,
+  and the caller gets a fixed sentence.
 
 ### Webhook semantics (explicit, Stripe-informed)
 
@@ -749,7 +754,10 @@ Boundary rules:
   fresh pairing link from an already-open Studio is a hash-only navigation
   that never reloads the document, and the handshake query is keyed by
   pairing so a new connector run cannot read the previous run's cached
-  error.
+  error. The reference SPA does the same (`reference/src/app.tsx`), for the
+  same reason: without it a fresh link into an already-open reference keeps
+  showing "not paired" or a stale 401 while the address bar carries
+  perfectly good credentials.
 - **Settings live behind a gear at the bottom of the nav** (as built), the
   way Drizzle Studio does it — appearance, environment, connector /
   protocol / API versions, the connector target, and the session actions
