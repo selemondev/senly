@@ -192,6 +192,10 @@ const applyPluginMiddlewares = (
 	return wrapped;
 };
 
+// STRUCTURAL: the decode boundary for plugin-declared payloads. The schema
+// arrives from a plugin's own event or job declaration, so the value it yields
+// is typed by that plugin's `SenlyPayloadSchema` output and the host has no
+// domain type of its own to name for the result.
 const parseWithPayloadSchema = async (
 	schema: SenlyPayloadSchema,
 	value: unknown,

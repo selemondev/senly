@@ -9,6 +9,13 @@
  * Minimal `fetch` contract the Discord HTTP client depends on. Injected so
  * tests can drive every branch (201 vs 204, error bodies) without a network,
  * mirroring how `daraja/client` layers over an injectable `$fetch`.
+ *
+ * STRUCTURAL: `json()` is the still-undecoded HTTP body. The platform
+ * `Response` types it as `any`, every Discord route returns a different shape,
+ * and this view exists precisely because Discord's real response types are not
+ * callable here — so the client parses each body into `DiscordTokenResponse`,
+ * `DiscordUser` or `AddGuildMemberResult` at its own boundary instead of this
+ * contract claiming a type it cannot know.
  */
 export type DiscordFetch = (
 	url: string,

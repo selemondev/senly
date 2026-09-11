@@ -28,6 +28,9 @@ export interface IdempotencyStoreContext {
 const DEFAULT_LOCK_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
+// STRUCTURAL: an idempotency fingerprint has to cover whatever JSON a request
+// carried, so key-sorting is defined over any value rather than over a payload
+// type.
 const stableNormalize = (value: unknown): unknown => {
 	if (Array.isArray(value)) return value.map(stableNormalize);
 	if (!value || typeof value !== "object") return value;
@@ -41,9 +44,13 @@ const stableNormalize = (value: unknown): unknown => {
 	);
 };
 
+// STRUCTURAL: the payload being fingerprinted is arbitrary request JSON, so
+// there is no request type to accept here.
 export const stableStringify = (value: unknown): string =>
 	JSON.stringify(stableNormalize(value));
 
+// STRUCTURAL: the params being fingerprinted are arbitrary request JSON, so the
+// hash is defined over any value.
 export const hashIdempotencyRequest = (params: unknown): string =>
 	createHash("sha256").update(stableStringify(params)).digest("hex");
 export const isUniqueConstraintViolation = (cause: unknown): boolean => {
@@ -77,6 +84,9 @@ export const isUniqueConstraintViolation = (cause: unknown): boolean => {
 	return check(cause);
 };
 
+// STRUCTURAL: a stored response body is replayed to the caller verbatim and
+// never inspected, so the parsed value has no type beyond the JSON it was
+// serialized from.
 const parseStoredBody = (body: string | null): unknown => {
 	if (!body) return null;
 	try {

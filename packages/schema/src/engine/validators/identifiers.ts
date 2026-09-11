@@ -57,6 +57,9 @@ export const quoteIdentifier = (dialect: Dialect, value: string): string => {
 	return `${quote}${truncateIdentifier(value)}${quote}`;
 };
 
+// STRUCTURAL: names reach here off objects that only claim to be IR — the
+// compiler's `toTableIR` checks a table's own name and nothing below it — so
+// `string` is the claim this call exists to check.
 export const validateIdentifier = (
 	issues: SchemaIssue[],
 	value: unknown,
