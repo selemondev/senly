@@ -6,7 +6,12 @@ import {
 	CollapsibleTrigger,
 } from "@senly/ui/collapsible";
 import { Kbd } from "@senly/ui/kbd";
-import { Popover, PopoverContent, PopoverTrigger } from "@senly/ui/popover";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@senly/ui/popover";
 import { Separator } from "@senly/ui/separator";
 import {
 	Sidebar,
@@ -246,31 +251,64 @@ const ThemeButton = ({
 );
 
 /**
- * A settings line: a label and what it does when pressed. No supporting
- * copy — a menu of five rows explains itself, and a sentence under every
- * label reads as a manual nobody asked for.
+ * One line of settings: what it is, what it does to you, and its control.
  *
- * The whole row is the hit target; `chevron` marks the ones that open
- * another surface rather than acting on the spot.
+ * Drizzle Studio's menu is built from exactly this — a 14/12 pair on the
+ * left and the control hard right — and the description is the part that
+ * makes the menu readable without a manual, so a row that needs one gets
+ * one rather than relying on the label to carry the caveat.
  */
 const SettingRow = ({
 	label,
-	chevron = false,
-	onSelect,
+	description,
+	control,
 }: {
 	label: string;
-	chevron?: boolean;
-	onSelect: () => void;
+	description?: string;
+	control: ReactNode;
 }) => (
-	<button type="button" className="studio-setting" onClick={onSelect}>
-		<span className="studio-setting__label">{label}</span>
-		{chevron ? (
-			<ChevronRight
-				size={14}
-				aria-hidden="true"
-				className="studio-setting__chevron"
-			/>
-		) : null}
+	<div className="studio-setting">
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		{control}
+	</div>
+);
+
+/**
+ * A row that opens another surface. The chevron is the whole affordance, so
+ * the row itself is the hit target rather than a 20px glyph at its edge —
+ * and it says nothing about the current value, because the surface it opens
+ * shows that better than a word on the right could.
+ */
+const SettingLinkRow = ({
+	label,
+	description,
+	onOpen,
+}: {
+	label: string;
+	description?: string;
+	onOpen: () => void;
+}) => (
+	<button
+		type="button"
+		className="studio-setting studio-setting--link"
+		onClick={onOpen}
+	>
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		<ChevronRight
+			size={14}
+			aria-hidden="true"
+			className="studio-setting__chevron"
+		/>
 	</button>
 );
 
@@ -305,22 +343,22 @@ const SettingsMenu = ({
 				</Button>
 			}
 		/>
-		<PopoverContent
-			align="start"
-			side="top"
-			className="studio-settings"
-			aria-label="Settings"
-		>
-			<SettingRow label="Appearance" chevron onSelect={onOpenPersonalization} />
-			<SettingRow label="Refresh status" onSelect={onRefresh} />
-			<SettingRow label="Forget pairing" onSelect={onUnpair} />
+		<PopoverContent align="start" side="top" className="studio-settings">
+			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
+
+			<SettingLinkRow
+				label="Appearance"
+				description="Theme used across Studio"
+				onOpen={onOpenPersonalization}
+			/>
 
 			<Separator />
 
-			{/* The instance name is the sidebar's own header, so it is not
-			    repeated here; what is left is the connection you cannot read
-			    anywhere else in the shell. */}
 			<dl className="studio-settings__facts">
+				<div>
+					<dt>Instance</dt>
+					<dd>{handshake.appName}</dd>
+				</div>
 				<div>
 					<dt>Environment</dt>
 					<dd>
@@ -350,6 +388,27 @@ const SettingsMenu = ({
 					</dd>
 				</div>
 			</dl>
+
+			<Separator />
+
+			<SettingRow
+				label="Connection status"
+				description="Re-read the connector handshake"
+				control={
+					<Button variant="outline" size="xs" onClick={onRefresh}>
+						Refresh
+					</Button>
+				}
+			/>
+			<SettingRow
+				label="Pairing"
+				description="Drop this token and disconnect"
+				control={
+					<Button variant="outline" size="xs" onClick={onUnpair}>
+						Forget
+					</Button>
+				}
+			/>
 		</PopoverContent>
 	</Popover>
 );
