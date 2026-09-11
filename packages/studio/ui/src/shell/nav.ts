@@ -1,6 +1,6 @@
 /**
- * The sidebar's information architecture: Overview, then every API resource,
- * then the running system, then the raw database lane.
+ * The sidebar's information architecture: every API resource, then the
+ * running system, then the raw database lane, then the reference.
  *
  * `to` is set only for surfaces that exist today. Everything else carries the
  * phase that builds it and renders disabled — the nav doubles as the roadmap
@@ -24,10 +24,6 @@ export type NavItem = {
 export type NavGroup = { id: string; label?: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-	{
-		id: "root",
-		items: [{ id: "overview", label: "Overview", to: "/" }],
-	},
 	{
 		// Every resource Senly exposes over its API lives here, in the order the
 		// API reference documents them: money first, then the machinery around
