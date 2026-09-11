@@ -3,6 +3,7 @@ import { RootProvider } from "fumadocs-ui/provider/base";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { FailureScreen } from "./components/failure-screen.tsx";
+import { RenderErrorBoundary } from "./components/render-error.tsx";
 import { Sidebar } from "./components/sidebar.tsx";
 import { StateScreen } from "./components/state-screen.tsx";
 import { VersionSelect } from "./components/version-select.tsx";
@@ -247,15 +248,25 @@ const OperationView = (props: {
 					<span className="uppercase">{props.method}</span> {props.path}
 				</p>
 			</header>
-			<OpenAPIPage
-				// SAFETY: the fumadocs `Document` type pins `openapi` to the literal
-				// `"3.2.0"`; the renderer accepts any 3.x document and the connector
-				// emits `"3.1.0"`, so only the literal is narrower than reality.
-				payload={{ bundled: props.document as unknown as Document }}
-				operations={[{ path: props.path, method: props.method }]}
-				showTitle={false}
-				showDescription={false}
-			/>
+			{/* The header above stays outside the boundary: when a render fails the
+			    reader still needs to see which endpoint they are looking at. The key
+			    is derived from the operation itself, so an error can never leak into
+			    the next endpoint even if the parent stops remounting this view. */}
+			<RenderErrorBoundary
+				method={props.method}
+				path={props.path}
+				key={`${props.method}:${props.path}`}
+			>
+				<OpenAPIPage
+					// SAFETY: the fumadocs `Document` type pins `openapi` to the literal
+					// `"3.2.0"`; the renderer accepts any 3.x document and the connector
+					// emits `"3.1.0"`, so only the literal is narrower than reality.
+					payload={{ bundled: props.document as unknown as Document }}
+					operations={[{ path: props.path, method: props.method }]}
+					showTitle={false}
+					showDescription={false}
+				/>
+			</RenderErrorBoundary>
 		</article>
 	);
 };
