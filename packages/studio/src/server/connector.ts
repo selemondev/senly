@@ -103,6 +103,15 @@ export const startStudioConnector = async (options: {
 		server.listen(options.port, "127.0.0.1", () => resolve());
 	});
 
+	// Report the port the socket actually bound, not the one requested: port
+	// 0 means "any free port", which is how tests avoid racing each other for
+	// the eleven-port studio range. For a real run the two are identical.
+	const address = server.address();
+	const boundPort =
+		address !== null && typeof address === "object"
+			? address.port
+			: options.port;
+
 	const closeServer = (): Promise<void> =>
 		new Promise<void>((resolve, reject) => {
 			server.closeAllConnections?.();
@@ -118,7 +127,7 @@ export const startStudioConnector = async (options: {
 		});
 
 	return {
-		url: `http://127.0.0.1:${options.port}`,
+		url: `http://127.0.0.1:${boundPort}`,
 		stop: async () => {
 			await closeServer();
 			// The lane owns the driver handle it opened for this run.
