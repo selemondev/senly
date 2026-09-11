@@ -131,45 +131,115 @@ body {
 	overflow-y: auto;
 }
 
+/*
+ * Section headings, not list items. Without icons the only thing separating a
+ * group label from its links was one pixel of font size, so the label takes
+ * the usual heading treatment instead: smaller, uppercase, tracked out, and
+ * quieter than the rows it introduces. The eye reads "label, then list"
+ * rather than "link, then more links".
+ */
+.studio-sidebar [data-slot="sidebar-group-label"] {
+	height: auto;
+	padding: 0 8px 4px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 16px;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	text-transform: uppercase;
+}
+
+/* Air between sections does the other half of the separating. */
+.studio-sidebar [data-slot="sidebar-group"] + [data-slot="sidebar-group"] {
+	margin-top: 18px;
+}
+
+/*
+ * A link is a link, whichever section it sits in: the row carries the
+ * foreground colour and the label above it does not compete for it.
+ */
+.studio-sidebar [data-slot="sidebar-menu-button"] {
+	gap: 6px;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	font-weight: 400;
+	/* Links sit a step below the page content they lead to; the active one
+	   and anything hovered come up to full strength. */
+	color: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #131316) 80%,
+		transparent
+	);
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"]:hover:not(:disabled) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"][data-active="true"] {
+	font-weight: 500;
+	color: var(--senly-color-foreground, #131316);
+}
+
+/*
+ * Not-yet-built surfaces stay listed — the nav doubles as the roadmap — but
+ * they must never read as something that failed to respond to a click.
+ */
+.studio-sidebar [data-slot="sidebar-menu-button"]:disabled {
+	cursor: default;
+	color: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground, #5f5f6f) 70%,
+		transparent
+	);
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"]:disabled:hover {
+	background: transparent;
+}
+
+/* --- identity and footer -------------------------------------------------- */
+
 .studio-sidebar__header {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 1px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 .studio-sidebar__app {
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 600;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.studio-sidebar__product {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: 11px;
+	line-height: 16px;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	text-transform: uppercase;
 }
 
 .studio-sidebar__footer {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-}
-
-.studio-nav__phase {
-	margin-left: auto;
-}
-
-/* Sits next to the label, not pushed to the row's edge: it qualifies the
-   destination rather than annotating the row. */
-.studio-nav__external {
-	margin-left: 2px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-/* Iconless items (the API resources) align with their icon-bearing siblings. */
-.studio-sidebar [data-slot="sidebar-menu-button"][data-iconless="true"] {
-	padding-left: 27px;
-}
-
-.studio-sidebar__footer {
 	flex-direction: row;
 	align-items: center;
 	gap: 4px;
+	padding-top: 8px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+/*
+ * Sits next to the label, not pushed to the row's edge: it qualifies the
+ * destination rather than annotating the row.
+ */
+.studio-nav__external {
+	margin-left: 2px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .studio-settings {
