@@ -42,12 +42,12 @@ export const useAsync = <T>(
 			.then((value) => {
 				if (live) setState({ pending: false, value, error: null });
 			})
-			.catch((error: unknown) => {
+			.catch((cause: unknown) => {
 				if (live) {
 					setState((previous) => ({
 						pending: false,
 						value: previous.value,
-						error,
+						error: cause,
 					}));
 				}
 			});

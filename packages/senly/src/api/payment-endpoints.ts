@@ -136,15 +136,15 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 
 					const result = (await runWithEndpointContext(internalContext, () =>
 						endpoint(internalContext as never),
-					).catch((e: unknown) => {
-						if (isAPIErrorWithHeaders(e)) {
+					).catch((cause: unknown) => {
+						if (isAPIErrorWithHeaders(cause)) {
 							return {
-								response: e,
-								status: e.statusCode,
-								headers: e.headers ? new Headers(e.headers) : null,
+								response: cause,
+								status: cause.statusCode,
+								headers: cause.headers ? new Headers(cause.headers) : null,
 							};
 						}
-						throw e;
+						throw cause;
 					})) as {
 						headers: Headers;
 						response: unknown;
