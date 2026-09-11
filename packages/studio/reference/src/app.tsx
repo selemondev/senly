@@ -1,6 +1,6 @@
 import type { Document, HttpMethods } from "fumadocs-openapi";
 import { RootProvider } from "fumadocs-ui/provider/base";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { FailureScreen } from "./components/failure-screen.tsx";
 import { Sidebar } from "./components/sidebar.tsx";
@@ -32,6 +32,19 @@ export const App = () => {
 	const forgetToken = useCallback(() => {
 		clearPairing(window.sessionStorage);
 		setPairing(null);
+	}, []);
+
+	// Following a fresh pairing link from an already-open reference is a
+	// hash-only navigation: the document never reloads, so without this the
+	// page keeps showing "not paired" (or a stale 401) while the address bar
+	// carries perfectly good credentials.
+	useEffect(() => {
+		const onHashChange = (): void => {
+			const captured = capturePairingFromBrowser();
+			if (captured !== null) setPairing(captured);
+		};
+		window.addEventListener("hashchange", onHashChange);
+		return () => window.removeEventListener("hashchange", onHashChange);
 	}, []);
 
 	return (

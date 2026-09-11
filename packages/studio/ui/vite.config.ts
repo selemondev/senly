@@ -15,15 +15,23 @@ const connectorPort = Number.parseInt(
 );
 const connectorOrigin = `http://127.0.0.1:${connectorPort}`;
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
 	plugins: [react()],
 	// Relative asset URLs let one build serve from both deployments: the
 	// hosted origin's root and the connector's loopback fallback.
 	base: "./",
 	resolve: {
-		// Resolve `@senly/ui/*` to TypeScript source through the package's
-		// `dev-source` condition, so component and CSS edits need no build.
-		conditions: ["dev-source", "module", "browser", "development", "default"],
+		// `dev-source` resolves `@senly/ui/*` to TypeScript source so component
+		// and CSS edits need no rebuild — but ONLY for the dev server. In a
+		// production build the same condition pulls in the package's source
+		// barrels, whose bare `import "./components/<name>.css"` statements are
+		// tree-shaken away, and the bundle ships without a single component
+		// style. Builds resolve the published entrypoints instead, which keep
+		// their CSS.
+		conditions:
+			command === "serve"
+				? ["dev-source", "module", "browser", "development", "default"]
+				: ["module", "browser", "default"],
 	},
 	server: {
 		port: 4400,
@@ -52,4 +60,4 @@ export default defineConfig({
 		},
 	},
 	build: { outDir: "dist", emptyOutDir: true },
-});
+}));

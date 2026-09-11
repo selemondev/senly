@@ -439,6 +439,24 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 	});
 
+	it("names a malformed id as unknown, and never echoes the driver", async () => {
+		// A mistyped id or stale bookmark is a caller error. Reaching the uuid
+		// comparison instead would come back as `domain_unavailable`, which
+		// tells the reader their instance never booted.
+		for (const malformed of ["garbage", "cus_zzz", "40010000-0000-4000"]) {
+			const failure = await rejection(() => lane.getCustomer(malformed));
+			expect(failure.code).toBe("unknown_customer");
+			expect(failure.message).not.toMatch(/select/i);
+		}
+
+		// Cursors are the same shape, and are rejected before the read.
+		const badCursor = await rejection(() =>
+			lane.listCustomers({ startingAfter: "oops" }),
+		);
+		expect(badCursor.code).toBe("invalid_query");
+		expect(badCursor.message).not.toMatch(/select/i);
+	});
+
 	it("answers every route with its own status code", async () => {
 		const overview = routeFor(routes, `${DOMAIN_LANE_BASE}/overview`);
 		expect(await overview.route.handle(overview.url)).toMatchObject({
