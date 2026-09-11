@@ -66,6 +66,15 @@
       "import": "./dist/plugins/builtin.js",
       "default": "./dist/plugins/builtin.js"
     },
+    "./openapi": {
+      "dev-source": {
+        "types": "./src/api/openapi/generate.ts",
+        "default": "./dist/api/openapi/generate.js"
+      },
+      "types": "./dist/api/openapi/generate.d.ts",
+      "import": "./dist/api/openapi/generate.js",
+      "default": "./dist/api/openapi/generate.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -74,7 +83,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",

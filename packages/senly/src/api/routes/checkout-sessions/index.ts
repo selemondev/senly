@@ -36,6 +36,75 @@ import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 
+const checkoutSessionExample = {
+	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+	object: "checkout_session",
+	mode: "PAYMENT",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	customer_email: "amina.wanjiru@example.co.ke",
+	public_token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	status: "OPEN",
+	url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	checkout_link: {
+		token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+		path: "/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+		url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	},
+	success_url: "/checkout/success",
+	cancel_url: "/checkout/cancel",
+	payment_intent_id: null,
+	subscription_id: null,
+	line_items: [
+		{
+			id: 1,
+			object: "checkout_session_line_item",
+			session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+			quantity: 1,
+			created_at: 1756290000,
+		},
+	],
+	expires_at: 1756376400,
+	metadata: {},
+	created_at: 1756290000,
+	updated_at: null,
+	completed_at: null,
+};
+
+const checkoutSessionPublicExample = {
+	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+	object: "checkout_session",
+	mode: "PAYMENT",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	public_token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	status: "OPEN",
+	url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	checkout_link: {
+		token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+		path: "/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+		url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
+	},
+	success_url: "/checkout/success",
+	cancel_url: "/checkout/cancel",
+	payment_intent_id: null,
+	subscription_id: null,
+	line_items: [
+		{
+			id: 1,
+			object: "checkout_session_line_item",
+			session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+			quantity: 1,
+			created_at: 1756290000,
+		},
+	],
+	expires_at: 1756376400,
+	metadata: {},
+	created_at: 1756290000,
+	updated_at: null,
+	completed_at: null,
+};
+
 export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/checkout/sessions",
@@ -49,6 +118,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					body: {} as CheckoutSessionCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a checkout session",
+					tags: ["Checkout Sessions"],
 					description:
 						"Create a new checkout session. A checkout session represents a single payment or subscription setup flow for a customer.",
 					requestBody: {
@@ -142,6 +213,21 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										"line_items",
 									],
 								},
+								example: {
+									mode: "PAYMENT",
+									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+									success_url: "/checkout/success",
+									cancel_url: "/checkout/cancel",
+									line_items: [
+										{
+											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+											quantity: 1,
+										},
+									],
+									checkout: {
+										base_url: "https://pay.example.co.ke",
+									},
+								},
 							},
 						},
 					},
@@ -154,6 +240,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 									schema: {
 										$ref: "#/components/schemas/CheckoutSession",
 									},
+									example: checkoutSessionExample,
 								},
 							},
 						},
@@ -485,6 +572,8 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a checkout session",
+					tags: ["Checkout Sessions"],
 					description: "Retrieve a checkout session by its ID.",
 					parameters: [
 						{
@@ -504,8 +593,9 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+										$ref: "#/components/schemas/CheckoutSession",
 									},
+									example: checkoutSessionExample,
 								},
 							},
 						},
@@ -586,6 +676,8 @@ export const retrieveCheckoutSessionByPublicToken = (
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a session by token",
+					tags: ["Checkout Sessions"],
 					description:
 						"Retrieve a checkout session by its public token for checkout page loading.",
 					parameters: [
@@ -605,8 +697,9 @@ export const retrieveCheckoutSessionByPublicToken = (
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/CheckoutSession",
+										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
 									},
+									example: checkoutSessionPublicExample,
 								},
 							},
 						},
@@ -697,6 +790,8 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 			query: CheckoutSessionListRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "List checkout sessions",
+					tags: ["Checkout Sessions"],
 					description:
 						"List all checkout sessions, with optional filtering and cursor-based pagination.",
 					parameters: [
@@ -773,6 +868,12 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 											url: { type: "string" },
 										},
 										required: ["object", "data", "has_more", "url"],
+									},
+									example: {
+										object: "list",
+										data: [checkoutSessionExample],
+										has_more: false,
+										url: "/v1/checkout_sessions",
 									},
 								},
 							},
@@ -851,6 +952,8 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Expire a checkout session",
+					tags: ["Checkout Sessions"],
 					description:
 						"Manually expire an open checkout session. A session can only be expired if its status is 'open'.",
 					parameters: [
@@ -872,6 +975,11 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: {
 										$ref: "#/components/schemas/CheckoutSession",
+									},
+									example: {
+										...checkoutSessionExample,
+										status: "EXPIRED",
+										updated_at: 1756293600,
 									},
 								},
 							},
@@ -1051,6 +1159,8 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 			query: checkoutSessionLineItemListRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "List checkout session line items",
+					tags: ["Checkout Sessions"],
 					description:
 						"List all line items associated with a checkout session.",
 					parameters: [
@@ -1143,6 +1253,22 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 											"has_more",
 											"url",
 										],
+									},
+									example: {
+										object: "list",
+										data: [
+											{
+												id: 1,
+												object: "checkout_session_line_item",
+												session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+												price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+												quantity: 1,
+												created_at: 1756290000,
+											},
+										],
+										session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
+										has_more: false,
+										url: "/v1/checkout_sessions_line_items",
 									},
 								},
 							},

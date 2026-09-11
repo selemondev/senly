@@ -69,6 +69,22 @@ const assertKnownEventTypes = (
 		}
 	}
 };
+const webhookEndpointExample = {
+	id: "we_01923f3a-7c2e-7000-8000-000000000070",
+	object: "webhook_endpoint",
+	url: "https://hooks.example.co.ke/senly",
+	description: "Production listener",
+	enabled_events: ["payment_intent.succeeded", "invoice.paid"],
+	is_active: true,
+	event_shape: "snapshot",
+	api_version: "2026-08-27",
+	metadata: {},
+	deleted: false,
+	deleted_at: null,
+	created_at: 1756290000,
+	updated_at: null,
+};
+
 export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/webhook-endpoints",
@@ -82,6 +98,8 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					body: {} as WebhookEndpointCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a webhook endpoint",
+					tags: ["Webhooks"],
 					description:
 						"Create a webhook endpoint to receive event notifications. " +
 						"The URL must use HTTPS. You must specify at least one event type to listen for. " +
@@ -133,6 +151,13 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											description: "Arbitrary key-value pairs",
 										},
 									},
+								},
+								example: {
+									url: "https://hooks.example.co.ke/senly",
+									description: "Production listener",
+									enabled_events: ["payment_intent.succeeded", "invoice.paid"],
+									event_shape: "snapshot",
+									api_version: "2026-08-27",
 								},
 							},
 						},
@@ -186,6 +211,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											"created_at",
 										],
 									},
+									example: webhookEndpointExample,
 								},
 							},
 						},
@@ -349,6 +375,8 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a webhook endpoint",
+					tags: ["Webhooks"],
 					description:
 						"Retrieve a webhook endpoint by its ID. Returns the full webhook endpoint " +
 						"object including enabled events, active status, and metadata. " +
@@ -402,6 +430,7 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											"created_at",
 										],
 									},
+									example: webhookEndpointExample,
 								},
 							},
 						},
@@ -452,6 +481,8 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					body: {} as WebhookEndpointUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a webhook endpoint",
+					tags: ["Webhooks"],
 					description:
 						"Update a webhook endpoint. You can change the URL, enabled events, " +
 						"active status, description, and metadata. At least one field must be provided. " +
@@ -497,6 +528,15 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 												"Updated metadata. Replaces the entire metadata object.",
 										},
 									},
+								},
+								example: {
+									description: "Production listener (v2)",
+									enabled_events: [
+										"payment_intent.succeeded",
+										"invoice.paid",
+										"subscription.updated",
+									],
+									is_active: true,
 								},
 							},
 						},
@@ -549,6 +589,16 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											"deleted_at",
 											"created_at",
 										],
+									},
+									example: {
+										...webhookEndpointExample,
+										description: "Production listener (v2)",
+										enabled_events: [
+											"payment_intent.succeeded",
+											"invoice.paid",
+											"subscription.updated",
+										],
+										updated_at: 1756293600,
 									},
 								},
 							},
@@ -773,6 +823,8 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Delete a webhook endpoint",
+					tags: ["Webhooks"],
 					description:
 						"Soft delete a webhook endpoint in Senly. Any pending webhook deliveries " +
 						"for this endpoint will be canceled. Deleted endpoints are no longer returned by active API lookups.",
@@ -800,6 +852,11 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											},
 										},
 										required: ["id", "object", "deleted"],
+									},
+									example: {
+										id: "we_01923f3a-7c2e-7000-8000-000000000070",
+										object: "webhook_endpoint",
+										deleted: true,
 									},
 								},
 							},
@@ -902,6 +959,8 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 					query: {} as WebhookEndpointListRequest,
 				},
 				openapi: openapi({
+					summary: "List webhook endpoints",
+					tags: ["Webhooks"],
 					description:
 						"List webhook endpoints with optional filtering by active status. " +
 						"Results are sorted by creation date descending and support cursor-based pagination.",
@@ -994,6 +1053,12 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 											url: { type: "string" },
 										},
 										required: ["object", "data", "has_more", "url"],
+									},
+									example: {
+										object: "list",
+										data: [webhookEndpointExample],
+										has_more: false,
+										url: "/v1/webhook_endpoints",
 									},
 								},
 							},

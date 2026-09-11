@@ -56,6 +56,20 @@ describe("parseStudioFlags", () => {
 		).toBe("positional.ts");
 	});
 
+	it("takes an optional --dev-ui port without swallowing the instance path", () => {
+		expect(parseStudioFlags(["--dev-ui"]).devUiPort).toBe(4400);
+		expect(parseStudioFlags(["--dev-ui", "5173"]).devUiPort).toBe(5173);
+
+		// The path must survive: a non-numeric neighbour is not a port.
+		const withPath = parseStudioFlags(["--dev-ui", "./src/app.ts"]);
+		expect(withPath).toMatchObject({
+			devUiPort: 4400,
+			instancePath: "./src/app.ts",
+		});
+
+		expect(parseStudioFlags(["a.ts"]).devUiPort).toBeUndefined();
+	});
+
 	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(
@@ -99,8 +113,19 @@ describe("launchStudio", () => {
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
 			).toBe(true);
-			const page = await (await fetch(session.url)).text();
-			expect(page).toContain("launch-test");
+			// `/` now serves the shell bundle when one is built, so the served
+			// instance identity is read where this case is named for it: the
+			// handshake lane, reached with the token from the pairing url.
+			const token = new URLSearchParams(
+				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+			).get("token");
+			const served = await fetch(`${session.url}/api/studio/handshake`, {
+				headers: { "x-studio-token": token ?? "" },
+			});
+			expect(served.status).toBe(200);
+			// SAFETY: the connector answers the handshake envelope.
+			const envelope = (await served.json()) as { appName?: string };
+			expect(envelope.appName).toBe("launch-test");
 			expect(openedUrls).toEqual([session.url]);
 		} finally {
 			await session.stop();

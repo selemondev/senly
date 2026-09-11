@@ -139,6 +139,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as RefundCreateRequest },
 				openapi: openapi({
+					summary: "Create a refund",
+					tags: ["Refunds"],
 					description:
 						"Create a refund for a succeeded payment intent. Requires an " +
 						"Idempotency-Key header. The refund starts in PENDING status and " +
@@ -398,6 +400,8 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			body: refundProcessRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "Process a refund",
+					tags: ["Refunds"],
 					description:
 						"Process a PENDING refund (or retry a FAILED one). Transitions the " +
 						"refund to PROCESSING and enqueues the provider reversal.",
@@ -533,6 +537,8 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as RefundCancelRequest },
 				openapi: openapi({
+					summary: "Cancel a refund",
+					tags: ["Refunds"],
 					description:
 						"Cancel a refund. Only PENDING or FAILED refunds can be canceled.",
 					responses: {
@@ -659,6 +665,8 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a refund",
+					tags: ["Refunds"],
 					description: "Retrieve a refund by its ID.",
 					responses: {
 						"200": {
@@ -709,6 +717,8 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as RefundListRequest },
 				openapi: openapi({
+					summary: "List refunds",
+					tags: ["Refunds"],
 					description:
 						"List refunds, optionally filtered by payment intent, customer, or " +
 						"status. Cursor-paginated, newest first.",

@@ -691,6 +691,8 @@ export const receiveDarajaC2BValidation = (rateLimiter: RateLimiters) =>
 			metadata: {
 				SERVER_ONLY: true,
 				openapi: openapi({
+					summary: "Validate a Daraja C2B payment",
+					tags: ["Providers"],
 					description: "Receive Daraja C2B validation callbacks.",
 					responses: {
 						"200": {
@@ -850,6 +852,8 @@ export const receiveDarajaC2BConfirmation = (rateLimiter: RateLimiters) =>
 			metadata: {
 				SERVER_ONLY: true,
 				openapi: openapi({
+					summary: "Confirm a Daraja C2B payment",
+					tags: ["Providers"],
 					description: "Receive Daraja C2B confirmation callbacks.",
 					responses: {
 						"200": {

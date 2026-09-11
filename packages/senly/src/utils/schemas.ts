@@ -101,6 +101,16 @@ export const getSchemaNameForValue = (
 	return schemaExportNameByValue.get(value) ?? null;
 };
 
+/**
+ * Maps an OpenAPI component name (`#/components/schemas/Invoice`) to the schema
+ * export that backs it, so a document generator can resolve the component
+ * through `getSchema(version, name)`.
+ */
+export const getSchemaNameForComponent = (
+	componentName: string,
+): RegisteredSchemaName | null =>
+	responseSchemaNameByComponentName.get(componentName) ?? null;
+
 export const resolveSchemaValueForVersion = (
 	version: ApiVersion,
 	value: unknown,

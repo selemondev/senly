@@ -141,6 +141,8 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} },
 				openapi: openapi({
+					summary: "Retrieve a payment link",
+					tags: ["Pay"],
 					description:
 						"Retrieve the customer-safe summary for a hosted payment page by its public payment token.",
 					parameters: [
@@ -224,6 +226,8 @@ export const retrievePaymentStatusByToken = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} },
 				openapi: openapi({
+					summary: "Retrieve payment link status",
+					tags: ["Pay"],
 					description:
 						"Poll the settlement status of an invoice by its public payment token. Returns the invoice status so the hosted page can detect when an STK push has settled (OPEN -> PAID).",
 					parameters: [
@@ -310,6 +314,8 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					body: {} as { phone_number: string },
 				},
 				openapi: openapi({
+					summary: "Initiate a link payment",
+					tags: ["Pay"],
 					description:
 						"Initiate an M-PESA STK push for an open invoice by its public payment token. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
 					parameters: [
