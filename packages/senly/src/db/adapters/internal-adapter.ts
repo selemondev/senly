@@ -1299,6 +1299,8 @@ const webhookEventPayload = <T extends EventType>(
 	};
 };
 
+// STRUCTURAL: this compares two arbitrary stored JSON values for containment,
+// so neither side has a domain type to name.
 const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 	if (
 		expected === null ||

@@ -9,6 +9,13 @@
  * Minimal `fetch` contract the GitHub HTTP client depends on. Injected so tests
  * can drive every branch (201 vs 204 on collaborator add, error bodies) without
  * a network, mirroring how `discord/client` layers over an injectable `fetch`.
+ *
+ * STRUCTURAL: `json()` is the still-undecoded HTTP body. The platform
+ * `Response` types it as `any`, every GitHub route returns a different shape,
+ * and this view exists precisely because GitHub's real response types are not
+ * callable here — so the client parses each body into `GithubTokenResponse`,
+ * `GithubUser` or `AddCollaboratorResult` at its own boundary instead of this
+ * contract claiming a type it cannot know.
  */
 export type GithubFetch = (
 	url: string,

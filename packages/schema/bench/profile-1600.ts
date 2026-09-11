@@ -66,6 +66,9 @@ interface Workload {
 	name: string;
 	cpuIterations: number;
 	memoryIterations: number;
+	// STRUCTURAL: each workload returns something different — a `SchemaIR`, a
+	// print result, an aggregate of both — and the profiler never reads it; it
+	// only holds the value so the allocation survives to be measured.
 	run(): unknown;
 }
 

@@ -20,6 +20,9 @@ tester.run("anti-slop/no-unknown-returns", noUnknownReturnsRule, {
     "function load(): Promise<User> { return promise; }",
     "type Identity<T> = T; function load(): Identity<User> { return user; }",
     "type Value = unknown; function outer() { type Value = User; function load(): Value { return user; } }",
+    "// STRUCTURAL: the clone mirrors whatever it was handed.\nfunction clone(): unknown { return structuredClone(input); }",
+    "// STRUCTURAL: the clone mirrors whatever it was handed.\nasync function clone(): Promise<unknown> { return structuredClone(await input); }",
+    "// STRUCTURAL: the hash walks any value, so its digest input has no domain type.\nexport function hash(): unknown { return digest; }",
   ],
   invalid: [
     { code: "function load(): unknown { return input; }", errors: [error] },
@@ -41,6 +44,14 @@ tester.run("anti-slop/no-unknown-returns", noUnknownReturnsRule, {
     },
     {
       code: "type Identity<T> = T; type Wrapped<T> = Promise<Identity<T>>; function load(): Wrapped<unknown> { return promise; }",
+      errors: [error],
+    },
+    {
+      code: "// STRUCTURAL:\nfunction load(): unknown { return input; }",
+      errors: [error],
+    },
+    {
+      code: "function load(): unknown { return input; }\n// STRUCTURAL: the clone mirrors whatever it was handed.",
       errors: [error],
     },
   ],

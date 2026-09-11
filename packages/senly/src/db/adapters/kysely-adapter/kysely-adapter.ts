@@ -256,9 +256,12 @@ export const kyselyAdapter = (
 		return ({ schema }): CustomAdapter => {
 			const getFieldName = initGetFieldName({ schema });
 
-			// The persistence layer yields physical rows; this is the one explicit
-			// place a row is asserted to the caller's model type. `T` is inferred
-			// from each method's return type, so the assertion stays honest.
+			// STRUCTURAL: the one explicit place a physical row is asserted to the
+			// caller's model type. The rows arriving here come out of `Kysely<any>`
+			// (see the dynamic-schema note above): Senly ships no generated Kysely
+			// database type, so there is no row type to name on the way in. `T` is
+			// inferred from each method's declared return type, which is what keeps
+			// the assertion honest.
 			const asModel = <T>(value: unknown): T => value as T;
 
 			return {

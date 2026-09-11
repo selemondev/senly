@@ -1,3 +1,7 @@
+// STRUCTURAL: the structural encoding duplicate detection keys on, over
+// whatever IR fragment a caller wants identity over; it has to encode bigints,
+// functions, symbols, cycles, and `undefined`, which no JSON-shaped domain type
+// of this package admits.
 export const stable = (value: unknown, seen?: Set<object>): string => {
 	if (Array.isArray(value)) {
 		// A cyclic structure would recurse into a RangeError, which is a crash,
