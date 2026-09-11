@@ -1,5 +1,3 @@
-import type { BadgeProps } from "@senly/ui/badge";
-
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 
 /**
@@ -114,22 +112,28 @@ export const customerInitials = (customer: CustomerSummary): string => {
 };
 
 /**
- * Status vocabulary of the payments domain, mapped onto the four variants
- * `@senly/ui` actually has: the terminal-good states read as an emphasis
- * badge, the terminal-bad ones as destructive, and everything in between
- * (PENDING, OPEN, REQUIRES_ACTION, …) stays quiet rather than being dressed
- * up in a variant the library would have to invent.
+ * Status vocabulary of the payments domain, mapped onto a tone rather than a
+ * `@senly/ui` variant. The library's emphasis variant is the brand fill, and
+ * a bright orange `SUCCEEDED` reads as a warning — the one thing a payment
+ * status must never do. Tones are coloured in `domain.css`, where success and
+ * failure can be told apart at a glance in both themes; everything in between
+ * (PENDING, OPEN, REQUIRES_ACTION, …) stays quiet.
  */
-const STATUS_VARIANTS: Record<string, BadgeProps["variant"]> = {
-	SUCCEEDED: "default",
-	ACTIVE: "default",
-	PAID: "default",
-	FAILED: "destructive",
-	CANCELED: "destructive",
+export type StatusTone = "positive" | "negative" | "neutral";
+
+const STATUS_TONES: Record<string, StatusTone> = {
+	SUCCEEDED: "positive",
+	ACTIVE: "positive",
+	PAID: "positive",
+	TRIALING: "positive",
+	FAILED: "negative",
+	CANCELED: "negative",
+	UNPAID: "negative",
+	PAST_DUE: "negative",
 };
 
-export const statusVariant = (status: string): BadgeProps["variant"] =>
-	STATUS_VARIANTS[status.toUpperCase()] ?? "secondary";
+export const statusTone = (status: string): StatusTone =>
+	STATUS_TONES[status.toUpperCase()] ?? "neutral";
 
 /** `null` and `""` both mean "nothing to show" in a dense table. */
 export const orDash = (value: string | null | undefined): string =>
