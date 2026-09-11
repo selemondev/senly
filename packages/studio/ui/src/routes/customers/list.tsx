@@ -159,8 +159,8 @@ export const CustomersListPage = (): ReactElement => {
 						<Input
 							className="domain-search__input"
 							value={draft}
-							placeholder="Search email or phone"
-							aria-label="Search customers by email or phone"
+							placeholder="Search name, email or phone"
+							aria-label="Search customers by name, email or phone"
 							autoComplete="off"
 							spellCheck={false}
 							onChange={(event) => setDraft(event.target.value)}
@@ -257,7 +257,7 @@ export const CustomersListPage = (): ReactElement => {
 												<p className="domain-empty__body">
 													{committed === ""
 														? "Customers appear here as soon as your app creates them."
-														: "Email and phone are matched exactly, so a partial address finds nothing."}
+														: "No name, email or phone number here contains that."}
 												</p>
 												{committed === "" ? null : (
 													<Button
