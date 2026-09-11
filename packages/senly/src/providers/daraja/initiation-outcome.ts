@@ -25,9 +25,9 @@ export type ProviderInitiationFailure =
 	| { kind: "ambiguous_transport_failure" };
 
 export const classifyProviderInitiationFailure = (
-	error: unknown,
+	cause: unknown,
 ): ProviderInitiationFailure =>
-	error instanceof ApiError
+	cause instanceof ApiError
 		? { kind: "definitive_rejection" }
 		: { kind: "ambiguous_transport_failure" };
 
@@ -45,7 +45,7 @@ export const outcomeUnknownResolution = {
 		"Do not initiate another operation. Reconcile the existing provider request before retrying.",
 } as const;
 
-export const outcomeUnknownMessage = (error: unknown): string =>
-	error instanceof Error
-		? `Provider acknowledgement not received: ${error.message}`
+export const outcomeUnknownMessage = (cause: unknown): string =>
+	cause instanceof Error
+		? `Provider acknowledgement not received: ${cause.message}`
 		: "Provider acknowledgement not received; the external outcome is unknown.";

@@ -44,8 +44,8 @@ type RevokeScopeInput = {
 // driver-agnostic (Postgres "duplicate key" / MySQL "duplicate entry"), so no
 // index-name narrowing is needed — and index-name matching alone would miss
 // MySQL, whose message omits the index name.
-const isUniqueViolation = (error: unknown): boolean =>
-	isUniqueConstraintViolation(error);
+const isUniqueViolation = (cause: unknown): boolean =>
+	isUniqueConstraintViolation(cause);
 
 // Runs the per-benefit-type side effect that materializes a granted benefit.
 // MUST be called only by the transaction that won the PENDING -> GRANTED CAS,

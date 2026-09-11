@@ -79,8 +79,8 @@ export interface CorpusFailure {
 	actual: string;
 }
 
-const messageOf = (error: unknown): string =>
-	String((error as Error)?.message ?? error);
+const messageOf = (cause: unknown): string =>
+	String((cause as Error)?.message ?? cause);
 
 /**
  * Replay one entry.

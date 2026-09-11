@@ -74,9 +74,9 @@ type ContextResult =
 	| { ok: true; ctx: ReferenceContext }
 	| { ok: false; reason: string };
 
-const firstLine = (error: unknown): string => {
+const firstLine = (cause: unknown): string => {
 	const raw =
-		error instanceof Error ? error.message : String(error ?? "unknown error");
+		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	return raw.split("\n")[0]?.trim() ?? "unknown error";
 };
 

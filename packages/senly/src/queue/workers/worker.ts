@@ -190,11 +190,11 @@ const recordPaymentIntentQueryIssue = async (
 const recoverWorkerPaymentIntentInitiationFailure = async (
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
-	error: unknown,
+	cause: unknown,
 ) => {
 	const message =
-		error instanceof Error
-			? error.message
+		cause instanceof Error
+			? cause.message
 			: "Failed to initiate provider payment.";
 
 	await internalAdapter.updatePaymentIntentStatusIfCurrent(

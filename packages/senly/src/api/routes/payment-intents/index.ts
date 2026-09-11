@@ -221,21 +221,21 @@ const getPaymentIntentApiEventMeta = (
 		: null;
 
 const getPaymentIntentErrorMeta = (
-	error: unknown,
+	cause: unknown,
 ): PaymentIntentErrorEventMeta => {
-	if (error instanceof ApiError) {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -243,7 +243,7 @@ const getPaymentIntentErrorMeta = (
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
@@ -331,11 +331,11 @@ const getPaymentIntentAuditContext = (
 const recoverPaymentIntentInitiationFailure = async (
 	ctx: PaymentIntentRouteContext,
 	paymentIntentId: string,
-	error: unknown,
+	cause: unknown,
 ) => {
 	const message =
-		error instanceof Error
-			? error.message
+		cause instanceof Error
+			? cause.message
 			: "Failed to initiate provider payment.";
 
 	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(

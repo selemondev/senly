@@ -80,8 +80,8 @@ import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 
-const isUniqueConstraintError = (error: unknown, constraint: string) => {
-	const maybeError = error as {
+const isUniqueConstraintError = (cause: unknown, constraint: string) => {
+	const maybeError = cause as {
 		message?: string;
 		constraint?: string;
 		cause?: {
