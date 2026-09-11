@@ -46,14 +46,14 @@ export const stableStringify = (value: unknown): string =>
 
 export const hashIdempotencyRequest = (params: unknown): string =>
 	createHash("sha256").update(stableStringify(params)).digest("hex");
-export const isUniqueConstraintViolation = (error: unknown): boolean => {
+export const isUniqueConstraintViolation = (cause: unknown): boolean => {
 	const seen = new Set<unknown>();
-	const check = (candidate: unknown): boolean => {
-		if (!candidate || typeof candidate !== "object" || seen.has(candidate)) {
+	const check = (cause: unknown): boolean => {
+		if (!cause || typeof cause !== "object" || seen.has(cause)) {
 			return false;
 		}
-		seen.add(candidate);
-		const record = candidate as {
+		seen.add(cause);
+		const record = cause as {
 			code?: string | number;
 			errno?: number;
 			message?: string;
@@ -74,7 +74,7 @@ export const isUniqueConstraintViolation = (error: unknown): boolean => {
 		}
 		return record.cause ? check(record.cause) : false;
 	};
-	return check(error);
+	return check(cause);
 };
 
 const parseStoredBody = (body: string | null): unknown => {

@@ -32,14 +32,14 @@ const responses = (success: string, status = "200") => ({
 	"500": internalErrorResponse,
 	"503": serviceUnavailableResponse,
 });
-const mapInvoiceItemError = (error: unknown): never => {
-	if (error instanceof Error && error.message.includes("not found")) {
-		throw new ApiError(error.message, "INVOICE_ITEM_NOT_FOUND", 404);
+const mapInvoiceItemError = (cause: unknown): never => {
+	if (cause instanceof Error && cause.message.includes("not found")) {
+		throw new ApiError(cause.message, "INVOICE_ITEM_NOT_FOUND", 404);
 	}
-	if (error instanceof Error && error.message.includes("not a draft")) {
-		throw new ApiError(error.message, "INVOICE_NOT_DRAFT", 409);
+	if (cause instanceof Error && cause.message.includes("not a draft")) {
+		throw new ApiError(cause.message, "INVOICE_NOT_DRAFT", 409);
 	}
-	throw error;
+	throw cause;
 };
 
 export const createInvoiceItem = (rateLimiter: RateLimiters) =>

@@ -75,8 +75,8 @@ const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
 		: {}),
 });
 
-const isSlugConflict = (error: unknown): boolean =>
-	error instanceof Error && error.message.includes("benefits_slug_idx");
+const isSlugConflict = (cause: unknown): boolean =>
+	cause instanceof Error && cause.message.includes("benefits_slug_idx");
 
 const benefitResponseOpenApiSchema = {
 	type: "object" as const,
