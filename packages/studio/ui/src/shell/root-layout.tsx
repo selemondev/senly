@@ -345,7 +345,17 @@ const ConnectedShell = ({
 					</SidebarHeader>
 					<SidebarContent>
 						{NAV_GROUPS.map((group) => (
-							<SidebarGroup key={group.id}>
+							// A group without a heading holds top-level destinations, not
+							// the contents of a section: they sit flush with the headings
+							// instead of indented under one that is not there.
+							<SidebarGroup
+								key={group.id}
+								className={
+									group.label === undefined
+										? "studio-nav-group--top"
+										: undefined
+								}
+							>
 								{group.label === undefined ? null : (
 									<SidebarGroupLabel>{group.label}</SidebarGroupLabel>
 								)}
@@ -378,9 +388,11 @@ const ConnectedShell = ({
 													}}
 												>
 													<span>{item.label}</span>
+													{/* The one mark in an icon-free rail, because it is
+												    the one row that leaves the application. */}
 													{item.external === true ? (
 														<ArrowUpRight
-															size={13}
+															size={12}
 															aria-hidden="true"
 															className="studio-nav__external"
 														/>
