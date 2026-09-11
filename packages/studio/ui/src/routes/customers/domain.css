@@ -133,6 +133,10 @@
 }
 
 .domain-line--id {
+	width: 232px;
+}
+
+.domain-line--external {
 	width: 88px;
 }
 
@@ -302,9 +306,39 @@
 	height: auto;
 }
 
+.domain-rows__name {
+	font-weight: 500;
+	max-width: 220px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.domain-rows__email {
+	max-width: 280px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .domain-rows__phone {
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The id is the handle every API call and log line uses, so it is set in the
+ * mono face and allowed to truncate: recognisable at a glance, complete in
+ * the title and on the detail page.
+ */
+.domain-rows__id {
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .domain-rows__external {
@@ -317,55 +351,6 @@
 .domain-rows__created {
 	white-space: nowrap;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.domain-rows__chevron {
-	width: 36px;
-	text-align: right;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.domain-identity {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-width: 0;
-}
-
-.domain-identity__avatar {
-	width: 28px;
-	height: 28px;
-	flex: none;
-}
-
-.domain-identity__avatar-skeleton {
-	width: 28px;
-	height: 28px;
-	border-radius: 999px;
-	flex: none;
-}
-
-.domain-identity__stack {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.domain-identity__name {
-	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.domain-identity__email {
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .domain-empty {
@@ -444,23 +429,6 @@
 	align-items: center;
 	gap: 12px;
 	flex-wrap: wrap;
-}
-
-.domain-detail__avatar {
-	width: 40px;
-	height: 40px;
-	flex: none;
-}
-
-.domain-detail__avatar .senly-avatar__fallback {
-	font-size: var(--senly-text-base, 0.8125rem);
-}
-
-.domain-detail__avatar-skeleton {
-	width: 40px;
-	height: 40px;
-	border-radius: 999px;
-	flex: none;
 }
 
 .domain-detail__heading {
