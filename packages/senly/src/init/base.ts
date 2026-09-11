@@ -20,6 +20,11 @@ import { getBaseURL, getOrigin } from "../utils/url";
 import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
 
+// STRUCTURAL: the structural view of an endpoint as the SDK reaches it — after
+// `getEndpoints` has erased per-route types into a `Record`. Each endpoint
+// declares and parses its own body/query schema, and this wrapper is generic
+// over every route in the router, so no single payload or result type exists
+// at this layer.
 type WrappedEndpoint = {
 	(data?: unknown): Promise<unknown>;
 	path?: string | undefined;
@@ -56,6 +61,9 @@ const wrapEndpoints = (
 	for (const [key, value] of Object.entries(endpoints)) {
 		if (typeof value === "function" || "path" in value) {
 			const endpoint = value as WrappedEndpoint;
+			// STRUCTURAL: the RPC dispatch edge. `data` is forwarded verbatim as
+			// the resolved endpoint's `query` or `body`, and that endpoint owns the
+			// schema that parses it; the wrapper never sees which route it is.
 			wrapped[key] = async (data?: unknown) => {
 				const method = endpoint.options?.method;
 				if (method === "GET" || method === "DELETE") {
@@ -91,6 +99,9 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 	namespace: string,
 	path: string[] = [],
 ): SenlyWrappedEndpoint => {
+	// STRUCTURAL: this callable is returned as a `SenlyWrappedEndpoint`, whose
+	// published signature is `(data?: unknown) => Promise<unknown>` because the
+	// route is resolved by name from a plugin's namespace tree at call time.
 	const callable = async (data?: unknown) => {
 		const paymentContext = await ctx;
 		const namespaceTree = paymentContext.pluginApiNamespaces[namespace];

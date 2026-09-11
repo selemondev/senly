@@ -5,6 +5,9 @@ import type { PaymentContext } from "@/core/types/context";
 
 import { enqueueWebhookDeliveriesForEvent } from "./dispatch-webhooks";
 
+// STRUCTURAL: `task` is a caller-supplied post-commit side effect that is
+// awaited only for completion and failure — its resolved value is discarded, and
+// `Promise<void>` would reject the callers whose task happens to resolve a value.
 export const runPostCommitEffects = async (
 	ctx: {
 		context: PaymentContext & { requestId?: string };

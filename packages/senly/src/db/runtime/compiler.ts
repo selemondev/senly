@@ -93,6 +93,9 @@ const sqlStringLiteral = (value: string): string =>
 const enumInList = (col: ColumnIR): string =>
 	(col.enumValues ?? []).map(sqlStringLiteral).join(", ");
 
+// STRUCTURAL: Drizzle's column builders are overloaded generic unions that stop
+// being callable once the `pg` and `mysql` builders are merged, so this view
+// names the chained methods the compiler uses without claiming their types.
 type DrizzleColumnBuilder = {
 	primaryKey?: () => DrizzleColumnBuilder;
 	notNull?: () => DrizzleColumnBuilder;
@@ -109,8 +112,9 @@ type DrizzleColumnBuilder = {
 	) => DrizzleColumnBuilder;
 };
 
-// A `default` is either a scalar or the structured `{ kind: "json" }` wrapper;
-// unwrap the latter so Drizzle receives the raw object/array value.
+// STRUCTURAL: a column default is whatever literal the schema author wrote — a
+// scalar, or the structured `{ kind: "json" }` wrapper unwrapped here — so the
+// value handed to Drizzle is typed by the column, not by this function.
 const defaultValue = (col: ColumnIR): unknown =>
 	col.default !== null && typeof col.default === "object"
 		? col.default.value
@@ -129,9 +133,9 @@ const requireNumber = (
 	return value;
 };
 
-// A loose view of the dialect "core" module. Drizzle's real signatures are heavily
-// overloaded unions that are not callable when `pg`/`mysql` are merged; this isolates
-// the runtime-construction casts to one place instead of spreading them everywhere.
+// STRUCTURAL: a loose view of the dialect "core" module, whose real Drizzle
+// signatures are heavily overloaded unions that are not callable when `pg` and
+// `mysql` are merged, so the runtime-construction casts stay isolated here.
 interface CoreApi {
 	check: (name: string, value: unknown) => unknown;
 	index: (name: string) => { on: (...cols: unknown[]) => unknown };
@@ -147,6 +151,9 @@ const runtimeColumn = (
 	col: ColumnIR,
 ): DrizzleColumnBuilder => {
 	const name = col.name;
+	// STRUCTURAL: every branch returns a different Drizzle column-builder class
+	// and their union is not expressible, so the result is narrowed to
+	// `DrizzleColumnBuilder` once, on the way out.
 	const build = (): unknown => {
 		if (dialect === "postgres") {
 			switch (col.type) {
@@ -248,6 +255,9 @@ const compileRuntime = (
 	for (const table of Object.values(ir.tables))
 		propsByTable.set(table.tableName, columnPropertyNames(table));
 
+	// STRUCTURAL: columns are looked up by physical name inside table objects the
+	// compiler has just built at runtime, so the column object this yields has no
+	// static type to return.
 	const columnRef = (
 		tablePhysical: string,
 		columnPhysical: string,
@@ -327,6 +337,9 @@ const compileRuntime = (
 				const builder = index.unique
 					? core.uniqueIndex(index.name)
 					: core.index(index.name);
+				// STRUCTURAL: `.where()` exists only on some Drizzle index builders and
+				// only in the `pg` build, so the predicate and the builder it returns
+				// are named structurally rather than imported.
 				let item = builder.on(...(cols as [never, ...never[]])) as {
 					where?: (condition: unknown) => unknown;
 				};
