@@ -6,7 +6,7 @@ import {
 	customerName,
 	formatDate,
 	formatMoney,
-	statusVariant,
+	statusTone,
 } from "../src/routes/customers/format";
 
 const customer = (patch: Partial<CustomerSummary>): CustomerSummary => ({
@@ -62,18 +62,23 @@ describe("customerInitials", () => {
 	});
 });
 
-describe("statusVariant", () => {
-	it("reads terminal-good states as emphasis and terminal-bad as destructive", () => {
-		expect(statusVariant("SUCCEEDED")).toBe("default");
-		expect(statusVariant("ACTIVE")).toBe("default");
-		expect(statusVariant("PAID")).toBe("default");
-		expect(statusVariant("FAILED")).toBe("destructive");
-		expect(statusVariant("CANCELED")).toBe("destructive");
+describe("statusTone", () => {
+	it("separates settled money from failed money", () => {
+		expect(statusTone("SUCCEEDED")).toBe("positive");
+		expect(statusTone("ACTIVE")).toBe("positive");
+		expect(statusTone("PAID")).toBe("positive");
+		expect(statusTone("FAILED")).toBe("negative");
+		expect(statusTone("CANCELED")).toBe("negative");
+		expect(statusTone("PAST_DUE")).toBe("negative");
 	});
 
-	it("leaves everything else quiet rather than inventing a variant", () => {
-		expect(statusVariant("OPEN")).toBe("secondary");
-		expect(statusVariant("REQUIRES_ACTION")).toBe("secondary");
+	it("leaves in-flight states quiet rather than colouring them", () => {
+		expect(statusTone("OPEN")).toBe("neutral");
+		expect(statusTone("REQUIRES_ACTION")).toBe("neutral");
+	});
+
+	it("reads a status whatever case it arrives in", () => {
+		expect(statusTone("succeeded")).toBe("positive");
 	});
 });
 
