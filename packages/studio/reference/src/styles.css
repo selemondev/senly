@@ -18,6 +18,56 @@
 @source "../node_modules/fumadocs-openapi/dist";
 @source "../node_modules/@fumadocs/api-docs/dist";
 
+/*
+ * Status classes reuse the four hues the sidebar already spends on HTTP
+ * methods (`text-fd-info`, `-success`, `-warning`, `-error`), so a reader
+ * learns one mapping. Fumadocs ships those at a single lightness for both
+ * themes, which sits near 2:1 on the light panels — the hue angles are kept
+ * and only the lightness is retuned per theme.
+ */
+:root {
+	--senly-status-2xx: oklch(50% 0.13 149.579);
+	--senly-status-3xx: oklch(50% 0.16 259.815);
+	--senly-status-4xx: oklch(50% 0.12 70.08);
+	--senly-status-5xx: oklch(50% 0.17 25.331);
+}
+
+.dark {
+	--senly-status-2xx: oklch(76% 0.17 149.579);
+	--senly-status-3xx: oklch(72% 0.14 259.815);
+	--senly-status-4xx: oklch(80% 0.15 70.08);
+	--senly-status-5xx: oklch(70% 0.18 25.331);
+}
+
+/*
+ * Unlayered on purpose: Tailwind's utilities live in the `utilities` cascade
+ * layer, so these win over the `text-fd-muted-foreground` and
+ * `data-[state=active]:text-fd-primary` Fumadocs puts on the same buttons
+ * without a specificity arms race. The active tab's border is untouched, so
+ * the selected state still reads.
+ */
+[data-status-class="2xx"] {
+	color: var(--senly-status-2xx);
+}
+
+[data-status-class="3xx"] {
+	color: var(--senly-status-3xx);
+}
+
+[data-status-class="4xx"] {
+	color: var(--senly-status-4xx);
+}
+
+[data-status-class="5xx"] {
+	color: var(--senly-status-5xx);
+}
+
+/* The accordion trigger's chevron strokes with `currentColor`; left alone it
+ * becomes a coloured arrow competing with the code it points at. */
+[data-status-class] > svg {
+	color: var(--color-fd-muted-foreground);
+}
+
 html,
 body,
 #root {
