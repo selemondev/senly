@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@senly/ui/field";
+import { Field, FieldLabel } from "@senly/ui/field";
 import { Input } from "@senly/ui/input";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
@@ -12,14 +12,12 @@ import type { Handshake } from "../lib/connector";
 const REPO = "https://github.com/selemondev/senly";
 
 /**
- * The report is composed here and opened as a pre-filled GitHub issue —
- * Studio has no endpoint of its own to post to, and inventing one that
- * silently dropped reports would be worse than handing the user a draft
- * they can see and edit. The button says where it goes for the same reason.
+ * Studio has no endpoint to post to, so a report opens as a pre-filled
+ * GitHub issue. A fake submit that dropped reports would be worse, and the
+ * button says where it goes.
  *
- * Every report carries the diagnostics a maintainer asks for first, so the
- * reporter is never asked to go and find their connector version. They are
- * shown the block before it is sent: nothing leaves the machine unseen.
+ * The diagnostics ride along so nobody is asked for their connector
+ * version, and the reporter sees the block before it leaves.
  */
 const diagnostics = (handshake: Handshake, target: string): string =>
 	[
@@ -81,7 +79,7 @@ export const ReportIssueDialog = ({
 						id="report-title"
 						value={title}
 						autoFocus
-						placeholder="Customers list is empty after filtering"
+						placeholder="Search returns no rows"
 						onChange={(event) => setTitle(event.target.value)}
 						// Enter submits from a single-line field, the way every
 						// other one-line form on the web behaves.
@@ -107,20 +105,15 @@ export const ReportIssueDialog = ({
 							}
 						}}
 					/>
-					<FieldDescription>
-						Optional, but the three lines above are what get a bug fixed.
-					</FieldDescription>
 				</Field>
 
 				<details className="studio-report__diagnostics">
-					<summary>Diagnostics attached to this report</summary>
+					<summary>Diagnostics</summary>
 					<pre>{report}</pre>
 				</details>
 
 				<footer className="studio-report__actions">
-					<span className="studio-report__note">
-						Opens a pre-filled issue on GitHub. Nothing is sent from Studio.
-					</span>
+					<span className="studio-report__note">Opens a draft on GitHub.</span>
 					<span className="studio-report__buttons">
 						<Button
 							variant="outline"
