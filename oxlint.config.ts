@@ -25,10 +25,14 @@ export default defineConfig({
 	rules: {
 		// anti-slop: reject low-evidence TypeScript patterns.
 		//
-		// Migration state: the evidence-hygiene rules marked "warn" flag
-		// ~2,200 sites across the codebase (1,229 unannotated assertions
-		// alone). They are active and visible, but advisory until each
-		// category is refactored; the rest enforce as errors today.
+		// Migration state: the evidence-hygiene rules marked "warn" flag 2,408
+		// sites across the codebase (1,222 unannotated assertions alone). They
+		// are active and visible, but advisory until each category is
+		// refactored; the rest enforce as errors today.
+		//
+		// Cleared so far: `no-shape-in-symbol-names`, which now errors — the
+		// webhook event-shape contract is exempted per-file at the bottom of
+		// this file, and every other site was renamed for its domain role.
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "warn",
@@ -39,7 +43,7 @@ export default defineConfig({
 		"anti-slop/no-reflect-apply": "error",
 		"anti-slop/no-reflect-get": "error",
 		"anti-slop/no-runtime-typeof": "warn",
-		"anti-slop/no-shape-in-symbol-names": "warn",
+		"anti-slop/no-shape-in-symbol-names": "error",
 		"anti-slop/no-unknown-parameters": "warn",
 		"anti-slop/no-unknown-returns": "warn",
 		"anti-slop/no-unknown-type-aliases": "error",
@@ -105,6 +109,28 @@ export default defineConfig({
 				"eslint/no-restricted-globals": "off",
 				"typescript/no-restricted-types": "off",
 				"typescript/no-unused-vars": "off",
+			},
+		},
+		{
+			// `event_shape` is the wire field, the Postgres column and the
+			// `webhook_event_shape` enum; `WebhookEventShape` is the exported
+			// constant callers switch on. "Shape" is the domain word here — it
+			// names which payload a subscriber receives (snapshot or thin), the
+			// way Stripe's thin events do — so `no-shape-in-symbol-names` cannot
+			// be satisfied without a breaking API change and a migration.
+			files: [
+				"packages/shared/src/constants.ts",
+				"packages/shared/tests/constants.test.ts",
+				"packages/senly/src/api/routes/webhooks/index.ts",
+				"packages/senly/src/db/adapters/internal-adapter.ts",
+				"packages/senly/src/db/get-tables.ts",
+				"packages/senly/src/schema-registry/versions/*/tables/webhook-endpoints.ts",
+				"packages/senly/src/schemas/versions/*/api/webHook.schema.ts",
+				"packages/senly/tests/schemas/versions/*/api/webhook.schema.test.ts",
+				"apps/studio-fixture/src/seed.ts",
+			],
+			rules: {
+				"anti-slop/no-shape-in-symbol-names": "off",
 			},
 		},
 	],
