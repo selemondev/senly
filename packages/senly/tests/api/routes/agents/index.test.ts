@@ -1189,7 +1189,10 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			checkoutCase.order.id,
 		);
 		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
-	});
+		// Four approval/checkout deadline paths against a real database, each
+		// with its own reset: the 5s default is not a budget this fits in, as
+		// it starts timing out once Docker makes the suite actually run.
+	}, 30_000);
 
 	test("rejects a policy owned by another agent", async () => {
 		await kit.reset();
