@@ -14,6 +14,17 @@ import { Glob } from "bun";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
+// Bun picks React's JSX runtime from NODE_ENV at startup: anything but
+// `production` emits `jsxDEV`, which does not exist in a consumer's
+// production React. Setting it here would be too late, so the script refuses
+// to publish a development bundle instead of shipping one silently.
+if (process.env.NODE_ENV !== "production") {
+	console.error(
+		"build: run with NODE_ENV=production (see the package's build:assets script); otherwise the bundle ships React's development JSX runtime.",
+	);
+	process.exit(1);
+}
+
 const fail = (label: string, logs: unknown) => {
 	console.error(`build: ${label} failed`);
 	console.error(logs);
@@ -29,6 +40,10 @@ for (const file of new Glob("*.ts").scanSync({ cwd: `${root}src` })) {
 const js = await Bun.build({
 	entrypoints: [`${root}src/index.ts`, ...barrels],
 	outdir: `${root}dist`,
+	// Pin the root, or Bun derives it from the entrypoints' common ancestor
+	// and mirrors that prefix into the output — writing `dist/src/button.js`
+	// where the export map promises `dist/button.js`.
+	root: `${root}src`,
 	target: "browser",
 	format: "esm",
 	splitting: true,
@@ -49,6 +64,7 @@ for (const file of new Glob("*.css").scanSync({
 const css = await Bun.build({
 	entrypoints: componentCss,
 	outdir: `${root}dist/components`,
+	root: `${root}src/components`,
 	minify: true,
 });
 if (!css.success) fail("component css", css.logs);
