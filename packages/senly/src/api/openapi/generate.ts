@@ -209,6 +209,9 @@ type DocumentedEndpoint = {
 	bodySchemaName: string | null;
 };
 
+// STRUCTURAL: `method` is read off the router's runtime options record, which
+// keeps no declared type, so whatever is there is normalized rather than
+// trusted.
 const readMethods = (value: unknown): string[] => {
 	const declared = Array.isArray(value) ? value : [value];
 	const methods: string[] = [];
@@ -240,6 +243,10 @@ const readMethods = (value: unknown): string[] => {
  * Reads one flat-map entry. Endpoints are callable objects, so the `typeof`
  * guard must accept functions. Returns `null` for entries that are not
  * documentable: no route path, no method, or `metadata.SERVER_ONLY`.
+ *
+ * STRUCTURAL: the flat map's entries are the router's own runtime objects,
+ * which carry no type once the endpoint tree is flattened, so each candidate
+ * is proven here before it is read.
  */
 const readEndpoint = (
 	key: string,
@@ -304,6 +311,8 @@ const slugifyOperationId = (method: string, template: string): string => {
 	return path.length > 0 ? `${method}_${path}` : method;
 };
 
+// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON carried
+// on a `JsonRecord`, so neither the list nor its entries have a declared shape.
 const readDeclaredPathParams = (parameters: unknown): string[] => {
 	if (!Array.isArray(parameters)) {
 		return [];
@@ -379,6 +388,9 @@ const readTags = (openapi: JsonRecord, template: string): string[] => {
 	return derived.length > 0 ? [derived] : [];
 };
 
+// STRUCTURAL: this walks a generated JSON Schema document of arbitrary depth,
+// where every node is an object, an array or a scalar and none of them has a
+// type of its own.
 const collectRefs = (node: unknown, out: Set<string>) => {
 	if (Array.isArray(node)) {
 		for (const item of node) {
@@ -401,6 +413,8 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 	}
 };
 
+// STRUCTURAL: the same arbitrary JSON Schema document, rebuilt node by node
+// with the renamed `$ref`s, so input and output are as untyped as the document.
 const rewriteRefs = (
 	node: unknown,
 	renames: Record<string, string>,
@@ -477,6 +491,8 @@ const hoistDefs = (
  */
 const COMPUTED_DEFAULT = "x-senly-computed-default";
 
+// STRUCTURAL: another walk over the arbitrary JSON Schema document, dropping
+// the marker key and the default zod computed beside it.
 const dropComputedDefaults = (node: unknown): unknown => {
 	if (Array.isArray(node)) {
 		return node.map(dropComputedDefaults);

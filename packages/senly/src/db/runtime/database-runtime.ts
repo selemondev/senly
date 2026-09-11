@@ -47,6 +47,10 @@ export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
  * This is the structural surface the Query Layer relies on; a concrete driver
  * (a Drizzle `pg`/`mysql` database) is adapted to it once, at the runtime
  * boundary, rather than leaking `any` through the persistence layer.
+ *
+ * STRUCTURAL: `execute` takes a driver-built SQL object and returns the
+ * driver's raw result, neither of which has a shape Senly can name across the
+ * Drizzle, `pg` and `mysql2` clients this interface stands in for.
  */
 export interface RuntimeClient {
 	select(fields?: Record<string, unknown>): DrizzleQueryBuilder;

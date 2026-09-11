@@ -166,6 +166,9 @@ type AnyColumnBuilder = ColumnBuilder<ColumnIR> & {
 	unique?: () => AnyColumnBuilder;
 	index?: () => AnyColumnBuilder;
 	autoIncrement?: () => AnyColumnBuilder;
+	// STRUCTURAL: the real `default` narrows per column type
+	// (`DefaultValueForColumn<T>`), so once this view erases that type parameter
+	// to hold any column's builder, no single parameter type is correct.
 	default?: (value: unknown) => AnyColumnBuilder;
 	defaultNow?: () => AnyColumnBuilder;
 	runtimeDefaultUuidV7?: () => AnyColumnBuilder;
