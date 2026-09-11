@@ -25,7 +25,7 @@ export default defineConfig({
 	rules: {
 		// anti-slop: reject low-evidence TypeScript patterns.
 		//
-		// Migration state: the evidence-hygiene rules marked "warn" flag 2,359
+		// Migration state: the evidence-hygiene rules marked "warn" flag 2,256
 		// sites across the codebase (1,222 unannotated assertions alone). They
 		// are active and visible, but advisory until each category is
 		// refactored; the rest enforce as errors today.
@@ -34,15 +34,17 @@ export default defineConfig({
 		// event-shape contract is exempted per-file at the bottom of this file;
 		// every other site was renamed for its domain role.
 		//
-		// In progress, `no-unknown-parameters`: 174 -> 124. Every caught
-		// throwable now uses the rule's sanctioned `cause` name. What is left
-		// is a long tail needing per-site judgement, and it includes two shapes
-		// the rule cannot currently tell apart from slop: a boundary decoder
-		// whose first statement is `schema.parse(param)` — which is exactly
-		// what the message asks for — and a structural primitive whose contract
-		// really is "any value" (deep clone, deep equal, stable hashing). Those
-		// need either a rule that recognises them or a justified override, not
-		// a fake type.
+		// Mostly cleared: `no-unknown-parameters` 174 -> 58 and
+		// `no-unknown-returns` 70 -> 33. Every caught throwable now uses the
+		// rule's sanctioned `cause` name; the vendored rules learned two
+		// exemptions they were missing (a boundary decoder that parses its own
+		// parameter, and a `STRUCTURAL:` comment stating why a value has no
+		// domain type), documented in tools/oxlint/anti-slop/LOCAL-PATCHES.md;
+		// and the structural primitives and foreign-API views now carry that
+		// comment. What remains is 40 findings in tests plus ~50 in source that
+		// were deliberately left flagged because a real type IS available —
+		// mostly React state updaters, URL-search coercions, and SQL literal
+		// emitters that should take the schema package's own value unions.
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "warn",

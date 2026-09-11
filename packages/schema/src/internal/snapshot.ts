@@ -1,3 +1,7 @@
+// STRUCTURAL: the deep-clone primitive every snapshot is built on, and its
+// contract genuinely is "any value": the package's `JsonValue` cannot stand in,
+// because it rejects `{ a: undefined }` and the functions and foreign class
+// instances this walker deliberately passes through by identity.
 const cloneAndFreeze = (
 	value: unknown,
 	seen: Map<object, unknown>,
@@ -34,6 +38,8 @@ const cloneAndFreeze = (
 	return Object.freeze(copy);
 };
 
+// STRUCTURAL: the deep-equal half of that primitive — it decides whether two
+// arbitrary snapshot values match, so neither side is known to share a type.
 const sameSnapshotValueInner = (
 	left: unknown,
 	right: unknown,
@@ -118,6 +124,10 @@ const sameSnapshotValueInner = (
  *
  * Arrays, dates, and plain objects compare by value. Functions and opaque
  * objects compare by identity because snapshots retain them by identity.
+ *
+ * STRUCTURAL: both sides are arbitrary snapshot values, and the functions and
+ * opaque objects compared by identity here are exactly what no domain type of
+ * this package describes.
  */
 export const sameSnapshotValue = (left: unknown, right: unknown): boolean =>
 	sameSnapshotValueInner(left, right, new Map(), new Map());
@@ -126,6 +136,9 @@ export const sameSnapshotValue = (left: unknown, right: unknown): boolean =>
 export const immutableSnapshot = <T>(value: T): T =>
 	cloneAndFreeze(value, new Map()) as T;
 
+// STRUCTURAL: asks whether an arbitrary object graph is frozen the way
+// `immutableSnapshot` freezes it; the question is about the graph, not about
+// any one domain type.
 export const isImmutableSnapshot = (root: unknown): boolean => {
 	const pending = [root];
 	const seen = new WeakSet<object>();

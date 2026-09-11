@@ -80,6 +80,9 @@ export const getCallbackTokenSecret = (): string =>
 	process.env.DARAJA_CALLBACK_TOKEN_SECRET?.trim() ?? "";
 
 /** The `Body.stkCallback` node of a raw callback body, or null if not STK-shaped. */
+// STRUCTURAL: this peek is what decides whether the body is STK-shaped at all,
+// so it runs before any decoding — its input is the raw JSON Safaricom posted
+// to the shared callback route and has no domain type yet.
 const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {
 	if (typeof body !== "object" || body === null) return null;
 	const outer = (body as { Body?: unknown }).Body;
@@ -107,6 +110,8 @@ export const isStkCallbackBody = (body: unknown): body is StkCallbackBody =>
  * provider_transaction_id), or null when absent. The route resolves this to the
  * intent whose id the token must match, giving the token its per-intent binding.
  */
+// STRUCTURAL: the CheckoutRequestID has to be recovered from the still-undecoded
+// body in order to resolve the intent, so there is no parsed type to accept here.
 export const extractStkCheckoutRequestId = (body: unknown): string | null => {
 	const stk = stkCallbackNode(body);
 	const id = stk?.CheckoutRequestID;
@@ -127,6 +132,9 @@ export const extractStkCheckoutRequestId = (body: unknown): string | null => {
  * Kept pure (token + expected intent resolved by the caller) so it is trivially
  * testable.
  */
+// STRUCTURAL: the token check runs on the raw posted body before decoding, on a
+// route shared with transaction-status, reversal and C2B results that must pass
+// through untouched — so it accepts whatever Safaricom sent and discriminates.
 export const checkStkCallbackToken = (
 	body: unknown,
 	token: string | undefined | null,

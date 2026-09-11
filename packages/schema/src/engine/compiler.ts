@@ -67,6 +67,8 @@ const isSchemaIR = (schema: SchemaInput | unknown): schema is SchemaIR =>
 	"kind" in schema &&
 	schema.kind === "schema";
 
+// STRUCTURAL: re-checks an object that only claims to be canonical `SchemaIR`;
+// naming the parameter `SchemaIR` would assert the thing this verifies.
 const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
 	if (!isSchemaIR(schema)) return [];
 	if (!Array.isArray(schema.tables) || !Array.isArray(schema.issues)) {
@@ -113,6 +115,8 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
 	const prototype = Object.getPrototypeOf(value);
 	return prototype === Object.prototype || prototype === null;
 };
+// STRUCTURAL: decodes one element of that claimed schema into `TableIR`, so its
+// input is a table-shaped candidate and not yet a table.
 const toTableIR = (value: unknown): TableIR | undefined => {
 	if (typeof value !== "object" || value === null) return undefined;
 	const table =
@@ -144,6 +148,8 @@ const invalidCallbackResult = (
 		plugin,
 	});
 };
+// STRUCTURAL: the version arrives off the same object that only claims to be
+// canonical `SchemaIR`, so `string | undefined` is a claim until this checks it.
 const validateSchemaVersion = (
 	version: unknown,
 	issues: SchemaIssue[],
@@ -418,6 +424,8 @@ const applyExtension = (
 		invalidCallbackResult(issues, pluginName, `extend("${tableName}").extras`);
 		return;
 	}
+	// STRUCTURAL: `extras` is whatever a plugin's callback returned, so this
+	// cannot claim `TableExtraIR` before resolving and checking it.
 	const resolveExtra = (extra: unknown): TableExtraIR | undefined => {
 		if (typeof extra !== "object" || extra === null) return undefined;
 		const resolved =

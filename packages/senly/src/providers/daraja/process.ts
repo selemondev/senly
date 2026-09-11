@@ -183,8 +183,12 @@ const evaluateC2BValidation = async (
 	};
 };
 
+// STRUCTURAL: receives the undecoded Daraja callback body — whatever Safaricom
+// posted — and hands it to the C2B decoder that gives it a type.
 export const parseC2BCallback = (body: unknown) => parseC2BCallbackBody(body);
 
+// STRUCTURAL: receives the undecoded Daraja callback body and hands it to the
+// transaction-status decoder that gives it a type.
 export const parseTransactionStatusResult = (body: unknown) =>
 	parseTransactionStatusResultBody(body);
 
@@ -194,6 +198,8 @@ export const normalizeTransactionStatusTimeout = (
 
 export { buildC2BValidationResponse };
 
+// STRUCTURAL: entered from the shared callback route with the raw posted body;
+// the STK decoder on the first line is what turns it into a domain value.
 export const processStkCallback = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -239,6 +245,8 @@ export const processStkCallback = async (
 	};
 };
 
+// STRUCTURAL: entered from the shared callback route with the raw posted body;
+// the transaction-status decoder on the first line is what types it.
 export const processTransactionStatusResult = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -335,6 +343,9 @@ export const processTransactionStatusResult = async (
  * refund result worker (guarded by provider-event dedup); an unmatched one is
  * left for the transaction-status path to handle.
  */
+// STRUCTURAL: entered from the shared callback route with the raw posted body —
+// the `Result` envelope it decodes is indistinguishable from a transaction-status
+// result until correlation succeeds, so the input cannot arrive pre-typed.
 export const processReversalResult = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -384,6 +395,8 @@ export const processReversalResult = async (
 	};
 };
 
+// STRUCTURAL: entered from the C2B validation route, whose body is `z.unknown()`;
+// the C2B decoder on the first line is what turns it into a domain value.
 export const processC2BValidation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -398,6 +411,8 @@ export const processC2BValidation = async (
 	};
 };
 
+// STRUCTURAL: entered from the C2B confirmation route, whose body is
+// `z.unknown()`; the C2B decoder on the first line is what types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -481,6 +496,9 @@ export const processC2BConfirmation = async (
 	};
 };
 
+// STRUCTURAL: the callback router — it receives the raw posted body and peeks at
+// which envelope key is present to choose a decoder, so by definition it cannot
+// be handed an already-typed value.
 export const processDarajaCallback = async (
 	context: DarajaProcessingContext,
 	body: unknown,

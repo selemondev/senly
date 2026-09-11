@@ -107,6 +107,8 @@ const DEFAULT_PIPELINE: DrainPipelineOptions = {
 let drainDropTotal = 0;
 let lastDrainDropReportAt = 0;
 
+// STRUCTURAL: a thrown or rejected value is `unknown` by language rule — it can
+// be any value at all, which is the case this normalises.
 const toError = (value: unknown): Error =>
 	value instanceof Error ? value : new Error(String(value));
 

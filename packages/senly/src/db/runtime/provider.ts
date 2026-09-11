@@ -14,6 +14,10 @@ export type DetectedProvider = "pg" | "mysql" | null;
  * 3. Has `query` but not `execute` → lean pg
  * 4. Has `execute` but not `query` → lean mysql
  * 5. Otherwise → null
+ *
+ * STRUCTURAL: the client is whatever driver object the application already
+ * constructed — `pg`, `mysql2`, or a wrapper around either — so detection has
+ * to sniff it before any driver type is known.
  */
 export const detectProvider = (client: unknown): DetectedProvider => {
 	if (typeof client !== "object" || client === null) return null;
@@ -59,6 +63,9 @@ export const detectProvider = (client: unknown): DetectedProvider => {
 /**
  * Resolve a provider from explicit option or auto-detection.
  * Returns a normalized DrizzleProvider value.
+ *
+ * STRUCTURAL: the client is only forwarded to `detectProvider`, which sniffs an
+ * arbitrary driver object, so no driver type can be required here either.
  */
 export const resolveProvider = (
 	client: unknown,
