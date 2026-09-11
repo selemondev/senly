@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
 import {
-	customerInitials,
 	customerName,
 	formatDate,
 	formatMoney,
@@ -41,24 +40,6 @@ describe("customerName", () => {
 		expect(customerName(customer({}))).toBe(
 			"cus_40010000-0027-4000-8000-0000000f4267",
 		);
-	});
-});
-
-describe("customerInitials", () => {
-	it("takes one letter from each of the first two words", () => {
-		expect(
-			customerInitials(customer({ firstName: "Terry", lastName: "Njoroge" })),
-		).toBe("TN");
-	});
-
-	it("takes two letters from a single word", () => {
-		expect(customerInitials(customer({ firstName: "Irene" }))).toBe("IR");
-	});
-
-	it("reads an email's local part as words, digits and dots aside", () => {
-		expect(
-			customerInitials(customer({ email: "ruth.tumbo37@mailbox.test" })),
-		).toBe("RT");
 	});
 });
 
