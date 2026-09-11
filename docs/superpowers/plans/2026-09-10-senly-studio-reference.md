@@ -29,7 +29,7 @@
 
 ### Task 1: Senly's own OpenAPI 3.1 generator
 
-**Status:** shipped (slice `OpenApiGen`). `packages/senly/src/api/openapi/generate.ts` + `packages/senly/tests/api/openapi/generate.test.ts`, exported as `@senly/core/openapi`; the document it emits is 86 paths / 139 operations / 16 component schemas / 24 tags.
+**Status:** shipped (slice `OpenApiGen`, plus the review's generator fixes). `packages/senly/src/api/openapi/generate.ts` + `packages/senly/tests/api/openapi/generate.test.ts`, exported as `@senly/core/openapi`; the document it emits is 86 paths / 139 operations / 51 component schemas / 24 tags, with 56 of the 139 operations carrying a request body (synthesized from `options.body` when none was declared by hand).
 
 **Files:**
 
@@ -267,7 +267,7 @@ Run: `bun run --cwd packages/studio/reference build:reference`, boot the fixture
 
 ### Task 5: Per-endpoint version gating
 
-**Status:** **deferred, not started** — **do not start until a second API version is registered** in `packages/senly/src/utils/version.ts`. With one version every gate is a no-op that cannot be tested, and the annotation's shape should be decided against a real deprecation. As of 2026-09-10 the registry still derives exactly one version (`2026-08-27`) from `SCHEMA_VERSION_REGISTRY`, so `sinceVersion`/`removedInVersion` exist nowhere in `api/utils/openapi.ts` or the generator. The reviewer's finding 6 belongs to this task's neighbourhood and is the thing to fix first when it starts: `listApiVersions()` returns deprecated versions the generator then refuses to build.
+**Status:** **deferred, not started** — **do not start until a second API version is registered** in `packages/senly/src/utils/version.ts`. With one version every gate is a no-op that cannot be tested, and the annotation's shape should be decided against a real deprecation. As of 2026-09-10 the registry still derives exactly one version (`2026-08-27`) from `SCHEMA_VERSION_REGISTRY`, so `sinceVersion`/`removedInVersion` exist nowhere in `api/utils/openapi.ts` or the generator. The neighbouring hazard the reviewer found (finding 6 — a version selector offering versions the generator refuses to build) is already closed: `listApiVersions()` filters deprecated versions and derives `current` from what survives, and `resolveComponent` guards its `getSchema` call so a missing schema surfaces through `assertNoDanglingRefs` instead of a `generation_failed` 500.
 
 **Files:**
 
