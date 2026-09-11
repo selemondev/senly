@@ -38,7 +38,7 @@
   - `<JsonCode value={string} className?={string} />` → `<code class="senly-json">` of `<span class="senly-json__<kind>">`
   - CSS variables `--senly-code-key|string|number|boolean|null|punctuation`, defined light by default and overridden under `[data-senly-theme="dark"]`
 
-- [ ] **Step 1: Write the failing test** — behaviour, boundaries, and the malformed case
+- [x] **Step 1: Write the failing test** — behaviour, boundaries, and the malformed case
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -120,12 +120,12 @@ describe("tokenizeJson", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/json-code.test.ts`
 Expected: FAIL — module not found.
 
-- [ ] **Step 3: Implement the tokenizer**
+- [x] **Step 3: Implement the tokenizer**
 
 A single scanner. A string token is a key when the next non-space character is `:` — that is the only rule that distinguishes the two, and it is why this is a scanner rather than a set of regexes.
 
@@ -209,7 +209,7 @@ export const tokenizeJson = (source: string): JsonToken[] => {
 };
 ```
 
-- [ ] **Step 4: Implement the component**
+- [x] **Step 4: Implement the component**
 
 ```tsx
 import type { ReactElement } from "react";
@@ -243,7 +243,7 @@ export const JsonCode = ({
 );
 ```
 
-- [ ] **Step 5: Implement the palette**
+- [x] **Step 5: Implement the palette**
 
 One Dark Pro's editor colours, and One Light's for the light theme. Both sets are quoted from the published themes; nothing else in the tree may define a code colour.
 
@@ -299,11 +299,11 @@ One Dark Pro's editor colours, and One Light's for the light theme. Both sets ar
 }
 ```
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run: same as Step 2. Expected: 6 passed.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/studio/ui/src/components/json-code.* packages/studio/ui/tests/json-code.test.ts
@@ -323,11 +323,11 @@ git commit -m "feat(studio): colour json with a one-dark-pro token layer"
 
 - Consumes: `JsonCode` from Task 1.
 
-- [ ] Replace `<pre className="domain-metadata__json">{json}</pre>` with `<pre className="domain-metadata__json" data-expanded={expanded}><JsonCode value={json} /></pre>`.
-- [ ] Keep the collapse behaviour and `data-expanded` exactly as they are — this task changes colour, not layout.
-- [ ] Drop any `color` declaration on `.domain-metadata__json` so the token layer owns it.
-- [ ] Verify in the browser at `/customers/<id>` in **both** themes; the metadata block shows coloured keys and values.
-- [ ] Commit: `feat(studio): colour the customer metadata block`
+- [x] Replace `<pre className="domain-metadata__json">{json}</pre>` with `<pre className="domain-metadata__json" data-expanded={expanded}><JsonCode value={json} /></pre>`.
+- [x] Keep the collapse behaviour and `data-expanded` exactly as they are — this task changes colour, not layout.
+- [x] Drop any `color` declaration on `.domain-metadata__json` so the token layer owns it.
+- [x] Verify in the browser at `/customers/<id>` in **both** themes; the metadata block shows coloured keys and values.
+- [x] Commit: `feat(studio): colour the customer metadata block`
 
 ---
 
@@ -342,10 +342,10 @@ git commit -m "feat(studio): colour json with a one-dark-pro token layer"
 
 - Consumes: `JsonCode` from Task 1.
 
-- [ ] The popover's pretty JSON renders through `JsonCode`. The collapsed grid preview stays plain text — a single dense line of colour in a table row is noise, and the cell is 32px tall.
-- [ ] The copy button still copies the raw `pretty` string, not the DOM text.
-- [ ] Verify at `/database/customers` on a row with a `metadata` value, in both themes.
-- [ ] Commit: `feat(studio): colour json in the database cell popover`
+- [x] The popover's pretty JSON renders through `JsonCode`. The collapsed grid preview stays plain text — a single dense line of colour in a table row is noise, and the cell is 32px tall.
+- [x] The copy button still copies the raw `pretty` string, not the DOM text.
+- [x] Verify at `/database/customers` on a row with a `metadata` value, in both themes.
+- [x] Commit: `feat(studio): colour json in the database cell popover`
 
 ---
 
@@ -366,17 +366,49 @@ styleable attribute the same way:
 - **Response tabs**: `button[role="tab"][aria-controls$="-content-200"]` — the code _is_ in an attribute, so CSS alone suffices.
 - **Response Body accordion**: `button` whose text node is the code, with no hook at all.
 
-- [ ] Add an effect that scans the rendered document for both shapes, reads the three-digit code, and sets `data-status-class="2xx" | "3xx" | "4xx" | "5xx"`. Re-run it on route change; a `MutationObserver` on the content root is acceptable and is the honest way to hook a render tree you do not own.
-- [ ] Colour from `data-status-class`: 2xx green, 3xx blue, 4xx amber, 5xx red — the same four hues the sidebar already uses for HTTP methods, so a reader learns one mapping.
-- [ ] The active tab keeps its underline; colour is added, not substituted.
-- [ ] Verify on an operation with mixed codes (`GET /agents/identities` has 200, 429, 500) in both themes.
-- [ ] Commit: `feat(studio): colour reference status codes by class`
+- [x] Add an effect that scans the rendered document for both shapes, reads the three-digit code, and sets `data-status-class="2xx" | "3xx" | "4xx" | "5xx"`. Re-run it on route change; a `MutationObserver` on the content root is acceptable and is the honest way to hook a render tree you do not own.
+- [x] Colour from `data-status-class`: 2xx green, 3xx blue, 4xx amber, 5xx red — the same four hues the sidebar already uses for HTTP methods, so a reader learns one mapping.
+- [x] The active tab keeps its underline; colour is added, not substituted.
+- [x] Verify on an operation with mixed codes (`GET /agents/identities` has 200, 429, 500) in both themes.
+- [x] Commit: `feat(studio): colour reference status codes by class`
 
 ---
 
 ### Task 5: Verification
 
-- [ ] `cd packages/studio && bunx vitest run --config ../../vitest.config.ts` — all pass
-- [ ] `bun run lint`, `bun run typecheck`, `bun run build` — clean
-- [ ] Screenshot both themes on: customer detail, database cell popover, reference operation
-- [ ] Contrast check each token colour against its surface; anything under 4.5:1 gets darkened in the light theme or lightened in the dark one
+- [x] `cd packages/studio && bunx vitest run --config ../../vitest.config.ts` — all pass
+- [x] `bun run lint`, `bun run typecheck`, `bun run build` — clean
+- [x] Screenshot both themes on: customer detail, database cell popover, reference operation
+- [x] Contrast check each token colour against its surface; anything under 4.5:1 gets darkened in the light theme or lightened in the dark one
+
+**Outcome.** Tests 95 passed / 29 skipped across 17 files; `bun run lint` clean
+(pre-existing `anti-slop` warnings only), `bun run check-types` and
+`bun run build` clean. `bun run typecheck` is a no-op here — the root
+`tsconfig.json` carries no project references, so `tsc --build --force` has
+nothing to build; `check-types` is the turbo task that actually runs `tsc` per
+package.
+
+The contrast check found the light palette failing. JSON renders on two
+surfaces, `--senly-color-background` (`#f7f7f8`, metadata block) and
+`--senly-color-muted` (`#f0f0f2`, cell popover), and the published One Light
+hues measured 3.22 (key), 2.82 (string), 4.28 (number) and 2.96 (punctuation)
+against the worse of the two. One Dark Pro cleared it everywhere except
+punctuation, which measured 4.27 on the dark popover (`#212126`).
+
+Retuned in `json-code.css`, hue angles kept and only lightness dropped:
+`key #e45649 → #cd2d1e` (4.62), `string #50a14f → #3c793c` (4.62),
+`number #986801 → #916301` (4.63); the purple literal already cleared at 5.37.
+Punctuation is quiet text rather than a grammar colour, so both themes now
+borrow `--senly-color-muted-foreground` (5.50 light, 6.41 dark) and the dark
+block no longer overrides it.
+
+The reference's own status palette needed no change: its `oklch(50% …)` light
+values measure 4.81–5.58 against the Fumadocs light surfaces
+(`#f5f5f5`/`#f2f2f2`/`#ededed`) and the dark values 5.57–9.30 against
+`#121212`/`#191919`/`#212121`.
+
+Verified in the browser against the fixture connector: customer detail
+(`/customers/cus_…f4267`) and the database cell popover
+(`/database/customers`) in both themes, and `GET /agents/identities` in the
+reference — 200 green, 429 amber, 500 red in both the response tabs and the
+Response Body accordion, in both themes.
