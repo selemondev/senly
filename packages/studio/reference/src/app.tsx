@@ -19,6 +19,7 @@ import {
 	type Pairing,
 } from "./lib/pairing.ts";
 import { type ReferenceRoute, useRoute } from "./lib/routing.ts";
+import { useStatusCodeTags } from "./lib/status-tags.ts";
 import { useAsync } from "./lib/use-async.ts";
 import { OpenAPIPage } from "./openapi.ts";
 
@@ -235,22 +236,26 @@ const OperationView = (props: {
 	path: string;
 	method: HttpMethods;
 	title: string;
-}) => (
-	<article className="px-8 py-6">
-		<header className="mb-6">
-			<h1 className="text-2xl font-semibold">{props.title}</h1>
-			<p className="mt-1 font-mono text-xs text-fd-muted-foreground">
-				<span className="uppercase">{props.method}</span> {props.path}
-			</p>
-		</header>
-		<OpenAPIPage
-			// SAFETY: the fumadocs `Document` type pins `openapi` to the literal
-			// `"3.2.0"`; the renderer accepts any 3.x document and the connector
-			// emits `"3.1.0"`, so only the literal is narrower than reality.
-			payload={{ bundled: props.document as unknown as Document }}
-			operations={[{ path: props.path, method: props.method }]}
-			showTitle={false}
-			showDescription={false}
-		/>
-	</article>
-);
+}) => {
+	const contentRef = useStatusCodeTags();
+
+	return (
+		<article className="px-8 py-6" ref={contentRef}>
+			<header className="mb-6">
+				<h1 className="text-2xl font-semibold">{props.title}</h1>
+				<p className="mt-1 font-mono text-xs text-fd-muted-foreground">
+					<span className="uppercase">{props.method}</span> {props.path}
+				</p>
+			</header>
+			<OpenAPIPage
+				// SAFETY: the fumadocs `Document` type pins `openapi` to the literal
+				// `"3.2.0"`; the renderer accepts any 3.x document and the connector
+				// emits `"3.1.0"`, so only the literal is narrower than reality.
+				payload={{ bundled: props.document as unknown as Document }}
+				operations={[{ path: props.path, method: props.method }]}
+				showTitle={false}
+				showDescription={false}
+			/>
+		</article>
+	);
+};
