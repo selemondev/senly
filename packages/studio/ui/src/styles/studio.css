@@ -306,16 +306,17 @@ body {
  * rail against a hairline rather than trailing the database section, where
  * the same gap would read as a section it had lost its heading to.
  *
- * The rule carries its own line rather than a `border-top`, because
- * `margin-top: auto` overrides the 8px every other section gets and
- * collapses to nothing once the rail is full — a split screen, or the API
- * section expanded. The border then landed flush under the Database
- * heading, whose hover fill painted straight over it. As a ruled element
- * the gap is its margin, so it holds at every height.
+ * It draws that hairline as a ruled element rather than taking the
+ * `border-top` every other section gets, and drops the inherited border so
+ * only one line lands. Two reasons for the swap: `margin-top: auto` beats
+ * the sibling margin and collapses to nothing once the rail fills, which
+ * put the border flush under the Database heading for its hover fill to
+ * paint over; and a rule with its own margins keeps that gap at any height.
  */
 .studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
 	margin-top: auto;
 	padding-top: 0;
+	border-top: 0;
 }
 
 .studio-sidebar
