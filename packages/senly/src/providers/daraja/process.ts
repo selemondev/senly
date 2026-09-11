@@ -292,7 +292,7 @@ export const processTransactionStatusResult = async (
 	await context.internalAdapter.updateTransactionStatus(transaction.id, {
 		status: mappedStatus,
 		provider_metadata: {
-			...(transaction.provider_metadata ?? {}),
+			...transaction.provider_metadata,
 			transaction_status_result: body as Record<string, unknown>,
 			transaction_status: result.transaction_status,
 			transaction_status_result_code: result.result_code,

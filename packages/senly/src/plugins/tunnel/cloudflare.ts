@@ -102,7 +102,7 @@ export const createCloudflareClient = (
 			headers: {
 				Authorization: `Bearer ${options.apiToken}`,
 				"Content-Type": "application/json",
-				...(rest.headers ?? {}),
+				...rest.headers,
 			},
 			body: json !== undefined ? JSON.stringify(json) : rest.body,
 		});

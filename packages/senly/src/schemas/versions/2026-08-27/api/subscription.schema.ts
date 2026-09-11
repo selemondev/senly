@@ -80,7 +80,7 @@ export const subscriptionUpdateRequestSchema = z
 	})
 	.refine(
 		(data) => {
-			const { proration_behavior, ...updateFields } = data;
+			const { proration_behavior: _proration_behavior, ...updateFields } = data;
 			return Object.values(updateFields).some((val) => val !== undefined);
 		},
 		{

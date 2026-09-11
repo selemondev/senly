@@ -120,7 +120,7 @@ export const getColorDepth = (): number => {
 
 	if (term) {
 		if (/truecolor/.test(term)) return COLORS_16m;
-		if (/^xterm-256/.test(term)) return COLORS_256;
+		if (term.startsWith("xterm-256")) return COLORS_256;
 
 		const termEnv = term.toLowerCase();
 		const configuredDepth = TERM_ENVS[termEnv];
