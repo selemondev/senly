@@ -17,7 +17,11 @@
  * calls — so studio never re-declares the shape of a `PaymentContext` and an
  * app on a different `@senly/core` release still type-checks.
  */
-import { CUSTOMER_DETAIL_RELATED_LIMIT, OVERVIEW_WINDOW_MS } from "./contract";
+import {
+	CUSTOMER_DETAIL_RELATED_LIMIT,
+	customerIdSchema,
+	OVERVIEW_WINDOW_MS,
+} from "./contract";
 import type {
 	CustomerDetail,
 	CustomerInvoice,
@@ -299,6 +303,16 @@ export const readCustomerDetail = async (
 	ctx: DomainContext,
 	customerId: string,
 ): Promise<CustomerDetail> => {
+	// A malformed id would otherwise reach a uuid comparison and come back as
+	// a driver parse failure, which reads to the caller as "your instance is
+	// unreachable" rather than "that is not an id".
+	if (!customerIdSchema.safeParse(customerId).success) {
+		throw new StudioDomainError(
+			"unknown_customer",
+			`"${customerId}" is not a customer id.`,
+		);
+	}
+
 	const customer = await ctx.internalAdapter.findCustomerById(customerId);
 	if (customer === null) {
 		throw new StudioDomainError(
