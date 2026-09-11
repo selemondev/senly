@@ -557,11 +557,15 @@ Core (Phases 7-8):
   instance's compiled `$schema`, so the sidebar can separate Senly's
   tables from the host app's.
 - **Rows**: identifiers validated against the snapshot, every value bound,
-  the filter operator set from the contract, limits clamped, and the
-  primary key always appended to `ORDER BY` so offset paging cannot repeat
-  or skip a row. Cells cross the wire JSON-safe: bigint/numeric as decimal
-  strings, `bytea` as `{ $bytes, length }`, timestamps as ISO strings,
-  json/jsonb parsed through.
+  the filter operator set from the contract, and the primary key always
+  appended to `ORDER BY` so offset paging cannot repeat or skip a row. The
+  page size is bounded twice: the wire schema rejects a `limit` above
+  `ROWS_LIMIT_MAX` (200) as `invalid_query` — a client error named rather
+  than a silently shortened page — and `readRows` clamps again so an
+  in-process caller cannot widen the read either. Cells cross the wire
+  JSON-safe: bigint/numeric as decimal strings, `bytea` as
+  `{ $bytes, length }`, timestamps as ISO strings, json/jsonb parsed
+  through.
 - **Stable error codes** instead of driver text: `no_sql_access` (the app
   passed an adapter factory, so no driver survives on `options.database`
   and raw reads are impossible), `unsupported_dialect`, `unknown_table`,
