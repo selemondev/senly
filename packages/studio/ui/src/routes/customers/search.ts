@@ -57,8 +57,8 @@ export const customersSearchSchema = z.object({
 	 */
 	starting_after: z.string().min(1).optional().catch(undefined),
 	/**
-	 * One search term for both identity lanes the list can filter on; which
-	 * lane it becomes is decided by {@link customerSearchFilter}.
+	 * The one term the list is searched by: matched as a case-insensitive
+	 * substring of a customer's email, phone number, first name or last name.
 	 */
 	q: z.string().optional().catch(undefined),
 });
@@ -71,40 +71,18 @@ export const initialCustomersSearch: CustomersSearch = {
 	trail: [],
 };
 
-/** The identity lanes the list can filter on, as the wire query names them. */
-export type CustomerSearchFilter = Pick<
-	CustomerListQueryInput,
-	"email" | "phone"
->;
-
-/**
- * Decide which of the lane's two identity filters a typed term means.
- *
- * The lane filters on `email` or `phone` — separate columns, no combined
- * search — but a reader looking for a person types what they have, not which
- * column it lives in. A phone number is the recognisable shape: it either
- * starts with a `+` (E.164, the form the seeder and the SDK store) or it is
- * nothing but digits. Anything else, including a term too ambiguous to call,
- * goes to `email`: that is the field almost every customer has.
- *
- * Both filters match exactly, so this is a lookup, not a fuzzy search — the
- * list's empty state has to say so.
- */
-export const customerSearchFilter = (term: string): CustomerSearchFilter => {
-	const trimmed = term.trim();
-	if (trimmed === "") return {};
-	const isPhone = trimmed.startsWith("+") || /^\d+$/.test(trimmed);
-	return isPhone ? { phone: trimmed } : { email: trimmed };
-};
-
 /** Turn the validated search into the wire query the lane's list route reads. */
 export const customerQueryFromSearch = (
 	search: CustomersSearch,
-): CustomerListQueryInput => ({
-	limit: search.limit,
-	startingAfter: search.starting_after,
-	endingBefore: search.ending_before,
-	// An empty search box is no filter: the lane's schema rejects `""`, and
-	// sending it would turn a cleared box into an invalid_query.
-	...customerSearchFilter(search.q ?? ""),
-});
+): CustomerListQueryInput => {
+	const term = (search.q ?? "").trim();
+	const query: CustomerListQueryInput = {
+		limit: search.limit,
+		startingAfter: search.starting_after,
+		endingBefore: search.ending_before,
+	};
+	// An empty box is no search: the lane's schema rejects `""`, and sending
+	// it would turn a cleared box into an invalid_query.
+	if (term !== "") query.search = term;
+	return query;
+};
