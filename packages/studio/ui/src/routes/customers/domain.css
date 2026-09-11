@@ -531,6 +531,7 @@
 	gap: 2px;
 }
 
+/* The frame only: `.senly-json` inside owns the font family and the colours. */
 .domain-metadata__json {
 	margin: 0;
 	padding: 10px 12px;
@@ -538,7 +539,6 @@
 	overflow: auto;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-background, #f7f7f8);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: 12px;
 	line-height: 17px;
 	tab-size: 2;
