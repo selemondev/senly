@@ -16,6 +16,10 @@ tester.run("anti-slop/no-unknown-parameters", noUnknownParametersRule, {
 		"declare function isString(value: unknown): value is string;",
 		"type Guards = { isString(value: unknown): value is string };",
 		"function parse(value: string | number): void {}",
+		"function decode(value: unknown) { return schema.parse(value); }",
+		"function decode(value: unknown) { return schema.safeParse(value); }",
+		"// STRUCTURAL: deep clone accepts any value.\nfunction clone(value: unknown) { return value; }",
+		"// STRUCTURAL: deep clone accepts any value.\nexport const clone = (value: unknown) => value;",
 	],
 	invalid: [
 		{ code: "function parse(value: unknown): void {}", errors: [error] },
@@ -31,6 +35,18 @@ tester.run("anti-slop/no-unknown-parameters", noUnknownParametersRule, {
 		{
 			code: "export function parse({ value }: unknown = {}): void {}",
 			errors: [{ ...error, data: { parameter: "{ value }" } }],
+		},
+		{
+			code: "function decode(value: unknown) { return schema.parse(other); }",
+			errors: [{ ...error, data: { parameter: "value" } }],
+		},
+		{
+			code: "// STRUCTURAL:\nfunction clone(value: unknown) { return value; }",
+			errors: [error],
+		},
+		{
+			code: "function clone(value: unknown) { return value; }\n// STRUCTURAL: deep clone accepts any value.",
+			errors: [error],
 		},
 	],
 });
