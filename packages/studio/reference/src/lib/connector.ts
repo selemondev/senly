@@ -24,18 +24,29 @@ export type ApiVersionList = z.infer<typeof apiVersionListSchema>;
  * groups the sidebar by, and the path/method tree it turns into operations.
  * Everything below an operation is Fumadocs' business, so it stays `unknown`
  * here rather than being re-modelled.
+ *
+ * Every object here is loose, and that is load-bearing. A strict `z.object`
+ * strips the keys it does not declare, and this document is forwarded whole
+ * to the renderer: stripping deleted `components`, so all 20 request-body
+ * operations pointed at `#/components/schemas/*` targets that no longer
+ * existed, the renderer threw on the first one, and the page went blank.
+ * `info.license` and `tags[].externalDocs` would have gone the same way.
+ * This schema checks the parts we read; it never narrows what we forward.
  */
-export const openApiDocumentSchema = z.object({
+export const openApiDocumentSchema = z.looseObject({
 	openapi: z.string().min(1),
-	info: z.object({
+	info: z.looseObject({
 		title: z.string().min(1),
 		version: z.string().min(1),
 		description: z.string().optional(),
 	}),
-	servers: z.array(z.object({ url: z.string() })).optional(),
+	servers: z.array(z.looseObject({ url: z.string() })).optional(),
 	tags: z
 		.array(
-			z.object({ name: z.string().min(1), description: z.string().optional() }),
+			z.looseObject({
+				name: z.string().min(1),
+				description: z.string().optional(),
+			}),
 		)
 		.optional(),
 	paths: z.record(z.string(), z.record(z.string(), z.unknown())),
