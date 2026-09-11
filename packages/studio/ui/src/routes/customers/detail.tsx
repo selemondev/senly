@@ -15,6 +15,7 @@ import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { JsonCode } from "../../components/json-code";
 import { useCustomer } from "../../lib/queries";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { useDomainClient } from "./client";
@@ -205,7 +206,7 @@ const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 				</div>
 			</div>
 			<pre className="domain-metadata__json" data-expanded={expanded}>
-				{json}
+				<JsonCode value={json} />
 			</pre>
 		</div>
 	);
