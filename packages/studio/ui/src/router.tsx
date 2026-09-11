@@ -2,6 +2,7 @@ import {
 	createRootRoute,
 	createRoute,
 	createRouter,
+	redirect,
 } from "@tanstack/react-router";
 
 import { CustomerDetailPage } from "./routes/customers/detail";
@@ -11,15 +12,24 @@ import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
 import { DatabaseTablePage } from "./routes/database/table";
-import { OverviewPage } from "./routes/overview";
 import { RootLayout } from "./shell/root-layout";
 
 const rootRoute = createRootRoute({ component: RootLayout });
 
-const overviewRoute = createRoute({
+// There is no dashboard: the first resource in the nav is the landing
+// surface, so the root path forwards to it rather than holding a page of
+// its own.
+const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
-	component: OverviewPage,
+	beforeLoad: () => {
+		// The list's search params are required by the route's type; the
+		// schema's own defaults are the newest-first first page.
+		throw redirect({
+			to: "/customers",
+			search: customersSearchSchema.parse({}),
+		});
+	},
 });
 
 const databaseRoute = createRoute({
@@ -68,7 +78,7 @@ const customerDetailRoute = createRoute({
 // Code-based routes, not file-based: the route set is small, every page is
 // eagerly loaded for instant navigation, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
-	overviewRoute,
+	indexRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
 	databaseRoute.addChildren([databaseIndexRoute, databaseTableRoute]),
 ]);
