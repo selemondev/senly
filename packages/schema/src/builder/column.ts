@@ -99,7 +99,7 @@ type RuntimeColumnBuilder<T extends ColumnIR> = {
 		MergeColumn<T, { primaryKey: true; nullable: false }>
 	>;
 	/** Installed only for JSON; see the capability table below. */
-	$type?: <TShape>() => ColumnBuilder<MergeColumn<T, { $typeHint: TShape }>>;
+	$type?: <TValue>() => ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>>;
 	unique?: () => ColumnBuilder<MergeColumn<T, { unique: true }>>;
 	index?: () => ColumnBuilder<MergeColumn<T, { indexed: true }>>;
 	default?: (
@@ -191,9 +191,9 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 	if (column.type === "json") {
 		// Type-level only: returns the same column untouched, so the declared shape
 		// can never reach the IR the generators read and never affects DDL.
-		builder.$type = <TShape>() =>
+		builder.$type = <TValue>() =>
 			builder as unknown as ColumnBuilder<
-				MergeColumn<T, { $typeHint: TShape }>
+				MergeColumn<T, { $typeHint: TValue }>
 			>;
 	}
 
