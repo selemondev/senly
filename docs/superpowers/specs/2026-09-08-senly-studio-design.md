@@ -610,9 +610,13 @@ Core (Phases 7-8):
   full-width fill, a roving active cell with `Mod+C`, and a row sheet.
   STRUCTURE renders columns, indexes and foreign keys from the snapshot.
 - **State lives in the URL** (table, schema, view, sort, filters, limit,
-  offset), so any view is a shareable link that cold-loads identically.
-  Counts are estimates until asked: the exact count is an on-demand
-  button, not a cost paid on every page.
+  offset), so any view is a shareable link that cold-loads identically —
+  and every field self-heals through `.catch(…)`, so a hand-edited link
+  degrades to the table's first page instead of an error boundary
+  (`?limit=10000` becomes the default 50, which is also why nothing the UI
+  sends can trip the lane's over-max rejection). Counts are estimates until
+  asked: the exact count is an on-demand button, not a cost paid on every
+  page.
 - **No writes.** The lane is read-only in both senses today: inline edits,
   the SQL console, and the write lane's confirmations are still ahead.
 
