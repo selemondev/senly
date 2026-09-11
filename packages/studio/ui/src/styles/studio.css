@@ -391,10 +391,9 @@ body {
 
 /*
  * Geometry lifted from Drizzle Studio's own settings menu, measured rather
- * than eyeballed: a 288px popover at 4px padding, rows of a 14/12 label and
- * description pair with the control hard right. Their type is one step
- * larger than ours throughout, so the pair lands on our 13/11 scale and the
- * proportion is what carries over, not the pixel values.
+ * than eyeballed: a 288px popover at 4px padding with rows the width of it.
+ * Their type runs one step above ours, so the row lands on our 13px base
+ * and the proportion is what carries over, not the pixel values.
  */
 .studio-settings {
 	display: flex;
@@ -404,29 +403,16 @@ body {
 	padding: 4px;
 }
 
-.studio-settings__title {
-	margin: 0;
-	padding: 6px 8px 2px;
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: var(--senly-tracking-caps, 0.06em);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
+/* Every row is a control, so every row is a button. */
 .studio-setting {
 	display: flex;
+	width: 100%;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
 	padding: 6px 8px;
-	border-radius: var(--senly-radius-control, 0.375rem);
-}
-
-/* A row that opens a surface: the whole row is the control. */
-.studio-setting--link {
-	width: 100%;
 	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
 	background: transparent;
 	color: inherit;
 	font: inherit;
@@ -434,11 +420,11 @@ body {
 	cursor: pointer;
 }
 
-.studio-setting--link:hover {
+.studio-setting:hover {
 	background: var(--senly-color-muted, rgb(19 19 22 / 4%));
 }
 
-.studio-setting--link:focus-visible {
+.studio-setting:focus-visible {
 	outline: 2px solid var(--senly-color-ring, #ff5800);
 	outline-offset: -2px;
 }
@@ -448,25 +434,9 @@ body {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.studio-setting__text {
-	display: flex;
-	min-width: 0;
-	flex-direction: column;
-}
-
 .studio-setting__label {
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: 18px;
-}
-
-/*
- * The line that makes the menu readable without a manual — the caveat lives
- * here so the label never has to grow to hold it.
- */
-.studio-setting__description {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: 11px;
-	line-height: 15px;
 }
 
 .studio-settings__facts {
