@@ -35,13 +35,13 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
  * caller gets a fixed sentence and the detail goes to the connector's own
  * output, where the developer running it can see it.
  */
-export const toDomainError = (error: unknown): StudioDomainError => {
-	if (error instanceof StudioDomainError) return error;
+export const toDomainError = (cause: unknown): StudioDomainError => {
+	if (cause instanceof StudioDomainError) return cause;
 
 	// First line only: an adapter error carries hints and a stack after it, and
 	// none of that belongs in a log line either.
 	const raw =
-		error instanceof Error ? error.message : String(error ?? "unknown error");
+		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	const message = raw.split("\n")[0]?.trim() ?? "unknown error";
 
 	if (/not found$/i.test(message)) {

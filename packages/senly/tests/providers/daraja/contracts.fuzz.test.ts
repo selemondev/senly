@@ -24,10 +24,10 @@ import {
 
 // A thrown validation error (ZodError, provider ApiError, plain Error) is acceptable —
 // only a runtime crash from unhandled bad input is a defect.
-const isUncontrolledCrash = (error: unknown): boolean =>
-	error instanceof TypeError ||
-	error instanceof RangeError ||
-	error instanceof ReferenceError;
+const isUncontrolledCrash = (cause: unknown): boolean =>
+	cause instanceof TypeError ||
+	cause instanceof RangeError ||
+	cause instanceof ReferenceError;
 
 // Schema-valid STK CallbackMetadata Value is `string | number`; make it hostile.
 const adversarialValue = fc.oneof(
