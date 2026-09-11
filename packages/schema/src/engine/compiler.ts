@@ -67,7 +67,7 @@ const isSchemaIR = (schema: SchemaInput | unknown): schema is SchemaIR =>
 	"kind" in schema &&
 	schema.kind === "schema";
 
-const canonicalSchemaShapeIssues = (schema: unknown): SchemaIssue[] => {
+const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
 	if (!isSchemaIR(schema)) return [];
 	if (!Array.isArray(schema.tables) || !Array.isArray(schema.issues)) {
 		return [
@@ -186,7 +186,7 @@ export const toSchemaIR = (schema: SchemaInput): SchemaIR => {
 	if (!isSchemaIR(schema)) return buildSchema({ tables: schema });
 	if (trustedCompiledSchemas.has(schema)) return schema;
 
-	throwOnErrors(canonicalSchemaShapeIssues(schema));
+	throwOnErrors(canonicalSchemaIssues(schema));
 	const issues = [...schema.issues];
 	validateTables(schema.tables, issues);
 	validateSchemaVersion(schema.schemaVersion, issues);

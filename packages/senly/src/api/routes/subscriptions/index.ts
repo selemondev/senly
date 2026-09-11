@@ -1825,17 +1825,17 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
-				error = mapSubscriptionRouteError(error);
+				const normalizedError = mapSubscriptionRouteError(error);
 
 				emitSubscriptionFailure(ctx, {
 					type: "subscription.cancel_failed",
 					route,
 					startedAt,
-					error,
+					error: normalizedError,
 					subscriptionId: id,
 					input: ctx.body,
 				});
-				throw error;
+				throw normalizedError;
 			}
 		},
 	);

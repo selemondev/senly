@@ -486,7 +486,7 @@ export interface BaseColumnBuilder<T extends ColumnIR = ColumnIR> {
  */
 type TypeHintColumnBuilder<T extends ColumnIR> =
 	ColumnTypeOf<T> extends "json"
-		? { $type<TShape>(): ColumnBuilder<MergeColumn<T, { $typeHint: TShape }>> }
+		? { $type<TValue>(): ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>> }
 		: EmptyRecord;
 
 type UniqueColumnBuilder<T extends ColumnIR> =

@@ -188,7 +188,9 @@ describe("github oauthCallback", () => {
 			SECRET,
 		);
 
-		const endpoint = (plugin.endpoints?.(ctx) as any).oauthCallback;
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		const endpoint = endpointTree.oauthCallback;
 		const res = (await endpoint({
 			query: { code: "auth-code", state },
 			context: { options: { version: "2026-08-27" } },
@@ -234,7 +236,9 @@ describe("github oauthCallback", () => {
 			client,
 		});
 
-		const endpoint = (plugin.endpoints?.(ctx) as any).oauthCallback;
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		const endpoint = endpointTree.oauthCallback;
 		const res = (await endpoint({
 			query: { code: "auth-code", state: "not-a-valid-signed-state" },
 			context: { options: { version: "2026-08-27" } },
@@ -267,7 +271,9 @@ describe("github oauthCallback", () => {
 			SECRET,
 		);
 
-		const endpoint = (plugin.endpoints?.(ctx) as any).oauthCallback;
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		const endpoint = endpointTree.oauthCallback;
 		const res = (await endpoint({
 			query: { code: "auth-code", state: staleState },
 			context: { options: { version: "2026-08-27" } },

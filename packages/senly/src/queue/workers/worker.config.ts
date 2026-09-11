@@ -844,10 +844,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									markReconciliationPending: async (statusQueried) => {
 										await internalAdapter.updateRefund(refund.id, {
 											provider_metadata: {
-												...((refund.provider_metadata as Record<
+												...(refund.provider_metadata as Record<
 													string,
 													unknown
-												>) ?? {}),
+												>),
 												reconciliation: {
 													pending: true,
 													reason: "reversal_result_not_received",

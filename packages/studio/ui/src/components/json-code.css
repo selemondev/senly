@@ -3,14 +3,23 @@
  * who switches themes finds the same grammar in the same roles: keys red,
  * strings green, numbers amber, literals purple. Defined here once; nothing
  * downstream hardcodes a code colour.
+ *
+ * The published One Light hues sit between 2.8:1 and 4.3:1 on this app's two
+ * code surfaces (`--senly-color-background` for the metadata block,
+ * `--senly-color-muted` for the cell popover), so the light set keeps each
+ * hue angle and drops lightness until the worse surface clears 4.5:1:
+ * key 4.62, string 4.62, number 4.63, literal 5.37. One Dark Pro already
+ * clears it on both dark surfaces. Punctuation is quiet text, not a grammar
+ * colour, so it borrows the muted foreground the rest of the UI uses and
+ * needs no per-theme override.
  */
 .senly-json {
-	--senly-code-key: #e45649;
-	--senly-code-string: #50a14f;
-	--senly-code-number: #986801;
+	--senly-code-key: #cd2d1e;
+	--senly-code-string: #3c793c;
+	--senly-code-number: #916301;
 	--senly-code-boolean: #a626a4;
 	--senly-code-null: #a626a4;
-	--senly-code-punctuation: #8b8b95;
+	--senly-code-punctuation: var(--senly-color-muted-foreground, #5f5f6f);
 
 	display: block;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
@@ -24,7 +33,6 @@
 	--senly-code-number: #d19a66;
 	--senly-code-boolean: #c678dd;
 	--senly-code-null: #c678dd;
-	--senly-code-punctuation: #7f848e;
 }
 
 .senly-json__key {
