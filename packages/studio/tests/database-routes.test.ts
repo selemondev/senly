@@ -75,7 +75,6 @@ const PAGE: RowsPage = {
 	rows: [["cus_1"]],
 	limit: 50,
 	offset: 0,
-	limitClamped: false,
 	tookMs: 1,
 };
 
@@ -203,7 +202,9 @@ describe("studio database routes", () => {
 		expect(await count.json()).toEqual(COUNT);
 	});
 
-	it("rejects a query the contract cannot parse", async () => {
+	// An over-max `limit` is a client error, not a silently shortened page:
+	// the 400 names the constraint instead of returning rows nobody asked for.
+	it("rejects an over-max limit as a query the contract cannot parse", async () => {
 		const response = await fetch(
 			`${served.url}${DATABASE_LANE_BASE}/rows?table=customers&limit=${ROWS_LIMIT_MAX + 1}`,
 			{ headers: { "x-studio-token": served.token } },
