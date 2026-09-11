@@ -221,6 +221,10 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		await kit?.teardown();
 	}, 30_000);
 
+	// Every test below drives a real Postgres through dozens of HTTP round
+	// trips. Vitest's 5s default is not a budget they fit in once the rest of
+	// the workspace suite is competing for the same container, which is how
+	// they flaked in a full run while passing alone.
 	test("requires human approval before provider-matched checkout", async () => {
 		await kit.reset();
 		emittedEvents.length = 0;
@@ -752,7 +756,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			expiredQuote.id,
 		);
 		expect(acceptedExpiredQuote).toBeNull();
-	});
+	}, 30_000);
 
 	test("requires distinct approval attestations before checkout", async () => {
 		await kit.reset();
@@ -849,7 +853,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			},
 		);
 		expect(checkoutResponse.status).toBe(201);
-	});
+	}, 30_000);
 
 	test("serializes concurrent distinct and duplicate approvals", async () => {
 		await kit.reset();
@@ -901,7 +905,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const duplicateApprovals =
 			await kit.internalAdapter.listAgentOrderApprovals(duplicateCase.order.id);
 		expect(duplicateApprovals.data).toHaveLength(1);
-	});
+	}, 30_000);
 
 	test("records rejection without creating a payment", async () => {
 		await kit.reset();
@@ -962,7 +966,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(
 			await kit.internalAdapter.findCheckoutSessionByAgentOrderId(order.id),
 		).toBeNull();
-	});
+	}, 30_000);
 
 	test("expires approval windows before approval and checkout", async () => {
 		await kit.reset();
@@ -1024,7 +1028,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				ready.order.id,
 			),
 		).toBeNull();
-	});
+	}, 30_000);
 
 	test("rechecks approval deadlines at locked commit points", async () => {
 		await kit.reset();
