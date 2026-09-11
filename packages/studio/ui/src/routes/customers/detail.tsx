@@ -1,4 +1,3 @@
-import { Avatar, AvatarFallback } from "@senly/ui/avatar";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
@@ -23,7 +22,6 @@ import { useDomainClient } from "./client";
 import "./domain.css";
 import { DomainErrorPanel } from "./errors";
 import {
-	customerInitials,
 	customerName,
 	formatDate,
 	formatDateTime,
@@ -306,7 +304,6 @@ export const CustomerDetailPage = (): ReactElement => {
 			<div className="domain-detail" aria-busy="true">
 				{back}
 				<div className="domain-detail__head">
-					<Skeleton className="domain-detail__avatar-skeleton" />
 					<div className="domain-detail__heading">
 						<Skeleton className="domain-line domain-line--title" />
 						<Skeleton className="domain-line domain-line--id" />
@@ -348,9 +345,6 @@ export const CustomerDetailPage = (): ReactElement => {
 			{back}
 
 			<div className="domain-detail__head">
-				<Avatar className="domain-detail__avatar">
-					<AvatarFallback>{customerInitials(customer)}</AvatarFallback>
-				</Avatar>
 				<div className="domain-detail__heading">
 					<h1 className="domain-detail__title">{customerName(customer)}</h1>
 					<div className="domain-detail__meta">
