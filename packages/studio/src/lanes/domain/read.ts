@@ -44,13 +44,18 @@ export type CountableModel =
 	| "webhook_deliveries";
 
 /**
- * The filter shape the lane passes to `adapter.count`: a deliberate subset of
- * Senly's own `Where` — the operators these counters need and nothing more.
+ * The filter shape the lane passes to `adapter.count` and `adapter.findMany`:
+ * a deliberate subset of Senly's own `Where` — the operators these reads need
+ * and nothing more. `connector` splits the clauses into the AND-group and the
+ * OR-group both shipped adapters compose as `(AND…) AND (OR…)`, which is what
+ * lets the customer search OR across columns without the soft-delete filter
+ * being swallowed by the disjunction.
  */
 export type DomainWhere = {
 	field: string;
 	value: string | boolean | Date;
-	operator?: "eq" | "gte" | undefined;
+	operator?: "eq" | "gte" | "gt" | "lt" | "contains" | undefined;
+	connector?: "AND" | "OR" | undefined;
 };
 
 /** A customer as the SDK returns it. Timestamps are unix seconds. */
@@ -99,15 +104,40 @@ type SdkInvoice = {
 /** A cursor page as every SDK list method returns it. */
 type SdkList<T> = { data: T[]; has_more: boolean };
 
-/** The customer filter the SDK's `listCustomers` accepts. */
+/**
+ * The customer filter the SDK's `listCustomers` accepts. The lane sends none
+ * of them: the explorer's one search term is a substring across four columns,
+ * which these equality filters cannot express.
+ */
 export type CustomerFilter = { email?: string; phone_number?: string };
+
+/**
+ * A `customers` row as the columns hold it: the bare uuid (not the `cus_…`
+ * the SDK hands out) and a real `Date`. Only the columns the search reads or
+ * answers with.
+ *
+ * The adapter cannot supply this type. Senly's generated row types come from
+ * drizzle's `InferSelectModel` over the generated schema, which collapses to
+ * a bare string index signature over untyped columns, so `findMany` is
+ * declared below as returning untyped rows and the lane names what it reads.
+ */
+type CustomerRow = {
+	id: string;
+	email: string | null;
+	phone_number: string | null;
+	first_name: string | null;
+	last_name: string | null;
+	external_id: string | null;
+	created_at: Date;
+};
 
 /** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
 /**
  * What the lane needs from a booted `PaymentContext`. Methods (not function
- * properties) so a real context's generic `count` stays assignable.
+ * properties) so a real context's generic `count` and `findMany` stay
+ * assignable.
  */
 export type DomainContext = {
 	adapter: {
@@ -115,6 +145,12 @@ export type DomainContext = {
 			model: CountableModel;
 			where?: DomainWhere[];
 		}): Promise<number>;
+		findMany(data: {
+			model: "customers";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<CustomerRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -264,26 +300,177 @@ export const readCounters = async (
 };
 
 /**
+ * The prefix the SDK wraps a customer's uuid in. `listCustomers` answers
+ * prefixed ids and takes prefixed cursors; `adapter.findMany` speaks the bare
+ * column value, so the searched path translates in both directions.
+ */
+const CUSTOMER_ID_PREFIX = "cus_";
+
+/**
+ * How many rows one scan step reads. The database narrows the scan but does
+ * not finish it (see {@link caseFoldedPattern}), so a step can read more rows
+ * than it yields matches and the search reads on until it has a page.
+ */
+const SEARCH_SCAN_BATCH = 200;
+
+/**
+ * `contains` compiles to SQL `LIKE`, which is case-SENSITIVE on Postgres, and
+ * neither shipped adapter exposes `ilike` or any way to wrap a column in
+ * `lower(...)`. What `LIKE` does offer is `_`, the any-single-character
+ * wildcard: replacing every character whose upper- and lower-case forms
+ * differ with `_` yields a pattern that matches a strict SUPERSET of the
+ * case-insensitive hits — widening a position can never drop a row. So the
+ * database narrows the scan on the characters that carry no case (digits,
+ * `+`, `@`, `.`, `-`), and {@link includesTerm} makes the actual decision.
+ *
+ * Iterating by code point keeps one `_` per character, which is what `LIKE`
+ * counts.
+ */
+const caseFoldedPattern = (term: string): string => {
+	let pattern = "";
+	for (const char of term) {
+		pattern += char.toLowerCase() === char.toUpperCase() ? char : "_";
+	}
+	return pattern;
+};
+
+/** Case-insensitive substring test; `term` is already lower-cased. */
+const includesTerm = (value: string | null, term: string): boolean =>
+	value !== null && value.toLowerCase().includes(term);
+
+/** A searched row in the shape the wire wants, with the SDK's prefixed id. */
+const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
+	id: `${CUSTOMER_ID_PREFIX}${row.id}`,
+	email: row.email,
+	phoneNumber: row.phone_number,
+	firstName: row.first_name,
+	lastName: row.last_name,
+	externalId: row.external_id,
+	// The SDK's own customer payload truncates `created_at` to whole seconds
+	// before studio ever sees it, so the searched path truncates too: the same
+	// customer must not carry a different timestamp depending on how it was
+	// found.
+	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
+});
+
+/**
+ * One page of customers matching a search term.
+ *
+ * `listCustomers` cannot express this read — its filters are equality on a
+ * single column — so the lane runs it through the model-typed adapter and
+ * reproduces `listCustomers`' contract exactly: `id` descending over
+ * time-ordered uuids, the cursors compared as `id > startingAfter` /
+ * `id < endingBefore`, soft-deleted rows excluded, and `hasMore` decided by
+ * finding one row beyond the page rather than by counting the table.
+ *
+ * The soft-delete and cursor clauses are AND-connected and the four column
+ * matches OR-connected; both shipped adapters compose those two groups as
+ * `(AND…) AND (OR…)`, so the disjunction cannot resurrect a deleted customer.
+ */
+const searchCustomers = async (
+	ctx: DomainContext,
+	query: CustomerListQuery,
+	term: string,
+): Promise<CustomerList> => {
+	const lowered = term.toLowerCase();
+	const phoneTerm = lowered.startsWith("+") ? lowered.slice(1) : lowered;
+	const phonePattern = term.startsWith("+") ? term.slice(1) : term;
+
+	// One clause per searched column, all OR-connected: the reader has one
+	// term and does not know (or care) which column their person lives in.
+	const or: DomainWhere[] = [
+		{ field: "email", value: caseFoldedPattern(term) },
+		{ field: "phone_number", value: caseFoldedPattern(phonePattern) },
+		{ field: "first_name", value: caseFoldedPattern(term) },
+		{ field: "last_name", value: caseFoldedPattern(term) },
+	].map((clause) => ({
+		...clause,
+		operator: "contains" as const,
+		connector: "OR" as const,
+	}));
+
+	const after =
+		query.startingAfter === undefined
+			? null
+			: query.startingAfter.slice(CUSTOMER_ID_PREFIX.length);
+	// Walks down the window as the scan consumes it: each step resumes below
+	// the last row the previous step read, which is the same descending order
+	// the page is served in.
+	let before =
+		query.endingBefore === undefined
+			? null
+			: query.endingBefore.slice(CUSTOMER_ID_PREFIX.length);
+
+	const matched: CustomerRow[] = [];
+	for (;;) {
+		const and: DomainWhere[] = [{ field: "deleted", value: false }];
+		if (after !== null) {
+			and.push({ field: "id", value: after, operator: "gt" });
+		}
+		if (before !== null) {
+			and.push({ field: "id", value: before, operator: "lt" });
+		}
+
+		const page = await ctx.adapter.findMany({
+			model: "customers",
+			where: [...and, ...or],
+			limit: SEARCH_SCAN_BATCH,
+			sortBy: { field: "id", direction: "desc" },
+		});
+		// SAFETY: these are `customers` columns as the Senly schema declares
+		// them — `id`, `first_name` and `email` NOT NULL, the rest nullable
+		// text, `created_at` a timestamptz the driver hands back as a Date.
+		// The narrowing is needed only because the SDK's generated row types
+		// erase to untyped columns (see {@link CustomerRow}).
+		const rows = page as CustomerRow[];
+
+		for (const row of rows) {
+			// `phoneTerm` drops a leading `+`, so a reader who types `+254700`
+			// and one who types `254700` find the same E.164 number.
+			if (
+				includesTerm(row.email, lowered) ||
+				includesTerm(row.phone_number, phoneTerm) ||
+				includesTerm(row.first_name, lowered) ||
+				includesTerm(row.last_name, lowered)
+			) {
+				matched.push(row);
+			}
+		}
+
+		// One row past the page is all `hasMore` needs, and a short batch means
+		// the window is exhausted.
+		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
+		before = rows[rows.length - 1]?.id ?? null;
+	}
+
+	return {
+		data: matched.slice(0, query.limit).map(rowToCustomerSummary),
+		hasMore: matched.length > query.limit,
+	};
+};
+
+/**
  * One page of customers.
  *
- * The cursor and `has_more` semantics are the SDK's: `listCustomers`
- * over-fetches by one row to decide `has_more`, and its cursors compare ids
- * under a descending id sort. The lane forwards both verbatim rather than
- * re-deriving them, so the explorer pages exactly like the public API does.
+ * Unsearched, the cursor and `has_more` semantics are the SDK's:
+ * `listCustomers` over-fetches by one row to decide `has_more`, and its
+ * cursors compare ids under a descending id sort. The lane forwards both
+ * verbatim rather than re-deriving them, so the explorer pages exactly like
+ * the public API does — and {@link searchCustomers} reproduces that same
+ * contract for the one read `listCustomers` cannot serve.
  */
 export const readCustomers = async (
 	ctx: DomainContext,
 	query: CustomerListQuery,
 ): Promise<CustomerList> => {
-	const where: CustomerFilter = {};
-	if (query.email !== undefined) where.email = query.email;
-	if (query.phone !== undefined) where.phone_number = query.phone;
+	if (query.search !== undefined) {
+		return searchCustomers(ctx, query, query.search);
+	}
 
 	const page = await ctx.internalAdapter.listCustomers(
 		query.limit,
 		query.startingAfter,
 		query.endingBefore,
-		where,
 	);
 
 	return {
