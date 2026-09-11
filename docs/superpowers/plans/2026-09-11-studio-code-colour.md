@@ -24,12 +24,14 @@
 ### Task 1: Token layer, tokenizer, component (shared — must land first)
 
 **Files:**
+
 - Create: `packages/studio/ui/src/components/json-code.ts` — tokenizer
 - Create: `packages/studio/ui/src/components/json-code.tsx` — component
 - Create: `packages/studio/ui/src/components/json-code.css` — palette + spans
 - Test: `packages/studio/ui/tests/json-code.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `type JsonTokenKind = "key" | "string" | "number" | "boolean" | "null" | "punctuation" | "plain"`
   - `tokenizeJson(source: string): { kind: JsonTokenKind; text: string }[]`
@@ -52,9 +54,9 @@ describe("tokenizeJson", () => {
 	it("separates a key from a string value", () => {
 		expect(kinds('{"plan":"growth"}')).toEqual([
 			"punctuation:{",
-			"key:\"plan\"",
+			'key:"plan"',
 			"punctuation::",
-			"string:\"growth\"",
+			'string:"growth"',
 			"punctuation:}",
 		]);
 	});
@@ -62,15 +64,15 @@ describe("tokenizeJson", () => {
 	it("tells numbers, booleans and null apart", () => {
 		expect(kinds('{"a":12.5,"b":true,"c":null}')).toEqual([
 			"punctuation:{",
-			"key:\"a\"",
+			'key:"a"',
 			"punctuation::",
 			"number:12.5",
 			"punctuation:,",
-			"key:\"b\"",
+			'key:"b"',
 			"punctuation::",
 			"boolean:true",
 			"punctuation:,",
-			"key:\"c\"",
+			'key:"c"',
 			"punctuation::",
 			"null:null",
 			"punctuation:}",
@@ -80,7 +82,7 @@ describe("tokenizeJson", () => {
 	it("keeps a quote inside a string out of the token boundary", () => {
 		expect(kinds('{"note":"say \\"hi\\""}')).toEqual([
 			"punctuation:{",
-			"key:\"note\"",
+			'key:"note"',
 			"punctuation::",
 			'string:"say \\"hi\\""',
 			"punctuation:}",
@@ -88,16 +90,32 @@ describe("tokenizeJson", () => {
 	});
 
 	it("treats a string inside an array as a value, not a key", () => {
-		expect(kinds('["a"]')).toEqual(["punctuation:[", "string:\"a\"", "punctuation:]"]);
+		expect(kinds('["a"]')).toEqual([
+			"punctuation:[",
+			'string:"a"',
+			"punctuation:]",
+		]);
 	});
 
 	it("returns malformed input unchanged rather than throwing", () => {
-		expect(tokenizeJson('{"a": ').map((t) => t.text).join("")).toBe('{"a": ');
+		expect(
+			tokenizeJson('{"a": ')
+				.map((t) => t.text)
+				.join(""),
+		).toBe('{"a": ');
 	});
 
 	it("round-trips: concatenating tokens reproduces the source", () => {
-		const source = JSON.stringify({ a: [1, true, null, "x"], b: { c: "d" } }, null, 2);
-		expect(tokenizeJson(source).map((t) => t.text).join("")).toBe(source);
+		const source = JSON.stringify(
+			{ a: [1, true, null, "x"], b: { c: "d" } },
+			null,
+			2,
+		);
+		expect(
+			tokenizeJson(source)
+				.map((t) => t.text)
+				.join(""),
+		).toBe(source);
 	});
 });
 ```
@@ -113,13 +131,7 @@ A single scanner. A string token is a key when the next non-space character is `
 
 ```ts
 export type JsonTokenKind =
-	| "key"
-	| "string"
-	| "number"
-	| "boolean"
-	| "null"
-	| "punctuation"
-	| "plain";
+	"key" | "string" | "number" | "boolean" | "null" | "punctuation" | "plain";
 
 export type JsonToken = { kind: JsonTokenKind; text: string };
 
@@ -213,7 +225,11 @@ export const JsonCode = ({
 	value: string;
 	className?: string;
 }): ReactElement => (
-	<code className={className === undefined ? "senly-json" : `senly-json ${className}`}>
+	<code
+		className={
+			className === undefined ? "senly-json" : `senly-json ${className}`
+		}
+	>
 		{tokenizeJson(value).map((token, index) => {
 			if (token.kind === "plain") return token.text;
 			return (
@@ -262,12 +278,25 @@ One Dark Pro's editor colours, and One Light's for the light theme. Both sets ar
 	--senly-code-punctuation: #7f848e;
 }
 
-.senly-json__key { color: var(--senly-code-key); }
-.senly-json__string { color: var(--senly-code-string); }
-.senly-json__number { color: var(--senly-code-number); }
-.senly-json__boolean { color: var(--senly-code-boolean); }
-.senly-json__null { color: var(--senly-code-null); font-style: italic; }
-.senly-json__punctuation { color: var(--senly-code-punctuation); }
+.senly-json__key {
+	color: var(--senly-code-key);
+}
+.senly-json__string {
+	color: var(--senly-code-string);
+}
+.senly-json__number {
+	color: var(--senly-code-number);
+}
+.senly-json__boolean {
+	color: var(--senly-code-boolean);
+}
+.senly-json__null {
+	color: var(--senly-code-null);
+	font-style: italic;
+}
+.senly-json__punctuation {
+	color: var(--senly-code-punctuation);
+}
 ```
 
 - [ ] **Step 6: Run the tests**
@@ -286,10 +315,12 @@ git commit -m "feat(studio): colour json with a one-dark-pro token layer"
 ### Task 2: Customer metadata
 
 **Files:**
+
 - Modify: `packages/studio/ui/src/routes/customers/detail.tsx:207-209`
 - Modify: `packages/studio/ui/src/routes/customers/domain.css` — `.domain-metadata__json`
 
 **Interfaces:**
+
 - Consumes: `JsonCode` from Task 1.
 
 - [ ] Replace `<pre className="domain-metadata__json">{json}</pre>` with `<pre className="domain-metadata__json" data-expanded={expanded}><JsonCode value={json} /></pre>`.
@@ -303,10 +334,12 @@ git commit -m "feat(studio): colour json with a one-dark-pro token layer"
 ### Task 3: Database cell JSON
 
 **Files:**
+
 - Modify: `packages/studio/ui/src/components/cell-value.tsx` — the `StructuredCell` popover body
 - Modify: `packages/studio/ui/src/components/cell-value.css`
 
 **Interfaces:**
+
 - Consumes: `JsonCode` from Task 1.
 
 - [ ] The popover's pretty JSON renders through `JsonCode`. The collapsed grid preview stays plain text — a single dense line of colour in a table row is noise, and the cell is 32px tall.
@@ -319,16 +352,18 @@ git commit -m "feat(studio): colour json with a one-dark-pro token layer"
 ### Task 4: Reference status codes
 
 **Files:**
+
 - Modify: `packages/studio/reference/src/app.tsx` — tag status elements after render
 - Modify: `packages/studio/reference/src/styles.css` — colour by class
 
 **Interfaces:**
+
 - Consumes: the same palette idea, its own copy of the variables (separate app, separate bundle).
 
 Fumadocs renders two kinds of status element and neither carries the code in a
 styleable attribute the same way:
 
-- **Response tabs**: `button[role="tab"][aria-controls$="-content-200"]` — the code *is* in an attribute, so CSS alone suffices.
+- **Response tabs**: `button[role="tab"][aria-controls$="-content-200"]` — the code _is_ in an attribute, so CSS alone suffices.
 - **Response Body accordion**: `button` whose text node is the code, with no hook at all.
 
 - [ ] Add an effect that scans the rendered document for both shapes, reads the three-digit code, and sets `data-status-class="2xx" | "3xx" | "4xx" | "5xx"`. Re-run it on route change; a `MutationObserver` on the content root is acceptable and is the honest way to hook a render tree you do not own.
