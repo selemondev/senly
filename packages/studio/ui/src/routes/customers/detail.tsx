@@ -1,7 +1,19 @@
+import { Avatar, AvatarFallback } from "@senly/ui/avatar";
 import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
+import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { useCustomer } from "../../lib/queries";
@@ -10,7 +22,15 @@ import { useDomainClient } from "./client";
 
 import "./domain.css";
 import { DomainErrorPanel } from "./errors";
-import { customerLabel, formatDateTime, formatMoney, orDash } from "./format";
+import {
+	customerInitials,
+	customerName,
+	formatDate,
+	formatDateTime,
+	formatMoney,
+	orDash,
+	statusVariant,
+} from "./format";
 import { initialCustomersSearch } from "./search";
 
 const route = getRouteApi("/customers/$id");
@@ -18,15 +38,86 @@ const route = getRouteApi("/customers/$id");
 /** Rows a related-table skeleton stands in for while the read is in flight. */
 const SKELETON_ROWS = 3;
 
+/** How long a copy confirmation stays on screen. */
+const COPIED_MS = 1600;
+
+const RELATED_TITLES = ["Subscriptions", "Payment intents", "Invoices"];
+
+/**
+ * Headers whose column carries money, and so is right-aligned: a reader
+ * compares amounts by their last digit, not their first.
+ */
+const AMOUNT_HEADERS = ["Amount", "Total", "Amount due"];
+
+/**
+ * The domain lane speaks the SDK's public ids (`cus_<uuid>`), while the
+ * explorer filters the physical column, which is a `uuid` — so the prefix has
+ * to come off or Postgres rejects the value outright.
+ */
+const physicalId = (id: string): string => {
+	const underscore = id.indexOf("_");
+	return underscore === -1 ? id : id.slice(underscore + 1);
+};
+
+/**
+ * The async Clipboard API is the right path and the only one that works
+ * without a selection, but it is also the one that is missing or denied most
+ * often: it needs a secure context (Studio reached over the LAN is plain
+ * http) and a permission the browser can refuse. So a refusal falls through
+ * to the legacy selection-and-copy path rather than silently doing nothing.
+ */
+const writeClipboard = async (value: string): Promise<boolean> => {
+	try {
+		await navigator.clipboard.writeText(value);
+		return true;
+	} catch {
+		// Missing API, insecure origin or a denied permission: try the old way.
+	}
+	const holder = document.createElement("textarea");
+	holder.value = value;
+	holder.readOnly = true;
+	holder.style.position = "fixed";
+	holder.style.top = "0";
+	holder.style.opacity = "0";
+	document.body.append(holder);
+	holder.select();
+	let copied = false;
+	try {
+		copied = document.execCommand("copy");
+	} catch {
+		copied = false;
+	}
+	holder.remove();
+	return copied;
+};
+
+/**
+ * `true` for one {@link COPIED_MS} window after `copy` succeeds, so the
+ * affordance can say it worked instead of leaving the reader guessing whether
+ * the click landed.
+ */
+const useCopy = (): [boolean, (value: string) => void] => {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), COPIED_MS);
+		return () => {
+			clearTimeout(timer);
+		};
+	}, [copied]);
+	return [
+		copied,
+		(value) => {
+			void writeClipboard(value).then(setCopied);
+		},
+	];
+};
+
 /**
  * A related record has no screen of its own yet, so its id links into the
  * database explorer filtered to that one row: a real destination that already
- * exists, rather than a dead link or an inert cell.
- *
- * The domain lane speaks the SDK's public ids (`sub_<uuid>`), while the
- * explorer filters the physical column, which is a `uuid` — so the prefix has
- * to come off or Postgres rejects the value outright. The label keeps the
- * public id, because that is the id the reader knows.
+ * exists, rather than a dead link or an inert cell. The label keeps the public
+ * id, because that is the id the reader knows.
  */
 const RowLink = ({
 	table,
@@ -35,8 +126,7 @@ const RowLink = ({
 	table: string;
 	id: string;
 }): ReactElement => {
-	const underscore = id.indexOf("_");
-	const rowId = underscore === -1 ? id : id.slice(underscore + 1);
+	const rowId = physicalId(id);
 	return (
 		<Link
 			to="/database/$table"
@@ -49,46 +139,133 @@ const RowLink = ({
 			title={`Open ${table} row ${rowId}`}
 		>
 			<span className="domain-row-link__id">{id}</span>
-			<ExternalLink size={12} aria-hidden="true" />
+			<ExternalLink size={11} aria-hidden="true" />
 		</Link>
 	);
 };
 
-const Fact = ({ label, value }: { label: string; value: string }) => (
-	<div className="studio-fact">
-		<dt>{label}</dt>
-		<dd>{value}</dd>
+/** The customer's own id: monospace, and one click from the clipboard. */
+const IdChip = ({ id }: { id: string }): ReactElement => {
+	const [copied, copy] = useCopy();
+	return (
+		<span className="domain-chip-group">
+			<button
+				type="button"
+				className="domain-chip"
+				aria-label={`Copy customer id ${id}`}
+				onClick={() => copy(id)}
+			>
+				<span className="domain-chip__value">{id}</span>
+				{copied ? (
+					<Check size={12} aria-hidden="true" />
+				) : (
+					<Copy size={12} aria-hidden="true" />
+				)}
+			</button>
+			<span className="domain-chip__flash" role="status">
+				{copied ? "Copied" : ""}
+			</span>
+		</span>
+	);
+};
+
+/**
+ * Metadata is arbitrary JSON: it can be two keys or two hundred. The block is
+ * therefore bounded and scrollable by default, expands to a taller bound when
+ * the reader wants to read it, and can be copied out whole — clipping it mid
+ * value with no way to see the rest is what it did before.
+ */
+const MetadataBlock = ({ json }: { json: string }): ReactElement => {
+	const [expanded, setExpanded] = useState(false);
+	const [copied, copy] = useCopy();
+	return (
+		<div className="domain-metadata">
+			<div className="domain-metadata__head">
+				<span className="domain-field__label">Metadata</span>
+				<div className="domain-metadata__actions">
+					<Button
+						variant="ghost"
+						size="xs"
+						aria-expanded={expanded}
+						onClick={() => setExpanded(!expanded)}
+					>
+						{expanded ? "Collapse" : "Expand"}
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						aria-label="Copy metadata"
+						onClick={() => copy(json)}
+					>
+						{copied ? (
+							<Check size={12} aria-hidden="true" />
+						) : (
+							<Copy size={12} aria-hidden="true" />
+						)}
+						{copied ? "Copied" : "Copy"}
+					</Button>
+				</div>
+			</div>
+			<pre className="domain-metadata__json" data-expanded={expanded}>
+				{json}
+			</pre>
+		</div>
+	);
+};
+
+const Field = ({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}): ReactElement => (
+	<div className="domain-field">
+		<span className="domain-field__label">{label}</span>
+		{children}
 	</div>
 );
 
-const RelatedTable = ({
+const RelatedCard = ({
 	title,
+	count,
 	headers,
-	empty,
 	children,
 }: {
 	title: string;
+	count: number;
 	headers: string[];
-	empty: boolean;
 	children: ReactNode;
 }): ReactElement => (
-	<section className="domain-related">
-		<h2 className="domain-related__title">{title}</h2>
-		{empty ? (
-			<p className="domain-related__empty">Nothing here yet.</p>
+	<Card className="domain-panel">
+		<div className="domain-panel__head">
+			<h2 className="domain-panel__title">{title}</h2>
+			<Badge variant="secondary">{count}</Badge>
+		</div>
+		{count === 0 ? (
+			<p className="domain-panel__empty">{`No ${title.toLowerCase()} for this customer.`}</p>
 		) : (
-			<table className="domain-table">
-				<thead>
-					<tr>
+			<Table className="domain-related-table">
+				<TableHeader>
+					<TableRow>
 						{headers.map((header) => (
-							<th key={header}>{header}</th>
+							<TableHead
+								key={header}
+								className={
+									AMOUNT_HEADERS.includes(header)
+										? "domain-cell--amount"
+										: undefined
+								}
+							>
+								{header}
+							</TableHead>
 						))}
-					</tr>
-				</thead>
-				<tbody>{children}</tbody>
-			</table>
+					</TableRow>
+				</TableHeader>
+				<TableBody>{children}</TableBody>
+			</Table>
 		)}
-	</section>
+	</Card>
 );
 
 export const CustomerDetailPage = (): ReactElement => {
@@ -128,28 +305,33 @@ export const CustomerDetailPage = (): ReactElement => {
 		return (
 			<div className="domain-detail" aria-busy="true">
 				{back}
-				<Skeleton className="domain-detail__title-skeleton" />
-				<div className="domain-card">
-					<dl className="studio-facts">
-						{["Email", "Phone", "External id", "Created"].map((label) => (
-							<div className="studio-fact" key={label}>
-								<dt>{label}</dt>
-								<dd>
-									<Skeleton className="domain-detail__value-skeleton" />
-								</dd>
-							</div>
-						))}
-					</dl>
+				<div className="domain-detail__head">
+					<Skeleton className="domain-detail__avatar-skeleton" />
+					<div className="domain-detail__heading">
+						<Skeleton className="domain-line domain-line--title" />
+						<Skeleton className="domain-line domain-line--id" />
+					</div>
 				</div>
-				{["Subscriptions", "Payment intents", "Invoices"].map((title) => (
-					<section className="domain-related" key={title}>
-						<h2 className="domain-related__title">{title}</h2>
-						<div className="domain-related__skeleton">
+				<Card className="domain-panel">
+					<div className="domain-fields">
+						{["Email", "Phone", "External ID", "Created"].map((label) => (
+							<Field label={label} key={label}>
+								<Skeleton className="domain-line domain-line--email" />
+							</Field>
+						))}
+					</div>
+				</Card>
+				{RELATED_TITLES.map((title) => (
+					<Card className="domain-panel" key={title}>
+						<div className="domain-panel__head">
+							<h2 className="domain-panel__title">{title}</h2>
+						</div>
+						<div className="domain-panel__skeleton">
 							{Array.from({ length: SKELETON_ROWS }, (_, row) => (
-								<Skeleton key={row} className="domain-related__skeleton-row" />
+								<Skeleton key={row} className="domain-line domain-line--row" />
 							))}
 						</div>
-					</section>
+					</Card>
 				))}
 			</div>
 		);
@@ -166,94 +348,179 @@ export const CustomerDetailPage = (): ReactElement => {
 			{back}
 
 			<div className="domain-detail__head">
-				<h1 className="domain-detail__title">{customerLabel(customer)}</h1>
-				<Badge variant="secondary">
-					<span className="domain-detail__id">{customer.id}</span>
-				</Badge>
-			</div>
-
-			<div className="domain-card">
-				<dl className="studio-facts">
-					<Fact label="Email" value={orDash(customer.email)} />
-					<Fact label="Phone" value={orDash(customer.phoneNumber)} />
-					<Fact label="External id" value={orDash(customer.externalId)} />
-					<Fact label="Created" value={formatDateTime(customer.createdAt)} />
-				</dl>
-				{metadata === null ? null : (
-					<div className="domain-card__metadata">
-						<span className="domain-card__metadata-label">metadata</span>
-						<pre className="domain-card__json">{metadata}</pre>
+				<Avatar className="domain-detail__avatar">
+					<AvatarFallback>{customerInitials(customer)}</AvatarFallback>
+				</Avatar>
+				<div className="domain-detail__heading">
+					<h1 className="domain-detail__title">{customerName(customer)}</h1>
+					<div className="domain-detail__meta">
+						<IdChip id={customer.id} />
+						<span
+							className="domain-detail__stamp"
+							title={customer.createdAt}
+						>{`Customer since ${formatDate(customer.createdAt)}`}</span>
 					</div>
-				)}
+				</div>
+				<Link
+					to="/database/$table"
+					params={{ table: "customers" }}
+					search={{
+						...initialTableSearch("public"),
+						filter: [
+							encodeFilter({
+								column: "id",
+								operator: "eq",
+								value: physicalId(customer.id),
+							}),
+						],
+					}}
+					className="domain-detail__database"
+				>
+					Open in database
+					<ExternalLink size={12} aria-hidden="true" />
+				</Link>
 			</div>
 
-			<RelatedTable
-				title={`Subscriptions (${subscriptions.length})`}
-				headers={["id", "status", "period end", "created"]}
-				empty={subscriptions.length === 0}
+			<Card className="domain-panel">
+				<div className="domain-fields">
+					<Field label="Email">
+						{customer.email === null || customer.email === "" ? (
+							<span className="domain-field__value domain-field__value--empty">
+								—
+							</span>
+						) : (
+							<a
+								className="domain-field__link"
+								href={`mailto:${customer.email}`}
+							>
+								{customer.email}
+							</a>
+						)}
+					</Field>
+					<Field label="Phone">
+						{customer.phoneNumber === null || customer.phoneNumber === "" ? (
+							<span className="domain-field__value domain-field__value--empty">
+								—
+							</span>
+						) : (
+							<a
+								className="domain-field__link"
+								href={`tel:${customer.phoneNumber}`}
+							>
+								{customer.phoneNumber}
+							</a>
+						)}
+					</Field>
+					<Field label="External ID">
+						<span className="domain-field__value domain-field__value--mono">
+							{orDash(customer.externalId)}
+						</span>
+					</Field>
+					<Field label="Created">
+						<span className="domain-field__value" title={customer.createdAt}>
+							{formatDateTime(customer.createdAt)}
+						</span>
+					</Field>
+				</div>
+				{metadata === null ? null : <MetadataBlock json={metadata} />}
+			</Card>
+
+			<RelatedCard
+				title="Subscriptions"
+				count={subscriptions.length}
+				headers={["Subscription", "Status", "Period ends", "Created"]}
 			>
 				{subscriptions.map((subscription) => (
-					<tr key={subscription.id}>
-						<td>
+					<TableRow key={subscription.id}>
+						<TableCell>
 							<RowLink table="subscriptions" id={subscription.id} />
-						</td>
-						<td>
-							<span className="domain-status">{subscription.status}</span>
+						</TableCell>
+						<TableCell>
+							<Badge variant={statusVariant(subscription.status)}>
+								{subscription.status}
+							</Badge>
 							{subscription.cancelAtPeriodEnd ? (
 								<span className="domain-note">cancels at period end</span>
 							) : null}
-						</td>
-						<td>{formatDateTime(subscription.currentPeriodEnd)}</td>
-						<td>{formatDateTime(subscription.createdAt)}</td>
-					</tr>
+						</TableCell>
+						<TableCell title={subscription.currentPeriodEnd}>
+							{formatDate(subscription.currentPeriodEnd)}
+						</TableCell>
+						<TableCell title={subscription.createdAt}>
+							{formatDate(subscription.createdAt)}
+						</TableCell>
+					</TableRow>
 				))}
-			</RelatedTable>
+			</RelatedCard>
 
-			<RelatedTable
-				title={`Payment intents (${paymentIntents.length})`}
-				headers={["id", "status", "amount", "created"]}
-				empty={paymentIntents.length === 0}
+			<RelatedCard
+				title="Payment intents"
+				count={paymentIntents.length}
+				headers={["Payment intent", "Status", "Provider", "Amount", "Created"]}
 			>
 				{paymentIntents.map((intent) => (
-					<tr key={intent.id}>
-						<td>
+					<TableRow key={intent.id}>
+						<TableCell>
 							<RowLink table="payment_intents" id={intent.id} />
-						</td>
-						<td>
-							<span className="domain-status">{intent.status}</span>
-						</td>
-						<td className="domain-table__amount">
+						</TableCell>
+						<TableCell>
+							<Badge variant={statusVariant(intent.status)}>
+								{intent.status}
+							</Badge>
+						</TableCell>
+						<TableCell className="domain-cell--muted">
+							{intent.provider}
+						</TableCell>
+						<TableCell className="domain-cell--amount">
 							{formatMoney(intent.amount, intent.currency)}
-						</td>
-						<td>{formatDateTime(intent.createdAt)}</td>
-					</tr>
+						</TableCell>
+						<TableCell title={intent.createdAt}>
+							{formatDate(intent.createdAt)}
+						</TableCell>
+					</TableRow>
 				))}
-			</RelatedTable>
+			</RelatedCard>
 
-			<RelatedTable
-				title={`Invoices (${invoices.length})`}
-				headers={["id", "number", "status", "total", "due", "created"]}
-				empty={invoices.length === 0}
+			<RelatedCard
+				title="Invoices"
+				count={invoices.length}
+				headers={[
+					"Invoice",
+					"Status",
+					"Total",
+					"Amount due",
+					"Due date",
+					"Created",
+				]}
 			>
 				{invoices.map((invoice) => (
-					<tr key={invoice.id}>
-						<td>
-							<RowLink table="invoices" id={invoice.id} />
-						</td>
-						<td>{invoice.number}</td>
-						<td>
-							<span className="domain-status">{invoice.status}</span>
-						</td>
-						<td className="domain-table__amount">
+					<TableRow key={invoice.id}>
+						<TableCell>
+							<div className="domain-cell__stack">
+								<span className="domain-cell__lead">{invoice.number}</span>
+								<RowLink table="invoices" id={invoice.id} />
+							</div>
+						</TableCell>
+						<TableCell>
+							<Badge variant={statusVariant(invoice.status)}>
+								{invoice.status}
+							</Badge>
+						</TableCell>
+						<TableCell className="domain-cell--amount">
 							{formatMoney(invoice.total, invoice.currency)}
-						</td>
-						<td className="domain-table__amount">
+						</TableCell>
+						<TableCell className="domain-cell--amount">
 							{formatMoney(invoice.amountDue, invoice.currency)}
-						</td>
-						<td>{formatDateTime(invoice.createdAt)}</td>
-					</tr>
+						</TableCell>
+						<TableCell title={invoice.dueDate ?? undefined}>
+							{formatDate(invoice.dueDate)}
+						</TableCell>
+						<TableCell title={invoice.createdAt}>
+							{formatDate(invoice.createdAt)}
+						</TableCell>
+					</TableRow>
 				))}
-			</RelatedTable>
+			</RelatedCard>
 		</div>
 	);
 };
