@@ -5,9 +5,11 @@ import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
 /**
- * A native `mysql2` pool (callback or promise flavour). Typed structurally so
- * the framework does not require `mysql2` to be installed unless a MySQL
- * runtime is actually constructed.
+ * A native `mysql2` pool (callback or promise flavour).
+ *
+ * STRUCTURAL: typed structurally so the framework does not require `mysql2` to
+ * be installed unless a MySQL runtime is actually constructed, which means the
+ * connection and teardown handles it returns cannot be named here.
  */
 export interface MySqlPool {
 	getConnection: (...args: never[]) => unknown;

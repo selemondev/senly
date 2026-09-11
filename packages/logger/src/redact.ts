@@ -207,6 +207,9 @@ const redactURL = (
 	return changed ? next.toString() : value;
 };
 
+// STRUCTURAL: the redaction walker over caller-supplied log fields, which are
+// whatever the application chose to log — it descends through any value and
+// hands back the same shape with sensitive parts replaced.
 const redactValue = (
 	value: unknown,
 	config: RedactionConfig,
@@ -307,6 +310,8 @@ const redactValue = (
 	}
 };
 
+// STRUCTURAL: the entry point to that walker, so its input and output are the
+// caller's log value before and after redaction.
 export const redactLogValue = (
 	value: unknown,
 	config: RedactionConfig = {},
