@@ -41,9 +41,16 @@ jobs:
       - name: Build shell UI
         run: bun run build:studio
 
+      # `packageManager` is not optional here: with none set the action infers
+      # one from a lockfile beside `workingDirectory`, finds none in
+      # `packages/studio`, falls back to `npm i wrangler@4` and dies on
+      # `Unsupported URL Type "workspace:"`. Wrangler is a devDependency of
+      # @senly/studio, so `bun install` above already put it on PATH and the
+      # action's version probe short-circuits the install entirely.
       - name: Deploy to Cloudflare Workers
         uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4.0.0
         with:
           apiToken: ${{ secrets.CLOUDFLARE_STUDIO_DEPLOY_TOKEN }}
           workingDirectory: packages/studio
+          packageManager: bun
           command: deploy

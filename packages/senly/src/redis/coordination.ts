@@ -29,7 +29,7 @@ const logFields = (
 		details?: Record<string, unknown>;
 	},
 ): LogFieldInput => ({
-	...(fields ?? {}),
+	...fields,
 	...(options.outcome ? { outcome: options.outcome } : {}),
 	coordination: {
 		...fields?.coordination,
@@ -40,8 +40,8 @@ const logFields = (
 		degraded: options.degraded ?? null,
 	},
 	details: {
-		...((fields?.details as Record<string, unknown> | undefined) ?? {}),
-		...(options.details ?? {}),
+		...(fields?.details as Record<string, unknown> | undefined),
+		...options.details,
 	},
 });
 

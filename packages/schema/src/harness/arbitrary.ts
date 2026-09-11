@@ -488,7 +488,7 @@ export const generateSpec = (
 				columnSpec.indexed = false;
 			}
 		}
-		const columnIndexShapes = new Set(
+		const columnIndexDefinitions = new Set(
 			columns.flatMap((columnSpec) =>
 				columnSpec.indexed ? [columnSpec.name] : [],
 			),
@@ -502,7 +502,7 @@ export const generateSpec = (
 				!["text", "json"].includes(column.type) &&
 				(column.type !== "string" || (column.length ?? 191) <= 300),
 		);
-		const shape = (members: readonly string[]): string =>
+		const definition = (members: readonly string[]): string =>
 			members
 				.map(
 					(property) =>
@@ -516,7 +516,7 @@ export const generateSpec = (
 				.map((c) => c.property);
 			// The validator rejects two indexes on the same columns. A duplicate is
 			// a deliberate case elsewhere, not a random one.
-			if (!columnIndexShapes.has(shape(members))) {
+			if (!columnIndexDefinitions.has(definition(members))) {
 				indexes.push({
 					name: names.next("idx", maximal ? 63 : undefined),
 					columns: members,
