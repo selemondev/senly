@@ -469,25 +469,34 @@ body {
 	line-height: 15px;
 }
 
+/* Key left, value right, on one line — the same shape as the rows above. */
 .studio-settings__facts {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	margin: 0;
-	padding: 4px 8px;
+	padding: 0 8px;
+}
+
+.studio-settings__facts > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 30px;
 }
 
 .studio-settings__facts dt {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: 11px;
-	line-height: 15px;
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: 18px;
 }
 
 .studio-settings__facts dd {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 1px 0 0;
+	margin: 0;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: var(--senly-text-sm, 0.75rem);
 	overflow-wrap: anywhere;

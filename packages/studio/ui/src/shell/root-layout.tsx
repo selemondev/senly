@@ -354,7 +354,7 @@ const SettingsMenu = ({
 			/>
 			<SettingLinkRow
 				label="Report an issue"
-				description="Send a bug report with diagnostics"
+				description="Opens a draft on GitHub"
 				onOpen={onOpenReport}
 			/>
 
