@@ -9,6 +9,7 @@ import type {
 	ColumnIR,
 	ExpressionIR,
 	ExpressionValue,
+	JsonValue,
 	MutationGuardIR,
 	SchemaIssue,
 	TableIR,
@@ -207,7 +208,7 @@ const isRawExpression = (
 	"kind" in expression &&
 	expression.kind === "raw";
 
-const isPortableJsonValue = (root: unknown): boolean => {
+const isPortableJsonValue = (root: unknown): root is JsonValue => {
 	const stack: unknown[] = [root];
 	const seen = new WeakSet<object>();
 
