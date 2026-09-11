@@ -253,7 +253,7 @@ const isPortableJsonValue = (root: unknown): boolean => {
 	return true;
 };
 
-const validateColumnShape = (
+const validateColumnDefinition = (
 	issues: SchemaIssue[],
 	table: TableIR,
 	propertyName: string,
@@ -1488,7 +1488,7 @@ export const validateTables = (
 		const physicalColumns = new Map<string, string>();
 		const columnValues = Object.values(table.columns);
 		for (const [propertyName, column] of Object.entries(table.columns)) {
-			validateColumnShape(issues, table, propertyName, column);
+			validateColumnDefinition(issues, table, propertyName, column);
 			const existing = physicalColumns.get(column.name);
 			if (existing) {
 				issues.push({
@@ -1509,9 +1509,9 @@ export const validateTables = (
 		});
 
 		const seenLocalNames = new Set<string>();
-		const seenIndexShapes = new Map<string, string>();
-		const seenUniqueShapes = new Map<string, string>();
-		const seenCheckShapes = new Map<string, string>();
+		const seenIndexDefinitions = new Map<string, string>();
+		const seenUniqueDefinitions = new Map<string, string>();
+		const seenCheckDefinitions = new Map<string, string>();
 		for (const extra of [
 			...table.indexes,
 			...table.uniques,
@@ -1563,12 +1563,12 @@ export const validateTables = (
 					constraint: index.name,
 				});
 			}
-			const shape = stable({
+			const definition = stable({
 				columns: index.columns.map((column) => column.name),
 				expressions: index.expressions,
 				where: index.where,
 			});
-			const duplicate = seenIndexShapes.get(shape);
+			const duplicate = seenIndexDefinitions.get(definition);
 			if (duplicate) {
 				issues.push({
 					level: "error",
@@ -1577,7 +1577,7 @@ export const validateTables = (
 					table: table.name,
 				});
 			}
-			seenIndexShapes.set(shape, index.name);
+			seenIndexDefinitions.set(definition, index.name);
 			for (const column of index.columns) {
 				if (!physicalColumns.has(column.name)) {
 					issues.push({
@@ -1606,12 +1606,12 @@ export const validateTables = (
 		}
 
 		for (const unique of table.uniques) {
-			const shape = stable({
+			const definition = stable({
 				columns: unique.columns.map((column) => column.name),
 				expressions: unique.expressions,
 				where: unique.where,
 			});
-			const duplicate = seenUniqueShapes.get(shape);
+			const duplicate = seenUniqueDefinitions.get(definition);
 			if (duplicate) {
 				issues.push({
 					level: "error",
@@ -1620,7 +1620,7 @@ export const validateTables = (
 					table: table.name,
 				});
 			}
-			seenUniqueShapes.set(shape, unique.name);
+			seenUniqueDefinitions.set(definition, unique.name);
 			for (const column of unique.columns) {
 				if (!physicalColumns.has(column.name)) {
 					issues.push({
@@ -1649,8 +1649,8 @@ export const validateTables = (
 		}
 
 		for (const check of table.checks) {
-			const shape = stable(check.expression);
-			const duplicate = seenCheckShapes.get(shape);
+			const definition = stable(check.expression);
+			const duplicate = seenCheckDefinitions.get(definition);
 			if (duplicate) {
 				issues.push({
 					level: "error",
@@ -1659,7 +1659,7 @@ export const validateTables = (
 					table: table.name,
 				});
 			}
-			seenCheckShapes.set(shape, check.name);
+			seenCheckDefinitions.set(definition, check.name);
 			for (const column of expressionColumnsOf(check.expression)) {
 				if (!physicalColumns.has(column)) {
 					issues.push({
@@ -1676,15 +1676,15 @@ export const validateTables = (
 
 	for (const table of tables) {
 		const localColumns = columnLookups.get(table)?.byName;
-		const seenForeignKeyShapes = new Map<string, string>();
+		const seenForeignKeyDefinitions = new Map<string, string>();
 		for (const foreignKey of table.foreignKeys) {
-			const shape = stable({
+			const definition = stable({
 				columns: foreignKey.columns.map((column) => column.name),
 				references: foreignKey.references,
 				onDelete: foreignKey.onDelete,
 				onUpdate: foreignKey.onUpdate,
 			});
-			const duplicate = seenForeignKeyShapes.get(shape);
+			const duplicate = seenForeignKeyDefinitions.get(definition);
 			if (duplicate) {
 				issues.push({
 					level: "error",
@@ -1693,7 +1693,7 @@ export const validateTables = (
 					table: table.name,
 				});
 			}
-			seenForeignKeyShapes.set(shape, foreignKey.name);
+			seenForeignKeyDefinitions.set(definition, foreignKey.name);
 			const target = tableByName.get(foreignKey.references.table);
 			if (!target) {
 				issues.push({

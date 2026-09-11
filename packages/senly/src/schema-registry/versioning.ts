@@ -146,7 +146,7 @@ const sortedLayers = (
 	);
 };
 
-const validateLayerShape = (
+const validateLayerTables = (
 	layer: TableVersionLayer,
 	tablesByName: Map<string, ResolvedTableEntry>,
 	issues: SchemaIssue[],
@@ -283,7 +283,7 @@ const applyLayer = (
 ): void => {
 	const { version } = layer.manifest;
 	const { changed, added, removed, renamed } = manifestNames(layer.manifest);
-	const layerTablesByName = validateLayerShape(layer, tablesByName, issues);
+	const layerTablesByName = validateLayerTables(layer, tablesByName, issues);
 
 	// Overlay order is fixed by the design: removed → renamed → changed/added.
 	for (const tableName of removed) {
