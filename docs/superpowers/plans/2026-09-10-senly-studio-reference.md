@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (section C "API Reference", section D "Technical architecture" + "Package architecture", section E "Security model").
 
+**Status (2026-09-10):** Tasks 1-4 and Task 8 have landed — the generator, the metadata back-fill, the connector lane with its static hosting, and the Fumadocs SPA are shipped, and the reference serves 139 operations against the fixture instance. Three items remain, all deferred on purpose: **Task 5** (per-endpoint version gating — blocked until a second API version is registered), **Task 6** (operation search — the tag sidebar covers navigation today, and the reference package has no test harness yet), and **Task 7** (the hosted docs publish path — the emitter's dependency direction on the connector's instance resolution is undecided, and one registered API version has nothing to publish that `/reference/` does not already serve). Inside the landed work, Task 2 Step 4 is the one loose end: the completeness contract is proven but is not yet a test.
+
 ## Global Constraints
 
 - **Atomic commits per file**: every changed file is committed alone (`git add <path> && git commit -m "<type>(<scope>): …" -- <path>`), per the repo's standing rule. A task's "Commit" step expands to one commit per file it touched.
@@ -27,7 +29,7 @@
 
 ### Task 1: Senly's own OpenAPI 3.1 generator
 
-**Status:** in flight (slice `OpenApiGen`).
+**Status:** shipped (slice `OpenApiGen`). `packages/senly/src/api/openapi/generate.ts` + `packages/senly/tests/api/openapi/generate.test.ts`, exported as `@senly/core/openapi`; the document it emits is 86 paths / 139 operations / 16 component schemas / 24 tags.
 
 **Files:**
 
@@ -43,7 +45,7 @@
   - `listApiVersions(): { versions: string[]; current: string }`
   - `toOpenApiPathTemplate(path)`, `assertNoDanglingRefs(document)`, `type OpenApiDocument`, `type OpenApiTag`
 
-- [ ] **Step 1: Record why better-call's generator is unusable**
+- [x] **Step 1: Record why better-call's generator is unusable**
 
 Read `node_modules/better-call/dist/openapi.mjs` before writing anything, and put the findings in the module docblock — every rule below is a fix for one defect:
 
@@ -55,7 +57,7 @@ Read `node_modules/better-call/dist/openapi.mjs` before writing anything, and pu
 6. `info.title` hardcoded,
 7. rou3 `:id` left verbatim in the path key.
 
-- [ ] **Step 2: Write the failing tests `packages/senly/tests/api/openapi/generate.test.ts`**
+- [x] **Step 2: Write the failing tests `packages/senly/tests/api/openapi/generate.test.ts`**
 
 Boot a context the way the existing api tests do and assert the seven properties directly, one test each:
 
@@ -88,12 +90,12 @@ it("is a pure function of its inputs", async () => {
 
 Plus: `toOpenApiPathTemplate(":id")` → `{id}` with `pathParams: ["id"]`, `**:rest` → `{rest}`, bare `**`/`*` → `{path}`/`{wildcard}` with numeric suffixes when repeated; a wildcard-method endpoint expanding to five operations; `metadata.SERVER_ONLY` endpoints absent; an unknown `version` rejected.
 
-- [ ] **Step 3: Run the tests to verify they fail**
+- [x] **Step 3: Run the tests to verify they fail**
 
 Run: `cd packages/senly && bunx vitest run --config ../../vitest.config.ts tests/api/openapi/generate.test.ts`
 Expected: FAIL — the module does not exist.
 
-- [ ] **Step 4: Implement the generator**
+- [x] **Step 4: Implement the generator**
 
 In order, each piece independently testable:
 
@@ -107,22 +109,22 @@ In order, each piece independently testable:
 
 Emit methods in a fixed `METHOD_ORDER` so the document is byte-stable across runs.
 
-- [ ] **Step 5: Export `@senly/core/openapi`**
+- [x] **Step 5: Export `@senly/core/openapi`**
 
 Add the subpath to `packages/senly/package.json` with `dev-source` first (types from `./src/api/openapi/generate.ts`, runtime from `./dist/api/openapi/generate.js`), matching the existing subpath exports exactly.
 
-- [ ] **Step 6: Run the suite and a real-document smoke**
+- [x] **Step 6: Run the suite and a real-document smoke**
 
 Run: `cd packages/senly && bunx vitest run --config ../../vitest.config.ts tests/api/openapi`
 Then build and generate against the fixture instance, and print `openapi`, path count, tag count, component count, and the number of operations per method — a document with zero `delete` operations means rule 2 regressed.
 
-- [ ] **Step 7: Commit (one commit per file)**
+- [x] **Step 7: Commit (one commit per file)**
 
 ---
 
 ### Task 2: Route metadata back-fill (tags + summaries)
 
-**Status:** in flight (slices `RouteMeta`, `RouteMetaPay`, `RouteMetaBilling`, `RouteMetaPlatform`).
+**Status:** shipped (slices `RouteMeta`, `RouteMetaPay`, `RouteMetaBilling`, `RouteMetaPlatform`). All 142 endpoints carry exactly one tag and a summary; 57 media-type examples landed on the six high-traffic resources, which needed one widening of `packages/senly/src/api/utils/openapi.ts`. Step 4's permanent test is the one piece still open — see the note under it.
 
 **Files:**
 
@@ -134,19 +136,19 @@ Then build and generate against the fixture instance, and print `openapi`, path 
 - Consumes: nothing — this task only annotates.
 - Produces: every documented endpoint carries exactly one `tags: ["<Resource Display Name>"]` and a `summary` inside `metadata.openapi`.
 
-- [ ] **Step 1: Fix the resource display names before editing**
+- [x] **Step 1: Fix the resource display names before editing**
 
 One tag per endpoint, matching the route's directory: `Customers`, `Products`, `Prices`, `Price Tiers`, `Discounts`, `Payment Intents`, `Payment Methods`, `Refunds`, `Pay`, `Providers`, `Subscriptions`, `Subscription Items`, `Subscription Seats`, `Invoices`, `Invoice Items`, `Checkout Sessions`, `Usage Records`, `Meters`, `Events`, `Webhooks`, `Webhook Deliveries`, `Logs`, `Agents`, `Benefits`, `License Keys`. A second tag on one endpoint splits it across two sidebar sections — never do it.
 
-- [ ] **Step 2: Add a short imperative summary to every endpoint that lacks one**
+- [x] **Step 2: Add a short imperative summary to every endpoint that lacks one**
 
 3-6 words, imperative: `"Create a payment intent"`, `"List invoices"`, `"Cancel a subscription"`. Existing long `description` values stay untouched; an endpoint that already has a tag or summary is left alone (the work is split across four agents and must be idempotent).
 
-- [ ] **Step 3: Change nothing else**
+- [x] **Step 3: Change nothing else**
 
 Metadata-only: no handler, validation, route path or response shape edits. If a declared `responses` entry disagrees with what the handler actually returns, **report it, do not fix it** — a response-shape change is an API change and belongs in its own task.
 
-- [ ] **Step 4: Prove the annotation is complete**
+- [ ] **Step 4: Prove the annotation is complete** — proven by probe; the permanent test is still missing
 
 Generate the document (Task 1) and assert, in a throwaway script over the real modules, that no operation carries the derived fallback tag and no operation is missing `summary`:
 
@@ -162,7 +164,9 @@ const missing = Object.entries(document.paths).flatMap(([path, item]) =>
 
 Expected: `[]`. Keep this as a **test** in `packages/senly/tests/api/openapi/metadata.test.ts` — it is a real contract (the reference sidebar is generated from it) and a new undocumented route should fail the suite.
 
-- [ ] **Step 5: Run the api suites and commit per file**
+**Landed as:** the throwaway probe reported `139 operations / 0 untagged / 0 multi-tag / 0 missing summary`, and static counts over `packages/senly/src/api/routes` show 142 `tags: ["` and 142 `summary: "` against 142 `createPaymentEndpoint(` calls. The permanent test was **not** added: `metadata.test.ts` does not exist, and `generate.test.ts` only pins "every operation carries at least one tag and the top-level `tags[]` mirrors the tags in use" — it would pass with a summary-less or double-tagged operation. Carry that assertion into a test before this step can be ticked.
+
+- [x] **Step 5: Run the api suites and commit per file**
 
 Run: `cd packages/senly && bunx vitest run --config ../../vitest.config.ts tests/api`
 
@@ -170,7 +174,7 @@ Run: `cd packages/senly && bunx vitest run --config ../../vitest.config.ts tests
 
 ### Task 3: Connector reference lane + static hosting
 
-**Status:** in flight (slice `RefLane`).
+**Status:** shipped (slice `RefLane`). `src/lanes/reference/{contract,errors,index}.ts` + `src/server/static.ts`, wired through `src/server/{connector,launch}.ts`, covered by `tests/reference-lane.test.ts` (6) and `tests/reference-routes.test.ts` (12).
 
 **Files:**
 
@@ -188,38 +192,38 @@ Run: `cd packages/senly && bunx vitest run --config ../../vitest.config.ts tests
   - `createReferenceAssets({ root? }): { root, serve(pathname) }`
   - `ReferenceErrorCode`: `invalid_version` 400, `method_not_allowed` 405, `no_reference` 501, `generation_failed` 500
 
-- [ ] **Step 1: Write the contract module first**
+- [x] **Step 1: Write the contract module first**
 
 Node/browser-free (the SPA imports it too): the route constants, the version-param name, `ApiVersionList`, and a re-export of `OpenApiDocument` from `@senly/core/openapi` — the document type stays owned by the generator.
 
-- [ ] **Step 2: Write the failing lane tests**
+- [x] **Step 2: Write the failing lane tests**
 
 `tests/reference-lane.test.ts`: pinned-version selection (and an unregistered pin being ignored), one generation per version with a concurrent pair sharing the document, regeneration after `refresh()`, a failed generation **not** cached and only its first line surfacing, `invalid_version` decided without touching the generator, `no_reference` for a rejected context. The lane takes an optional `generator` (`{ build, versions }`) as the DI seam — the repo's oxlint bans module mocking, and the real registry has one version.
 
-- [ ] **Step 3: Implement the lane**
+- [x] **Step 3: Implement the lane**
 
 `versions()` returns `listApiVersions()` with `current` overridden by the instance's pinned version when that version is registered — the reference must open on what the instance actually serves. `schema(version?)` validates against the registry first (the generator throws an undiscriminable `SenlyError`), then generates once per version and caches per connector run; a `refresh()` landing mid-generation must clear only the entry the failing call created. Fold a rejected `ctxPromise` into a value at construction so an app that cannot boot leaves no unhandled rejection and answers `no_reference` on the schema route alone.
 
-- [ ] **Step 4: Write the failing route + asset tests**
+- [x] **Step 4: Write the failing route + asset tests**
 
 `tests/reference-routes.test.ts`, over real HTTP on a free port: 401 without a token, 403 from a foreign origin, `{ versions, current }` with the origin echoed, 400 `invalid_version`, 501 `no_reference` (context never booted, and no lane at all), 405 on POST; then bundle hosting — unauthenticated html + js with the right cache headers, 308 from `/reference`, SPA fallback for an extensionless path vs 404 for a missing `.js`, 403 for `%2e%2e%2f`, `..%2f` and `//etc/passwd`, and the missing-build 503 naming the build command.
 
-- [ ] **Step 5: Implement `static.ts` and wire both into the connector**
+- [x] **Step 5: Implement `static.ts` and wire both into the connector**
 
 Resolve the default root from `import.meta.url`. Content type per extension; `assets/*` immutable, `index.html` `no-store` (a rebuilt bundle must never point at deleted chunks). Check the build per request so a bundle built while the connector runs is picked up. The lane routes go through the same guard the database lane uses; the **static assets stay outside it** — a browser loading html/js cannot attach `x-studio-token`, and the bundle carries no instance data. Put that reasoning in a comment next to the route.
 
-- [ ] **Step 6: Run the studio suites**
+- [x] **Step 6: Run the studio suites**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts tests/reference-lane.test.ts tests/reference-routes.test.ts tests/connector.test.ts tests/launch.test.ts`
 Expected: PASS, with the database and handshake routes unchanged.
 
-- [ ] **Step 7: Commit per file**
+- [x] **Step 7: Commit per file**
 
 ---
 
 ### Task 4: The Fumadocs reference SPA
 
-**Status:** in flight (slice `RefApp`).
+**Status:** shipped (slice `RefApp`). `packages/studio/reference` (`@senly/studio-reference`) builds to `dist/` and is served by the connector at `/reference/`; verified in Chromium at 1440x900 against the live fixture connector with zero 4xx/5xx in the network log.
 
 **Files:**
 
@@ -233,37 +237,37 @@ Expected: PASS, with the database and handshake routes unchanged.
 - Consumes: `GET /api/studio/reference/versions`, `GET /api/studio/reference/schema?version=`, with `x-studio-token` from the pairing hash.
 - Produces: a static bundle at `packages/studio/reference/dist`, served by Task 3.
 
-- [ ] **Step 1: Scaffold the app with its own dependency set**
+- [x] **Step 1: Scaffold the app with its own dependency set**
 
 This is the **only** slice allowed to install dependencies: `fumadocs-core`, `fumadocs-openapi`, `fumadocs-ui`, `shiki`, `react`, `react-dom`, `zod`; dev: `vite`, `@vitejs/plugin-react`, `tailwindcss` + `@tailwindcss/vite`, `typescript`. Scripts: `dev:reference`, `build:reference`, `lint`, `check-types`. Set `base: "/reference/"` in the Vite config so the connector-mounted bundle resolves its assets.
 
-- [ ] **Step 2: Pairing capture before first render**
+- [x] **Step 2: Pairing capture before first render**
 
 Read `#token=…&port=…` from the hash, store it in `sessionStorage`, and strip the credentials with `history.replaceState` — the same hygiene the Studio shell uses. Keep non-credential params (`op`, `version`) in the hash: one link then carries both pairing and a deep link.
 
-- [ ] **Step 3: Two-stage load**
+- [x] **Step 3: Two-stage load**
 
 Stage one resolves `{ versions, current }` so `version` is a plain string everywhere below; stage two fetches the document for the selected version. Every failure mode gets a screen, not a blank page: no pairing, 401/403 (token expired — the connector rotates per run), `no_reference` (the instance's context never booted), `invalid_version`, generation failure, connector unreachable.
 
-- [ ] **Step 4: Build the reference model and render operations**
+- [x] **Step 4: Build the reference model and render operations**
 
 `buildReferenceModel(document)` groups operations by tag in document order and yields stable ids; the sidebar renders those groups with the operation count; `OpenAPIPage` from `fumadocs-openapi` renders the selected operation (parameters, schemas, playground, code samples). Deep links live in the hash (`#op=CreateCustomer&version=2026-08-27`) so a cold load from any static host works with no history-fallback rule.
 
-- [ ] **Step 5: Version picker**
+- [x] **Step 5: Version picker**
 
 Lists the registry's versions, marks the connected one `(current)`, and writes `version` into both the hash and the schema request. With one registered version the control still renders — it is how a developer confirms which version they are reading.
 
-- [ ] **Step 6: Build and verify in a real browser**
+- [x] **Step 6: Build and verify in a real browser**
 
 Run: `bun run --cwd packages/studio/reference build:reference`, boot the fixture connector, and open `http://127.0.0.1:<port>/reference/#token=…&port=<port>` in a real browser. Required evidence: the sidebar shows the operation count, an operation page renders with playground and code samples, the version select shows `2026-08-27 (current)`, a deep link cold-loads to the same operation, **zero failed requests and zero 4xx/5xx** in the page's network log.
 
-- [ ] **Step 7: Commit per file (`bun.lock` with the manifest)**
+- [x] **Step 7: Commit per file (`bun.lock` with the manifest)**
 
 ---
 
 ### Task 5: Per-endpoint version gating
 
-**Status:** deferred by design — **do not start until a second API version is registered** in `packages/senly/src/utils/version.ts`. With one version every gate is a no-op that cannot be tested, and the annotation's shape should be decided against a real deprecation.
+**Status:** **deferred, not started** — **do not start until a second API version is registered** in `packages/senly/src/utils/version.ts`. With one version every gate is a no-op that cannot be tested, and the annotation's shape should be decided against a real deprecation. As of 2026-09-10 the registry still derives exactly one version (`2026-08-27`) from `SCHEMA_VERSION_REGISTRY`, so `sinceVersion`/`removedInVersion` exist nowhere in `api/utils/openapi.ts` or the generator. The reviewer's finding 6 belongs to this task's neighbourhood and is the thing to fix first when it starts: `listApiVersions()` returns deprecated versions the generator then refuses to build.
 
 **Files:**
 
@@ -293,6 +297,8 @@ A removed-in badge on the operation row and a `Deprecated` chip in the sidebar g
 ---
 
 ### Task 6: Search over operations
+
+**Status:** **deferred, not started.** `packages/studio/reference/src/lib/` has `connector.ts`, `operations.ts`, `pairing.ts`, `routing.ts` and `use-async.ts` and no `search.ts`; `fumadocs-ui`'s own search is deliberately disabled (there is no index for a runtime-fetched document). Navigation today is the tag sidebar, which carries all 139 operations, so search is an ergonomics win rather than a gap — and `packages/studio/reference` still has no test directory, which this task's Step 1 has to create (and confirm the root vitest config picks up).
 
 **Files:**
 
@@ -327,6 +333,8 @@ Boot the fixture connector, open the reference, press `⌘K`, type three queries
 
 ### Task 7: Hosted docs publish path
 
+**Status:** **deferred, not started.** `packages/senly/src/api/openapi/cli.ts`, the `openapi:emit` script and `.github/workflows/docs.yml` do not exist; the only shipped publish path is the shell UI's (`.github/workflows/deploy-studio-ui.yml` + `packages/studio/wrangler.jsonc`), which deploys the dashboard, not the docs. Held back deliberately: the emitter belongs in `@senly/core` but wants the connector's instance resolution (`packages/studio/src/server/instance.ts`), so the dependency direction — extract the contract or duplicate it — is an open decision, and a public docs site with one registered API version has nothing to say that `/reference/` does not.
+
 **Files:**
 
 - Create: `packages/senly/src/api/openapi/cli.ts` (spec emitter)
@@ -356,6 +364,8 @@ On a tagged release: build `@senly/core`, emit the specs, build the reference SP
 
 ### Task 8: Full verification
 
+**Status:** done for the range that shipped, and re-run at every landing. The two ordering requirements are now _encoded_ rather than remembered (Steps 1-2), and the gate was green at the 2026-09-10 landing: `lint` 0, `oxfmt --check` clean, `typecheck`/`check-types` 9/9, `build` 13/13, **1613 tests across 221 files, three consecutive green runs, zero skips** (Docker available). The closeout batch re-runs it once its fixes land.
+
 **Files:**
 
 - Modify: whatever the gate turns up (fixes only)
@@ -365,15 +375,19 @@ On a tagged release: build `@senly/core`, emit the specs, build the reference SP
 - Consumes: every prior task.
 - Produces: a green repo and a reference that works from a cold clone.
 
-- [ ] **Step 1: Cold-clone ordering**
+- [x] **Step 1: Cold-clone ordering**
 
 `bun install`, then `bun run --cwd packages/senly build:js` **before** the studio suite or the connector — `@senly/core/openapi` resolves through `dist/` at runtime. Confirm the workspace build and CI job order encode that dependency; a fresh checkout that skips it fails with a module-not-found on the reference route only, which is exactly the failure nobody attributes correctly.
 
-- [ ] **Step 2: Confirm the reference bundle is built before it is packed**
+**Encoded by:** `turbo.json`'s `test` task (`dependsOn: ["^build"]`) and `.github/workflows/ci.yml`, which runs `bun run build` before `bun run test`. The root `test` script stays a single `vitest run` across every package — routing it through turbo would fragment the suite — so the guarantee for a local cold run comes from `turbo run test`. Proven by moving `packages/senly/dist` aside: `turbo run test --filter=@senly/studio` rebuilt `dist/api/openapi/generate.js` before the test task started.
+
+- [x] **Step 2: Confirm the reference bundle is built before it is packed**
 
 `packages/studio` must not ship without `reference/dist`, and the connector's 503 (naming `bun run --cwd packages/studio/reference build:reference`) is the only acceptable behavior when it is missing locally.
 
-- [ ] **Step 3: Run the full gate**
+**Encoded by:** `@senly/studio#build` in `turbo.json`, which `dependsOn` `@senly/studio-reference#build` — `src/server/static.ts` resolves the bundle relative to its own module, so a `@senly/studio` built without `reference/dist` is incomplete. The missing-build 503 names `bun run --cwd packages/studio/reference build:reference` and is covered by `tests/reference-routes.test.ts`.
+
+- [x] **Step 3: Run the full gate**
 
 ```bash
 bun run lint
@@ -381,7 +395,7 @@ bun run check-types
 bun run test
 ```
 
-- [ ] **Step 4: End-to-end smoke against the fixture**
+- [x] **Step 4: End-to-end smoke against the fixture**
 
 ```bash
 cd apps/studio-fixture && bun run up && bun run seed && cd ../..
@@ -394,9 +408,9 @@ Then, with the printed token:
 - `GET /api/studio/reference/schema?version=1999-01-01` → 400 `invalid_version`.
 - `GET /api/studio/reference/schema` → 200; assert `openapi === "3.1.0"`, a non-empty `components.schemas`, at least one `delete` operation, and every operation carrying exactly one tag and a summary.
 - `GET /reference/` → 200 html; a hashed asset → 200 `immutable`; an extensionless deep link → 200 html; a missing asset → 404; `/reference` → 308; `%2e%2e%2f…` → 403.
-- Real browser: sidebar, operation page with playground, version select, `⌘K` search, deep link cold load — zero 4xx/5xx in the network log.
+- Real browser: sidebar (`nav h2` = 24 tag groups, `nav a` = 139 operations), operation page with playground and code samples, version select showing `2026-08-27 (current)`, deep link cold load — zero failed requests and zero 4xx/5xx in the network log. `⌘K` search is **not** part of this check yet; it lands with Task 6.
 
-- [ ] **Step 5: Update the spec's as-built section if anything landed differently**
+- [x] **Step 5: Update the spec's as-built section if anything landed differently**
 
 `docs/superpowers/specs/2026-09-08-senly-studio-design.md` section C ("API Reference") is the record. A deviation that survives the gate belongs there in the same commit that lands it.
 
@@ -404,7 +418,7 @@ Then, with the printed token:
 
 ## Self-Review notes
 
-- The four in-flight slices (Tasks 1-4) are written as the plan they are executing, not as a retrospective: the checkboxes track the work, and any step that landed differently is corrected in Task 8 Step 5 rather than silently rewritten here.
+- Tasks 1-4 shipped; their steps are ticked against code, and the places where the implementation chose differently are recorded rather than rewritten — the reference lane's optional `generator` DI seam (the repo's oxlint bans module mocking), `packages/senly/tests/**` as the test location the package's own `test` script picks up, the reference app owning its own scripts and the two root `package.json` edits it needed, and Task 2 Step 4's permanent completeness test still being absent.
 - Task 5 is deliberately blocked, not merely last. Shipping an untestable no-op gate now would fix the annotation's shape before a real deprecation exists to shape it.
 - Search (Task 6) is client-side by construction: the document is already in the browser, so a search service would add a moving part with no capability.
 - The publish path (Task 7) reuses the connector's generator rather than a docs-specific one — that is the whole reason Senly owns the generator instead of consuming better-call's.
