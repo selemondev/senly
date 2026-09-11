@@ -38,7 +38,7 @@ import {
 	Settings,
 	Sun,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Handshake } from "../lib/connector";
@@ -54,9 +54,10 @@ import {
 	NotPairedState,
 } from "./connection-states";
 import { NAV_GROUPS, routableNavItems } from "./nav";
-import type { NavGroup } from "./nav";
+import type { NavGroup, NavIconHandle, NavItem } from "./nav";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
+
 // Hotkeys use the object form: the library's type-safe string union is too
 // large for TypeScript to carry through our own action types.
 const NAV_HOTKEYS: RawHotkey[] = [
@@ -107,6 +108,81 @@ const isSectionOpen = (
 	if (chosen !== undefined) return chosen;
 	if (group.id === DEFAULT_OPEN_SECTION) return true;
 	return group.items.some((item) => isNavActive(pathname, item.to));
+};
+
+/**
+ * One nav row. It exists as its own component so each row can hold the ref
+ * its icon needs: the lucide-animated components animate on their *own*
+ * hover by default, which would only fire on the 15px glyph. Driving the
+ * handle from the row means the gesture plays wherever the pointer enters,
+ * and focus plays it too, so the keyboard sees the same affordance.
+ */
+const NavRow = ({
+	item,
+	externalHref,
+	pathname,
+	onNavigate,
+}: {
+	item: NavItem;
+	externalHref: string | undefined;
+	pathname: string;
+	onNavigate: (to: string) => void;
+}) => {
+	const icon = useRef<NavIconHandle>(null);
+	const Icon = item.icon;
+	const to = item.to;
+	const disabled = to === undefined && externalHref === undefined;
+
+	// A row that cannot be opened must not move under the pointer: motion is
+	// the strongest "this responds to you" signal in the rail.
+	const play = () => {
+		if (!disabled) icon.current?.startAnimation();
+	};
+	const stop = () => {
+		icon.current?.stopAnimation();
+	};
+
+	return (
+		<SidebarMenuItem>
+			<SidebarMenuButton
+				isActive={isNavActive(pathname, to)}
+				disabled={disabled}
+				title={
+					disabled ? `${item.label} lands in phase ${item.phase}` : externalHref
+				}
+				onMouseEnter={play}
+				onMouseLeave={stop}
+				onFocus={play}
+				onBlur={stop}
+				onClick={() => {
+					if (externalHref !== undefined) {
+						window.open(externalHref, "_blank", "noopener");
+						return;
+					}
+					if (to !== undefined) onNavigate(to);
+				}}
+			>
+				<Icon
+					ref={icon}
+					size={15}
+					aria-hidden="true"
+					className="studio-nav__icon"
+				/>
+				<span className="studio-nav__label">{item.label}</span>
+				{/* Trailing, after the label, because it qualifies the destination
+				    rather than labelling it. */}
+				{item.external === true ? (
+					<ArrowUpRight
+						size={12}
+						aria-hidden="true"
+						className="studio-nav__external"
+					/>
+				) : null}
+				{/* A phase chip on sixteen rows is noise. The row being quiet
+				    already says "not yet"; the title says which phase builds it. */}
+			</SidebarMenuButton>
+		</SidebarMenuItem>
+	);
 };
 
 export const RootLayout = () => {
@@ -385,50 +461,22 @@ const ConnectedShell = ({
 						{NAV_GROUPS.map((group) => {
 							const rows = (
 								<SidebarMenu>
-									{group.items.map((item) => {
-										const to = item.to;
-										// External items live on the connector, not in this
-										// router: they need the run's pairing fragment, so the
-										// href is built here rather than declared in the model.
-										const externalHref =
-											item.external === true ? referenceHref : undefined;
-										const disabled =
-											to === undefined && externalHref === undefined;
-										return (
-											<SidebarMenuItem key={item.id}>
-												<SidebarMenuButton
-													isActive={isNavActive(location.pathname, to)}
-													disabled={disabled}
-													title={
-														disabled
-															? `${item.label} lands in phase ${item.phase}`
-															: externalHref
-													}
-													onClick={() => {
-														if (externalHref !== undefined) {
-															window.open(externalHref, "_blank", "noopener");
-															return;
-														}
-														if (to !== undefined) void navigate({ to });
-													}}
-												>
-													<span>{item.label}</span>
-													{/* The one mark in an icon-free rail, because it is
-													    the one row that leaves the application. */}
-													{item.external === true ? (
-														<ArrowUpRight
-															size={12}
-															aria-hidden="true"
-															className="studio-nav__external"
-														/>
-													) : null}
-													{/* A phase chip on sixteen rows is noise. The row
-													    being quiet already says "not yet"; the title
-													    says which phase builds it. */}
-												</SidebarMenuButton>
-											</SidebarMenuItem>
-										);
-									})}
+									{group.items.map((item) => (
+										<NavRow
+											key={item.id}
+											item={item}
+											// External items live on the connector, not in this
+											// router: they need the run's pairing fragment, so
+											// the href is built here, not declared in the model.
+											externalHref={
+												item.external === true ? referenceHref : undefined
+											}
+											pathname={location.pathname}
+											onNavigate={(to) => {
+												void navigate({ to });
+											}}
+										/>
+									))}
 								</SidebarMenu>
 							);
 

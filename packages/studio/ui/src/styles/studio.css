@@ -132,6 +132,36 @@ body {
 }
 
 /*
+ * One height for every interactive line in the rail — heading, link, exit —
+ * and one gap between them. The rhythm was previously set in four places
+ * (group padding, menu gap, label padding, button height) which is how the
+ * heading ended up 28px against a 32px row with nothing between them.
+ */
+.studio-sidebar {
+	--studio-nav-row: 30px;
+	--studio-nav-gap: 2px;
+}
+
+.studio-sidebar [data-slot="sidebar-content"] {
+	gap: 0;
+	padding: 8px;
+}
+
+.studio-sidebar [data-slot="sidebar-group"] {
+	padding: 0;
+	gap: var(--studio-nav-gap);
+}
+
+.studio-sidebar [data-slot="sidebar-menu"] {
+	gap: var(--studio-nav-gap);
+}
+
+/* The panel holds the rows, so the heading-to-first-row gap lives here. */
+.studio-sidebar [data-slot="collapsible-content"] {
+	padding-top: var(--studio-nav-gap);
+}
+
+/*
  * A section is the parent of the links beneath it, so it reads first: same
  * size as a row, at full contrast, with its children indented and muted
  * underneath. Colour and indent carry the hierarchy — Clerk's sidebar sets
@@ -146,7 +176,8 @@ body {
 	align-items: center;
 	justify-content: space-between;
 	width: 100%;
-	padding: 4px 8px;
+	height: var(--studio-nav-row);
+	padding: 0 8px;
 	border: 0;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: transparent;
@@ -154,7 +185,7 @@ body {
 	font-family: inherit;
 	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 500;
-	line-height: 20px;
+	line-height: 1;
 	text-align: left;
 	cursor: pointer;
 }
@@ -195,20 +226,60 @@ body {
 }
 
 /*
- * Children of a section: indented under their heading and set in the muted
- * colour, so a glance down the rail reads section first, contents second.
- * Hover and the active row come up to full contrast; the active row already
- * carries a filled pill, so it needs no extra weight on top of that.
+ * Rows are set in the muted colour so a glance down the rail reads section
+ * first, contents second. Hover and the active row come up to full contrast;
+ * the active row already carries a filled pill, so it needs no extra weight.
+ *
+ * No indent under the heading: the icon column is the structure now, and
+ * indenting it as well would put two competing left edges in a 200px rail.
  */
 .studio-sidebar [data-slot="sidebar-menu"] {
-	padding-left: 10px;
+	padding-left: 0;
 }
 
 .studio-sidebar [data-slot="sidebar-menu-button"] {
-	gap: 6px;
+	height: var(--studio-nav-row);
+	min-height: var(--studio-nav-row);
+	gap: 8px;
+	padding: 0 8px;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	font-weight: 400;
+	line-height: 1;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/*
+ * The icon column: one size, never shrinking, and a step quieter than its
+ * own label so a run of sixteen rows does not read as a wall of glyphs.
+ * It takes the row's colour on hover and where the row is active.
+ *
+ * The gesture itself is not here: each icon is a Motion component from
+ * lucide-animated with its own authored animation, played from the row's
+ * hover. This wrapper only has to hold the glyph still in the layout.
+ */
+.studio-nav__icon {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	opacity: 0.75;
+	transition: opacity 120ms ease;
+}
+
+.studio-nav__label {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.studio-sidebar
+	[data-slot="sidebar-menu-button"][data-active="true"]
+	.studio-nav__icon,
+.studio-sidebar
+	[data-slot="sidebar-menu-button"]:hover:not(:disabled)
+	.studio-nav__icon {
+	opacity: 1;
 }
 
 .studio-sidebar [data-slot="sidebar-menu-button"]:hover:not(:disabled) {
@@ -225,10 +296,6 @@ body {
  * and the reference at the foot — and without this they read as children of
  * a section that is not above them.
  */
-.studio-nav-group--top [data-slot="sidebar-menu"] {
-	padding-left: 0;
-}
-
 .studio-nav-group--top [data-slot="sidebar-menu-button"] {
 	color: var(--senly-color-foreground, #131316);
 	font-weight: 500;
