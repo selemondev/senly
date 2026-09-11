@@ -4,13 +4,18 @@ import type { unstable_AdapterOptions as AdapterOptions } from "nuqs/adapters/cu
 import { startTransition, useCallback, useMemo } from "react";
 
 /**
- * nuqs ships a TanStack Router adapter, and it does not work here: its
- * `updateUrl` navigates to `pathname + "?" + query`, and router-core never
+ * nuqs ships a TanStack Router adapter, and it mangles URLs on the explorer:
+ * its `updateUrl` navigates to `pathname + "?" + query`, and router-core never
  * splits that `?` back out of `to`. It keeps the whole string as the pathname
- * and then appends `stringifySearch` of the destination route's own
- * `validateSearch` result, so every write produced a URL with two query
- * strings — `?view=structure?schema=public&view=data` — and `validateSearch`
- * caught the toggle straight back to its default.
+ * and then appends `stringifySearch` of the destination route's resolved
+ * search, so a write produced a URL with two query strings —
+ * `?view=structure?schema=public&view=data` — and `validateSearch` caught the
+ * toggle straight back to its default.
+ *
+ * It only bites where that resolved search is non-empty. The customers route
+ * resolves to `{}` and writes the mangled pathname verbatim, which the browser
+ * re-splits correctly, so a harness aimed there passes while the explorer
+ * fails in a real browser — worth knowing before anyone tries to reproduce it.
  *
  * This adapter hands the router a search *object* instead, which is the only
  * shape TanStack treats as search. Reads come from the router's parsed search,
