@@ -83,6 +83,16 @@ export const DatabaseTablePage = (): ReactElement => {
 				candidate.name === table && candidate.schema === search.schema,
 		) ?? null;
 
+	/**
+	 * Everything except `view` still writes through the router, and stays that
+	 * way. Sorting, resizing the page and changing a filter each reset `offset`
+	 * in the same action, so `offset` has exactly one owner only while those
+	 * updates are one write; splitting them across nuqs keys would race, and
+	 * would cost a history entry and a refetch each. `filter` cannot move at
+	 * all: the contract's `encodeRowsQuery` appends repeated `filter` params
+	 * and `decodeRowsQuery` reads them with `getAll`, which is what makes a URL
+	 * from the address bar the same string the connector's rows route parses.
+	 */
 	const setSearch = (patch: Partial<TableSearch>): void => {
 		// `replace` keeps the URL shareable without turning every sort click
 		// into a history entry the back button has to walk out of.
