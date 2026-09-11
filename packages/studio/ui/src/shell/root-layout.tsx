@@ -338,8 +338,10 @@ const ConnectedShell = ({
 			<SidebarProvider>
 				<Sidebar className="studio-sidebar">
 					<SidebarHeader className="studio-sidebar__header">
-						<span className="studio-brand">Senly Studio</span>
+						{/* The instance is what the reader is looking at; the product
+						    name is context for it, so it sits second and quiet. */}
 						<span className="studio-sidebar__app">{handshake.appName}</span>
+						<span className="studio-sidebar__product">Senly Studio</span>
 					</SidebarHeader>
 					<SidebarContent>
 						{NAV_GROUPS.map((group) => (
@@ -349,7 +351,6 @@ const ConnectedShell = ({
 								)}
 								<SidebarMenu>
 									{group.items.map((item) => {
-										const Icon = item.icon;
 										const to = item.to;
 										// External items live on the connector, not in this
 										// router: they need the run's pairing fragment, so the
@@ -363,9 +364,6 @@ const ConnectedShell = ({
 												<SidebarMenuButton
 													isActive={isNavActive(location.pathname, to)}
 													disabled={disabled}
-													data-iconless={
-														Icon === undefined ? "true" : undefined
-													}
 													title={
 														disabled
 															? `${item.label} lands in phase ${item.phase}`
@@ -379,9 +377,6 @@ const ConnectedShell = ({
 														if (to !== undefined) void navigate({ to });
 													}}
 												>
-													{Icon === undefined ? null : (
-														<Icon size={15} aria-hidden="true" />
-													)}
 													<span>{item.label}</span>
 													{item.external === true ? (
 														<ArrowUpRight
@@ -390,14 +385,9 @@ const ConnectedShell = ({
 															className="studio-nav__external"
 														/>
 													) : null}
-													{disabled ? (
-														<Badge
-															variant="secondary"
-															className="studio-nav__phase"
-														>
-															P{item.phase}
-														</Badge>
-													) : null}
+													{/* A phase chip on sixteen rows is noise. The row
+													    being quiet already says "not yet"; the title
+													    says which phase builds it. */}
 												</SidebarMenuButton>
 											</SidebarMenuItem>
 										);
