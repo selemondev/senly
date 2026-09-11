@@ -1,0 +1,54 @@
+/*
+ * One Light and One Dark Pro — the two halves of the same family, so a reader
+ * who switches themes finds the same grammar in the same roles: keys red,
+ * strings green, numbers amber, literals purple. Defined here once; nothing
+ * downstream hardcodes a code colour.
+ */
+.senly-json {
+	--senly-code-key: #e45649;
+	--senly-code-string: #50a14f;
+	--senly-code-number: #986801;
+	--senly-code-boolean: #a626a4;
+	--senly-code-null: #a626a4;
+	--senly-code-punctuation: #8b8b95;
+
+	display: block;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+[data-senly-theme="dark"] .senly-json {
+	--senly-code-key: #e06c75;
+	--senly-code-string: #98c379;
+	--senly-code-number: #d19a66;
+	--senly-code-boolean: #c678dd;
+	--senly-code-null: #c678dd;
+	--senly-code-punctuation: #7f848e;
+}
+
+.senly-json__key {
+	color: var(--senly-code-key);
+}
+
+.senly-json__string {
+	color: var(--senly-code-string);
+}
+
+.senly-json__number {
+	color: var(--senly-code-number);
+}
+
+.senly-json__boolean {
+	color: var(--senly-code-boolean);
+}
+
+/* `null` is an absence, not a value: it reads as one when it is italic. */
+.senly-json__null {
+	color: var(--senly-code-null);
+	font-style: italic;
+}
+
+.senly-json__punctuation {
+	color: var(--senly-code-punctuation);
+}
