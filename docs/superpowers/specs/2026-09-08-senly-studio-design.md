@@ -624,7 +624,7 @@ Later (Phase 9 polish):
 
 - **ERD viewer**: interactive entity-relationship diagram from the
   introspected FK graph (frectonz/data-peek pattern — trivially valuable
-  for Senly's 52-table schema; relations already known to the schema
+  for Senly's 49-table schema; relations already known to the schema
   registry).
 - **AI assist, BYOK**: natural-language→SQL and plain-English filters
   (Conar's core, data-peek's BYOK discipline): keys configured locally in
