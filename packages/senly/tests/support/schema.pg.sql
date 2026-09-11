@@ -645,7 +645,7 @@ create table "webhook_endpoints" (
   "deleted_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
-  constraint "webhook_endpoint_url_format_check" check ("url" like '%https://!%%' escape '!'),
+  constraint "webhook_endpoint_url_format_check" check ("url" like 'https://%'),
   constraint "senly_domain_6d50e04c" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_09d5481b" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_2d8e3af6" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))

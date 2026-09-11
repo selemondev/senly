@@ -195,6 +195,8 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					body: {} as UsageRecordCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a usage record",
+					tags: ["Usage Records"],
 					description:
 						"Report usage for a metered subscription item. Usage records are append-only " +
 						"and feed into tiered/volume billing calculations at invoice time. " +
@@ -523,6 +525,8 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a usage record",
+					tags: ["Usage Records"],
 					description:
 						"Retrieve a usage record by its ID. Usage records are append-only and immutable once created.",
 					responses: {
@@ -605,6 +609,8 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 					query: {} as UsageRecordListRequest,
 				},
 				openapi: openapi({
+					summary: "List usage records",
+					tags: ["Usage Records"],
 					description:
 						"List usage records with optional filtering by subscription, subscription item, " +
 						"and time range. Results are sorted by recorded_at descending. " +

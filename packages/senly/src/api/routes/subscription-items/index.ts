@@ -236,6 +236,8 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionItemCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a subscription item",
+					tags: ["Subscription Items"],
 					description:
 						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items.",
 					requestBody: {
@@ -453,6 +455,8 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve a subscription item",
+					tags: ["Subscription Items"],
 					description: "Retrieve a subscription item by its ID.",
 					parameters: [
 						{
@@ -546,6 +550,8 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionItemUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a subscription item",
+					tags: ["Subscription Items"],
 					description:
 						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
 					parameters: [
@@ -804,6 +810,8 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			metadata: {
 				openapi: openapi({
+					summary: "Delete a subscription item",
+					tags: ["Subscription Items"],
 					description:
 						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
 					parameters: [
@@ -1033,6 +1041,8 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 					query: {} as SubscriptionItemListRequest,
 				},
 				openapi: openapi({
+					summary: "List subscription items",
+					tags: ["Subscription Items"],
 					description:
 						"List subscription items. Must filter by subscription_id.",
 					parameters: [

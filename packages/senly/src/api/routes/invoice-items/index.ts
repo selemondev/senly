@@ -53,6 +53,8 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as InvoiceItemCreateRequest },
 				openapi: openapi({
+					summary: "Create an invoice item",
+					tags: ["Invoice Items"],
 					description: "Create an invoice item.",
 					responses: responses("Invoice item created", "201"),
 				}),
@@ -83,6 +85,8 @@ export const retrieveInvoiceItem = (rateLimiter: RateLimiters) =>
 			params: invoiceItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "Retrieve an invoice item",
+					tags: ["Invoice Items"],
 					description: "Retrieve an invoice item.",
 					responses: responses("Invoice item retrieved"),
 				}),
@@ -115,6 +119,8 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { body: {} as InvoiceItemUpdateRequest },
 				openapi: openapi({
+					summary: "Update an invoice item",
+					tags: ["Invoice Items"],
 					description: "Update a draft invoice item.",
 					responses: responses("Invoice item updated"),
 				}),
@@ -149,6 +155,8 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 			params: invoiceItemDeleteSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "Delete an invoice item",
+					tags: ["Invoice Items"],
 					description: "Delete an invoice item.",
 					responses: responses("Invoice item deleted"),
 				}),
@@ -177,6 +185,8 @@ export const listInvoiceItems = (rateLimiter: RateLimiters) =>
 			metadata: {
 				$Infer: { query: {} as InvoiceItemListRequest },
 				openapi: openapi({
+					summary: "List invoice items",
+					tags: ["Invoice Items"],
 					description: "List invoice items.",
 					responses: responses("Invoice items retrieved"),
 				}),
