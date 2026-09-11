@@ -21,7 +21,7 @@ import {
 import type {
 	CustomerDetail,
 	CustomerList,
-	CustomerListQuery,
+	CustomerListQueryInput,
 	DomainOverview,
 } from "./contract";
 import {
@@ -61,7 +61,12 @@ export { DOMAIN_ERROR_STATUS, StudioDomainError } from "./errors";
 export type DomainLane = {
 	/** Counters read fresh: the overview is a live dashboard, not a snapshot. */
 	overview(): Promise<DomainOverview>;
-	listCustomers(query: CustomerListQuery): Promise<CustomerList>;
+	/**
+	 * Validates and defaults its own query, so callers hand over what they
+	 * have: a bad cursor rejects with `invalid_query` rather than reaching a
+	 * uuid comparison.
+	 */
+	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	/** Rejects with `unknown_customer` when the id resolves to nothing. */
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 };
