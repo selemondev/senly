@@ -179,7 +179,7 @@ const wrapDrain = (
 				}
 			},
 			flush: async () => {
-				await Promise.allSettled([...pendingWrites]);
+				await Promise.allSettled(pendingWrites);
 				await flushDrain?.();
 			},
 		};
@@ -357,7 +357,7 @@ const processEvent = async (
  * during graceful shutdown; it is also invoked on `process` `beforeExit`.
  */
 export const flushRuntimeLogs = async () => {
-	await Promise.allSettled([...pendingEmits]);
+	await Promise.allSettled(pendingEmits);
 	await Promise.allSettled(config.wrappedDrains.map((drain) => drain.flush()));
 };
 
