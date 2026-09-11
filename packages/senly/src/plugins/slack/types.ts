@@ -14,6 +14,13 @@
  * Minimal `fetch` contract the Slack HTTP client depends on. Injected so tests
  * can drive every branch (HTTP 200 with `{ok:false}`, non-2xx) without a
  * network, mirroring how `discord/client` layers over an injectable `fetch`.
+ *
+ * STRUCTURAL: `json()` is the still-undecoded HTTP body. The platform
+ * `Response` types it as `any`, Slack answers HTTP 200 with either an `ok`
+ * result or an `{ok:false, error}` envelope, and this view exists precisely
+ * because Slack's real response types are not callable here — so the client
+ * checks `ok` and parses the body into `InviteToChannelResult` at its own
+ * boundary instead of this contract claiming a type it cannot know.
  */
 export type SlackFetch = (
 	url: string,

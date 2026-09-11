@@ -243,6 +243,9 @@ type C2BConfirmationAtomicResult = {
 	events: CreateEventInput[];
 };
 
+// STRUCTURAL: `rawBody` is the untouched C2B request body (the route declares
+// `body: z.unknown()`), persisted verbatim beside the decoded callback as the
+// receipt's audit payload — it is whatever Safaricom posted, by design.
 const buildC2BReceiptInput = (
 	result: C2BProcessResult,
 	rawBody: unknown,
