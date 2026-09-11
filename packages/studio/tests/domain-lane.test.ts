@@ -75,6 +75,18 @@ const CUSTOMERS = [
 		phone_number: "+254700000005",
 	},
 	{
+		email: "tnjoroge@example.com",
+		first_name: "Terry",
+		last_name: "Njoroge",
+		phone_number: "+254700000007",
+	},
+	{
+		email: "ruth.tumbo@example.com",
+		first_name: "Ruth",
+		last_name: "Tumbo",
+		phone_number: "+254700000008",
+	},
+	{
 		email: "grace@example.com",
 		first_name: "Grace",
 		last_name: "Hopper",
@@ -241,8 +253,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const overview = await lane.overview();
 
 		expect(overview.counters).toEqual({
-			// Six created, one soft-deleted.
-			customers: 5,
+			// Eight created, one soft-deleted.
+			customers: 7,
 			// Four inserted, one soft-deleted.
 			products: 3,
 			// Two ACTIVE, one CANCELED.
@@ -300,15 +312,23 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 				endingBefore: second.data[1]?.id,
 			}),
 		);
+		const fourth = await lane.listCustomers(
+			customerListQuerySchema.parse({
+				limit: 2,
+				endingBefore: third.data[1]?.id,
+			}),
+		);
 
-		// Five live customers walked in pages of two: no gaps, no repeats.
+		// Seven live customers walked in pages of two: no gaps, no repeats.
 		expect(
-			[...first.data, ...second.data, ...third.data].map((c) => c.id),
+			[...first.data, ...second.data, ...third.data, ...fourth.data].map(
+				(c) => c.id,
+			),
 		).toEqual(newestFirst);
-		expect(second.hasMore).toBe(true);
+		expect(third.hasMore).toBe(true);
 		// The last page is partial, and the over-fetch says so.
-		expect(third.data).toHaveLength(1);
-		expect(third.hasMore).toBe(false);
+		expect(fourth.data).toHaveLength(1);
+		expect(fourth.hasMore).toBe(false);
 
 		// starting_after selects rows NEWER than the cursor — but under the
 		// SDK's descending sort that window is the newest rows above it, not
@@ -319,7 +339,7 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const back = await lane.listCustomers(
 			customerListQuerySchema.parse({
 				limit: 2,
-				startingAfter: newestFirst[4],
+				startingAfter: newestFirst[6],
 			}),
 		);
 		expect(back.data.map((customer) => customer.id)).toEqual(
@@ -330,50 +350,120 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 
 	it("reports hasMore exactly at the page boundary", async () => {
 		const exact = await lane.listCustomers(
-			customerListQuerySchema.parse({ limit: 5 }),
+			customerListQuerySchema.parse({ limit: 7 }),
 		);
 		const short = await lane.listCustomers(
-			customerListQuerySchema.parse({ limit: 4 }),
+			customerListQuerySchema.parse({ limit: 6 }),
 		);
 
-		expect(exact.data).toHaveLength(5);
-		// Five live rows and a page of five: nothing left over.
+		expect(exact.data).toHaveLength(7);
+		// Seven live rows and a page of seven: nothing left over.
 		expect(exact.hasMore).toBe(false);
-		expect(short.data).toHaveLength(4);
+		expect(short.data).toHaveLength(6);
 		expect(short.hasMore).toBe(true);
 	});
 
-	it("filters by email (normalized) and by phone number", async () => {
-		// Seeded as "Ada@Example.com" but stored lowercased, and the deleted
-		// row must stay invisible even to an exact-email lookup.
-		const deleted = await lane.listCustomers(
-			customerListQuerySchema.parse({ email: "ada@example.com" }),
+	/** Every searched read, by the name the wire and the lane share. */
+	const search = (term: string, page: Partial<CustomerListQueryInput> = {}) =>
+		lane.listCustomers(
+			customerListQuerySchema.parse({ ...page, search: term }),
 		);
-		expect(deleted.data).toEqual([]);
 
-		const byEmail = await lane.listCustomers(
-			customerListQuerySchema.parse({ email: "CAROL@Example.com" }),
-		);
+	it("matches a term inside a name, whatever case it is typed in", async () => {
+		// "Terry" appears in no email or phone here, so only the first-name
+		// column can answer this.
+		const lower = await search("terry");
+		expect(lower.data.map((customer) => customer.email)).toEqual([
+			"tnjoroge@example.com",
+		]);
+		expect(lower.hasMore).toBe(false);
+
+		// The point of the feature: `contains` compiles to a case-SENSITIVE
+		// LIKE, so an upper-cased term finding the same stored "Terry" is the
+		// thing that proves the fold works rather than the column's case.
+		const upper = await search("TERRY");
+		expect(upper.data).toEqual(lower.data);
+
+		// A surname the reader only half remembers.
+		expect(
+			(await search("tumbo")).data.map((customer) => customer.firstName),
+		).toEqual(["Ruth"]);
+	});
+
+	it("matches a fragment of an email", async () => {
+		// This substring exists only in the email column: no name contains it.
+		const byEmail = await search("njoroge@exam");
 		expect(byEmail.data.map((customer) => customer.firstName)).toEqual([
-			"Carol",
+			"Terry",
 		]);
-		expect(byEmail.hasMore).toBe(false);
+	});
 
-		const byPhone = await lane.listCustomers(
-			customerListQuerySchema.parse({ phone: "+254700000004" }),
-		);
-		expect(byPhone.data.map((customer) => customer.email)).toEqual([
-			"dennis@example.com",
+	it("matches a phone number typed with or without its leading +", async () => {
+		const dialled = await search("+254700000007");
+		const bare = await search("254700000007");
+
+		expect(dialled.data.map((customer) => customer.firstName)).toEqual([
+			"Terry",
 		]);
+		expect(bare.data).toEqual(dialled.data);
 
-		const both = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				email: "carol@example.com",
-				phone: "+254700000004",
-			}),
+		// A partial number, which the exact filter this replaced could never
+		// answer.
+		expect(
+			(await search("70000000")).data.map((customer) => customer.firstName),
+		).toHaveLength(7);
+	});
+
+	it("never surfaces a soft-deleted customer the term matches", async () => {
+		// Ada Lovelace is soft-deleted, and her name and address still sit in
+		// the table. The soft-delete filter is AND-connected while the four
+		// column matches are OR-connected: if the adapter folded them into one
+		// flat disjunction, this term would resurrect her.
+		expect(await search("lovelace")).toEqual({ data: [], hasMore: false });
+		expect(await search("ada@example.com")).toEqual({
+			data: [],
+			hasMore: false,
+		});
+	});
+
+	it("answers an empty page for a term nobody matches", async () => {
+		expect(await search("zzzzz")).toEqual({ data: [], hasMore: false });
+	});
+
+	it("pages a searched result set exactly like an unsearched one", async () => {
+		// Every live customer's email is at example.com, so this term selects
+		// the same seven rows the unsearched list walks — which is what makes
+		// the two pagers directly comparable.
+		const term = "example.com";
+		const pages = [];
+		let cursor: string | undefined;
+		for (let step = 0; step < 4; step += 1) {
+			const page = await search(term, { limit: 2, endingBefore: cursor });
+			pages.push(page);
+			cursor = page.data[page.data.length - 1]?.id;
+		}
+
+		expect(pages.flatMap((page) => page.data).map((c) => c.id)).toEqual(
+			newestFirst,
 		);
-		// Filters are ANDed, so a mismatched pair matches nobody.
-		expect(both.data).toEqual([]);
+		expect(pages.map((page) => page.hasMore)).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		expect(pages[3]?.data).toHaveLength(1);
+
+		// And starting_after keeps the SDK's window: newer than the cursor,
+		// newest first — the first page, not the previous one.
+		const back = await search(term, {
+			limit: 2,
+			startingAfter: newestFirst[6],
+		});
+		expect(back.data.map((customer) => customer.id)).toEqual(
+			newestFirst.slice(0, 2),
+		);
+		expect(back.hasMore).toBe(true);
 	});
 
 	it("reads a customer with its subscriptions, intents and invoices", async () => {
@@ -471,6 +561,30 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const listed = await list.route.handle(list.url);
 		expect(listed.status).toBe(200);
 		expect(listed.body).toMatchObject({ hasMore: true });
+
+		// The term survives the round trip through the query string, which is
+		// the only thing that makes a searched list shareable as a link.
+		const searched = routeFor(
+			routes,
+			`${DOMAIN_LANE_BASE}/customers`,
+			encodeCustomerListQuery({
+				search: "TERRY",
+			} satisfies CustomerListQueryInput),
+		);
+		const found = await searched.route.handle(searched.url);
+		expect(found.status).toBe(200);
+		expect(found.body).toMatchObject({
+			data: [{ firstName: "Terry" }],
+			hasMore: false,
+		});
+
+		// A blank term is a malformed link, not "everybody".
+		const blank = routeFor(
+			routes,
+			`${DOMAIN_LANE_BASE}/customers`,
+			"search=%20%20",
+		);
+		expect((await blank.route.handle(blank.url)).status).toBe(400);
 
 		// A limit past the contract's maximum is the caller's mistake.
 		const bad = routeFor(routes, `${DOMAIN_LANE_BASE}/customers`, "limit=500");

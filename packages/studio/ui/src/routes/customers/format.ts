@@ -47,6 +47,12 @@ const DATE_TIME = new Intl.DateTimeFormat("en-US", {
 	timeStyle: "short",
 });
 
+const DATE = new Intl.DateTimeFormat("en-US", {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+});
+
 /** ISO string in, local wall-clock out; an unparseable value stays visible. */
 export const formatDateTime = (iso: string | null): string => {
 	if (iso === null) return "—";
@@ -55,16 +61,60 @@ export const formatDateTime = (iso: string | null): string => {
 };
 
 /**
- * A customer with neither name nor email is still a row someone has to
- * recognise, so the id is the last resort rather than an empty cell.
+ * `Dec 25, 2025`: what a reader scanning a list of people needs. The exact
+ * instant is not lost — every caller puts the ISO string in a `title`, so the
+ * precise value is one hover away instead of occupying a column.
  */
-export const customerLabel = (customer: CustomerSummary): string => {
+export const formatDate = (iso: string | null): string => {
+	if (iso === null) return "—";
+	const at = new Date(iso);
+	return Number.isNaN(at.getTime()) ? iso : DATE.format(at);
+};
+
+/**
+ * What to call this customer on screen.
+ *
+ * A seeded instance is full of customers who never gave a name, and an email
+ * address is how their owner thinks of them — so the address's local part
+ * stands in for the name rather than leaving the identity column half empty.
+ * The id is the last resort: a customer with nothing else is still someone
+ * who has to be recognisable in a list.
+ */
+export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]
 		.filter((part): part is string => part !== null && part !== "")
 		.join(" ");
 	if (name !== "") return name;
-	return customer.email ?? customer.phoneNumber ?? customer.id;
+	if (customer.email !== null && customer.email !== "") {
+		const at = customer.email.indexOf("@");
+		return at === -1 ? customer.email : customer.email.slice(0, at);
+	}
+	return customer.phoneNumber ?? customer.id;
 };
+
+/**
+ * Status vocabulary of the payments domain, mapped onto a tone rather than a
+ * `@senly/ui` variant. The library's emphasis variant is the brand fill, and
+ * a bright orange `SUCCEEDED` reads as a warning — the one thing a payment
+ * status must never do. Tones are coloured in `domain.css`, where success and
+ * failure can be told apart at a glance in both themes; everything in between
+ * (PENDING, OPEN, REQUIRES_ACTION, …) stays quiet.
+ */
+export type StatusTone = "positive" | "negative" | "neutral";
+
+const STATUS_TONES: Record<string, StatusTone> = {
+	SUCCEEDED: "positive",
+	ACTIVE: "positive",
+	PAID: "positive",
+	TRIALING: "positive",
+	FAILED: "negative",
+	CANCELED: "negative",
+	UNPAID: "negative",
+	PAST_DUE: "negative",
+};
+
+export const statusTone = (status: string): StatusTone =>
+	STATUS_TONES[status.toUpperCase()] ?? "neutral";
 
 /** `null` and `""` both mean "nothing to show" in a dense table. */
 export const orDash = (value: string | null | undefined): string =>

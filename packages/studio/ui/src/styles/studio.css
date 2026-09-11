@@ -131,57 +131,282 @@ body {
 	overflow-y: auto;
 }
 
+/*
+ * One height for every interactive line in the rail — heading, link, exit —
+ * and one gap between them. The rhythm was previously set in four places
+ * (group padding, menu gap, label padding, button height) which is how the
+ * heading ended up 28px against a 32px row with nothing between them.
+ */
+.studio-sidebar {
+	--studio-nav-row: 30px;
+	--studio-nav-gap: 2px;
+}
+
+.studio-sidebar [data-slot="sidebar-content"] {
+	gap: 0;
+	padding: 8px;
+}
+
+.studio-sidebar [data-slot="sidebar-group"] {
+	padding: 0;
+	gap: var(--studio-nav-gap);
+}
+
+.studio-sidebar [data-slot="sidebar-menu"] {
+	gap: var(--studio-nav-gap);
+}
+
+/* The panel holds the rows, so the heading-to-first-row gap lives here. */
+.studio-sidebar [data-slot="collapsible-content"] {
+	padding-top: var(--studio-nav-gap);
+}
+
+/*
+ * A section is the parent of the links beneath it, so it reads first: same
+ * size as a row, at full contrast, with its children indented and muted
+ * underneath. Colour and indent carry the hierarchy — Clerk's sidebar sets
+ * every row at one weight and separates `Development` from `Rendering modes`
+ * on colour alone — so the heading takes one step of weight and no more.
+ *
+ * The heading is also the disclosure control, so it takes the full width of
+ * the rail and pushes its arrow to the far edge.
+ */
+.studio-nav__section {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	height: var(--studio-nav-row);
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background: transparent;
+	color: var(--senly-color-foreground, #131316);
+	font-family: inherit;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	line-height: 1;
+	text-align: left;
+	cursor: pointer;
+}
+
+.studio-nav__section:hover {
+	background: var(--senly-color-muted, rgb(19 19 22 / 4%));
+}
+
+.studio-nav__section:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -2px;
+}
+
+/*
+ * A hairline per section, the same rule that marks the reference off at the
+ * foot: with sections that fold, the band is what tells you where one ends
+ * and the next begins when both are closed.
+ */
+.studio-sidebar [data-slot="sidebar-group"] + [data-slot="sidebar-group"] {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+/* Points down when open, at the row when closed. */
+.studio-nav__disclosure {
+	flex: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	transition: transform 120ms ease;
+}
+
+.studio-nav__section[data-panel-open] .studio-nav__disclosure {
+	transform: rotate(0deg);
+}
+
+.studio-nav__section:not([data-panel-open]) .studio-nav__disclosure {
+	transform: rotate(-90deg);
+}
+
+/*
+ * Rows are set in the muted colour so a glance down the rail reads section
+ * first, contents second. Hover and the active row come up to full contrast;
+ * the active row already carries a filled pill, so it needs no extra weight.
+ *
+ * No indent under the heading: the icon column is the structure now, and
+ * indenting it as well would put two competing left edges in a 200px rail.
+ */
+.studio-sidebar [data-slot="sidebar-menu"] {
+	padding-left: 0;
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"] {
+	height: var(--studio-nav-row);
+	min-height: var(--studio-nav-row);
+	gap: 8px;
+	padding: 0 8px;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	font-weight: 400;
+	line-height: 1;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/*
+ * The icon column: one size, never shrinking, and a step quieter than its
+ * own label so a run of sixteen rows does not read as a wall of glyphs.
+ * It takes the row's colour on hover and where the row is active.
+ *
+ * The gesture itself is not here: each icon is a Motion component from
+ * lucide-animated with its own authored animation, played from the row's
+ * hover. This wrapper only has to hold the glyph still in the layout.
+ */
+.studio-nav__icon {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	opacity: 0.75;
+	transition: opacity 120ms ease;
+}
+
+.studio-nav__label {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.studio-sidebar
+	[data-slot="sidebar-menu-button"][data-active="true"]
+	.studio-nav__icon,
+.studio-sidebar
+	[data-slot="sidebar-menu-button"]:hover:not(:disabled)
+	.studio-nav__icon {
+	opacity: 1;
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"]:hover:not(:disabled) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"][data-active="true"] {
+	color: var(--senly-color-foreground, #131316);
+}
+
+/*
+ * Top-level destinations are peers of the headings, not their contents: same
+ * left edge, same strength. Only two rows qualify — the overview at the top
+ * and the reference at the foot — and without this they read as children of
+ * a section that is not above them.
+ */
+.studio-nav-group--top [data-slot="sidebar-menu-button"] {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+}
+
+/*
+ * The reference leaves the application, so it is pinned to the foot of the
+ * rail against a hairline rather than trailing the database section, where
+ * the same gap would read as a section it had lost its heading to.
+ *
+ * It draws that hairline as a ruled element rather than taking the
+ * `border-top` every other section gets, and drops the inherited border so
+ * only one line lands. Two reasons for the swap: `margin-top: auto` beats
+ * the sibling margin and collapses to nothing once the rail fills, which
+ * put the border flush under the Database heading for its hover fill to
+ * paint over; and a rule with its own margins keeps that gap at any height.
+ */
+.studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
+	margin-top: auto;
+	padding-top: 0;
+	border-top: 0;
+}
+
+.studio-sidebar
+	[data-slot="sidebar-group"]:last-child.studio-nav-group--top::before {
+	content: "";
+	display: block;
+	margin: 8px 0;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+/*
+ * Not-yet-built surfaces stay listed — the nav doubles as the roadmap — but
+ * they must never read as something that failed to respond to a click.
+ */
+.studio-sidebar [data-slot="sidebar-menu-button"]:disabled {
+	cursor: default;
+	color: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground, #5f5f6f) 70%,
+		transparent
+	);
+}
+
+.studio-sidebar [data-slot="sidebar-menu-button"]:disabled:hover {
+	background: transparent;
+}
+
+/* --- identity and footer -------------------------------------------------- */
+
 .studio-sidebar__header {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 1px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 .studio-sidebar__app {
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.studio-sidebar__product {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: 11px;
+	line-height: 16px;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	text-transform: uppercase;
 }
 
 .studio-sidebar__footer {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+	padding-top: 8px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-.studio-nav__phase {
-	margin-left: auto;
-}
-
-/* Sits next to the label, not pushed to the row's edge: it qualifies the
-   destination rather than annotating the row. */
+/*
+ * Sits next to the label, not pushed to the row's edge: it qualifies the
+ * destination rather than annotating the row.
+ */
 .studio-nav__external {
 	margin-left: 2px;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* Iconless items (the API resources) align with their icon-bearing siblings. */
-.studio-sidebar [data-slot="sidebar-menu-button"][data-iconless="true"] {
-	padding-left: 27px;
-}
-
-.studio-sidebar__footer {
-	flex-direction: row;
-	align-items: center;
-	gap: 4px;
-}
-
+/*
+ * Geometry lifted from Drizzle Studio's own settings menu, measured rather
+ * than eyeballed: a 288px popover at 4px padding, rows of a 14/12 label and
+ * description pair with the control hard right. Their type is one step
+ * larger than ours throughout, so the pair lands on our 13/11 scale and the
+ * proportion is what carries over, not the pixel values.
+ */
 .studio-settings {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
-	width: 320px;
-	padding: 12px;
+	gap: 2px;
+	width: 288px;
+	padding: 4px;
 }
 
 .studio-settings__title {
 	margin: 0;
+	padding: 6px 8px 2px;
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 600;
 	text-transform: uppercase;
@@ -189,37 +414,294 @@ body {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.studio-settings__row {
+.studio-setting {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: 12px;
+	padding: 6px 8px;
+	border-radius: var(--senly-radius-control, 0.375rem);
 }
 
+/* A row that opens a surface: the whole row is the control. */
+.studio-setting--link {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.studio-setting--link:hover {
+	background: var(--senly-color-muted, rgb(19 19 22 / 4%));
+}
+
+.studio-setting--link:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -2px;
+}
+
+.studio-setting__chevron {
+	flex: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.studio-setting__text {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+}
+
+.studio-setting__label {
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: 18px;
+}
+
+/*
+ * The line that makes the menu readable without a manual — the caveat lives
+ * here so the label never has to grow to hold it.
+ */
+.studio-setting__description {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 11px;
+	line-height: 15px;
+}
+
+/* Key left, value right, on one line — the same shape as the rows above. */
 .studio-settings__facts {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	margin: 0;
+	padding: 0 8px;
+}
+
+.studio-settings__facts > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 30px;
 }
 
 .studio-settings__facts dt {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: 18px;
 }
 
 .studio-settings__facts dd {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 2px 0 0;
+	margin: 0;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: var(--senly-text-sm, 0.75rem);
 	overflow-wrap: anywhere;
 }
 
-.studio-settings__actions {
+/* --- report an issue ------------------------------------------------------ */
+
+/*
+ * Same 498px surface as personalization, so the two dialogs the gear opens
+ * are the same object at the same size.
+ */
+.studio-report {
+	width: min(498px, calc(100vw - 32px));
+	max-width: min(498px, calc(100vw - 32px));
 	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.studio-report__title {
+	margin: 0;
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+}
+
+.studio-report__field {
+	display: flex;
+	flex-direction: column;
 	gap: 6px;
+}
+
+.studio-report__field textarea {
+	resize: vertical;
+}
+
+/*
+ * Collapsed by default but never hidden: the reporter can read exactly what
+ * they are attaching before it goes anywhere.
+ */
+.studio-report__diagnostics {
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-control, 0.375rem);
+	padding: 8px 10px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.studio-report__diagnostics summary {
+	cursor: pointer;
+}
+
+.studio-report__diagnostics pre {
+	margin: 8px 0 0;
+	overflow-x: auto;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 11px;
+	line-height: 16px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.studio-report__actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+/* Says where the button goes, next to the button that goes there. */
+.studio-report__note {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 11px;
+	line-height: 15px;
+}
+
+.studio-report__buttons {
+	display: flex;
+	flex: none;
+	gap: 8px;
+}
+
+/* --- personalization ------------------------------------------------------ */
+
+/*
+ * Their dialog is 498px with a 18/600 title and 14/500 section heading; the
+ * cards are 217x122 at radius 8, and the chosen one takes a 3px ring rather
+ * than a tint, so the selection survives both themes.
+ */
+.studio-personalization {
+	/* The shared dialog caps at 28rem; two 217px cards plus their gutter and
+	   the 24px padding need 498, which is where Drizzle lands too. */
+	width: min(498px, calc(100vw - 32px));
+	max-width: min(498px, calc(100vw - 32px));
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+}
+
+.studio-personalization__title {
+	margin: 0;
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+}
+
+.studio-personalization__section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.studio-personalization__heading {
+	margin: 0;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+}
+
+.studio-theme-cards {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+
+.studio-theme-card {
+	display: flex;
+	flex-direction: column;
+	/* 12, not 8: the selected card's 3px ring grows outward and would
+	   otherwise close the gap onto the caption. */
+	gap: 12px;
+	padding: 0;
+	border: 0;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.studio-theme-card__preview {
+	display: flex;
+	height: 122px;
+	overflow: hidden;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: 8px;
+}
+
+.studio-theme-card[data-selected="true"] .studio-theme-card__preview {
+	outline: 3px solid var(--senly-color-foreground, #131316);
+	outline-offset: 0;
+}
+
+.studio-theme-card:focus-visible .studio-theme-card__preview {
+	outline: 3px solid var(--senly-color-ring, #ff5800);
+}
+
+.studio-theme-card__label {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+}
+
+/* The miniature: a rail, a chip for the active row, and a grid of rows. */
+.studio-theme-card__rail {
+	display: flex;
+	width: 34%;
+	flex-direction: column;
+	gap: 5px;
+	padding: 8px 6px;
+	border-right: 1px solid;
+}
+
+.studio-theme-card__chip {
+	height: 5px;
+	width: 60%;
+	border-radius: 2px;
+}
+
+.studio-theme-card__line {
+	height: 4px;
+	width: 80%;
+	border-radius: 2px;
+	opacity: 0.7;
+}
+
+.studio-theme-card__body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.studio-theme-card__row {
+	display: flex;
+	height: 20%;
+	align-items: center;
+	gap: 6px;
+	padding: 0 8px;
+	border-bottom: 1px solid;
+}
+
+.studio-theme-card__cell {
+	height: 4px;
+	width: 22%;
+	border-radius: 2px;
+	opacity: 0.7;
+}
+
+.studio-theme-card__cell--wide {
+	width: 42%;
 }
 
 .studio-main {
@@ -268,44 +750,6 @@ body {
 	flex: 1;
 	padding: 20px;
 	overflow: auto;
-}
-
-.studio-page {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
-	max-width: 960px;
-}
-
-.studio-page__head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.studio-page__title {
-	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
-	font-weight: 600;
-}
-
-.studio-facts {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-	gap: 12px;
-	margin: 0;
-}
-
-.studio-fact dt {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-}
-
-.studio-fact dd {
-	margin: 2px 0 0;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	overflow-wrap: anywhere;
 }
 
 /* --- command palette ----------------------------------------------------- */

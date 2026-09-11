@@ -1,5 +1,10 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@senly/ui/collapsible";
 import { Kbd } from "@senly/ui/kbd";
 import {
 	Popover,
@@ -13,7 +18,6 @@ import {
 	SidebarContent,
 	SidebarFooter,
 	SidebarGroup,
-	SidebarGroupLabel,
 	SidebarHeader,
 	SidebarInset,
 	SidebarMenu,
@@ -26,13 +30,22 @@ import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, Moon, Search, Settings, Sun } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	ChevronRight,
+	Moon,
+	Search,
+	Settings,
+	Sun,
+} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Handshake } from "../lib/connector";
 import { useHandshake } from "../lib/queries";
 import { useTheme } from "../lib/theme";
+import type { Theme } from "../lib/theme";
 import { ActionHotkeys, useRegisterActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
 import { CommandPalette } from "./command-palette";
@@ -43,8 +56,12 @@ import {
 	NotPairedState,
 } from "./connection-states";
 import { NAV_GROUPS, routableNavItems } from "./nav";
+import type { NavGroup, NavIconHandle, NavItem } from "./nav";
+import { PersonalizationDialog } from "./personalization";
+import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
+
 // Hotkeys use the object form: the library's type-safe string union is too
 // large for TypeScript to carry through our own action types.
 const NAV_HOTKEYS: RawHotkey[] = [
@@ -74,9 +91,107 @@ const isNavActive = (pathname: string, to: string | undefined): boolean => {
 	return pathname === to || pathname.startsWith(`${to}/`);
 };
 
+/**
+ * The API section holds the surfaces a reader came for, so it is open on
+ * arrival; the rest stay folded until asked for, and a section is also open
+ * by default while you are standing inside it, so arriving at a database
+ * route does not hide the row you are on.
+ *
+ * Those are defaults, not rules: a section the reader has clicked keeps the
+ * state they chose. Forcing one open because it holds the current route
+ * makes its own control do nothing, which reads as broken.
+ */
+const DEFAULT_OPEN_SECTION = "api";
+
+const isSectionOpen = (
+	group: NavGroup,
+	toggled: Record<string, boolean>,
+	pathname: string,
+): boolean => {
+	const chosen = toggled[group.id];
+	if (chosen !== undefined) return chosen;
+	if (group.id === DEFAULT_OPEN_SECTION) return true;
+	return group.items.some((item) => isNavActive(pathname, item.to));
+};
+
+/**
+ * One nav row. It exists as its own component so each row can hold the ref
+ * its icon needs: the lucide-animated components animate on their *own*
+ * hover by default, which would only fire on the 15px glyph. Driving the
+ * handle from the row means the gesture plays wherever the pointer enters,
+ * and focus plays it too, so the keyboard sees the same affordance.
+ */
+const NavRow = ({
+	item,
+	externalHref,
+	pathname,
+	onNavigate,
+}: {
+	item: NavItem;
+	externalHref: string | undefined;
+	pathname: string;
+	onNavigate: (to: string) => void;
+}) => {
+	const icon = useRef<NavIconHandle>(null);
+	const Icon = item.icon;
+	const to = item.to;
+	const disabled = to === undefined && externalHref === undefined;
+
+	// A row that cannot be opened must not move under the pointer: motion is
+	// the strongest "this responds to you" signal in the rail.
+	const play = () => {
+		if (!disabled) icon.current?.startAnimation();
+	};
+	const stop = () => {
+		icon.current?.stopAnimation();
+	};
+
+	return (
+		<SidebarMenuItem>
+			<SidebarMenuButton
+				isActive={isNavActive(pathname, to)}
+				disabled={disabled}
+				title={
+					disabled ? `${item.label} lands in phase ${item.phase}` : externalHref
+				}
+				onMouseEnter={play}
+				onMouseLeave={stop}
+				onFocus={play}
+				onBlur={stop}
+				onClick={() => {
+					if (externalHref !== undefined) {
+						window.open(externalHref, "_blank", "noopener");
+						return;
+					}
+					if (to !== undefined) onNavigate(to);
+				}}
+			>
+				<Icon
+					ref={icon}
+					size={15}
+					aria-hidden="true"
+					className="studio-nav__icon"
+				/>
+				<span className="studio-nav__label">{item.label}</span>
+				{/* Trailing, after the label, because it qualifies the destination
+				    rather than labelling it. */}
+				{item.external === true ? (
+					<ArrowUpRight
+						size={12}
+						aria-hidden="true"
+						className="studio-nav__external"
+					/>
+				) : null}
+				{/* A phase chip on sixteen rows is noise. The row being quiet
+				    already says "not yet"; the title says which phase builds it. */}
+			</SidebarMenuButton>
+		</SidebarMenuItem>
+	);
+};
+
 export const RootLayout = () => {
 	const { session, unpair } = useSession();
-	const { theme, toggleTheme } = useTheme();
+	const { theme, toggleTheme, selectTheme } = useTheme();
 
 	if (session === null) {
 		return (
@@ -92,6 +207,7 @@ export const RootLayout = () => {
 			onUnpair={unpair}
 			theme={theme}
 			onToggleTheme={toggleTheme}
+			onSelectTheme={selectTheme}
 		/>
 	);
 };
@@ -136,23 +252,87 @@ const ThemeButton = ({
 );
 
 /**
+ * One line of settings: what it is, what it does to you, and its control.
+ *
+ * Drizzle Studio's menu is built from exactly this — a 14/12 pair on the
+ * left and the control hard right — and the description is the part that
+ * makes the menu readable without a manual, so a row that needs one gets
+ * one rather than relying on the label to carry the caveat.
+ */
+const SettingRow = ({
+	label,
+	description,
+	control,
+}: {
+	label: string;
+	description?: string;
+	control: ReactNode;
+}) => (
+	<div className="studio-setting">
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		{control}
+	</div>
+);
+
+/**
+ * A row that opens another surface. The chevron is the whole affordance, so
+ * the row itself is the hit target rather than a 20px glyph at its edge —
+ * and it says nothing about the current value, because the surface it opens
+ * shows that better than a word on the right could.
+ */
+const SettingLinkRow = ({
+	label,
+	description,
+	onOpen,
+}: {
+	label: string;
+	description?: string;
+	onOpen: () => void;
+}) => (
+	<button
+		type="button"
+		className="studio-setting studio-setting--link"
+		onClick={onOpen}
+	>
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		<ChevronRight
+			size={14}
+			aria-hidden="true"
+			className="studio-setting__chevron"
+		/>
+	</button>
+);
+
+/**
  * Studio's configuration lives behind one gear at the bottom of the nav, the
  * way Drizzle Studio does it — the top bar stays for the work, not the
  * chrome. Everything the old header badges carried is in here, plus the
  * session actions that used to be palette-only.
+ *
+ * Appearance opens the personalization dialog rather than flipping in place:
+ * a theme is a choice between named options, and their previews are what
+ * make it one.
  */
 const SettingsMenu = ({
 	handshake,
-	target,
-	theme,
-	onToggleTheme,
+	onOpenPersonalization,
+	onOpenReport,
 	onRefresh,
 	onUnpair,
 }: {
 	handshake: Handshake;
-	target: string;
-	theme: "light" | "dark";
-	onToggleTheme: () => void;
+	onOpenPersonalization: () => void;
+	onOpenReport: () => void;
 	onRefresh: () => void;
 	onUnpair: () => void;
 }) => (
@@ -167,65 +347,57 @@ const SettingsMenu = ({
 		<PopoverContent align="start" side="top" className="studio-settings">
 			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
 
-			<div className="studio-settings__row">
-				<span>Appearance</span>
-				<Button variant="outline" size="xs" onClick={onToggleTheme}>
-					{theme === "dark" ? (
-						<Sun size={13} aria-hidden="true" />
-					) : (
-						<Moon size={13} aria-hidden="true" />
-					)}
-					<span>{theme === "dark" ? "Dark" : "Light"}</span>
-				</Button>
-			</div>
+			<SettingLinkRow
+				label="Appearance"
+				description="Switch between light and dark"
+				onOpen={onOpenPersonalization}
+			/>
+			<SettingLinkRow
+				label="Report an issue"
+				description="Opens a draft on GitHub"
+				onOpen={onOpenReport}
+			/>
 
 			<Separator />
 
+			{/* The instance is the sidebar's own header, the environment has a
+			    banner on anything but development, and the connector address
+			    and its version numbers are diagnostics — they ride on a bug
+			    report now rather than sitting here for nobody. What is left is
+			    the one version a reader quotes: the API contract they build
+			    against. */}
 			<dl className="studio-settings__facts">
 				<div>
-					<dt>Instance</dt>
-					<dd>{handshake.appName}</dd>
-				</div>
-				<div>
-					<dt>Environment</dt>
+					<dt>API version</dt>
 					<dd>
-						<Badge
-							variant={
-								handshake.environment === "production"
-									? "destructive"
-									: "secondary"
-							}
-						>
-							{handshake.environment}
-						</Badge>
+						{handshake.apiVersion}
 						{handshake.readOnly ? (
 							<Badge variant="secondary">read-only</Badge>
 						) : null}
-					</dd>
-				</div>
-				<div>
-					<dt>Connector</dt>
-					<dd>{target}</dd>
-				</div>
-				<div>
-					<dt>Versions</dt>
-					<dd>
-						connector {handshake.connectorVersion} · protocol{" "}
-						{handshake.protocolVersion} · api {handshake.apiVersion}
 					</dd>
 				</div>
 			</dl>
 
 			<Separator />
 
-			<div className="studio-settings__actions">
-				<Button variant="outline" size="xs" onClick={onRefresh}>
-					Refresh status
-				</Button>
-				<Button variant="outline" size="xs" onClick={onUnpair}>
-					Forget pairing
-				</Button>
-			</div>
+			<SettingRow
+				label="Connection status"
+				description="Re-read the connector handshake"
+				control={
+					<Button variant="outline" size="xs" onClick={onRefresh}>
+						Refresh
+					</Button>
+				}
+			/>
+			<SettingRow
+				label="Pairing"
+				description="Drop this token and disconnect"
+				control={
+					<Button variant="outline" size="xs" onClick={onUnpair}>
+						Forget
+					</Button>
+				}
+			/>
 		</PopoverContent>
 	</Popover>
 );
@@ -235,11 +407,13 @@ const ConnectedShell = ({
 	onUnpair,
 	theme,
 	onToggleTheme,
+	onSelectTheme,
 }: {
 	session: StudioSession;
 	onUnpair: () => void;
 	theme: "light" | "dark";
 	onToggleTheme: () => void;
+	onSelectTheme: (next: Theme) => void;
 }) => {
 	const {
 		data: handshake,
@@ -248,6 +422,11 @@ const ConnectedShell = ({
 		refetch,
 	} = useHandshake(session.client);
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [personalizationOpen, setPersonalizationOpen] = useState(false);
+	const [reportOpen, setReportOpen] = useState(false);
+	// Only sections the reader has actually clicked land here; everything
+	// else falls back to the default in `isSectionOpen`.
+	const [sections, setSections] = useState<Record<string, boolean>>({});
 	const navigate = useNavigate();
 	const location = useLocation();
 
@@ -338,84 +517,101 @@ const ConnectedShell = ({
 			<SidebarProvider>
 				<Sidebar className="studio-sidebar">
 					<SidebarHeader className="studio-sidebar__header">
-						<span className="studio-brand">Senly Studio</span>
+						{/* The instance is what the reader is looking at; the product
+						    name is context for it, so it sits second and quiet. */}
 						<span className="studio-sidebar__app">{handshake.appName}</span>
+						<span className="studio-sidebar__product">Senly Studio</span>
 					</SidebarHeader>
 					<SidebarContent>
-						{NAV_GROUPS.map((group) => (
-							<SidebarGroup key={group.id}>
-								{group.label === undefined ? null : (
-									<SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-								)}
+						{NAV_GROUPS.map((group) => {
+							const rows = (
 								<SidebarMenu>
-									{group.items.map((item) => {
-										const Icon = item.icon;
-										const to = item.to;
-										// External items live on the connector, not in this
-										// router: they need the run's pairing fragment, so the
-										// href is built here rather than declared in the model.
-										const externalHref =
-											item.external === true ? referenceHref : undefined;
-										const disabled =
-											to === undefined && externalHref === undefined;
-										return (
-											<SidebarMenuItem key={item.id}>
-												<SidebarMenuButton
-													isActive={isNavActive(location.pathname, to)}
-													disabled={disabled}
-													data-iconless={
-														Icon === undefined ? "true" : undefined
-													}
-													title={
-														disabled
-															? `${item.label} lands in phase ${item.phase}`
-															: externalHref
-													}
-													onClick={() => {
-														if (externalHref !== undefined) {
-															window.open(externalHref, "_blank", "noopener");
-															return;
-														}
-														if (to !== undefined) void navigate({ to });
-													}}
-												>
-													{Icon === undefined ? null : (
-														<Icon size={15} aria-hidden="true" />
-													)}
-													<span>{item.label}</span>
-													{item.external === true ? (
-														<ArrowUpRight
-															size={13}
-															aria-hidden="true"
-															className="studio-nav__external"
-														/>
-													) : null}
-													{disabled ? (
-														<Badge
-															variant="secondary"
-															className="studio-nav__phase"
-														>
-															P{item.phase}
-														</Badge>
-													) : null}
-												</SidebarMenuButton>
-											</SidebarMenuItem>
-										);
-									})}
+									{group.items.map((item) => (
+										<NavRow
+											key={item.id}
+											item={item}
+											// External items live on the connector, not in this
+											// router: they need the run's pairing fragment, so
+											// the href is built here, not declared in the model.
+											externalHref={
+												item.external === true ? referenceHref : undefined
+											}
+											pathname={location.pathname}
+											onNavigate={(to) => {
+												void navigate({ to });
+											}}
+										/>
+									))}
 								</SidebarMenu>
-							</SidebarGroup>
-						))}
+							);
+
+							// A group without a heading holds top-level destinations, not
+							// the contents of a section: they sit flush with the headings
+							// instead of indented under one that is not there, and there is
+							// nothing to collapse them into.
+							if (group.label === undefined) {
+								return (
+									<SidebarGroup
+										key={group.id}
+										className="studio-nav-group--top"
+									>
+										{rows}
+									</SidebarGroup>
+								);
+							}
+
+							return (
+								<SidebarGroup key={group.id} className="studio-nav-group">
+									<Collapsible
+										open={isSectionOpen(group, sections, location.pathname)}
+										onOpenChange={(next: boolean) => {
+											setSections((previous) => ({
+												...previous,
+												[group.id]: next,
+											}));
+										}}
+									>
+										{/* The trigger stays the primitive's own button: the
+										    sidebar's group label is a div, and rendering into
+										    it would cost the keyboard its control. */}
+										<CollapsibleTrigger className="studio-nav__section">
+											{group.label}
+											{/* A disclosure arrow is an affordance, not decoration:
+											    it is the control, so it survives the no-icons rule
+											    the same way the reference's arrow does. */}
+											<ChevronDown
+												size={13}
+												aria-hidden="true"
+												className="studio-nav__disclosure"
+											/>
+										</CollapsibleTrigger>
+										<CollapsibleContent>{rows}</CollapsibleContent>
+									</Collapsible>
+								</SidebarGroup>
+							);
+						})}
 					</SidebarContent>
 					<SidebarFooter className="studio-sidebar__footer">
 						<SettingsMenu
 							handshake={handshake}
-							target={session.client.target}
-							theme={theme}
-							onToggleTheme={onToggleTheme}
+							onOpenPersonalization={() => setPersonalizationOpen(true)}
+							onOpenReport={() => setReportOpen(true)}
 							onRefresh={() => {
 								void refetch();
 							}}
 							onUnpair={onUnpair}
+						/>
+						<PersonalizationDialog
+							open={personalizationOpen}
+							onOpenChange={setPersonalizationOpen}
+							theme={theme}
+							onSelectTheme={onSelectTheme}
+						/>
+						<ReportIssueDialog
+							open={reportOpen}
+							onOpenChange={setReportOpen}
+							handshake={handshake}
+							target={session.client.target}
 						/>
 					</SidebarFooter>
 				</Sidebar>
