@@ -1,5 +1,10 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@senly/ui/collapsible";
 import { Kbd } from "@senly/ui/kbd";
 import {
 	Popover,
@@ -13,7 +18,6 @@ import {
 	SidebarContent,
 	SidebarFooter,
 	SidebarGroup,
-	SidebarGroupLabel,
 	SidebarHeader,
 	SidebarInset,
 	SidebarMenu,
@@ -26,7 +30,14 @@ import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, Moon, Search, Settings, Sun } from "lucide-react";
+import {
+	ArrowUpRight,
+	ChevronDown,
+	Moon,
+	Search,
+	Settings,
+	Sun,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -43,6 +54,7 @@ import {
 	NotPairedState,
 } from "./connection-states";
 import { NAV_GROUPS, routableNavItems } from "./nav";
+import type { NavGroup } from "./nav";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
 // Hotkeys use the object form: the library's type-safe string union is too
@@ -72,6 +84,29 @@ const isNavActive = (pathname: string, to: string | undefined): boolean => {
 	if (to === undefined) return false;
 	if (to === "/") return pathname === "/";
 	return pathname === to || pathname.startsWith(`${to}/`);
+};
+
+/**
+ * The API section holds the surfaces a reader came for, so it is open on
+ * arrival; the rest stay folded until asked for, and a section is also open
+ * by default while you are standing inside it, so arriving at a database
+ * route does not hide the row you are on.
+ *
+ * Those are defaults, not rules: a section the reader has clicked keeps the
+ * state they chose. Forcing one open because it holds the current route
+ * makes its own control do nothing, which reads as broken.
+ */
+const DEFAULT_OPEN_SECTION = "api";
+
+const isSectionOpen = (
+	group: NavGroup,
+	toggled: Record<string, boolean>,
+	pathname: string,
+): boolean => {
+	const chosen = toggled[group.id];
+	if (chosen !== undefined) return chosen;
+	if (group.id === DEFAULT_OPEN_SECTION) return true;
+	return group.items.some((item) => isNavActive(pathname, item.to));
 };
 
 export const RootLayout = () => {
@@ -248,6 +283,9 @@ const ConnectedShell = ({
 		refetch,
 	} = useHandshake(session.client);
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	// Only sections the reader has actually clicked land here; everything
+	// else falls back to the default in `isSectionOpen`.
+	const [sections, setSections] = useState<Record<string, boolean>>({});
 	const navigate = useNavigate();
 	const location = useLocation();
 
@@ -344,21 +382,8 @@ const ConnectedShell = ({
 						<span className="studio-sidebar__product">Senly Studio</span>
 					</SidebarHeader>
 					<SidebarContent>
-						{NAV_GROUPS.map((group) => (
-							// A group without a heading holds top-level destinations, not
-							// the contents of a section: they sit flush with the headings
-							// instead of indented under one that is not there.
-							<SidebarGroup
-								key={group.id}
-								className={
-									group.label === undefined
-										? "studio-nav-group--top"
-										: undefined
-								}
-							>
-								{group.label === undefined ? null : (
-									<SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-								)}
+						{NAV_GROUPS.map((group) => {
+							const rows = (
 								<SidebarMenu>
 									{group.items.map((item) => {
 										const to = item.to;
@@ -389,7 +414,7 @@ const ConnectedShell = ({
 												>
 													<span>{item.label}</span>
 													{/* The one mark in an icon-free rail, because it is
-												    the one row that leaves the application. */}
+													    the one row that leaves the application. */}
 													{item.external === true ? (
 														<ArrowUpRight
 															size={12}
@@ -405,8 +430,53 @@ const ConnectedShell = ({
 										);
 									})}
 								</SidebarMenu>
-							</SidebarGroup>
-						))}
+							);
+
+							// A group without a heading holds top-level destinations, not
+							// the contents of a section: they sit flush with the headings
+							// instead of indented under one that is not there, and there is
+							// nothing to collapse them into.
+							if (group.label === undefined) {
+								return (
+									<SidebarGroup
+										key={group.id}
+										className="studio-nav-group--top"
+									>
+										{rows}
+									</SidebarGroup>
+								);
+							}
+
+							return (
+								<SidebarGroup key={group.id} className="studio-nav-group">
+									<Collapsible
+										open={isSectionOpen(group, sections, location.pathname)}
+										onOpenChange={(next: boolean) => {
+											setSections((previous) => ({
+												...previous,
+												[group.id]: next,
+											}));
+										}}
+									>
+										{/* The trigger stays the primitive's own button: the
+										    sidebar's group label is a div, and rendering into
+										    it would cost the keyboard its control. */}
+										<CollapsibleTrigger className="studio-nav__section">
+											{group.label}
+											{/* A disclosure arrow is an affordance, not decoration:
+											    it is the control, so it survives the no-icons rule
+											    the same way the reference's arrow does. */}
+											<ChevronDown
+												size={13}
+												aria-hidden="true"
+												className="studio-nav__disclosure"
+											/>
+										</CollapsibleTrigger>
+										<CollapsibleContent>{rows}</CollapsibleContent>
+									</Collapsible>
+								</SidebarGroup>
+							);
+						})}
 					</SidebarContent>
 					<SidebarFooter className="studio-sidebar__footer">
 						<SettingsMenu
