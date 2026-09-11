@@ -457,10 +457,22 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 		return options;
 	}
 
+	const bodySchemaName = getSchemaNameForValue(options.body);
+
 	return {
 		...options,
-		body: getSchemaNameForValue(options.body) ? z.any() : options.body,
+		body: bodySchemaName ? z.any() : options.body,
 		query: getSchemaNameForValue(options.query) ? z.any() : options.query,
+		// Substituting `z.any()` erases the declared request schema from the
+		// endpoint, so a document generator walking the router can no longer see
+		// what the body actually is. Record the export NAME — never the schema
+		// object, which would pin the document to whatever the current module
+		// exports — under a namespaced key, so the generator can resolve it per
+		// API version through `getSchema(version, name)` and nothing that walks
+		// `metadata.openapi` sees a field it does not understand.
+		metadata: bodySchemaName
+			? { ...options.metadata, senly: { bodySchemaName } }
+			: options.metadata,
 		use: [...(options.use || []), versionedValidationMiddleware],
 	};
 };
