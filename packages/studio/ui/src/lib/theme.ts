@@ -12,7 +12,12 @@ const preferredTheme = (): Theme => {
 		: "light";
 };
 
-export type ThemeControls = { theme: Theme; toggleTheme: () => void };
+export type ThemeControls = {
+	theme: Theme;
+	toggleTheme: () => void;
+	/** Pick a theme outright — the personalization cards choose, not flip. */
+	selectTheme: (next: Theme) => void;
+};
 
 export const useTheme = (): ThemeControls => {
 	const [theme, setTheme] = useState<Theme>(preferredTheme);
@@ -30,5 +35,5 @@ export const useTheme = (): ThemeControls => {
 		setTheme((current) => (current === "dark" ? "light" : "dark"));
 	}, []);
 
-	return { theme, toggleTheme };
+	return { theme, toggleTheme, selectTheme: setTheme };
 };
