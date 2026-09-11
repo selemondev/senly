@@ -18,7 +18,8 @@ import {
 } from "@senly/ui/table";
 import { getRouteApi } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
+import { useMemo } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
@@ -34,9 +35,6 @@ const route = getRouteApi("/customers/");
 
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
-
-/** How long the box waits before the term becomes a request and a URL. */
-const SEARCH_DEBOUNCE_MS = 250;
 
 const COUNT = new Intl.NumberFormat();
 
@@ -61,8 +59,32 @@ export const CustomersListPage = (): ReactElement => {
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
-	const committed = search.q ?? "";
-	const [draft, setDraft] = useState(committed);
+	// nuqs owns the one scalar this box types. The state it hands back updates
+	// on every keystroke, so the input stays responsive, while `debounce`
+	// holds the URL write — and with it the router's search state and the
+	// request the lane makes — until the reader pauses: a ten-character email
+	// is one request and one URL update rather than ten of each.
+	// `history: "replace"` keeps typing out of the back button's path, and
+	// `clearOnDefault` drops `?q=` from the URL once the box is empty again
+	// rather than leaving an empty key behind. The term reaches the URL
+	// untrimmed: `customerQueryFromSearch` already trims it and drops an empty
+	// one, and trimming on the way in would eat the space between two words
+	// as the reader types it.
+	const [term, setTerm] = useQueryState(
+		"q",
+		parseAsString.withDefault("").withOptions({
+			history: "replace",
+			limitUrlUpdates: debounce(250),
+			clearOnDefault: true,
+		}),
+	);
+
+	// What the rows on screen were actually fetched with, which the box's own
+	// state runs ahead of by the debounce: the empty state has to name the
+	// term the lane answered, not the one still being typed. Trimmed to match
+	// `customerQueryFromSearch`, so a box holding nothing but spaces reads as
+	// no search at all.
+	const committed = (search.q ?? "").trim();
 
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
 		// `replace` keeps the URL shareable without turning every page step
@@ -70,46 +92,41 @@ export const CustomersListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Back/forward and the clear button change the term without going through
-	// the box, so the box follows the URL rather than owning it.
-	useEffect(() => {
-		setDraft(committed);
-	}, [committed]);
-
-	// Typing is not navigation: the term reaches the URL (and the lane) only
-	// once the reader pauses, so a ten-character email is one request and one
-	// history-less URL update rather than ten of each. A new term always
-	// lands on the first page — a cursor from the previous result set names a
-	// row this one may not contain, and the trail behind it describes pages of
-	// a different result set.
-	useEffect(() => {
-		const term = draft.trim();
-		if (term === committed) return;
-		const timer = setTimeout(() => {
-			void navigate({
-				search: (prev) => ({
-					...prev,
-					q: term === "" ? undefined : term,
-					starting_after: undefined,
-					ending_before: undefined,
-					trail: [],
-				}),
-				replace: true,
-			});
-		}, SEARCH_DEBOUNCE_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [draft, committed, navigate]);
-
-	const clearSearch = (): void => {
-		setDraft("");
+	// A new term always lands on the first page: a cursor from the previous
+	// result set names a row this one may not contain, and the trail behind it
+	// describes pages of a different result set. This reset stays on
+	// `navigate` rather than moving into nuqs because `trail` is an array, and
+	// the router serialises arrays as repeated keys (`?trail=a&trail=b`) to
+	// match the query string the lane parses, where nuqs would write a single
+	// comma-joined key. It runs before the `setTerm` it accompanies, so the
+	// cleared pager is already in `location.search` by the time nuqs composes
+	// its own write from it, and it is a no-op on the first page, which keeps
+	// typing from replacing the URL on every keystroke.
+	const resetPager = (): void => {
+		if (
+			search.starting_after === undefined &&
+			search.ending_before === undefined &&
+			search.trail.length === 0
+		) {
+			return;
+		}
 		setSearch({
-			q: undefined,
 			starting_after: undefined,
 			ending_before: undefined,
 			trail: [],
 		});
+	};
+
+	const changeSearch = (value: string): void => {
+		resetPager();
+		void setTerm(value);
+	};
+
+	const clearSearch = (): void => {
+		resetPager();
+		// Clearing is a decision rather than typing, so `defaultRateLimit`
+		// skips the debounce and the list comes back on the click.
+		void setTerm("", { limitUrlUpdates: defaultRateLimit });
 	};
 
 	const rows = list.data?.data ?? [];
@@ -158,14 +175,14 @@ export const CustomersListPage = (): ReactElement => {
 						/>
 						<Input
 							className="domain-search__input"
-							value={draft}
+							value={term}
 							placeholder="Search name, email or phone"
 							aria-label="Search customers by name, email or phone"
 							autoComplete="off"
 							spellCheck={false}
-							onChange={(event) => setDraft(event.target.value)}
+							onChange={(event) => changeSearch(event.target.value)}
 						/>
-						{draft === "" ? null : (
+						{term === "" ? null : (
 							<Button
 								variant="ghost"
 								size="icon-xs"

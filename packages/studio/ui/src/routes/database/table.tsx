@@ -171,8 +171,7 @@ export const DatabaseTablePage = (): ReactElement => {
 	return (
 		<div className="db-table">
 			<ExplorerToolbar
-				table={table}
-				search={search}
+				view={search.view}
 				columns={columnNames}
 				filterColumns={meta?.columns ?? []}
 				filters={query.filters}
