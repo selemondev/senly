@@ -33,6 +33,7 @@ import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowUpRight,
 	ChevronDown,
+	ChevronRight,
 	Moon,
 	Search,
 	Settings,
@@ -44,6 +45,7 @@ import type { ReactNode } from "react";
 import type { Handshake } from "../lib/connector";
 import { useHandshake } from "../lib/queries";
 import { useTheme } from "../lib/theme";
+import type { Theme } from "../lib/theme";
 import { ActionHotkeys, useRegisterActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
 import { CommandPalette } from "./command-palette";
@@ -55,6 +57,7 @@ import {
 } from "./connection-states";
 import { NAV_GROUPS, routableNavItems } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
+import { PersonalizationDialog } from "./personalization";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
 
@@ -187,7 +190,7 @@ const NavRow = ({
 
 export const RootLayout = () => {
 	const { session, unpair } = useSession();
-	const { theme, toggleTheme } = useTheme();
+	const { theme, toggleTheme, selectTheme } = useTheme();
 
 	if (session === null) {
 		return (
@@ -203,6 +206,7 @@ export const RootLayout = () => {
 			onUnpair={unpair}
 			theme={theme}
 			onToggleTheme={toggleTheme}
+			onSelectTheme={selectTheme}
 		/>
 	);
 };
@@ -247,23 +251,87 @@ const ThemeButton = ({
 );
 
 /**
+ * One line of settings: what it is, what it does to you, and its control.
+ *
+ * Drizzle Studio's menu is built from exactly this — a 14/12 pair on the
+ * left and the control hard right — and the description is the part that
+ * makes the menu readable without a manual, so a row that needs one gets
+ * one rather than relying on the label to carry the caveat.
+ */
+const SettingRow = ({
+	label,
+	description,
+	control,
+}: {
+	label: string;
+	description?: string;
+	control: ReactNode;
+}) => (
+	<div className="studio-setting">
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		{control}
+	</div>
+);
+
+/**
+ * A row that opens another surface. The chevron is the whole affordance, so
+ * the row itself is the hit target rather than a 20px glyph at its edge —
+ * and it says nothing about the current value, because the surface it opens
+ * shows that better than a word on the right could.
+ */
+const SettingLinkRow = ({
+	label,
+	description,
+	onOpen,
+}: {
+	label: string;
+	description?: string;
+	onOpen: () => void;
+}) => (
+	<button
+		type="button"
+		className="studio-setting studio-setting--link"
+		onClick={onOpen}
+	>
+		<span className="studio-setting__text">
+			<span className="studio-setting__label">{label}</span>
+			{description === undefined ? null : (
+				<span className="studio-setting__description">{description}</span>
+			)}
+		</span>
+		<ChevronRight
+			size={14}
+			aria-hidden="true"
+			className="studio-setting__chevron"
+		/>
+	</button>
+);
+
+/**
  * Studio's configuration lives behind one gear at the bottom of the nav, the
  * way Drizzle Studio does it — the top bar stays for the work, not the
  * chrome. Everything the old header badges carried is in here, plus the
  * session actions that used to be palette-only.
+ *
+ * Appearance opens the personalization dialog rather than flipping in place:
+ * a theme is a choice between named options, and their previews are what
+ * make it one.
  */
 const SettingsMenu = ({
 	handshake,
 	target,
-	theme,
-	onToggleTheme,
+	onOpenPersonalization,
 	onRefresh,
 	onUnpair,
 }: {
 	handshake: Handshake;
 	target: string;
-	theme: "light" | "dark";
-	onToggleTheme: () => void;
+	onOpenPersonalization: () => void;
 	onRefresh: () => void;
 	onUnpair: () => void;
 }) => (
@@ -278,17 +346,11 @@ const SettingsMenu = ({
 		<PopoverContent align="start" side="top" className="studio-settings">
 			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
 
-			<div className="studio-settings__row">
-				<span>Appearance</span>
-				<Button variant="outline" size="xs" onClick={onToggleTheme}>
-					{theme === "dark" ? (
-						<Sun size={13} aria-hidden="true" />
-					) : (
-						<Moon size={13} aria-hidden="true" />
-					)}
-					<span>{theme === "dark" ? "Dark" : "Light"}</span>
-				</Button>
-			</div>
+			<SettingLinkRow
+				label="Appearance"
+				description="Theme used across Studio"
+				onOpen={onOpenPersonalization}
+			/>
 
 			<Separator />
 
@@ -329,14 +391,24 @@ const SettingsMenu = ({
 
 			<Separator />
 
-			<div className="studio-settings__actions">
-				<Button variant="outline" size="xs" onClick={onRefresh}>
-					Refresh status
-				</Button>
-				<Button variant="outline" size="xs" onClick={onUnpair}>
-					Forget pairing
-				</Button>
-			</div>
+			<SettingRow
+				label="Connection status"
+				description="Re-read the connector handshake"
+				control={
+					<Button variant="outline" size="xs" onClick={onRefresh}>
+						Refresh
+					</Button>
+				}
+			/>
+			<SettingRow
+				label="Pairing"
+				description="Drop this token and disconnect"
+				control={
+					<Button variant="outline" size="xs" onClick={onUnpair}>
+						Forget
+					</Button>
+				}
+			/>
 		</PopoverContent>
 	</Popover>
 );
@@ -346,11 +418,13 @@ const ConnectedShell = ({
 	onUnpair,
 	theme,
 	onToggleTheme,
+	onSelectTheme,
 }: {
 	session: StudioSession;
 	onUnpair: () => void;
 	theme: "light" | "dark";
 	onToggleTheme: () => void;
+	onSelectTheme: (next: Theme) => void;
 }) => {
 	const {
 		data: handshake,
@@ -359,6 +433,7 @@ const ConnectedShell = ({
 		refetch,
 	} = useHandshake(session.client);
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	// Only sections the reader has actually clicked land here; everything
 	// else falls back to the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
@@ -530,12 +605,17 @@ const ConnectedShell = ({
 						<SettingsMenu
 							handshake={handshake}
 							target={session.client.target}
-							theme={theme}
-							onToggleTheme={onToggleTheme}
+							onOpenPersonalization={() => setPersonalizationOpen(true)}
 							onRefresh={() => {
 								void refetch();
 							}}
 							onUnpair={onUnpair}
+						/>
+						<PersonalizationDialog
+							open={personalizationOpen}
+							onOpenChange={setPersonalizationOpen}
+							theme={theme}
+							onSelectTheme={onSelectTheme}
 						/>
 					</SidebarFooter>
 				</Sidebar>

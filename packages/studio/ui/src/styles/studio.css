@@ -374,16 +374,24 @@ body {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
+/*
+ * Geometry lifted from Drizzle Studio's own settings menu, measured rather
+ * than eyeballed: a 288px popover at 4px padding, rows of a 14/12 label and
+ * description pair with the control hard right. Their type is one step
+ * larger than ours throughout, so the pair lands on our 13/11 scale and the
+ * proportion is what carries over, not the pixel values.
+ */
 .studio-settings {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
-	width: 320px;
-	padding: 12px;
+	gap: 2px;
+	width: 288px;
+	padding: 4px;
 }
 
 .studio-settings__title {
 	margin: 0;
+	padding: 6px 8px 2px;
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 600;
 	text-transform: uppercase;
@@ -391,11 +399,59 @@ body {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.studio-settings__row {
+.studio-setting {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
+	gap: 12px;
+	padding: 6px 8px;
+	border-radius: var(--senly-radius-control, 0.375rem);
+}
+
+/* A row that opens a surface: the whole row is the control. */
+.studio-setting--link {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.studio-setting--link:hover {
+	background: var(--senly-color-muted, rgb(19 19 22 / 4%));
+}
+
+.studio-setting--link:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -2px;
+}
+
+.studio-setting__chevron {
+	flex: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.studio-setting__text {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+}
+
+.studio-setting__label {
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: 18px;
+}
+
+/*
+ * The line that makes the menu readable without a manual — the caveat lives
+ * here so the label never has to grow to hold it.
+ */
+.studio-setting__description {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 11px;
+	line-height: 15px;
 }
 
 .studio-settings__facts {
@@ -403,25 +459,149 @@ body {
 	flex-direction: column;
 	gap: 8px;
 	margin: 0;
+	padding: 4px 8px;
 }
 
 .studio-settings__facts dt {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: 11px;
+	line-height: 15px;
 }
 
 .studio-settings__facts dd {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 2px 0 0;
+	margin: 1px 0 0;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: var(--senly-text-sm, 0.75rem);
 	overflow-wrap: anywhere;
 }
 
-.studio-settings__actions {
+/* --- personalization ------------------------------------------------------ */
+
+/*
+ * Their dialog is 498px with a 18/600 title and 14/500 section heading; the
+ * cards are 217x122 at radius 8, and the chosen one takes a 3px ring rather
+ * than a tint, so the selection survives both themes.
+ */
+.studio-personalization {
+	/* The shared dialog caps at 28rem; two 217px cards plus their gutter and
+	   the 24px padding need 498, which is where Drizzle lands too. */
+	width: min(498px, calc(100vw - 32px));
+	max-width: min(498px, calc(100vw - 32px));
 	display: flex;
+	flex-direction: column;
+	gap: 20px;
+}
+
+.studio-personalization__title {
+	margin: 0;
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+}
+
+.studio-personalization__section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.studio-personalization__heading {
+	margin: 0;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+}
+
+.studio-theme-cards {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+}
+
+.studio-theme-card {
+	display: flex;
+	flex-direction: column;
+	/* 12, not 8: the selected card's 3px ring grows outward and would
+	   otherwise close the gap onto the caption. */
+	gap: 12px;
+	padding: 0;
+	border: 0;
+	background: none;
+	text-align: left;
+	cursor: pointer;
+}
+
+.studio-theme-card__preview {
+	display: flex;
+	height: 122px;
+	overflow: hidden;
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: 8px;
+}
+
+.studio-theme-card[data-selected="true"] .studio-theme-card__preview {
+	outline: 3px solid var(--senly-color-foreground, #131316);
+	outline-offset: 0;
+}
+
+.studio-theme-card:focus-visible .studio-theme-card__preview {
+	outline: 3px solid var(--senly-color-ring, #ff5800);
+}
+
+.studio-theme-card__label {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+}
+
+/* The miniature: a rail, a chip for the active row, and a grid of rows. */
+.studio-theme-card__rail {
+	display: flex;
+	width: 34%;
+	flex-direction: column;
+	gap: 5px;
+	padding: 8px 6px;
+	border-right: 1px solid;
+}
+
+.studio-theme-card__chip {
+	height: 5px;
+	width: 60%;
+	border-radius: 2px;
+}
+
+.studio-theme-card__line {
+	height: 4px;
+	width: 80%;
+	border-radius: 2px;
+	opacity: 0.7;
+}
+
+.studio-theme-card__body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.studio-theme-card__row {
+	display: flex;
+	height: 20%;
+	align-items: center;
 	gap: 6px;
+	padding: 0 8px;
+	border-bottom: 1px solid;
+}
+
+.studio-theme-card__cell {
+	height: 4px;
+	width: 22%;
+	border-radius: 2px;
+	opacity: 0.7;
+}
+
+.studio-theme-card__cell--wide {
+	width: 42%;
 }
 
 .studio-main {
