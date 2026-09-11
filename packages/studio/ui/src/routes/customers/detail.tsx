@@ -20,8 +20,13 @@ const SKELETON_ROWS = 3;
 
 /**
  * A related record has no screen of its own yet, so its id links into the
- * database explorer filtered to that one row: a real destination that
- * already exists, rather than a dead link or an inert cell.
+ * database explorer filtered to that one row: a real destination that already
+ * exists, rather than a dead link or an inert cell.
+ *
+ * The domain lane speaks the SDK's public ids (`sub_<uuid>`), while the
+ * explorer filters the physical column, which is a `uuid` — so the prefix has
+ * to come off or Postgres rejects the value outright. The label keeps the
+ * public id, because that is the id the reader knows.
  */
 const RowLink = ({
 	table,
@@ -29,21 +34,25 @@ const RowLink = ({
 }: {
 	table: string;
 	id: string;
-}): ReactElement => (
-	<Link
-		to="/database/$table"
-		params={{ table }}
-		search={{
-			...initialTableSearch("public"),
-			filter: [encodeFilter({ column: "id", operator: "eq", value: id })],
-		}}
-		className="domain-row-link"
-		title={`Open ${table} row ${id}`}
-	>
-		<span className="domain-row-link__id">{id}</span>
-		<ExternalLink size={12} aria-hidden="true" />
-	</Link>
-);
+}): ReactElement => {
+	const underscore = id.indexOf("_");
+	const rowId = underscore === -1 ? id : id.slice(underscore + 1);
+	return (
+		<Link
+			to="/database/$table"
+			params={{ table }}
+			search={{
+				...initialTableSearch("public"),
+				filter: [encodeFilter({ column: "id", operator: "eq", value: rowId })],
+			}}
+			className="domain-row-link"
+			title={`Open ${table} row ${rowId}`}
+		>
+			<span className="domain-row-link__id">{id}</span>
+			<ExternalLink size={12} aria-hidden="true" />
+		</Link>
+	);
+};
 
 const Fact = ({ label, value }: { label: string; value: string }) => (
 	<div className="studio-fact">
