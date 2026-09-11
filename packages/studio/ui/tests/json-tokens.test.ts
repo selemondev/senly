@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { tokenizeJson } from "../src/components/json-code";
+import { tokenizeJson } from "../src/components/json-tokens";
 
 const kinds = (source: string): string[] =>
 	tokenizeJson(source)

@@ -5,7 +5,7 @@
  */
 import type { ReactElement } from "react";
 
-import { tokenizeJson } from "./json-code";
+import { tokenizeJson } from "./json-tokens";
 
 import "./json-code.css";
 
