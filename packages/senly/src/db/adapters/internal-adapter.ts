@@ -6009,7 +6009,9 @@ export const createInternalAdapter = (
 				payment_intent_id?: string;
 			},
 		) => {
-			const { days_until_due, ...rest } = data;
+			// `days_until_due` belongs to subscriptions, not invoices: callers pass
+			// the whole update payload, so it is dropped rather than persisted.
+			const { days_until_due: _days_until_due, ...rest } = data;
 			const result = await update(
 				"invoices",
 				[{ field: "id", value: invoiceId }],
