@@ -474,10 +474,10 @@ across the route tree is **done**: all 142 endpoints now declare exactly
 one `tags: ["<Resource>"]` and a short imperative `summary`, 3 of them are
 `metadata.SERVER_ONLY` and excluded, and none of the 139 that reach the
 document is untagged, multi-tagged or summary-less. 57 media-type `example`
-payloads landed on the high-traffic resources (customers, payment intents,
-subscriptions, invoices, checkout sessions, webhooks) — Kenyan-context,
-integer minor units, ids in the repo's real `<prefix>_<uuidv7>` form —
-which needed one type widening in
+payloads now ride on the high-traffic resources — 55 of them added by the
+pass, across customers, payment intents, subscriptions, invoices, checkout
+sessions and webhooks; Kenyan-context, integer minor units, ids in the
+repo's real `<prefix>_<uuidv7>` form — which needed one type widening in
 `packages/senly/src/api/utils/openapi.ts` (`SenlyOpenAPIMediaType` carries
 an `example` sibling next to `schema`); the generator deep-clones
 `requestBody`/`responses` wholesale, so they arrive verbatim. The
