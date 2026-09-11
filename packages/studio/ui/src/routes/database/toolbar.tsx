@@ -20,7 +20,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Link } from "@tanstack/react-router";
 import {
 	ArrowDown,
 	ArrowUp,
@@ -33,6 +32,7 @@ import {
 	RefreshCw,
 	Sigma,
 } from "lucide-react";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useContext, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -44,7 +44,7 @@ import type { DataGridSort } from "../../components/data-grid";
 import { FilterPopover } from "./filter-bar";
 import { LeftPanelContext } from "./panel";
 import { PAGE_SIZES } from "./search";
-import type { TableSearch, TableView } from "./search";
+import type { TableView } from "./search";
 
 const COUNT = new Intl.NumberFormat();
 
@@ -53,14 +53,25 @@ const VIEWS: { value: TableView; label: string }[] = [
 	{ value: "structure", label: "Structure" },
 ];
 
+/**
+ * The tabs are the only writer of `view`, so the key belongs to the control
+ * itself rather than to a whole-search patch. `history: "replace"` keeps
+ * face switching out of the back stack the way the tab links' `replace`
+ * did, and `clearOnDefault` drops the key on the way out — the route's
+ * schema puts its own default straight back when it re-validates, so the
+ * URL still spells `view=data` exactly as it did before.
+ */
+const viewParser = parseAsStringLiteral(["data", "structure"] as const)
+	.withDefault("data")
+	.withOptions({ history: "replace", clearOnDefault: true });
+
 export type ExplorerToolbarProps = {
-	table: string;
 	/**
-	 * The validated search of the page below, used to build the tab links: a
-	 * `Link` reducer only sees a partial search, and the route's schema wants
-	 * every field, so the tabs carry the current view forward verbatim.
+	 * The face on screen, read from the route's validated search — the tabs
+	 * write it back themselves, so the toolbar never has to carry the rest of
+	 * the search around just to flip one key.
 	 */
-	search: TableSearch;
+	view: TableView;
 	/** Every column of the table, in order — the sort and columns pickers. */
 	columns: string[];
 	/** Column metadata the filter form needs; empty while the schema loads. */
@@ -252,8 +263,7 @@ const ColumnsPopover = ({
 };
 
 export const ExplorerToolbar = ({
-	table,
-	search,
+	view,
 	columns,
 	filterColumns,
 	filters,
@@ -278,6 +288,9 @@ export const ExplorerToolbar = ({
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
+	// The route's schema stays the reader of `view`; nuqs owns only the write,
+	// so a tab click is one replace navigation and touches no other key.
+	const [, setView] = useQueryState("view", viewParser);
 
 	return (
 		<div className="db-toolbar">
@@ -298,21 +311,22 @@ export const ExplorerToolbar = ({
 
 			<nav className="db-tabs" aria-label="Table view">
 				{VIEWS.map((item) => (
-					<Link
+					<Button
 						key={item.value}
-						to="/database/$table"
-						params={{ table }}
-						search={{ ...search, view: item.value }}
-						replace
+						variant="ghost"
+						size="xs"
 						className="db-tabs__tab"
-						data-active={search.view === item.value}
+						data-active={view === item.value}
+						onClick={() => {
+							void setView(item.value);
+						}}
 					>
 						{item.label}
-					</Link>
+					</Button>
 				))}
 			</nav>
 
-			{search.view === "data" ? (
+			{view === "data" ? (
 				<>
 					<FilterPopover
 						columns={filterColumns}
@@ -334,7 +348,7 @@ export const ExplorerToolbar = ({
 
 			<div className="db-toolbar__spacer" />
 
-			{search.view === "data" ? (
+			{view === "data" ? (
 				<>
 					{tookMs === null ? null : (
 						<span className="db-toolbar__took" title="Time the lane spent">
