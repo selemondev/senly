@@ -792,3 +792,34 @@
 	display: flex;
 	gap: 8px;
 }
+
+/*
+ * Status tones. `@senly/ui`'s emphasis variant is the brand fill, which on a
+ * payment status reads as a warning, so tone is carried here instead: enough
+ * colour to sort good from bad at a glance, quiet enough not to turn a table
+ * into a traffic light. Values are literal because the token layer has no
+ * success/warning ramp; each is set per theme.
+ */
+.domain-status[data-tone="positive"] {
+	border-color: rgb(17 133 78 / 24%);
+	background: rgb(17 133 78 / 12%);
+	color: #0d7a45;
+}
+
+.domain-status[data-tone="negative"] {
+	border-color: rgb(201 51 31 / 24%);
+	background: rgb(201 51 31 / 12%);
+	color: #b4321d;
+}
+
+:where([data-senly-theme="dark"], .dark) .domain-status[data-tone="positive"] {
+	border-color: rgb(52 199 123 / 28%);
+	background: rgb(52 199 123 / 16%);
+	color: #4ade80;
+}
+
+:where([data-senly-theme="dark"], .dark) .domain-status[data-tone="negative"] {
+	border-color: rgb(248 113 113 / 28%);
+	background: rgb(248 113 113 / 16%);
+	color: #f87171;
+}
