@@ -101,11 +101,11 @@ export const createDomainLane = (input: {
 	// behind and kill the connector process before any request arrives.
 	const settled = input.ctxPromise.then(
 		(ctx) => ({ ok: true, ctx }) as const,
-		(error: unknown) =>
+		(cause: unknown) =>
 			({
 				ok: false,
 				reason:
-					(error instanceof Error ? error.message : String(error ?? "")).split(
+					(cause instanceof Error ? cause.message : String(cause ?? "")).split(
 						"\n",
 					)[0] ?? "unknown error",
 			}) as const,
@@ -173,8 +173,8 @@ const CUSTOMERS_PATH = `${DOMAIN_LANE_BASE}/customers`;
 const CUSTOMER_DETAIL_PATH = `${CUSTOMERS_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
-const failure = (error: unknown): DomainRouteResult => {
-	const domainError = toDomainError(error);
+const failure = (cause: unknown): DomainRouteResult => {
+	const domainError = toDomainError(cause);
 	return {
 		status: DOMAIN_ERROR_STATUS[domainError.code],
 		body: { code: domainError.code, message: domainError.message },

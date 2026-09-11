@@ -76,20 +76,20 @@ const getUsageRecordApiEventMeta = (
 			}
 		: null;
 
-const getUsageRecordErrorMeta = (error: unknown): SenlyErrorEventMeta => {
-	if (error instanceof ApiError) {
+const getUsageRecordErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -97,7 +97,7 @@ const getUsageRecordErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
@@ -137,12 +137,12 @@ const emitUsageRecordFailure = (
 	});
 };
 
-const isUsageRecordIdempotencyConflict = (error: unknown): boolean => {
-	if (!(error instanceof Error)) {
+const isUsageRecordIdempotencyConflict = (cause: unknown): boolean => {
+	if (!(cause instanceof Error)) {
 		return false;
 	}
 
-	const message = error.message.toLowerCase();
+	const message = cause.message.toLowerCase();
 
 	return message.includes("usage_records_idempotency_key_idx");
 };

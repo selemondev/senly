@@ -35,13 +35,13 @@ export const REFERENCE_ERROR_STATUS: Record<ReferenceErrorCode, number> = {
  * version is caught by this lane's own pre-check (see `createReferenceLane`)
  * and everything reaching here is a genuine generation failure.
  */
-export const toReferenceError = (error: unknown): StudioReferenceError => {
-	if (error instanceof StudioReferenceError) return error;
+export const toReferenceError = (cause: unknown): StudioReferenceError => {
+	if (cause instanceof StudioReferenceError) return cause;
 
 	// First line only: an error raised deep in schema resolution carries a
 	// stack and hints after it, and none of that belongs on the wire.
 	const raw =
-		error instanceof Error ? error.message : String(error ?? "unknown error");
+		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	return new StudioReferenceError(
 		"generation_failed",
 		raw.split("\n")[0]?.trim() ?? "unknown error",

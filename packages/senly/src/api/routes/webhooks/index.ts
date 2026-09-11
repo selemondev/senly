@@ -29,10 +29,10 @@ import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 
-const isWebhookUrlConflict = (error: unknown): boolean =>
-	error instanceof Error &&
+const isWebhookUrlConflict = (cause: unknown): boolean =>
+	cause instanceof Error &&
 	(() => {
-		const message = error.message.toLowerCase();
+		const message = cause.message.toLowerCase();
 		return (
 			message.includes("webhook_endpoint_url_idx") ||
 			message.includes("duplicate key") ||

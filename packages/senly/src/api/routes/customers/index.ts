@@ -139,14 +139,14 @@ const getCustomerEventRequestMeta = (
 };
 
 const isCustomerUniqueConflict = (
-	error: unknown,
+	cause: unknown,
 	key?: "id" | "email" | "phone_number" | "external_id",
 ) => {
-	if (!(error instanceof Error)) {
+	if (!(cause instanceof Error)) {
 		return false;
 	}
 
-	const message = error.message.toLowerCase();
+	const message = cause.message.toLowerCase();
 
 	if (key === "id") {
 		return (

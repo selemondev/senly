@@ -227,11 +227,11 @@ export class EndpointError extends Error {
 	readonly cause: unknown;
 	readonly requestContext: PersistenceErrorRequestContext;
 
-	constructor(error: unknown, requestContext: PersistenceErrorRequestContext) {
-		super(error instanceof Error ? error.message : "Unhandled endpoint error");
+	constructor(cause: unknown, requestContext: PersistenceErrorRequestContext) {
+		super(cause instanceof Error ? cause.message : "Unhandled endpoint error");
 
 		this.name = "ENDPOINT_ERROR";
-		this.cause = error;
+		this.cause = cause;
 		this.requestContext = requestContext;
 	}
 }

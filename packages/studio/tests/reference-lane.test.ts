@@ -157,7 +157,7 @@ describe("reference lane", () => {
 
 		const failure = await lane(generator)
 			.schema("1999-01-01")
-			.catch((error: unknown) => error);
+			.catch((cause: unknown) => cause);
 
 		expect(failure).toBeInstanceOf(StudioReferenceError);
 		expect(failure).toMatchObject({ code: "invalid_version" });
