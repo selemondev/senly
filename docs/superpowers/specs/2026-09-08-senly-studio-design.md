@@ -980,11 +980,18 @@ see money moving, debug webhooks, tail logs.
 | 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
 | 8     | SQL console (timeouts, cost gate, history)                                                                     | same                                                                                |
 | 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                 |
+| 10    | Repair agent: UI-only defects fixed on a scratch branch, everything else escalates                             | stub agent binary + temp git repo (no model calls)                                  |
 
 Ordering rationale: the domain lane is the differentiator and needs no new
 infrastructure (SDK + internalAdapter already exist); the database explorer
 and SQL console come later because they need per-dialect SQL work and carry
 the safety surface. Every phase lands as atomic `feat(studio): …` commits.
+
+Phase 10 is last because it needs the rest to exist: a repair agent is only
+safe once the boundary between Studio's presentation and everything that
+touches money is a set of directories rather than a judgement call. It is
+designed in `docs/superpowers/specs/2026-09-11-studio-repair-agent-design.md`
+and planned in `docs/superpowers/plans/2026-09-11-studio-repair-agent.md`.
 
 **As built (2026-09-10).** Phase 1 shipped (connector, token + origin
 guard, port range, handshake, shell). The order after it changed: the
