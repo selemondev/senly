@@ -93,25 +93,6 @@ export const customerName = (customer: CustomerSummary): string => {
 };
 
 /**
- * Up to two letters for the avatar. `.`, `_` and `-` inside an email's local
- * part are word breaks in practice (`terry.njoroge39` -> `TN`), so they are
- * treated as such before the initials are taken.
- */
-export const customerInitials = (customer: CustomerSummary): string => {
-	const words = customerName(customer)
-		.replace(/[._\-+]+/g, " ")
-		.split(/\s+/)
-		.map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
-		.filter((word) => word !== "");
-	if (words.length === 0) return "?";
-	const first = words[0] ?? "";
-	const second = words[1];
-	const letters =
-		second === undefined ? first.slice(0, 2) : `${first[0]}${second[0]}`;
-	return letters.toUpperCase();
-};
-
-/**
  * Status vocabulary of the payments domain, mapped onto a tone rather than a
  * `@senly/ui` variant. The library's emphasis variant is the brand fill, and
  * a bright orange `SUCCEEDED` reads as a warning — the one thing a payment
