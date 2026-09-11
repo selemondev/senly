@@ -1,4 +1,3 @@
-import { Avatar, AvatarFallback } from "@senly/ui/avatar";
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
 import {
@@ -27,7 +26,7 @@ import { useDomainClient } from "./client";
 
 import "./domain.css";
 import { DomainErrorPanel } from "./errors";
-import { customerInitials, customerName, formatDate, orDash } from "./format";
+import { customerName, formatDate, orDash } from "./format";
 import { customerQueryFromSearch, PAGE_SIZES } from "./search";
 import type { CustomersSearch } from "./search";
 
@@ -42,11 +41,12 @@ const SEARCH_DEBOUNCE_MS = 250;
 const COUNT = new Intl.NumberFormat();
 
 /**
- * Cells, in order, for the identity-first projection of `CustomerSummary`.
- * The public `cus_<uuid>` is deliberately absent: it is a key, not a fact
- * about a person, and it lives on the detail page where it can be copied.
+ * The columns are the customer object's own fields, in the order a reader
+ * scans them: who they are, how to reach them, what the API calls them, and
+ * when they arrived. Nothing derived or decorative — the id is here because
+ * it is the handle every API call and log line uses.
  */
-const HEADERS = ["Customer", "Phone", "External ID", "Created"];
+const HEADERS = ["Name", "Email", "Phone", "ID", "External ID", "Created"];
 
 export const CustomersListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -214,7 +214,6 @@ export const CustomersListPage = (): ReactElement => {
 									{HEADERS.map((header) => (
 										<TableHead key={header}>{header}</TableHead>
 									))}
-									<TableHead className="domain-rows__chevron" />
 								</TableRow>
 							</TableHeader>
 							<TableBody>
@@ -225,13 +224,10 @@ export const CustomersListPage = (): ReactElement => {
 										// lands.
 										<TableRow key={row} className="domain-rows__row" aria-busy>
 											<TableCell>
-												<div className="domain-identity">
-													<Skeleton className="domain-identity__avatar-skeleton" />
-													<div className="domain-identity__stack">
-														<Skeleton className="domain-line domain-line--name" />
-														<Skeleton className="domain-line domain-line--email" />
-													</div>
-												</div>
+												<Skeleton className="domain-line domain-line--name" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="domain-line domain-line--email" />
 											</TableCell>
 											<TableCell>
 												<Skeleton className="domain-line domain-line--phone" />
@@ -240,14 +236,16 @@ export const CustomersListPage = (): ReactElement => {
 												<Skeleton className="domain-line domain-line--id" />
 											</TableCell>
 											<TableCell>
+												<Skeleton className="domain-line domain-line--external" />
+											</TableCell>
+											<TableCell>
 												<Skeleton className="domain-line domain-line--date" />
 											</TableCell>
-											<TableCell className="domain-rows__chevron" />
 										</TableRow>
 									))
 								) : rows.length === 0 ? (
 									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length + 1}>
+										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
 												<p className="domain-empty__title">
 													{committed === ""
@@ -285,25 +283,20 @@ export const CustomersListPage = (): ReactElement => {
 											onClick={() => openCustomer(customer.id)}
 											onKeyDown={(event) => onRowKeyDown(event, customer.id)}
 										>
-											<TableCell>
-												<div className="domain-identity">
-													<Avatar className="domain-identity__avatar">
-														<AvatarFallback>
-															{customerInitials(customer)}
-														</AvatarFallback>
-													</Avatar>
-													<div className="domain-identity__stack">
-														<span className="domain-identity__name">
-															{customerName(customer)}
-														</span>
-														<span className="domain-identity__email">
-															{orDash(customer.email)}
-														</span>
-													</div>
-												</div>
+											<TableCell className="domain-rows__name">
+												{customerName(customer)}
+											</TableCell>
+											<TableCell className="domain-rows__email">
+												{orDash(customer.email)}
 											</TableCell>
 											<TableCell className="domain-rows__phone">
 												{orDash(customer.phoneNumber)}
+											</TableCell>
+											<TableCell
+												className="domain-rows__id"
+												title={customer.id}
+											>
+												{customer.id}
 											</TableCell>
 											<TableCell className="domain-rows__external">
 												{orDash(customer.externalId)}
@@ -313,9 +306,6 @@ export const CustomersListPage = (): ReactElement => {
 												title={customer.createdAt}
 											>
 												{formatDate(customer.createdAt)}
-											</TableCell>
-											<TableCell className="domain-rows__chevron">
-												<ChevronRight size={14} aria-hidden="true" />
 											</TableCell>
 										</TableRow>
 									))
