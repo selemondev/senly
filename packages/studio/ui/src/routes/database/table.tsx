@@ -235,12 +235,6 @@ export const DatabaseTablePage = (): ReactElement => {
 						/>
 					)}
 
-					{page?.limitClamped === true ? (
-						<p className="db-table__note">
-							The lane clamped this page size to {page.rows.length} rows.
-						</p>
-					) : null}
-
 					{rows.error !== null ? (
 						<DatabaseErrorPanel
 							error={rows.error}
