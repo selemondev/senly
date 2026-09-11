@@ -2,46 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
 	customerQueryFromSearch,
-	customerSearchFilter,
 	customersSearchSchema,
 	initialCustomersSearch,
 } from "../src/routes/customers/search";
 
 const CURSOR = "cus_40010000-000d-4000-8000-0000000f424d";
-
-/**
- * The list has one search box for two lane filters, so the classification is
- * what decides whether a typed term finds anybody at all: send a phone number
- * to `email` and the lane answers with an empty page.
- */
-describe("customerSearchFilter", () => {
-	it("sends an E.164 or all-digit term to the phone filter", () => {
-		expect(customerSearchFilter("+254715343819")).toEqual({
-			phone: "+254715343819",
-		});
-		expect(customerSearchFilter("254715343819")).toEqual({
-			phone: "254715343819",
-		});
-	});
-
-	it("sends anything else — including an unclassifiable term — to email", () => {
-		expect(customerSearchFilter("ruth.tumbo37@mailbox.test")).toEqual({
-			email: "ruth.tumbo37@mailbox.test",
-		});
-		expect(customerSearchFilter("ruth")).toEqual({ email: "ruth" });
-	});
-
-	it("treats a blank or whitespace-only term as no filter", () => {
-		expect(customerSearchFilter("")).toEqual({});
-		expect(customerSearchFilter("   ")).toEqual({});
-	});
-
-	it("trims the term, so a stray space does not become part of the lookup", () => {
-		expect(customerSearchFilter("  +254715343819 ")).toEqual({
-			phone: "+254715343819",
-		});
-	});
-});
 
 describe("customerQueryFromSearch", () => {
 	it("forwards the page size and the cursor of the page on screen", () => {
@@ -54,12 +19,36 @@ describe("customerQueryFromSearch", () => {
 		).toMatchObject({ limit: 50, endingBefore: CURSOR });
 	});
 
-	it("omits both filters when the box is empty", () => {
+	it("sends the typed term as the lane's one search parameter", () => {
+		expect(
+			customerQueryFromSearch({ ...initialCustomersSearch, q: "ruth" }),
+		).toMatchObject({ search: "ruth" });
+		expect(
+			customerQueryFromSearch({
+				...initialCustomersSearch,
+				q: "+254715343819",
+			}),
+		).toMatchObject({ search: "+254715343819" });
+	});
+
+	it("omits the term when the box is empty or only whitespace", () => {
 		// The lane's schema rejects `""`, so a cleared box must send nothing
 		// rather than an empty string it would answer with invalid_query.
-		const query = customerQueryFromSearch({ ...initialCustomersSearch, q: "" });
-		expect(query.email).toBeUndefined();
-		expect(query.phone).toBeUndefined();
+		expect(
+			customerQueryFromSearch({ ...initialCustomersSearch, q: "" }).search,
+		).toBeUndefined();
+		expect(
+			customerQueryFromSearch({ ...initialCustomersSearch, q: "   " }).search,
+		).toBeUndefined();
+	});
+
+	it("trims the term, so a stray space does not become part of the search", () => {
+		expect(
+			customerQueryFromSearch({
+				...initialCustomersSearch,
+				q: "  ruth ",
+			}),
+		).toMatchObject({ search: "ruth" });
 	});
 });
 
