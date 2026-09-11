@@ -58,6 +58,7 @@ import {
 import { NAV_GROUPS, routableNavItems } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
 import { PersonalizationDialog } from "./personalization";
+import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
 
@@ -324,14 +325,14 @@ const SettingLinkRow = ({
  */
 const SettingsMenu = ({
 	handshake,
-	target,
 	onOpenPersonalization,
+	onOpenReport,
 	onRefresh,
 	onUnpair,
 }: {
 	handshake: Handshake;
-	target: string;
 	onOpenPersonalization: () => void;
+	onOpenReport: () => void;
 	onRefresh: () => void;
 	onUnpair: () => void;
 }) => (
@@ -348,31 +349,31 @@ const SettingsMenu = ({
 
 			<SettingLinkRow
 				label="Appearance"
-				description="Light or dark"
+				description="Switch between light and dark"
 				onOpen={onOpenPersonalization}
+			/>
+			<SettingLinkRow
+				label="Report an issue"
+				description="Send a bug report with diagnostics"
+				onOpen={onOpenReport}
 			/>
 
 			<Separator />
 
-			{/* The instance is the sidebar's own header and the environment has
-			    its own banner on anything but development, so what is left here
-			    is the connection itself. Read-only rides on the connector,
-			    which is the thing refusing the writes. */}
+			{/* The instance is the sidebar's own header, the environment has a
+			    banner on anything but development, and the connector address
+			    and its version numbers are diagnostics — they ride on a bug
+			    report now rather than sitting here for nobody. What is left is
+			    the one version a reader quotes: the API contract they build
+			    against. */}
 			<dl className="studio-settings__facts">
 				<div>
-					<dt>Connector</dt>
+					<dt>API version</dt>
 					<dd>
-						{target}
+						{handshake.apiVersion}
 						{handshake.readOnly ? (
 							<Badge variant="secondary">read-only</Badge>
 						) : null}
-					</dd>
-				</div>
-				<div>
-					<dt>Versions</dt>
-					<dd>
-						connector {handshake.connectorVersion} · protocol{" "}
-						{handshake.protocolVersion} · api {handshake.apiVersion}
 					</dd>
 				</div>
 			</dl>
@@ -422,6 +423,7 @@ const ConnectedShell = ({
 	} = useHandshake(session.client);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
+	const [reportOpen, setReportOpen] = useState(false);
 	// Only sections the reader has actually clicked land here; everything
 	// else falls back to the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
@@ -592,8 +594,8 @@ const ConnectedShell = ({
 					<SidebarFooter className="studio-sidebar__footer">
 						<SettingsMenu
 							handshake={handshake}
-							target={session.client.target}
 							onOpenPersonalization={() => setPersonalizationOpen(true)}
+							onOpenReport={() => setReportOpen(true)}
 							onRefresh={() => {
 								void refetch();
 							}}
@@ -604,6 +606,12 @@ const ConnectedShell = ({
 							onOpenChange={setPersonalizationOpen}
 							theme={theme}
 							onSelectTheme={onSelectTheme}
+						/>
+						<ReportIssueDialog
+							open={reportOpen}
+							onOpenChange={setReportOpen}
+							handshake={handshake}
+							target={session.client.target}
 						/>
 					</SidebarFooter>
 				</Sidebar>
