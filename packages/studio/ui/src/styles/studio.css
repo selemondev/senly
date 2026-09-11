@@ -180,6 +180,32 @@ body {
 }
 
 /*
+ * Top-level destinations are peers of the headings, not their contents: same
+ * left edge, same strength. Only two rows qualify — the overview at the top
+ * and the reference at the foot — and without this they read as children of
+ * a section that is not above them.
+ */
+.studio-nav-group--top [data-slot="sidebar-menu"] {
+	padding-left: 0;
+}
+
+.studio-nav-group--top [data-slot="sidebar-menu-button"] {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+}
+
+/*
+ * The reference leaves the application, so it is pinned to the foot of the
+ * rail against a hairline rather than trailing the database section, where
+ * the same gap would read as a section it had lost its heading to.
+ */
+.studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
+	margin-top: auto;
+	padding-top: 8px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+/*
  * Not-yet-built surfaces stay listed — the nav doubles as the roadmap — but
  * they must never read as something that failed to respond to a click.
  */
@@ -337,44 +363,6 @@ body {
 	flex: 1;
 	padding: 20px;
 	overflow: auto;
-}
-
-.studio-page {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
-	max-width: 960px;
-}
-
-.studio-page__head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.studio-page__title {
-	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
-	font-weight: 600;
-}
-
-.studio-facts {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-	gap: 12px;
-	margin: 0;
-}
-
-.studio-fact dt {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-}
-
-.studio-fact dd {
-	margin: 2px 0 0;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	overflow-wrap: anywhere;
 }
 
 /* --- command palette ----------------------------------------------------- */
