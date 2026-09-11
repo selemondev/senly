@@ -183,6 +183,12 @@ export const customerIdSchema = z
  * pagination model over the same ids.
  *
  * The two cursors are mutually exclusive.
+ *
+ * `search` is one term matched as a case-insensitive substring of the email,
+ * phone number, first name or last name — the four things a reader has in
+ * hand when they are looking for a person. It is trimmed, and a term that is
+ * nothing but whitespace is a caller error rather than a silent "match
+ * everything".
  */
 export const customerListQuerySchema = z
 	.object({
@@ -194,8 +200,7 @@ export const customerListQuerySchema = z
 			.default(CUSTOMERS_LIMIT_DEFAULT),
 		startingAfter: customerIdSchema.optional(),
 		endingBefore: customerIdSchema.optional(),
-		email: z.string().min(1).optional(),
-		phone: z.string().min(1).optional(),
+		search: z.string().trim().min(1).optional(),
 	})
 	.refine(
 		(query) =>
@@ -220,8 +225,7 @@ export const encodeCustomerListQuery = (
 	if (query.endingBefore !== undefined) {
 		params.set("ending_before", query.endingBefore);
 	}
-	if (query.email !== undefined) params.set("email", query.email);
-	if (query.phone !== undefined) params.set("phone", query.phone);
+	if (query.search !== undefined) params.set("search", query.search);
 	return params.toString();
 };
 
@@ -236,7 +240,6 @@ export const decodeCustomerListQuery = (
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
-		email: params.get("email") ?? undefined,
-		phone: params.get("phone") ?? undefined,
+		search: params.get("search") ?? undefined,
 	});
 };
