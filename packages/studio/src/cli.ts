@@ -27,6 +27,9 @@ export const main = async (args: string[]): Promise<number> => {
 
 		console.log(`Senly Studio running at ${session.url}`);
 		console.log(`Hosted UI pairing: ${session.pairingUrl}`);
+		if (session.devPairingUrl !== undefined) {
+			console.log(`Dev UI pairing:    ${session.devPairingUrl}`);
+		}
 
 		await new Promise<void>((resolve) => {
 			process.once("SIGINT", resolve);

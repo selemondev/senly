@@ -502,6 +502,67 @@ const ensureCancellationProrationCreditSupported = async (
 	}
 };
 
+const subscriptionExample = {
+	id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+	object: "subscription",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
+	discount_id: null,
+	status: "ACTIVE",
+	items: [
+		{
+			id: "si_01923f3a-7c2e-7000-8000-000000000031",
+			object: "subscription_item",
+			subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+			price: {
+				id: "price_01923f3a-7c2e-7000-8000-000000000020",
+				object: "price",
+				product_id: "prod_01923f3a-7c2e-7000-8000-000000000021",
+				meter_id: null,
+				unit_amount: 250000,
+				currency: "KES",
+				type: "RECURRING",
+				pricing_model: "FLAT",
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+				trial_period_days: null,
+				usage_aggregation: null,
+				transform_quantity: {
+					divide_by: null,
+					round: null,
+				},
+				active: true,
+				archived_at: null,
+				metadata: {},
+				created_at: 1756290000,
+				updated_at: null,
+			},
+			meter_id: null,
+			quantity: 1,
+			metadata: {},
+			created_at: 1756290000,
+			updated_at: null,
+		},
+	],
+	current_period_start: 1756290000,
+	current_period_end: 1758968400,
+	trial_start: null,
+	trial_end: null,
+	cancel_at_period_end: false,
+	canceled_at: null,
+	cancel_at: null,
+	ended_at: null,
+	collection_method: "CHARGE_AUTOMATICALLY",
+	days_until_due: null,
+	metadata: {
+		plan_tier: "growth",
+	},
+	created_at: 1756290000,
+	updated_at: null,
+	paused_at: null,
+	resumes_at: null,
+};
+
 export const createSubscription = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/subscriptions",
@@ -515,6 +576,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create a subscription",
+					tags: ["Subscriptions"],
 					description:
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price.",
 					requestBody: {
@@ -600,6 +663,20 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									},
 									required: ["customer_id", "items"],
 								},
+								example: {
+									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+									items: [
+										{
+											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+											quantity: 1,
+										},
+									],
+									payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
+									collection_method: "CHARGE_AUTOMATICALLY",
+									metadata: {
+										plan_tier: "growth",
+									},
+								},
 							},
 						},
 					},
@@ -612,6 +689,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									schema: {
 										$ref: "#/components/schemas/Subscription",
 									},
+									example: subscriptionExample,
 								},
 							},
 						},
@@ -922,6 +1000,8 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve a subscription",
+					tags: ["Subscriptions"],
 					description: "Retrieve a subscription by its ID.",
 					parameters: [
 						{
@@ -940,6 +1020,7 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 									schema: {
 										$ref: "#/components/schemas/Subscription",
 									},
+									example: subscriptionExample,
 								},
 							},
 						},
@@ -1014,6 +1095,8 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update a subscription",
+					tags: ["Subscriptions"],
 					description:
 						"Update an existing subscription. Can modify items, payment method, discount, collection method, and metadata. Proration behavior controls whether mid-cycle price changes are deferred to the next renewal or invoiced immediately.",
 					parameters: [
@@ -1091,6 +1174,15 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									items: [
+										{
+											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+											quantity: 3,
+										},
+									],
+									proration_behavior: "CREATE_PRORATIONS",
+								},
 							},
 						},
 					},
@@ -1102,6 +1194,10 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: {
 										$ref: "#/components/schemas/Subscription",
+									},
+									example: {
+										...subscriptionExample,
+										updated_at: 1756293600,
 									},
 								},
 							},
@@ -1503,6 +1599,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionCancelRequest,
 				},
 				openapi: openapi({
+					summary: "Cancel a subscription",
+					tags: ["Subscriptions"],
 					description:
 						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately.",
 					parameters: [
@@ -1533,6 +1631,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									cancel_at_period_end: true,
+									prorate: true,
+								},
 							},
 						},
 					},
@@ -1561,6 +1663,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											"status",
 											"cancel_at_period_end",
 										],
+									},
+									example: {
+										id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+										object: "subscription",
+										status: "ACTIVE",
+										cancel_at_period_end: true,
+										canceled_at: null,
+										cancel_at: 1758968400,
 									},
 								},
 							},
@@ -1742,6 +1852,8 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionPauseRequest,
 				},
 				openapi: openapi({
+					summary: "Pause a subscription",
+					tags: ["Subscriptions"],
 					description:
 						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled.",
 					parameters: [
@@ -1772,6 +1884,10 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									resumes_at: 1758968400,
+									pause_behavior: "KEEP_AS_DRAFT",
+								},
 							},
 						},
 					},
@@ -1783,6 +1899,13 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: {
 										$ref: "#/components/schemas/Subscription",
+									},
+									example: {
+										...subscriptionExample,
+										status: "PAUSED",
+										paused_at: 1756293600,
+										resumes_at: 1758968400,
+										updated_at: 1756293600,
 									},
 								},
 							},
@@ -1949,6 +2072,8 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					body: {} as SubscriptionResumeRequest,
 				},
 				openapi: openapi({
+					summary: "Resume a subscription",
+					tags: ["Subscriptions"],
 					description:
 						"Resume a paused subscription. Only paused subscriptions can be resumed.",
 					parameters: [
@@ -1973,6 +2098,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									proration_behavior: "CREATE_PRORATIONS",
+								},
 							},
 						},
 					},
@@ -1984,6 +2112,13 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: {
 										$ref: "#/components/schemas/Subscription",
+									},
+									example: {
+										...subscriptionExample,
+										status: "ACTIVE",
+										paused_at: null,
+										resumes_at: null,
+										updated_at: 1756293600,
 									},
 								},
 							},
@@ -2155,6 +2290,8 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 			query: subscriptionListRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "List subscriptions",
+					tags: ["Subscriptions"],
 					description:
 						"List all subscriptions, with optional filtering by customer and status.",
 					parameters: [
@@ -2231,6 +2368,12 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 											url: { type: "string" },
 										},
 										required: ["object", "data", "has_more", "url"],
+									},
+									example: {
+										object: "list",
+										data: [subscriptionExample],
+										has_more: false,
+										url: "/v1/subscriptions",
 									},
 								},
 							},

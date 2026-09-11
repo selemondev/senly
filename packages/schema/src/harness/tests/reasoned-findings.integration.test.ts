@@ -236,15 +236,17 @@ describe.skipIf(skip !== undefined)(
 			).toBe(false);
 		}, 300_000);
 
-		it("lowers portable patterns to the same literal semantics on both targets", async () => {
+		it("lowers LIKE patterns and portable regexes to the same semantics on both targets", async () => {
 			const patterns = defineTable(
 				"portable_patterns",
 				{
 					id: column.id(),
-					value: column.string("value", { length: 64 }).notNull(),
+					value: column.string("value", { length: 64 }),
 				},
 				(table) => [
-					check("contains_literal_percent", table.value.like("a%b")),
+					// An authored LIKE pattern reaches SQL verbatim: `%` is a
+					// wildcard, so this reads "starts with ABC and ends with b".
+					check("wildcard_like", table.value.like("ABC%b")),
 					check("starts_with_literal", table.value.matches("^ABC")),
 				],
 			);
@@ -256,18 +258,22 @@ describe.skipIf(skip !== undefined)(
 			).toBeUndefined();
 			expect(my.error, `mysql rejected: ${my.error?.message}`).toBeUndefined();
 
+			// The wildcard spans arbitrary text — the pattern is a pattern, not a
+			// literal to be found inside the value.
 			const accepted =
-				"insert into portable_patterns (value) values ('ABCa%b');";
+				"insert into portable_patterns (value) values ('ABCxyzb');";
 			expect((await runPostgres(postgres, accepted)).ok).toBe(true);
 			expect((await runMysql(mysql, accepted)).ok).toBe(true);
 
-			const wildcard =
-				"insert into portable_patterns (value) values ('ABCaxxb');";
-			expect((await runPostgres(postgres, wildcard)).ok).toBe(false);
-			expect((await runMysql(mysql, wildcard)).ok).toBe(false);
+			// Right prefix, wrong tail: the LIKE check bites.
+			const wrongTail =
+				"insert into portable_patterns (value) values ('ABCxyz');";
+			expect((await runPostgres(postgres, wrongTail)).ok).toBe(false);
+			expect((await runMysql(mysql, wrongTail)).ok).toBe(false);
 
+			// The regex anchor is honoured: a leading character breaks the prefix.
 			const unanchored =
-				"insert into portable_patterns (value) values ('xABCa%b');";
+				"insert into portable_patterns (value) values ('xABCxyzb');";
 			expect((await runPostgres(postgres, unanchored)).ok).toBe(false);
 			expect((await runMysql(mysql, unanchored)).ok).toBe(false);
 		}, 300_000);

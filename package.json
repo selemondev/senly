@@ -11,7 +11,8 @@
     "packages": [
       "apps/*",
       "docs",
-      "packages/*"
+      "packages/*",
+      "packages/studio/reference"
     ],
     "catalog": {
       "@iconify-json/carbon": "^1.2.26",
@@ -25,7 +26,8 @@
   },
   "type": "module",
   "scripts": {
-    "build": "turbo build --filter=./packages/* --filter=docs",
+    "build": "turbo build --filter=./packages/* --filter=./packages/studio/reference --filter=docs",
+    "build:studio": "turbo build --filter=@senly/studio",
     "dev": "turbo dev --filter=./packages/* --filter=docs",
     "docs": "bun --filter docs dev",
     "docs:build": "bun --filter docs build",

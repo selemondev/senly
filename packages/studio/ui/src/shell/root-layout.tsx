@@ -2,6 +2,13 @@ import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Kbd } from "@senly/ui/kbd";
 import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@senly/ui/popover";
+import { Separator } from "@senly/ui/separator";
+import {
 	Sidebar,
 	SidebarContent,
 	SidebarFooter,
@@ -19,7 +26,7 @@ import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { Moon, Search, Sun } from "lucide-react";
+import { ArrowUpRight, Moon, Search, Settings, Sun } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -55,6 +62,17 @@ const NAV_HOTKEYS: RawHotkey[] = [
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
+
+/**
+ * A section stays highlighted while you are anywhere inside it — the explorer
+ * navigates to `/database/<table>`, and Tables must not un-highlight there.
+ * `/` is exact-matched or it would own every route.
+ */
+const isNavActive = (pathname: string, to: string | undefined): boolean => {
+	if (to === undefined) return false;
+	if (to === "/") return pathname === "/";
+	return pathname === to || pathname.startsWith(`${to}/`);
+};
 
 export const RootLayout = () => {
 	const { session, unpair } = useSession();
@@ -117,6 +135,101 @@ const ThemeButton = ({
 	</Button>
 );
 
+/**
+ * Studio's configuration lives behind one gear at the bottom of the nav, the
+ * way Drizzle Studio does it — the top bar stays for the work, not the
+ * chrome. Everything the old header badges carried is in here, plus the
+ * session actions that used to be palette-only.
+ */
+const SettingsMenu = ({
+	handshake,
+	target,
+	theme,
+	onToggleTheme,
+	onRefresh,
+	onUnpair,
+}: {
+	handshake: Handshake;
+	target: string;
+	theme: "light" | "dark";
+	onToggleTheme: () => void;
+	onRefresh: () => void;
+	onUnpair: () => void;
+}) => (
+	<Popover>
+		<PopoverTrigger
+			render={
+				<Button variant="ghost" size="icon-sm" aria-label="Settings">
+					<Settings size={15} aria-hidden="true" />
+				</Button>
+			}
+		/>
+		<PopoverContent align="start" side="top" className="studio-settings">
+			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
+
+			<div className="studio-settings__row">
+				<span>Appearance</span>
+				<Button variant="outline" size="xs" onClick={onToggleTheme}>
+					{theme === "dark" ? (
+						<Sun size={13} aria-hidden="true" />
+					) : (
+						<Moon size={13} aria-hidden="true" />
+					)}
+					<span>{theme === "dark" ? "Dark" : "Light"}</span>
+				</Button>
+			</div>
+
+			<Separator />
+
+			<dl className="studio-settings__facts">
+				<div>
+					<dt>Instance</dt>
+					<dd>{handshake.appName}</dd>
+				</div>
+				<div>
+					<dt>Environment</dt>
+					<dd>
+						<Badge
+							variant={
+								handshake.environment === "production"
+									? "destructive"
+									: "secondary"
+							}
+						>
+							{handshake.environment}
+						</Badge>
+						{handshake.readOnly ? (
+							<Badge variant="secondary">read-only</Badge>
+						) : null}
+					</dd>
+				</div>
+				<div>
+					<dt>Connector</dt>
+					<dd>{target}</dd>
+				</div>
+				<div>
+					<dt>Versions</dt>
+					<dd>
+						connector {handshake.connectorVersion} · protocol{" "}
+						{handshake.protocolVersion} · api {handshake.apiVersion}
+					</dd>
+				</div>
+			</dl>
+
+			<Separator />
+
+			<div className="studio-settings__actions">
+				<Button variant="outline" size="xs" onClick={onRefresh}>
+					Refresh status
+				</Button>
+				<Button variant="outline" size="xs" onClick={onUnpair}>
+					Forget pairing
+				</Button>
+			</div>
+		</PopoverContent>
+	</Popover>
+);
+
 const ConnectedShell = ({
 	session,
 	onUnpair,
@@ -137,6 +250,11 @@ const ConnectedShell = ({
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const navigate = useNavigate();
 	const location = useLocation();
+
+	// The reference is a separate app the connector hosts, so it pairs the
+	// same way the shell did: token in the fragment, which it strips on
+	// arrival. Built from the connector's own address, never the dev proxy.
+	const referenceHref = `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
 
 	const actions = useMemo<StudioAction[]>(() => {
 		const list: StudioAction[] = [
@@ -233,25 +351,46 @@ const ConnectedShell = ({
 									{group.items.map((item) => {
 										const Icon = item.icon;
 										const to = item.to;
+										// External items live on the connector, not in this
+										// router: they need the run's pairing fragment, so the
+										// href is built here rather than declared in the model.
+										const externalHref =
+											item.external === true ? referenceHref : undefined;
+										const disabled =
+											to === undefined && externalHref === undefined;
 										return (
 											<SidebarMenuItem key={item.id}>
 												<SidebarMenuButton
-													isActive={
-														to !== undefined && location.pathname === to
+													isActive={isNavActive(location.pathname, to)}
+													disabled={disabled}
+													data-iconless={
+														Icon === undefined ? "true" : undefined
 													}
-													disabled={to === undefined}
 													title={
-														to === undefined
+														disabled
 															? `${item.label} lands in phase ${item.phase}`
-															: undefined
+															: externalHref
 													}
 													onClick={() => {
+														if (externalHref !== undefined) {
+															window.open(externalHref, "_blank", "noopener");
+															return;
+														}
 														if (to !== undefined) void navigate({ to });
 													}}
 												>
-													<Icon size={15} aria-hidden="true" />
+													{Icon === undefined ? null : (
+														<Icon size={15} aria-hidden="true" />
+													)}
 													<span>{item.label}</span>
-													{to === undefined ? (
+													{item.external === true ? (
+														<ArrowUpRight
+															size={13}
+															aria-hidden="true"
+															className="studio-nav__external"
+														/>
+													) : null}
+													{disabled ? (
 														<Badge
 															variant="secondary"
 															className="studio-nav__phase"
@@ -268,8 +407,16 @@ const ConnectedShell = ({
 						))}
 					</SidebarContent>
 					<SidebarFooter className="studio-sidebar__footer">
-						<span>connector {handshake.connectorVersion}</span>
-						<span>api {handshake.apiVersion}</span>
+						<SettingsMenu
+							handshake={handshake}
+							target={session.client.target}
+							theme={theme}
+							onToggleTheme={onToggleTheme}
+							onRefresh={() => {
+								void refetch();
+							}}
+							onUnpair={onUnpair}
+						/>
 					</SidebarFooter>
 				</Sidebar>
 				<SidebarInset className="studio-main">
@@ -286,20 +433,9 @@ const ConnectedShell = ({
 							<span>Search actions</span>
 							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
 						</Button>
+						{/* Environment and versions live in Settings now; a
+						    non-development connector still gets the banner above. */}
 						<div className="studio-header__spacer" />
-						{handshake.readOnly ? (
-							<Badge variant="secondary">read-only</Badge>
-						) : null}
-						<Badge
-							variant={
-								handshake.environment === "production"
-									? "destructive"
-									: "secondary"
-							}
-						>
-							{handshake.environment}
-						</Badge>
-						<ThemeButton theme={theme} onToggle={onToggleTheme} />
 					</header>
 					<main className="studio-content">
 						<Outlet />

@@ -186,6 +186,63 @@ const requireInvoiceApiEvent = (
 	return event;
 };
 
+const invoiceExample = {
+	id: "in_01923f3a-7c2e-7000-8000-000000000040",
+	object: "invoice",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
+	payment_intent_id: null,
+	status: "DRAFT",
+	number: "INV-4A7C2E91",
+	subtotal: 250000,
+	tax: 0,
+	discount: 0,
+	total: 250000,
+	amount_paid: 0,
+	amount_due: 250000,
+	currency: "KES",
+	customer_name: "Amina Wanjiru",
+	customer_email: "amina.wanjiru@example.co.ke",
+	customer_phone: "+254712345678",
+	lines: [
+		{
+			id: "il_41",
+			object: "invoice_item",
+			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+			description: "Growth plan (monthly)",
+			quantity: 1,
+			unit_amount: 250000,
+			amount: 250000,
+			currency: "KES",
+			period: {
+				start: 1756290000,
+				end: 1758968400,
+			},
+			metadata: {},
+			created_at: 1756290000,
+			updated_at: null,
+		},
+	],
+	period: {
+		start: 1756290000,
+		end: 1758968400,
+	},
+	due_date: null,
+	collection_method: "CHARGE_AUTOMATICALLY",
+	auto_advance: true,
+	attempt_count: 0,
+	next_payment_attempt: null,
+	description: "August subscription invoice",
+	metadata: {},
+	created_at: 1756290000,
+	updated_at: null,
+	finalized_at: null,
+	paid_at: null,
+	voided_at: null,
+	marked_uncollectible_at: null,
+};
+
 export const createInvoice = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/invoices",
@@ -199,6 +256,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					body: {} as InvoiceCreateRequest,
 				},
 				openapi: openapi({
+					summary: "Create an invoice",
+					tags: ["Invoices"],
 					description:
 						"Create a new invoice in DRAFT status. Add line items before finalizing.",
 					requestBody: {
@@ -237,6 +296,12 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 									},
 									required: ["customer_id"],
 								},
+								example: {
+									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+									subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+									collection_method: "CHARGE_AUTOMATICALLY",
+									description: "August subscription invoice",
+								},
 							},
 						},
 					},
@@ -247,6 +312,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: invoiceExample,
 								},
 							},
 						},
@@ -490,6 +556,8 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Retrieve an invoice",
+					tags: ["Invoices"],
 					description: "Retrieve an invoice by its ID, including line items.",
 					parameters: [
 						{
@@ -506,6 +574,7 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: invoiceExample,
 								},
 							},
 						},
@@ -598,6 +667,8 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 					body: {} as InvoiceUpdateRequest,
 				},
 				openapi: openapi({
+					summary: "Update an invoice",
+					tags: ["Invoices"],
 					description:
 						"Update an invoice. Only DRAFT invoices can be updated. Once finalized, an invoice is immutable.",
 					parameters: [
@@ -630,6 +701,10 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									description: "August subscription invoice (revised)",
+									auto_advance: true,
+								},
 							},
 						},
 					},
@@ -640,6 +715,11 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										description: "August subscription invoice (revised)",
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -872,6 +952,8 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 					body: {} as InvoiceFinalizeRequest,
 				},
 				openapi: openapi({
+					summary: "Finalize an invoice",
+					tags: ["Invoices"],
 					description:
 						"Finalize a draft invoice. This transitions it to OPEN, assigns an invoice number, calculates totals, and sets the due date. Once finalized, the invoice is immutable.",
 					parameters: [
@@ -895,6 +977,9 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									auto_advance: true,
+								},
 							},
 						},
 					},
@@ -905,6 +990,12 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "OPEN",
+										finalized_at: 1756293600,
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1119,6 +1210,8 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					body: {} as InvoicePayRequest,
 				},
 				openapi: openapi({
+					summary: "Pay an invoice",
+					tags: ["Invoices"],
 					description:
 						"Attempt to pay an open invoice. Triggers an STK push to the customer's payment method.",
 					parameters: [
@@ -1143,6 +1236,9 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										},
 									},
 								},
+								example: {
+									payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
+								},
 							},
 						},
 					},
@@ -1153,6 +1249,17 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "PAID",
+										payment_intent_id:
+											"pi_01923f3a-7c2e-7000-8000-000000000050",
+										amount_paid: 250000,
+										amount_due: 0,
+										finalized_at: 1756290000,
+										paid_at: 1756293600,
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1542,6 +1649,8 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Void an invoice",
+					tags: ["Invoices"],
 					description:
 						"Void an invoice. Only DRAFT and OPEN invoices can be voided. Voiding is permanent and cannot be undone.",
 					parameters: [
@@ -1559,6 +1668,13 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "VOID",
+										finalized_at: 1756290000,
+										voided_at: 1756293600,
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1747,6 +1863,8 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 					body: {},
 				},
 				openapi: openapi({
+					summary: "Mark an invoice uncollectible",
+					tags: ["Invoices"],
 					description:
 						"Mark an open invoice as uncollectible. This is typically used after all payment retry attempts have been exhausted.",
 					parameters: [
@@ -1764,6 +1882,13 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "UNCOLLECTIBLE",
+										finalized_at: 1756290000,
+										marked_uncollectible_at: 1756293600,
+										updated_at: 1756293600,
+									},
 								},
 							},
 						},
@@ -1954,6 +2079,8 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 			query: invoiceListRequestSchema,
 			metadata: {
 				openapi: openapi({
+					summary: "List invoices",
+					tags: ["Invoices"],
 					description:
 						"List invoices, with optional filtering by customer, subscription, and status.",
 					parameters: [
@@ -2020,6 +2147,12 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 											url: { type: "string" },
 										},
 										required: ["object", "data", "has_more", "url"],
+									},
+									example: {
+										object: "list",
+										data: [invoiceExample],
+										has_more: false,
+										url: "/v1/invoices",
 									},
 								},
 							},
