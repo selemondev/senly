@@ -828,6 +828,16 @@ in `workspaces.packages` and filtered in by path
 (`--filter=./packages/studio/reference`) — `--filter=./packages/*` does not
 match a nested path. `bun run build:studio` builds the pair.
 
+Two conditions the shell build has to get right, both silent when wrong:
+`ui/vite.config.ts` resolves `@senly/ui/*` through `dev-source` **only for
+the dev server** — in a build that condition pulls in the package's source
+barrels, whose bare `import "./components/<name>.css"` statements are
+tree-shaken away, and the bundle ships without a single component style; a
+build resolves the published entrypoints instead. And `@senly/ui`'s own
+asset build refuses to run unless `NODE_ENV=production`, because Bun picks
+React's JSX runtime at startup and anything else emits `jsxDEV`, which does
+not exist in a consumer's production React.
+
 **`@senly/core` must be built before the studio suite or the connector
 runs.** `@senly/core/openapi` resolves through the `dev-source` condition
 for tsc but through `packages/senly/dist/api/openapi/generate.js` at
