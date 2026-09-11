@@ -78,20 +78,20 @@ const getSubscriptionSeatApiEventMeta = (
 			}
 		: null;
 
-const getSubscriptionSeatErrorMeta = (error: unknown): SenlyErrorEventMeta => {
-	if (error instanceof ApiError) {
+const getSubscriptionSeatErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
+	if (cause instanceof ApiError) {
 		return {
-			name: error.name,
-			message: error.message,
-			code: error.errorCode,
-			statusCode: Number(error.statusCode),
+			name: cause.name,
+			message: cause.message,
+			code: cause.errorCode,
+			statusCode: Number(cause.statusCode),
 		};
 	}
 
-	if (error instanceof Error) {
+	if (cause instanceof Error) {
 		return {
-			name: error.name,
-			message: error.message,
+			name: cause.name,
+			message: cause.message,
 			code: "INTERNAL_SERVER_ERROR",
 			statusCode: 500,
 		};
@@ -99,7 +99,7 @@ const getSubscriptionSeatErrorMeta = (error: unknown): SenlyErrorEventMeta => {
 
 	return {
 		name: "Error",
-		message: String(error),
+		message: String(cause),
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
 	};
@@ -154,9 +154,9 @@ const ensureSubscriptionSeatable = (subscription: SubscriptionResponse) => {
 // The partial unique index that guarantees at most one live ASSIGNED seat per
 // (subscription_item_id, external_seat_id). A 23505 on this index means the
 // caller tried to assign an external_seat_id that is already assigned.
-const isSeatAlreadyAssignedConflict = (error: unknown): boolean => {
-	if (!(error instanceof Error)) return false;
-	return error.message.includes("subscription_seats_assigned_idx");
+const isSeatAlreadyAssignedConflict = (cause: unknown): boolean => {
+	if (!(cause instanceof Error)) return false;
+	return cause.message.includes("subscription_seats_assigned_idx");
 };
 
 const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {

@@ -91,22 +91,22 @@ export const parseSenderAddress = (
 
 export const createEmailAdapterError = (
 	provider: string,
-	error: unknown,
+	cause: unknown,
 	retryable = true,
 ): never => {
-	if (error instanceof EmailDeliveryError) throw error;
-	if (error instanceof SenlyError) {
-		throw new EmailDeliveryError(error.message, {
+	if (cause instanceof EmailDeliveryError) throw cause;
+	if (cause instanceof SenlyError) {
+		throw new EmailDeliveryError(cause.message, {
 			provider,
 			retryable: false,
-			cause: error,
+			cause,
 		});
 	}
 	const message =
-		error instanceof Error ? error.message : `Unknown ${provider} email error`;
+		cause instanceof Error ? cause.message : `Unknown ${provider} email error`;
 	throw new EmailDeliveryError(message, {
 		provider,
 		retryable,
-		cause: error,
+		cause,
 	});
 };

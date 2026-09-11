@@ -34,12 +34,12 @@ const QUERY_CANCELED = "57014";
  * Translate a driver rejection into a lane error. A cancelled statement is the
  * lane's own timeout firing; everything else is a rejected query.
  */
-export const toDatabaseError = (error: unknown): StudioDatabaseError => {
-	if (error instanceof StudioDatabaseError) return error;
+export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
+	if (cause instanceof StudioDatabaseError) return cause;
 
 	const sqlState =
-		error instanceof Object && "code" in error && typeof error.code === "string"
-			? error.code
+		cause instanceof Object && "code" in cause && typeof cause.code === "string"
+			? cause.code
 			: null;
 	if (sqlState === QUERY_CANCELED) {
 		return new StudioDatabaseError(
@@ -51,7 +51,7 @@ export const toDatabaseError = (error: unknown): StudioDatabaseError => {
 	// First line only: driver messages carry hints, positions and stacks after
 	// it, and none of that belongs on the wire.
 	const raw =
-		error instanceof Error ? error.message : String(error ?? "unknown error");
+		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	return new StudioDatabaseError(
 		"query_failed",
 		raw.split("\n")[0]?.trim() ?? "unknown error",
