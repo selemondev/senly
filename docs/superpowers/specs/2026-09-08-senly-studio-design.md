@@ -203,9 +203,13 @@ above the reference, and **API Reference is last and marked external** —
 it is a documentation surface, not a control-plane page, so following it
 leaves the app. The nav doubles as the roadmap: an item with no surface
 yet renders disabled with its phase number instead of linking to a screen
-that would lie about being implemented; `Overview` and `Database → Tables`
-are the two live entries today. Icons are deliberately absent from the API
-index — sixteen icons in a uniform list read as noise. Settings are not in
+that would lie about being implemented; `Overview`, `API → Customers` and
+`Database → Tables` are the three live in-app entries today, and **API
+Reference is live too** — it carries no phase badge, and `root-layout.tsx`
+resolves its href at render time from the connector's own address plus this
+run's pairing fragment (`${client.target}/reference/#token=…&port=…`),
+opening it in a new tab. Icons are deliberately absent from the API index —
+fifteen icons in a uniform list read as noise. Settings are not in
 the nav list at all: they live behind a gear in its footer (section D).
 
 ### Resource model and pages
@@ -234,6 +238,46 @@ agent entities, audit logs, provider event records (raw).
 Database explorer — but writes there are raw SQL edits against tables,
 visually fenced, while domain pages write through the SDK. The UI states
 which lane you are in.
+
+**As built (2026-09-10) — Phase 2, the read half.** The domain lane ships
+alongside the database lane and never touches SQL: every read goes through
+the booted instance's adapters (`packages/studio/src/lanes/domain/read.ts`),
+preferring a typed `ctx.internalAdapter` method wherever one exists — the
+same code path the public API serves, so Studio cannot disagree with the SDK
+about what a customer is — and falling back to the model-typed
+`adapter.count({ model, where })` only for plain counts, which have no typed
+method. Writes are deliberately not this lane's business: every domain
+mutation has to run through an SDK callable so validation, events, webhook
+fan-out and ledger writes fire, so the route table is GET-only and the
+connector answers `invalid_query` to anything else.
+
+- **Wire contract first**, as in the database lane
+  (`src/lanes/domain/contract.ts`): zod schemas, inferred types and
+  constants only, imported by both the connector routes and the shell.
+  Timestamps cross the wire as ISO 8601 strings (the SDK's own responses
+  carry unix seconds; the lane converts once, at the edge) and money crosses
+  as an integer in the currency's minor unit, always next to the `currency`
+  it belongs to — nothing pre-formatted, nothing scaled.
+- **Routes** (token-guarded, GET only): `/api/studio/domain/overview`,
+  `/api/studio/domain/customers`, `/api/studio/domain/customers/<id>`.
+- **Overview** is a counter dashboard read fresh per request, not a
+  snapshot: `customers`, `products`, `activeSubscriptions`, `openInvoices`,
+  `paymentIntents24h` and `failedWebhooks24h` — the last two over
+  `OVERVIEW_WINDOW_MS` back from the `generatedAt` the response carries, so
+  the window is always measured from a time the UI can see. The shell
+  renders them as six cards above the connector's own handshake facts
+  (`ui/src/routes/overview.tsx`).
+- **Customers** list and detail (`ui/src/routes/customers/`): the list pages
+  through the SDK's own cursors (`startingAfter`/`endingBefore`, mutually
+  exclusive; limit 25 by default, 100 max) and reports `hasMore` from the
+  SDK's over-fetch-by-one verdict — the lane never counts a table to page
+  it. The detail resolves the public `cus_…` id and carries three related
+  lists (subscriptions, payment intents, invoices) capped at ten rows each,
+  newest first, because the detail is a summary and the dedicated list
+  surfaces are the paged explorers. An unknown id answers
+  `unknown_customer`; an instance whose context never booted answers
+  `domain_unavailable` on these routes alone, leaving the rest of the
+  connector up.
 
 ### Webhook semantics (explicit, Stripe-informed)
 
@@ -343,8 +387,9 @@ connector lane, and a standalone documentation SPA.
 the better-call `generator()` already behind the SDK's `/reference` route.
 Reading it (`better-call/dist/openapi.mjs`) disqualified it: it keeps a
 **module-level `paths` accumulator shared across calls**, emits **only GET
-and POST** — silently dropping every PUT/PATCH/DELETE endpoint, ~29 of
-Senly's — **overwrites `paths[path]`** so two methods on one path collide,
+and POST** — silently dropping every PUT/PATCH/DELETE endpoint, exactly 29
+of Senly's 139 documented operations (12 PUT, 3 PATCH, 14 DELETE) —
+**overwrites `paths[path]`** so two methods on one path collide,
 always emits an **empty `components.schemas`** (so every `$ref` in the
 document dangles and renders as a blank schema), tags everything
 **`Default`**, hardcodes `info.title`, and leaves rou3 `:id` syntax in the
@@ -368,6 +413,15 @@ paths. Those are not gaps to work around; each one corrupts the document.
   hoisted into components, and `assertNoDanglingRefs` walks the finished
   document and **fails loudly** rather than shipping a broken schema.
 - `listApiVersions()` reports the registry's versions and the latest.
+
+**What it emits today** (probe over `buildOpenApiDocument` with the same
+four-field stub context `packages/senly/tests/api/openapi/generate.test.ts`
+uses, which reads the real endpoint tree and the real schema registry):
+**86 paths, 139 operations, 16 component schemas and 24 tags** — 63 GET,
+47 POST, 12 PUT, 3 PATCH, 14 DELETE — with every operation carrying
+exactly one tag and a summary, and `assertNoDanglingRefs` walking the
+finished document clean. better-call's generator would have emitted 110 of
+those operations and collapsed the 86 paths into far fewer keys.
 
 **The connector generates in process.** It already holds the booted
 instance, so there is no build step, no artifact to ship, and no way for
@@ -412,12 +466,22 @@ exactly one today (`2026-08-27`). Per-endpoint `sinceVersion` /
 exists**: with one version every gate is a no-op that cannot be tested, and
 the shape of the annotation should be decided against a real deprecation.
 
-**Known gap.** Route metadata was never written for documentation: most
-endpoints carried neither `tags` nor a `summary`, so the first generated
-document grouped operations by path segment and titled them from their
-operation id. A metadata back-fill across the route tree gives every
-endpoint exactly one `tags: ["<Resource>"]` and a short imperative
-`summary`; the generator's derivation stays as the fallback for
+**Route metadata, back-filled.** Route metadata was never written for
+documentation: 142 endpoints carried 127 `openapi()` blocks, **zero** tags
+and **zero** summaries, so the first generated document grouped operations
+by path segment and titled them from their operation id. The back-fill
+across the route tree is **done**: all 142 endpoints now declare exactly
+one `tags: ["<Resource>"]` and a short imperative `summary`, 3 of them are
+`metadata.SERVER_ONLY` and excluded, and none of the 139 that reach the
+document is untagged, multi-tagged or summary-less. 57 media-type `example`
+payloads landed on the high-traffic resources (customers, payment intents,
+subscriptions, invoices, checkout sessions, webhooks) — Kenyan-context,
+integer minor units, ids in the repo's real `<prefix>_<uuidv7>` form —
+which needed one type widening in
+`packages/senly/src/api/utils/openapi.ts` (`SenlyOpenAPIMediaType` carries
+an `example` sibling next to `schema`); the generator deep-clones
+`requestBody`/`responses` wholesale, so they arrive verbatim. The
+generator's first-path-segment derivation stays as the fallback for
 plugin-contributed endpoints.
 
 This doubles as the public docs pipeline later: the same generated
@@ -560,11 +624,13 @@ senly studio [instance-path]  (bin from @senly/studio — the LOCAL CONNECTOR)
   ▼
 Connector — in-process node:http server, free port range 4983-4993
   │  serves: /api/studio/* JSON RPC + SSE, /api/studio/database/* (read),
+  │           /api/studio/domain/{overview,customers,customers/<id>} (read),
   │           /api/studio/reference/{versions,schema} (OpenAPI 3.1 for the
   │           instance's pinned API version, generated in process);
-  │           serves a bundled UI copy as offline fallback
-  │           (studio.senly.app is the primary experience) and the
-  │           reference SPA, unguarded static assets, at /reference/
+  │           serves the shell bundle at / and the reference SPA at
+  │           /reference/ — both unguarded static assets, the offline half
+  │           of "one build, two deployments" (studio.senly.app stays the
+  │           primary experience)
   │  auth: per-session random token (pairing), Origin pinned to
   │        studio.senly.app (+ localhost fallback UI origin), 127.0.0.1 bind
   │  handshake: { connectorVersion, protocolVersion, apiVersion } — the
@@ -592,9 +658,25 @@ the UI updates independently of the installed package (no lockstep
 releases), one URL to bookmark, and the pairing token + origin pinning fix
 what Drizzle shipped open. All data still flows browser ↔ localhost —
 query results, payloads, and logs never transit our servers; the hosted
-page only ships code. The connector additionally serves a bundled copy of
-the same UI at its localhost URL as the offline/fallback path, so a plane
-ride doesn't kill Studio.
+page only ships code.
+
+**As built**, that offline path is the connector's root mount:
+`src/server/shell-bundle.ts` serves `packages/studio/ui/dist` at `/`,
+resolved from `import.meta.url` rather than the cwd (the connector runs in
+the user's project directory). The bundle is built with vite's `base: "./"`
+so one build can also be served from a hosted subpath, so the connector
+injects `<base href="/">` — otherwise `/customers/123` would look for its
+scripts under `/customers/assets/…` and a deep client route would not
+survive a reload. Hashed assets are immutable, `index.html` is `no-store`,
+and an install with no bundle yet gets the environment-banner page with the
+one line that fixes it (`bun run --cwd packages/studio build:ui`) instead
+of a blank 404 — a document request falls back to that page, an asset
+request 404s, because html under a `.js` url is a mime error the browser
+reports instead of the real problem. `/api/**` bottoms out with a JSON 404
+**before** the root mount, so a client fetching a route that does not exist
+never receives a page it cannot parse. Like `/reference/**`, the mount sits
+outside the pairing guard: a browser loading a document cannot attach
+`x-studio-token`.
 
 Boundary rules:
 
@@ -657,8 +739,10 @@ Boundary rules:
 packages/studio          → @senly/studio   (single package, drizzle-kit style)
   src/cli.ts             bin: senly-studio (+ future `senly studio` delegation)
   src/server/            instance resolution, HTTP server, token auth, RPC
-                         routes, static hosting for the reference bundle
-  src/lanes/domain.ts    SDK embedding + internalAdapter reads
+                         routes, static hosting for the shell bundle (/) and
+                         the reference bundle (/reference/)
+  src/lanes/domain/      overview counters + customer reads through
+                         internalAdapter (writes stay on SDK callables)
   src/lanes/database/    introspection + read-only SQL executor (postgres)
   src/lanes/reference/   OpenAPI generation, per-version cache, versions route
   src/lanes/jobs.ts      BullMQ inspection
@@ -699,6 +783,39 @@ Redis is required even though Studio enqueues nothing: `createSenly`
 builds its BullMQ queues on every boot, and studio mode only skips workers
 and repeatable schedulers. `bun run down` removes the containers and keeps
 the named volume, so the seeded data survives a restart.
+
+**Build and deployment (as built).** The shell UI reaches turbo's graph
+through `packages/studio`'s own `"build": "bun run build:ui"`, overridden
+in `turbo.json` as `@senly/studio#build` because its output is
+`ui/dist/**` rather than the base task's `dist/**`. That override also
+`dependsOn` `@senly/studio-reference#build`: `src/server/static.ts`
+resolves the reference bundle relative to its own module, so a built
+`@senly/studio` shipped without `reference/dist` is incomplete. The
+reference app is only reachable from the root `build` because it is listed
+in `workspaces.packages` and filtered in by path
+(`--filter=./packages/studio/reference`) — `--filter=./packages/*` does not
+match a nested path. `bun run build:studio` builds the pair.
+
+**`@senly/core` must be built before the studio suite or the connector
+runs.** `@senly/core/openapi` resolves through the `dev-source` condition
+for tsc but through `packages/senly/dist/api/openapi/generate.js` at
+runtime, so a fresh checkout that skips the build fails with a
+module-not-found on the reference route alone — exactly the failure nobody
+attributes correctly. Two things encode the ordering: `turbo.json`'s
+`test` task carries `dependsOn: ["^build"]`, and `.github/workflows/ci.yml`
+runs `bun run build` before `bun run test`. The root `test` script stays a
+single `vitest run` across every package rather than a turbo fan-out —
+splitting it would fragment the suite — so the dependency only applies to
+`turbo run test`, which is what a local cold run uses.
+
+The hosted half is a Cloudflare assets-only Worker:
+`packages/studio/wrangler.jsonc` publishes `ui/dist` at `studio.senly.app`
+with `not_found_handling: "single-page-application"` and **no `main`** —
+there is no server-side code, because the dashboard talks to the user's
+local connector straight from the browser — and
+`.github/workflows/deploy-studio-ui.yml` deploys it on pushes to `main`
+plus `workflow_dispatch` (gated on the ref, so a dispatch aimed elsewhere
+cannot ship), with every action pinned by SHA.
 
 ---
 
@@ -829,12 +946,47 @@ guard, port range, handshake, shell). The order after it changed: the
 no domain-lane decisions and it is what makes the fixture app worth
 booting; the **API Reference** shipped alongside it rather than at Phase 9,
 because the generator it needs turned out to be a Senly-owned component
-(section C) that the rest of the docs story depends on. Phases 2-6 — the
-domain lane, its writes, and the jobs inspector — are still ahead, and the
-nav renders them as disabled entries carrying their phase number. The
-reference's remaining work (per-endpoint version gating, search over
-operations, the hosted publish path) is planned in
+(section C) that the rest of the docs story depends on. **Phase 2's read
+half then shipped**: the domain lane's overview counters and the Customers
+list/detail, reading through `internalAdapter`, with writes still reserved
+for SDK callables (section C). Phase 2's writes and Phases 3-6 — the rest
+of the resource pages, the event/log tails, and the jobs inspector — are
+still ahead, and the nav renders them as disabled entries carrying their
+phase number. The reference's remaining work (per-endpoint version gating,
+search over operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
+
+**Four real defects surfaced along the way**, all fixed:
+
+- **The `like()` emitter described a predicate nobody wrote**
+  (`packages/schema/src/engine/generators/sql.ts`). It escaped the author's
+  LIKE pattern and wrapped it in `%…%`, so `table.url.like("https://%")`
+  compiled to `"url" like '%https://!%%' escape '!'` — "contains the
+  literal substring `https://%`", which no URL satisfies. The pattern is
+  emitted verbatim now, with no `ESCAPE` clause; `matches` still escapes,
+  because it lowers a regex literal. The committed Postgres DDL
+  (`packages/senly/tests/support/schema.pg.sql`) moved exactly one line and
+  now agrees with the drizzle artifact, which had always carried the
+  intended form.
+- **The two checkout retrieve operations had their response `$ref`s
+  swapped** (`packages/senly/src/api/routes/checkout-sessions/index.ts`):
+  `GET /checkout/sessions/:id` documented the public projection while its
+  handler returns the full session, and `GET
+/checkout/sessions/public/:token` the reverse. Each now names the schema
+  its handler returns, with the examples swapped to match.
+- **The invoice example shipped a line-item id the API always rejects**
+  (`routes/invoices/index.ts`): `il_01923f3a-…` for the codebase's one
+  numeric-id resource, whose params schema is `/^il_[1-9]\d*$/`. It reads
+  `il_41` now, so a developer copying it into
+  `GET /invoice_line_items/{id}` gets a row instead of a 400.
+- **Switching tables painted the previous table's rows under the new
+  table's header** (`packages/studio/ui/src/routes/database/table.tsx`):
+  `keepPreviousData` handed back the previous `RowsPage` while the new one
+  loaded, so columns, rows and the row-gutter offset came from one table
+  while types, PK and FK flags came from another. The page now has to
+  identify itself (`rows.data.table === table && rows.data.schema ===
+search.schema`) before it renders, and the skeleton covers the stale
+  window instead of a false "no rows" state.
 
 ---
 
