@@ -8,8 +8,8 @@ import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contra
 
 /**
  * The customers list keeps its whole state in the URL: the page size, the
- * cursor it is sitting on, the trail it took to get there, and the filter it
- * was reached by. A shared link reproduces the exact page, and a reload does
+ * cursor it is sitting on, the trail it took to get there, and the term it
+ * was searched by. A shared link reproduces the exact page, and a reload does
  * not throw the reader back to the first page.
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
@@ -56,16 +56,45 @@ export const customersSearchSchema = z.object({
 	 * newer than this id", which is a filter, not a previous page.
 	 */
 	starting_after: z.string().min(1).optional().catch(undefined),
-	email: z.string().optional().catch(undefined),
-	phone: z.string().optional().catch(undefined),
+	/**
+	 * One search term for both identity lanes the list can filter on; which
+	 * lane it becomes is decided by {@link customerSearchFilter}.
+	 */
+	q: z.string().optional().catch(undefined),
 });
 
 export type CustomersSearch = z.infer<typeof customersSearchSchema>;
 
-/** The search a customers link starts from: newest page, no filter. */
+/** The search a customers link starts from: newest page, no search term. */
 export const initialCustomersSearch: CustomersSearch = {
 	limit: CUSTOMERS_LIMIT_DEFAULT,
 	trail: [],
+};
+
+/** The identity lanes the list can filter on, as the wire query names them. */
+export type CustomerSearchFilter = Pick<
+	CustomerListQueryInput,
+	"email" | "phone"
+>;
+
+/**
+ * Decide which of the lane's two identity filters a typed term means.
+ *
+ * The lane filters on `email` or `phone` — separate columns, no combined
+ * search — but a reader looking for a person types what they have, not which
+ * column it lives in. A phone number is the recognisable shape: it either
+ * starts with a `+` (E.164, the form the seeder and the SDK store) or it is
+ * nothing but digits. Anything else, including a term too ambiguous to call,
+ * goes to `email`: that is the field almost every customer has.
+ *
+ * Both filters match exactly, so this is a lookup, not a fuzzy search — the
+ * list's empty state has to say so.
+ */
+export const customerSearchFilter = (term: string): CustomerSearchFilter => {
+	const trimmed = term.trim();
+	if (trimmed === "") return {};
+	const isPhone = trimmed.startsWith("+") || /^\d+$/.test(trimmed);
+	return isPhone ? { phone: trimmed } : { email: trimmed };
 };
 
 /** Turn the validated search into the wire query the lane's list route reads. */
@@ -75,8 +104,7 @@ export const customerQueryFromSearch = (
 	limit: search.limit,
 	startingAfter: search.starting_after,
 	endingBefore: search.ending_before,
-	// An empty filter box is no filter: the lane's schema rejects `""`, and
+	// An empty search box is no filter: the lane's schema rejects `""`, and
 	// sending it would turn a cleared box into an invalid_query.
-	email: search.email === "" ? undefined : search.email,
-	phone: search.phone === "" ? undefined : search.phone,
+	...customerSearchFilter(search.q ?? ""),
 });
