@@ -157,10 +157,13 @@ export const rowsPageSchema = z.object({
 	schema: z.string(),
 	columns: z.array(z.string()),
 	rows: z.array(z.array(cellValueSchema)),
+	/**
+	 * The page size the lane actually applied. `rowsQuerySchema` caps the
+	 * requested limit at `ROWS_LIMIT_MAX`, so an over-max request is an
+	 * `invalid_query` 400 rather than a silently shortened page.
+	 */
 	limit: z.number().int(),
 	offset: z.number().int(),
-	/** Set when the client asked for more rows than the lane allows. */
-	limitClamped: z.boolean(),
 	tookMs: z.number(),
 });
 export type RowsPage = z.infer<typeof rowsPageSchema>;
