@@ -348,37 +348,25 @@ const SettingsMenu = ({
 
 			<SettingLinkRow
 				label="Appearance"
-				description="Theme used across Studio"
+				description="Light or dark"
 				onOpen={onOpenPersonalization}
 			/>
 
 			<Separator />
 
+			{/* The instance is the sidebar's own header and the environment has
+			    its own banner on anything but development, so what is left here
+			    is the connection itself. Read-only rides on the connector,
+			    which is the thing refusing the writes. */}
 			<dl className="studio-settings__facts">
 				<div>
-					<dt>Instance</dt>
-					<dd>{handshake.appName}</dd>
-				</div>
-				<div>
-					<dt>Environment</dt>
+					<dt>Connector</dt>
 					<dd>
-						<Badge
-							variant={
-								handshake.environment === "production"
-									? "destructive"
-									: "secondary"
-							}
-						>
-							{handshake.environment}
-						</Badge>
+						{target}
 						{handshake.readOnly ? (
 							<Badge variant="secondary">read-only</Badge>
 						) : null}
 					</dd>
-				</div>
-				<div>
-					<dt>Connector</dt>
-					<dd>{target}</dd>
 				</div>
 				<div>
 					<dt>Versions</dt>
