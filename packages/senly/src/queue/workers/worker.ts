@@ -375,7 +375,7 @@ export const handlePaymentInitiation = async (
 		await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
 			provider_transaction_id: stkResult.CheckoutRequestID,
 			provider_metadata: {
-				...((paymentIntent.provider_metadata as Record<string, unknown>) ?? {}),
+				...(paymentIntent.provider_metadata as Record<string, unknown>),
 				merchant_request_id: stkResult.MerchantRequestID,
 				checkout_request_id: stkResult.CheckoutRequestID,
 			},
@@ -409,8 +409,7 @@ export const handlePaymentInitiation = async (
 					timestamp: new Date().toISOString(),
 				},
 				provider_metadata: {
-					...((paymentIntent.provider_metadata as Record<string, unknown>) ??
-						{}),
+					...(paymentIntent.provider_metadata as Record<string, unknown>),
 					initiation_outcome: "unknown",
 					resolution: outcomeUnknownResolution,
 				},
@@ -1612,8 +1611,8 @@ export const markRefundInitiationFailed = async (
 					failed_at: new Date(),
 					failure_reason: failureReason,
 					provider_metadata: {
-						...((refund.provider_metadata as Record<string, unknown>) ?? {}),
-						...(extraMetadata ?? {}),
+						...(refund.provider_metadata as Record<string, unknown>),
+						...extraMetadata,
 					},
 				},
 			),
@@ -1731,7 +1730,7 @@ export const handleRefundInitiation = async (
 				? { provider_reference: ack.originatorConversationId }
 				: {}),
 			provider_metadata: {
-				...((refund.provider_metadata as Record<string, unknown>) ?? {}),
+				...(refund.provider_metadata as Record<string, unknown>),
 				originator_conversation_id: ack.originatorConversationId,
 				conversation_id: ack.conversationId,
 				reversal_ack: ack.raw,
@@ -1749,7 +1748,7 @@ export const handleRefundInitiation = async (
 				failure_reason:
 					"Reversal outcome unknown: acknowledgement not received.",
 				provider_metadata: {
-					...((refund.provider_metadata as Record<string, unknown>) ?? {}),
+					...(refund.provider_metadata as Record<string, unknown>),
 					initiation_outcome: "unknown",
 					resolution: outcomeUnknownResolution,
 				},
@@ -1821,8 +1820,7 @@ const handleRefundResultDurable = async (
 										}
 									: { failed_at: new Date(), failure_reason: failureReason }),
 								provider_metadata: {
-									...((refund.provider_metadata as Record<string, unknown>) ??
-										{}),
+									...(refund.provider_metadata as Record<string, unknown>),
 									reversal_result: data.raw_callback,
 									reversal_result_code: data.result_code,
 									reversal_result_desc: data.result_description,
