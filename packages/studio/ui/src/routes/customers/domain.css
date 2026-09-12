@@ -815,22 +815,6 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.customer-sheet__section-hint {
-	margin: 0;
-	max-width: 52ch;
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-/*
- * A hint belongs to the title above it, so it sits closer to that than to
- * the fields below.
- */
-.customer-sheet__section-title + .customer-sheet__section-hint {
-	margin-top: -6px;
-}
-
 /*
  * One field per row, at every width. A form read top to bottom has one
  * reading order; two columns give it two, and the reader has to decide which
@@ -987,14 +971,6 @@
 	height: 1.75rem;
 	padding-inline: 0.625rem;
 	font-size: var(--senly-text-sm, 0.75rem);
-}
-
-.customer-sheet__meta-empty {
-	margin: 0;
-	max-width: 52ch;
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 @media (prefers-reduced-motion: reduce) {
