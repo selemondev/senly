@@ -8,10 +8,11 @@
  *    the same code path the public API serves, so studio cannot disagree with
  *    the SDK about what a customer is. Plain counts have no typed method, so
  *    they fall back to the model-typed `adapter.count({ model, where })`.
- * 2. Writes are not this lane's business at all. Every domain mutation has to
- *    run through an SDK callable so validation, events, webhook fan-out and
- *    ledger writes fire; a lane that wrote through the adapter would silently
- *    skip all four.
+ * 2. Writes do not go through the adapter either, and for a stronger reason:
+ *    a mutation has to fire validation, the event, the audit row and the
+ *    webhook fan-out, and only the SDK's own endpoint does all four. They live
+ *    in `write.ts`, which invokes `senly.$api.customers.*` — the same endpoint
+ *    the http router serves — and never touches the members declared here.
  *
  * The context is described structurally — only the members the lane actually
  * calls — so studio never re-declares the shape of a `PaymentContext` and an
@@ -59,7 +60,7 @@ export type DomainWhere = {
 };
 
 /** A customer as the SDK returns it. Timestamps are unix seconds. */
-type SdkCustomer = {
+export type SdkCustomer = {
 	id: string;
 	email: string | null;
 	phone_number: string | null;

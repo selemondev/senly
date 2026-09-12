@@ -11,12 +11,20 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy, ExternalLink } from "lucide-react";
+import {
+	ArrowLeft,
+	Check,
+	Copy,
+	ExternalLink,
+	Pencil,
+	Trash2,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
 import { useCustomer } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { useDomainClient } from "./client";
 
@@ -31,6 +39,7 @@ import {
 	statusTone,
 } from "./format";
 import { initialCustomersSearch } from "./search";
+import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
 const route = getRouteApi("/customers/$id");
 
@@ -269,8 +278,17 @@ const RelatedCard = ({
 
 export const CustomerDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
+	const navigate = route.useNavigate();
 	const client = useDomainClient();
-	const detail = useCustomer(client, id);
+	const { handshake } = useConnection();
+	// Once the delete lands, this page's read is switched off before the
+	// invalidation reaches it: a disabled query is marked stale without being
+	// refetched, so the reader never sees a flash of "No such customer" on
+	// their way back to the list.
+	const [deleted, setDeleted] = useState(false);
+	const detail = useCustomer(client, id, !deleted);
+	const [editing, setEditing] = useState(false);
+	const [removing, setRemoving] = useState(false);
 
 	const back = (
 		<Link
@@ -356,24 +374,54 @@ export const CustomerDetailPage = (): ReactElement => {
 						>{`Customer since ${formatDate(customer.createdAt)}`}</span>
 					</div>
 				</div>
-				<Link
-					to="/database/$table"
-					params={{ table: "customers" }}
-					search={{
-						...initialTableSearch("public"),
-						filter: [
-							encodeFilter({
-								column: "id",
-								operator: "eq",
-								value: physicalId(customer.id),
-							}),
-						],
-					}}
-					className="domain-detail__database"
-				>
-					Open in database
-					<ExternalLink size={12} aria-hidden="true" />
-				</Link>
+				<div className="domain-detail__actions">
+					<Link
+						to="/database/$table"
+						params={{ table: "customers" }}
+						search={{
+							...initialTableSearch("public"),
+							filter: [
+								encodeFilter({
+									column: "id",
+									operator: "eq",
+									value: physicalId(customer.id),
+								}),
+							],
+						}}
+						className="domain-detail__database"
+					>
+						Open in database
+						<ExternalLink size={12} aria-hidden="true" />
+					</Link>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={handshake.readOnly}
+						aria-label={
+							handshake.readOnly
+								? "Edit — unavailable, this connector is read-only"
+								: "Edit"
+						}
+						onClick={() => setEditing(true)}
+					>
+						<Pencil size={13} aria-hidden="true" />
+						Edit
+					</Button>
+					<Button
+						variant="destructive"
+						size="sm"
+						disabled={handshake.readOnly}
+						aria-label={
+							handshake.readOnly
+								? "Delete — unavailable, this connector is read-only"
+								: "Delete"
+						}
+						onClick={() => setRemoving(true)}
+					>
+						<Trash2 size={13} aria-hidden="true" />
+						Delete
+					</Button>
+				</div>
 			</div>
 
 			<Card className="domain-panel">
@@ -528,6 +576,20 @@ export const CustomerDetailPage = (): ReactElement => {
 					</TableRow>
 				))}
 			</RelatedCard>
+			<CustomerEditDialog
+				customer={customer}
+				open={editing}
+				onOpenChange={setEditing}
+			/>
+			<CustomerDeleteDialog
+				customer={customer}
+				open={removing}
+				onOpenChange={setRemoving}
+				onDeleted={() => {
+					setDeleted(true);
+					void navigate({ to: "/customers", search: initialCustomersSearch });
+				}}
+			/>
 		</div>
 	);
 };

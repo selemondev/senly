@@ -697,6 +697,14 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 	} as const;
 };
 
+/**
+ * The endpoint tree `createEndpointTree` builds: every built-in route keyed by
+ * its namespace, with each leaf's own schemas and middleware chain. Named here,
+ * at the module that owns the value, so consumers type against this contract
+ * instead of reaching through `typeof createEndpointTree`.
+ */
+export type SenlyEndpointTree = ReturnType<typeof createEndpointTree>;
+
 const flattenEndpoints = (
 	obj: Record<string, unknown>,
 	prefix = "",
