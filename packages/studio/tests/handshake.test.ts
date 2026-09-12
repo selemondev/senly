@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { buildHandshake, resolveEnvironment } from "../src/server/handshake";
+
+describe("resolveEnvironment", () => {
+	it("recognises the three environments node actually sets", () => {
+		expect(resolveEnvironment("development")).toBe("development");
+		expect(resolveEnvironment("test")).toBe("test");
+		expect(resolveEnvironment("production")).toBe("production");
+	});
+
+	it("treats an absent or blank NODE_ENV as development", () => {
+		expect(resolveEnvironment(undefined)).toBe("development");
+		expect(resolveEnvironment("")).toBe("development");
+		expect(resolveEnvironment("  ")).toBe("development");
+	});
+
+	it("refuses to guess at anything else", () => {
+		expect(resolveEnvironment("staging")).toBe("unknown");
+		expect(resolveEnvironment("prodution")).toBe("unknown");
+		expect(resolveEnvironment("Development")).toBe("unknown");
+	});
+});
+
+describe("buildHandshake", () => {
+	it("reports an unclassifiable environment as the strictest one", () => {
+		const handshake = buildHandshake({
+			connectorVersion: "0.0.0",
+			apiVersion: "2026-08-27",
+			appName: "handshake-test",
+			nodeEnv: "staging",
+			readOnly: true,
+		});
+		expect(handshake.environment).toBe("production");
+	});
+
+	it("passes the three known environments through", () => {
+		const of = (nodeEnv: string | undefined) =>
+			buildHandshake({
+				connectorVersion: "0.0.0",
+				apiVersion: "2026-08-27",
+				appName: "handshake-test",
+				nodeEnv,
+				readOnly: false,
+			}).environment;
+		expect(of("development")).toBe("development");
+		expect(of("test")).toBe("test");
+		expect(of("production")).toBe("production");
+		expect(of(undefined)).toBe("development");
+	});
+});
