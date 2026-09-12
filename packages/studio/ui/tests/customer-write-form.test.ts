@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
 import {
 	confirmationMatches,
+	customerEditForm,
 	customerFormValues,
 	customerUpdatePatch,
 	deleteConfirmationTarget,
+	editCustomerField,
 	EMPTY_CUSTOMER_FORM,
 	validateCustomerCreate,
+} from "../src/routes/customers/write-form";
+import type {
+	CustomerEditForm,
+	CustomerFormValues,
 } from "../src/routes/customers/write-form";
 
 const EMAIL = "ruth.tumbo37@mailbox.test";
@@ -61,48 +67,54 @@ describe("validateCustomerCreate", () => {
 	});
 });
 
+/** The form as it stands after the reader opens it and types in one box. */
+const typed = (
+	field: keyof CustomerFormValues,
+	value: string,
+): CustomerEditForm =>
+	editCustomerField(customerEditForm(CUSTOMER), field, value);
+
 describe("customerUpdatePatch", () => {
 	it("has nothing to send when nothing was touched", () => {
-		expect(customerUpdatePatch(CUSTOMER, customerFormValues(CUSTOMER))).toEqual(
-			{
-				state: "unchanged",
-			},
-		);
+		expect(customerUpdatePatch(customerEditForm(CUSTOMER))).toEqual({
+			state: "unchanged",
+		});
 	});
 
 	it("sends only the fields that changed", () => {
-		expect(
-			customerUpdatePatch(CUSTOMER, {
-				...customerFormValues(CUSTOMER),
-				last_name: "Tumbo-Odhiambo",
-			}),
-		).toEqual({
+		expect(customerUpdatePatch(typed("last_name", "Tumbo-Odhiambo"))).toEqual({
 			state: "ready",
 			input: { last_name: "Tumbo-Odhiambo" },
 		});
 	});
 
 	it("unsets external_id with null, the one field the api can clear", () => {
-		expect(
-			customerUpdatePatch(CUSTOMER, {
-				...customerFormValues(CUSTOMER),
-				external_id: "  ",
-			}),
-		).toEqual({ state: "ready", input: { external_id: null } });
+		expect(customerUpdatePatch(typed("external_id", "  "))).toEqual({
+			state: "ready",
+			input: { external_id: null },
+		});
 	});
 
 	it("refuses to blank a field the api cannot unset", () => {
 		// `customerUpdateSchema` declares email optional, not nullable — an
 		// empty string would be rejected by the callable, and dropping it
 		// silently would tell the reader a clear succeeded when it never ran.
-		expect(
-			customerUpdatePatch(CUSTOMER, {
-				...customerFormValues(CUSTOMER),
-				email: "",
-			}),
-		).toMatchObject({
+		expect(customerUpdatePatch(typed("email", ""))).toMatchObject({
 			state: "invalid",
 			errors: { email: expect.any(String) },
+		});
+	});
+
+	it("measures the patch against what the reader was shown, not the live row", () => {
+		// The dialog stays mounted across refetches, so the row can change
+		// underneath it. Typing moves the boxes and leaves the opening snapshot
+		// alone, so an external write to last_name cannot come back as a
+		// reversion attached to an edit of the email.
+		const form = typed("email", "ruth.tumbo@work.test");
+		expect(form.shown).toEqual(customerFormValues(CUSTOMER));
+		expect(customerUpdatePatch(form)).toEqual({
+			state: "ready",
+			input: { email: "ruth.tumbo@work.test" },
 		});
 	});
 });
