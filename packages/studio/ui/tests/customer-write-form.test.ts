@@ -158,13 +158,31 @@ const created = (metadata: MetadataRow[]) =>
 		metadata,
 	});
 
+/** The same sheet, with the metadata section as the reader left it. */
+const withMetadata = (
+	form: CustomerEditForm,
+	rows: MetadataRow[],
+): CustomerEditForm => ({
+	shown: form.shown,
+	values: { ...form.values, metadata: rows },
+});
+
 /** The edit sheet as opened on the detail read, with its rows replaced. */
-const withRows = (rows: MetadataRow[]): CustomerEditForm => {
-	const form = customerEditForm(DETAILED);
-	return { shown: form.shown, values: { ...form.values, metadata: rows } };
-};
+const withRows = (rows: MetadataRow[]): CustomerEditForm =>
+	withMetadata(customerEditForm(DETAILED), rows);
 
 const OPENED_ROWS = customerEditForm(DETAILED).values.metadata;
+
+/**
+ * A customer whose column holds a key the form has no way to type: `""` is a
+ * key `metadataSchema` accepts and jsonb stores.
+ */
+const UNLABELLED = {
+	...CUSTOMER,
+	metadata: { "": "unlabelled", tier: "gold" },
+};
+
+const UNLABELLED_ROWS = customerEditForm(UNLABELLED).values.metadata;
 
 describe("metadata rows", () => {
 	it("reads a bag into one row per entry, in stored order", () => {
@@ -215,6 +233,22 @@ describe("metadata rows", () => {
 			state: "ready",
 			input: { metadata: stored },
 		});
+	});
+
+	it("quotes a value that is not one line, since the box holds one line", () => {
+		// The row is a single-line input, which strips line breaks out of the
+		// text it is given: shown raw, a two-line value would read as one line
+		// and the reader's first keystroke in the box would save it that way.
+		const stored = { note: "a\nb", wrapped: "a\r\nb" };
+		const rows = metadataRows(stored);
+		expect(rows.map((row) => row.value)).toEqual(['"a\\nb"', '"a\\r\\nb"']);
+		expect(created(rows)).toMatchObject({
+			state: "ready",
+			input: { metadata: stored },
+		});
+		expect(
+			customerUpdatePatch(customerEditForm({ ...CUSTOMER, metadata: stored })),
+		).toEqual({ state: "unchanged" });
 	});
 
 	it("shows no rows for a column that is not a bag", () => {
@@ -351,6 +385,69 @@ describe("metadata an update sends", () => {
 		).toEqual({
 			state: "invalid",
 			errors: { metadataRows: { "3": expect.any(String) } },
+		});
+	});
+
+	it("saves another field when the column holds a key nobody could type", () => {
+		// The row `""` opens is storage's, not a mistake the reader made, so it
+		// cannot stand between them and the box they did type in — and renaming
+		// a customer still must not rewrite their bag.
+		expect(
+			customerUpdatePatch(
+				editCustomerField(customerEditForm(UNLABELLED), "first_name", "Ruthie"),
+			),
+		).toEqual({ state: "ready", input: { first_name: "Ruthie" } });
+	});
+
+	it("removes that key from the column when the reader removes its row", () => {
+		// The sheet promises a key removed here is removed from the customer,
+		// and the adapter assigns the column, so the patch carries the whole
+		// bag without it rather than leaving the entry where it was.
+		expect(
+			customerUpdatePatch(
+				withMetadata(
+					customerEditForm(UNLABELLED),
+					removeMetadataRow(UNLABELLED_ROWS, "0"),
+				),
+			),
+		).toEqual({ state: "ready", input: { metadata: { tier: "gold" } } });
+	});
+
+	it("keeps that key when the bag is rewritten for another reason", () => {
+		expect(
+			customerUpdatePatch(
+				withMetadata(
+					customerEditForm(UNLABELLED),
+					editMetadataRow(addMetadataRow(UNLABELLED_ROWS), "2", {
+						key: "channel",
+						value: "ussd",
+					}),
+				),
+			),
+		).toEqual({
+			state: "ready",
+			input: {
+				metadata: { "": "unlabelled", tier: "gold", channel: "ussd" },
+			},
+		});
+	});
+
+	it("still names a new row with a value and no key, empty key or not", () => {
+		// The exemption belongs to the row storage opened, at the id it opened
+		// it at. A row the reader added is theirs, and a value with no key
+		// cannot be sent whatever the column already holds.
+		expect(
+			customerUpdatePatch(
+				withMetadata(
+					customerEditForm(UNLABELLED),
+					editMetadataRow(addMetadataRow(UNLABELLED_ROWS), "2", {
+						value: "ussd",
+					}),
+				),
+			),
+		).toEqual({
+			state: "invalid",
+			errors: { metadataRows: { "2": expect.any(String) } },
 		});
 	});
 });
