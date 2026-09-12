@@ -259,9 +259,11 @@
       },
       "devDependencies": {
         "@electric-sql/pglite": "^0.5.8",
+        "@senly/redis": "workspace:*",
         "@types/react": "^19",
         "@types/react-dom": "^19",
         "@vitejs/plugin-react": "^4.4.1",
+        "ioredis": "^5.10.1",
         "typescript": "7.0.2",
         "vite": "^6.3.5",
         "vitest": "^4.1.11",
