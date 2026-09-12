@@ -7,7 +7,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
@@ -60,28 +59,6 @@ import type {
  * header both hold, plus the metadata only the detail read carries.
  */
 type EditableCustomer = CustomerSummary & { metadata?: unknown };
-
-/**
- * The spec's "domain operation" marker.
- *
- * It sits in the write surface rather than on the button that opens it: the
- * reader needs to know what a write *does* at the moment they confirm it,
- * and a badge glued to a toolbar button is decoration. The database lane
- * ships no write affordance to contrast with — its executor runs every
- * statement in a read-only transaction — so the marker's job is to say that
- * this button is not a raw write, which is exactly the confusion the detail
- * page's "Open in database" link invites.
- */
-export const DomainOperation = ({ call }: { call: string }): ReactElement => (
-	<div className="domain-write__lane">
-		<Badge variant="outline">Domain operation</Badge>
-		<span className="domain-write__lane-note">
-			Runs <code>{call}</code> — the same call your API serves, so validation,
-			events, webhooks and ledger writes all fire. This is not a raw database
-			write.
-		</span>
-	</div>
-);
 
 /**
  * The one country code the schema accepts: `/^\+254\d{9}$/`. It is furniture
@@ -350,7 +327,6 @@ const PhoneField = ({
  */
 const CustomerSheetBody = ({
 	bodyRef,
-	call,
 	values,
 	errors,
 	disabled,
@@ -358,7 +334,6 @@ const CustomerSheetBody = ({
 	onMetadata,
 }: {
 	bodyRef: RefObject<HTMLDivElement | null>;
-	call: string;
 	values: CustomerFormValues;
 	errors: CustomerFormErrors;
 	disabled: boolean;
@@ -434,8 +409,6 @@ const CustomerSheetBody = ({
 				onMetadata={onMetadata}
 			/>
 		</div>
-
-		<DomainOperation call={call} />
 	</div>
 );
 
@@ -548,7 +521,6 @@ export const CustomerCreateDialog = ({
 				</SheetHeader>
 				<CustomerSheetBody
 					bodyRef={body}
-					call="senly.customers.create()"
 					values={values}
 					errors={errors}
 					disabled={create.isPending}
@@ -661,7 +633,6 @@ export const CustomerEditDialog = ({
 				</SheetHeader>
 				<CustomerSheetBody
 					bodyRef={body}
-					call="senly.customers.update()"
 					values={form.values}
 					errors={errors}
 					disabled={update.isPending}
@@ -739,7 +710,6 @@ export const CustomerDeleteDialog = ({
 						{`Deleting ${customerName(customer)} marks them deleted on this instance. Subscriptions and invoices they own are not removed.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
-				<DomainOperation call="senly.customers.delete()" />
 				<Field name="confirmation">
 					<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
 					<FieldControl

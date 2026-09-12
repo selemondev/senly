@@ -714,27 +714,6 @@
 	width: min(30rem, calc(100vw - 32px));
 }
 
-/*
- * The lane marker. Quiet enough to read as provenance rather than a warning:
- * the write it describes is the correct one, and a loud badge would suggest
- * otherwise.
- */
-.domain-write__lane {
-	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-	padding: 8px 10px;
-	border: 1px solid var(--senly-color-border, #e4e4e9);
-	border-radius: var(--senly-radius-sm, 6px);
-	background: var(--senly-color-muted, #f6f6f8);
-}
-
-.domain-write__lane-note {
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-base, 1.125rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
 /* --- customer write sheet ------------------------------------------------- */
 
 /*
@@ -750,7 +729,7 @@
 .customer-sheet {
 	gap: 0;
 	padding: 0;
-	width: min(38rem, calc(100vw - 3rem));
+	width: min(27rem, calc(100vw - 3rem));
 	overflow: hidden;
 }
 
