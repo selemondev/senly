@@ -695,3 +695,52 @@
 	background: rgb(248 113 113 / 16%);
 	color: #f87171;
 }
+
+/*
+ * The write affordances. The detail header's actions share one row with the
+ * cross-lane link so the reader sees "leave this lane" and "act in this lane"
+ * as one set of choices, told apart by weight rather than position.
+ */
+.domain-detail__actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.domain-write {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	width: min(30rem, calc(100vw - 32px));
+}
+
+/*
+ * The lane marker. Quiet enough to read as provenance rather than a warning:
+ * the write it describes is the correct one, and a loud badge would suggest
+ * otherwise.
+ */
+.domain-write__lane {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--senly-color-border, #e4e4e9);
+	border-radius: var(--senly-radius-sm, 6px);
+	background: var(--senly-color-muted, #f6f6f8);
+}
+
+.domain-write__lane-note {
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-base, 1.125rem);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.domain-write__fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.domain-write__fields > :nth-child(5) {
+	grid-column: 1 / -1;
+}

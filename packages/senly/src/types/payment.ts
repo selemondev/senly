@@ -5,7 +5,8 @@ import type { StrictEndpoint } from "better-call";
 import type z from "zod";
 import type { ZodType } from "zod";
 
-import type { createEndpointTree } from "../api";
+import type { SenlyEndpointTree } from "../api";
+import type { WrappedPaymentEndpoints } from "../api/payment-endpoints";
 import type { PluginNamespacesFromPlugins } from "../plugins/types";
 import type { PaymentContext } from "./context";
 import type { SenlyOptions } from "./init";
@@ -39,6 +40,20 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	 * `SENLY_INTROSPECT` without booting Redis or the database.
 	 */
 	$schema: SchemaInput;
+	/**
+	 * The endpoint tree exactly as the HTTP router serves it: every route's
+	 * own middleware chain and schemas, over this instance's context — the
+	 * value `getEndpoints` builds and `wrapEndpoints` then flattens onto the
+	 * top level of this object.
+	 *
+	 * Use it when a call needs more than a body: the flattened top-level
+	 * callables (`senly.customers.update(...)`) forward only `body`/`query`
+	 * and therefore cannot address a `:id` route. These take the full input
+	 * context — `{ body, query, params, headers, asResponse }` — so
+	 * `senly.$api.customers.update({ params: { id }, body })` runs the same
+	 * handler `PUT /customers/:id` runs, in process.
+	 */
+	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
-} & FlattenEndpoint<ReturnType<typeof createEndpointTree>> &
+} & FlattenEndpoint<SenlyEndpointTree> &
 	PluginNamespacesFromPlugins<Options["plugins"]>;

@@ -323,6 +323,11 @@ export const initSenly = <Options extends SenlyOptions>(
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
 		$queues: senlyContext.then((ctx) => ctx.internalQueues),
 		$schema,
+		// The same tree `wrapEndpoints` flattens below — published so a caller
+		// holding this instance can address a `:id` route. Building a second
+		// tree instead would mean a second rate-limiter facade and a surface
+		// that can drift from the one the router serves.
+		$api: api,
 		logger,
 		...wrappedApi,
 		...pluginNamespaces,

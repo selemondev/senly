@@ -21,6 +21,7 @@ import {
 } from "../lanes/database/errors";
 import type { DomainRoute } from "../lanes/domain";
 import { DOMAIN_LANE_BASE, matchDomainRoute } from "../lanes/domain";
+import { STUDIO_ACTOR } from "../lanes/domain/actor";
 import { DOMAIN_ERROR_STATUS } from "../lanes/domain/errors";
 import type { ReferenceLane } from "../lanes/reference";
 import {
@@ -34,6 +35,7 @@ import {
 	toReferenceError,
 } from "../lanes/reference/errors";
 import type { HandshakeInfo } from "./handshake";
+import type { RpcJournal, RpcLane } from "./journal";
 import { createStudioGuard, studioOriginAllowlist } from "./security";
 import type { StudioGuard } from "./security";
 import { renderShellPage } from "./shell";
@@ -46,7 +48,7 @@ export { buildHandshake } from "./handshake";
 export type { HandshakeInfo } from "./handshake";
 
 const CORS_HEADERS = {
-	"access-control-allow-methods": "GET, POST, OPTIONS",
+	"access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
 	"access-control-allow-headers": "content-type, x-studio-token",
 	"access-control-allow-private-network": "true",
 	"access-control-max-age": "86400",
@@ -76,6 +78,11 @@ export const startStudioConnector = async (options: {
 	shellRoot?: string | undefined;
 	/** Absent when the instance's context could not be reached. */
 	domain?: DomainRoute[] | undefined;
+	/**
+	 * Append-only record of every rpc this connector answers. Absent in the
+	 * suites that boot a bare connector; `launchStudio` always supplies one.
+	 */
+	journal?: RpcJournal | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
 	const allowedOrigins = studioOriginAllowlist(options.port);
 	// Built once at boot, not per request: the guard, the banner page and both
@@ -86,6 +93,7 @@ export const startStudioConnector = async (options: {
 		handshake: options.handshake,
 		database: options.database ?? null,
 		domain: options.domain ?? null,
+		journal: options.journal ?? null,
 		reference: options.reference ?? null,
 		referenceAssets: options.referenceAssets ?? createReferenceAssets(),
 		shellAssets: createShellAssets({
@@ -132,6 +140,8 @@ export const startStudioConnector = async (options: {
 			await closeServer();
 			// The lane owns the driver handle it opened for this run.
 			await options.database?.close();
+			// Let the last entries land before the process can exit.
+			await options.journal?.flush();
 		},
 	};
 };
@@ -143,6 +153,7 @@ type HandleContext = {
 	handshake: HandshakeInfo;
 	database: DatabaseLane | null;
 	domain: DomainRoute[] | null;
+	journal: RpcJournal | null;
 	reference: ReferenceLane | null;
 	referenceAssets: ReferenceAssets;
 };
@@ -166,6 +177,49 @@ const respond = (
 	response.end(body);
 };
 
+/**
+ * Name the rpc a request is asking for, before anything dispatches.
+ *
+ * `null` means "not an rpc": the shell html, its hashed assets and the
+ * reference spa are static files, and journaling them would bury the audit
+ * trail in noise. A path INSIDE a lane prefix that matches no route is still
+ * an rpc — it journals with op `unknown`, because a 404 storm against the
+ * domain lane is exactly the thing you want a record of.
+ */
+const classifyRpc = (
+	method: string,
+	url: URL,
+	routes: DomainRoute[] | null,
+): { lane: RpcLane; op: string } | null => {
+	if (url.pathname === "/api/studio/handshake")
+		return { lane: "handshake", op: "handshake.get" };
+	if (
+		url.pathname === DOMAIN_LANE_BASE ||
+		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
+	) {
+		// The journal must name the op the request actually asked for, so the
+		// method goes into the match: a path that answers another verb is not
+		// this request's op, and neither a 404 nor a 405 has one at all.
+		const matched =
+			routes === null ? null : matchDomainRoute(routes, url, method);
+		return {
+			lane: "domain",
+			op: matched !== null && matched.ok ? matched.route.op : "unknown",
+		};
+	}
+	if (url.pathname.startsWith(`${DATABASE_LANE_BASE}/`))
+		return {
+			lane: "database",
+			op: `database.${url.pathname.slice(DATABASE_LANE_BASE.length + 1)}`,
+		};
+	if (url.pathname.startsWith(`${REFERENCE_LANE_BASE}/`))
+		return {
+			lane: "reference",
+			op: `reference.${url.pathname.slice(REFERENCE_LANE_BASE.length + 1)}`,
+		};
+	return null;
+};
+
 const handle = (
 	request: IncomingMessage,
 	response: ServerResponse,
@@ -184,6 +238,28 @@ const handle = (
 	}
 
 	const url = new URL(request.url ?? "/", "http://127.0.0.1");
+
+	// One hook for every lane, above every branch: a lane that has to
+	// remember to journal is a hole the next route leaves open.
+	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain);
+	const journal = ctx.journal;
+	if (rpc !== null && journal !== null) {
+		// Recorded on `finish`, not here: the status code is the outcome, and
+		// it is not known until the lane has answered. The OPTIONS preflight
+		// returned above — a preflight is not an rpc.
+		response.on("finish", () => {
+			journal.record({
+				at: new Date().toISOString(),
+				lane: rpc.lane,
+				op: rpc.op,
+				actor: STUDIO_ACTOR,
+				outcome: response.statusCode < 400 ? "ok" : "error",
+				status: response.statusCode,
+				method: request.method ?? "GET",
+				path: url.pathname,
+			});
+		});
+	}
 
 	// `/` is NOT handled here: it is the shell bundle's index, served by the
 	// root static mount at the bottom of this function.
@@ -282,9 +358,74 @@ const handle = (
 };
 
 /**
+ * How much request body the domain lane accepts.
+ *
+ * A customer payload is a few hundred bytes; the only field with no natural
+ * bound is `metadata`, and 64 KiB of it is already far past anything a form
+ * produces. The cap is not a security boundary — the connector is loopback and
+ * token-guarded — it is what stops a stuck or malformed client from making the
+ * connector buffer without end.
+ */
+const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
+
+/** The verbs that carry a body and change state; absent keys are reads. */
+const MUTATING_METHODS: Record<string, true> = {
+	POST: true,
+	PUT: true,
+	DELETE: true,
+};
+
+type BodyRead = { ok: true; text: string } | { ok: false; message: string };
+
+/**
+ * Read a request body, refusing anything past {@link DOMAIN_BODY_LIMIT_BYTES}.
+ *
+ * `content-length` is checked first so the ordinary oversize case costs zero
+ * bytes read; the streaming count is still enforced, because a chunked upload
+ * declares no length. On refusal the stream is paused rather than destroyed —
+ * the caller answers first and destroys the socket once the response has
+ * flushed, or the client reads a connection reset instead of the reason.
+ */
+const readBody = (request: IncomingMessage): Promise<BodyRead> => {
+	const tooLarge = `the request body is larger than the ${DOMAIN_BODY_LIMIT_BYTES} bytes the domain lane accepts.`;
+	const declared = Number(headerGet(request.headers, "content-length") ?? "");
+	if (Number.isFinite(declared) && declared > DOMAIN_BODY_LIMIT_BYTES) {
+		return Promise.resolve({ ok: false, message: tooLarge });
+	}
+
+	return new Promise<BodyRead>((resolve) => {
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		let settled = false;
+		const settle = (result: BodyRead): void => {
+			if (settled) return;
+			settled = true;
+			resolve(result);
+		};
+
+		request.on("data", (chunk: Uint8Array) => {
+			size += chunk.length;
+			if (size > DOMAIN_BODY_LIMIT_BYTES) {
+				request.pause();
+				settle({ ok: false, message: tooLarge });
+				return;
+			}
+			chunks.push(chunk);
+		});
+		request.on("end", () =>
+			settle({ ok: true, text: Buffer.concat(chunks).toString("utf8") }),
+		);
+		request.on("error", () =>
+			settle({ ok: false, message: "the request body could not be read." }),
+		);
+	});
+};
+
+/**
  * Answer a domain-lane request. The lane's route table owns path matching,
- * query parsing and error mapping, so this only enforces the guard and the
- * read-only method, then serializes what the route returns.
+ * query parsing, payload validation and error mapping, so this owns the four
+ * things only the connector can: the guard, the read-only refusal, reading the
+ * request body, and serializing what the route returns.
  */
 const serveDomain = async (
 	request: IncomingMessage,
@@ -328,21 +469,42 @@ const serveDomain = async (
 		return;
 	}
 
-	if (request.method !== "GET") {
+	const method = request.method ?? "GET";
+	const mutating = MUTATING_METHODS[method] === true;
+
+	// Before the body is read and before any callable runs: a read-only
+	// connector's answer does not depend on what was sent, and a payload it
+	// will not act on is not worth buffering.
+	if (mutating && ctx.handshake.readOnly) {
 		respond(
 			response,
-			405,
+			DOMAIN_ERROR_STATUS.read_only,
 			JSON.stringify({
-				code: "invalid_query",
-				message: `the domain lane is read-only; ${request.method ?? "that method"} is not allowed.`,
+				code: "read_only",
+				message: `this connector is running read-only, so ${method} ${url.pathname} was not run against the instance.`,
 			}),
 			headers,
 		);
 		return;
 	}
 
-	const route = matchDomainRoute(routes, url);
-	if (route === null) {
+	const match = matchDomainRoute(routes, url, method);
+	if (!match.ok) {
+		if (match.reason === "method_not_allowed") {
+			// The path exists; the verb does not. Distinct from the 404 below,
+			// and the `allow` header is what says so without a doc.
+			respond(
+				response,
+				405,
+				JSON.stringify({
+					code: "method_not_allowed",
+					message: `${method} is not allowed on ${url.pathname}; this path answers ${match.allow.join(", ")}.`,
+				}),
+				{ ...headers, allow: match.allow.join(", ") },
+			);
+			return;
+		}
+
 		respond(
 			response,
 			404,
@@ -355,7 +517,46 @@ const serveDomain = async (
 		return;
 	}
 
-	const result = await route.handle(url);
+	let payload: unknown;
+	if (mutating) {
+		const body = await readBody(request);
+		if (!body.ok) {
+			// `connection: close` plus a destroy after the flush: the refusal
+			// has to reach the client, and the rest of the upload must not.
+			respond(
+				response,
+				DOMAIN_ERROR_STATUS.invalid_input,
+				JSON.stringify({ code: "invalid_input", message: body.message }),
+				{ ...headers, connection: "close" },
+			);
+			response.on("finish", () => request.destroy());
+			return;
+		}
+
+		if (body.text.trim() !== "") {
+			try {
+				payload = JSON.parse(body.text);
+			} catch {
+				// The parser's own message quotes the offending bytes back;
+				// what the caller needs is which of the two mistakes they made.
+				respond(
+					response,
+					DOMAIN_ERROR_STATUS.invalid_input,
+					JSON.stringify({
+						code: "invalid_input",
+						message: "the request body is not valid json.",
+					}),
+					headers,
+				);
+				return;
+			}
+		}
+		// An empty body stays `undefined`: DELETE sends none, and for the
+		// other two the route's own schema is what refuses it, with the field
+		// names a form can use.
+	}
+
+	const result = await match.route.handle(url, payload);
 	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
