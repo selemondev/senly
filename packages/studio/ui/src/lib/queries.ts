@@ -1,5 +1,10 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 
 import type {
 	RowCount,
@@ -8,9 +13,13 @@ import type {
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
 import type {
+	CustomerCreateInput,
+	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
 	CustomerListQueryInput,
+	CustomerSummary,
+	CustomerUpdateInput,
 	DomainOverview,
 } from "../../../src/lanes/domain/contract";
 import type { ConnectorClient, Handshake } from "./connector";
@@ -184,10 +193,82 @@ export const useCustomerList = (
 export const useCustomer = (
 	client: DomainClient,
 	id: string,
+	/** Off once the page has deleted this customer — see `useDeleteCustomer`. */
+	enabled = true,
 ): UseQueryResult<CustomerDetail, Error> =>
 	useQuery({
 		queryKey: studioQueryKeys.domain.customer(client.id, id),
 		queryFn: ({ signal }) => client.fetchCustomer(id, signal),
+		enabled,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
+
+/**
+ * Every write drops the whole lane root rather than a leaf key.
+ *
+ * A created customer moves the overview's counter and belongs on the first
+ * page of the list; a renamed one changes the row behind whichever page the
+ * reader came from as well as their own detail entry; a deleted one leaves a
+ * hole in pages the reader can step back to. The root drops all of it in one
+ * call, which is what its doc comment above promises, and the only cost is an
+ * aggregate read the dashboard already polls for.
+ *
+ * Nothing is written through into the cache. A write answers with a
+ * `CustomerSummary`, while the detail entry holds a `CustomerDetail` — the
+ * summary plus `metadata` and three related lists. Merging one into the other
+ * would have to invent the parts the response does not carry, and `metadata`
+ * is a field an update can change, so the merge would show a stale value.
+ *
+ * Failures are not handled here: the client throws `DomainLaneError`, and
+ * `app.tsx`'s `MutationCache` turns it into the one toast every write shares.
+ */
+export const useCreateCustomer = (
+	client: DomainClient,
+): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: CustomerCreateInput) => client.createCustomer(input),
+		// Returning the promise keeps `isPending` true until the list is fresh,
+		// so the dialog closes onto a page that already has the new row.
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUpdateCustomer = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<CustomerSummary, Error, CustomerUpdateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: CustomerUpdateInput) =>
+			client.updateCustomer(id, input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+/**
+ * The deleted customer's own entry is inside the root this invalidates, so
+ * the page that is showing it would refetch an id the lane now answers
+ * `unknown_customer` for. That is why {@link useCustomer} takes `enabled`:
+ * the detail page switches its read off the moment the delete succeeds, and a
+ * disabled query is marked stale by an invalidation without being refetched.
+ */
+export const useDeleteCustomer = (
+	client: DomainClient,
+): UseMutationResult<CustomerDeleted, Error, string> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => client.deleteCustomer(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
