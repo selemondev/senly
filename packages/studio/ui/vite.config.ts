@@ -21,6 +21,14 @@ export default defineConfig(({ command }) => ({
 	// hosted origin's root and the connector's loopback fallback.
 	base: "./",
 	resolve: {
+		// The domain contract derives its write schemas from
+		// `@senly/core/schemas`. Under `dev-source` that resolves to
+		// @senly/core's TypeScript source, whose modules address their own
+		// package as `@/core/*`; the production build takes the published
+		// entrypoint and never sees these specifiers.
+		alias: {
+			"@/core": fileURLToPath(new URL("../../senly/src", import.meta.url)),
+		},
 		// `dev-source` resolves `@senly/ui/*` to TypeScript source so component
 		// and CSS edits need no rebuild — but ONLY for the dev server. In a
 		// production build the same condition pulls in the package's source
