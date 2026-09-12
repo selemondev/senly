@@ -207,15 +207,16 @@ export const toDomainError = (
 		return new StudioDomainError("unknown_customer", message);
 	}
 
+	// Past this point the real message never reaches the caller, so it goes to
+	// the connector's output instead: a developer running studio needs the
+	// constraint name and the driver's complaint, the caller must not see them.
+	console.error(`studio domain lane: ${message}`);
+
 	const violation = driverConstraint(cause);
 	const refusal = violation === null ? null : constraintMessage(violation);
 	if (refusal !== null) {
-		// The real message still goes to the connector's output: a developer
-		// running studio wants the constraint name, the caller must not see it.
-		console.error(`studio domain lane: ${message}`);
 		return new StudioDomainError("invalid_input", refusal);
 	}
 
-	console.error(`studio domain lane: ${message}`);
 	return new StudioDomainError(fallback, FALLBACK[fallback]);
 };
