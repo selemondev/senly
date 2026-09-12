@@ -1,10 +1,10 @@
 # nuqs `adapters/tanstack-router` writes two query strings
 
-Status: **confirmed a bug**, reproduced live in a browser on nuqs 2.10.1 +
-`@tanstack/react-router` 1.170.34 (`router-core` 1.171.27), by swapping our
-adapter for the stock one and swapping it back. No matching upstream issue
-(checked 47ng/nuqs open issues for tanstack + search). Worked around in
-`packages/studio/ui/src/lib/nuqs-adapter.tsx`.
+Status: **confirmed a bug**, filed upstream as
+[47ng/nuqs#1590](https://github.com/47ng/nuqs/issues/1590). Reproduced live in
+a browser on nuqs 2.10.1 + `@tanstack/react-router` 1.170.34 (`router-core`
+1.171.27) by swapping our adapter for the stock one and swapping it back.
+Worked around in `packages/studio/ui/src/lib/nuqs-adapter.tsx`.
 
 ## What happens
 
