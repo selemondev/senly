@@ -1,20 +1,41 @@
+import { toast } from "@senly/ui/toast";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	MutationCache,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { useMemo } from "react";
 
+import { explainDomainError } from "./lib/domain-errors";
 import { createStudioRouter } from "./router";
 import { ActionRegistryProvider } from "./shell/action-registry";
 import { SessionProvider } from "./shell/session";
 
 const queryClient = new QueryClient({
+	// A failed write has nowhere on the page to live — the dialog that raised
+	// it is closing, and the row it belonged to may be gone — so its one
+	// surface is a toast, declared here rather than copied into every hook.
+	// Reads keep their in-page `DomainErrorPanel`, which is a different
+	// situation: a read that failed still owns the screen. The toast manager
+	// is a module singleton, so this reaches the `<Toaster />` the shell
+	// already mounts.
+	mutationCache: new MutationCache({
+		onError: (error) => {
+			const copy = explainDomainError(error);
+			toast({ title: copy.title, description: copy.body });
+		},
+	}),
 	defaultOptions: {
 		queries: {
 			staleTime: 5_000,
 			refetchOnWindowFocus: true,
 			retry: 1,
 		},
+		// A retried write is a second customer.
+		mutations: { retry: false },
 	},
 });
 
