@@ -17,12 +17,20 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import {
+	ChevronLeft,
+	ChevronRight,
+	RefreshCw,
+	Search,
+	UserPlus,
+	X,
+} from "lucide-react";
 import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
 
 import "./domain.css";
@@ -30,6 +38,7 @@ import { DomainErrorPanel } from "./errors";
 import { customerName, formatDate, orDash } from "./format";
 import { customerQueryFromSearch, PAGE_SIZES } from "./search";
 import type { CustomersSearch } from "./search";
+import { CustomerCreateDialog } from "./write";
 
 const route = getRouteApi("/customers/");
 
@@ -50,6 +59,8 @@ export const CustomersListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const [creating, setCreating] = useState(false);
 
 	const query = useMemo(() => customerQueryFromSearch(search), [search]);
 	const list = useCustomerList(client, query);
@@ -205,6 +216,23 @@ export const CustomersListPage = (): ReactElement => {
 						}}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
+					</Button>
+					<Button
+						size="sm"
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						// Disabled, never hidden: a missing button reads as a missing
+						// feature, and the reason belongs where a screen reader finds
+						// it rather than in a tooltip a keyboard never opens.
+						aria-label={
+							handshake.readOnly
+								? "New customer — unavailable, this connector is read-only"
+								: "New customer"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<UserPlus size={14} aria-hidden="true" />
+						New customer
 					</Button>
 				</div>
 			</div>
@@ -410,6 +438,7 @@ export const CustomersListPage = (): ReactElement => {
 					</div>
 				</>
 			)}
+			<CustomerCreateDialog open={creating} onOpenChange={setCreating} />
 		</div>
 	);
 };
