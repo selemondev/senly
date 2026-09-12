@@ -44,6 +44,41 @@ export const customerFormValues = (
 	external_id: customer.externalId ?? "",
 });
 
+/**
+ * The edit form as a single value: the boxes the reader is typing into, and
+ * the values they were shown when the form opened.
+ *
+ * `shown` is the baseline an update diffs against, and it is deliberately not
+ * the live row. The dialog stays mounted across refetches, so the row can
+ * change underneath it — a focus refetch, another tab, this app's own write
+ * traffic. Diffing against a fresh row would read every externally changed
+ * field as a local edit and send a reversion for it, though the reader only
+ * touched one box. Diffing against what was on screen sends exactly the
+ * fields the reader typed, and there is no second source for the two sides of
+ * the comparison to disagree about.
+ */
+export type CustomerEditForm = {
+	shown: CustomerFormValues;
+	values: CustomerFormValues;
+};
+
+export const customerEditForm = (
+	customer: CustomerSummary,
+): CustomerEditForm => {
+	const shown = customerFormValues(customer);
+	return { shown, values: shown };
+};
+
+/** Typing moves the boxes and never the baseline they are measured against. */
+export const editCustomerField = (
+	form: CustomerEditForm,
+	field: keyof CustomerFormValues,
+	value: string,
+): CustomerEditForm => ({
+	shown: form.shown,
+	values: { ...form.values, [field]: value },
+});
+
 export type CustomerFormErrors = Partial<
 	Record<keyof CustomerFormValues, string>
 >;
@@ -118,17 +153,16 @@ const NOT_CLEARABLE = [
 ] as const;
 
 /**
- * What actually changed, in the SDK's vocabulary.
+ * What the reader actually changed, in the SDK's vocabulary.
  *
  * Unchanged fields are omitted because `customerUpdateSchema` refuses a body
  * with nothing in it, and because sending everything would rewrite fields the
  * reader never touched — an update is a patch, not a replacement.
  */
 export const customerUpdatePatch = (
-	customer: CustomerSummary,
-	values: CustomerFormValues,
+	form: CustomerEditForm,
 ): CustomerUpdateVerdict => {
-	const before = customerFormValues(customer);
+	const { shown: before, values } = form;
 	const errors: CustomerFormErrors = {};
 	const patch: Record<string, string | null> = {};
 
