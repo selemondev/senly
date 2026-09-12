@@ -1,5 +1,6 @@
 import { createDatabaseLane } from "../lanes/database";
 import { createDomainLane, domainRoutes } from "../lanes/domain";
+import type { DomainWriteCallables } from "../lanes/domain";
 import { createReferenceLane } from "../lanes/reference";
 import type { ReferenceContext } from "../lanes/reference";
 import { CONNECTOR_VERSION } from "../version";
@@ -110,6 +111,12 @@ type VersionedInstance = ResolvedInstance["instance"] & {
 		tables?: ReadonlyArray<{ name: string }>;
 	};
 	$context?: Promise<ReferenceContext>;
+	/**
+	 * The params-aware callable tree. Optional for the same reason the two
+	 * above are: the app's @senly/core may predate it, and an instance without
+	 * it must still get a connector whose reads all work.
+	 */
+	$api?: DomainWriteCallables;
 };
 
 const resolveApiVersion = (instance: VersionedInstance): string => {
@@ -189,6 +196,7 @@ export const launchStudio = async (input: {
 					`"${resolved.path}" exports a senly instance without a \`$context\`, so its senly objects cannot be read.`,
 				),
 			),
+		api: instance.$api ?? null,
 	});
 
 	const server = await startStudioConnector({

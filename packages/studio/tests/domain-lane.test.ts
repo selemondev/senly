@@ -265,6 +265,9 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 			}),
+			// This suite owns adapters, not an instance: there is nothing to run
+			// a write through, and every case here is a read.
+			api: null,
 			now: () => now,
 		});
 		routes = domainRoutes(lane);
