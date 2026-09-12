@@ -26,6 +26,18 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "That request does not make sense",
 		body: "The lane rejected these parameters. Clearing the filter and starting from the first page usually fixes a hand-edited URL.",
 	},
+	read_only: {
+		title: "This connector is read-only",
+		body: "Studio was started with --read-only, so it refuses every write before the instance is touched. Restart it without that flag to make changes.",
+	},
+	invalid_input: {
+		title: "The instance refused this change",
+		body: "One of the fields is not something this instance accepts. The sentence above comes from the API itself and names what to fix.",
+	},
+	write_failed: {
+		title: "The write did not happen",
+		body: "The connector reached the instance and the change was not made. The reason is in the connector's own output, in the terminal running studio.",
+	},
 };
 
 const CONNECTOR_COPY: Record<string, LaneCopy> = {
