@@ -1,17 +1,20 @@
 /**
- * The connector's domain lane: the Senly-object surface (overview counters and
- * the customer explorer) over a booted instance's `$context`.
+ * The connector's domain lane: the Senly-object surface (overview counters,
+ * the customer explorer, and the customer writes behind it) over a booted
+ * instance's `$context` and its `$api` callables.
  *
  * Unlike the database lane, nothing here touches SQL: every read goes through
- * the instance's own adapters, which is what keeps studio's answers identical
- * to the public API's. And unlike a lane that owns a driver, this one owns no
- * resource at all — an app whose context never boots must degrade to a
- * `domain_unavailable` response here, never take the connector down with it.
+ * the instance's own adapters and every write runs the instance's own
+ * endpoint, which is what keeps studio's answers identical to the public
+ * API's. And unlike a lane that owns a driver, this one owns no resource at
+ * all — an app whose context never boots, or whose `@senly/core` is too old to
+ * expose `$api`, must degrade to a `domain_unavailable` response here, never
+ * take the connector down with it.
  *
  * The routes are exported as a table rather than wired into the connector from
- * the inside: `domainRoutes(lane)` hands the connector three entries that
- * already own their own error translation, so mounting the lane is a five-line
- * hookup and this module stays free of `node:http`.
+ * the inside: `domainRoutes(lane)` hands the connector entries that already
+ * own their own body handling and error translation, so mounting the lane is a
+ * short hookup and this module stays free of `node:http`.
  */
 import {
 	customerListQuerySchema,
@@ -265,8 +268,9 @@ const answer = async (
 
 /**
  * The routes the connector mounts for this lane. Each entry owns its own query
- * parsing and error translation, so the connector only has to match a path,
- * await `handle`, and serialize `body` at `status`.
+ * parsing and error translation, so the connector only has to match a route
+ * with {@link matchDomainRoute}, hand `handle` the parsed body when there is
+ * one, and serialize `body` at `status`.
  */
 export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 	{
