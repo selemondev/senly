@@ -98,8 +98,15 @@ const PHONE_PREFIX = "+254";
  */
 const phoneValue = (typed: string): string => {
 	const digits = typed.replace(/\D/gu, "");
-	const local =
+	const national =
 		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;
+	// The national trunk form and the E.164 form name the same number: the 0 of
+	// 0712345678 stands in for +254, so it is a prefix rather than a tenth
+	// subscriber digit and the schema wants the number without it.
+	const local =
+		national.length === 10 && national.startsWith("0")
+			? national.slice(1)
+			: national;
 	return local === "" ? "" : `${PHONE_PREFIX}${local}`;
 };
 
