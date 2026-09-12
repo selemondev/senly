@@ -15,6 +15,10 @@
  *   next to the `currency` it belongs to. Nothing is pre-formatted and nothing
  *   is scaled: a formatter needs both halves, and a float would lose cents.
  */
+import {
+	customerCreateSchema,
+	customerUpdateSchema,
+} from "@senly/core/schemas";
 import * as z from "zod";
 
 export const DOMAIN_LANE_BASE = "/api/studio/domain";
@@ -34,14 +38,25 @@ export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 /**
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
- * - `domain_unavailable`: the instance's `$context` never booted, so no
- *   domain read is possible at all. Nothing the caller can fix.
+ * - `domain_unavailable`: the instance's `$context` never booted — or it
+ *   exposes no callable surface to write through — so the request is not
+ *   possible at all. Nothing the caller can fix.
  * - `invalid_query`: the request's query string did not parse.
+ * - `read_only`: this connector is running read-only, so no mutation of any
+ *   kind reaches the instance. A property of the connector, not the payload.
+ * - `invalid_input`: the request body was refused — by the lane, against the
+ *   SDK's own schema, or by the callable itself. The message says which field.
+ * - `write_failed`: the callable was reached and the write did not happen for
+ *   a reason the caller cannot act on. The real message is in the connector's
+ *   output, never on the wire.
  */
 export const domainErrorCodeSchema = z.enum([
 	"unknown_customer",
 	"domain_unavailable",
 	"invalid_query",
+	"read_only",
+	"invalid_input",
+	"write_failed",
 ]);
 export type DomainErrorCode = z.infer<typeof domainErrorCodeSchema>;
 
@@ -243,3 +258,58 @@ export const decodeCustomerListQuery = (
 		search: params.get("search") ?? undefined,
 	});
 };
+
+/**
+ * What a create form may send.
+ *
+ * Derived from the SDK's own `customerCreateSchema`, never re-typed: the
+ * callable this lane invokes parses that very schema, so a copy here would
+ * only be somewhere for studio's idea of a valid customer to drift from the
+ * instance's — accepting a phone number, name length or email the API then
+ * refuses.
+ *
+ * `id` is dropped. The SDK lets an advanced caller pin the uuidv7 it will
+ * store, which is a machine-to-machine affordance with no form field behind
+ * it; a studio user who pinned one could collide with a row that already
+ * exists.
+ */
+export const customerCreateInputSchema = customerCreateSchema.omit({
+	id: true,
+});
+export type CustomerCreateInput = z.infer<typeof customerCreateInputSchema>;
+
+/**
+ * What an edit form may send: the SDK's mutable-field schema unchanged,
+ * including its "at least one field must be provided" refinement and its
+ * nullable `external_id` (null unlinks the customer from the external system).
+ * Aliased rather than narrowed — the day the SDK tightens one of these rules,
+ * the lane and the form follow it without an edit here.
+ */
+export const customerUpdateInputSchema = customerUpdateSchema;
+export type CustomerUpdateInput = z.infer<typeof customerUpdateInputSchema>;
+
+/**
+ * What a delete answers. The SDK's own delete response also carries
+ * `object: "customer"`, which tells the UI nothing it does not already know
+ * from the route it called.
+ */
+export const customerDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type CustomerDeleted = z.infer<typeof customerDeletedSchema>;
+
+/**
+ * What a route does, as one dotted name. The connector journals this, so it
+ * has to survive a path change: `customers.update` stays true whether the row
+ * is addressed by path segment or by query.
+ */
+export const domainOpSchema = z.enum([
+	"overview.read",
+	"customers.list",
+	"customers.get",
+	"customers.create",
+	"customers.update",
+	"customers.delete",
+]);
+export type DomainOp = z.infer<typeof domainOpSchema>;
