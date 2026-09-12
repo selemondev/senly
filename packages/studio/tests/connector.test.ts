@@ -136,6 +136,24 @@ describe("studio connector domain dispatch", () => {
 					return { status: 201, body: { id: "cus_1" } };
 				},
 			},
+			{
+				method: "PUT",
+				op: "customers.update",
+				path: `${DOMAIN_LANE_BASE}/customers/:id`,
+				handle: async (_url, body) => {
+					seen.push({ op: "customers.update", body });
+					return { status: 200, body: { id: "cus_1", updated: true } };
+				},
+			},
+			{
+				method: "DELETE",
+				op: "customers.delete",
+				path: `${DOMAIN_LANE_BASE}/customers/:id`,
+				handle: async (_url, body) => {
+					seen.push({ op: "customers.delete", body });
+					return { status: 200, body: { id: "cus_1", deleted: true } };
+				},
+			},
 		];
 		return { routes, seen };
 	};
@@ -164,6 +182,34 @@ describe("studio connector domain dispatch", () => {
 				op: "customers.create",
 				body: { email: "ada@example.com", first_name: "Ada" },
 			},
+		]);
+	});
+
+	it("reads a body for a put and dispatches a delete without one", async () => {
+		const { routes, seen } = stubRoutes();
+		const { url, token } = await bootConnector(false, "put-delete", routes);
+		const detail = `${url}${DOMAIN_LANE_BASE}/customers/cus_1`;
+
+		const updated = await fetch(detail, {
+			method: "PUT",
+			headers: { "x-studio-token": token, "content-type": "application/json" },
+			body: JSON.stringify({ last_name: "Lovelace" }),
+		});
+		expect(updated.status).toBe(200);
+		expect(await updated.json()).toEqual({ id: "cus_1", updated: true });
+
+		// A delete sends nothing, and "nothing" has to reach the route as
+		// `undefined` rather than as an empty string it would have to parse.
+		const deleted = await fetch(detail, {
+			method: "DELETE",
+			headers: { "x-studio-token": token },
+		});
+		expect(deleted.status).toBe(200);
+		expect(await deleted.json()).toEqual({ id: "cus_1", deleted: true });
+
+		expect(seen).toEqual([
+			{ op: "customers.update", body: { last_name: "Lovelace" } },
+			{ op: "customers.delete", body: undefined },
 		]);
 	});
 
