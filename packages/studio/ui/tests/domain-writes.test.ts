@@ -42,6 +42,18 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
+/**
+ * The one request the call made. Absent means the client never reached fetch,
+ * which would otherwise read as a passing assertion against `undefined`.
+ */
+const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
+	expect(calls).toHaveLength(1);
+	const [call] = calls;
+	if (call === undefined)
+		throw new Error("the domain client never called fetch");
+	return call;
+};
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 });
@@ -57,7 +69,7 @@ describe("domain client writes", () => {
 			client.createCustomer({ first_name: "Ruth", email: "ruth@mailbox.test" }),
 		).resolves.toMatchObject({ id: ID, firstName: "Ruth" });
 
-		const [url, init] = calls[0];
+		const [url, init] = onlyCall(calls);
 		expect(url).toBe("http://127.0.0.1:4983/api/studio/domain/customers");
 		expect(init.method).toBe("POST");
 		expect(init.headers).toMatchObject({
@@ -80,7 +92,7 @@ describe("domain client writes", () => {
 			client.updateCustomer(ID, { first_name: "Ruthie" }),
 		).resolves.toMatchObject({ firstName: "Ruthie" });
 
-		const [url, init] = calls[0];
+		const [url, init] = onlyCall(calls);
 		expect(url).toBe(`http://127.0.0.1:4983/api/studio/domain/customers/${ID}`);
 		expect(init.method).toBe("PUT");
 		expect(JSON.parse(String(init.body))).toEqual({ first_name: "Ruthie" });
@@ -95,7 +107,7 @@ describe("domain client writes", () => {
 			deleted: true,
 		});
 
-		const [, init] = calls[0];
+		const [, init] = onlyCall(calls);
 		expect(init.method).toBe("DELETE");
 		expect(init.body).toBeUndefined();
 		expect(init.headers).toEqual({ "x-studio-token": PAIRING.token });
