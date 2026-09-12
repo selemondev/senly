@@ -4,18 +4,26 @@ import type { unstable_AdapterOptions as AdapterOptions } from "nuqs/adapters/cu
 import { startTransition, useCallback, useMemo } from "react";
 
 /**
- * nuqs ships a TanStack Router adapter, and it mangles URLs on the explorer:
- * its `updateUrl` navigates to `pathname + "?" + query`, and router-core never
- * splits that `?` back out of `to`. It keeps the whole string as the pathname
- * and then appends `stringifySearch` of the destination route's resolved
- * search, so a write produced a URL with two query strings —
- * `?view=structure?schema=public&view=data` — and `validateSearch` caught the
- * toggle straight back to its default.
+ * nuqs ships a TanStack Router adapter, and it mangles URLs on the explorer.
+ * Its `updateUrl` navigates with `to: pathname + "?" + query`, but `to` is a
+ * path: router-core only splits a query string out of `href`, never out of
+ * `to` (`buildLocation`, `@tanstack/router-core/dist/esm/router.js:254-330`).
+ * So the whole string becomes the pathname and the router appends its own
+ * `stringifySearch` on top.
  *
- * It only bites where that resolved search is non-empty. The customers route
- * resolves to `{}` and writes the mangled pathname verbatim, which the browser
- * re-splits correctly, so a harness aimed there passes while the explorer
- * fails in a real browser — worth knowing before anyone tries to reproduce it.
+ * Which routes it breaks follows from that. `/database/customers?schema=…`
+ * still matches `/database/$table` — the query string is swallowed as the
+ * `$table` param — so the destination route resolves, its `validateSearch`
+ * supplies defaults, and those get appended as a second query string:
+ * `?…&view=structure?schema=public&limit=50&offset=0&view=data`. Note the
+ * `limit=50`, the route's default rather than the 25 on screen, which is how
+ * you can tell the tail came from route resolution. `validateSearch` then
+ * catches the toggle straight back to `data`, so the control looks dead.
+ * `/customers?q=…` matches no route once the query is glued on, the appended
+ * search comes out empty, and the browser re-splits the pathname correctly —
+ * which is why a harness aimed at that route passes while the explorer fails
+ * in a real browser. Verified both ways against nuqs 2.10.1 and
+ * router-core 1.171.27 by swapping this adapter for the stock one.
  *
  * This adapter hands the router a search *object* instead, which is the only
  * shape TanStack treats as search. Reads come from the router's parsed search,
