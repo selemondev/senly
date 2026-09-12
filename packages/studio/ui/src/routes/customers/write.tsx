@@ -33,13 +33,18 @@ import { useDomainClient } from "./client";
 import { customerName } from "./format";
 import {
 	confirmationMatches,
-	customerFormValues,
+	customerEditForm,
 	customerUpdatePatch,
 	deleteConfirmationTarget,
+	editCustomerField,
 	EMPTY_CUSTOMER_FORM,
 	validateCustomerCreate,
 } from "./write-form";
-import type { CustomerFormErrors, CustomerFormValues } from "./write-form";
+import type {
+	CustomerEditForm,
+	CustomerFormErrors,
+	CustomerFormValues,
+} from "./write-form";
 
 /**
  * The spec's "domain operation" marker.
@@ -182,13 +187,13 @@ export const CustomerEditDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const update = useUpdateCustomer(client, customer.id);
-	const [values, setValues] = useState<CustomerFormValues>(() =>
-		customerFormValues(customer),
+	const [form, setForm] = useState<CustomerEditForm>(() =>
+		customerEditForm(customer),
 	);
 	const [errors, setErrors] = useState<CustomerFormErrors>({});
 
 	const submit = (): void => {
-		const verdict = customerUpdatePatch(customer, values);
+		const verdict = customerUpdatePatch(form);
 		// Nothing changed is not an error and not a request: closing is the
 		// honest answer to a reader who opened the form and thought better of
 		// it, and the callable refuses an empty body anyway.
@@ -220,11 +225,11 @@ export const CustomerEditDialog = ({
 				</DialogHeader>
 				<DomainOperation call="senly.customers.update()" />
 				<CustomerFields
-					values={values}
+					values={form.values}
 					errors={errors}
 					disabled={update.isPending}
 					onChange={(field, value) =>
-						setValues((current) => ({ ...current, [field]: value }))
+						setForm((current) => editCustomerField(current, field, value))
 					}
 				/>
 				<DialogFooter>
