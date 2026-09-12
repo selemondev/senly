@@ -239,17 +239,18 @@ Database explorer — but writes there are raw SQL edits against tables,
 visually fenced, while domain pages write through the SDK. The UI states
 which lane you are in.
 
-**As built (2026-09-10) — Phase 2, the read half.** The domain lane ships
+**As built (2026-09-12) — Phase 2, reads and writes.** The domain lane ships
 alongside the database lane and never touches SQL: every read goes through
 the booted instance's adapters (`packages/studio/src/lanes/domain/read.ts`),
 preferring a typed `ctx.internalAdapter` method wherever one exists — the
 same code path the public API serves, so Studio cannot disagree with the SDK
 about what a customer is — and falling back to the model-typed
 `adapter.count({ model, where })` only for plain counts, which have no typed
-method. Writes are deliberately not this lane's business: every domain
-mutation has to run through an SDK callable so validation, events, webhook
-fan-out and ledger writes fire, so the route table is GET-only and the
-connector answers `invalid_query` to anything else.
+method. Writes never take that path: every domain mutation runs through an
+SDK callable off the instance's own `senly.$api` tree
+(`src/lanes/domain/write.ts`) so validation, events, webhook fan-out, audit
+rows and ledger writes fire, and the lane holds no write that an adapter
+could satisfy.
 
 - **Wire contract first**, as in the database lane
   (`src/lanes/domain/contract.ts`): zod schemas, inferred types and
@@ -258,8 +259,17 @@ connector answers `invalid_query` to anything else.
   carry unix seconds; the lane converts once, at the edge) and money crosses
   as an integer in the currency's minor unit, always next to the `currency`
   it belongs to — nothing pre-formatted, nothing scaled.
-- **Routes** (token-guarded, GET only): `/api/studio/domain/overview`,
-  `/api/studio/domain/customers`, `/api/studio/domain/customers/<id>`.
+- **Routes** (token-guarded): `GET /api/studio/domain/overview`; `GET` and
+  `POST /api/studio/domain/customers`; `GET`, `PUT` and `DELETE
+/api/studio/domain/customers/<id>`. `PUT` rather than `PATCH` because it
+  mirrors the SDK route the lane invokes
+  (`packages/senly/src/api/routes/customers/index.ts`), and the lane's whole
+  claim is that Studio and the API agree. One path now answers three verbs,
+  so the lane's own `matchDomainRoute` resolves the method as well as the
+  path: a path that exists under another verb owes the caller 405 with an
+  `allow` header naming the verbs it does answer, and a path that exists
+  under none owes 404 — two different bugs in the caller, and conflating
+  them costs a developer a doc lookup.
 - **Overview** is a counter dashboard read fresh per request, not a
   snapshot: `customers`, `products`, `activeSubscriptions`, `openInvoices`,
   `paymentIntents24h` and `failedWebhooks24h` — the last two over
@@ -274,15 +284,51 @@ connector answers `invalid_query` to anything else.
   it. The detail resolves the public `cus_…` id and carries three related
   lists (subscriptions, payment intents, invoices) capped at ten rows each,
   newest first, because the detail is a summary and the dedicated list
-  surfaces are the paged explorers. Three stable codes cover the failures:
-  `invalid_query` (a query the contract cannot parse, an id that is not one
-  public `cus_…` segment, or a non-GET method), `unknown_customer` (no such
-  customer on this instance, or it is deleted), and `domain_unavailable`
-  (the instance's `$context` never booted, or a read against a booted one
-  failed) — the last on these routes alone, leaving the rest of the
-  connector up. A driver message never reaches the wire: it goes to the
-  connector's own output, where the developer who started it can read it,
-  and the caller gets a fixed sentence.
+  surfaces are the paged explorers. Six stable codes cover the lane's
+  failures, one status each: `invalid_query` 400 (a query the contract cannot
+  parse, or an id that is not one public `cus_…` segment), `unknown_customer`
+  404 (no such customer on this instance, or it is deleted),
+  `domain_unavailable` 501 (the instance's `$context` never booted, it
+  exposes no callable surface to write through, or a read against a booted
+  one failed) — this one on the lane's own routes alone, leaving the rest of
+  the connector up — `read_only` 403 (a property of the connector, not of the
+  payload, which is why it is not a 400), `invalid_input` 400 (the body was
+  refused by the lane, by the SDK's own schema, or by the callable itself,
+  and the message names the field) and `write_failed` 500 (the callable ran
+  and the write did not happen for a reason the caller cannot act on). Two
+  more come from the connector rather than the lane: `method_not_allowed` 405
+  and `unknown_route` 404. A driver or callable message never reaches the
+  wire: it goes to the connector's own output, where the developer who
+  started it can read it, and the caller gets a fixed sentence.
+- **Writes** (`ui/src/routes/customers/write.tsx`, `src/lanes/domain/write.ts`):
+  create, edit and delete each invoke the matching `senly.$api` callable, so
+  Studio's writes are the API's writes — proven rather than asserted: a
+  create through the lane and a create over HTTP emit the same event type
+  with the same data keys and leave two equal `events` rows. The connector
+  owns only what the lane cannot: the token guard, the read-only refusal,
+  reading the body, and serializing the answer. The refusal comes **first**,
+  before the body is read and before the route table is consulted — a
+  read-only connector's answer does not depend on what was sent, and a
+  payload it will not act on is not worth buffering. A body past **64 KiB**
+  is refused as `invalid_input` (`content-length` first, so the ordinary
+  oversize case costs zero bytes read, then the streaming count, because a
+  chunked upload declares no length); the cap is not a security boundary —
+  the connector is loopback and token-guarded — it is what stops a stuck or
+  malformed client from making the connector buffer without end. `POST`
+  answers 201 and the other two 200, again because that is what the SDK
+  routes answer.
+- **Every rpc is journaled**, reads and refusals included, not only the
+  mutations (`src/server/journal.ts`): one newline-delimited json line per
+  answered request — timestamp, lane, op, actor, outcome, status, method and
+  `url.pathname` only, since a query string can carry the pairing token —
+  appended to `.senly/studio/rpc-audit.jsonl` and rotated once past 8 MiB.
+  The actor is always `studio:dev`. The line is written on the response's
+  `finish`, because the status is the outcome and it is not known before
+  then, and the hook sits above every lane branch: a lane that has to
+  remember to journal is a hole the next route leaves open. The journal is
+  evidence, not a dependency, so every failure mode inside it ends in "keep
+  serving the request". A refused write leaves a trail too — `read_only`
+  journals as `customers.create` / error / 403.
 
 ### Webhook semantics (explicit, Stripe-informed)
 
@@ -920,9 +966,14 @@ UI badge ("domain operation" vs "raw database write") makes the lane visible.
   third-party scripts.
 - **Hosted-UI hardening, staged**: hardened CI-only publish account + CSP +
   deployment transparency when the hosted UI first deploys (Phase 2);
-  connector-side append-only audit log of every RPC (lane, op, actor) and
-  the SQL-write lane flag land with Phase 3 (first writes); `--read-only`
-  is the default outside Development from Phase 2. The hosted origin is
+  `--read-only` is the default outside Development from Phase 2 — in
+  Development it is reached only through the explicit `--read-only` flag
+  (`resolveReadOnly` in `src/server/launch.ts`, mirrored into the handshake
+  and so into the shell badge and the connector's mutation gate). The
+  connector-side append-only audit log of every RPC (lane, op, actor) landed
+  with **Phase 2's writes**, not Phase 3 (`src/server/journal.ts`, section
+  C). The SQL-write lane flag has no owner yet, because the database lane is
+  read-only and nothing writes raw SQL to flag. The hosted origin is
   RCE-by-design into paired connectors — it is treated as a production
   trust boundary, not a static site.
 - **LNA-denied recovery**: if Chrome's one-time Local Network Access prompt
@@ -941,7 +992,13 @@ UI badge ("domain operation" vs "raw database write") makes the lane visible.
   unvalidated NODE_ENV alone.
 - **Actor attribution**: domain-lane writes execute with a `studio:dev`
   actor so events/audit logs attribute Studio actions correctly (the
-  Stripe property).
+  Stripe property). **As built: half of this is unimplemented.** `studio:dev`
+  reaches the RPC journal and nothing else — `audit_logs.actor_type` is the
+  closed Postgres enum `audit_actor('PROVIDER','SYSTEM','API')`, so a Studio
+  write is audited as `API` (honest as far as it goes: it runs the API's own
+  endpoint) and a measured live write left `actor_id` empty. Closing it needs
+  either a migration adding an enum member or caller-actor plumbing through
+  `packages/senly`'s callables; see the gaps under section F.
 - **Version compatibility is owned**: the handshake's `apiVersion` is read
   from the imported instance's own resolved core (never studio's
   dependency copy); a compat CI matrix (published connector range × hosted
@@ -993,21 +1050,37 @@ touches money is a set of directories rather than a judgement call. It is
 designed in `docs/superpowers/specs/2026-09-11-studio-repair-agent-design.md`
 and planned in `docs/superpowers/plans/2026-09-11-studio-repair-agent.md`.
 
-**As built (2026-09-10).** Phase 1 shipped (connector, token + origin
+**As built (2026-09-12).** Phase 1 shipped (connector, token + origin
 guard, port range, handshake, shell). The order after it changed: the
 **database explorer (Phase 7) shipped next**, read-only, because it needs
 no domain-lane decisions and it is what makes the fixture app worth
 booting; the **API Reference** shipped alongside it rather than at Phase 9,
 because the generator it needs turned out to be a Senly-owned component
-(section C) that the rest of the docs story depends on. **Phase 2's read
-half then shipped**: the domain lane's overview counters and the Customers
-list/detail, reading through `internalAdapter`, with writes still reserved
-for SDK callables (section C). Phase 2's writes and Phases 3-6 — the rest
-of the resource pages, the event/log tails, and the jobs inspector — are
-still ahead, and the nav renders them as disabled entries carrying their
-phase number. The reference's remaining work (per-endpoint version gating,
-search over operations, the hosted publish path) is planned in
+(section C) that the rest of the docs story depends on. **Phase 2 then
+shipped in two halves**: the read half (2026-09-10) — the domain lane's
+overview counters and the Customers list/detail, reading through
+`internalAdapter` — and the write half (2026-09-12), which published the
+instance's params-aware callable tree as `senly.$api`, ran the three
+customer writes through it, made `--read-only` the default outside
+Development, journaled every rpc, and gave the shell its mutating client
+with create/edit/delete screens. Phases 3-6 — the rest of the resource
+pages, the event/log tails, and the jobs inspector — are not built, and the
+nav renders them as disabled entries carrying their phase number. The
+reference's remaining work (per-endpoint version gating, search over
+operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
+
+**Two gaps Phase 3 must not assume closed.** The `schemaHash` drift guard on
+mutating requests (section B) was never built: the string occurs nowhere in
+`packages/studio`, so a shell holding a stale schema and a connector whose
+instance has moved on have nothing to recognise each other by, and the
+cheap "reload Studio" protection the table promises does not exist. And
+**`studio:dev` does not reach `audit_logs`**: `actor_type` is a closed
+Postgres enum (`PROVIDER | SYSTEM | API`), and a verified live write left
+`actor_id` empty with `actor_type` = `API`, so Studio's identity exists only
+in the RPC journal. Closing that one needs either an enum migration or
+caller-actor plumbing in `packages/senly` — a Senly-side change, not a
+Studio-side one, which is why Phase 2 did not make it.
 
 **Four real defects surfaced along the way**, all fixed:
 
