@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -220,6 +220,57 @@ describe("launchStudio", () => {
 				process.env.SENLY_STUDIO = priorStudioEnv;
 			}
 		}
+	});
+
+	it("journals the rpcs a launched connector answers", async () => {
+		// 24985: outside the 4983-4993 studio range, like its neighbours.
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "journal-launch-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+		);
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts"]),
+			cwd: dir,
+			env: {},
+			pickPort: async () => 24985,
+			openBrowser: async () => {},
+		});
+		const token = new URLSearchParams(
+			session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+		).get("token");
+		try {
+			const served = await fetch(`${session.url}/api/studio/handshake`, {
+				headers: { "x-studio-token": token ?? "" },
+			});
+			expect(served.status).toBe(200);
+		} finally {
+			// `stop` flushes the journal, so the file is complete after it.
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+
+		const journaled = (
+			await readFile(join(dir, ".senly", "studio", "rpc-audit.jsonl"), "utf8")
+		)
+			.split("\n")
+			.filter((line) => line !== "")
+			// SAFETY: the journal writes one entry per line.
+			.map(
+				(line) =>
+					JSON.parse(line) as { lane: string; op: string; actor: string },
+			);
+		expect(journaled).toHaveLength(1);
+		expect(journaled[0]).toMatchObject({
+			lane: "handshake",
+			op: "handshake.get",
+			actor: "studio:dev",
+		});
 	});
 
 	it("rejects with the instance error when no module resolves", async () => {

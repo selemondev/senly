@@ -13,6 +13,7 @@ import { resolveEnvironment } from "./handshake";
 import type { StudioEnvironment } from "./handshake";
 import { resolveInstance, StudioInstanceError } from "./instance";
 import type { ResolvedInstance } from "./instance";
+import { createRpcJournal } from "./journal";
 import { generatePairingToken } from "./security";
 
 export class StudioFlagError extends Error {}
@@ -228,6 +229,11 @@ export const launchStudio = async (input: {
 		api: instance.$api ?? null,
 	});
 
+	// Rooted at the cwd the cli was launched from, next to the repair
+	// journal's `.senly/reports`: the record belongs to the checkout being
+	// inspected, not to the studio package.
+	const journal = createRpcJournal({ root: input.cwd });
+
 	const server = await startStudioConnector({
 		port,
 		token,
@@ -235,6 +241,7 @@ export const launchStudio = async (input: {
 		database,
 		reference,
 		domain: domainRoutes(domainLane),
+		journal,
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
