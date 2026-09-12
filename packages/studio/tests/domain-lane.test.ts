@@ -32,6 +32,8 @@ import {
 import type { DomainLane, DomainRoute } from "../src/lanes/domain";
 import {
 	CUSTOMERS_LIMIT_DEFAULT,
+	customerCreateInputSchema,
+	customerUpdateInputSchema,
 	DOMAIN_LANE_BASE,
 	encodeCustomerListQuery,
 } from "../src/lanes/domain/contract";
@@ -668,5 +670,45 @@ describe("studio domain lane without a booted context", () => {
 			status: 501,
 			body: { code: "domain_unavailable" },
 		});
+	});
+});
+
+describe("domain lane write contract", () => {
+	it("takes its idea of a valid customer from the sdk's own schema", () => {
+		// A phone number the API refuses must not pass the form: if the lane
+		// keeps its own copy of this rule, studio accepts payloads the
+		// instance then rejects, and the user sees a 400 from nowhere.
+		expect(
+			customerCreateInputSchema.safeParse({
+				email: "ada@example.com",
+				first_name: "Ada",
+				phone_number: "0700000001",
+			}).success,
+		).toBe(false);
+
+		expect(
+			customerCreateInputSchema.safeParse({
+				email: "ada@example.com",
+				first_name: "Ada",
+				phone_number: "+254700000001",
+			}).success,
+		).toBe(true);
+
+		// Studio never pins the row's uuid: that is a machine-to-machine
+		// affordance with no field behind it, and a pinned id can collide.
+		expect(
+			customerCreateInputSchema.parse({
+				id: "01923f3a-7c2e-7000-8000-000000000001",
+				email: "ada@example.com",
+				first_name: "Ada",
+			}),
+		).not.toHaveProperty("id");
+	});
+
+	it("refuses an update that changes nothing", () => {
+		expect(customerUpdateInputSchema.safeParse({}).success).toBe(false);
+		expect(
+			customerUpdateInputSchema.safeParse({ email: "new@example.com" }).success,
+		).toBe(true);
 	});
 });
