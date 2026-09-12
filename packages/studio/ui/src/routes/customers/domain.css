@@ -744,3 +744,273 @@
 .domain-write__fields > :nth-child(5) {
 	grid-column: 1 / -1;
 }
+
+/* --- customer write sheet ------------------------------------------------- */
+
+/*
+ * The write surface is a right-side sheet rather than a centre dialog: a
+ * customer form is a column of paired fields plus an open-ended metadata
+ * list, which grows downwards, and a panel anchored to one edge can grow
+ * with it without the page jumping around underneath.
+ *
+ * The sheet primitive owns position, animation and z-index; everything here
+ * is width and the internal three-part frame — fixed header, scrolling body,
+ * fixed footer — so the primary action never scrolls out of reach.
+ */
+.customer-sheet {
+	gap: 0;
+	padding: 0;
+	width: min(38rem, calc(100vw - 3rem));
+	overflow: hidden;
+}
+
+/* Below the two-column breakpoint the panel is the page. */
+@media (max-width: 40rem) {
+	.customer-sheet {
+		width: 100vw;
+		border-radius: 0;
+	}
+}
+
+/*
+ * Header and footer carry the padding the panel gave up, and the header
+ * leaves room on the right for the primitive's absolutely positioned close
+ * control so a long title never runs under it.
+ */
+.customer-sheet .senly-sheet__header {
+	padding: 18px 56px 14px 20px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+.customer-sheet .senly-sheet__footer {
+	align-items: center;
+	padding: 14px 20px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	background: var(--senly-color-card, #ffffff);
+}
+
+/* The only scrollport in the sheet. */
+.customer-sheet__body {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	flex: 1;
+	min-height: 0;
+	padding: 16px 20px 24px;
+	overflow-y: auto;
+}
+
+/*
+ * Groups are told apart by a hairline and breathing room rather than by a
+ * card each: four boxes stacked in a 38rem column read as four screens.
+ */
+.customer-sheet__section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.customer-sheet__section + .customer-sheet__section {
+	padding-top: 18px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+.customer-sheet__section-title {
+	margin: 0;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	font-weight: 600;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	text-transform: uppercase;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.customer-sheet__section-hint {
+	margin: 0;
+	max-width: 52ch;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/*
+ * A hint belongs to the title above it, so it sits closer to that than to
+ * the fields below.
+ */
+.customer-sheet__section-title + .customer-sheet__section-hint {
+	margin-top: -6px;
+}
+
+/*
+ * One field per row, at every width. A form read top to bottom has one
+ * reading order; two columns give it two, and the reader has to decide which
+ * one the labels mean.
+ */
+.customer-sheet__grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+.customer-sheet__grid--full {
+	grid-column: 1 / -1;
+}
+
+/* Narrow: a metadata row splits key and value evenly. */
+@media (max-width: 30rem) {
+	.customer-sheet__meta-row {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2rem;
+	}
+}
+
+/*
+ * Every phone number in the system is +254, so the prefix is chrome rather
+ * than input. The wrapper carries the border, radius and focus ring an input
+ * would draw for itself (`input.css`), and the input inside gives all three
+ * up: the reader focuses one control, not a label beside a box.
+ */
+.customer-sheet__phone {
+	box-sizing: border-box;
+	display: flex;
+	align-items: stretch;
+	width: 100%;
+	min-width: 0;
+	height: 2rem;
+	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background: var(--senly-color-card, #ffffff);
+	overflow: hidden;
+	transition-property: border-color, box-shadow;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+.customer-sheet__phone:focus-within {
+	border-color: var(--senly-color-ring, #ff5800);
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+}
+
+.senly-field[data-invalid] .customer-sheet__phone,
+.customer-sheet__phone:has(.senly-input[aria-invalid="true"]) {
+	border-color: var(--senly-color-destructive, #d92d20);
+}
+
+.senly-field[data-invalid] .customer-sheet__phone:focus-within,
+.customer-sheet__phone:has(.senly-input[aria-invalid="true"]):focus-within {
+	box-shadow: 0 0 0 3px
+		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+}
+
+.customer-sheet__phone .senly-input {
+	height: 100%;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	padding-left: 0.5rem;
+}
+
+.customer-sheet__phone .senly-input:focus-visible {
+	border-color: transparent;
+	box-shadow: none;
+}
+
+.customer-sheet__phone-prefix {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 0.5rem 0 0.625rem;
+	border-right: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	background: var(--senly-color-muted, #f0f0f2);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	user-select: none;
+	pointer-events: none;
+}
+
+/*
+ * Metadata is a list the reader builds, so the row is the unit: key, value,
+ * and a remove that stays out of the way until the pointer is on the row it
+ * belongs to — a column of red buttons would read as a column of errors.
+ */
+.customer-sheet__meta {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.customer-sheet__meta-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 2rem;
+	align-items: start;
+	gap: 8px;
+}
+
+.customer-sheet__meta-remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background: transparent;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	cursor: pointer;
+	transition-property: background-color, border-color, color;
+	transition-duration: var(--senly-duration-control, 150ms);
+	transition-timing-function: var(
+		--senly-ease-control,
+		cubic-bezier(0.33, 1, 0.68, 1)
+	);
+}
+
+.customer-sheet__meta-row:hover .customer-sheet__meta-remove,
+.customer-sheet__meta-remove:hover {
+	border-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+	color: var(--senly-color-foreground, #131316);
+}
+
+.customer-sheet__meta-remove:hover {
+	background: var(--senly-color-secondary-hover, #e6e6ea);
+	color: var(--senly-color-destructive, #d92d20);
+}
+
+.customer-sheet__meta-remove:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: 1px;
+	color: var(--senly-color-foreground, #131316);
+}
+
+.customer-sheet__meta-remove svg {
+	width: 14px;
+	height: 14px;
+}
+
+.customer-sheet__meta-add {
+	align-self: flex-start;
+	height: 1.75rem;
+	padding-inline: 0.625rem;
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.customer-sheet__meta-empty {
+	margin: 0;
+	max-width: 52ch;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.customer-sheet__phone,
+	.customer-sheet__meta-remove {
+		transition-duration: 0.01ms;
+	}
+}
