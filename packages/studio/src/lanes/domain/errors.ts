@@ -60,9 +60,101 @@ const apiStatus = (cause: unknown): number | null => {
 	// referencing `cause` cannot spin the connector.
 	for (let depth = 0; depth < 4; depth += 1) {
 		if (current === null || typeof current !== "object") return null;
+		// SAFETY: `current` is a non-null object on this line; every member
+		// below is optional and `unknown`, so the assertion widens nothing and
+		// each read is still checked before it is used.
 		const candidate = current as { statusCode?: unknown; cause?: unknown };
 		if (typeof candidate.statusCode === "number") return candidate.statusCode;
 		current = candidate.cause;
+	}
+	return null;
+};
+
+/** The structured half of a `pg` rejection: SQLSTATE and what violated it. */
+type DriverConstraint = {
+	code: string;
+	table?: string | undefined;
+	column?: string | undefined;
+	detail?: string | undefined;
+};
+
+/**
+ * The driver error under a callable rejection, or null when none is there.
+ *
+ * The query builder wraps the driver's error in one whose message is the whole
+ * failing INSERT, and the endpoint factory wraps that again, so the SQLSTATE
+ * is two or three links down. Only the structured fields are read: the
+ * messages at every level are the ones this module exists to keep off the wire.
+ */
+const driverConstraint = (cause: unknown): DriverConstraint | null => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 5; depth += 1) {
+		if (current === null || typeof current !== "object") return null;
+		// SAFETY: `current` is a non-null object on this line; every member is
+		// optional and `unknown`, so each field is re-checked below before it
+		// reaches the returned record.
+		const candidate = current as {
+			code?: unknown;
+			table?: unknown;
+			column?: unknown;
+			detail?: unknown;
+			cause?: unknown;
+		};
+		if (typeof candidate.code === "string") {
+			return {
+				code: candidate.code,
+				table:
+					typeof candidate.table === "string" ? candidate.table : undefined,
+				column:
+					typeof candidate.column === "string" ? candidate.column : undefined,
+				detail:
+					typeof candidate.detail === "string" ? candidate.detail : undefined,
+			};
+		}
+		current = candidate.cause;
+	}
+	return null;
+};
+
+/**
+ * The sentence the public API answers a constraint violation with, rebuilt
+ * from the driver's structured fields.
+ *
+ * This mirrors `createPersistenceApiError` in `@senly/core`'s router
+ * (`packages/senly/src/api/index.ts`), and it is here only because the router
+ * is what runs it: `onError` is a property of the http router, so an
+ * in-process `$api` callable rejects with the untranslated driver error while
+ * the very same route answers 409 over http. Without this the studio form
+ * would report a duplicate email as a broken connector, which is exactly the
+ * disagreement between studio and the api this lane exists to prevent.
+ *
+ * Nothing derived from a driver *message* is used — only `table`, `column` and
+ * the `Key (…)` field name, which are the same values the public API puts in
+ * its own body.
+ */
+const constraintMessage = (violation: DriverConstraint): string | null => {
+	const field =
+		violation.detail?.match(/Key \(([^)]+)\)=/)?.[1] ?? violation.column;
+	const singular = violation.table?.replace(/s$/, "");
+	const resource =
+		singular === undefined || singular === ""
+			? "Resource"
+			: singular.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+	if (violation.code === "23505") {
+		return field === undefined
+			? `${resource} already exists`
+			: `${resource} with this ${field.replace(/_/g, " ")} already exists`;
+	}
+	if (violation.code === "23514") {
+		return field === undefined
+			? "The request violates a database constraint"
+			: `Invalid value for '${field}'`;
+	}
+	if (violation.code === "23502") {
+		return violation.column === undefined
+			? "A required field is missing"
+			: `Missing required field '${violation.column}'`;
 	}
 	return null;
 };
@@ -80,7 +172,12 @@ const apiStatus = (cause: unknown): number | null => {
  *    404 keeps the code the reads already use.
  * 2. The internal adapter signals "not found" by throwing a plain `Error`
  *    (`"Customer not found"`), so that one message maps back to the same code.
- * 3. Anything else is a driver or a stack — on a read the whole SELECT, on a
+ * 3. A constraint the database refused is the payload's fault too, and the
+ *    public API says so with a sentence built from the driver's structured
+ *    fields. The in-process callable does not, because that translation lives
+ *    in the http router's `onError`; {@link constraintMessage} is what keeps
+ *    the two answers the same.
+ * 4. Anything else is a driver or a stack — on a read the whole SELECT, on a
  *    write whatever the transaction blew up on. Keeping that off the wire is
  *    this module's entire job: the caller gets `fallback`'s fixed sentence and
  *    the detail goes to the connector's own output, where the developer
@@ -108,6 +205,15 @@ export const toDomainError = (
 
 	if (/not found$/i.test(message)) {
 		return new StudioDomainError("unknown_customer", message);
+	}
+
+	const violation = driverConstraint(cause);
+	const refusal = violation === null ? null : constraintMessage(violation);
+	if (refusal !== null) {
+		// The real message still goes to the connector's output: a developer
+		// running studio wants the constraint name, the caller must not see it.
+		console.error(`studio domain lane: ${message}`);
+		return new StudioDomainError("invalid_input", refusal);
 	}
 
 	console.error(`studio domain lane: ${message}`);
