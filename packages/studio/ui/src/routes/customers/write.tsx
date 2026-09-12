@@ -222,72 +222,61 @@ const MetadataEditor = ({
 }): ReactElement => (
 	<>
 		<div className="customer-sheet__meta">
-			{rows.length === 0 ? (
-				<p className="customer-sheet__meta-empty">
-					Nothing here yet. Metadata carries your own data on the customer — a
-					plan code, an id from your CRM, a signup source — and comes back with
-					every read of them.
-				</p>
-			) : (
-				rows.map((row, index) => {
-					const error = errors.metadataRows?.[row.id];
-					const named = row.key === "" ? `entry ${index + 1}` : row.key;
-					return (
-						<div key={row.id} className="customer-sheet__meta-row">
-							<Field
-								name={metaName(row.id, "key")}
-								invalid={error !== undefined}
-							>
-								<FieldControl
-									value={row.key}
-									placeholder="Key"
-									aria-label={`Metadata key, ${named}`}
-									disabled={disabled}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										onMetadata(
-											editMetadataRow(rows, row.id, {
-												key: event.target.value,
-											}),
-										)
-									}
-								/>
-								<FieldError match={error !== undefined}>{error}</FieldError>
-							</Field>
-							<Field name={metaName(row.id, "value")}>
-								<FieldControl
-									value={row.value}
-									placeholder="Value"
-									aria-label={`Metadata value for ${named}`}
-									disabled={disabled}
-									autoComplete="off"
-									spellCheck={false}
-									onChange={(event: ChangeEvent<HTMLInputElement>) =>
-										onMetadata(
-											editMetadataRow(rows, row.id, {
-												value: event.target.value,
-											}),
-										)
-									}
-								/>
-							</Field>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								className="customer-sheet__meta-remove"
-								// Named, not just "Remove": a column of identical buttons
-								// tells a screen reader nothing about which key goes.
-								aria-label={`Remove metadata ${named}`}
+			{rows.map((row, index) => {
+				const error = errors.metadataRows?.[row.id];
+				const named = row.key === "" ? `entry ${index + 1}` : row.key;
+				return (
+					<div key={row.id} className="customer-sheet__meta-row">
+						<Field name={metaName(row.id, "key")} invalid={error !== undefined}>
+							<FieldControl
+								value={row.key}
+								placeholder="Key"
+								aria-label={`Metadata key, ${named}`}
 								disabled={disabled}
-								onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
-							>
-								<X size={13} aria-hidden="true" />
-							</Button>
-						</div>
-					);
-				})
-			)}
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onMetadata(
+										editMetadataRow(rows, row.id, {
+											key: event.target.value,
+										}),
+									)
+								}
+							/>
+							<FieldError match={error !== undefined}>{error}</FieldError>
+						</Field>
+						<Field name={metaName(row.id, "value")}>
+							<FieldControl
+								value={row.value}
+								placeholder="Value"
+								aria-label={`Metadata value for ${named}`}
+								disabled={disabled}
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									onMetadata(
+										editMetadataRow(rows, row.id, {
+											value: event.target.value,
+										}),
+									)
+								}
+							/>
+						</Field>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							className="customer-sheet__meta-remove"
+							// Named, not just "Remove": a column of identical buttons
+							// tells a screen reader nothing about which key goes.
+							aria-label={`Remove metadata ${named}`}
+							disabled={disabled}
+							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
+						>
+							<X size={13} aria-hidden="true" />
+						</Button>
+					</div>
+				);
+			})}
 			<Button
 				variant="outline"
 				size="sm"
@@ -438,10 +427,6 @@ const CustomerSheetBody = ({
 
 		<div className="customer-sheet__section">
 			<h3 className="customer-sheet__section-title">Metadata</h3>
-			<p className="customer-sheet__section-hint">
-				Saved as one map, not as a patch: a key you remove here is removed from
-				the customer.
-			</p>
 			<MetadataEditor
 				rows={values.metadata}
 				errors={errors}
