@@ -12,7 +12,13 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "types": ["node", "vite/client"],
-    "customConditions": ["dev-source"]
+    "customConditions": ["dev-source"],
+    // `customConditions` resolves `@senly/core/schemas` — which the domain
+    // contract derives its write schemas from — to @senly/core's TypeScript
+    // source, and those modules address their own package as `@/core/*`.
+    "paths": {
+      "@/core/*": ["../../senly/src/*"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts"]
 }
