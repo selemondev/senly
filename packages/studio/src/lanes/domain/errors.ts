@@ -43,6 +43,17 @@ const FALLBACK: Record<"domain_unavailable" | "write_failed", string> = {
 };
 
 /**
+ * The sentence a rate-limited callable's caller gets.
+ *
+ * The limiter's own message names the instance's budget and window, which is
+ * the connector's business and not the caller's; what the caller needs is the
+ * one thing it can act on, which is to try again. The public API answers 429
+ * with the same guidance in a `Retry-After` header.
+ */
+const RATE_LIMITED =
+	"the instance is rate-limiting studio's writes right now; wait a moment and try again.";
+
+/**
  * The http status an SDK callable rejected with, or null when the rejection is
  * not an api failure at all.
  *
@@ -169,7 +180,11 @@ const constraintMessage = (violation: DriverConstraint): string | null => {
  *    it is a judgement the public API hands to any untrusted caller over http.
  *    So the sentence crosses the wire unchanged: it is the only thing that
  *    tells a form which field to fix, and it leaks nothing the API does not.
- *    404 keeps the code the reads already use.
+ *    404 keeps the code the reads already use. A 429 is the one 4xx that is no
+ *    judgement — every callable runs the instance's rate limiter in process,
+ *    against a budget shared with the app's own public traffic, and it refuses
+ *    before anything reads the body — so it is treated as (4) instead, with
+ *    the sentence a rate-limited caller can act on.
  * 2. The internal adapter signals "not found" by throwing a plain `Error`
  *    (`"Customer not found"`), so that one message maps back to the same code.
  * 3. A constraint the database refused is the payload's fault too, and the
@@ -196,6 +211,15 @@ export const toDomainError = (
 	const message = raw.split("\n")[0]?.trim() ?? "unknown error";
 
 	const status = apiStatus(cause);
+	// Folding a 429 in with the judgements would answer 400 "these values are
+	// wrong" about a payload nothing judged, under exactly the load where
+	// studio and the api must still agree. The write did not happen and no
+	// edit to it would have helped, which is what `fallback` already means.
+	if (status === 429) {
+		console.error(`studio domain lane: ${message}`);
+		return new StudioDomainError(fallback, RATE_LIMITED);
+	}
+
 	if (status !== null && status >= 400 && status < 500) {
 		return new StudioDomainError(
 			status === 404 ? "unknown_customer" : "invalid_input",
