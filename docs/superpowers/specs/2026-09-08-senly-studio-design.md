@@ -926,8 +926,15 @@ cannot ship), with every action pinned by SHA.
 | SQL console                                                                                                      | direct SQL with timeouts + cost gate                      | as above                                                                                                                                                                                  |
 
 Rule: **if a domain concept exists for the entity, Studio writes through it;
-raw SQL writes are confined to the Database lane and marked as such.** The
-UI badge ("domain operation" vs "raw database write") makes the lane visible.
+raw SQL writes are confined to the Database lane and marked as such.**
+
+As built (2026-09-12): the domain write surfaces carried a "domain operation"
+badge explaining that the write runs the API's own callable. It was removed -
+the note restated what the screen already is, and the lane it contrasted with
+ships no write affordance at all, since the database executor runs every
+statement in a read-only transaction. The distinction now lives where it is
+load-bearing: the route table, the RPC journal's `lane` field, and the
+read-only refusal.
 
 ### Security model (first-class, minimal)
 
