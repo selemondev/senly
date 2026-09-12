@@ -735,16 +735,6 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.domain-write__fields {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 12px;
-}
-
-.domain-write__fields > :nth-child(5) {
-	grid-column: 1 / -1;
-}
-
 /* --- customer write sheet ------------------------------------------------- */
 
 /*
@@ -856,13 +846,6 @@
 	grid-column: 1 / -1;
 }
 
-/* Narrow: a metadata row splits key and value evenly. */
-@media (max-width: 30rem) {
-	.customer-sheet__meta-row {
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2rem;
-	}
-}
-
 /*
  * Every phone number in the system is +254, so the prefix is chrome rather
  * than input. The wrapper carries the border, radius and focus ring an input
@@ -948,6 +931,12 @@
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) 2rem;
 	align-items: start;
 	gap: 8px;
+}
+/* Narrow: key and value split the row evenly rather than favouring value. */
+@media (max-width: 30rem) {
+	.customer-sheet__meta-row {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2rem;
+	}
 }
 
 .customer-sheet__meta-remove {
