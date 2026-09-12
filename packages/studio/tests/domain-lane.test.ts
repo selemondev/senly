@@ -35,11 +35,16 @@ import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
 	DOMAIN_LANE_BASE,
+	domainErrorCodeSchema,
 	encodeCustomerListQuery,
 } from "../src/lanes/domain/contract";
 import type { CustomerListQueryInput } from "../src/lanes/domain/contract";
 import { customerListQuerySchema } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
+import {
+	DOMAIN_ERROR_STATUS,
+	StudioDomainError,
+	toDomainError,
+} from "../src/lanes/domain/errors";
 
 const skip = integrationUnavailableReason();
 
@@ -710,5 +715,79 @@ describe("domain lane write contract", () => {
 		expect(
 			customerUpdateInputSchema.safeParse({ email: "new@example.com" }).success,
 		).toBe(true);
+	});
+});
+
+describe("domain lane write failures", () => {
+	/** An `ApiError` as the SDK throws it: the status is a plain property. */
+	const apiError = (statusCode: number, message: string): Error =>
+		Object.assign(new Error(message), { statusCode });
+
+	/** The endpoint factory wraps every handler failure one link deep. */
+	const wrapped = (cause: Error): Error =>
+		Object.assign(new Error(cause.message), {
+			name: "ENDPOINT_ERROR",
+			cause,
+		});
+
+	it("passes the api's own verdict through as a code the form can act on", () => {
+		expect(
+			toDomainError(
+				wrapped(apiError(404, "No customer found with id: 'cus_x'")),
+				"write_failed",
+			).code,
+		).toBe("unknown_customer");
+
+		// The duplicate-email case: the route answers 409 and the sentence it
+		// answers with is the one the public API hands any caller, so it is
+		// safe here — and it is the only thing that tells the form what to fix.
+		const conflict = toDomainError(
+			wrapped(apiError(409, "Customer with this email already exists")),
+			"write_failed",
+		);
+		expect(conflict.code).toBe("invalid_input");
+		expect(conflict.message).toBe("Customer with this email already exists");
+
+		// A body better-call refused before the handler arrives unwrapped.
+		expect(
+			toDomainError(
+				apiError(400, "[body.email] Must be valid email"),
+				"write_failed",
+			).code,
+		).toBe("invalid_input");
+	});
+
+	it("never lets a failed write describe itself on the wire", () => {
+		const failure = toDomainError(
+			new Error(
+				'insert into "customers" ("id","email") values ($1,$2) — null value in column "first_name"\n    at Parser.parseErrorMessage',
+			),
+			"write_failed",
+		);
+		expect(failure.code).toBe("write_failed");
+		expect(failure.message).not.toMatch(/insert into/i);
+		expect(failure.message).not.toMatch(/Parser/);
+	});
+
+	it("still reports a read against a dead context as unavailable", () => {
+		// The default fallback is unchanged: a read must not start reporting
+		// itself as a failed write.
+		expect(toDomainError(new Error("connection refused")).code).toBe(
+			"domain_unavailable",
+		);
+		expect(toDomainError(new Error("Customer not found")).code).toBe(
+			"unknown_customer",
+		);
+	});
+
+	it("answers every error code with exactly one status", () => {
+		expect(DOMAIN_ERROR_STATUS.read_only).toBe(403);
+		expect(DOMAIN_ERROR_STATUS.invalid_input).toBe(400);
+		expect(DOMAIN_ERROR_STATUS.write_failed).toBe(500);
+		// A code the schema names but the table cannot answer would reach the
+		// connector as `undefined` and serialize as a 200.
+		for (const code of domainErrorCodeSchema.options) {
+			expect(DOMAIN_ERROR_STATUS[code]).toBeGreaterThan(0);
+		}
 	});
 });
