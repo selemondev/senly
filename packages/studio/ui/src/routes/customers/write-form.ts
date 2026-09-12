@@ -88,10 +88,18 @@ const metadataValue = (text: string): unknown => {
  * number once reparsed, and edge whitespace is trimmed off before the parse.
  * Those are shown quoted, which is also the honest rendering — the quotes are
  * what distinguish the string `123` from the number.
+ *
+ * A value with a line break in it is quoted for the same reason: the row is
+ * a single-line `<input>`, which strips line breaks out of the text it is
+ * shown, so a raw two-line value would read as one line and the reader's
+ * first keystroke in the box would save it that way.
  */
 const metadataText = (value: unknown): string => {
 	if (typeof value !== "string") return JSON.stringify(value) ?? "";
-	const survivesRaw = value.trim() === value && metadataValue(value) === value;
+	const survivesRaw =
+		value.trim() === value &&
+		!/[\n\r]/u.test(value) &&
+		metadataValue(value) === value;
 	return survivesRaw ? value : JSON.stringify(value);
 };
 
@@ -252,18 +260,32 @@ type MetadataDraft = { map: MetadataMap; rows: Record<string, string> };
  * entered, so both are named on the row that causes them — the later one, in
  * the duplicate case, since the first is the one that already works.
  *
+ * `seeded` is the key text each row was opened with, by row id. A row whose
+ * key box still holds that text holds storage's key and not the reader's, so
+ * it is taken verbatim and cannot be a mistake to report: the column is
+ * `z.record(z.string(), …)`, where `""` and `" tier "` are keys a writer may
+ * legitimately have stored. Calling them errors would block every save from
+ * the edit sheet on a row nobody touched, and deleting the offending row
+ * would then make both bags agree — leaving the entry in the column while
+ * the sheet says a removed key is removed. A key the reader has typed in is
+ * theirs, and is trimmed and required as before.
+ *
  * Assembled through a `Map`, not an object literal: a key of `__proto__`
  * assigned to a literal sets its prototype instead of a property, and
  * `Object.fromEntries` defines an own property for every key.
  */
-const assembleMetadata = (rows: readonly MetadataRow[]): MetadataDraft => {
+const assembleMetadata = (
+	rows: readonly MetadataRow[],
+	seeded: Record<string, string>,
+): MetadataDraft => {
 	const entries = new Map<string, unknown>();
 	const rowErrors: Record<string, string> = {};
 	for (const row of rows) {
-		const key = row.key.trim();
 		const text = row.value.trim();
-		if (key === "" && text === "") continue;
-		if (key === "") {
+		if (row.key.trim() === "" && text === "") continue;
+		const stored = seeded[row.id] === row.key;
+		const key = stored ? row.key : row.key.trim();
+		if (!stored && key === "") {
 			rowErrors[row.id] = "Give this value a key, or clear it.";
 			continue;
 		}
@@ -276,6 +298,9 @@ const assembleMetadata = (rows: readonly MetadataRow[]): MetadataDraft => {
 	}
 	return { map: Object.fromEntries(entries), rows: rowErrors };
 };
+
+/** A create has no storage behind it: every key in it is the reader's own. */
+const NO_SEEDED_KEYS: Record<string, string> = {};
 
 /**
  * A JSON value as text that equal values always share: key order is not part
@@ -305,7 +330,7 @@ const canonicalJson = (value: unknown): string => {
 export const validateCustomerCreate = (
 	values: CustomerFormValues,
 ): CustomerCreateVerdict => {
-	const metadata = assembleMetadata(values.metadata);
+	const metadata = assembleMetadata(values.metadata, NO_SEEDED_KEYS);
 	if (Object.keys(metadata.rows).length > 0) {
 		return { state: "invalid", errors: { metadataRows: metadata.rows } };
 	}
@@ -376,12 +401,20 @@ export const customerUpdatePatch = (
 		patch.external_id = externalId === "" ? null : externalId;
 	}
 
-	const metadata = assembleMetadata(values.metadata);
+	// The key text the sheet opened each row with, so a row the reader never
+	// typed in keeps the key the column gave it rather than being judged
+	// against rules that only apply to a key someone typed. Both sides of the
+	// comparison get the same exemption: an untouched entry stays out of the
+	// diff, and removing its row still rewrites the whole bag without it.
+	const seeded: Record<string, string> = Object.fromEntries(
+		before.metadata.map((row): [string, string] => [row.id, row.key]),
+	);
+	const metadata = assembleMetadata(values.metadata, seeded);
 	if (Object.keys(metadata.rows).length > 0) {
 		errors.metadataRows = metadata.rows;
 	} else if (
 		canonicalJson(metadata.map) !==
-		canonicalJson(assembleMetadata(before.metadata).map)
+		canonicalJson(assembleMetadata(before.metadata, seeded).map)
 	) {
 		patch.metadata = metadata.map;
 	}
