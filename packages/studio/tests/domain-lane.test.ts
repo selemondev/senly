@@ -802,6 +802,33 @@ describe("domain lane write failures", () => {
 		expect(failure.message).not.toMatch(/Parser/);
 	});
 
+	it("does not report a rate-limited callable as a verdict on the payload", () => {
+		// Every `$api` callable runs the instance's rate limiter in process,
+		// against a budget shared with the app's own public traffic, so this is
+		// what a studio write gets once that budget is spent — with nothing
+		// having looked at the body.
+		const limited = Object.assign(
+			apiError(429, "Rate limit exceeded. Maximum 200 requests per minute."),
+			{ code: "RATE_LIMIT_EXCEEDED" },
+		);
+
+		const failure = toDomainError(limited, "write_failed");
+		// Not `invalid_input`: answering 400 "these values are wrong" would
+		// send the user editing fields nothing judged.
+		expect(failure.code).toBe("write_failed");
+		expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(500);
+		// The caller gets the one thing it can act on, and the limiter's own
+		// sentence stays in the connector's output where the instance's budget
+		// belongs.
+		expect(failure.message).toMatch(/try again/i);
+		expect(failure.message).not.toMatch(/rate limit|maximum|requests per/i);
+
+		// Behind the endpoint factory the same rejection arrives wrapped.
+		expect(toDomainError(wrapped(limited), "write_failed").code).toBe(
+			"write_failed",
+		);
+	});
+
 	it("answers a constraint violation the way the http router does", () => {
 		// `$api` callables never run the router's `onError`, so a duplicate
 		// email escapes as the driver's error with the whole INSERT as its
@@ -1061,6 +1088,31 @@ describe.skipIf(writeSkip !== null)(
 			};
 		};
 
+		/**
+		 * The durable trail one customer left behind: every `events` row and
+		 * every `audit_logs` row written for it, sorted so a timestamp tie
+		 * cannot make an assertion flaky.
+		 *
+		 * Both columns hold the bare uuid, not the `cus_`-prefixed public id
+		 * the api answers with — the prefix is a presentation affordance of
+		 * the response schema, and the columns store the key.
+		 */
+		const trail = async (customerId: string) => {
+			const rowId = customerId.replace(/^cus_/, "");
+			const events = await kit.pool.query<{ type: string }>(
+				`select "type" from "events" where "object_id" = $1`,
+				[rowId],
+			);
+			const audit = await kit.pool.query<{ action: string }>(
+				`select "action" from "audit_logs" where "object_id" = $1`,
+				[rowId],
+			);
+			return {
+				events: events.rows.map((row) => row.type).sort(),
+				audit: audit.rows.map((row) => row.action).sort(),
+			};
+		};
+
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
@@ -1134,10 +1186,13 @@ describe.skipIf(writeSkip !== null)(
 				first_name: "Otieno",
 			});
 
+			const run = capture();
 			const updated = await lane.updateCustomer(created.id, {
 				last_name: "Ochieng",
 				external_id: "crm_otieno",
 			});
+			const emitted = run.stop();
+
 			expect(updated).toMatchObject({
 				id: created.id,
 				lastName: "Ochieng",
@@ -1147,6 +1202,16 @@ describe.skipIf(writeSkip !== null)(
 			expect((await lane.getCustomer(created.id)).customer.lastName).toBe(
 				"Ochieng",
 			);
+
+			// An update that reached `internalAdapter` directly would change
+			// the row and leave no trail, and every assertion above would
+			// still pass. Scoped to this case's own customer so a sibling
+			// case cannot move the counts.
+			expect(emitted.map((event) => event.type)).toEqual(["customer.updated"]);
+			expect(await trail(created.id)).toEqual({
+				events: ["customer.created", "customer.updated"],
+				audit: ["CREATE", "UPDATE"],
+			});
 		});
 
 		it("deletes a customer, and the read half stops finding it", async () => {
@@ -1155,7 +1220,10 @@ describe.skipIf(writeSkip !== null)(
 				first_name: "Gone",
 			});
 
-			expect(await lane.deleteCustomer(created.id)).toEqual({
+			const run = capture();
+			const removed = await lane.deleteCustomer(created.id);
+			const emitted = run.stop();
+			expect(removed).toEqual({
 				id: created.id,
 				deleted: true,
 			});
@@ -1167,6 +1235,15 @@ describe.skipIf(writeSkip !== null)(
 			expect(
 				(await rejection(() => lane.deleteCustomer(created.id))).code,
 			).toBe("unknown_customer");
+
+			// Same guard as the update case: the row vanishing proves nothing
+			// about which path removed it. The second, rejected delete emitted
+			// nothing, so the trail is still one deletion.
+			expect(emitted.map((event) => event.type)).toEqual(["customer.deleted"]);
+			expect(await trail(created.id)).toEqual({
+				events: ["customer.created", "customer.deleted"],
+				audit: ["CREATE", "DELETE"],
+			});
 		});
 
 		it("refuses a duplicate email with the api's own sentence", async () => {
