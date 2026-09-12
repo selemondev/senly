@@ -1,12 +1,19 @@
 import { createDatabaseLane } from "../lanes/database";
 import { createDomainLane, domainRoutes } from "../lanes/domain";
+import type { DomainWriteCallables } from "../lanes/domain";
 import { createReferenceLane } from "../lanes/reference";
 import type { ReferenceContext } from "../lanes/reference";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
+// The classifier comes from the handshake module directly rather than through
+// the connector's re-export barrel: it is flag logic, and the connector is
+// only a consumer of the value it feeds.
+import { resolveEnvironment } from "./handshake";
+import type { StudioEnvironment } from "./handshake";
 import { resolveInstance, StudioInstanceError } from "./instance";
 import type { ResolvedInstance } from "./instance";
+import { createRpcJournal } from "./journal";
 import { generatePairingToken } from "./security";
 
 export class StudioFlagError extends Error {}
@@ -82,6 +89,21 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 	return flags;
 };
 
+/**
+ * `--read-only` is the default outside Development
+ * (spec, "Hosted-UI hardening, staged"). An explicit `--read-only` always
+ * wins; otherwise the connector is writable only in Development.
+ *
+ * `"unknown"` is deliberately not Development, so an environment we could
+ * not classify resolves read-only. The alternative — treating an
+ * unrecognised NODE_ENV as development — means one typo in a deploy script
+ * hands a hosted UI write access to a live ledger.
+ */
+export const resolveReadOnly = (input: {
+	flag: boolean;
+	environment: StudioEnvironment | "unknown";
+}): boolean => input.flag || input.environment !== "development";
+
 export type StudioSession = {
 	url: string;
 	pairingUrl: string;
@@ -110,6 +132,12 @@ type VersionedInstance = ResolvedInstance["instance"] & {
 		tables?: ReadonlyArray<{ name: string }>;
 	};
 	$context?: Promise<ReferenceContext>;
+	/**
+	 * The params-aware callable tree. Optional for the same reason the two
+	 * above are: the app's @senly/core may predate it, and an instance without
+	 * it must still get a connector whose reads all work.
+	 */
+	$api?: DomainWriteCallables;
 };
 
 const resolveApiVersion = (instance: VersionedInstance): string => {
@@ -146,12 +174,21 @@ export const launchStudio = async (input: {
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
+	// Resolved once, here: the handshake is what every consumer reads the
+	// value from (the shell badge, the banner, and the connector's own
+	// mutation gate via `ctx.handshake.readOnly`), so the raw flag must not
+	// reach any of them.
+	const environment = resolveEnvironment(input.env.NODE_ENV);
+	const readOnly = resolveReadOnly({
+		flag: input.flags.readOnly,
+		environment,
+	});
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
 		apiVersion,
 		appName: instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
-		readOnly: input.flags.readOnly,
+		readOnly,
 	});
 
 	// `options.database` is the caller's original driver object, preserved
@@ -160,7 +197,7 @@ export const launchStudio = async (input: {
 	const database = createDatabaseLane({
 		database: instance.options.database,
 		schemaIR: instance.$schema,
-		readOnly: input.flags.readOnly,
+		readOnly,
 	});
 
 	// The reference lane owns its own failure: an instance whose context never
@@ -189,7 +226,13 @@ export const launchStudio = async (input: {
 					`"${resolved.path}" exports a senly instance without a \`$context\`, so its senly objects cannot be read.`,
 				),
 			),
+		api: instance.$api ?? null,
 	});
+
+	// Rooted at the cwd the cli was launched from, next to the repair
+	// journal's `.senly/reports`: the record belongs to the checkout being
+	// inspected, not to the studio package.
+	const journal = createRpcJournal({ root: input.cwd });
 
 	const server = await startStudioConnector({
 		port,
@@ -198,6 +241,7 @@ export const launchStudio = async (input: {
 		database,
 		reference,
 		domain: domainRoutes(domainLane),
+		journal,
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
