@@ -1,0 +1,88 @@
+import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
+import { ConnectorError } from "./connector";
+import { DomainLaneError } from "./domain-client";
+
+/**
+ * What each failure the domain lane can name means, in a sentence the reader
+ * can act on. This lives in `lib` rather than beside the customers screens
+ * because two surfaces need it now: the in-page `DomainErrorPanel` for a read
+ * that failed, and the shell's toast for a write that failed.
+ */
+export type LaneCopy = { title: string; body: string };
+
+const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
+	unknown_customer: {
+		title: "No such customer",
+		body: "This instance has no customer with that id. It may have been deleted, or the id may belong to another environment.",
+	},
+	domain_unavailable: {
+		title: "The domain lane cannot read this instance",
+		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
+	},
+	invalid_query: {
+		title: "That request does not make sense",
+		body: "The lane rejected these parameters. Clearing the filter and starting from the first page usually fixes a hand-edited URL.",
+	},
+	read_only: {
+		title: "This connector is read-only",
+		body: "It was started with --read-only, so the lane answers reads and refuses every write. Restart it without the flag to make changes from Studio.",
+	},
+	// The lane's message policy decides which of these two the reader sees.
+	// `invalid_input` always carries an actionable sentence — the lane's own
+	// "<field>: <zod message>" when the payload never reached the instance, or
+	// the API's own 4xx sentence when it did, which is how a duplicate email
+	// arrives here reading "Customer with this email already exists". So this
+	// body is a fallback that a well-behaved lane never shows.
+	invalid_input: {
+		title: "The lane rejected these values",
+		body: "One of the fields is not something the API accepts.",
+	},
+	// `write_failed` is the opposite case: the instance was reached, the write
+	// was refused, and the reason is not the reader's to fix. Its message is a
+	// fixed sentence server-side, so there is nothing to render but this.
+	write_failed: {
+		title: "The write did not go through",
+		body: "The instance refused this change and nothing was saved. The connector's own output carries the reason.",
+	},
+};
+
+const CONNECTOR_COPY: Record<string, LaneCopy> = {
+	unreachable: {
+		title: "The connector stopped answering",
+		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
+	},
+	unauthorized: {
+		title: "The pairing token is stale",
+		body: "The connector rotates its token every run. Open the pairing link the current run printed.",
+	},
+	forbidden: {
+		title: "This origin is not allowed",
+		body: "The connector refused this page's origin. Open Studio from the URL the connector printed.",
+	},
+	protocol: {
+		title: "Unexpected connector response",
+		body: "The connector answered with something the domain lane does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+	},
+};
+
+export const explainDomainError = (error: Error): LaneCopy => {
+	if (error instanceof DomainLaneError) {
+		const copy = LANE_COPY[error.code];
+		// A rejected body is the one case where the lane's own message beats
+		// the generic sentence: it names the field, which is the whole of what
+		// the reader has to fix. Every other code's message is either a fixed
+		// sentence or detail that belongs in the connector's output.
+		return error.code === "invalid_input"
+			? { title: copy.title, body: error.message }
+			: copy;
+	}
+	if (error instanceof ConnectorError) {
+		return (
+			CONNECTOR_COPY[error.kind] ?? {
+				title: "The connector failed",
+				body: error.message,
+			}
+		);
+	}
+	return { title: "Something went wrong", body: error.message };
+};

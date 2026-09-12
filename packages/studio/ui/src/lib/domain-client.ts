@@ -1,17 +1,23 @@
 import type * as z from "zod";
 
 import {
+	customerDeletedSchema,
 	customerDetailSchema,
 	customerListSchema,
+	customerSummarySchema,
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
 	encodeCustomerListQuery,
 } from "../../../src/lanes/domain/contract";
 import type {
+	CustomerCreateInput,
+	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
 	CustomerListQueryInput,
+	CustomerSummary,
+	CustomerUpdateInput,
 	DomainErrorCode,
 	DomainOverview,
 } from "../../../src/lanes/domain/contract";
@@ -29,8 +35,10 @@ import type { Pairing } from "./pairing";
  * branch on — an unknown customer is a different screen from a lane that
  * cannot read the instance at all.
  *
- * Reads only. Domain writes belong to the SDK's callables, never to a lane
- * that would bypass validation, events, webhooks and the ledger.
+ * Reads go straight to the lane. Writes go to the lane's write routes, which
+ * do not touch the adapter either: they call the SDK's own callables, so
+ * validation, events, webhook fan-out and ledger writes all fire exactly as
+ * they do for an API request.
  */
 export class DomainLaneError extends Error {
 	readonly code: DomainErrorCode;
@@ -53,6 +61,16 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CustomerList>;
 	fetchCustomer(id: string, signal?: AbortSignal): Promise<CustomerDetail>;
+	createCustomer(
+		input: CustomerCreateInput,
+		signal?: AbortSignal,
+	): Promise<CustomerSummary>;
+	updateCustomer(
+		id: string,
+		input: CustomerUpdateInput,
+		signal?: AbortSignal,
+	): Promise<CustomerSummary>;
+	deleteCustomer(id: string, signal?: AbortSignal): Promise<CustomerDeleted>;
 };
 
 export const createDomainClient = (
@@ -77,6 +95,16 @@ export const createDomainClient = (
 				response.status,
 			);
 		}
+		// The connector's origin guard answers `{ error }` and the lane answers
+		// `{ code, message }` — and both can be a 403, because a read-only lane
+		// refuses a write with one. The envelope decides, not the status.
+		if (response.status === 403) {
+			throw new ConnectorError(
+				"forbidden",
+				"The connector rejected this page's origin.",
+				403,
+			);
+		}
 		throw new ConnectorError(
 			"protocol",
 			`Connector returned ${response.status} for ${path}.`,
@@ -84,15 +112,29 @@ export const createDomainClient = (
 		);
 	};
 
+	/** A write's verb and payload. Absent for the reads, which stay GETs. */
+	type Write = { method: "POST" | "PUT" | "DELETE"; body?: unknown };
+
 	const request = async <T>(
 		path: string,
 		schema: z.ZodType<T>,
 		signal: AbortSignal | undefined,
+		write?: Write,
 	): Promise<T> => {
+		const headers: Record<string, string> = {
+			"x-studio-token": pairing.token,
+		};
+		// Only a request that carries one: a DELETE with a content-type header
+		// and no body is a request the connector has to guess about.
+		if (write?.body !== undefined) headers["content-type"] = "application/json";
+
 		let response: Response;
 		try {
 			response = await fetch(`${client.baseUrl}${path}`, {
-				headers: { "x-studio-token": pairing.token },
+				method: write?.method ?? "GET",
+				headers,
+				body:
+					write?.body === undefined ? undefined : JSON.stringify(write.body),
 				signal,
 			});
 		} catch (error) {
@@ -116,13 +158,6 @@ export const createDomainClient = (
 				"unauthorized",
 				"The connector rejected the pairing token.",
 				401,
-			);
-		}
-		if (response.status === 403) {
-			throw new ConnectorError(
-				"forbidden",
-				"The connector rejected this page's origin.",
-				403,
 			);
 		}
 		if (!response.ok) return laneError(response, path);
@@ -154,6 +189,25 @@ export const createDomainClient = (
 				`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`,
 				customerDetailSchema,
 				signal,
+			),
+		createCustomer: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/customers`, customerSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateCustomer: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`,
+				customerSummarySchema,
+				signal,
+				{ method: "PUT", body: input },
+			),
+		deleteCustomer: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`,
+				customerDeletedSchema,
+				signal,
+				{ method: "DELETE" },
 			),
 	};
 };
