@@ -92,7 +92,9 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/schemas/index.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
+    "build:js": "bun run build:js:node && bun run build:js:browser",
+    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
+    "build:js:browser": "bun build ./src/schemas/index.ts --outdir ./dist --root ./src --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
