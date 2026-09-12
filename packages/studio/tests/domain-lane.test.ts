@@ -52,13 +52,19 @@ import {
 	domainErrorCodeSchema,
 	encodeCustomerListQuery,
 } from "../src/lanes/domain/contract";
-import type { CustomerListQueryInput } from "../src/lanes/domain/contract";
+import type {
+	CustomerListQueryInput,
+	CustomerSummary,
+} from "../src/lanes/domain/contract";
 import { customerListQuerySchema } from "../src/lanes/domain/contract";
 import {
 	DOMAIN_ERROR_STATUS,
 	StudioDomainError,
 	toDomainError,
 } from "../src/lanes/domain/errors";
+import { buildHandshake, startStudioConnector } from "../src/server/connector";
+import { generatePairingToken } from "../src/server/security";
+import { bootOnFreePort } from "./support/free-port";
 
 const skip = integrationUnavailableReason();
 
@@ -1266,6 +1272,56 @@ describe.skipIf(writeSkip !== null)(
 				{ actor_type: "API", action: "CREATE" },
 				{ actor_type: "API", action: "CREATE" },
 			]);
+		});
+
+		it("creates a customer over the connector's http surface", async () => {
+			const token = generatePairingToken();
+			const server = await bootOnFreePort((port) =>
+				startStudioConnector({
+					port,
+					token,
+					handshake: buildHandshake({
+						connectorVersion: "0.0.0",
+						apiVersion: "2026-08-27",
+						appName: "studio-writes-test",
+						nodeEnv: "development",
+						readOnly: false,
+					}),
+					domain: domainRoutes(lane),
+				}),
+			);
+
+			try {
+				const response = await fetch(
+					`${server.url}${DOMAIN_LANE_BASE}/customers`,
+					{
+						method: "POST",
+						headers: {
+							"x-studio-token": token,
+							"content-type": "application/json",
+						},
+						body: JSON.stringify({
+							email: "over-http@example.com",
+							first_name: "Http",
+						}),
+					},
+				);
+
+				expect(response.status).toBe(201);
+				const created = (await response.json()) as CustomerSummary;
+				expect(created).toMatchObject({
+					email: "over-http@example.com",
+					firstName: "Http",
+				});
+
+				// The row is really there, read back through the lane's own
+				// read half rather than through the answer we just got.
+				expect((await lane.getCustomer(created.id)).customer.email).toBe(
+					"over-http@example.com",
+				);
+			} finally {
+				await server.stop();
+			}
 		});
 	},
 );
