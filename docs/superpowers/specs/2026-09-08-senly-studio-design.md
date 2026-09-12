@@ -286,8 +286,10 @@ could satisfy.
   newest first, because the detail is a summary and the dedicated list
   surfaces are the paged explorers. Six stable codes cover the lane's
   failures, one status each: `invalid_query` 400 (a query the contract cannot
-  parse, or an id that is not one public `cus_…` segment), `unknown_customer`
-  404 (no such customer on this instance, or it is deleted),
+  parse, or a detail path with no id segment at all), `unknown_customer`
+  404 (no such customer on this instance, it is deleted, or the id is
+  malformed - a bad id is not a customer, and answering 400 would tell the
+  reader to fix a query that parsed fine),
   `domain_unavailable` 501 (the instance's `$context` never booted, it
   exposes no callable surface to write through, or a read against a booted
   one failed) — this one on the lane's own routes alone, leaving the rest of
