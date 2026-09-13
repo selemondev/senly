@@ -18,7 +18,7 @@ import type { SQLNamespace } from "@codemirror/lang-sql";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { TagStyle } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 import { tags } from "@lezer/highlight";
 
 import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract";
@@ -119,13 +119,11 @@ export const columnsBySource = (snapshot: SchemaSnapshot): ColumnsBySource => {
 
 export type StatementSpan = { sql: string; from: number; to: number };
 
-const statementNodeAt = (
-	state: EditorState,
-	pos: number,
-): SyntaxNode | null => {
-	// A complete parse, or the best incremental one for a very large draft.
-	const tree =
-		ensureSyntaxTree(state, state.doc.length, 2_000) ?? syntaxTree(state);
+/** A complete parse, or the best incremental one for a very large draft. */
+const parseTree = (state: EditorState): Tree =>
+	ensureSyntaxTree(state, state.doc.length, 2_000) ?? syntaxTree(state);
+
+const statementNodeAt = (tree: Tree, pos: number): SyntaxNode | null => {
 	let first: SyntaxNode | null = null;
 	let preceding: SyntaxNode | null = null;
 	for (const node of tree.topNode.getChildren("Statement")) {
@@ -146,7 +144,7 @@ export const statementAt = (
 	state: EditorState,
 	pos: number,
 ): StatementSpan | null => {
-	const node = statementNodeAt(state, pos);
+	const node = statementNodeAt(parseTree(state), pos);
 	if (node === null) return null;
 	const sql = state.doc.sliceString(node.from, node.to).trim();
 	return sql === "" ? null : { sql, from: node.from, to: node.to };
@@ -163,6 +161,50 @@ export const runTarget = (state: EditorState): string => {
 /** The clauses that introduce a table into a statement's scope. */
 const SOURCE_KEYWORDS = ["from", "join", "update", "into"];
 
+/**
+ * One name as the server would store it. Postgres folds an unquoted
+ * identifier to lower case and takes a quoted one literally, so `orders`
+ * and `"orders"` are the same table while `orders` and `"Orders"` are not;
+ * lower-casing both would invent a match the server would refuse. An inner
+ * `""` is one escaped quote.
+ *
+ * Returns null for anything that is not a name — the `.` inside a
+ * `CompositeIdentifier`, an operator, a stray comma.
+ */
+const identifierText = (
+	state: EditorState,
+	node: SyntaxNode,
+): string | null => {
+	const raw = state.doc.sliceString(node.from, node.to);
+	if (node.name === "Identifier") return raw.toLowerCase();
+	if (node.name !== "QuotedIdentifier") return null;
+	return raw.slice(1, raw.endsWith('"') ? -1 : undefined).replaceAll('""', '"');
+};
+
+/** A `schema.table` key for `columnsBySource`, or null if this is neither. */
+const tableKey = (
+	state: EditorState,
+	node: SyntaxNode,
+	defaultSchema: string,
+): string | null => {
+	if (node.name !== "CompositeIdentifier") {
+		const name = identifierText(state, node);
+		return name === null ? null : `${defaultSchema}.${name}`;
+	}
+	const parts: string[] = [];
+	for (let part = node.firstChild; part !== null; part = part.nextSibling) {
+		const name = identifierText(state, part);
+		if (name !== null) parts.push(name);
+	}
+	return parts.length === 2 ? `${parts[0]}.${parts[1]}` : null;
+};
+
+/**
+ * Every table the statement's source clauses name. A source clause is a
+ * list — `from customers c, public.orders as o` is two tables, and the
+ * alias and the `as` sit between a table and the comma that extends the
+ * list — so a comma re-arms the search and any other keyword ends it.
+ */
 const tableRefsIn = (
 	state: EditorState,
 	statement: SyntaxNode,
@@ -170,28 +212,41 @@ const tableRefsIn = (
 ): string[] => {
 	const refs: string[] = [];
 	let expecting = false;
+	let inSourceList = false;
 	for (
 		let child = statement.firstChild;
 		child !== null;
 		child = child.nextSibling
 	) {
-		const text = state.doc.sliceString(child.from, child.to).toLowerCase();
 		if (child.name === "Keyword") {
-			expecting = SOURCE_KEYWORDS.includes(text);
+			const keyword = state.doc.sliceString(child.from, child.to).toLowerCase();
+			if (SOURCE_KEYWORDS.includes(keyword)) {
+				expecting = true;
+				inSourceList = true;
+			} else if (keyword !== "as") {
+				expecting = false;
+				inSourceList = false;
+			}
+			continue;
+		}
+		if (
+			inSourceList &&
+			child.name === "Punctuation" &&
+			state.doc.sliceString(child.from, child.to) === ","
+		) {
+			expecting = true;
 			continue;
 		}
 		if (!expecting) continue;
 		expecting = false;
-		if (child.name === "Identifier") {
-			refs.push(`${defaultSchema}.${text}`);
-			continue;
-		}
-		if (child.name !== "CompositeIdentifier") continue;
-		const parts = text.split(".");
-		if (parts.length === 2) refs.push(text);
+		const key = tableKey(state, child, defaultSchema);
+		if (key !== null) refs.push(key);
 	}
 	return refs;
 };
+
+/** Nodes whose text is prose or data, where no column name is a completion. */
+const OPAQUE_NODES = ["String", "LineComment", "BlockComment"];
 
 /**
  * Unqualified column completion, which `schemaCompletionSource` does not do:
@@ -200,11 +255,13 @@ const tableRefsIn = (
  * their columns wherever a bare column name is legal — which is most of a
  * SELECT list and all of a WHERE clause.
  *
- * It stays silent in the two places the schema source already owns: right
- * after a dot (that is a qualified lookup) and right after FROM or JOIN
- * (that position wants tables, not columns). Duplicate labels collapse to
- * the first table that offered them; `detail` still names that table, which
- * is the honest answer for a name that is ambiguous in SQL as well.
+ * It stays silent in the three places a column name is not what the reader
+ * is typing: right after a dot (a qualified lookup, which the schema source
+ * owns), right after FROM or JOIN (that position wants tables), and inside
+ * a string or a comment, where the text is data or prose and the parse tree
+ * says so. Duplicate labels collapse to the first table that offered them;
+ * `detail` still names that table, which is the honest answer for a name
+ * that is ambiguous in SQL as well.
  */
 export const inScopeColumnSource =
 	(columns: ColumnsBySource, defaultSchema: string): CompletionSource =>
@@ -218,7 +275,12 @@ export const inScopeColumnSource =
 		);
 		if (before === ".") return null;
 
-		const statement = statementNodeAt(context.state, context.pos);
+		const tree = parseTree(context.state);
+		if (OPAQUE_NODES.includes(tree.resolveInner(context.pos, -1).name)) {
+			return null;
+		}
+
+		const statement = statementNodeAt(tree, context.pos);
 		if (statement === null) return null;
 
 		const options: Completion[] = [];
