@@ -36,6 +36,23 @@
 	overflow: hidden;
 }
 
+/*
+ * The results row is a flex container, not a block one. Its child asks for a
+ * share of the free space (`flex: 1 1 auto`, and the grid inside it
+ * `flex: 1 1 0`), and a flex child gets no such share from a block parent —
+ * the grid computed to height 0, so the header row and the row-count bar
+ * painted while every data row stayed invisible. The virtualizer measures
+ * that height, so zero height means zero rows rendered.
+ *
+ * `min-height: 0` above is load-bearing and stays: the `1fr` results track
+ * is `minmax(auto, 1fr)`, and a floor here would make the grid overflow its
+ * full-height shell rather than let the results shrink.
+ */
+.sql-console__results {
+	display: flex;
+	flex-direction: column;
+}
+
 .sql-console__editor-loading {
 	height: 100%;
 	background: var(--senly-color-card, #ffffff);
