@@ -279,6 +279,16 @@ export const sortColumnIndex = (
 	sort === null ? -1 : columns.findIndex((column) => column.id === sort.column);
 
 /**
+ * What this statement's page is counted in. A text-format plan lost plan
+ * lines, not rows, and every surface that names the unit reads it from here:
+ * a counter that says plan lines beside a menu that says rows is two answers
+ * to one question.
+ */
+export const resultUnit = (
+	statement: StatementResult,
+): "rows" | "plan lines" => (isPlanText(statement) ? "plan lines" : "rows");
+
+/**
  * What the counter is allowed to say. A stopped count never appears without
  * its `+` — the result is larger than the number, whichever limit stopped it
  * — and there is no branch here that can print one as a total. A stopped text
@@ -286,13 +296,48 @@ export const sortColumnIndex = (
  */
 export const rowCountLabel = (statement: StatementResult): string => {
 	if (statement.truncated) {
-		const count = COUNT.format(statement.rowCount);
-		return isPlanText(statement) ? `${count}+ plan lines` : `${count}+ rows`;
+		return `${COUNT.format(statement.rowCount)}+ ${resultUnit(statement)}`;
 	}
 	if (statement.rowCount === 0) return "No rows";
 	if (statement.rowCount === 1) return "1 row";
 	return `${COUNT.format(statement.rowCount)} rows`;
 };
+
+/**
+ * The export menu's label: what the file will hold, and whether it is the
+ * whole result. The count is the file's own — the rows being written, which
+ * is the one number a reader about to download is asking about — so it is
+ * printed plain, and the cause after it borrows {@link truncationBadge}'s
+ * words rather than inventing a second set. A menu reading "(capped)" over a
+ * bar reading "8 MiB budget" names the one edit that cannot help.
+ */
+export const exportScopeLabel = (
+	statement: StatementResult,
+	exported: number,
+): string => {
+	const count = COUNT.format(exported);
+	// A whole result needs no qualifier, and its unit stays `rows`: the file
+	// is the result, which is the only thing the label has to say.
+	if (!statement.truncated) return `Export ${count} rows`;
+	const scope = `Export ${count} ${resultUnit(statement)}`;
+	if (statement.truncatedBy === "rows") return `${scope} (capped)`;
+	if (statement.truncatedBy === "bytes")
+		return `${scope} (${BYTE_BUDGET} budget)`;
+	return `${scope} (incomplete)`;
+};
+
+/**
+ * The grid body's line when there is no row to draw. Four cases reach it and
+ * two sentences answer them: a stopped statement is not an empty result, and
+ * the notice sitting directly above the grid already names the cause and the
+ * edit, so all three truncation causes share one sentence that repeats
+ * neither. That sentence names no unit either, which is what keeps it true of
+ * a plan a spent budget stopped at no lines at all.
+ */
+export const gridEmptyMessage = (statement: StatementResult): string =>
+	statement.truncated
+		? "This statement was cut off before anything came through — the note above says what stopped it."
+		: `This statement returned no ${resultUnit(statement)}.`;
 
 /**
  * The badge beside the counter: which limit stopped the statement, in the

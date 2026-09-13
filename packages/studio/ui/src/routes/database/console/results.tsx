@@ -30,6 +30,7 @@ import { explainNodes } from "./explain-view";
 import { ConsoleExportMenu } from "./export-menu";
 import {
 	consoleGridColumns,
+	gridEmptyMessage,
 	rowCountLabel,
 	sortColumnIndex,
 	sortRows,
@@ -142,7 +143,7 @@ const ResultsBar = ({
 			    so the file matches what the reader is looking at. */}
 			<ConsoleExportMenu
 				source={{ columns: statement.columns, rows }}
-				truncated={statement.truncated}
+				statement={statement}
 				disabled={!exportable}
 			/>
 
@@ -221,7 +222,7 @@ const StatementPanel = ({
 				sort={sort}
 				onSortChange={onSortChange}
 				isFetching={running}
-				emptyMessage="This statement returned no rows."
+				emptyMessage={gridEmptyMessage(statement)}
 			/>
 		</>
 	);
