@@ -33,6 +33,8 @@ const HASH_JOIN: ExplainNode[] = [
 		rowsPlanned: 1,
 		rowsActual: 1,
 		actualMs: 17.804,
+		parentRelationship: null,
+		subplanName: null,
 		detail: [
 			"Strategy: Sorted",
 			"Planning Time: 3.425 ms",
@@ -45,6 +47,8 @@ const HASH_JOIN: ExplainNode[] = [
 				rowsPlanned: 11689,
 				rowsActual: 11676,
 				actualMs: 16.349,
+				parentRelationship: null,
+				subplanName: null,
 				detail: ["Hash Cond: (o.customer_id = c.id)"],
 				children: [
 					{
@@ -53,6 +57,8 @@ const HASH_JOIN: ExplainNode[] = [
 						rowsPlanned: 35080,
 						rowsActual: 35038,
 						actualMs: 7.213,
+						parentRelationship: null,
+						subplanName: null,
 						detail: [
 							"Filter: (total_cents > 100000)",
 							"Rows Removed by Filter: 4962",
@@ -65,6 +71,8 @@ const HASH_JOIN: ExplainNode[] = [
 						rowsPlanned: 1666,
 						rowsActual: 1666,
 						actualMs: 1.489,
+						parentRelationship: null,
+						subplanName: null,
 						detail: ["Peak Memory Usage: 82 kB"],
 						children: [
 							{
@@ -73,6 +81,8 @@ const HASH_JOIN: ExplainNode[] = [
 								rowsPlanned: 1666,
 								rowsActual: 1666,
 								actualMs: 1.262,
+								parentRelationship: null,
+								subplanName: null,
 								detail: [
 									"Filter: (region = 'KE'::text)",
 									"Rows Removed by Filter: 3334",
@@ -99,6 +109,8 @@ const NESTED_LOOP: ExplainNode[] = [
 		rowsPlanned: 1,
 		rowsActual: 15,
 		actualMs: 0.555,
+		parentRelationship: null,
+		subplanName: null,
 		detail: [
 			"Join Type: Inner",
 			"Planning Time: 2.630 ms",
@@ -111,6 +123,8 @@ const NESTED_LOOP: ExplainNode[] = [
 				rowsPlanned: 13,
 				rowsActual: 13,
 				actualMs: 0.035,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [
 					"Index Cond: (id < 40)",
 					"Filter: (region = 'KE'::text)",
@@ -124,6 +138,8 @@ const NESTED_LOOP: ExplainNode[] = [
 				rowsPlanned: 1,
 				rowsActual: 1,
 				actualMs: 0.429,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [
 					"Loops: 13",
 					"Recheck Cond: (c.id = customer_id)",
@@ -137,6 +153,8 @@ const NESTED_LOOP: ExplainNode[] = [
 						rowsPlanned: 8,
 						rowsActual: 8,
 						actualMs: 0.221,
+						parentRelationship: null,
+						subplanName: null,
 						detail: ["Loops: 13", "Index Cond: (customer_id = c.id)"],
 						children: [],
 					},
@@ -154,6 +172,8 @@ const PARTITIONED: ExplainNode[] = [
 		rowsPlanned: 590,
 		rowsActual: 590,
 		actualMs: 50,
+		parentRelationship: null,
+		subplanName: null,
 		detail: [],
 		children: [
 			{
@@ -162,6 +182,8 @@ const PARTITIONED: ExplainNode[] = [
 				rowsPlanned: 100,
 				rowsActual: 100,
 				actualMs: 45,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [],
 				children: [],
 			},
@@ -171,6 +193,8 @@ const PARTITIONED: ExplainNode[] = [
 				rowsPlanned: 490,
 				rowsActual: 490,
 				actualMs: 0.3,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [],
 				children: Array.from({ length: 59 }, (_unused, index): ExplainNode => ({
 					label: `Index Scan on events_p${index}`,
@@ -178,6 +202,8 @@ const PARTITIONED: ExplainNode[] = [
 					rowsPlanned: 10,
 					rowsActual: 10,
 					actualMs: 0.005,
+					parentRelationship: null,
+					subplanName: null,
 					detail: [],
 					children: [],
 				})),
@@ -208,6 +234,8 @@ describe("planTotalMs", () => {
 					rowsPlanned: 35080,
 					rowsActual: null,
 					actualMs: null,
+					parentRelationship: null,
+					subplanName: null,
 					detail: [],
 					children: [],
 				},
@@ -275,6 +303,8 @@ describe("misestimateOf", () => {
 				rowsPlanned: 1200,
 				rowsActual: 0,
 				actualMs: 0.2,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [],
 				children: [],
 			}),
@@ -291,6 +321,8 @@ describe("misestimateOf", () => {
 				rowsPlanned: 0,
 				rowsActual: 900,
 				actualMs: 0.1,
+				parentRelationship: null,
+				subplanName: null,
 				detail: [],
 				children: [],
 			}),
