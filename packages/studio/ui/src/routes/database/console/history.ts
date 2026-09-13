@@ -1,0 +1,265 @@
+/**
+ * The console's run trail: what was executed, when, and how it went.
+ *
+ * localStorage, no backend — the spec's choice, and the right one: a trail
+ * through someone else's database is the reader's, and a dev tool has no
+ * business writing it to the app's disk.
+ *
+ * Everything here is pure except `createHistoryStore`, which is the only
+ * function that touches `Storage`. That split is what lets the cases that
+ * actually matter — an exhausted quota, a corrupt payload, eviction — be
+ * proven without a DOM.
+ */
+import * as z from "zod";
+
+import { databaseErrorCodeSchema } from "../../../../../src/lanes/database/contract";
+import type {
+	DatabaseErrorCode,
+	QueryResult,
+} from "../../../../../src/lanes/database/contract";
+
+/**
+ * Runs kept per connector — data-peek's cap for the same list, and deep
+ * enough that "what did I run before this broke" is still answerable after a
+ * tuning session.
+ */
+export const HISTORY_MAX_ENTRIES = 100;
+
+/**
+ * The second cap, and the load-bearing one. `QUERY_SQL_MAX_CHARS` is 100_000,
+ * so 100 entries at the wire maximum is 10MB against a ~5MB origin quota: the
+ * entry cap alone guarantees the failure it is supposed to prevent.
+ */
+export const HISTORY_MAX_CHARS = 262_144;
+
+export const HISTORY_KEY_PREFIX = "senly-studio.sql-history.";
+
+/**
+ * Keyed on the connector's *identity* — `consoleScopeKey(handshake)`, which is
+ * `${environment}:${appName}` — never on its pairing. The token rotates on
+ * every connector start and the port floats across 4983-4993, so a key derived
+ * from either empties the history on every restart, which is the most common
+ * event in a development session.
+ */
+export const historyKey = (scope: string): string =>
+	`${HISTORY_KEY_PREFIX}${scope}`;
+
+export const historyEntrySchema = z.object({
+	id: z.string().min(1),
+	sql: z.string().min(1),
+	/** Epoch ms, so the entry survives JSON without a revive step. */
+	at: z.number().int().nonnegative(),
+	tookMs: z.number().nonnegative(),
+	rowCount: z.number().int().nonnegative(),
+	statements: z.number().int().nonnegative(),
+	errorCode: databaseErrorCodeSchema.nullable(),
+});
+
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+
+/**
+ * Parse at the boundary: `JSON.parse` answers `any`, and a payload another
+ * build (or a devtools edit) wrote is not ours to trust. One bad row costs
+ * that row, not the whole trail.
+ */
+export const parseHistory = (raw: string | null): HistoryEntry[] => {
+	if (raw === null) return [];
+	const decoded = ((): unknown => {
+		try {
+			return JSON.parse(raw);
+		} catch {
+			return null;
+		}
+	})();
+	const rows = z.array(z.unknown()).safeParse(decoded);
+	if (!rows.success) return [];
+	return rows.data.flatMap((row) => {
+		const parsed = historyEntrySchema.safeParse(row);
+		return parsed.success ? [parsed.data] : [];
+	});
+};
+
+/**
+ * Newest-first in, newest-first out. The newest entry is kept even when it
+ * alone exceeds the character budget: an editor that loses the run you just
+ * made is the one outcome worth no amount of tidiness.
+ */
+export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {
+	const kept: HistoryEntry[] = [];
+	let chars = 0;
+	for (const entry of entries) {
+		if (kept.length >= HISTORY_MAX_ENTRIES) break;
+		chars += entry.sql.length;
+		if (chars > HISTORY_MAX_CHARS && kept.length > 0) break;
+		kept.push(entry);
+	}
+	return kept;
+};
+
+/**
+ * Tuning a statement is a loop of ⌘↵ on a document that barely changes, so a
+ * run identical to the newest entry replaces it rather than pushing it down —
+ * ten presses would otherwise evict ten real entries. A repeat that is *not*
+ * consecutive is kept: returning to a query after running something else is a
+ * different point in the session, and "what did I run before this broke" is
+ * the question history exists to answer.
+ */
+export const recordEntry = (
+	entries: HistoryEntry[],
+	next: HistoryEntry,
+): HistoryEntry[] => {
+	const newest = entries[0];
+	const rest =
+		newest !== undefined && newest.sql === next.sql
+			? entries.slice(1)
+			: entries;
+	return capHistory([next, ...rest]);
+};
+
+export type RunOutcome = {
+	id: string;
+	sql: string;
+	at: number;
+	/** Round-trip wall clock, the only timing a failed run has. */
+	elapsedMs: number;
+	result: QueryResult | null;
+	errorCode: DatabaseErrorCode | null;
+};
+
+export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
+	const statements = outcome.result?.statements ?? [];
+	let rowCount = 0;
+	for (const statement of statements) rowCount += statement.rowCount;
+	return {
+		id: outcome.id,
+		sql: outcome.sql,
+		at: outcome.at,
+		// The server's own total is the honest number when there is one; the
+		// wall clock includes the round trip, which is all a failure leaves.
+		tookMs: outcome.result?.totalMs ?? outcome.elapsedMs,
+		rowCount,
+		statements: statements.length,
+		errorCode: outcome.errorCode,
+	};
+};
+
+const LABEL_MAX_CHARS = 72;
+
+/** One line of the statement, for a picker row that must not grow. */
+export const queryLabel = (sql: string): string => {
+	const collapsed = sql.replace(/\s+/g, " ").trim();
+	if (collapsed.length <= LABEL_MAX_CHARS) return collapsed;
+	return `${collapsed.slice(0, LABEL_MAX_CHARS - 1)}…`;
+};
+
+export const historyMeta = (entry: HistoryEntry): string => {
+	const took = `${Math.round(entry.tookMs)} ms`;
+	if (entry.errorCode !== null) return `${entry.errorCode} · ${took}`;
+	const rows = entry.rowCount === 1 ? "1 row" : `${entry.rowCount} rows`;
+	return `${rows} · ${took}`;
+};
+
+export const matchesNeedle = (haystack: string, needle: string): boolean => {
+	const trimmed = needle.trim();
+	// An empty box shows everything: a filter nobody typed filters nothing.
+	if (trimmed === "") return true;
+	return haystack.toLowerCase().includes(trimmed.toLowerCase());
+};
+
+export type HistoryStore = {
+	list(): HistoryEntry[];
+	record(entry: HistoryEntry): HistoryEntry[];
+	remove(id: string): HistoryEntry[];
+	clear(): HistoryEntry[];
+	/** False once a write was dropped, so the picker can say so. */
+	persisted(): boolean;
+};
+
+/** Locked-down browsers throw from `getItem` itself, not only from writes. */
+const readRaw = (storage: Storage, key: string): string | null => {
+	try {
+		return storage.getItem(key);
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Another connector's trail is the cheapest thing in the origin: free it
+ * before touching the reader's current one. Keys are collected before any
+ * removal, since removing during an indexed walk reshuffles the iteration.
+ */
+const evictOtherScopes = (storage: Storage, key: string): boolean => {
+	const doomed: string[] = [];
+	for (let index = 0; index < storage.length; index++) {
+		const candidate = storage.key(index);
+		if (candidate === null || candidate === key) continue;
+		if (candidate.startsWith(HISTORY_KEY_PREFIX)) doomed.push(candidate);
+	}
+	for (const candidate of doomed) storage.removeItem(candidate);
+	return doomed.length > 0;
+};
+
+type Persisted = { entries: HistoryEntry[]; persisted: boolean };
+
+/**
+ * The quota ladder. A full origin must never cost the reader the run they
+ * just made, so this gives up the disk copy before it gives up the entry:
+ * other connectors first, then halve, then stop — and the caller still gets
+ * the full in-memory list back to render.
+ */
+const persist = (
+	storage: Storage,
+	key: string,
+	entries: HistoryEntry[],
+): Persisted => {
+	let candidate = entries;
+	let evicted = false;
+	for (;;) {
+		try {
+			storage.setItem(key, JSON.stringify(candidate));
+			return { entries: candidate, persisted: true };
+		} catch {
+			if (!evicted) {
+				evicted = true;
+				if (evictOtherScopes(storage, key)) continue;
+			}
+			if (candidate.length <= 1) break;
+			candidate = candidate.slice(0, Math.floor(candidate.length / 2));
+		}
+	}
+	try {
+		// A half-written key is worse than none: the next load would parse a
+		// trail that no longer matches what the session shows.
+		storage.removeItem(key);
+	} catch {
+		// Nothing further to try; the in-memory list is still correct.
+	}
+	return { entries, persisted: false };
+};
+
+export const createHistoryStore = (input: {
+	storage: Storage;
+	scope: string;
+}): HistoryStore => {
+	const key = historyKey(input.scope);
+	// Capped on load as well as on write: a payload from a build with larger
+	// caps must not paint an unbounded list.
+	let entries = capHistory(parseHistory(readRaw(input.storage, key)));
+	let persisted = true;
+
+	const commit = (next: HistoryEntry[]): HistoryEntry[] => {
+		const outcome = persist(input.storage, key, next);
+		entries = outcome.entries;
+		persisted = outcome.persisted;
+		return entries;
+	};
+
+	return {
+		list: () => entries,
+		record: (entry) => commit(recordEntry(entries, entry)),
+		remove: (id) => commit(entries.filter((entry) => entry.id !== id)),
+		clear: () => commit([]),
+		persisted: () => persisted,
+	};
+};
