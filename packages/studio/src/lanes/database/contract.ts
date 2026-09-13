@@ -257,6 +257,19 @@ export type ExplainNode = {
 	rowsPlanned: number | null;
 	rowsActual: number | null;
 	actualMs: number | null;
+	/**
+	 * How the node hangs off its parent, as postgres names it — `Outer`,
+	 * `Inner`, `InitPlan`, `SubPlan`, `Member` — and null on the root, which
+	 * has no parent and carries no such key.
+	 */
+	parentRelationship: string | null;
+	/**
+	 * The branch's own name where it has one: `CTE big`, `InitPlan 1 (returns
+	 * $0)`, `SubPlan 1`. A `CTE …` name marks the one branch whose time is
+	 * also counted inside every `CTE Scan` that reads it, so a self-time
+	 * calculation must not subtract it twice.
+	 */
+	subplanName: string | null;
 	/** Display lines: `Filter: …`, `Buffers: shared hit=…`, `Loops: …`. */
 	detail: string[];
 	children: ExplainNode[];
@@ -269,6 +282,8 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
 		rowsPlanned: z.number().nullable(),
 		rowsActual: z.number().nullable(),
 		actualMs: z.number().nullable(),
+		parentRelationship: z.string().nullable(),
+		subplanName: z.string().nullable(),
 		detail: z.array(z.string()),
 		children: z.array(explainNodeSchema),
 	}),
