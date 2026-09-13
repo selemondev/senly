@@ -17,7 +17,6 @@ import type {
 	QueryRequest,
 	QueryResult,
 } from "../../../../../src/lanes/database/contract";
-import { DatabaseLaneError } from "../../../lib/database-client";
 import { useRegisterActions } from "../../../shell/action-registry";
 import type { StudioAction } from "../../../shell/action-registry";
 import { useConnection } from "../../../shell/connection";
@@ -352,7 +351,7 @@ export const ConsolePickers = ({
 					at: submittedAt,
 					elapsedMs: Math.max(0, Date.now() - submittedAt),
 					result: status === "success" ? data : null,
-					errorCode: error instanceof DatabaseLaneError ? error.code : null,
+					error: status === "error" ? error : null,
 				}),
 			),
 		);

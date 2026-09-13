@@ -13,10 +13,12 @@
 import * as z from "zod";
 
 import { databaseErrorCodeSchema } from "../../../../../src/lanes/database/contract";
-import type {
-	DatabaseErrorCode,
-	QueryResult,
-} from "../../../../../src/lanes/database/contract";
+import type { QueryResult } from "../../../../../src/lanes/database/contract";
+import {
+	connectorFailureKindSchema,
+	ConnectorError,
+} from "../../../lib/connector";
+import { DatabaseLaneError } from "../../../lib/database-client";
 import { readStored, removeStored, writeStored } from "./storage";
 
 /**
@@ -45,6 +47,32 @@ export const HISTORY_KEY_PREFIX = "senly-studio.sql-history.";
 export const historyKey = (scope: string): string =>
 	`${HISTORY_KEY_PREFIX}${scope}`;
 
+/**
+ * A run that failed with neither the lane's code nor a connector kind — the
+ * client's own parse of an otherwise-fine response, say. It still has to
+ * read as a failure, because an entry indistinguishable from a success is
+ * exactly what makes a silent run unfindable afterwards.
+ */
+const UNCLASSIFIED_FAILURE = "failed";
+
+/**
+ * Why the run has no result. The lane's codes and the connector's kinds are
+ * disjoint words, so one field carries either without ambiguity.
+ */
+export const historyFailureCodeSchema = z.union([
+	databaseErrorCodeSchema,
+	connectorFailureKindSchema,
+	z.literal(UNCLASSIFIED_FAILURE),
+]);
+
+export type HistoryFailureCode = z.infer<typeof historyFailureCodeSchema>;
+
+const historyFailureCode = (error: Error): HistoryFailureCode => {
+	if (error instanceof DatabaseLaneError) return error.code;
+	if (error instanceof ConnectorError) return error.kind;
+	return UNCLASSIFIED_FAILURE;
+};
+
 export const historyEntrySchema = z.object({
 	id: z.string().min(1),
 	sql: z.string().min(1),
@@ -53,7 +81,13 @@ export const historyEntrySchema = z.object({
 	tookMs: z.number().nonnegative(),
 	rowCount: z.number().int().nonnegative(),
 	statements: z.number().int().nonnegative(),
-	errorCode: databaseErrorCodeSchema.nullable(),
+	/**
+	 * What refused the run, or `null` when it answered. A run that never
+	 * reached the lane has no lane code and is recorded by its connector
+	 * kind: the trail's whole purpose is answering "what did I run before
+	 * this broke", which a failure filed as a success cannot serve.
+	 */
+	errorCode: historyFailureCodeSchema.nullable(),
 });
 
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
@@ -124,7 +158,12 @@ export type RunOutcome = {
 	/** Round-trip wall clock, the only timing a failed run has. */
 	elapsedMs: number;
 	result: QueryResult | null;
-	errorCode: DatabaseErrorCode | null;
+	/**
+	 * The rejection itself rather than a code a caller classified: a run that
+	 * failed at the connector has no lane code, and a callsite that had to
+	 * remember that recorded it as though it had succeeded.
+	 */
+	error: Error | null;
 };
 
 export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
@@ -140,7 +179,8 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		tookMs: outcome.result?.totalMs ?? outcome.elapsedMs,
 		rowCount,
 		statements: statements.length,
-		errorCode: outcome.errorCode,
+		errorCode:
+			outcome.error === null ? null : historyFailureCode(outcome.error),
 	};
 };
 

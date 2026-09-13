@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	ConnectorError,
+	connectorFailureKindSchema,
+} from "../src/lib/connector";
+import { DatabaseLaneError } from "../src/lib/database-client";
+import {
 	capHistory,
 	createHistoryStore,
 	historyEntryFromRun,
@@ -332,7 +337,7 @@ describe("historyEntryFromRun", () => {
 					},
 				],
 			},
-			errorCode: null,
+			error: null,
 		});
 
 		// 120ms is the round trip; 31.5ms is what the database actually spent.
@@ -351,7 +356,7 @@ describe("historyEntryFromRun", () => {
 			at: 1_757_000_000_000,
 			elapsedMs: 84,
 			result: null,
-			errorCode: "query_failed",
+			error: new DatabaseLaneError("query_failed", "relation missing", 400),
 		});
 
 		expect(built).toMatchObject({
@@ -360,6 +365,68 @@ describe("historyEntryFromRun", () => {
 			tookMs: 84,
 			errorCode: "query_failed",
 		});
+	});
+
+	// The trail is read to answer "what did I run before this broke", so a run
+	// that never reached the lane must not sit in it looking like a success.
+	it("files a run that failed at the connector under its kind", () => {
+		const built = historyEntryFromRun({
+			id: "run-11",
+			sql: "select 1",
+			at: 1_757_000_000_000,
+			elapsedMs: 40,
+			result: null,
+			error: new ConnectorError(
+				"unreachable",
+				"No connector answered at http://127.0.0.1:4983.",
+			),
+		});
+
+		expect(built.errorCode).toBe("unreachable");
+		expect(historyMeta(built)).toBe("unreachable · 40 ms");
+	});
+
+	it("still marks a rejection it cannot name as a failure", () => {
+		const built = historyEntryFromRun({
+			id: "run-12",
+			sql: "select 1",
+			at: 1_757_000_000_000,
+			elapsedMs: 12,
+			result: null,
+			error: new SyntaxError("Unexpected end of JSON input"),
+		});
+
+		expect(built.errorCode).toBe("failed");
+	});
+
+	// Assignment is not enough: an entry `historyEntrySchema` cannot parse
+	// back is dropped row by row on reload (`parseHistory`), which loses the
+	// failed run altogether rather than merely mislabelling it. Every kind
+	// the connector can reject with has to make that round trip.
+	it("keeps a run filed under any connector kind through a reload", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		for (const kind of connectorFailureKindSchema.options) {
+			store.record(
+				historyEntryFromRun({
+					id: `run-${kind}`,
+					sql: `select '${kind}'`,
+					at: 1_757_000_000_000,
+					elapsedMs: 40,
+					result: null,
+					error: new ConnectorError(kind, `the connector said ${kind}`),
+				}),
+			);
+		}
+
+		const reloaded = createHistoryStore({ storage, scope: SCOPE });
+
+		expect(reloaded.list().map((held) => held.errorCode)).toEqual([
+			"protocol",
+			"forbidden",
+			"unauthorized",
+			"unreachable",
+		]);
 	});
 });
 
