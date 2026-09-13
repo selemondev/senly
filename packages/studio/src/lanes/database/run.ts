@@ -36,7 +36,7 @@ import type {
 } from "./contract";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
-import { parseExplainJson } from "./explain";
+import { ExplainNotAPlanError, parseExplainJson } from "./explain";
 
 /** One statement of a console document, with its 1-based line range. */
 export type SplitStatement = {
@@ -602,7 +602,13 @@ const explainResult = async (input: {
 	let nodes: ExplainNode[];
 	try {
 		nodes = parseExplainJson(payload);
-	} catch {
+	} catch (cause) {
+		// Only a payload proven not to be a plan becomes a rows page. Every
+		// other refusal — a plan nested past the depth the console reads above
+		// all — is the statement's error and has to reach the reader as one:
+		// downgrading it would answer a sentence about an unreadable plan with
+		// the unreadable plan, as one JSON cell in the results grid.
+		if (!(cause instanceof ExplainNotAPlanError)) throw cause;
 		// Text-format EXPLAIN. Hand back the plan the way psql prints it rather
 		// than an error about a shape the user never asked for.
 		//

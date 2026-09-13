@@ -601,6 +601,51 @@ describe("studio sql console cancel window", () => {
 	});
 });
 
+/** A plan chain `depth` nodes long, as `FORMAT JSON` would write it. */
+const nestedPlan = (depth: number): Record<string, unknown> => {
+	let node: Record<string, unknown> = { "Node Type": "Seq Scan" };
+	for (let level = 1; level < depth; level += 1) {
+		node = { "Node Type": "Nested Loop", Plans: [node] };
+	}
+	return node;
+};
+
+/** A driver that answers every EXPLAIN with the plan cell it was given. */
+const explainPool = (plan: unknown) => ({
+	connect: async () => ({
+		query: async (text: string): Promise<DriverRows> =>
+			text.startsWith("explain")
+				? { rows: [{ "QUERY PLAN": plan }], fields: [{ name: "QUERY PLAN" }] }
+				: { rows: [], fields: [] },
+		release: (): void => {},
+	}),
+});
+
+describe("studio sql console explain depth cap", () => {
+	it("refuses a plan nested past what it reads, instead of dumping it", async () => {
+		const lane = createDatabaseLane({
+			database: explainPool([{ Plan: nestedPlan(300) }]),
+			readOnly: true,
+		});
+		try {
+			const error = await rejection(() =>
+				lane.query({
+					sql: "explain (format json) select 1",
+					runId: "run-toodeep1",
+				}),
+			);
+
+			// The refusal itself, not the plan it refuses: a downgrade here
+			// would answer with the whole unreadable plan in one grid cell.
+			expect(error.code).toBe("query_failed");
+			expect(error.message).toContain("nests deeper than the console reads");
+			expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
+		} finally {
+			await lane.close();
+		}
+	});
+});
+
 describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let executor: SqlExecutor;
