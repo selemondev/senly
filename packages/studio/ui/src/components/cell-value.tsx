@@ -100,7 +100,8 @@ export const CellValueView = ({
 	variant = "plain",
 }: {
 	value: CellValue;
-	dataType: string;
+	/** `null` where the surface has no type for the column; see `DataGridColumn`. */
+	dataType: string | null;
 	variant?: CellValueVariant;
 }): ReactElement => {
 	if (value === null) {
@@ -142,7 +143,7 @@ export const CellValueView = ({
 
 	if (isStructuredCell(value)) return <StructuredCell value={value} />;
 
-	if (isTimestampType(dataType)) {
+	if (dataType !== null && isTimestampType(dataType)) {
 		const formatted = formatTimestamp(value);
 		if (formatted !== null) {
 			return (
@@ -155,7 +156,7 @@ export const CellValueView = ({
 
 	// A numeric column arriving as text (`numeric`, `int8`) keeps every digit,
 	// so it is rendered verbatim and aligned with the other numbers.
-	const numeric = isNumericType(dataType);
+	const numeric = dataType !== null && isNumericType(dataType);
 	return (
 		<span
 			className={cellClass(
