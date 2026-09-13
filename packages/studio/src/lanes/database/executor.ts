@@ -7,10 +7,12 @@
  * the same predicates the SDK's own adapter router uses
  * (packages/senly/src/db/adapters/get-adapter.ts).
  *
- * Every statement runs alone inside `begin read only` with a
- * `statement_timeout`, on one connection. That makes the read path
- * structurally incapable of writing — no flag to forget, no allowlist to keep
- * in sync — and bounds a careless filter to the lane's budget.
+ * Every read runs inside `begin read only` with a `statement_timeout`, on one
+ * connection: `query` gives one statement its own transaction, and `session`
+ * pins the connection so the SQL console can run several inside one. That makes
+ * both paths structurally incapable of writing — no flag to forget, no
+ * allowlist to keep in sync — and bounds a careless filter to the lane's
+ * budget.
  *
  * The kysely shapes are driven structurally (compiled raw queries, the
  * dialect's own driver) rather than through an imported `Kysely`: studio must
@@ -20,14 +22,40 @@ import { StudioDatabaseError, toDatabaseError } from "./errors";
 
 export type SqlExecutor = {
 	dialect: "postgres";
+	/** One statement, in its own read-only transaction. */
 	query<T>(text: string, params: readonly unknown[]): Promise<{ rows: T[] }>;
+	/**
+	 * Pin one connection for the whole callback and open NO transaction: the
+	 * caller owns it. This is what the SQL console runs on — several statements
+	 * inside one `begin read only`, a backend pid to cancel, and a cursor that
+	 * still exists on the next statement. Driver failures that escape the
+	 * callback are translated the same way `query`'s are.
+	 */
+	session<T>(run: (statement: SqlStatement) => Promise<T>): Promise<T>;
 	close?(): Promise<void>;
 };
+
+/** What a statement on a pinned connection answers. */
+export type SqlStatementResult = {
+	/** One object per row, keyed by output column name. */
+	rows: Record<string, unknown>[];
+	/** Column names in output order; empty when the driver reports none. */
+	fields: readonly { name: string }[];
+};
+
+export type SqlStatement = (
+	text: string,
+	params: readonly unknown[],
+) => Promise<SqlStatementResult>;
 
 /** Per-statement budget. Long enough for a cold count, short enough to fail. */
 export const STATEMENT_TIMEOUT_MS = 5000;
 
-type QueryRows = { rows?: unknown[] };
+type QueryRows = {
+	rows?: unknown[];
+	/** `pg` reports output columns here; kysely's connection does not. */
+	fields?: readonly { name: string }[];
+};
 
 /** Runs one statement on an already-acquired connection. */
 type RunStatement = (
@@ -160,24 +188,64 @@ const readOnly = (
 	};
 };
 
-const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor => ({
+const asStatement =
+	(run: RunStatement): SqlStatement =>
+	async (text, params) => {
+		const result = await run(text, params);
+		return {
+			// SAFETY: a driver row is an object keyed by output column name — the
+			// same view `readRows` takes with `query<Record<string, unknown>>`.
+			rows: (result.rows ?? []) as Record<string, unknown>[],
+			fields: result.fields ?? [],
+		};
+	};
+
+/**
+ * Both capabilities over one connection provider. `query` keeps its
+ * one-statement-one-transaction contract; `session` hands the pinned connection
+ * to the caller and translates whatever escapes.
+ */
+const executorOver = (
+	withConnection: WithConnection,
+	timeoutMs: number,
+): SqlExecutor => ({
 	dialect: "postgres",
-	query: readOnly(async (run) => {
+	query: readOnly(withConnection, timeoutMs),
+	session: async (run) => {
+		try {
+			return await withConnection(async (statement) => {
+				try {
+					return await run(asStatement(statement));
+				} catch (error) {
+					// A callback that failed may have left its transaction open, or
+					// aborted, and this connection goes back to a pool the APP
+					// owns: the next checkout would meet "current transaction is
+					// aborted". So the session ends the transaction it did not
+					// open. The happy path sends nothing, which keeps the app's
+					// log free of "there is no transaction in progress"; a failing
+					// caller that already rolled back pays that one warning.
+					await statement("rollback", []).catch(() => undefined);
+					throw error;
+				}
+			});
+		} catch (error) {
+			throw toDatabaseError(error);
+		}
+	},
+});
+
+const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
+	executorOver(async (run) => {
 		const client = await pool.connect();
 		try {
 			return await run((text, params) => client.query(text, params));
 		} finally {
 			client.release();
 		}
-	}, timeoutMs),
-});
+	}, timeoutMs);
 
-const kyselyExecutor = (
-	kysely: KyselyLike,
-	timeoutMs: number,
-): SqlExecutor => ({
-	dialect: "postgres",
-	query: readOnly(
+const kyselyExecutor = (kysely: KyselyLike, timeoutMs: number): SqlExecutor =>
+	executorOver(
 		(run) =>
 			// `connection()` pins one connection for the callback: without it the
 			// transaction and the statement could land on different sessions.
@@ -189,8 +257,7 @@ const kyselyExecutor = (
 					),
 				),
 		timeoutMs,
-	),
-});
+	);
 
 const dialectExecutor = (
 	dialect: DialectLike,
@@ -202,8 +269,7 @@ const dialectExecutor = (
 		(started ??= Promise.resolve(driver.init?.()).then(() => undefined));
 
 	return {
-		dialect: "postgres",
-		query: readOnly(async (run) => {
+		...executorOver(async (run) => {
 			await start();
 			const connection = await driver.acquireConnection();
 			try {

@@ -8,9 +8,9 @@
  * interpolated — every filter value, the limit and the offset ride as bind
  * parameters, which is what makes a shareable filter URL safe.
  */
+import { elapsedSince, encodeCell } from "./cells";
 import { ROWS_LIMIT_MAX, UNARY_OPERATORS } from "./contract";
 import type {
-	CellValue,
 	ColumnMeta,
 	FilterOperator,
 	RowCount,
@@ -164,45 +164,6 @@ const buildOrderBy = (table: TableMeta, sort: RowsQuery["sort"]): string => {
 	}
 	return keys.length === 0 ? "" : ` order by ${keys.join(", ")}`;
 };
-
-/**
- * Encode a driver value as the JSON-safe cell the contract describes. The
- * driver has already told us what a value is: `Date` for timestamps, a decimal
- * string for `numeric`, `bigint` or a string for `int8`, bytes for `bytea`,
- * parsed objects for `json`/`jsonb`.
- */
-const encodeCell = (value: unknown): CellValue => {
-	if (value === null || value === undefined) return null;
-	if (typeof value === "string" || typeof value === "boolean") return value;
-	// NaN and ±Infinity (float8) have no JSON form; their text form does.
-	if (typeof value === "number") {
-		return Number.isFinite(value) ? value : String(value);
-	}
-	if (typeof value === "bigint") return value.toString();
-	if (value instanceof Date) return value.toISOString();
-	if (value instanceof Uint8Array) {
-		return {
-			$bytes: Buffer.from(
-				value.buffer,
-				value.byteOffset,
-				value.byteLength,
-			).toString("base64"),
-			length: value.byteLength,
-		};
-	}
-	if (Array.isArray(value)) return value.map(encodeCell);
-	if (value instanceof Object) {
-		const encoded: Record<string, CellValue> = {};
-		for (const [key, nested] of Object.entries(value)) {
-			encoded[key] = encodeCell(nested);
-		}
-		return encoded;
-	}
-	return String(value);
-};
-
-const elapsedSince = (started: number): number =>
-	Math.round((performance.now() - started) * 10) / 10;
 
 export const readRows = async (
 	executor: SqlExecutor,
