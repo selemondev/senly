@@ -89,9 +89,24 @@ export const explainNodes = (
 	return parsed.success ? parsed.data : null;
 };
 
+/**
+ * A materialized CTE is the one branch postgres charges twice: its time is
+ * reported on the producing `InitPlan` *and* inside the `CTE Scan` that
+ * reads it, so subtracting both leaves the parent that did the work at zero.
+ * The test is the `CTE …` subplan name and nothing broader — a scalar
+ * `InitPlan` and a correlated `SubPlan` are each counted once, and excluding
+ * those would invent self time the node never spent. The root carries no
+ * `Parent Relationship` key at all, hence the null-safe call.
+ */
+const isMaterializedCte = (node: ExplainNode): boolean =>
+	node.subplanName?.startsWith("CTE ") === true;
+
 const childMs = (node: ExplainNode): number => {
 	let total = 0;
-	for (const child of node.children) total += child.actualMs ?? 0;
+	for (const child of node.children) {
+		if (isMaterializedCte(child)) continue;
+		total += child.actualMs ?? 0;
+	}
 	return total;
 };
 
@@ -201,6 +216,11 @@ export const misestimateOf = (
  * branch holding the slowest node, so the one row the reader came for is
  * always on screen. If 1% is not enough to get under the cap the rest
  * scrolls: hiding a node that cost real time would be worse.
+ *
+ * A plan taken without ANALYZE opens whole whatever its size: with nothing
+ * measured every share is zero and the slowest-node guard has no node to
+ * protect, so folding by cost would fold the root and hide the plan behind a
+ * single `+N nodes · 0.0%` row.
  */
 export const defaultCollapsedPaths = (
 	nodes: ExplainNode[],
@@ -212,6 +232,7 @@ export const defaultCollapsedPaths = (
 	const visits = visitPlan(nodes);
 	if (visits.length <= limits.maxRows) return {};
 	const total = planTotalMs(nodes);
+	if (total === null || total <= 0) return {};
 	const slowest = slowestPath(nodes);
 	const collapsed: Record<string, true> = {};
 	for (const visit of visits) {
@@ -220,8 +241,7 @@ export const defaultCollapsedPaths = (
 		// An already-folded ancestor hides this one; a second entry would
 		// linger when the reader expands that ancestor.
 		if (isHidden(visit.path, collapsed)) continue;
-		const share =
-			total === null || total <= 0 ? 0 : (visit.node.actualMs ?? 0) / total;
+		const share = (visit.node.actualMs ?? 0) / total;
 		if (share < limits.minShare) collapsed[visit.path] = true;
 	}
 	return collapsed;
