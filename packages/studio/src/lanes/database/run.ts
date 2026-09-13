@@ -792,6 +792,13 @@ export const runQuery = async (input: {
 	executor: SqlExecutor;
 	request: QueryRequest;
 	signal: AbortSignal;
+	/**
+	 * Called synchronously at the instant the run stops being cancellable:
+	 * every statement has answered and only `commit` is left. The lane drops
+	 * its cancel entry here so `cancel` stops claiming a cancellation it has
+	 * no way to deliver.
+	 */
+	onUncancellable?: () => void;
 }): Promise<QueryResult> => {
 	const statements = splitStatements(input.request.sql);
 	if (statements.length > QUERY_STATEMENTS_MAX) {
@@ -882,9 +889,28 @@ export const runQuery = async (input: {
 					}
 				}
 			} finally {
+				// Removed here rather than after the commit, deliberately: the
+				// listener's whole job is `pg_cancel_backend`, and a commit is
+				// not a statement to cancel. Postgres may have committed by the
+				// time the signal lands, leaving the caller unable to tell
+				// which happened — harmless while the transaction is read-only,
+				// a lie the moment it writes.
 				input.signal.removeEventListener("abort", onAbort);
 			}
 
+			// So the flag is honoured here instead: the last instant a cancel
+			// still costs nothing, since rolling back a read-only transaction
+			// discards exactly as much as committing it. A cancel that lands
+			// after this sees no map entry and answers `cancelled: false`.
+			if (input.signal.aborted) {
+				const last = statements[statements.length - 1];
+				throw new StudioDatabaseError(
+					"cancelled",
+					`the run was cancelled after statement ${statements.length} of ${statements.length}, before it committed.`,
+					last === undefined ? null : locate(last, statements.length - 1),
+				);
+			}
+			input.onUncancellable?.();
 			await statement("commit", []);
 			return results;
 		} catch (cause) {
