@@ -9,7 +9,6 @@
  * when the app starts. Every other route stays eagerly loaded.
  */
 import { Button } from "@senly/ui/button";
-import { Kbd } from "@senly/ui/kbd";
 import { getRouteApi } from "@tanstack/react-router";
 import { Link2, Play } from "lucide-react";
 import {
@@ -338,17 +337,13 @@ export const SqlConsolePage = (): ReactElement => {
 						>
 							<span className="sql-console__spinner" aria-hidden="true" />
 							Cancel
-							{/* Out of the accessible name on purpose: a name that
-							  changed ten times a second would be announced as ten
-							  different controls. `aria-busy` is what carries "still
-							  going" to a screen reader; the digits are for eyes. */}
-							<span className="sql-console__elapsed" aria-hidden="true">
-								· {elapsedLabel(elapsedMs)}
-							</span>
 						</Button>
 					) : (
 						<Button
 							size="sm"
+							// The chip is gone from the label, so the shortcut lives
+							// here — the same place Cancel carries its `Esc`.
+							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
 							// `handshake.readOnly` deliberately gates nothing here. The
 							// console only reads, and it reads inside the lane's
@@ -360,7 +355,6 @@ export const SqlConsolePage = (): ReactElement => {
 						>
 							<Play size={14} aria-hidden="true" />
 							Run
-							<Kbd>Mod+Enter</Kbd>
 						</Button>
 					)}
 				</div>
@@ -374,8 +368,20 @@ export const SqlConsolePage = (): ReactElement => {
 					<Link2 size={14} aria-hidden="true" />
 					Copy link
 				</Button>
+				{/* The run's age lives here rather than inside Cancel: a label
+				  that grows by a digit is a button that changes width, and a
+				  name that changed ten times a second would be announced as ten
+				  different controls. `aria-busy` on Cancel carries "still going"
+				  to a screen reader; these digits are for eyes, so the region
+				  stays a status line and the number is hidden from it. */}
 				<span className="sql-console__notice" role="status">
-					{notice}
+					{runner.isPending ? (
+						<span className="sql-console__elapsed" aria-hidden="true">
+							Running… {elapsedLabel(elapsedMs)}
+						</span>
+					) : (
+						notice
+					)}
 				</span>
 			</header>
 
