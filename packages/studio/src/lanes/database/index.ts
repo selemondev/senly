@@ -6,12 +6,22 @@
  * factory has no readable driver, and that must degrade to a `no_sql_access`
  * response from this lane — never to a connector that refuses to start.
  */
-import type { RowCount, RowsPage, RowsQuery, SchemaSnapshot } from "./contract";
+import type {
+	CancelResult,
+	QueryRequest,
+	QueryResult,
+	RowCount,
+	RowsPage,
+	RowsQuery,
+	SchemaSnapshot,
+} from "./contract";
+import { StudioDatabaseError } from "./errors";
 import { resolveSqlExecutor, STATEMENT_TIMEOUT_MS } from "./executor";
 import type { SqlExecutor } from "./executor";
 import { introspectPostgres } from "./introspect";
 import { countRows, readRows } from "./read";
 import type { CountQuery } from "./read";
+import { runQuery } from "./run";
 
 export type { CountQuery } from "./read";
 
@@ -28,6 +38,12 @@ export type DatabaseLane = {
 	schema(): Promise<SchemaSnapshot>;
 	rows(query: RowsQuery): Promise<RowsPage>;
 	count(query: CountQuery): Promise<RowCount>;
+	/**
+	 * Run a console document. The request's `runId` is the only handle
+	 * {@link DatabaseLane.cancel} has, and it is live only while the run is.
+	 */
+	query(request: QueryRequest): Promise<QueryResult>;
+	cancel(runId: string): Promise<CancelResult>;
 	/** Re-introspect after a migration and replace the cached snapshot. */
 	refresh(): Promise<SchemaSnapshot>;
 	/** Release anything the lane opened. Call at connector shutdown. */
@@ -51,6 +67,14 @@ export const createDatabaseLane = (input: {
 			input.database,
 			input.statementTimeoutMs ?? STATEMENT_TIMEOUT_MS,
 		));
+
+	/**
+	 * One controller per in-flight console run. This map is the only thing that
+	 * makes `/cancel` addressable, and a run removes itself in a `finally` — so
+	 * a click that lands after the run finished reports `cancelled: false`
+	 * instead of aborting the next run that reuses the id.
+	 */
+	const running = new Map<string, AbortController>();
 
 	let captured: Promise<SchemaSnapshot> | null = null;
 
@@ -80,7 +104,38 @@ export const createDatabaseLane = (input: {
 		refresh: capture,
 		rows: async (query) => readRows(connect(), await schema(), query),
 		count: async (query) => countRows(connect(), await schema(), query),
+		query: async (request) => {
+			if (running.has(request.runId)) {
+				throw new StudioDatabaseError(
+					"invalid_query",
+					`a console run with id ${request.runId} is already in flight.`,
+				);
+			}
+			const controller = new AbortController();
+			running.set(request.runId, controller);
+			try {
+				// The console sets its own `statement_timeout` inside the run, so
+				// the executor's per-statement budget applies only to the
+				// explorer's reads and to the out-of-band cancel.
+				return await runQuery({
+					executor: connect(),
+					request,
+					signal: controller.signal,
+				});
+			} finally {
+				running.delete(request.runId);
+			}
+		},
+		cancel: async (runId) => {
+			const controller = running.get(runId);
+			controller?.abort();
+			return { cancelled: controller !== undefined };
+		},
 		close: async () => {
+			// A connector shutting down must not leave a statement running on a
+			// connection it is about to release.
+			for (const controller of running.values()) controller.abort();
+			running.clear();
 			const open = executor;
 			executor = null;
 			captured = null;
