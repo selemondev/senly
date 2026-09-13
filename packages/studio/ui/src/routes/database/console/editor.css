@@ -48,7 +48,11 @@
 	font-style: italic;
 }
 
-/* `$1` in a prepared statement: a hole, painted like a JSON key. */
+/*
+ * A dialect's placeholder token, painted like a JSON key. Postgres emits
+ * none today (`specialVar: ""` in @codemirror/lang-sql), so this waits on
+ * a dialect that does.
+ */
 .senly-code__key {
 	color: var(--senly-code-key);
 }
