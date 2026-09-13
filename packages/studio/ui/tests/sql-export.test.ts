@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CellValue } from "../../src/lanes/database/contract";
+import { uniqueColumnNames } from "../src/routes/database/console/columns";
 import {
 	bytesToHexLiteral,
 	exportFilename,
@@ -120,6 +121,29 @@ describe("toJson", () => {
 				}),
 			),
 		).toEqual([{ id: 1, "id#2": 2 }]);
+	});
+
+	it("keeps the value of a column named __proto__", () => {
+		// `select 1 as "__proto__"` is legal SQL, and a plain object routes
+		// that key through the inherited setter, which drops the value
+		// silently — from the format billed as the lossless one.
+		const [record] = JSON.parse(
+			toJson({ columns: ["id", "__proto__"], rows: [[5, 7]] }),
+		);
+		expect(Object.keys(record)).toEqual(["id", "__proto__"]);
+		expect(Object.values(record)).toEqual([5, 7]);
+	});
+});
+
+describe("uniqueColumnNames", () => {
+	it("numbers a repeated __proto__ the way it numbers any other repeat", () => {
+		// Membership of a name that came from user SQL: a plain object's
+		// inherited `__proto__` would report the first one as unseen and hand
+		// back two identical names, which is the collision this prevents.
+		expect(uniqueColumnNames(["__proto__", "__proto__"])).toEqual([
+			"__proto__",
+			"__proto__#2",
+		]);
 	});
 });
 
