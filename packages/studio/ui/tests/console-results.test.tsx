@@ -230,4 +230,49 @@ describe("QueryResults, when the lane stopped a statement short", () => {
 		expect(markup).not.toContain("narrower projection");
 		expect(markup).not.toContain("There are more rows");
 	});
+	// The budget is a per-run ledger: nine blob statements spend it and the
+	// tenth comes back with nothing at all. An empty grid under that notice
+	// may not read as "your query matched nothing".
+	it("does not tell the reader a stopped plan came back empty", () => {
+		const markup = panel({
+			sql: "explain analyze select * from customers",
+			columns: ["QUERY PLAN"],
+			rows: [],
+			rowCount: 0,
+			truncated: true,
+			truncatedBy: "bytes",
+		});
+
+		expect(markup).toContain("0+ plan lines");
+		expect(markup).toContain("cut off before anything came through");
+		expect(markup).toContain("Export these plan lines");
+		expect(markup).not.toContain("returned no rows");
+		expect(markup).not.toContain("these rows");
+		expect(markup).not.toContain("+ rows");
+	});
+
+	it("leaves the export control's own wording in rows for a byte-stopped table", () => {
+		const markup = panel({
+			sql: "select payload from console_blobs",
+			columns: ["payload"],
+			rows: cells(8),
+			rowCount: 8,
+			truncated: true,
+			truncatedBy: "bytes",
+		});
+
+		expect(markup).toContain("Export these rows");
+		expect(markup).not.toContain("capped");
+	});
+});
+
+describe("QueryResults, when the statement came back whole", () => {
+	it("still reads an empty result as an empty result", () => {
+		const markup = panel({ rows: [], rowCount: 0 });
+
+		expect(markup).toContain("No rows");
+		expect(markup).toContain("This statement returned no rows.");
+		expect(markup).toContain("Export these rows");
+		expect(markup).not.toContain("cut off");
+	});
 });
