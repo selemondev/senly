@@ -187,6 +187,40 @@ export const QUERY_ROWS_MAX = 500;
 export const QUERY_TIMEOUT_MS_DEFAULT = 10_000;
 export const QUERY_TIMEOUT_MS_MAX = 30_000;
 
+/**
+ * How many console runs may be in flight at once, across every tab and every
+ * caller holding the pairing token. Each run pins one connection of the app's
+ * pool for its whole document, and that pool belongs to the app Studio booted,
+ * not to Studio: a default `pg` pool is ten connections, and the client's
+ * single-run guard is a `useRef` in one tab, so nothing below it stops a
+ * second tab from doubling the hold. Two covers the honest two-tab case,
+ * leaves the out-of-band cancel — which needs a connection of its own — room
+ * to get one, and bounds the console's worst case at three of ten.
+ */
+export const QUERY_RUNS_MAX = 2;
+
+/**
+ * The whole-run ceiling. `timeoutMs` bounds ONE statement, so a document of
+ * {@link QUERY_STATEMENTS_MAX} statements at {@link QUERY_TIMEOUT_MS_MAX} each
+ * holds a pooled connection for five minutes — a bound so far above what a
+ * console run means that it is not one. A minute is two full-length statements
+ * or ten short ones; past it the run is over, and the connection goes back to
+ * the app. It is a ceiling, not a budget: a run whose statements finish sooner
+ * never meets it.
+ */
+export const QUERY_RUN_TIMEOUT_MS = 60_000;
+
+/**
+ * Bytes one run's whole {@link QueryResult} may carry, spent across every
+ * statement in the document. {@link QUERY_ROWS_MAX} bounds the row COUNT, and
+ * a single postgres value may be 1 GB: 500 rows of `bytea` is a payload with
+ * no bound at all, and the console pays for it several times over — base64
+ * inflates it by 4/3, `JSON.stringify` copies the lot again. Eight MiB is past
+ * any grid a person reads and still an order of magnitude under the heap a
+ * connector may spend answering one request.
+ */
+export const QUERY_BYTES_MAX = 8 * 1024 * 1024;
+
 export const queryRequestSchema = z.object({
 	sql: z.string().min(1).max(QUERY_SQL_MAX_CHARS),
 	/**
@@ -241,6 +275,17 @@ export const statementResultSchema = statementLocationSchema.extend({
 	/** Rows in this payload — the capped count when `truncated`. */
 	rowCount: z.number().int().nonnegative(),
 	truncated: z.boolean(),
+	/**
+	 * Which cap bit, absent when nothing did. The two mean different things to
+	 * a reader and are fixed by different edits: `rows` is
+	 * {@link QUERY_ROWS_MAX} — more rows existed and the page stops there, so
+	 * a narrower `where` or a smaller limit is the answer. `bytes` is
+	 * {@link QUERY_BYTES_MAX}, the run's byte budget: what came back was too
+	 * large to carry, the rows past the budget are not in `rowCount` either,
+	 * and the answer is a narrower projection — dropping the `bytea` column,
+	 * not asking for fewer rows.
+	 */
+	truncatedBy: z.enum(["rows", "bytes"]).optional(),
 	tookMs: z.number().nonnegative(),
 });
 export type StatementResult = z.infer<typeof statementResultSchema>;
