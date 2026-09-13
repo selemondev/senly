@@ -32,14 +32,19 @@
 
 /*
  * The action slot holds Run or the run's Cancel, never both, and reserves
- * the wider of the two so the swap moves nothing to its right. The width is
- * declared here rather than padded into a label: a label sized to hold a
- * number is a label that reads wrong when the number is short.
+ * the wider of the two so the swap moves nothing to its right.
+ *
+ * 5.5rem is measured, not guessed: Run is 66px and Cancel 86px, close
+ * enough that reserving the wider leaves no visible hole at rest. Keeping
+ * the run's elapsed time out of the button is what buys that — a ticking
+ * readout inside the label made the two states 71px apart, and a slot
+ * sized for the wider one then framed Run in dead space. In `rem` so the
+ * slot tracks the root size the button's own padding tracks.
  */
 .sql-console__action {
 	display: flex;
 	flex: none;
-	width: 152px;
+	width: 5.5rem;
 }
 
 /*
@@ -92,13 +97,12 @@
 }
 
 /*
- * Tabular digits and a reserved width, so a tick from 9.9s to 10.0s does
- * not nudge the label beside it.
+ * Tabular digits so a tick from 9.9s to 10.0s does not nudge the sentence,
+ * and the status line's own muted ink: this is the run's age, not an alert.
  */
 .sql-console__elapsed {
-	min-width: 48px;
+	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
-	text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {
