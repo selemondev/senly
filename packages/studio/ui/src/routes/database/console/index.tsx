@@ -52,21 +52,29 @@ const MAX_EDITOR_HEIGHT = 720;
 const DEFAULT_EDITOR_HEIGHT = 260;
 const DRAG_STEP = 24;
 
+/**
+ * Kept clear for the results pane. Below this the pane is only its own
+ * chrome — a column header and a row-count bar with no rows under them.
+ */
+const MIN_RESULTS_HEIGHT = 160;
+
 /** How long the toolbar's copy-link confirmation stays up. */
 const NOTICE_MS = 4_000;
 
 const splitSlot = (scope: string): string =>
 	`senly-studio.console.split.${scope}`;
 
-const clampHeight = (value: number): number =>
-	Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
+const clampHeight = (value: number, max: number): number =>
+	Math.min(max, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
 
 const storedHeight = (scope: string): number => {
 	const stored = Number.parseInt(
 		window.localStorage.getItem(splitSlot(scope)) ?? "",
 		10,
 	);
-	return Number.isNaN(stored) ? DEFAULT_EDITOR_HEIGHT : clampHeight(stored);
+	return Number.isNaN(stored)
+		? DEFAULT_EDITOR_HEIGHT
+		: clampHeight(stored, MAX_EDITOR_HEIGHT);
 };
 
 export const SqlConsolePage = (): ReactElement => {
@@ -92,14 +100,56 @@ export const SqlConsolePage = (): ReactElement => {
 	}));
 	const split = seedScoped(heldSplit, scope, storedHeight);
 	if (split !== heldSplit) setHeldSplit(split);
-	const editorHeight = split.value;
-	const resize = useCallback((next: (current: number) => number): void => {
-		setHeldSplit((current) => ({
-			scope: current.scope,
-			value: next(current.value),
-		}));
+	const setSplit = useCallback((next: number): void => {
+		setHeldSplit((current) => ({ scope: current.scope, value: next }));
 	}, []);
 	const shellRef = useRef<HTMLDivElement>(null);
+	const barRef = useRef<HTMLElement>(null);
+	const dividerRef = useRef<HTMLDivElement>(null);
+
+	// The editor's ceiling is the space there actually is, not a constant.
+	// At 1280x900 the shell is 811px, and a 720px editor plus the bar and
+	// the divider leaves the results track 40px: its header and count bar,
+	// no rows. The bar is measured rather than assumed because it wraps,
+	// and the shell is only part of the window.
+	//
+	// This reservation cannot live in the stylesheet. Grid sizes the fixed
+	// editor track before the `1fr` results track and never shrinks it
+	// back, so a `minmax(160px, 1fr)` results row overflows the
+	// `overflow: hidden` shell instead of making the editor yield — the
+	// same relocation a `min-height` floor on the pane produces.
+	const [editorMax, setEditorMax] = useState(MAX_EDITOR_HEIGHT);
+	const measure = useCallback((): void => {
+		const shell = shellRef.current;
+		const bar = barRef.current;
+		const divider = dividerRef.current;
+		if (shell === null || bar === null || divider === null) return;
+		const spare =
+			shell.clientHeight -
+			bar.offsetHeight -
+			divider.offsetHeight -
+			MIN_RESULTS_HEIGHT;
+		// A window too short for both floors keeps the editor's minimum and
+		// lets the results track take the remainder, which `1fr` floors at
+		// zero rather than going negative. The editor is where the reader is
+		// typing, and nothing can show both halves in that space.
+		setEditorMax(
+			Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, spare)),
+		);
+	}, []);
+
+	useEffect(() => {
+		const shell = shellRef.current;
+		if (shell === null) return;
+		// Fires once on observe, so this is also the first measurement.
+		const observer = new ResizeObserver(measure);
+		observer.observe(shell);
+		return () => observer.disconnect();
+	}, [measure]);
+
+	// The stored split is the reader's preference and is left alone: a short
+	// window caps what is rendered, it does not rewrite what they chose.
+	const editorTrack = Math.min(split.value, editorMax);
 
 	// A shared link is a seed, not state: adopt it, then strip it, so the
 	// next reload shows what the reader has since typed.
@@ -188,7 +238,7 @@ export const SqlConsolePage = (): ReactElement => {
 			event.preventDefault();
 			const top = shell.getBoundingClientRect().top;
 			const onMove = (moved: PointerEvent): void => {
-				resize(() => clampHeight(moved.clientY - top));
+				setSplit(clampHeight(moved.clientY - top, editorMax));
 			};
 			const onUp = (): void => {
 				window.removeEventListener("pointermove", onMove);
@@ -197,7 +247,7 @@ export const SqlConsolePage = (): ReactElement => {
 			window.addEventListener("pointermove", onMove);
 			window.addEventListener("pointerup", onUp);
 		},
-		[resize],
+		[setSplit, editorMax],
 	);
 
 	// `QueryResults` hands the panel this error and nothing else, so which
@@ -221,9 +271,9 @@ export const SqlConsolePage = (): ReactElement => {
 			// The row height is written inline rather than through a custom
 			// property: `CSSProperties` has no room for one without an `as`,
 			// and the grid template is the thing that actually changes.
-			style={{ gridTemplateRows: `auto ${editorHeight}px auto 1fr` }}
+			style={{ gridTemplateRows: `auto ${editorTrack}px auto 1fr` }}
 		>
-			<header className="sql-console__bar">
+			<header className="sql-console__bar" ref={barRef}>
 				<Button
 					size="sm"
 					onClick={() => run(sql)}
@@ -281,22 +331,23 @@ export const SqlConsolePage = (): ReactElement => {
 
 			<div
 				className="sql-console__divider"
+				ref={dividerRef}
 				role="separator"
 				aria-orientation="horizontal"
 				aria-label="Resize the editor"
-				aria-valuenow={editorHeight}
+				aria-valuenow={editorTrack}
 				aria-valuemin={MIN_EDITOR_HEIGHT}
-				aria-valuemax={MAX_EDITOR_HEIGHT}
+				aria-valuemax={editorMax}
 				tabIndex={0}
 				onPointerDown={startDrag}
 				onKeyDown={(event) => {
 					// A mouse-only divider in a keyboard-first app is a bug.
 					if (event.key === "ArrowUp") {
 						event.preventDefault();
-						resize((height) => clampHeight(height - DRAG_STEP));
+						setSplit(clampHeight(editorTrack - DRAG_STEP, editorMax));
 					} else if (event.key === "ArrowDown") {
 						event.preventDefault();
-						resize((height) => clampHeight(height + DRAG_STEP));
+						setSplit(clampHeight(editorTrack + DRAG_STEP, editorMax));
 					}
 				}}
 			/>
