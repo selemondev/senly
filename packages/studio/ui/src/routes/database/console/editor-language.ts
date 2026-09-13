@@ -33,7 +33,11 @@ export const sqlLanguage = PostgreSQL.language;
  *
  * The tags are the ones `@codemirror/lang-sql` actually assigns (its
  * `styleTags` block): `Builtin` is `standard(name)`, `QuotedIdentifier` is
- * `special(string)`, `SpecialVar` — `$1` and friends — is `special(name)`.
+ * `special(string)`, `SpecialVar` is `special(name)`. That last mapping is
+ * dormant under Postgres — the dialect declares `specialVar: ""`, so `$1`
+ * lexes as a bare `$` and a number rather than one placeholder token — and
+ * it is kept because the class is what the dialect's own choice decides,
+ * not this module's.
  * Plain `tags.name` is deliberately absent: an identifier is the text, and
  * colouring it too would leave nothing unpainted to read against.
  */
