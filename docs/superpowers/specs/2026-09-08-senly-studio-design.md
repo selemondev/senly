@@ -741,7 +741,15 @@ statement_timestamp()` _before_ `begin`, which is true exactly when nothing
   nothing for `JSON.stringify` to copy. A statement stopped this way reports
   `truncated: true` with `truncatedBy: "bytes"`, against `"rows"` for the
   cap, because the two are fixed by different edits: a smaller `rowLimit`
-  versus a narrower projection.
+  versus a narrower projection. The console reads that field rather than the
+  bare bit: the badge names the limit in the units the limit is set in
+  (`capped at 500` against `8 MiB budget`) and the notice names the edit that
+  answers it, with the text-format plan — which has no row cap to hit —
+  counting plan lines and naming the trailing `Planning Time:` and
+  `Execution Time:` lines it lost. An answer carrying the bit without the
+  cause, from a connector of another release, gets the fact both causes share
+  and no prescription, because the wrong guess costs the reader the query
+  twice.
 - **SELECT and EXPLAIN only, this phase.** A statement classified `write` is
   refused as `write_statement` (403) naming its kind and index, before the
   transaction opens — and so are a locking read and `SELECT … INTO`, which
