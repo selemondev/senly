@@ -11,7 +11,7 @@
 import { Button } from "@senly/ui/button";
 import { Kbd } from "@senly/ui/kbd";
 import { getRouteApi } from "@tanstack/react-router";
-import { Link2, Play, Square } from "lucide-react";
+import { Link2, Play } from "lucide-react";
 import {
 	lazy,
 	Suspense,
@@ -60,6 +60,19 @@ const MIN_RESULTS_HEIGHT = 160;
 
 /** How long the toolbar's copy-link confirmation stays up. */
 const NOTICE_MS = 4_000;
+
+/** How often the in-flight elapsed readout is repainted. */
+const ELAPSED_TICK_MS = 100;
+
+/**
+ * Overlays that own `Esc` themselves. Base UI mounts a popup only while it
+ * is open, so finding one is finding an open palette, picker, save dialog or
+ * export menu — and the console's own `Esc` stands down under it.
+ */
+const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+
+/** Tenths of a second: movement a glance can see, not a blur of digits. */
+const elapsedLabel = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 const splitSlot = (scope: string): string =>
 	`senly-studio.console.split.${scope}`;
@@ -197,12 +210,7 @@ export const SqlConsolePage = (): ReactElement => {
 
 	const run = useCallback(
 		(text: string): void => {
-			if (pendingRef.current) {
-				// A refused keypress says so: on a keyboard-first surface,
-				// silence is indistinguishable from a dropped keystroke.
-				setNotice("A run is already going — cancel it, or wait for it.");
-				return;
-			}
+			if (pendingRef.current) return;
 			const trimmed = text.trim();
 			if (trimmed === "") return;
 			pendingRef.current = true;
@@ -243,6 +251,41 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
+	// The toolbar's readout, repainted on a timer rather than per frame: it
+	// is a number a reader checks, not an animation. `submittedAt` is the
+	// mutation's own clock, so the count is the run's age and not this
+	// effect's. The interval is cleared when the run settles and when the
+	// page unmounts — a console left open would otherwise keep ticking.
+	const [elapsedMs, setElapsedMs] = useState(0);
+	const submittedAt = runner.submittedAt;
+	useEffect(() => {
+		if (!runner.isPending) return;
+		setElapsedMs(Date.now() - submittedAt);
+		const timer = window.setInterval(
+			() => setElapsedMs(Date.now() - submittedAt),
+			ELAPSED_TICK_MS,
+		);
+		return () => window.clearInterval(timer);
+	}, [runner.isPending, submittedAt]);
+
+	// `Esc` cancels the run in flight. The listener is on `window` in the
+	// bubble phase and stands down while any portalled overlay is mounted,
+	// so the palette, the pickers, the save dialog and the export menu keep
+	// the key they already close on. The editor needs no exemption: it is
+	// disabled for exactly as long as a run is pending, so none of
+	// CodeMirror's own `Esc` bindings are live while this one is bound.
+	useEffect(() => {
+		if (!runner.isPending) return;
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (document.querySelector(OVERLAY_SELECTOR) !== null) return;
+			event.preventDefault();
+			cancel();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [runner.isPending, cancel]);
+
 	const startDrag = useCallback(
 		(event: ReactPointerEvent): void => {
 			const shell = shellRef.current;
@@ -277,30 +320,50 @@ export const SqlConsolePage = (): ReactElement => {
 			style={{ gridTemplateRows: `auto ${editorTrack}px auto 1fr` }}
 		>
 			<header className="sql-console__bar" ref={barRef}>
-				<Button
-					size="sm"
-					onClick={() => run(sql)}
-					// `handshake.readOnly` deliberately gates nothing here. The
-					// console only reads, and it reads inside the lane's
-					// `begin read only` transaction, so a read-only connector is
-					// exactly where it is most useful. Do not copy the
-					// `disabled={handshake.readOnly}` pattern from the customers
-					// pages onto this button.
-					disabled={runner.isPending || sql.trim() === ""}
-				>
-					<Play size={14} aria-hidden="true" />
-					Run
-					<Kbd>Mod+Enter</Kbd>
-				</Button>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={cancel}
-					disabled={!runner.isPending}
-				>
-					<Square size={14} aria-hidden="true" />
-					Cancel
-				</Button>
+				{/* One slot, one action: Run until a run is in flight, then the
+				  Cancel for that run. A disabled Run standing beside a live
+				  Cancel makes the reader work out which of the two is theirs,
+				  and there is only ever one run to address. The slot reserves
+				  its width in `console.css`, so the swap moves nothing to its
+				  right. */}
+				<div className="sql-console__action">
+					{runner.isPending ? (
+						<Button
+							size="sm"
+							variant="destructive"
+							className="sql-console__cancel"
+							onClick={cancel}
+							aria-busy="true"
+							title="Stop this run on the connector · Esc"
+						>
+							<span className="sql-console__spinner" aria-hidden="true" />
+							Cancel
+							{/* Out of the accessible name on purpose: a name that
+							  changed ten times a second would be announced as ten
+							  different controls. `aria-busy` is what carries "still
+							  going" to a screen reader; the digits are for eyes. */}
+							<span className="sql-console__elapsed" aria-hidden="true">
+								· {elapsedLabel(elapsedMs)}
+							</span>
+						</Button>
+					) : (
+						<Button
+							size="sm"
+							onClick={() => run(sql)}
+							// `handshake.readOnly` deliberately gates nothing here. The
+							// console only reads, and it reads inside the lane's
+							// `begin read only` transaction, so a read-only connector is
+							// exactly where it is most useful. Do not copy the
+							// `disabled={handshake.readOnly}` pattern from the customers
+							// pages onto this button.
+							disabled={sql.trim() === ""}
+						>
+							<Play size={14} aria-hidden="true" />
+							Run
+							<Kbd>Mod+Enter</Kbd>
+						</Button>
+					)}
+				</div>
 				<ConsolePickers sql={sql} onLoad={setSql} runner={runner} />
 				<Button
 					size="sm"
@@ -360,7 +423,6 @@ export const SqlConsolePage = (): ReactElement => {
 					result={runner.data ?? null}
 					error={error}
 					running={runner.isPending}
-					onCancel={cancel}
 				/>
 			</section>
 		</div>
