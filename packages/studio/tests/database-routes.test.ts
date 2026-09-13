@@ -32,6 +32,7 @@ import type {
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
+import type { RpcJournal } from "../src/server/journal";
 import { createRpcJournal, journalPath } from "../src/server/journal";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
@@ -551,7 +552,12 @@ describe("studio sql console routes", () => {
 });
 
 describe("studio sql console journal", () => {
-	it("records that a run happened, and never its sql", async () => {
+	const bootJournaled = async (): Promise<{
+		url: string;
+		token: string;
+		journal: RpcJournal;
+		root: string;
+	}> => {
 		const root = await mkdtemp(join(tmpdir(), "studio-console-journal-"));
 		const journal = createRpcJournal({ root });
 		const token = generatePairingToken();
@@ -571,22 +577,34 @@ describe("studio sql console journal", () => {
 			}),
 		);
 		servers.push(server.stop);
+		return { url: server.url, token, journal, root };
+	};
+
+	// A journal per case, so a line count is a statement about that case.
+	const journalLines = async (root: string): Promise<string[]> =>
+		(await readFile(journalPath(root), "utf8"))
+			.split("\n")
+			.filter((line) => line !== "");
+
+	it("records that a run happened, and never its sql", async () => {
+		const served = await bootJournaled();
 
 		const secret = "select * from customers where email = 'ada@example.com'";
-		await fetch(`${server.url}${DATABASE_LANE_BASE}/query`, {
+		await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
 			method: "POST",
 			headers: {
-				"x-studio-token": token,
+				"x-studio-token": served.token,
 				"content-type": "application/json",
 			},
 			body: JSON.stringify({ sql: secret, runId: "run-abcdef12" }),
 		});
-		await journal.flush();
+		await served.journal.flush();
 
-		const lines = (await readFile(journalPath(root), "utf8"))
-			.split("\n")
-			.filter((line) => line !== "");
-		const entry = JSON.parse(lines.at(-1) ?? "{}");
+		const lines = await journalLines(served.root);
+		// An answered response emits `finish` AND `close`, and both reach the
+		// hook: one run is one line.
+		expect(lines).toHaveLength(1);
+		const entry = JSON.parse(lines[0] ?? "{}");
 
 		// The op classifies through the existing path-based classifier.
 		expect(entry).toMatchObject({
@@ -601,5 +619,51 @@ describe("studio sql console journal", () => {
 		// it ended, and cannot reconstruct what it read.
 		expect(lines.join("\n")).not.toContain("ada@example.com");
 		expect(lines.join("\n")).not.toContain("select");
+	});
+
+	/**
+	 * The entry a caller cannot decline.
+	 *
+	 * `finish` fires only once an answer has been fully written, so a client
+	 * that starts a run and then drops its socket had its statement executed
+	 * against the developer's database and left nothing behind — omission at
+	 * the option of the party the journal exists to record, which is a
+	 * different thing from an audit trail that occasionally misses. The run
+	 * itself is already stopped on the same `close` this now records.
+	 */
+	it("records a run the client abandoned, as cancelled", async () => {
+		const served = await bootJournaled();
+		const held = Promise.withResolvers<void>();
+		laneState.hold = held.promise;
+
+		const controller = new AbortController();
+		const dropped = fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ sql: "select 1", runId: "run-jrnl0001" }),
+			signal: controller.signal,
+		}).catch(() => undefined);
+
+		// Drop it only once the run is genuinely in flight: an entry for a
+		// request that never reached the lane proves nothing.
+		await reached("start run-jrnl0001");
+		controller.abort();
+		await reached("cancel run-jrnl0001");
+		held.resolve();
+		await dropped;
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			path: `${DATABASE_LANE_BASE}/query`,
+			// 499 is what the lane already answers for a cancelled run.
+			status: 499,
+			outcome: "error",
+		});
 	});
 });
