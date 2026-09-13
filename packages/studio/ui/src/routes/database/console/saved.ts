@@ -13,6 +13,8 @@
  */
 import * as z from "zod";
 
+import { readStored, writeStored } from "./storage";
+
 export const SAVED_MAX_ENTRIES = 200;
 export const SAVED_NAME_MAX_CHARS = 80;
 export const SAVED_KEY_PREFIX = "senly-studio.sql-saved.";
@@ -142,36 +144,12 @@ export type SavedStore = {
 	remove(id: string): SavedQuery[];
 };
 
-/** Locked-down browsers throw from `getItem` itself, not only from writes. */
-const readRaw = (storage: Storage, key: string): string | null => {
-	try {
-		return storage.getItem(key);
-	} catch {
-		return null;
-	}
-};
-
-/**
- * No quota ladder here, and no cross-scope eviction: there is nothing this
- * store may throw away on its own. A write that will not land is reported as
- * `unwritable` and the entry stays in memory, so the reader can copy their
- * query out rather than discover later that it was never there.
- */
-const write = (storage: Storage, key: string, list: SavedQuery[]): boolean => {
-	try {
-		storage.setItem(key, JSON.stringify(list));
-		return true;
-	} catch {
-		return false;
-	}
-};
-
 export const createSavedStore = (input: {
 	storage: Storage;
 	scope: string;
 }): SavedStore => {
 	const key = savedKey(input.scope);
-	let list = parseSaved(readRaw(input.storage, key)).sort(byNewest);
+	let list = parseSaved(readStored(input.storage, key)).sort(byNewest);
 
 	return {
 		list: () => list,
@@ -179,13 +157,18 @@ export const createSavedStore = (input: {
 			const result = upsertSaved(list, entry);
 			if (result.refused !== null) return result;
 			list = result.list;
-			return write(input.storage, key, list)
+			// No quota ladder here, and no cross-scope eviction: there is
+			// nothing this store may throw away on its own. A write that will
+			// not land is reported as `unwritable` and the entry stays in
+			// memory, so the reader can copy their query out rather than
+			// discover later that it was never there.
+			return writeStored(input.storage, key, JSON.stringify(list))
 				? result
 				: { ...result, refused: "unwritable" };
 		},
 		remove: (id) => {
 			list = list.filter((row) => row.id !== id);
-			write(input.storage, key, list);
+			writeStored(input.storage, key, JSON.stringify(list));
 			return list;
 		},
 	};
