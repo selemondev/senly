@@ -51,15 +51,16 @@ describe("uniqueColumnNames, through the grid columns it feeds", () => {
 });
 
 describe("consoleGridColumns", () => {
-	it("has no type metadata to give and says unknown rather than guessing", () => {
-		// `unknown` is the explorer's own fallback for a column its snapshot
-		// is missing (routes/database/table.tsx:130), so nothing new is
-		// invented for the console.
+	it("has no type to show and says so with null, not a badge", () => {
+		// `null` and `"unknown"` are different facts: the console has no type
+		// for any column, while the explorer's `"unknown"`
+		// (routes/database/table.tsx:130) marks the rare column its snapshot is
+		// missing and still earns a badge. Only `null` suppresses one.
 		expect(consoleGridColumns(["region"])).toEqual([
 			{
 				id: "region",
 				header: "region",
-				dataType: "unknown",
+				dataType: null,
 				isPrimaryKey: false,
 				nullable: true,
 				foreignKey: null,
