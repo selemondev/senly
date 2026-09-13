@@ -56,7 +56,6 @@ const panel = (patch: Partial<StatementResult>): string =>
 			}}
 			error={null}
 			running={false}
-			onCancel={() => undefined}
 		/>,
 	).replaceAll("&#x27;", "'");
 
@@ -71,7 +70,6 @@ const surface = (rejection: Error | null): string =>
 			result={null}
 			error={consoleRunError(rejection)}
 			running={false}
-			onCancel={() => undefined}
 		/>,
 	);
 

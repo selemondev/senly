@@ -10,7 +10,6 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
-import { CircleStop } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -43,19 +42,6 @@ import "./results.css";
 
 /** Rows a skeleton stands in for, matching the explorer's page placeholder. */
 const SKELETON_ROWS = 12;
-
-const CancelButton = ({ onCancel }: { onCancel: () => void }): ReactElement => (
-	<Button
-		variant="outline"
-		size="xs"
-		className="db-console__cancel"
-		title="Stop this run on the connector"
-		onClick={onCancel}
-	>
-		<CircleStop size={12} aria-hidden="true" />
-		Cancel
-	</Button>
-);
 
 /**
  * One tab per statement, and only when there is more than one: a selector
@@ -114,16 +100,12 @@ const ResultsBar = ({
 	totalMs,
 	statementCount,
 	exportable,
-	running,
-	onCancel,
 }: {
 	statement: StatementResult;
 	rows: StatementResult["rows"];
 	totalMs: number;
 	statementCount: number;
 	exportable: boolean;
-	running: boolean;
-	onCancel: () => void;
 }): ReactElement => {
 	const badge = truncationBadge(statement);
 	return (
@@ -136,8 +118,6 @@ const ResultsBar = ({
 			)}
 
 			<div className="db-toolbar__spacer" />
-
-			{running ? <CancelButton onCancel={onCancel} /> : null}
 
 			{/* The rows handed over are the ones on screen, client sort included,
 			    so the file matches what the reader is looking at. */}
@@ -239,14 +219,12 @@ export type QueryResultsProps = {
 	 */
 	error: Error | null;
 	running: boolean;
-	onCancel: () => void;
 };
 
 export const QueryResults = ({
 	result,
 	error,
 	running,
-	onCancel,
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
@@ -304,17 +282,11 @@ export const QueryResults = ({
 		return (
 			<div className="db-console__results">
 				{running ? (
-					<>
-						<div className="db-toolbar db-console__bar">
-							<div className="db-toolbar__spacer" />
-							<CancelButton onCancel={onCancel} />
-						</div>
-						<div className="db-console__skeleton" aria-busy="true">
-							{Array.from({ length: SKELETON_ROWS }, (_unused, row) => (
-								<Skeleton key={row} className="db-console__skeleton-row" />
-							))}
-						</div>
-					</>
+					<div className="db-console__skeleton" aria-busy="true">
+						{Array.from({ length: SKELETON_ROWS }, (_unused, row) => (
+							<Skeleton key={row} className="db-console__skeleton-row" />
+						))}
+					</div>
 				) : (
 					<p className="db-console__idle">
 						{result === null
@@ -345,8 +317,6 @@ export const QueryResults = ({
 				// shown disabled rather than hidden — a missing control reads
 				// as an oversight, a disabled one as a decision.
 				exportable={plan === null && statement.columns.length > 0}
-				running={running}
-				onCancel={onCancel}
 			/>
 			<StatementPanel
 				statement={statement}
