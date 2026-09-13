@@ -182,6 +182,58 @@ describe("sql completion", () => {
 		expect(offered(scopeSource, joined, 7)).toEqual(["id", "total", "email"]);
 	});
 
+	it("reads every table of a comma-separated FROM, not just the first", () => {
+		const commas = "select * from customers, orders where ";
+		expect(offered(scopeSource, commas, commas.length)).toEqual([
+			"id",
+			"email",
+			"total",
+		]);
+
+		// Aliases sit between a table and the comma that follows it.
+		const aliased = "select * from customers c, public.orders as o where ";
+		expect(offered(scopeSource, aliased, aliased.length)).toEqual([
+			"id",
+			"email",
+			"total",
+		]);
+	});
+
+	it("resolves a quoted table name without folding its case", () => {
+		const quoted = 'select * from "customers" where ';
+		expect(offered(scopeSource, quoted, quoted.length)).toEqual([
+			"id",
+			"email",
+		]);
+
+		// Postgres folds an unquoted name to lower case and leaves a quoted
+		// one alone, so `"Customers"` is a different table — and not one the
+		// snapshot has.
+		const cased = 'select * from "Customers" where ';
+		expect(offered(scopeSource, cased, cased.length)).toEqual([]);
+
+		const qualified = 'select * from public."customers" where ';
+		expect(offered(scopeSource, qualified, qualified.length)).toEqual([
+			"id",
+			"email",
+		]);
+	});
+
+	it("says nothing inside a string literal or a comment", () => {
+		const inString = "select * from customers where note = 'cus";
+		expect(offered(scopeSource, inString, inString.length)).toEqual([]);
+
+		const inLineComment = "select * from customers where 1 -- todo: fix cus";
+		expect(offered(scopeSource, inLineComment, inLineComment.length)).toEqual(
+			[],
+		);
+
+		const inBlockComment = "select * from customers where 1 /* fix cus";
+		expect(offered(scopeSource, inBlockComment, inBlockComment.length)).toEqual(
+			[],
+		);
+	});
+
 	it("keeps the in-scope source out of the positions the schema source owns", () => {
 		const afterDot = "select c. from customers c";
 		expect(offered(scopeSource, afterDot, afterDot.indexOf(".") + 1)).toEqual(
