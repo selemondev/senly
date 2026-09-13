@@ -461,6 +461,16 @@ const classifyWith = (
 				continue;
 			}
 			if (token.text === "(") {
+				// At this position the group can BE the main statement: the
+				// grammar is `with_clause select_clause`, and a `select_clause`
+				// may be `select_with_parens` — postgres runs both
+				// `with a as (…) (select 2)` and
+				// `with a as (…) (select 1) union (select 2)`. Classified as one
+				// rather than assumed to be one: a group that does not read is
+				// skipped exactly as before, which is what keeps a SEARCH or
+				// CYCLE column list — never a read — on the old path.
+				const group = classifyFrom(sql, token.start, depth + 1);
+				if (group !== "write") return group;
 				cursor = skipParens(sql, token.start);
 				continue;
 			}
