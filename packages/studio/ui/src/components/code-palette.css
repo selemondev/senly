@@ -1,0 +1,44 @@
+/*
+ * One Light and One Dark Pro, declared once for every code surface in
+ * Studio: the JSON viewer (`json-code.css`) and the SQL console's editor
+ * (`routes/database/console/editor.css`) both read these and neither
+ * defines a colour. A reader who switches themes finds the same grammar in
+ * the same roles, and a reader who switches languages finds the same
+ * palette.
+ *
+ * Contrast, measured against the worse light surface (`#f0f0f2`) and the
+ * worse dark one (`#212126`): key 4.62/5.02, string 4.62/7.95,
+ * number 4.63/6.51, literal 5.37/5.44, keyword 5.37/5.44, type 4.63/9.28,
+ * function 4.62/6.78. `type` and `number` share a light value because One
+ * Light's two yellows converge once both are dragged to 4.5:1; they stay
+ * distinct in dark, where there is room.
+ *
+ * Comments, operators and punctuation are quiet text rather than grammar
+ * colours, so they borrow the muted foreground the rest of the UI uses and
+ * need no per-theme override.
+ */
+:root,
+[data-senly-theme="light"] {
+	--senly-code-key: #cd2d1e;
+	--senly-code-string: #3c793c;
+	--senly-code-number: #916301;
+	--senly-code-literal: #a626a4;
+	--senly-code-keyword: #a626a4;
+	--senly-code-type: #916301;
+	--senly-code-function: #1f60f0;
+	--senly-code-comment: var(--senly-color-muted-foreground, #5f5f6f);
+	--senly-code-punctuation: var(--senly-color-muted-foreground, #5f5f6f);
+	--senly-code-selection: rgb(19 19 22 / 14%);
+}
+
+.dark,
+[data-senly-theme="dark"] {
+	--senly-code-key: #e06c75;
+	--senly-code-string: #98c379;
+	--senly-code-number: #d19a66;
+	--senly-code-literal: #c678dd;
+	--senly-code-keyword: #c678dd;
+	--senly-code-type: #e5c07b;
+	--senly-code-function: #61afef;
+	--senly-code-selection: rgb(255 255 255 / 18%);
+}

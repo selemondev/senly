@@ -89,6 +89,16 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			await kit?.teardown();
 		}, 30_000);
 
+		// Applying the 49-table DDL plus the trigger layer over a socket to
+		// a container costs ~2s idle but was measured at 7.2s while other
+		// Docker-gated suites ran concurrently, so the default 5s timer
+		// failed 2 of 6 contended runs. Scoped to this it() so the file's
+		// pure-compile cases keep the strict default. The bound matches the
+		// container-boot hook above instead of hugging that worst case
+		// because run-to-run spread here is already 4x and a tight bound
+		// would only re-flake; a slow-down stays visible in the reporter's
+		// per-test duration, and a broken DDL fails the table-set assertion
+		// whatever the clock says.
 		it("applies the product DDL + trigger layer and reports exactly the 49 tables", async () => {
 			const schema = compileProductSchema();
 			await kit.pool.query("drop schema public cascade; create schema public");
@@ -112,7 +122,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			);
 			const expected = schema.tables.map((t) => t.name).sort();
 			assert.deepEqual(actual, expected);
-		});
+		}, 120_000);
 	});
 
 	// The harness boots a real mysql:9.7 container; first boot alone exceeds
@@ -150,6 +160,14 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			const actual = rows.map((row) => row.table_name);
 			const expected = schema.tables.map((t) => t.name).sort();
 			assert.deepEqual(actual, expected);
-		}, 180_000);
+			// 240s, not the harness's own 180s `READY_TIMEOUT_MS`: an equal
+			// bound lets vitest's timer win the race it starts a few ms
+			// earlier, so a slow boot surfaces as an opaque timeout and the
+			// harness's `did not become ready` message — which carries the
+			// driver error — can never be reported. Above it, the harness
+			// stays the thing that fires, and the apply still has room:
+			// worst observed is 65.7s total (13s boot, 53s apply) at load
+			// 14.8 on 8 cores.
+		}, 240_000);
 	});
 });

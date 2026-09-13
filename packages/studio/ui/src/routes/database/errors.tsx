@@ -42,6 +42,18 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "The database rejected the query",
 		body: "The statement reached the database and came back as an error. The message below is the database's own.",
 	},
+	too_many_statements: {
+		title: "Too many statements in one run",
+		body: "The console runs a bounded number of statements per run, so one pasted file cannot hold a connection for minutes. Split the document and run it in parts.",
+	},
+	write_statement: {
+		title: "The console runs SELECT and EXPLAIN only",
+		body: "This statement was refused before anything was sent. The console is read-only this phase, whether or not the statement itself writes — a locking read and a SELECT … INTO are refused here too.",
+	},
+	cancelled: {
+		title: "Run cancelled",
+		body: "The run stopped because it was cancelled, or because the page closed the socket it was running on. Nothing partial was left behind: the run is one read-only transaction.",
+	},
 };
 
 /** The `database` values that keep raw reads possible, as passed to createSenly. */
@@ -70,7 +82,48 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 };
 
+/**
+ * A lane error the console produced rather than the explorer.
+ *
+ * The two surfaces read `invalid_query` differently. In the explorer it is
+ * a filter or sort the reader can clear, and the lane's sentence describes
+ * a query string the reader never saw; in the console the reader typed the
+ * statement, so the lane's sentence — that the draft is longer than the
+ * console accepts, or which run is already in flight — is the answer. The
+ * console's results panel passes this error and nothing else, so the
+ * surface travels on the error's type.
+ */
+export class ConsoleLaneError extends DatabaseLaneError {}
+
+/**
+ * The error a console run hands its results panel.
+ *
+ * A lane error is retyped so the panel reads it as the console's rather than
+ * the explorer's; every other rejection travels as itself. Nothing is
+ * dropped here: a run that failed at the connector — nothing listening, a
+ * stale token, a refused origin, an answer this build cannot read — has no
+ * other surface, because the app-wide mutation toast is off for a run
+ * (`meta.surface` in lib/queries.ts). Answering `null` for those left the
+ * reader looking at the idle sentence after a run that never happened.
+ */
+export const consoleRunError = (error: Error | null): Error | null => {
+	if (error === null) return null;
+	return error instanceof DatabaseLaneError
+		? new ConsoleLaneError(error.code, error.message, error.status)
+		: error;
+};
+
+/** Only where the console's reading of a code differs from the explorer's. */
+const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
+	invalid_query: {
+		title: "The lane refused this query",
+		body: "The connector rejected the run before it reached the database. Its own reason is below.",
+	},
+};
+
 const explain = (error: Error): LaneCopy => {
+	if (error instanceof ConsoleLaneError)
+		return CONSOLE_COPY[error.code] ?? LANE_COPY[error.code];
 	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
 	if (error instanceof ConnectorError) {
 		return (
@@ -120,7 +173,17 @@ export const DatabaseErrorPanel = ({
 				</div>
 			) : null}
 
-			{code === "query_failed" || code === null ? (
+			{/* `write_statement`'s message is the part that names which
+			    statement, and `too_many_statements` names how many were
+			    found, so both show the lane's own sentence too. The console
+			    adds `invalid_query`: there the message is about the
+			    statement the reader just typed, and the copy above has no
+			    filters to send them back to. */}
+			{code === "query_failed" ||
+			code === "write_statement" ||
+			code === "too_many_statements" ||
+			code === null ||
+			(code === "invalid_query" && error instanceof ConsoleLaneError) ? (
 				<p className="db-error__detail">{error.message}</p>
 			) : null}
 
