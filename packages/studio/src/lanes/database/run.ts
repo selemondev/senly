@@ -1,6 +1,6 @@
 /**
- * The SQL console's statement layer: what one document splits into, and what
- * each statement is.
+ * The SQL console's statement layer: what one document splits into, what each
+ * statement is, and how a run of them reaches the database.
  *
  * The splitter is a postgres-only reduction of data-peek's dialect-aware
  * splitter (apps/desktop/src/main/lib/sql-parser.ts, MIT, Copyright (c) 2024
@@ -16,7 +16,25 @@
  * and rolled back. What the classifier buys is a refusal that names the
  * statement, its keyword and its lines before anything is sent.
  */
-import type { StatementKind } from "./contract";
+import * as z from "zod";
+
+import { elapsedSince, encodeCell } from "./cells";
+import {
+	QUERY_ROWS_MAX,
+	QUERY_STATEMENTS_MAX,
+	QUERY_TIMEOUT_MS_DEFAULT,
+	QUERY_TIMEOUT_MS_MAX,
+} from "./contract";
+import type {
+	CellValue,
+	QueryRequest,
+	QueryResult,
+	StatementKind,
+	StatementLocation,
+	StatementResult,
+} from "./contract";
+import { StudioDatabaseError, toDatabaseError } from "./errors";
+import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
 
 /** One statement of a console document, with its 1-based line range. */
 export type SplitStatement = {
@@ -459,3 +477,399 @@ export const classifyStatement = (sql: string): StatementClass =>
 /** The statement's first bare word, so a refusal can quote what it saw. */
 export const leadingKeyword = (sql: string): string =>
 	nextToken(sql, 0)?.text ?? "";
+
+/**
+ * One cursor name for the whole run: each statement declares it, drains it and
+ * closes it before the next one, so two statements never hold cursors at once.
+ */
+const CURSOR = '"senly_studio_cursor"';
+
+const backendPidSchema = z.object({ pid: z.number().int() });
+
+/** The run's own backend, or null when the driver answered something else. */
+const backendPid = (result: SqlStatementResult): number | null => {
+	const parsed = backendPidSchema.safeParse(result.rows[0]);
+	return parsed.success ? parsed.data.pid : null;
+};
+
+/**
+ * Column names in output order. `pg` reports them on `fields`; kysely's
+ * connection returns rows only, so the first row's keys are the fallback.
+ *
+ * Known limitation: `pg` builds row objects, so two output columns with the
+ * same name collapse to one key and the second repeats the first's value.
+ * `fields` still reports both, so the column count is right. Fixing it needs
+ * `rowMode: "array"`, which the shared executor shape cannot express.
+ */
+const columnsOf = (result: SqlStatementResult): string[] => {
+	if (result.fields.length > 0) return result.fields.map((field) => field.name);
+	const first = result.rows[0];
+	return first === undefined ? [] : Object.keys(first);
+};
+
+const encodeRow = (
+	row: Record<string, unknown>,
+	columns: readonly string[],
+): CellValue[] => columns.map((column) => encodeCell(row[column]));
+
+const locate = (split: SplitStatement, index: number): StatementLocation => ({
+	index,
+	startLine: split.startLine,
+	endLine: split.endLine,
+});
+
+/**
+ * Rows come back through a cursor, not the bare statement.
+ *
+ * The cap has to bite without materializing the result: `select * from events`
+ * would otherwise buffer every row in the connector before we threw them away.
+ * The run is already inside a transaction, which is what `declare … cursor`
+ * requires, so one `fetch forward <limit + 1>` reads at most one row past the
+ * cap — and that row's existence IS how we know more rows existed. It is
+ * dropped, never counted, and nothing beyond it is ever read.
+ *
+ * The statement text is interpolated because a cursor's query cannot be a bound
+ * parameter. `splitStatements` has already stripped the trailing `;`, so the
+ * interpolation cannot end the `declare`, and the text is the user's own SQL
+ * running inside `begin read only` — there is nothing to inject that they could
+ * not have typed directly.
+ */
+const rowsResult = async (input: {
+	statement: SqlStatement;
+	split: SplitStatement;
+	index: number;
+	rowLimit: number;
+	started: number;
+}): Promise<StatementResult> => {
+	await input.statement(
+		`declare ${CURSOR} no scroll cursor for ${input.split.sql}`,
+		[],
+	);
+	try {
+		const page = await input.statement(
+			`fetch forward ${input.rowLimit + 1} from ${CURSOR}`,
+			[],
+		);
+		const truncated = page.rows.length > input.rowLimit;
+		const columns = columnsOf(page);
+		const kept = truncated ? page.rows.slice(0, input.rowLimit) : page.rows;
+		return {
+			...locate(input.split, input.index),
+			sql: input.split.sql,
+			kind: "rows",
+			columns,
+			rows: kept.map((row) => encodeRow(row, columns)),
+			rowCount: kept.length,
+			truncated,
+			tookMs: elapsedSince(input.started),
+		};
+	} finally {
+		// A failed fetch has already aborted the transaction, so the close fails
+		// too; the rollback is what actually releases the cursor.
+		await input.statement(`close ${CURSOR}`, []).catch(() => undefined);
+	}
+};
+
+/**
+ * An EXPLAIN runs as the caller wrote it — no cursor, because `declare … cursor
+ * for explain …` is not a query — and carries its plan as the single cell of a
+ * single row.
+ *
+ * `explain (format json)` answers one JSON value, which is the plan the tree
+ * view reads. The text format answers a row per plan line, which is a rows page
+ * and is labelled as one rather than dressed up as a plan.
+ */
+const explainResult = async (input: {
+	statement: SqlStatement;
+	split: SplitStatement;
+	index: number;
+	started: number;
+}): Promise<StatementResult> => {
+	const result = await input.statement(input.split.sql, []);
+	const columns = columnsOf(result);
+	const column = columns[0];
+	const payload =
+		result.rows.length === 1 && column !== undefined
+			? result.rows[0]?.[column]
+			: undefined;
+	const at = locate(input.split, input.index);
+	if (payload instanceof Object) {
+		return {
+			...at,
+			sql: input.split.sql,
+			kind: "explain",
+			columns: ["plan"],
+			rows: [[encodeCell(payload)]],
+			rowCount: 1,
+			truncated: false,
+			tookMs: elapsedSince(input.started),
+		};
+	}
+	return {
+		...at,
+		sql: input.split.sql,
+		kind: "rows",
+		columns,
+		rows: result.rows.map((row) => encodeRow(row, columns)),
+		rowCount: result.rows.length,
+		truncated: false,
+		tookMs: elapsedSince(input.started),
+	};
+};
+
+const runStatement = async (input: {
+	statement: SqlStatement;
+	split: SplitStatement;
+	index: number;
+	kind: StatementKind;
+	rowLimit: number;
+}): Promise<StatementResult> => {
+	const started = performance.now();
+	if (input.kind === "empty") {
+		return {
+			...locate(input.split, input.index),
+			sql: input.split.sql,
+			kind: "empty",
+			columns: [],
+			rows: [],
+			rowCount: 0,
+			truncated: false,
+			tookMs: elapsedSince(started),
+		};
+	}
+	if (input.kind === "explain") {
+		return explainResult({
+			statement: input.statement,
+			split: input.split,
+			index: input.index,
+			started,
+		});
+	}
+	return rowsResult({
+		statement: input.statement,
+		split: input.split,
+		index: input.index,
+		rowLimit: input.rowLimit,
+		started,
+	});
+};
+
+/**
+ * Cancel the run's own backend from a SECOND connection: the session's
+ * connection is busy inside the statement being stopped, so the request has to
+ * arrive out of band. `pg_cancel_backend` sends postgres' own cancel signal —
+ * the statement ends with SQLSTATE 57014, the transaction rolls back, and the
+ * pooled connection goes back usable.
+ *
+ * Destroying the client instead (data-peek's `release(true)`,
+ * apps/desktop/src/main/query-tracker.ts:53-106) would also stop the statement,
+ * but the pool belongs to the app Studio booted, not to Studio: dropping a
+ * connection out from under it is a cost a read-only console has no right to
+ * impose. The cancelling connection comes from that same pool, so it runs as
+ * the same role and needs no `pg_signal_backend` grant.
+ */
+const cancelBackend = async (
+	executor: SqlExecutor,
+	pid: number | null,
+): Promise<void> => {
+	if (pid === null) return;
+	// Best effort by design: the run's own error path is what answers the
+	// caller, and `statement_timeout` is the backstop if this never lands.
+	await executor
+		.query("select pg_cancel_backend($1)", [pid])
+		.catch(() => undefined);
+};
+
+/**
+ * A cancelled statement and one that blew `statement_timeout` both arrive as
+ * SQLSTATE 57014, so `toDatabaseError` reports both as `timeout`. The run's own
+ * signal is the discriminator: only `/cancel` for THIS runId aborts it. A
+ * cancel landing in the same millisecond as the timeout reads as a cancel — the
+ * caller asked for one and got one.
+ */
+const asRunError = (
+	cause: unknown,
+	at: StatementLocation,
+	total: number,
+	signal: AbortSignal,
+): StudioDatabaseError => {
+	if (signal.aborted) {
+		return new StudioDatabaseError(
+			"cancelled",
+			`the run was cancelled during statement ${at.index + 1} of ${total}.`,
+			at,
+		);
+	}
+	const mapped = toDatabaseError(cause);
+	return new StudioDatabaseError(
+		mapped.code,
+		`statement ${at.index + 1} of ${total} failed: ${mapped.message}`,
+		at,
+	);
+};
+
+/** What every write refusal ends with: the policy, not the diagnosis. */
+const REFUSAL_POLICY =
+	"in this phase the SQL console runs read-only statements only: SELECT, TABLE, VALUES, and EXPLAIN of those.";
+
+/** The keyword of the statement an EXPLAIN explains, options list skipped. */
+const explainedKeyword = (sql: string): string => {
+	let cursor = nextToken(sql, 0)?.end ?? 0;
+	for (;;) {
+		const token = nextToken(sql, cursor);
+		if (token === null) return "";
+		if (token.text === "(") {
+			cursor = skipParens(sql, token.start);
+			continue;
+		}
+		if (EXPLAIN_WORDS.has(token.text)) {
+			cursor = token.end;
+			continue;
+		}
+		return token.text;
+	}
+};
+
+/**
+ * Say why a statement was refused, in a sentence that stays true for every
+ * statement the classifier calls a write.
+ *
+ * A keyword is only worth quoting when it is a bare word the console does not
+ * itself run. Two refusals lead with a word it does: `explain update …` leads
+ * with EXPLAIN, so the explained statement's keyword is quoted instead — "starts
+ * with EXPLAIN; the console runs EXPLAIN" would read as self-contradiction — and
+ * `select … for update` leads with SELECT, where there is no offending word at
+ * all, only a clause, so nothing is quoted.
+ */
+const refusal = (sql: string, index: number): string => {
+	const head = leadingKeyword(sql);
+	const explains = head === "EXPLAIN";
+	const keyword = explains ? explainedKeyword(sql) : head;
+	const quotable =
+		/^[A-Z]+$/.test(keyword) &&
+		!READ_KEYWORDS.has(keyword) &&
+		keyword !== "WITH" &&
+		keyword !== "EXPLAIN";
+	if (!quotable) {
+		const subject = explains
+			? "explains a statement the console cannot run"
+			: "is not a read the console can run";
+		return `statement ${index + 1} ${subject}; ${REFUSAL_POLICY}`;
+	}
+	const verb = explains ? "explains" : "starts with";
+	return `statement ${index + 1} ${verb} \`${keyword}\`; ${REFUSAL_POLICY}`;
+};
+
+/**
+ * Run a console document: every statement sequentially, on one pinned
+ * connection, inside one `begin read only`.
+ *
+ * `statement_timeout` is per statement, so one `set local` after `begin` gives
+ * each statement its own budget and still reverts with the transaction. A
+ * failure rolls the whole run back and rejects with the failing statement's
+ * index and lines: `queryResultSchema` has no error channel, so there is no
+ * partial result to return.
+ */
+export const runQuery = async (input: {
+	executor: SqlExecutor;
+	request: QueryRequest;
+	signal: AbortSignal;
+}): Promise<QueryResult> => {
+	const statements = splitStatements(input.request.sql);
+	if (statements.length > QUERY_STATEMENTS_MAX) {
+		throw new StudioDatabaseError(
+			"too_many_statements",
+			`this run holds ${statements.length} statements; the console runs at most ${QUERY_STATEMENTS_MAX} at a time.`,
+		);
+	}
+
+	// See the module header: this refusal is a message, not the fence. A write
+	// the classifier misses is still refused by postgres inside the
+	// `begin read only` below, with SQLSTATE 25006.
+	const classes = statements.map((split) => classifyStatement(split.sql));
+	const refused = classes.indexOf("write");
+	if (refused !== -1) {
+		const split = statements[refused];
+		throw new StudioDatabaseError(
+			"write_statement",
+			refusal(split?.sql ?? "", refused),
+			split === undefined ? null : locate(split, refused),
+		);
+	}
+
+	// `write` is gone, so every remaining class is already a wire kind. The
+	// fallback arm is unreachable; it exists so the narrowing needs no
+	// assertion, which `require-safety-comment-for-type-assertion` would
+	// otherwise want justified.
+	const kinds: StatementKind[] = classes.map((kind) =>
+		kind === "write" ? "empty" : kind,
+	);
+
+	const budget = Math.max(
+		1,
+		Math.floor(
+			Math.min(
+				input.request.timeoutMs ?? QUERY_TIMEOUT_MS_DEFAULT,
+				QUERY_TIMEOUT_MS_MAX,
+			),
+		),
+	);
+	const rowLimit = Math.min(
+		input.request.rowLimit ?? QUERY_ROWS_MAX,
+		QUERY_ROWS_MAX,
+	);
+	const startedAll = performance.now();
+
+	const done = await input.executor.session(async (statement) => {
+		const results: StatementResult[] = [];
+		await statement("begin read only", []);
+		try {
+			// `set local` reverts with the transaction, so the budget never leaks
+			// onto a pooled connection the app reuses.
+			await statement(`set local statement_timeout = ${budget}`, []);
+			const pid = backendPid(
+				await statement("select pg_backend_pid() as pid", []),
+			);
+			const onAbort = (): void => {
+				void cancelBackend(input.executor, pid);
+			};
+			input.signal.addEventListener("abort", onAbort, { once: true });
+
+			try {
+				for (const [index, split] of statements.entries()) {
+					const at = locate(split, index);
+					if (input.signal.aborted) {
+						throw new StudioDatabaseError(
+							"cancelled",
+							`the run was cancelled before statement ${index + 1} of ${statements.length}.`,
+							at,
+						);
+					}
+					try {
+						results.push(
+							await runStatement({
+								statement,
+								split,
+								index,
+								kind: kinds[index] ?? "empty",
+								rowLimit,
+							}),
+						);
+					} catch (cause) {
+						throw asRunError(cause, at, statements.length, input.signal);
+					}
+				}
+			} finally {
+				input.signal.removeEventListener("abort", onAbort);
+			}
+
+			await statement("commit", []);
+			return results;
+		} catch (cause) {
+			await statement("rollback", []).catch(() => undefined);
+			throw cause;
+		}
+	});
+
+	return { statements: done, totalMs: elapsedSince(startedAll) };
+};
