@@ -857,6 +857,26 @@ rowLimit + 1` still lands up to 501 `pg` row objects — the cap plus the one
   the peak several times the payload: base64 at 4/3, plus the full
   `JSON.stringify` copy, plus the encoded tree held alongside the driver's own
   rows.
+- **The budget prices the encoded tree, not the escaped body.** `cellCost`
+  charges a string its own length, which is exactly what the encoded rows
+  hold — the encoder carries strings by reference rather than copying them.
+  `JSON.stringify` then escapes `"`, `\` and the C0 controls on the way to
+  `respond`, so the body written to the socket can be a multiple of the size
+  the ledger approved: over 8 MiB of priced text, ordinary prose serializes at
+  1.0x, quote- or backslash-heavy text at 1.9x, and a text column of `chr(1)`
+  at 5.7x — `\u0001` is six characters, and Postgres stores it where it
+  refuses `chr(0)`. That copy is the same class of on-top-of-the-driver
+  allocation the budget exists to bound, and it is left unbounded for the same
+  reason the buffering above is — both levers cost more than the gap. Charging
+  the worst case blindly means 6 bytes per character, truncating ordinary text
+  at 1.3 MiB of the 8; charging the real escape cost means reading every
+  character of every cell, which turns an O(1)-per-cell price into one that
+  scans the whole payload (~6x the pricing pass, +0.2s on an 8 MiB document)
+  and still cannot be short-circuited, because the expansion is wherever the
+  characters are. The lever worth pulling, if a payload ever lands at 45 MiB,
+  is to stop serializing the document as one string: streaming rows out would
+  price and pay in the same pass, and the escape would be counted as it is
+  written.
 
 Later (Phase 9 polish):
 
