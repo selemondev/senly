@@ -1,0 +1,123 @@
+/**
+ * The console's two pieces of state that are not React: what a shared link
+ * carries, and where the draft lives between reloads. Both are pure, so
+ * both are provable without a browser — which is the only kind of UI test
+ * this repo keeps.
+ */
+import { describe, expect, it } from "vitest";
+
+import type { DraftStore } from "../src/routes/database/console/draft";
+import {
+	consoleScopeKey,
+	readDraft,
+	writeDraft,
+} from "../src/routes/database/console/draft";
+import {
+	consoleSearchSchema,
+	SHARE_SQL_MAX_CHARS,
+	shareableSearch,
+} from "../src/routes/database/console/search";
+import { activeNavTo } from "../src/shell/nav";
+
+const handshake = (appName: string) => ({
+	connectorVersion: "0.0.0",
+	protocolVersion: "1.0" as const,
+	apiVersion: "2026-09-01",
+	appName,
+	environment: "development" as const,
+	readOnly: false,
+});
+
+const memoryStore = (): DraftStore & { entries: Map<string, string> } => {
+	const entries = new Map<string, string>();
+	return {
+		entries,
+		getItem: (key) => entries.get(key) ?? null,
+		setItem: (key, value) => {
+			entries.set(key, value);
+		},
+		removeItem: (key) => {
+			entries.delete(key);
+		},
+	};
+};
+
+describe("consoleSearchSchema", () => {
+	it("seeds the editor from a shared link", () => {
+		expect(consoleSearchSchema.parse({ sql: "select 1" })).toEqual({
+			sql: "select 1",
+		});
+	});
+
+	it("heals a hand-edited link instead of throwing into an error boundary", () => {
+		// Over the share cap, and the wrong type: both land on the console
+		// with whatever draft is already stored.
+		expect(
+			consoleSearchSchema.parse({ sql: "x".repeat(SHARE_SQL_MAX_CHARS + 1) }),
+		).toEqual({ sql: undefined });
+		expect(consoleSearchSchema.parse({ sql: 42 })).toEqual({ sql: undefined });
+	});
+});
+
+describe("shareableSearch", () => {
+	it("carries the query when a link can hold it", () => {
+		expect(shareableSearch("select * from customers")).toEqual({
+			sql: "select * from customers",
+		});
+	});
+
+	it("carries nothing when the query is too long for a URL, or empty", () => {
+		expect(shareableSearch("x".repeat(SHARE_SQL_MAX_CHARS + 1))).toEqual({
+			sql: undefined,
+		});
+		expect(shareableSearch("   ")).toEqual({ sql: undefined });
+	});
+});
+
+describe("the console draft", () => {
+	it("survives between reloads", () => {
+		const store = memoryStore();
+		writeDraft(store, "development:shop", "select 1");
+		expect(readDraft(store, "development:shop")).toBe("select 1");
+	});
+
+	it("clears its slot rather than storing an empty draft", () => {
+		const store = memoryStore();
+		writeDraft(store, "development:shop", "select 1");
+		writeDraft(store, "development:shop", "");
+		expect(store.entries.size).toBe(0);
+		expect(readDraft(store, "development:shop")).toBe("");
+	});
+
+	it("keeps two apps in one browser out of each other's draft", () => {
+		const store = memoryStore();
+		const shop = consoleScopeKey(handshake("shop"));
+		const billing = consoleScopeKey(handshake("billing"));
+		writeDraft(store, shop, "select * from orders");
+		writeDraft(store, billing, "select * from invoices");
+		expect(readDraft(store, shop)).toBe("select * from orders");
+		expect(readDraft(store, billing)).toBe("select * from invoices");
+	});
+});
+
+/**
+ * The console is the first destination nested under another item's route,
+ * so the sidebar's prefix rule now has two matches to choose between.
+ */
+describe("activeNavTo", () => {
+	it("lights the console alone, not the table explorer with it", () => {
+		expect(activeNavTo("/database/console")).toBe("/database/console");
+	});
+
+	it("keeps the explorer lit while a table is open", () => {
+		expect(activeNavTo("/database/customers")).toBe("/database");
+	});
+
+	it("matches a destination exactly when nothing deeper applies", () => {
+		expect(activeNavTo("/database")).toBe("/database");
+	});
+
+	it("lights nothing on a path no item owns", () => {
+		expect(activeNavTo("/settings/tokens")).toBeUndefined();
+	});
+});

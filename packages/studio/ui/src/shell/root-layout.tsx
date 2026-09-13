@@ -55,7 +55,7 @@ import {
 	ConnectorLoading,
 	NotPairedState,
 } from "./connection-states";
-import { NAV_GROUPS, routableNavItems } from "./nav";
+import { activeNavTo, NAV_GROUPS, routableNavItems } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
 import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
@@ -81,15 +81,12 @@ const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
 
 /**
- * A section stays highlighted while you are anywhere inside it — the explorer
- * navigates to `/database/<table>`, and Tables must not un-highlight there.
- * `/` is exact-matched or it would own every route.
+ * Exactly one row is active: `activeNavTo` picks the longest destination the
+ * path is inside, so `/database/<table>` keeps Tables lit while
+ * `/database/console` lights SQL alone rather than both.
  */
-const isNavActive = (pathname: string, to: string | undefined): boolean => {
-	if (to === undefined) return false;
-	if (to === "/") return pathname === "/";
-	return pathname === to || pathname.startsWith(`${to}/`);
-};
+const isNavActive = (pathname: string, to: string | undefined): boolean =>
+	to !== undefined && activeNavTo(pathname) === to;
 
 /**
  * The API section holds the surfaces a reader came for, so it is open on

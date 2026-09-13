@@ -132,7 +132,12 @@ export const NAV_GROUPS: NavGroup[] = [
 		label: "Database",
 		items: [
 			{ id: "tables", label: "Tables", icon: LayoutGridIcon, to: "/database" },
-			{ id: "sql", label: "SQL", icon: TerminalIcon, phase: 8 },
+			{
+				id: "sql",
+				label: "SQL",
+				icon: TerminalIcon,
+				to: "/database/console",
+			},
 		],
 	},
 	{
@@ -161,4 +166,34 @@ export const routableNavItems = (): NavItem[] => {
 		}
 	}
 	return routable;
+};
+
+/**
+ * Which nav destination the current path belongs to, or `undefined` for a
+ * path no item owns.
+ *
+ * A section stays lit while the reader is anywhere inside it — the explorer
+ * navigates to `/database/<table>` and Tables must not un-highlight there —
+ * so membership is a prefix test. But once one destination sits under
+ * another (`/database/console` under `/database`) a path matches two items,
+ * and two lit rows read as broken, so the longest match wins.
+ *
+ * The search runs over {@link routableNavItems}, deliberately: any item
+ * with a `to` takes part, so a future destination nested under an existing
+ * one is disambiguated by being in the nav at all, with nothing to
+ * register. `/` is exact-matched or it would own every route.
+ */
+export const activeNavTo = (pathname: string): string | undefined => {
+	let active: string | undefined;
+	for (const item of routableNavItems()) {
+		const to = item.to;
+		if (to === undefined) continue;
+		const inside =
+			to === "/"
+				? pathname === "/"
+				: pathname === to || pathname.startsWith(`${to}/`);
+		if (!inside) continue;
+		if (active === undefined || to.length > active.length) active = to;
+	}
+	return active;
 };
