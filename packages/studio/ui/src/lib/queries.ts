@@ -7,6 +7,9 @@ import {
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 
 import type {
+	CancelResult,
+	QueryRequest,
+	QueryResult,
 	RowCount,
 	RowsPage,
 	RowsQuery,
@@ -55,6 +58,8 @@ export const studioQueryKeys = {
 			"count",
 			{ schema: query.schema, table: query.table, filters: query.filters },
 		],
+		/** Runs are mutations; this is the root a run invalidates nothing of. */
+		query: (clientId: string): unknown[] => ["database", clientId, "query"],
 	},
 	domain: {
 		/** Root for the lane: invalidating this drops counters and customers. */
@@ -154,6 +159,40 @@ export const useTableRowCount = (
 		staleTime: 60_000,
 		refetchOnWindowFocus: false,
 		retry: retryTransportOnly,
+	});
+
+/**
+ * A run is a mutation because it is not idempotent in the way a cache entry
+ * needs: the same SQL at two moments is two answers, `now()` moves, and a
+ * second press of Run must reach the database rather than replay a cached
+ * page. It invalidates nothing — reading cannot have changed a row.
+ *
+ * `meta.surface` is what keeps the app-wide mutation toast off this one: the
+ * console puts a failed run in the results panel, where the reader is
+ * already looking, and a toast saying the same thing in the domain lane's
+ * words would be a second, wrong surface.
+ */
+export const useRunQuery = (
+	client: DatabaseClient,
+): UseMutationResult<QueryResult, Error, QueryRequest> =>
+	useMutation({
+		mutationKey: studioQueryKeys.database.query(client.id),
+		mutationFn: (request: QueryRequest) => client.runQuery(request),
+		meta: { surface: "inline" },
+	});
+
+/**
+ * Cancellation is best-effort and its answer is a fact, not a state: the run
+ * itself comes back as `cancelled` (499) through {@link useRunQuery}, which
+ * is the error the panel shows. A failure to cancel is silent on purpose —
+ * the run is already finishing either way.
+ */
+export const useCancelQuery = (
+	client: DatabaseClient,
+): UseMutationResult<CancelResult, Error, string> =>
+	useMutation({
+		mutationFn: (runId: string) => client.cancelQuery(runId),
+		meta: { surface: "inline" },
 	});
 
 /**
