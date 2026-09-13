@@ -153,13 +153,11 @@ describe("sortRows", () => {
 		// separators follow lc_monetary. `NaN` is how encodeCell spells a
 		// non-finite float8, and it has no place in a numeric order.
 		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
-		expect(sortRows(loose, 0, "asc").map((row) => row[0])).toEqual([
-			5,
-			"20",
-			"$4.00",
-			"1e5",
-			"NaN",
-		]);
+		const sorted = sortRows(loose, 0, "asc").map((row) => row[0]);
+		// The three land behind every number, in the text kind, where their
+		// order is the collator's business and not this module's claim.
+		expect(sorted.slice(0, 2)).toEqual([5, "20"]);
+		expect([...sorted.slice(2)].sort()).toEqual(["$4.00", "1e5", "NaN"]);
 	});
 
 	it("keeps NULL last in both directions, because absence is not a value", () => {
