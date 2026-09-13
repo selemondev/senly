@@ -1,20 +1,64 @@
-/**
- * The console's results surface as the reader sees it. The rules behind the
- * grid are proven in `console-results-view.test.ts`; what is proven here is
- * the one thing a pure test cannot say — that a run which failed puts its
- * reason on this surface rather than leaving the idle sentence up, since the
- * app-wide mutation toast is deliberately off for a run (`meta.surface` in
- * lib/queries.ts) and this panel is the only surface it has.
- */
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+/**
+ * The console's results surface as the reader sees it. The rules behind the
+ * grid are proven in `console-results-view.test.ts`; what is proven here is
+ * what a whole panel says — that a run which failed puts its reason on this
+ * surface rather than leaving the idle sentence up, since the app-wide
+ * mutation toast is deliberately off for a run (`meta.surface` in
+ * lib/queries.ts) and this panel is the only surface it has, and that a
+ * statement the lane stopped is reported by the limit that stopped it, since
+ * the counter, the badge and the notice are three places one wrong cause can
+ * send the reader to the wrong edit.
+ */
+import type { StatementResult } from "../../src/lanes/database/contract";
 import { ConnectorError } from "../src/lib/connector";
 import { DatabaseLaneError } from "../src/lib/database-client";
 import { QueryResults } from "../src/routes/database/console/results";
 import { consoleRunError } from "../src/routes/database/errors";
 
 const IDLE = "Nothing has run yet. Results appear here.";
+
+/** The row cap's notice, whole: the sentence a `rows` truncation may not lose. */
+const ROW_CAP_NOTICE =
+	"Showing the first 500 rows — the console stops there. There are more rows than these; this is a cap, not the size of the result.";
+
+const cells = (count: number): StatementResult["rows"] =>
+	Array.from({ length: count }, (_unused, row) => [`row ${row}`]);
+
+/**
+ * One statement, rendered by the panel the console page puts under the
+ * editor. React escapes the apostrophe in a sentence like `the run's budget`;
+ * the reader is shown the apostrophe, so it is read back as one and these
+ * assertions can quote the copy as written.
+ */
+const panel = (patch: Partial<StatementResult>): string =>
+	renderToStaticMarkup(
+		<QueryResults
+			result={{
+				statements: [
+					{
+						index: 0,
+						startLine: 1,
+						endLine: 1,
+						sql: "select body from console_notes",
+						kind: "rows",
+						columns: ["body"],
+						rows: cells(1),
+						rowCount: 1,
+						truncated: false,
+						tookMs: 3.5,
+						...patch,
+					},
+				],
+				totalMs: 4,
+			}}
+			error={null}
+			running={false}
+			onCancel={() => undefined}
+		/>,
+	).replaceAll("&#x27;", "'");
 
 /**
  * The whole path a rejected run takes: what the mutation rejected with, as
@@ -107,5 +151,83 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 
 	it("keeps the idle sentence for the run that has not happened", () => {
 		expect(surface(null)).toContain(IDLE);
+	});
+});
+
+describe("QueryResults, when the lane stopped a statement short", () => {
+	it("reads the row cap as a row cap", () => {
+		const markup = panel({
+			rows: cells(500),
+			rowCount: 500,
+			truncated: true,
+			truncatedBy: "rows",
+		});
+
+		expect(markup).toContain("500+ rows");
+		expect(markup).toContain("capped at 500");
+		expect(markup).toContain(ROW_CAP_NOTICE);
+	});
+
+	// The 8 MiB ledger stops a `bytea` page a long way inside the 500-row
+	// cap, and the edit that answers it is the one edit the row-cap copy does
+	// not name.
+	it("sends a byte-budget truncation at the projection, not at the rows", () => {
+		const markup = panel({
+			sql: "select payload from console_blobs",
+			columns: ["payload"],
+			rows: cells(20),
+			rowCount: 20,
+			truncated: true,
+			truncatedBy: "bytes",
+		});
+
+		expect(markup).toContain("8 MiB budget");
+		expect(markup).toContain("too large to carry");
+		expect(markup).toContain(
+			"a narrower projection — the widest column dropped",
+		);
+		expect(markup).not.toContain("capped at");
+		expect(markup).not.toContain("There are more rows");
+		expect(markup).not.toContain("a cap, not the size of the result");
+	});
+
+	// Text-format EXPLAIN arrives as a rows statement of postgres's own
+	// `QUERY PLAN` column and has no row cap of its own, so the only thing
+	// that can stop one is the budget — and what it lost are plan lines.
+	it("talks about plan lines, not rows, for a stopped text plan", () => {
+		const markup = panel({
+			sql: "explain (analyze, buffers) select body from console_notes",
+			columns: ["QUERY PLAN"],
+			rows: cells(1204),
+			rowCount: 1204,
+			truncated: true,
+			truncatedBy: "bytes",
+		});
+
+		expect(markup).toContain("1,204+ plan lines");
+		expect(markup).toContain(
+			"plan lines that fit the run's 8 MiB budget — the plan stops there",
+		);
+		expect(markup).toContain("planning and execution times");
+		expect(markup).not.toContain("+ rows");
+		expect(markup).not.toContain("capped at");
+	});
+
+	// `truncatedBy` is optional on the wire: a connector from another release
+	// can report the bit without the cause. Guessing one would send the
+	// reader to an edit that may not help, so the panel states the fact both
+	// causes share and prescribes nothing.
+	it("names no cause when the answer did not carry one", () => {
+		const markup = panel({
+			rows: cells(20),
+			rowCount: 20,
+			truncated: true,
+		});
+
+		expect(markup).toContain("incomplete");
+		expect(markup).toContain("does not say which limit stopped it");
+		expect(markup).not.toContain("capped at");
+		expect(markup).not.toContain("narrower projection");
+		expect(markup).not.toContain("There are more rows");
 	});
 });
