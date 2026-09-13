@@ -170,7 +170,7 @@ export type HistoryStore = {
 	record(entry: HistoryEntry): HistoryEntry[];
 	remove(id: string): HistoryEntry[];
 	clear(): HistoryEntry[];
-	/** False once a write was dropped, so the picker can say so. */
+	/** False when the last write was dropped, so the picker can say so. */
 	persisted(): boolean;
 };
 
@@ -187,16 +187,29 @@ const readRaw = (storage: Storage, key: string): string | null => {
  * Another connector's trail is the cheapest thing in the origin: free it
  * before touching the reader's current one. Keys are collected before any
  * removal, since removing during an indexed walk reshuffles the iteration.
+ *
+ * The whole walk is guarded, not just the removals: this runs only after a
+ * write was already refused, and an origin locked down hard enough to refuse
+ * writes refuses enumeration too. Whatever was freed before the refusal still
+ * counts — the caller retries the write with it.
  */
 const evictOtherScopes = (storage: Storage, key: string): boolean => {
-	const doomed: string[] = [];
-	for (let index = 0; index < storage.length; index++) {
-		const candidate = storage.key(index);
-		if (candidate === null || candidate === key) continue;
-		if (candidate.startsWith(HISTORY_KEY_PREFIX)) doomed.push(candidate);
+	let freed = false;
+	try {
+		const doomed: string[] = [];
+		for (let index = 0; index < storage.length; index++) {
+			const candidate = storage.key(index);
+			if (candidate === null || candidate === key) continue;
+			if (candidate.startsWith(HISTORY_KEY_PREFIX)) doomed.push(candidate);
+		}
+		for (const candidate of doomed) {
+			storage.removeItem(candidate);
+			freed = true;
+		}
+	} catch {
+		// Nothing here is worth failing a run over.
 	}
-	for (const candidate of doomed) storage.removeItem(candidate);
-	return doomed.length > 0;
+	return freed;
 };
 
 type Persisted = { entries: HistoryEntry[]; persisted: boolean };
