@@ -189,4 +189,21 @@ describe("statementSummary", () => {
 		expect(summary).toHaveLength(80);
 		expect(summary.endsWith("…")).toBe(true);
 	});
+
+	it("prefers the developer's own words over the punctuation around them", () => {
+		// The summary is the tab's accessible name, and the tab itself is a
+		// bare ordinal, so a label of `--` would leave a screen reader with
+		// nothing. A comment naming the statement is a better summary than
+		// its `select` is; it just has to read as words.
+		expect(statementSummary("-- rebuild the rollup\nselect 1")).toBe(
+			"rebuild the rollup",
+		);
+	});
+
+	it("steps over a line that is only comment punctuation", () => {
+		expect(statementSummary("/*\n * rebuild the rollup\n */\nselect 1")).toBe(
+			"rebuild the rollup",
+		);
+		expect(statementSummary("-----------\nselect 1")).toBe("select 1");
+	});
 });

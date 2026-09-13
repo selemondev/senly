@@ -22,6 +22,12 @@ const COUNT = new Intl.NumberFormat();
 /** A tab's tooltip gets one line; past this it is cut with an ellipsis. */
 const SUMMARY_LIMIT = 80;
 
+/** A line with no word in it — a `/*` opener, a rule of dashes — says nothing. */
+const HAS_WORD = /\w/;
+
+/** The comment marker opening a line, dropped so the summary reads as words. */
+const COMMENT_MARKER = /^\s*(?:--+|\/\*+|\*+)\s*/;
+
 /**
  * The console has no schema metadata for an arbitrary statement: the wire
  * carries `columns: string[]` and nothing else, because a join or an
@@ -141,9 +147,22 @@ export const truncationNotice = (
 	return `${capped} Sorting reorders only these ${rows} rows, not the whole result.`;
 };
 
-/** One readable line of a statement, for a tab's tooltip. */
+/**
+ * One readable line of a statement, for a tab's tooltip and — since the tab
+ * itself is a bare ordinal — for its accessible name, which is why a line of
+ * punctuation is not good enough. A statement's first line is often a comment
+ * opener (`/*`) or a rule of dashes, neither of which says anything, so the
+ * first line carrying an actual word wins and its leading comment marker is
+ * dropped: a developer's own `-- rebuild the rollup` is a better summary of
+ * the statement than its `select` is, and it should read as words rather than
+ * as punctuation.
+ */
 export const statementSummary = (sql: string): string => {
-	const collapsed = sql.trim().split("\n", 1).join("").replace(/\s+/g, " ");
+	const line = sql.split("\n").find((candidate) => HAS_WORD.test(candidate));
+	const collapsed = (line ?? "")
+		.replace(COMMENT_MARKER, "")
+		.trim()
+		.replace(/\s+/g, " ");
 	return collapsed.length > SUMMARY_LIMIT
 		? `${collapsed.slice(0, SUMMARY_LIMIT - 1)}…`
 		: collapsed;
