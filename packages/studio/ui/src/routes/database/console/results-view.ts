@@ -6,6 +6,7 @@
  * `ui/tests` has no DOM harness by choice, so every rule lives here and the
  * component beside it stays wiring.
  */
+import { QUERY_BYTES_MAX } from "../../../../../src/lanes/database/contract";
 import type {
 	CellValue,
 	StatementResult,
@@ -27,6 +28,39 @@ const HAS_WORD = /\w/;
 
 /** The comment marker opening a line, dropped so the summary reads as words. */
 const COMMENT_MARKER = /^\s*(?:--+|\/\*+|\*+)\s*/;
+
+/**
+ * The run's byte budget in the reader's units, read off the ledger's own
+ * constant so the sentence cannot drift from the limit it explains.
+ */
+const BYTE_BUDGET = `${QUERY_BYTES_MAX / 1024 / 1024} MiB`;
+
+/** The column postgres names a text-format plan's single column. */
+const PLAN_TEXT_COLUMN = "QUERY PLAN";
+
+/**
+ * `explain` opening a statement, past the whitespace and comments one is
+ * written with. The three branches begin with disjoint characters and the
+ * block comment is the linear form, so a long statement that turns out not to
+ * be an EXPLAIN is rejected in one pass rather than backtracked over.
+ */
+const LEADING_EXPLAIN =
+	/^(?:\s|--[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*explain\b/i;
+
+/**
+ * A text-format EXPLAIN, which the lane hands back as a rows statement of
+ * postgres's own single `QUERY PLAN` column rather than as an error about a
+ * shape the reader never asked for (run.ts:722-754). It carries no row cap by
+ * decision — a plan's length is set by the query, not by a table's contents —
+ * so the only thing that can stop one is the byte budget, and what it lost
+ * are plan lines and not rows. Both signals are required: a reader's own
+ * `select 1 as "QUERY PLAN"` is a rows page, and a `format json` plan arrives
+ * as `kind: "explain"` and never reaches this grid.
+ */
+const isPlanText = (statement: StatementResult): boolean =>
+	statement.columns.length === 1 &&
+	statement.columns[0] === PLAN_TEXT_COLUMN &&
+	LEADING_EXPLAIN.test(statement.sql);
 
 /**
  * The console has no schema metadata for an arbitrary statement: the wire
@@ -245,31 +279,75 @@ export const sortColumnIndex = (
 	sort === null ? -1 : columns.findIndex((column) => column.id === sort.column);
 
 /**
- * What the counter is allowed to say. `truncated` means the row cap bit — not
- * that the result is that size — so a capped count never appears without its
- * `+`, and there is no branch here that can print one.
+ * What the counter is allowed to say. A stopped count never appears without
+ * its `+` — the result is larger than the number, whichever limit stopped it
+ * — and there is no branch here that can print one as a total. A stopped text
+ * plan counts plan lines, because plan lines are what it lost.
  */
 export const rowCountLabel = (statement: StatementResult): string => {
-	if (statement.truncated) return `${COUNT.format(statement.rowCount)}+ rows`;
+	if (statement.truncated) {
+		const count = COUNT.format(statement.rowCount);
+		return isPlanText(statement) ? `${count}+ plan lines` : `${count}+ rows`;
+	}
 	if (statement.rowCount === 0) return "No rows";
 	if (statement.rowCount === 1) return "1 row";
 	return `${COUNT.format(statement.rowCount)} rows`;
 };
 
 /**
- * The sentence beside a capped result. The second half exists because a
- * sorted capped page looks exactly like a top-N and is not one: the client
- * only has the rows the cap let through.
+ * The badge beside the counter: which limit stopped the statement, in the
+ * units that limit is set in. The row cap's number is the count itself; the
+ * byte budget's is not, and printing the count beside a size limit is how one
+ * ends up read as a row cap.
+ */
+export const truncationBadge = (statement: StatementResult): string | null => {
+	if (!statement.truncated) return null;
+	if (statement.truncatedBy === "rows") {
+		return `capped at ${statement.rowCount}`;
+	}
+	if (statement.truncatedBy === "bytes") return `${BYTE_BUDGET} budget`;
+	// `truncatedBy` is optional, so a connector from another release can send
+	// the bit without the cause. Naming one here would be a guess, and the
+	// wrong guess sends the reader to the one edit that cannot help.
+	return "incomplete";
+};
+
+/**
+ * The sentence beside a stopped result. Each cause gets the edit that answers
+ * it — a smaller limit against the row cap, a narrower projection against the
+ * byte budget — because a sentence naming the other one costs the reader the
+ * same query twice. The sorted half exists because a sorted partial page looks
+ * exactly like a top-N and is not one: the client only has what the limit let
+ * through.
  */
 export const truncationNotice = (
 	statement: StatementResult,
 	sorted: boolean,
 ): string | null => {
 	if (!statement.truncated) return null;
-	const rows = COUNT.format(statement.rowCount);
-	const capped = `Showing the first ${rows} rows — the console stops there. There are more rows than these; this is a cap, not the size of the result.`;
-	if (!sorted) return capped;
-	return `${capped} Sorting reorders only these ${rows} rows, not the whole result.`;
+	if (statement.truncatedBy === "rows") {
+		const rows = COUNT.format(statement.rowCount);
+		const capped = `Showing the first ${rows} rows — the console stops there. There are more rows than these; this is a cap, not the size of the result.`;
+		if (!sorted) return capped;
+		return `${capped} Sorting reorders only these ${rows} rows, not the whole result.`;
+	}
+	// Said of the page rather than of a row count: the budget stops a
+	// statement at the bytes it spent, which is not a number of rows.
+	const page = sorted
+		? " Sorting reorders only what is on this page, not the whole result."
+		: "";
+	if (statement.truncatedBy === "bytes") {
+		if (!isPlanText(statement)) {
+			return `Showing what fit the run's ${BYTE_BUDGET} budget — the console stops there. What came back was too large to carry, and a narrower projection — the widest column dropped — is what brings the rest back.${page}`;
+		}
+		// Counting the lines is left to the counter beside it: a budget the
+		// run had already spent elsewhere stops a plan at no lines at all,
+		// and "the 0 plan lines that fit" is not a sentence.
+		const plan = `Showing the plan lines that fit the run's ${BYTE_BUDGET} budget — the plan stops there. The lines past them are gone, including the planning and execution times a plan ends with; asking for the plan without VERBOSE or BUFFERS is what shortens it.`;
+		if (!sorted) return plan;
+		return `${plan} Sorting reorders only the lines on this page, not the whole plan.`;
+	}
+	return `Showing what came back — the console stops there. This is not the size of the result; the rest of it is missing, and this answer does not say which limit stopped it.${page}`;
 };
 
 /**
