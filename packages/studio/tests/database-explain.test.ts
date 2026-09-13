@@ -3,8 +3,13 @@
  *
  * The fixtures are postgres' own key names — `Node Type`, `Actual Total Time`,
  * `Shared Hit Blocks` — because that spelling is the whole correctness of this
- * parser. The payload arrives as `unknown` off a driver, so the cases that
- * matter most are the ones that are not a plan at all.
+ * parser. The subplan, sort and worker fixtures are trimmed copies of output
+ * measured against PostgreSQL 16.15, not invented shapes.
+ *
+ * The payload arrives as `unknown` off a driver, so the cases that matter most
+ * are the ones that are not a plan at all: the caller downgrades the statement
+ * to `kind: "rows"` when this module rejects, and it can only do that for the
+ * lane's own error type.
  */
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +26,33 @@ const seqScan = {
 	Filter: "(title = 'n1'::text)",
 };
 
+/**
+ * The rejection the parser is contracted to throw. A foreign throw — a
+ * `RangeError` out of a decoder that ran out of stack, say — is rethrown
+ * rather than swallowed, because that is the failure this helper exists to
+ * surface: the caller downgrades on `StudioDatabaseError` and nothing else.
+ */
+const rejectionOf = (parse: () => void): StudioDatabaseError => {
+	try {
+		parse();
+	} catch (cause) {
+		if (cause instanceof StudioDatabaseError) return cause;
+		throw cause;
+	}
+	throw new Error("expected a rejection");
+};
+
+/** A `Plans` chain `depth` nodes deep, built by loop rather than by hand. */
+type NestedPlan = { "Node Type": string; Plans?: NestedPlan[] };
+
+const nestedPlan = (depth: number): Array<{ Plan: NestedPlan }> => {
+	let plan: NestedPlan = { "Node Type": "Seq Scan" };
+	for (let level = 1; level < depth; level += 1) {
+		plan = { "Node Type": "Nested Loop", Plans: [plan] };
+	}
+	return [{ Plan: plan }];
+};
+
 describe("explain plans", () => {
 	it("reads a plain FORMAT JSON plan with no actual rows", () => {
 		const nodes = parseExplainJson([{ Plan: seqScan }]);
@@ -32,6 +64,8 @@ describe("explain plans", () => {
 				rowsPlanned: 20,
 				rowsActual: null,
 				actualMs: null,
+				parentRelationship: null,
+				subplanName: null,
 				detail: ["Filter: (title = 'n1'::text)"],
 				children: [],
 			},
@@ -121,16 +155,160 @@ describe("explain plans", () => {
 			[{ NotAPlan: true }],
 			{ Plan: { "Node Type": "Seq Scan" } },
 		]) {
-			const error = (() => {
-				try {
-					parseExplainJson(payload);
-				} catch (cause) {
-					if (cause instanceof StudioDatabaseError) return cause;
-					throw cause;
-				}
-				throw new Error(`expected a rejection for ${JSON.stringify(payload)}`);
-			})();
-			expect(error.code).toBe("query_failed");
+			expect(rejectionOf(() => parseExplainJson(payload)).code).toBe(
+				"query_failed",
+			);
 		}
+	});
+
+	it("refuses a plan nested deeper than it reads, without a raw throw", () => {
+		// A depth the recursive decoder cannot survive: left unguarded it
+		// overflows the stack and the RangeError escapes, which would strand
+		// the caller with no statement to show at all.
+		expect(rejectionOf(() => parseExplainJson(nestedPlan(10_000))).code).toBe(
+			"query_failed",
+		);
+
+		// Far deeper than a real plan, and still read: the cap refuses only
+		// what no server produces.
+		const deep = parseExplainJson(nestedPlan(200));
+		expect(deep[0]?.label).toBe("Nested Loop");
+	});
+
+	it("names a materialized CTE branch after the subplan that produces it", () => {
+		// Measured: `with big as (…) select … from big b1 join big b2 …` on
+		// PostgreSQL 16.15. The producing branch is an InitPlan named after the
+		// CTE; the two readers are CTE Scans that name it back.
+		const nodes = parseExplainJson([
+			{
+				Plan: {
+					"Node Type": "Merge Join",
+					"Join Type": "Inner",
+					"Total Cost": 1038.32,
+					"Plan Rows": 20000,
+					"Actual Total Time": 14.781,
+					"Actual Rows": 2000,
+					"Actual Loops": 1,
+					"Merge Cond": "(b1.customer_id = b2.customer_id)",
+					"Shared Hit Blocks": 109,
+					"Shared Read Blocks": 0,
+					Plans: [
+						{
+							"Node Type": "Aggregate",
+							"Parent Relationship": "InitPlan",
+							"Subplan Name": "CTE big",
+							"Total Cost": 429.0,
+							"Actual Total Time": 10.56,
+							"Actual Loops": 1,
+							"Group Key": ["orders.customer_id"],
+						},
+						{
+							"Node Type": "Sort",
+							"Parent Relationship": "Outer",
+							"Total Cost": 154.66,
+							"Actual Total Time": 12.462,
+							"Actual Loops": 1,
+							"Sort Key": ["b1.customer_id"],
+							"Sort Method": "quicksort",
+							"Sort Space Used": 49,
+							"Sort Space Type": "Memory",
+							Plans: [
+								{
+									"Node Type": "CTE Scan",
+									"Parent Relationship": "Outer",
+									"CTE Name": "big",
+									Alias: "b1",
+									"Total Cost": 40.0,
+									"Actual Total Time": 11.607,
+									"Actual Loops": 1,
+								},
+							],
+						},
+					],
+				},
+				"Planning Time": 1.026,
+				"Execution Time": 15.39,
+			},
+		]);
+
+		const root = nodes[0];
+		// The root has no parent, and postgres omits the key entirely there.
+		expect(root).toMatchObject({
+			label: "Merge Join",
+			parentRelationship: null,
+			subplanName: null,
+		});
+
+		expect(root?.children[0]).toMatchObject({
+			// Prefixed, as psql labels it: without this the branch renders as a
+			// bare "Aggregate" and the reader cannot tell which CTE it builds.
+			label: "CTE big — Aggregate",
+			parentRelationship: "InitPlan",
+			subplanName: "CTE big",
+			actualMs: 10.56,
+		});
+
+		const sort = root?.children[1];
+		expect(sort?.detail).toEqual([
+			"Sort Key: b1.customer_id",
+			"Sort Method: quicksort (Memory: 49kB)",
+		]);
+		// The reader names the CTE it scans, so the tree stays navigable.
+		expect(sort?.children[0]).toMatchObject({
+			label: "CTE Scan on big b1",
+			parentRelationship: "Outer",
+			subplanName: null,
+		});
+	});
+
+	it("reports workers, an external sort and the temp blocks it spilled", () => {
+		// Measured: `select amount from orders order by amount` with work_mem
+		// at 64kB and parallelism forced, on PostgreSQL 16.15.
+		const nodes = parseExplainJson([
+			{
+				Plan: {
+					"Node Type": "Gather Merge",
+					"Total Cost": 1045.1,
+					"Plan Rows": 16666,
+					"Actual Total Time": 26.515,
+					"Actual Rows": 20000,
+					"Actual Loops": 1,
+					"Workers Planned": 2,
+					"Workers Launched": 2,
+					"Shared Hit Blocks": 221,
+					"Shared Read Blocks": 0,
+					"Temp Read Blocks": 47,
+					"Temp Written Blocks": 56,
+					Plans: [
+						{
+							"Node Type": "Sort",
+							"Parent Relationship": "Outer",
+							"Total Cost": 871.34,
+							"Actual Total Time": 8.025,
+							"Actual Loops": 3,
+							"Sort Key": ["amount"],
+							"Sort Method": "external merge",
+							"Sort Space Used": 168,
+							"Sort Space Type": "Disk",
+							"Shared Hit Blocks": 221,
+							"Shared Read Blocks": 0,
+							"Temp Read Blocks": 47,
+							"Temp Written Blocks": 56,
+						},
+					],
+				},
+			},
+		]);
+
+		expect(nodes[0]?.detail).toEqual([
+			"Workers: 2 launched of 2 planned",
+			"Buffers: shared hit=221 read=0 temp read=47 written=56",
+		]);
+		expect(nodes[0]?.children[0]?.detail).toEqual([
+			"Sort Key: amount",
+			"Sort Method: external merge (Disk: 168kB)",
+			"Loops: 3",
+			"Buffers: shared hit=221 read=0 temp read=47 written=56",
+		]);
 	});
 });
