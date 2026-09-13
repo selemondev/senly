@@ -9,6 +9,7 @@
  * `pg` Pool the lane detects the same way it would in a real app.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -18,7 +19,10 @@ import {
 
 import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
-import { ROWS_LIMIT_MAX } from "../src/lanes/database/contract";
+import {
+	explainNodeSchema,
+	ROWS_LIMIT_MAX,
+} from "../src/lanes/database/contract";
 import type {
 	CellValue,
 	QueryRequest,
@@ -620,5 +624,73 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		// reason the cancel is a signal and not a destroyed client.
 		const after = await executor.query<{ ok: number }>("select 1 as ok", []);
 		expect(after.rows[0]?.ok).toBe(1);
+	});
+
+	it("turns a real EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) into a tree", async () => {
+		const result = await run({
+			sql: "explain (analyze, buffers, format json) select count(*) from console_notes",
+		});
+
+		const statement = result.statements[0];
+		expect(statement).toMatchObject({
+			kind: "explain",
+			columns: ["plan"],
+			truncated: false,
+		});
+
+		const nodes = z.array(explainNodeSchema).parse(statement?.rows[0]?.[0]);
+		expect(nodes).toHaveLength(1);
+		// ANALYZE ran, so the measured fields are populated, and the tree
+		// reaches the scan under the aggregate.
+		expect(nodes[0]?.label).toContain("Aggregate");
+		expect(nodes[0]?.actualMs).not.toBeNull();
+		expect(nodes[0]?.rowsActual).toBe(1);
+		expect(nodes[0]?.detail.join("\n")).toContain("Execution Time:");
+		expect(nodes[0]?.children[0]?.label).toContain("console_notes");
+	});
+
+	it("falls back to the text plan when EXPLAIN is not asked for json", async () => {
+		const result = await run({ sql: "explain select 1" });
+
+		// No json plan to normalize, so the statement reports the driver's own
+		// rows and the UI renders them as an ordinary grid.
+		expect(result.statements[0]?.kind).toBe("rows");
+		expect(result.statements[0]?.columns).toEqual(["QUERY PLAN"]);
+	});
+
+	/**
+	 * The `runId` -> run map is what makes `/cancel` addressable, and its whole
+	 * safety property is that an entry never outlives its run: postgres reuses
+	 * backend pids, so a late click against a stale entry would signal whatever
+	 * query holds that pid now — in the developer's own database.
+	 */
+	it("routes a cancel to the run that owns the id, and to nothing else", async () => {
+		const lane = createDatabaseLane({ database: kit.pool, readOnly: true });
+		try {
+			expect(await lane.cancel("run-nobody01")).toEqual({ cancelled: false });
+
+			const pending = lane.query({
+				sql: "select pg_sleep(20)",
+				runId: "run-live0001",
+				timeoutMs: 30_000,
+			});
+			await fetchInFlight();
+
+			// A second run under a live id is refused before it reaches postgres,
+			// so one id never names two backends.
+			const clash = await rejection(() =>
+				lane.query({ sql: "select 1", runId: "run-live0001" }),
+			);
+			expect(clash.code).toBe("invalid_query");
+
+			expect(await lane.cancel("run-live0001")).toEqual({ cancelled: true });
+			expect((await rejection(() => pending)).code).toBe("cancelled");
+
+			// The run took itself out of the map as it ended: the same click one
+			// moment later cancels nothing at all.
+			expect(await lane.cancel("run-live0001")).toEqual({ cancelled: false });
+		} finally {
+			await lane.close();
+		}
 	});
 });
