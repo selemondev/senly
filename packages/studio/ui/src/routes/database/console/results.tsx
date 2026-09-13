@@ -73,22 +73,32 @@ const StatementStrip = ({
 	onSelect: (index: number) => void;
 }): ReactElement => (
 	<nav className="db-tabs db-console__statements" aria-label="Statements">
-		{statements.map((statement, index) => (
-			<Button
-				key={statement.index}
-				variant="ghost"
-				size="xs"
-				className="db-tabs__tab"
-				data-active={index === selected}
-				title={`${statementSummary(statement.sql)} — ${rowCountLabel(statement)}, ${Math.round(statement.tookMs)}ms`}
-				onClick={() => onSelect(index)}
-			>
-				{index + 1}
-				<span className="db-console__tab-count">
-					{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
-				</span>
-			</Button>
-		))}
+		{statements.map((statement, index) => {
+			// The explorer's tabs carry words ("Data", "Structure"); these
+			// carry an ordinal, which on its own tells a screen reader
+			// nothing and never says which one is showing. The label spends
+			// the statement's own first line instead, and `aria-current`
+			// says which.
+			const detail = `${statementSummary(statement.sql)} — ${rowCountLabel(statement)}, ${Math.round(statement.tookMs)}ms`;
+			return (
+				<Button
+					key={statement.index}
+					variant="ghost"
+					size="xs"
+					className="db-tabs__tab"
+					data-active={index === selected}
+					aria-current={index === selected ? "true" : undefined}
+					aria-label={`Statement ${index + 1}: ${detail}`}
+					title={detail}
+					onClick={() => onSelect(index)}
+				>
+					{index + 1}
+					<span className="db-console__tab-count">
+						{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
+					</span>
+				</Button>
+			);
+		})}
 	</nav>
 );
 
