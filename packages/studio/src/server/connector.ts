@@ -251,9 +251,9 @@ const handle = (
 	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
-		// Recorded on `finish`, not here: the status code is the outcome, and
-		// it is not known until the lane has answered. The OPTIONS preflight
-		// returned above — a preflight is not an rpc.
+		// Recorded when the response ends, not here: the status code is the
+		// outcome, and it is not known until the lane has answered. The
+		// OPTIONS preflight returned above — a preflight is not an rpc.
 		//
 		// The entry is transport-level, and for the console that is the whole
 		// decision, in both directions. `database.query` records THAT a run
@@ -267,18 +267,34 @@ const handle = (
 		// times", which nothing reads, for a new field on a shape four lanes
 		// share. The DML phase, where "what did it change" is answerable only
 		// from the statement text, owns the decision to revisit this.
-		response.on("finish", () => {
+		//
+		// `finish` alone would be a hole the caller chooses: it fires only
+		// once the answer has been fully written, so a client that opens a
+		// run and then destroys its socket executes a statement against the
+		// developer's database and leaves no line behind. `close` is the
+		// event this file already uses for abandonment (`runConsole`), and an
+		// abandoned run ends the way the lane says a cancelled one does, 499.
+		// Both events fire on a normal answer, so the entry is latched to the
+		// first of them.
+		let recorded = false;
+		const record = (status: number): void => {
+			if (recorded) return;
+			recorded = true;
 			journal.record({
 				at: new Date().toISOString(),
 				lane: rpc.lane,
 				op: rpc.op,
 				actor: STUDIO_ACTOR,
-				outcome: response.statusCode < 400 ? "ok" : "error",
-				status: response.statusCode,
+				outcome: status < 400 ? "ok" : "error",
+				status,
 				method: request.method ?? "GET",
 				path: url.pathname,
 			});
-		});
+		};
+		response.on("finish", () => record(response.statusCode));
+		response.on("close", () =>
+			record(response.writableFinished ? response.statusCode : 499),
+		);
 	}
 
 	// `/` is NOT handled here: it is the shell bundle's index, served by the
@@ -454,6 +470,18 @@ const readBody = (
 			settle({ ok: true, text: Buffer.concat(chunks).toString("utf8") }),
 		);
 		request.on("error", () =>
+			settle({ ok: false, message: "the request body could not be read." }),
+		);
+		// `close` is the settlement guarantee; `error` is not. A client that
+		// half-sends a body and drops the socket is only reported as an error
+		// because node's abort path destroys the request with a reset
+		// exception and emits it when a listener happens to be attached —
+		// version-dependent courtesy, where `close` is the stream's own
+		// contract. An unsettled promise strands the awaiting handler and
+		// holds every buffered chunk, up to `limit` bytes per abandoned
+		// request. `end` and `error` both precede `close`, so this settles
+		// only what neither of them saw.
+		request.on("close", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
 	});
