@@ -160,6 +160,14 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			const actual = rows.map((row) => row.table_name);
 			const expected = schema.tables.map((t) => t.name).sort();
 			assert.deepEqual(actual, expected);
-		}, 180_000);
+			// 240s, not the harness's own 180s `READY_TIMEOUT_MS`: an equal
+			// bound lets vitest's timer win the race it starts a few ms
+			// earlier, so a slow boot surfaces as an opaque timeout and the
+			// harness's `did not become ready` message — which carries the
+			// driver error — can never be reported. Above it, the harness
+			// stays the thing that fires, and the apply still has room:
+			// worst observed is 65.7s total (13s boot, 53s apply) at load
+			// 14.8 on 8 cores.
+		}, 240_000);
 	});
 });
