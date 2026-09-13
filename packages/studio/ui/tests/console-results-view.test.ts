@@ -76,12 +76,89 @@ describe("sortRows", () => {
 		[33, "a"],
 	];
 
-	it("sorts numbers numerically rather than as text", () => {
+	it("sorts a column of JS numbers by value, not by digit order", () => {
 		expect(sortRows(rows, 0, "asc").map((row) => row[0])).toEqual([
 			2,
 			10,
 			33,
 			null,
+		]);
+	});
+
+	it("sorts numeric strings, the shape count(*) and int8 arrive in", () => {
+		// bigint, numeric and money cross the wire as text, and as text
+		// `100` falls between `10` and `2`.
+		const counts: CellValue[][] = [["10"], ["2"], ["9"], ["100"]];
+		expect(sortRows(counts, 0, "asc").map((row) => row[0])).toEqual([
+			"2",
+			"9",
+			"10",
+			"100",
+		]);
+	});
+
+	it("keeps two int8 ids either side of 2^53 apart", () => {
+		// `Number("9007199254740993")` is 9007199254740992, so a comparator
+		// built on it reports two distinct ids as one value.
+		const ids: CellValue[][] = [
+			["9007199254740993"],
+			["9007199254740992"],
+			["9007199254740994"],
+		];
+		expect(sortRows(ids, 0, "asc").map((row) => row[0])).toEqual([
+			"9007199254740992",
+			"9007199254740993",
+			"9007199254740994",
+		]);
+	});
+
+	it("orders signed and fractional text the way the values order", () => {
+		const amounts: CellValue[][] = [["-2"], ["-10"], ["1.5"], ["0.5"], ["+7"]];
+		expect(sortRows(amounts, 0, "asc").map((row) => row[0])).toEqual([
+			"-10",
+			"-2",
+			"0.5",
+			"1.5",
+			"+7",
+		]);
+	});
+
+	it("gives a numeric string and a number one partition", () => {
+		// A json column holds `1` in one row and `"2"` in the next; two
+		// partitions would sort those as `1, 3, "2"`.
+		const mixed: CellValue[][] = [[1], ["2"], [3], ["-0.5"]];
+		expect(sortRows(mixed, 0, "asc").map((row) => row[0])).toEqual([
+			"-0.5",
+			1,
+			"2",
+			3,
+		]);
+	});
+
+	it("reads one value's spellings as equal and leaves their order", () => {
+		// `2`, `"2.0"` and `"02"` are the same number; a stable sort then
+		// keeps the order the database chose.
+		const spellings: CellValue[][] = [["2.0"], [2], ["02"], [1]];
+		expect(sortRows(spellings, 0, "asc").map((row) => row[0])).toEqual([
+			1,
+			"2.0",
+			2,
+			"02",
+		]);
+	});
+
+	it("leaves text a plain decimal cannot explain in the text kind", () => {
+		// Reading `1e5` as a hundred thousand or `$4.00` as four is a guess:
+		// numeric never prints an exponent, and money's symbol and
+		// separators follow lc_monetary. `NaN` is how encodeCell spells a
+		// non-finite float8, and it has no place in a numeric order.
+		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
+		expect(sortRows(loose, 0, "asc").map((row) => row[0])).toEqual([
+			5,
+			"20",
+			"$4.00",
+			"1e5",
+			"NaN",
 		]);
 	});
 

@@ -60,8 +60,36 @@ const KIND_TEXT = 2;
 const KIND_BYTES = 3;
 const KIND_STRUCTURED = 4;
 
+/**
+ * What a number is allowed to look like when it arrives as text. The driver
+ * hands `bigint`, `numeric` and `money` over as strings, so every `count(*)`
+ * and most id columns reach this comparator as text — and as text `100` sorts
+ * between `10` and `2`.
+ *
+ * The shape stays narrow, because every widening is a guess:
+ *  - No exponent. `numeric` and `int8` never print one, so `1e5` in a column
+ *    of text is far more likely a part number than a hundred thousand.
+ *  - No `NaN`/`Infinity`. `encodeCell` spells a non-finite float8 as text
+ *    because JSON has no form for it, and neither value has a place in a
+ *    numeric order. Left as text they sort after every number, which is where
+ *    postgres puts NaN too.
+ *  - No grouping or currency. `money` reads `$4.00` or `4,00 €` depending on
+ *    `lc_monetary`, and `1,234` is one thousand in en_US and barely more than
+ *    one in de_DE. Guessing wrong misorders silently, which is the defect
+ *    this is here to fix.
+ *  - No surrounding space. `char(n)` pads, and `"42 "` and `"42"` are
+ *    distinct values that should not collapse into one key.
+ */
+const NUMERIC_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
 const kindOf = (value: CellValue): number => {
 	if (Number.isFinite(value)) return KIND_NUMBER;
+	// A numeric string joins the number's partition rather than getting one
+	// of its own: a json column holding `1`, `"2"` and `3` would otherwise
+	// sort as `1, 3, "2"`.
+	if (typeof value === "string") {
+		return NUMERIC_TEXT.test(value) ? KIND_NUMBER : KIND_TEXT;
+	}
 	if (value === true || value === false) return KIND_BOOLEAN;
 	if (isCellBytes(value)) return KIND_BYTES;
 	if (isStructuredCell(value)) return KIND_STRUCTURED;
@@ -74,14 +102,106 @@ const textOf = (value: CellValue): string => {
 	return String(value);
 };
 
+const ZERO_CODE = "0".charCodeAt(0);
+
+/**
+ * The `at`-th significant digit, counted from `start` and stepping over the
+ * decimal point. Past the end it reads 0, which is how the shorter fraction
+ * pads: `2.5` and `2.50` are one value.
+ */
+const digitAt = (
+	text: string,
+	start: number,
+	point: number,
+	at: number,
+): number => {
+	const index = start + at < point ? start + at : start + at + 1;
+	return index < text.length ? text.charCodeAt(index) - ZERO_CODE : 0;
+};
+
+/**
+ * Magnitudes of two plain decimals, compared exactly: integer length first
+ * (past the sign and any leading zeros), then digit by digit. `Number()` is
+ * deliberately not used — an `int8` id past 2^53 rounds, so
+ * `9007199254740993` and `9007199254740992` would compare equal and two
+ * distinct ids would sort as one. That is the same class of wrongness as
+ * sorting them as text, and the digit walk costs nothing a sort notices.
+ */
+const compareMagnitude = (left: string, right: string): number => {
+	const leftDot = left.indexOf(".");
+	const leftPoint = leftDot < 0 ? left.length : leftDot;
+	const rightDot = right.indexOf(".");
+	const rightPoint = rightDot < 0 ? right.length : rightDot;
+	let leftStart = left.startsWith("-") || left.startsWith("+") ? 1 : 0;
+	while (leftStart < leftPoint && left.charCodeAt(leftStart) === ZERO_CODE) {
+		leftStart += 1;
+	}
+	let rightStart = right.startsWith("-") || right.startsWith("+") ? 1 : 0;
+	while (
+		rightStart < rightPoint &&
+		right.charCodeAt(rightStart) === ZERO_CODE
+	) {
+		rightStart += 1;
+	}
+	const whole = leftPoint - leftStart - (rightPoint - rightStart);
+	if (whole !== 0) return whole;
+	const span = Math.max(left.length - leftStart, right.length - rightStart);
+	for (let at = 0; at < span; at += 1) {
+		const step =
+			digitAt(left, leftStart, leftPoint, at) -
+			digitAt(right, rightStart, rightPoint, at);
+		if (step !== 0) return step;
+	}
+	return 0;
+};
+
+const compareDecimalText = (left: string, right: string): number => {
+	const leftNegative = left.startsWith("-");
+	if (leftNegative !== right.startsWith("-")) return leftNegative ? -1 : 1;
+	const magnitude = compareMagnitude(left, right);
+	return leftNegative ? -magnitude : magnitude;
+};
+
+/** `String` switches to exponent form past 1e21 and under 1e-6. */
+const EXPONENT = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/;
+
+/**
+ * A cell of the number kind as plain decimal text. A double's shortest
+ * round-trip form is unique per double and lands inside that double's
+ * rounding interval, so expanding it preserves the order doubles have.
+ */
+const plainDecimal = (value: CellValue): string => {
+	if (typeof value === "string") return value;
+	const text = String(value);
+	const parts = EXPONENT.exec(text);
+	if (parts === null) return text;
+	const whole = parts[2] ?? "";
+	const digits = whole + (parts[3] ?? "");
+	const point = whole.length + Number(parts[4]);
+	const sign = parts[1] ?? "";
+	if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+	if (point >= digits.length) {
+		return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+	}
+	return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+};
+
+const compareNumbers = (left: CellValue, right: CellValue): number => {
+	// Two doubles are already exact against each other; only a text side is
+	// worth the digit walk.
+	if (typeof left === "number" && typeof right === "number") {
+		return left - right;
+	}
+	return compareDecimalText(plainDecimal(left), plainDecimal(right));
+};
+
 /** NULL never reaches here: `sortRows` partitions it out first. */
 export const compareCells = (left: CellValue, right: CellValue): number => {
 	const leftKind = kindOf(left);
 	const rightKind = kindOf(right);
 	if (leftKind !== rightKind) return leftKind - rightKind;
-	if (leftKind === KIND_NUMBER || leftKind === KIND_BOOLEAN) {
-		return Number(left) - Number(right);
-	}
+	if (leftKind === KIND_NUMBER) return compareNumbers(left, right);
+	if (leftKind === KIND_BOOLEAN) return Number(left) - Number(right);
 	return textOf(left).localeCompare(textOf(right));
 };
 
