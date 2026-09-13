@@ -132,7 +132,13 @@ export const DatabaseErrorPanel = ({
 				</div>
 			) : null}
 
-			{code === "query_failed" || code === null ? (
+			{/* `write_statement`'s message is the part that names which
+			    statement, and `too_many_statements` names how many were
+			    found, so both show the lane's own sentence too. */}
+			{code === "query_failed" ||
+			code === "write_statement" ||
+			code === "too_many_statements" ||
+			code === null ? (
 				<p className="db-error__detail">{error.message}</p>
 			) : null}
 

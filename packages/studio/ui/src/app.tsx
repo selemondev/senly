@@ -22,8 +22,14 @@ const queryClient = new QueryClient({
 	// situation: a read that failed still owns the screen. The toast manager
 	// is a module singleton, so this reaches the `<Toaster />` the shell
 	// already mounts.
+	//
+	// `meta.surface: "inline"` opts a mutation out: the SQL console's run is
+	// a mutation only in TanStack's sense, its failure is the screen's main
+	// content, and `explainDomainError` would describe it in the wrong
+	// lane's words.
 	mutationCache: new MutationCache({
-		onError: (error) => {
+		onError: (error, _variables, _context, mutation) => {
+			if (mutation.meta?.surface === "inline") return;
 			const copy = explainDomainError(error);
 			toast({ title: copy.title, description: copy.body });
 		},
