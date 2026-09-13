@@ -212,6 +212,101 @@ const PARTITIONED: ExplainNode[] = [
 	},
 ];
 
+/**
+ * A materialized CTE, as postgres 16 reports it: the producing branch hangs
+ * off the parent as an `InitPlan` named `CTE big`, and its time is *also*
+ * inside the `CTE Scan` that reads it. 18.782 + 21.956 + 2.115 = 42.85
+ * against a parent of 26.268 — counting the CTE twice would leave the parent
+ * with no self time at all.
+ */
+const CTE_PLAN: ExplainNode[] = [
+	{
+		label: "Hash Join",
+		costTotal: 4210.5,
+		rowsPlanned: 1200,
+		rowsActual: 1187,
+		actualMs: 26.268,
+		parentRelationship: null,
+		subplanName: null,
+		detail: ["Hash Cond: (b.customer_id = c.id)"],
+		children: [
+			{
+				label: "Aggregate",
+				costTotal: 1980.25,
+				rowsPlanned: 1200,
+				rowsActual: 1187,
+				actualMs: 18.782,
+				parentRelationship: "InitPlan",
+				subplanName: "CTE big",
+				detail: [],
+				children: [],
+			},
+			{
+				label: "CTE Scan on big b",
+				costTotal: 2400,
+				rowsPlanned: 1200,
+				rowsActual: 1187,
+				actualMs: 21.956,
+				parentRelationship: "Outer",
+				subplanName: null,
+				detail: [],
+				children: [],
+			},
+			{
+				label: "Hash",
+				costTotal: 99.5,
+				rowsPlanned: 1666,
+				rowsActual: 1666,
+				actualMs: 2.115,
+				parentRelationship: "Inner",
+				subplanName: null,
+				detail: [],
+				children: [],
+			},
+		],
+	},
+];
+
+/**
+ * A scalar `InitPlan`, which postgres counts exactly once: 6.163 inclusive
+ * against a 6.058 child leaves 0.105 of real self time, and dropping it
+ * would invent time the node never spent.
+ */
+const INIT_PLAN: ExplainNode[] = [
+	{
+		label: "Seq Scan on orders",
+		costTotal: 1204.5,
+		rowsPlanned: 40000,
+		rowsActual: 40000,
+		actualMs: 6.163,
+		parentRelationship: null,
+		subplanName: null,
+		detail: ["Filter: (total_cents > $0)"],
+		children: [
+			{
+				label: "Aggregate",
+				costTotal: 108.3,
+				rowsPlanned: 1,
+				rowsActual: 1,
+				actualMs: 6.058,
+				parentRelationship: "InitPlan",
+				subplanName: "InitPlan 1 (returns $0)",
+				detail: [],
+				children: [],
+			},
+		],
+	},
+];
+
+/** The same 62 nodes as a plain `EXPLAIN`: no ANALYZE, nothing measured. */
+const unmeasured = (node: ExplainNode): ExplainNode => ({
+	...node,
+	rowsActual: null,
+	actualMs: null,
+	children: node.children.map(unmeasured),
+});
+const UNANALYZED: ExplainNode[] = PARTITIONED.map(unmeasured);
+
 const rowAt = (nodes: ExplainNode[], path: string) => {
 	const row = explainView(nodes, {}).rows.find(
 		(candidate) => candidate.path === path,
@@ -259,6 +354,21 @@ describe("self time", () => {
 		let share = 0;
 		for (const row of view.rows) share += row.selfShare;
 		expect(share).toBeCloseTo(1, 6);
+	});
+
+	it("charges a materialized CTE to one parent, not to two", () => {
+		// The CTE's 18.782ms is already inside the 21.956ms CTE Scan that
+		// reads it. Subtracting both leaves the join at 0.0ms and drops the
+		// node that did the joining out of the ranking entirely.
+		const row = rowAt(CTE_PLAN, "0");
+		expect(row.selfMs).toBeCloseTo(2.197, 3);
+		expect(row.selfShare).toBeCloseTo(0.0836, 4);
+	});
+
+	it("still charges a scalar InitPlan, which postgres counts once", () => {
+		// 6.163 inclusive against a 6.058 child: 0.105ms the scan really
+		// spent. Excluding every InitPlan would invent 6.163ms here.
+		expect(rowAt(INIT_PLAN, "0").selfMs).toBeCloseTo(0.105, 3);
 	});
 });
 
@@ -357,6 +467,16 @@ describe("defaultCollapsedPaths", () => {
 		expect(
 			defaultCollapsedPaths(NESTED_LOOP, { maxRows: 2, minShare: 0.95 }),
 		).toEqual({});
+	});
+
+	it("opens a plan taken without ANALYZE, which has nothing to fold by", () => {
+		// Every share is zero when nothing was measured, and the slowest-node
+		// guard has no node to protect: folding by cost would fold the root
+		// and show 62 unmeasured nodes as one "+61 nodes · 0.0%" row.
+		expect(defaultCollapsedPaths(UNANALYZED)).toEqual({});
+		const view = explainView(UNANALYZED, defaultCollapsedPaths(UNANALYZED));
+		expect(view.rows).toHaveLength(62);
+		expect(view.hiddenCount).toBe(0);
 	});
 });
 
