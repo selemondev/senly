@@ -58,8 +58,11 @@ const REFUSAL_NOTES: Record<SaveRefusal, string> = {
 	unnamed: "Give the query a name.",
 	overlong: `A name is at most ${SAVED_NAME_MAX_CHARS} characters.`,
 	full: "Saved queries are full. Delete one before saving another.",
+	// The refused entry lives in this component's store and nowhere else, so
+	// the deadline is the page's lifetime, not the tab's: a reload or one
+	// navigation away from the console loses it.
 	unwritable:
-		"This browser refused to store it. It is listed for this session only — copy it somewhere before you close the tab.",
+		"This browser refused to store it. It is listed until you leave the console — copy it out now.",
 };
 
 type PickerRow = { id: string; label: string; meta: string; sql: string };
