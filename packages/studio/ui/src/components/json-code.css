@@ -1,38 +1,15 @@
 /*
- * One Light and One Dark Pro — the two halves of the same family, so a reader
- * who switches themes finds the same grammar in the same roles: keys red,
- * strings green, numbers amber, literals purple. Defined here once; nothing
- * downstream hardcodes a code colour.
- *
- * The published One Light hues sit between 2.8:1 and 4.3:1 on this app's two
- * code surfaces (`--senly-color-background` for the metadata block,
- * `--senly-color-muted` for the cell popover), so the light set keeps each
- * hue angle and drops lightness until the worse surface clears 4.5:1:
- * key 4.62, string 4.62, number 4.63, literal 5.37. One Dark Pro already
- * clears it on both dark surfaces. Punctuation is quiet text, not a grammar
- * colour, so it borrows the muted foreground the rest of the UI uses and
- * needs no per-theme override.
+ * JSON's half of the shared code palette. The colours live in
+ * `code-palette.css`, which the SQL editor reads too — nothing downstream
+ * hardcodes a code colour, and the two languages cannot drift apart.
  */
-.senly-json {
-	--senly-code-key: #cd2d1e;
-	--senly-code-string: #3c793c;
-	--senly-code-number: #916301;
-	--senly-code-boolean: #a626a4;
-	--senly-code-null: #a626a4;
-	--senly-code-punctuation: var(--senly-color-muted-foreground, #5f5f6f);
+@import "./code-palette.css";
 
+.senly-json {
 	display: block;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-
-[data-senly-theme="dark"] .senly-json {
-	--senly-code-key: #e06c75;
-	--senly-code-string: #98c379;
-	--senly-code-number: #d19a66;
-	--senly-code-boolean: #c678dd;
-	--senly-code-null: #c678dd;
 }
 
 .senly-json__key {
@@ -48,12 +25,12 @@
 }
 
 .senly-json__boolean {
-	color: var(--senly-code-boolean);
+	color: var(--senly-code-literal);
 }
 
 /* `null` is an absence, not a value: it reads as one when it is italic. */
 .senly-json__null {
-	color: var(--senly-code-null);
+	color: var(--senly-code-literal);
 	font-style: italic;
 }
 
