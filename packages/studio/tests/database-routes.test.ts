@@ -1,21 +1,30 @@
 /**
- * The connector's three database routes: the guard applies before the lane
- * runs, the query string is parsed with the contract's own decoder, and every
- * lane error code lands on its documented status.
+ * The connector's five database routes: the guard applies before the lane
+ * runs, the query string is parsed with the contract's own decoder, the two
+ * console routes read a body only after the guard and the method gate have
+ * passed, and every lane error code lands on its documented status.
  *
  * The lane is stubbed here on purpose — the SQL behaviour is proven against
  * real postgres in `database-lane.test.ts`; this file is about the wire.
  */
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import type { DatabaseLane } from "../src/lanes/database";
 import {
 	DATABASE_LANE_BASE,
 	encodeRowsQuery,
+	QUERY_SQL_MAX_CHARS,
+	queryResultSchema,
 	ROWS_LIMIT_MAX,
 } from "../src/lanes/database/contract";
 import type {
 	DatabaseErrorCode,
+	QueryRequest,
+	QueryResult,
 	RowCount,
 	RowsPage,
 	RowsQuery,
@@ -23,6 +32,8 @@ import type {
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
+import type { RpcJournal } from "../src/server/journal";
+import { createRpcJournal, journalPath } from "../src/server/journal";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
 
@@ -34,6 +45,9 @@ afterAll(async () => {
 
 afterEach(() => {
 	laneState.failure = null;
+	laneState.hold = null;
+	laneState.cancelled.length = 0;
+	laneSignals.clear();
 });
 
 const SNAPSHOT: SchemaSnapshot = {
@@ -92,7 +106,48 @@ const COUNT: RowCount = {
  * hands a later request a socket it opened against the stopped server —
  * undici reports that as UND_ERR_SOCKET.
  */
-const laneState: { failure: DatabaseErrorCode | null } = { failure: null };
+const laneState: {
+	failure: DatabaseErrorCode | null;
+	/** Parks `query` inside the run so a test can act while it is in flight. */
+	hold: Promise<void> | null;
+	/** Every runId `cancel` was told to stop. */
+	cancelled: string[];
+} = { failure: null, hold: null, cancelled: [] };
+
+/**
+ * One-shot signals the stub lane resolves as it is called, so a test waits on
+ * the connector's own work rather than on the clock or on event-loop turns.
+ *
+ * The abandoned-run case needs this: the cancel it waits for is triggered by a
+ * socket tearing down, which happens whenever the kernel and the server get
+ * round to it — later under a loaded suite than in a lone file. Polling turned
+ * that into a race and the case failed about once per three full runs. A
+ * promise the lane resolves has no such bound: it settles on the call itself.
+ */
+const laneSignals = new Map<string, PromiseWithResolvers<void>>();
+
+const laneSignal = (subject: string): PromiseWithResolvers<void> => {
+	const known = laneSignals.get(subject);
+	if (known !== undefined) return known;
+	const created = Promise.withResolvers<void>();
+	laneSignals.set(subject, created);
+	return created;
+};
+
+/** From inside the stub lane: the connector has just asked for `subject`. */
+const announce = (subject: string): void => {
+	laneSignal(subject).resolve();
+};
+
+/**
+ * Await a lane call, whether or not it has already happened.
+ *
+ * Nothing here expires, and that is the point: this promise settles when the
+ * connector makes the call, so the only way it does not settle is that the
+ * call never comes — the bug the case exists to catch. Vitest's own test
+ * timeout ends that run; load cannot.
+ */
+const reached = (subject: string): Promise<void> => laneSignal(subject).promise;
 
 const answer = <T>(value: T): T => {
 	if (laneState.failure === null) return value;
@@ -102,10 +157,57 @@ const answer = <T>(value: T): T => {
 	);
 };
 
+const QUERY_RESULT: QueryResult = {
+	statements: [
+		{
+			index: 0,
+			startLine: 1,
+			endLine: 1,
+			sql: "select 1 as n",
+			kind: "rows",
+			columns: ["n"],
+			rows: [[1]],
+			rowCount: 1,
+			truncated: false,
+			tookMs: 0.4,
+		},
+		{
+			index: 1,
+			startLine: 2,
+			endLine: 2,
+			sql: "select 2 as n",
+			kind: "rows",
+			columns: ["n"],
+			rows: [[2]],
+			rowCount: 1,
+			truncated: false,
+			tookMs: 0.3,
+		},
+	],
+	totalMs: 1.2,
+};
+
 const stubLane: DatabaseLane = {
 	schema: async () => answer(SNAPSHOT),
 	rows: async (query: RowsQuery) => answer({ ...PAGE, offset: query.offset }),
 	count: async () => answer(COUNT),
+	query: async (request: QueryRequest) => {
+		announce(`start ${request.runId}`);
+		await laneState.hold;
+		return answer({
+			...QUERY_RESULT,
+			// Echo the sql back on the first statement so the test can prove the
+			// parsed body reached the lane.
+			statements: QUERY_RESULT.statements.map((statement, index) =>
+				index === 0 ? { ...statement, sql: request.sql } : statement,
+			),
+		});
+	},
+	cancel: async (runId: string) => {
+		laneState.cancelled.push(runId);
+		announce(`cancel ${runId}`);
+		return answer({ cancelled: runId === "run-live0001" });
+	},
 	refresh: async () => answer(SNAPSHOT),
 	close: async () => undefined,
 };
@@ -258,5 +360,310 @@ describe("studio database routes", () => {
 
 		expect((await laneBody(posted)).code).toBe("invalid_query");
 		expect(unknown.status).toBe(404);
+	});
+});
+
+describe("studio sql console routes", () => {
+	let served: { url: string; token: string };
+
+	beforeAll(async () => {
+		served = await boot(stubLane);
+	});
+
+	// `init` first: a caller's extra header is merged into the defaults below,
+	// and spreading it last would replace the whole `headers` object — token
+	// included — so every case would read as a 401.
+	const post = (path: string, body: unknown, init: RequestInit = {}) =>
+		fetch(`${served.url}${DATABASE_LANE_BASE}${path}`, {
+			...init,
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+				...init.headers,
+			},
+			body: typeof body === "string" ? body : JSON.stringify(body),
+		});
+
+	it("requires the pairing token and an allowed origin", async () => {
+		const anonymous = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			body: JSON.stringify({ sql: "select 1", runId: "run-abcdef12" }),
+		});
+		expect(anonymous.status).toBe(401);
+
+		const foreign = await post(
+			"/query",
+			{ sql: "select 1", runId: "run-abcdef12" },
+			{ headers: { origin: "https://evil.example" } },
+		);
+		expect(foreign.status).toBe(403);
+		expect((await laneBody(foreign)).code).toBeUndefined();
+
+		// The guard runs before a byte of body is read: this document is past
+		// the lane's own 512 KiB cap, so a connector that buffered first would
+		// answer 400 `invalid_query` about the size instead of 401.
+		const oversize = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				sql: "s".repeat(600 * 1024),
+				runId: "run-abcdef12",
+			}),
+		});
+		expect(oversize.status).toBe(401);
+	});
+
+	it("answers POST only on the console routes, and still refuses POST on rows", async () => {
+		const got = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			headers: { "x-studio-token": served.token },
+		});
+		expect(got.status).toBe(400);
+		expect((await laneBody(got)).code).toBe("invalid_query");
+		// The verb that would have worked, without reading a doc.
+		expect(got.headers.get("allow")).toBe("POST");
+
+		const posted = await fetch(`${served.url}${DATABASE_LANE_BASE}/rows`, {
+			method: "POST",
+			headers: { "x-studio-token": served.token },
+		});
+		expect((await laneBody(posted)).code).toBe("invalid_query");
+		expect(posted.headers.get("allow")).toBe("GET");
+	});
+
+	it("refuses a body past the database lane's limit", async () => {
+		// Declared content-length, so the connector answers without reading it.
+		const response = await post("/query", {
+			runId: "run-abcdef12",
+			sql: "s".repeat(600 * 1024),
+		});
+
+		expect(response.status).toBe(400);
+		expect((await laneBody(response)).message).toContain("database lane");
+	});
+
+	it("rejects a body the contract cannot parse", async () => {
+		const malformed = await post("/query", "{not json");
+		expect(malformed.status).toBe(400);
+		expect((await laneBody(malformed)).code).toBe("invalid_query");
+
+		const short = await post("/query", { sql: "select 1", runId: "tiny" });
+		expect(short.status).toBe(400);
+		expect((await laneBody(short)).code).toBe("invalid_query");
+	});
+
+	// The lane's body cap exists so the contract's character maximum is
+	// reachable: 100_000 characters is 512 KiB only in the worst UTF-8 case,
+	// and a document at the maximum has to be answered, not refused.
+	it("accepts sql at the contract's maximum and refuses one past it", async () => {
+		const atMax = await post("/query", {
+			sql: "s".repeat(QUERY_SQL_MAX_CHARS),
+			runId: "run-abcdef12",
+		});
+		expect(atMax.status).toBe(200);
+
+		const overMax = await post("/query", {
+			sql: "s".repeat(QUERY_SQL_MAX_CHARS + 1),
+			runId: "run-abcdef12",
+		});
+		expect(overMax.status).toBe(400);
+		expect((await laneBody(overMax)).code).toBe("invalid_query");
+	});
+
+	it("runs a two-statement document and answers the contract's result", async () => {
+		const response = await post(
+			"/query",
+			{ sql: "select 1 as n;\nselect 2 as n", runId: "run-abcdef12" },
+			{ headers: { origin: "https://studio.senly.app" } },
+		);
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("access-control-allow-origin")).toBe(
+			"https://studio.senly.app",
+		);
+		const body = queryResultSchema.parse(await response.json());
+		expect(body.statements).toHaveLength(2);
+		// The parsed body reached the lane, so the whole request did.
+		expect(body.statements[0]?.sql).toBe("select 1 as n;\nselect 2 as n");
+	});
+
+	/**
+	 * Losing the client cancels the run; answering it does not.
+	 *
+	 * Both halves matter, and the first version of this route got the first
+	 * one wrong in the quietest possible way: it listened on the REQUEST, and
+	 * an `IncomingMessage` has already emitted `close` by the time the body
+	 * has been read — so the listener never fired and an abandoned run kept
+	 * its statement on the server. Nothing else in this file can see that,
+	 * because every other case lets the response finish.
+	 */
+	it("cancels a run the client abandoned, and only that one", async () => {
+		const kept = await post("/query", {
+			sql: "select 1",
+			runId: "run-kept0001",
+		});
+		expect(kept.status).toBe(200);
+		expect(laneState.cancelled).not.toContain("run-kept0001");
+
+		const held = Promise.withResolvers<void>();
+		laneState.hold = held.promise;
+		const controller = new AbortController();
+		const dropped = post(
+			"/query",
+			{ sql: "select 1", runId: "run-dropped1" },
+			{ signal: controller.signal },
+		).catch(() => undefined);
+
+		// Abort only once the run is genuinely in flight, so the cancel has
+		// something to reach.
+		await reached("start run-dropped1");
+		controller.abort();
+		await reached("cancel run-dropped1");
+
+		held.resolve();
+		await dropped;
+	});
+
+	it("answers the cancel route from the lane's run map", async () => {
+		const live = await post("/cancel", { runId: "run-live0001" });
+		const gone = await post("/cancel", { runId: "run-dead0001" });
+
+		expect(await live.json()).toEqual({ cancelled: true });
+		expect(await gone.json()).toEqual({ cancelled: false });
+	});
+
+	it("maps the console error codes onto their statuses", async () => {
+		const expected: Array<[DatabaseErrorCode, number]> = [
+			["too_many_statements", 400],
+			["write_statement", 403],
+			["cancelled", 499],
+		];
+
+		for (const [code, status] of expected) {
+			laneState.failure = code;
+			const response = await post("/query", {
+				sql: "select 1",
+				runId: "run-abcdef12",
+			});
+			expect(response.status).toBe(status);
+			expect((await laneBody(response)).code).toBe(code);
+		}
+	});
+});
+
+describe("studio sql console journal", () => {
+	const bootJournaled = async (): Promise<{
+		url: string;
+		token: string;
+		journal: RpcJournal;
+		root: string;
+	}> => {
+		const root = await mkdtemp(join(tmpdir(), "studio-console-journal-"));
+		const journal = createRpcJournal({ root });
+		const token = generatePairingToken();
+		const server = await bootOnFreePort((port) =>
+			startStudioConnector({
+				port,
+				token,
+				handshake: buildHandshake({
+					connectorVersion: "0.0.0",
+					apiVersion: "2026-08-27",
+					appName: "database-routes-test",
+					nodeEnv: "development",
+					readOnly: true,
+				}),
+				database: stubLane,
+				journal,
+			}),
+		);
+		servers.push(server.stop);
+		return { url: server.url, token, journal, root };
+	};
+
+	// A journal per case, so a line count is a statement about that case.
+	const journalLines = async (root: string): Promise<string[]> =>
+		(await readFile(journalPath(root), "utf8"))
+			.split("\n")
+			.filter((line) => line !== "");
+
+	it("records that a run happened, and never its sql", async () => {
+		const served = await bootJournaled();
+
+		const secret = "select * from customers where email = 'ada@example.com'";
+		await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ sql: secret, runId: "run-abcdef12" }),
+		});
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		// An answered response emits `finish` AND `close`, and both reach the
+		// hook: one run is one line.
+		expect(lines).toHaveLength(1);
+		const entry = JSON.parse(lines[0] ?? "{}");
+
+		// The op classifies through the existing path-based classifier.
+		expect(entry).toMatchObject({
+			lane: "database",
+			op: "database.query",
+			method: "POST",
+			path: `${DATABASE_LANE_BASE}/query`,
+			outcome: "ok",
+			status: 200,
+		});
+		// The decision this phase took: a reader learns a run happened and how
+		// it ended, and cannot reconstruct what it read.
+		expect(lines.join("\n")).not.toContain("ada@example.com");
+		expect(lines.join("\n")).not.toContain("select");
+	});
+
+	/**
+	 * The entry a caller cannot decline.
+	 *
+	 * `finish` fires only once an answer has been fully written, so a client
+	 * that starts a run and then drops its socket had its statement executed
+	 * against the developer's database and left nothing behind — omission at
+	 * the option of the party the journal exists to record, which is a
+	 * different thing from an audit trail that occasionally misses. The run
+	 * itself is already stopped on the same `close` this now records.
+	 */
+	it("records a run the client abandoned, as cancelled", async () => {
+		const served = await bootJournaled();
+		const held = Promise.withResolvers<void>();
+		laneState.hold = held.promise;
+
+		const controller = new AbortController();
+		const dropped = fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ sql: "select 1", runId: "run-jrnl0001" }),
+			signal: controller.signal,
+		}).catch(() => undefined);
+
+		// Drop it only once the run is genuinely in flight: an entry for a
+		// request that never reached the lane proves nothing.
+		await reached("start run-jrnl0001");
+		controller.abort();
+		await reached("cancel run-jrnl0001");
+		held.resolve();
+		await dropped;
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			path: `${DATABASE_LANE_BASE}/query`,
+			// 499 is what the lane already answers for a cancelled run.
+			status: 499,
+			outcome: "error",
+		});
 	});
 });

@@ -1,0 +1,62 @@
+/*
+ * The SQL half of the shared code palette. Colours come from
+ * `code-palette.css`, which the JSON viewer imports too; CodeMirror's own
+ * chrome is themed in `editor.tsx` through `EditorView.theme`, because that
+ * generated class is the only thing that reliably outranks the library's
+ * defaults.
+ */
+@import "../../../components/code-palette.css";
+
+.sql-editor {
+	height: 100%;
+	overflow: hidden;
+	background: var(--senly-color-card, #ffffff);
+}
+
+.sql-editor[data-disabled="true"] {
+	opacity: 0.6;
+}
+
+.senly-code__keyword {
+	color: var(--senly-code-keyword);
+	font-weight: 500;
+}
+
+.senly-code__type {
+	color: var(--senly-code-type);
+}
+
+.senly-code__function {
+	color: var(--senly-code-function);
+}
+
+.senly-code__string {
+	color: var(--senly-code-string);
+}
+
+.senly-code__number {
+	color: var(--senly-code-number);
+}
+
+.senly-code__literal {
+	color: var(--senly-code-literal);
+}
+
+/* A comment is aside from the query, and italic is how that reads. */
+.senly-code__comment {
+	color: var(--senly-code-comment);
+	font-style: italic;
+}
+
+/*
+ * A dialect's placeholder token, painted like a JSON key. Postgres emits
+ * none today (`specialVar: ""` in @codemirror/lang-sql), so this waits on
+ * a dialect that does.
+ */
+.senly-code__key {
+	color: var(--senly-code-key);
+}
+
+.senly-code__punctuation {
+	color: var(--senly-code-punctuation);
+}

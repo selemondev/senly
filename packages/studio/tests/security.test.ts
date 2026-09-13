@@ -40,9 +40,6 @@ describe("studio guard", () => {
 	});
 
 	it("rejects a wrong or missing token with 401", () => {
-		expect(guard.authorize(stubRequest({ "x-studio-token": "nope" })).ok).toBe(
-			false,
-		);
 		expect(
 			guard.authorize(stubRequest({ "x-studio-token": "nope" })),
 		).toMatchObject({ ok: false, status: 401 });
@@ -50,6 +47,29 @@ describe("studio guard", () => {
 			ok: false,
 			status: 401,
 		});
+	});
+
+	// The compare is constant-time, so it runs over byte arrays rather than
+	// strings: a same-length near-miss and a length mismatch must both be
+	// refused, and the length branch must not throw.
+	it("rejects a wrong token of the same length", () => {
+		const wrong = generatePairingToken();
+		expect(wrong).toHaveLength(token.length);
+		expect(
+			guard.authorize(stubRequest({ "x-studio-token": wrong })),
+		).toMatchObject({ ok: false, status: 401 });
+	});
+
+	it("rejects tokens that differ only in length", () => {
+		expect(
+			guard.authorize(stubRequest({ "x-studio-token": `${token}x` })),
+		).toMatchObject({ ok: false, status: 401 });
+		expect(
+			guard.authorize(stubRequest({ "x-studio-token": token.slice(0, -1) })),
+		).toMatchObject({ ok: false, status: 401 });
+		expect(
+			guard.authorize(stubRequest({ "x-studio-token": "" })),
+		).toMatchObject({ ok: false, status: 401 });
 	});
 
 	it("rejects a foreign origin with 403 even with a valid token", () => {

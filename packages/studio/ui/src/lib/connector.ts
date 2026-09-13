@@ -24,11 +24,16 @@ export type Handshake = z.infer<typeof handshakeSchema>;
  * connector's allowlist; `protocol` means we talked to something that is not
  * a connector of a version we understand.
  */
-export type ConnectorFailureKind =
-	| "unreachable"
-	| "unauthorized"
-	| "forbidden"
-	| "protocol";
+// A schema rather than a bare union because the console's run trail persists
+// the kind of a failed run and parses it back out of `localStorage`.
+export const connectorFailureKindSchema = z.enum([
+	"unreachable",
+	"unauthorized",
+	"forbidden",
+	"protocol",
+]);
+
+export type ConnectorFailureKind = z.infer<typeof connectorFailureKindSchema>;
 
 export class ConnectorError extends Error {
 	readonly kind: ConnectorFailureKind;

@@ -9,6 +9,8 @@ import { NuqsAdapter } from "./lib/nuqs-adapter";
 import { CustomerDetailPage } from "./routes/customers/detail";
 import { CustomersListPage } from "./routes/customers/list";
 import { customersSearchSchema } from "./routes/customers/search";
+import { SqlConsolePage } from "./routes/database/console/index";
+import { consoleSearchSchema } from "./routes/database/console/search";
 import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
@@ -59,6 +61,16 @@ const databaseIndexRoute = createRoute({
 	component: DatabaseIndexPage,
 });
 
+const databaseConsoleRoute = createRoute({
+	getParentRoute: () => databaseRoute,
+	path: "console",
+	// `?sql=` self-heals, so a truncated shared link opens the console on
+	// the local draft instead of an error boundary.
+	validateSearch: (input: Record<string, unknown>) =>
+		consoleSearchSchema.parse(input),
+	component: SqlConsolePage,
+});
+
 const databaseTableRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "$table",
@@ -95,7 +107,11 @@ const customerDetailRoute = createRoute({
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
-	databaseRoute.addChildren([databaseIndexRoute, databaseTableRoute]),
+	databaseRoute.addChildren([
+		databaseIndexRoute,
+		databaseConsoleRoute,
+		databaseTableRoute,
+	]),
 ]);
 
 /**
