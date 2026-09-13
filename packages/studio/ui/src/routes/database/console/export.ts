@@ -126,7 +126,11 @@ export const toTsv = (source: ExportSource): string => {
 export const toJson = (source: ExportSource): string => {
 	const header = uniqueColumnNames(source.columns);
 	const records = source.rows.map((row) => {
-		const record: Record<string, CellValue> = {};
+		// Null-prototype, because a column may be named `__proto__`: on a
+		// plain object that key hits the inherited setter and the value is
+		// dropped without an error, from the format billed as lossless.
+		// `JSON.stringify` reads own properties, so the output is unchanged.
+		const record: Record<string, CellValue> = Object.create(null);
 		header.forEach((name, index) => {
 			record[name] = row[index] ?? null;
 		});
