@@ -336,7 +336,7 @@ message is written so it is true of all of them:
 ``statement 2 starts with `SHOW`; the SQL console runs SELECT and EXPLAIN only in this phase.``
 It never claims the statement writes.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/tests/database-run.test.ts`. No Docker: everything here
 is a pure function over a string.
@@ -566,7 +566,7 @@ describe("console request contract", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run, from `packages/studio`:
 
@@ -579,7 +579,7 @@ Expected: FAIL — the suite does not even load:
 `Module '"../src/lanes/database/contract"' has no exported member
 'queryRequestSchema'`.
 
-- [ ] **Step 3: Add the console block to the contract**
+- [x] **Step 3: Add the console block to the contract**
 
 In `packages/studio/src/lanes/database/contract.ts`. First extend the error
 vocabulary in place. Replace the doc block and enum at `:179-197` with:
@@ -735,7 +735,7 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
 );
 ```
 
-- [ ] **Step 4: Give the error type a statement, and the new codes a status**
+- [x] **Step 4: Give the error type a statement, and the new codes a status**
 
 In `packages/studio/src/lanes/database/errors.ts`, replace `:6-28`:
 
@@ -783,7 +783,7 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 };
 ```
 
-- [ ] **Step 5: Implement the splitter and the classifier**
+- [x] **Step 5: Implement the splitter and the classifier**
 
 Create `packages/studio/src/lanes/database/run.ts`. This step writes the pure
 half only; Task 2 appends `runQuery` to the same file and Task 3 appends
@@ -1209,7 +1209,7 @@ export const leadingKeyword = (sql: string): string =>
 	nextToken(sql, 0)?.text ?? "";
 ```
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Run, from `packages/studio`:
 
@@ -1219,7 +1219,7 @@ bunx vitest run --config ../../vitest.config.ts tests/database-run.test.ts
 
 Expected: 9 passed.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/studio/src/lanes/database/contract.ts packages/studio/src/lanes/database/errors.ts packages/studio/src/lanes/database/run.ts packages/studio/tests/database-run.test.ts
@@ -1383,7 +1383,7 @@ count is right. Fixing it needs `rowMode: "array"`, which the shared executor
 shape — kysely's `executeQuery` included — cannot express, and forking the
 driver contract for that case is not worth it this phase.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `packages/studio/tests/database-run.test.ts`. No Docker: the executor
 is a hand-written fake of this repo's own `SqlExecutor`, which is the same thing
@@ -1676,7 +1676,7 @@ import {
 } from "../src/lanes/database/run";
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run, from `packages/studio`:
 
@@ -1688,7 +1688,7 @@ Expected: FAIL — `runQuery is not exported by ../src/lanes/database/run`, and 
 type-check `Object literal may only specify known properties, and 'session' does
 not exist in type 'SqlExecutor'`.
 
-- [ ] **Step 3: Give the executor a session**
+- [x] **Step 3: Give the executor a session**
 
 In `packages/studio/src/lanes/database/executor.ts`. Replace `SqlExecutor`
 (`:21-25`) and `QueryRows` (`:30`):
@@ -1835,7 +1835,7 @@ makes incomplete:
  * budget.
 ```
 
-- [ ] **Step 4: Extract the cell encoder**
+- [x] **Step 4: Extract the cell encoder**
 
 Create `packages/studio/src/lanes/database/cells.ts` by **moving**
 `read.ts:168-205` verbatim — the `Buffer.from` base64 included; it is
@@ -1905,7 +1905,7 @@ import { encodeCell, elapsedSince } from "./cells";
 still uses it; if `check-types` reports it unused, drop it from that import
 list.
 
-- [ ] **Step 5: Implement the runner**
+- [x] **Step 5: Implement the runner**
 
 Append to `packages/studio/src/lanes/database/run.ts`. Add to its import block:
 
@@ -2235,7 +2235,7 @@ for. It has already been refused by then, so the mapping's `"write"` arm never
 runs — and writing it out is cheaper than an assertion with a `SAFETY:` comment
 nobody can check.
 
-- [ ] **Step 6: Run the pure tests**
+- [x] **Step 6: Run the pure tests**
 
 Run, from `packages/studio`:
 
@@ -2245,7 +2245,7 @@ bunx vitest run --config ../../vitest.config.ts tests/database-run.test.ts
 
 Expected: 16 passed.
 
-- [ ] **Step 7: Write the real-Postgres cases**
+- [x] **Step 7: Write the real-Postgres cases**
 
 Append to `packages/studio/tests/database-lane.test.ts`. These need Docker: the
 read-only fence, `statement_timeout` and `pg_cancel_backend` are all server
@@ -2385,7 +2385,7 @@ import { runQuery } from "../src/lanes/database/run";
 `rejection` and `skip` already exist in this file (`:32`, `:83-93`); `afterAll`
 and `beforeAll` are already imported (`:11`).
 
-- [ ] **Step 8: Run the real-Postgres cases**
+- [x] **Step 8: Run the real-Postgres cases**
 
 Docker is required, and this machine's shell session may predate the user's
 `docker` group membership — run through `newgrp` with piped stdin, as
@@ -2400,7 +2400,7 @@ file's other describes run too). If the console describe reports **skipped**,
 Docker is not reachable and this task is not verified — start Docker rather than
 accepting the skip. A skipped suite is not a pass.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/studio/src/lanes/database/executor.ts packages/studio/src/lanes/database/cells.ts packages/studio/src/lanes/database/read.ts packages/studio/src/lanes/database/run.ts packages/studio/tests/database-run.test.ts packages/studio/tests/database-lane.test.ts
@@ -2469,7 +2469,7 @@ const explainResult: (input: {
   `z.array(explainNodeSchema).safeParse(statement.rows[0][0])` and renders
   `<ExplainTree nodes={…} />`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `packages/studio/tests/database-run.test.ts`.
 
@@ -2601,7 +2601,7 @@ describe("explain plans", () => {
 
 Add `parseExplainJson` to the file's `run` import.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run, from `packages/studio`:
 
@@ -2612,7 +2612,7 @@ bunx vitest run --config ../../vitest.config.ts tests/database-run.test.ts
 Expected: FAIL — `parseExplainJson is not exported by
 ../src/lanes/database/run`.
 
-- [ ] **Step 3: Implement the parser**
+- [x] **Step 3: Implement the parser**
 
 Append to `packages/studio/src/lanes/database/run.ts`. `ExplainNode` joins the
 type import from `./contract`.
@@ -2826,7 +2826,7 @@ const explainResult = async (input: {
 `const` before it — `runStatement` (Task 2, Step 5) calls it. Put the whole
 explain block immediately before `runStatement` in the file.
 
-- [ ] **Step 4: Run the pure tests**
+- [x] **Step 4: Run the pure tests**
 
 Run, from `packages/studio`:
 
@@ -2836,7 +2836,7 @@ bunx vitest run --config ../../vitest.config.ts tests/database-run.test.ts
 
 Expected: 20 passed.
 
-- [ ] **Step 5: Prove it against a real plan**
+- [x] **Step 5: Prove it against a real plan**
 
 Append inside the `studio sql console (real PostgreSQL)` describe added in
 Task 2 — it already has `executor`, `kit` and `run`.
@@ -2883,7 +2883,7 @@ import * as z from "zod";
 import { explainNodeSchema } from "../src/lanes/database/contract";
 ```
 
-- [ ] **Step 6: Run the real-Postgres cases**
+- [x] **Step 6: Run the real-Postgres cases**
 
 ```bash
 cd packages/studio && printf '%s\n' 'bunx vitest run --config ../../vitest.config.ts tests/database-lane.test.ts' | newgrp docker
@@ -2892,7 +2892,7 @@ cd packages/studio && printf '%s\n' 'bunx vitest run --config ../../vitest.confi
 Expected: 7 passed in the `studio sql console (real PostgreSQL)` describe. A
 skipped describe is not a pass.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/studio/src/lanes/database/run.ts packages/studio/tests/database-run.test.ts packages/studio/tests/database-lane.test.ts
@@ -3000,7 +3000,7 @@ POST /api/studio/database/cancel  body { runId }     -> { cancelled } 200
 this phase. Re-read it immediately before editing and anchor on the named
 construct, not on the line numbers above.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `packages/studio/tests/database-routes.test.ts`, and extend the file's
 existing `stubLane` (`:105-111`) — `DatabaseLane`'s new members are required, so
@@ -3250,7 +3250,7 @@ import type { QueryRequest, QueryResult } from "../src/lanes/database/contract";
 import { createRpcJournal, journalPath } from "../src/server/journal";
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run, from `packages/studio`:
 
@@ -3267,7 +3267,7 @@ lane is read-only; POST is not allowed"), because `handle` routes only
 non-GET; the journal case fails because `op: "database.query"` is never
 recorded at all.
 
-- [ ] **Step 3: Give the lane a run map**
+- [x] **Step 3: Give the lane a run map**
 
 In `packages/studio/src/lanes/database/index.ts`. Replace the import block
 (`:9-16`) and `DatabaseLane` (`:26-35`):
@@ -3370,7 +3370,7 @@ and in `close` (`:83-88`), before releasing the executor:
 		},
 ```
 
-- [ ] **Step 4: Serve the two routes**
+- [x] **Step 4: Serve the two routes**
 
 In `packages/studio/src/server/connector.ts`.
 
@@ -3628,7 +3628,7 @@ needs:
 import type * as z from "zod";
 ```
 
-- [ ] **Step 5: Run the route tests**
+- [x] **Step 5: Run the route tests**
 
 Run, from `packages/studio`:
 
@@ -3641,7 +3641,7 @@ is the file's stated division of labour (`database-routes.test.ts:5-7`): the
 wire is proven here, the SQL behaviour against real postgres in
 `database-lane.test.ts`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add packages/studio/src/lanes/database/index.ts packages/studio/src/server/connector.ts packages/studio/tests/database-routes.test.ts
@@ -3875,7 +3875,7 @@ globally without double-running a query.
 
 ---
 
-- [ ] **Step 1: Add the editor dependencies**
+- [x] **Step 1: Add the editor dependencies**
 
 Run, from the repo root:
 
@@ -3916,7 +3916,7 @@ sort above `@senly/core`, and `sql-formatter` between `react-dom` and `zod`:
 There is no `packages/studio/ui/package.json` — the UI is built from this
 one. Do not create it.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 Create `packages/studio/ui/tests/console-editor-language.test.ts`. Every
 case here runs without a DOM, which is the whole reason this logic is not in
@@ -4146,7 +4146,7 @@ describe("SQL_TAG_STYLES", () => {
 });
 ```
 
-- [ ] **Step 3: Run it and watch it fail**
+- [x] **Step 3: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-editor-language.test.ts`
 
@@ -4154,7 +4154,7 @@ Expected: FAIL — `Failed to resolve import "../src/routes/database/console/edi
 module does not exist yet; neither do `editor.css` or `code-palette.css`,
 which the last case reads off disk.
 
-- [ ] **Step 4: Write the headless half**
+- [x] **Step 4: Write the headless half**
 
 Create `packages/studio/ui/src/routes/database/console/editor-language.ts`.
 
@@ -4394,7 +4394,7 @@ export const inScopeColumnSource =
 	};
 ```
 
-- [ ] **Step 5: Move the code palette into one file both languages read**
+- [x] **Step 5: Move the code palette into one file both languages read**
 
 Create `packages/studio/ui/src/components/code-palette.css`. The four
 existing hues and their reasoning come straight out of `json-code.css`; the
@@ -4485,7 +4485,7 @@ and, further down, the two rules that used `--senly-code-boolean` and
 }
 ```
 
-- [ ] **Step 6: Write the component and its stylesheet**
+- [x] **Step 6: Write the component and its stylesheet**
 
 Create `packages/studio/ui/src/routes/database/console/editor.tsx`.
 
@@ -4887,7 +4887,7 @@ Create `packages/studio/ui/src/routes/database/console/editor.css`.
 }
 ```
 
-- [ ] **Step 7: Run the tests**
+- [x] **Step 7: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-editor-language.test.ts ui/tests/json-tokens.test.ts`
 
@@ -4895,7 +4895,7 @@ Expected: 16 passed (10 in `console-editor-language.test.ts`, 6 in
 `json-tokens.test.ts` — the scanner is untouched, and running it here proves
 the `json-code.css` edit did not disturb it).
 
-- [ ] **Step 8: Look at it**
+- [x] **Step 8: Look at it**
 
 The editor has no route yet, so mount it from the existing database index
 page for the length of this step — `packages/studio/ui/src/routes/database/index.tsx`,
@@ -4915,7 +4915,7 @@ the cursor. Then **revert the temporary mount** — `git checkout
 packages/studio/ui/src/routes/database/index.tsx` — and leave it out of the
 commit. Task 6 gives the editor its real home.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 git add packages/studio/package.json bun.lock packages/studio/ui/src/components/code-palette.css packages/studio/ui/src/components/json-code.css packages/studio/ui/src/routes/database/console/editor-language.ts packages/studio/ui/src/routes/database/console/editor.tsx packages/studio/ui/src/routes/database/console/editor.css packages/studio/ui/tests/console-editor-language.test.ts
@@ -5049,7 +5049,7 @@ pattern from `routes/customers/list.tsx:223`.
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/console-search.test.ts`.
 
@@ -5156,14 +5156,14 @@ describe("the console draft", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-search.test.ts`
 
 Expected: FAIL — `Failed to resolve import "../src/routes/database/console/draft"`. Neither
 `draft.ts` nor `search.ts` exists yet.
 
-- [ ] **Step 3: Write the draft store and the search schema**
+- [x] **Step 3: Write the draft store and the search schema**
 
 Create `packages/studio/ui/src/routes/database/console/draft.ts`.
 
@@ -5258,7 +5258,7 @@ export const shareableSearch = (sql: string): ConsoleSearch =>
 		: { sql };
 ```
 
-- [ ] **Step 4: Give the client the two new calls**
+- [x] **Step 4: Give the client the two new calls**
 
 In `packages/studio/ui/src/lib/database-client.ts`, the `zod` import becomes
 a value import (the cancel response needs a schema and the contract ships
@@ -5429,7 +5429,7 @@ And the returned object gains:
 			),
 ```
 
-- [ ] **Step 5: Add the query key and the two hooks**
+- [x] **Step 5: Add the query key and the two hooks**
 
 In `packages/studio/ui/src/lib/queries.ts`, import the two new types beside
 the existing database ones, add a key under `studioQueryKeys.database` (a
@@ -5505,7 +5505,7 @@ Then teach the global toast to stand down, in
 	}),
 ```
 
-- [ ] **Step 6: Teach the error panel the three new codes**
+- [x] **Step 6: Teach the error panel the three new codes**
 
 `LANE_COPY` in `packages/studio/ui/src/routes/database/errors.tsx` is typed
 `Record<DatabaseErrorCode, LaneCopy>`, so the union growing by three makes
@@ -5542,7 +5542,7 @@ and its index (`errors.tsx:123`):
 }
 ```
 
-- [ ] **Step 7: Write the page and its stylesheet**
+- [x] **Step 7: Write the page and its stylesheet**
 
 Create `packages/studio/ui/src/routes/database/console/index.tsx`.
 
@@ -5856,7 +5856,7 @@ Create `packages/studio/ui/src/routes/database/console/console.css`.
 }
 ```
 
-- [ ] **Step 8: Register the route and the nav entry**
+- [x] **Step 8: Register the route and the nav entry**
 
 In `packages/studio/ui/src/router.tsx`, add the import beside the other
 database imports (alphabetical, so after `DatabaseIndexPage`):
@@ -5903,7 +5903,7 @@ destination:
 			},
 ```
 
-- [ ] **Step 9: Run the tests**
+- [x] **Step 9: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests`
 
@@ -5912,7 +5912,7 @@ unchanged — `console-editor-language.test.ts` (10), `json-tokens.test.ts`,
 `customers-format.test.ts`, `customers-search.test.ts`, `pairing.test.ts`,
 `customer-write-form.test.ts` and `domain-writes.test.ts` all still passing.
 
-- [ ] **Step 10: Run the console against a real database**
+- [x] **Step 10: Run the console against a real database**
 
 ```sh
 newgrp docker <<'SH'
@@ -5944,7 +5944,7 @@ confirm each of these, because they are the parts no unit test reaches:
 10. Switch themes from the personalization dialog: SQL and the JSON cell
     popover recolour together.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```sh
 git add packages/studio/ui/src/routes/database/console/index.tsx packages/studio/ui/src/routes/database/console/search.ts packages/studio/ui/src/routes/database/console/draft.ts packages/studio/ui/src/routes/database/console/console.css packages/studio/ui/src/router.tsx packages/studio/ui/src/shell/nav.ts packages/studio/ui/src/lib/database-client.ts packages/studio/ui/src/lib/queries.ts packages/studio/ui/src/routes/database/errors.tsx packages/studio/ui/src/app.tsx packages/studio/ui/tests/console-search.test.ts
@@ -6211,7 +6211,7 @@ result, the panel shows skeleton rows and the same button.
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/console-results-view.test.ts`:
 
@@ -6408,12 +6408,12 @@ describe("statementSummary", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-results-view.test.ts`
 Expected: FAIL — `Failed to resolve import "../src/routes/database/console/results-view"`; the module does not exist yet.
 
-- [ ] **Step 3: Implement the pure half**
+- [x] **Step 3: Implement the pure half**
 
 Create `packages/studio/ui/src/routes/database/console/results-view.ts`:
 
@@ -6591,12 +6591,12 @@ export const statementSummary = (sql: string): string => {
 };
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-results-view.test.ts`
 Expected: 16 passed.
 
-- [ ] **Step 5: Build the panel**
+- [x] **Step 5: Build the panel**
 
 Create `packages/studio/ui/src/routes/database/console/results.tsx`:
 
@@ -6895,7 +6895,7 @@ export const QueryResults = ({
 };
 ```
 
-- [ ] **Step 6: Style it**
+- [x] **Step 6: Style it**
 
 Append to `packages/studio/ui/src/routes/database/console/console.css`, under
 the `/* Tasks 7-9 append below */` marker Task 6 left. Geometry matches the
@@ -6999,7 +6999,7 @@ with its light default as a fallback.
 }
 ```
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add packages/studio/ui/src/routes/database/console/results-view.ts packages/studio/ui/src/routes/database/console/results.tsx packages/studio/ui/src/routes/database/console/console.css packages/studio/ui/tests/console-results-view.test.ts
@@ -7136,7 +7136,7 @@ understands. No invented tree, and no lost output.
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/console-explain-view.test.ts`. The two
 fixtures are derived from real `EXPLAIN (ANALYZE, FORMAT JSON)` output
@@ -7702,12 +7702,12 @@ describe("explainNodes", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-explain-view.test.ts`
 Expected: FAIL — `Failed to resolve import "../src/routes/database/console/explain-view"`.
 
-- [ ] **Step 3: Implement the arithmetic**
+- [x] **Step 3: Implement the arithmetic**
 
 Create `packages/studio/ui/src/routes/database/console/explain-view.ts`:
 
@@ -8074,12 +8074,12 @@ export const misestimateLabel = (row: ExplainRow): string | null => {
 };
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-explain-view.test.ts`
 Expected: 23 passed.
 
-- [ ] **Step 5: Build the tree**
+- [x] **Step 5: Build the tree**
 
 Create `packages/studio/ui/src/routes/database/console/explain-tree.tsx`:
 
@@ -8328,7 +8328,7 @@ export const ExplainTree = ({
 };
 ```
 
-- [ ] **Step 6: Give the results panel its plan branch**
+- [x] **Step 6: Give the results panel its plan branch**
 
 Modify `packages/studio/ui/src/routes/database/console/results.tsx` — created
 by Task 7. Two edits; anchor on the named constructs rather than on line
@@ -8377,7 +8377,7 @@ so the fallback says why it is showing json:
 }
 ```
 
-- [ ] **Step 7: Style the tree**
+- [x] **Step 7: Style the tree**
 
 Append to `packages/studio/ui/src/routes/database/console/console.css`, after
 Task 7's block:
@@ -8563,12 +8563,12 @@ Task 7's block:
 }
 ```
 
-- [ ] **Step 8: Run both suites**
+- [x] **Step 8: Run both suites**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-explain-view.test.ts ui/tests/console-results-view.test.ts`
 Expected: 39 passed (23 plan cases plus Task 7's 16).
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add packages/studio/ui/src/routes/database/console/explain-view.ts packages/studio/ui/src/routes/database/console/explain-tree.tsx packages/studio/ui/src/routes/database/console/results.tsx packages/studio/ui/src/routes/database/console/console.css packages/studio/ui/tests/console-explain-view.test.ts
@@ -8692,7 +8692,7 @@ line, as required.
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/console-export.test.ts`:
 
@@ -8839,12 +8839,12 @@ describe("exportFilename", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-export.test.ts`
 Expected: FAIL — `Failed to resolve import "../src/routes/database/console/export"`.
 
-- [ ] **Step 3: Implement the pure part**
+- [x] **Step 3: Implement the pure part**
 
 Create `packages/studio/ui/src/routes/database/console/export.ts`:
 
@@ -9009,12 +9009,12 @@ export const exportFilename = (format: ExportFormat, at: Date): string =>
 	`senly-query-${at.toISOString().slice(0, 19).replace(/[:.]/g, "-")}.${format}`;
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-export.test.ts`
 Expected: 14 passed.
 
-- [ ] **Step 5: Build the menu and the download**
+- [x] **Step 5: Build the menu and the download**
 
 Create `packages/studio/ui/src/routes/database/console/export-menu.tsx`:
 
@@ -9155,7 +9155,7 @@ export const ConsoleExportMenu = ({
 };
 ```
 
-- [ ] **Step 6: Mount it in the results bar**
+- [x] **Step 6: Mount it in the results bar**
 
 Modify `packages/studio/ui/src/routes/database/console/results.tsx`. Three
 edits, anchored on named constructs.
@@ -9240,7 +9240,7 @@ and pass them at the one call site, in `QueryResults`' return:
 />
 ```
 
-- [ ] **Step 7: Style the trigger**
+- [x] **Step 7: Style the trigger**
 
 Append to `packages/studio/ui/src/routes/database/console/console.css`, after
 Task 8's block:
@@ -9256,7 +9256,7 @@ Task 8's block:
 }
 ```
 
-- [ ] **Step 8: Verify the download in a real browser**
+- [x] **Step 8: Verify the download in a real browser**
 
 Unit tests prove the bytes; only a browser proves the file. With the fixture
 app and the connector running (`apps/studio-fixture`, the same harness the
@@ -9274,7 +9274,7 @@ plan's final verification task uses):
 5. Sort a column, and confirm the notice gains the "reorders only these 500
    rows" sentence and that the exported CSV is in the sorted order.
 
-- [ ] **Step 9: Run the three suites and commit**
+- [x] **Step 9: Run the three suites and commit**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/console-results-view.test.ts ui/tests/console-explain-view.test.ts ui/tests/console-export.test.ts`
 Expected: 53 passed (16 + 23 + 14).
@@ -9515,7 +9515,7 @@ or not the write landed.
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/sql-history.test.ts`. The fake storage is the
 one `ui/tests/pairing.test.ts:8-24` already uses, extended with a quota switch
@@ -9838,13 +9838,13 @@ describe("parseHistory", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/sql-history.test.ts`
 Expected: FAIL before a single case runs — the file cannot be collected, with
 `Failed to resolve import "../src/routes/database/console/history" from "ui/tests/sql-history.test.ts"`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `packages/studio/ui/src/routes/database/console/history.ts`:
 
@@ -10111,13 +10111,13 @@ export const createHistoryStore = (input: {
 };
 ```
 
-- [ ] **Step 4: Run the tests**
+- [x] **Step 4: Run the tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/sql-history.test.ts`
 Expected: `Tests  18 passed (18)` — 11 in `query history storage`, 2 in
 `historyEntryFromRun`, 4 in `history labels`, 1 in `parseHistory`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add packages/studio/ui/src/routes/database/console/history.ts packages/studio/ui/tests/sql-history.test.ts
@@ -10244,7 +10244,7 @@ component mounted on the console page, so they exist only at
 
 ---
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `packages/studio/ui/tests/sql-saved.test.ts`. `pickers.tsx` is not
 tested here and gets no DOM harness: this repo proves UI logic through pure
@@ -10473,13 +10473,13 @@ describe("saved queries", () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/sql-saved.test.ts`
 Expected: FAIL at collection with
 `Failed to resolve import "../src/routes/database/console/saved" from "ui/tests/sql-saved.test.ts"`.
 
-- [ ] **Step 3: Implement the store**
+- [x] **Step 3: Implement the store**
 
 Create `packages/studio/ui/src/routes/database/console/saved.ts`:
 
@@ -10659,12 +10659,12 @@ export const createSavedStore = (input: {
 };
 ```
 
-- [ ] **Step 4: Run the store tests**
+- [x] **Step 4: Run the store tests**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts ui/tests/sql-saved.test.ts`
 Expected: `Tests  10 passed (10)`.
 
-- [ ] **Step 5: The pickers and the palette entries**
+- [x] **Step 5: The pickers and the palette entries**
 
 Create `packages/studio/ui/src/routes/database/console/pickers.tsx`:
 
@@ -11140,7 +11140,7 @@ Create `packages/studio/ui/src/routes/database/console/pickers.css`:
 }
 ```
 
-- [ ] **Step 6: Mount them on the console page**
+- [x] **Step 6: Mount them on the console page**
 
 In `packages/studio/ui/src/routes/database/console/index.tsx`, inside
 `<header className="sql-console__bar">`, replace the single line
@@ -11167,7 +11167,7 @@ import { ConsolePickers } from "./pickers";
 setSql } = useSqlDraft(scope)` and `const runner = useRunQuery(client)`. No
 other line of that file changes.
 
-- [ ] **Step 7: Run the studio tests and commit**
+- [x] **Step 7: Run the studio tests and commit**
 
 Run: `cd packages/studio && bunx vitest run --config ../../vitest.config.ts tests`
 Expected: every suite passes, including the 18 cases from Task 10 and the 10
@@ -11201,7 +11201,7 @@ Steps 1-11 create nothing: they run the thing.
 
 ---
 
-- [ ] **Step 1: The static gates**
+- [x] **Step 1: The static gates**
 
 From the repo root:
 
@@ -11225,7 +11225,7 @@ splitter and the EXPLAIN parser are the temptation — parse with zod instead),
 (both stores use one `flatMap`), and `unknown`/`object` parameters. `Buffer`
 is banned under `packages/**/src`; nothing in this phase needs bytes.
 
-- [ ] **Step 2: The full suite, with Docker actually reachable**
+- [x] **Step 2: The full suite, with Docker actually reachable**
 
 This machine's shell session predates the user's `docker` group membership
 (`apps/studio-fixture/README.md:101-105`), so `docker` fails with "permission
@@ -11259,7 +11259,7 @@ The second prints nothing. If it prints a `↓` line, the container did not come
 up and this step has not passed: fix Docker access and run it again. Do not
 proceed on a skipped suite.
 
-- [ ] **Step 3: Boot the fixture**
+- [x] **Step 3: Boot the fixture**
 
 ```bash
 cd apps/studio-fixture
@@ -11273,7 +11273,7 @@ numbers are the expected values several steps below assert against. If
 `bun run up` fails on docker permissions, it is the same session quirk:
 `newgrp docker < script.sh`, or a fresh login shell.
 
-- [ ] **Step 4: Start the connector and the UI from source**
+- [x] **Step 4: Start the connector and the UI from source**
 
 Two terminals — the repo root, then `packages/studio`:
 
@@ -11292,7 +11292,7 @@ Expected: the shell pairs and the sidebar names the fixture app. Navigate to
 syntax colour (CodeMirror), a Run button, and the History and Saved buttons
 this slice added.
 
-- [ ] **Step 5: A SELECT, and the trail it leaves**
+- [x] **Step 5: A SELECT, and the trail it leaves**
 
 Type and run with ⌘↵:
 
@@ -11306,7 +11306,7 @@ history picker with **⌘⇧H**. Expected: one row whose label is the statement
 collapsed onto one line and whose meta reads `10 rows · <n> ms` next to the
 run's clock time. Press Escape.
 
-- [ ] **Step 6: Two statements, one run**
+- [x] **Step 6: Two statements, one run**
 
 ```sql
 select count(*) from customers; select count(*) from products;
@@ -11316,7 +11316,7 @@ Expected: two result blocks in source order, the first `40`, the second `8`,
 each with its own timing. History gains **one** entry (a run, not a
 statement), whose meta reads `2 rows`.
 
-- [ ] **Step 7: A deliberate syntax error keeps the reader's work**
+- [x] **Step 7: A deliberate syntax error keeps the reader's work**
 
 ```sql
 select * from custmoers;
@@ -11328,7 +11328,7 @@ position block, no stack, no driver frames). The editor still holds the typed
 text, character for character. The history entry for it reads
 `query_failed · <n> ms`.
 
-- [ ] **Step 8: EXPLAIN ANALYZE as a tree**
+- [x] **Step 8: EXPLAIN ANALYZE as a tree**
 
 ```sql
 explain (analyze, format json) select count(*) from customers where email like 'a%';
@@ -11342,7 +11342,7 @@ Collapse and expand the child with the keyboard. Then run it again as
 `Buffers:` lines added to the detail, proving the parser keeps unknown detail
 lines rather than dropping them.
 
-- [ ] **Step 9: The row cap says so**
+- [x] **Step 9: The row cap says so**
 
 ```sql
 select i from generate_series(1, 900) as i;
@@ -11352,7 +11352,7 @@ Expected: exactly 500 rows in the grid (`QUERY_ROWS_MAX`), and copy in the
 results bar saying the result was truncated at 500 — not a silently short
 answer. The history entry reads `500 rows`.
 
-- [ ] **Step 10: Cancel a slow query, and prove the connection survived**
+- [x] **Step 10: Cancel a slow query, and prove the connection survived**
 
 ```sql
 select pg_sleep(20);
@@ -11365,7 +11365,7 @@ and a `/api/studio/database/cancel` request answered **200**
 `{"cancelled":true}`. Immediately run `select 1;`. Expected: `1`, instantly —
 the pinned connection was released, not left mid-transaction.
 
-- [ ] **Step 11: The refusal, the export, and the reload**
+- [x] **Step 11: The refusal, the export, and the reload**
 
 Attempt a write:
 
@@ -11401,7 +11401,7 @@ entries — Query history, Saved queries, Save this query… — each showing it
 shortcut. Navigate to `/database` and press ⌘K again. Expected: the group is
 gone; registration is mount-scoped.
 
-- [ ] **Step 12: The trail outlives the connector, and does not bleed**
+- [x] **Step 12: The trail outlives the connector, and does not bleed**
 
 Stop the connector (Ctrl-C) and start it again. It rotates its token, so the
 shell shows the unauthorized screen; re-pair from the new `Dev UI pairing:`
@@ -11419,7 +11419,7 @@ Expected: `senly-studio.sql-history.development:<appName>` and, if a query is
 saved, `senly-studio.sql-saved.development:<appName>` — no port, no token
 fragment in either name.
 
-- [ ] **Step 13: The console works on a read-only connector**
+- [x] **Step 13: The console works on a read-only connector**
 
 The console only reads, so `--read-only` must not disable it. Restart:
 
@@ -11452,7 +11452,7 @@ Expected: `200` with a `statements` array — **not** `403 read_only`. If it
 answers 403, the query route was wired behind the domain lane's mutating gate
 and that is a bug in this phase, not an expected refusal.
 
-- [ ] **Step 14: What the journal recorded, and what it must not have**
+- [x] **Step 14: What the journal recorded, and what it must not have**
 
 ```bash
 tail -n 20 .senly/studio/rpc-audit.jsonl
@@ -11483,7 +11483,7 @@ Expected: `0`. The journal records `url.pathname` only, deliberately
 in a POST body. If this prints anything but 0, something started logging
 request bodies and that is a leak to fix before this phase lands.
 
-- [ ] **Step 15: The spec's As-built for the console**
+- [x] **Step 15: The spec's As-built for the console**
 
 In `docs/superpowers/specs/2026-09-08-senly-studio-design.md`, the read-half
 As-built block ends with a bullet that this phase makes false (line 668-669):
@@ -11559,7 +11559,7 @@ children }`, with unrecognised plan lines kept as display detail rather than
   and the "run in transaction" toggle.
 ```
 
-- [ ] **Step 16: The phase table and the running As-built**
+- [x] **Step 16: The phase table and the running As-built**
 
 In the same spec, line 1047 currently reads:
 
@@ -11587,7 +11587,7 @@ gate, column statistics, watch mode and inline cell editing are not built and
 are named in the console's own As-built block above.
 ```
 
-- [ ] **Step 17: Amend the code-colour plan's constraint**
+- [x] **Step 17: Amend the code-colour plan's constraint**
 
 `docs/superpowers/plans/2026-09-11-studio-code-colour.md:17` reads:
 
@@ -11603,7 +11603,7 @@ that plan later does not "restore" the rule:
   - **Amended 2026-09-13 by `docs/superpowers/plans/2026-09-12-studio-sql-console.md`.** The SQL console adds CodeMirror 6, so this rule now reads: no highlighting dependency _for printed values_. `json-tokens.ts` remains the only highlighter for cells, popovers and the reference — nothing there gains a dependency. The console is a different problem: it is an editor, not a printer, and it needs a real SQL grammar, bracket matching and schema-aware completion, none of which a ~90-line scanner can give. Monaco was rejected on the same premise this rule was written from — the shell boots in under two seconds and Monaco is ~3MB plus worker plumbing — and CodeMirror 6 tree-shakes to a fraction of it.
 ```
 
-- [ ] **Step 18: Commit the documentation**
+- [x] **Step 18: Commit the documentation**
 
 ```bash
 git add docs/superpowers/specs/2026-09-08-senly-studio-design.md docs/superpowers/plans/2026-09-11-studio-code-colour.md
