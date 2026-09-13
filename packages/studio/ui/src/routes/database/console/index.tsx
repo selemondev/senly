@@ -32,6 +32,7 @@ import { useDatabaseClient } from "../client";
 import { consoleRunError } from "../errors";
 import { consoleScopeKey, seedScoped, useSqlDraft } from "./draft";
 import type { Scoped } from "./draft";
+import { useDeferredPending } from "./pending";
 import { ConsolePickers } from "./pickers";
 import { QueryResults } from "./results";
 import { shareableSearch } from "./search";
@@ -250,6 +251,13 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
+	// What the surfaces draw, as opposed to what the run is doing: a
+	// fixture query answers in milliseconds, and wiring the swap and the
+	// skeleton straight to `isPending` flashed both. Behaviour stays on
+	// `isPending` — the editor's lock, `Esc`, and the re-entry guard are
+	// about the run, not about what is on screen.
+	const showPending = useDeferredPending(runner.isPending);
+
 	// The toolbar's readout, repainted on a timer rather than per frame: it
 	// is a number a reader checks, not an animation. `submittedAt` is the
 	// mutation's own clock, so the count is the run's age and not this
@@ -326,7 +334,7 @@ export const SqlConsolePage = (): ReactElement => {
 				  its width in `console.css`, so the swap moves nothing to its
 				  right. */}
 				<div className="sql-console__action">
-					{runner.isPending ? (
+					{showPending ? (
 						<Button
 							size="sm"
 							variant="destructive"
@@ -375,7 +383,7 @@ export const SqlConsolePage = (): ReactElement => {
 				  to a screen reader; these digits are for eyes, so the region
 				  stays a status line and the number is hidden from it. */}
 				<span className="sql-console__notice" role="status">
-					{runner.isPending ? (
+					{showPending ? (
 						<span className="sql-console__elapsed" aria-hidden="true">
 							Running… {elapsedLabel(elapsedMs)}
 						</span>
@@ -428,7 +436,7 @@ export const SqlConsolePage = (): ReactElement => {
 				<QueryResults
 					result={runner.data ?? null}
 					error={error}
-					running={runner.isPending}
+					running={showPending}
 				/>
 			</section>
 		</div>
