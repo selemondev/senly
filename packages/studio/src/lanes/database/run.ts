@@ -25,6 +25,7 @@ import {
 } from "./contract";
 import type {
 	CellValue,
+	ExplainNode,
 	QueryRequest,
 	QueryResult,
 	StatementKind,
@@ -33,6 +34,7 @@ import type {
 } from "./contract";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
+import { parseExplainJson } from "./explain";
 
 /** One statement of a console document, with its 1-based line range. */
 export type SplitStatement = {
@@ -590,14 +592,34 @@ const explainResult = async (input: {
 			? result.rows[0]?.[column]
 			: undefined;
 	const at = locate(input.split, input.index);
-	if (payload instanceof Object) {
+	// The payload is whatever the driver put in the plan column, so it is
+	// decoded rather than asserted: `parseExplainJson` rejects anything that is
+	// not a plan, and `kind: "explain"` therefore always means the cell holds a
+	// validated node array.
+	let nodes: ExplainNode[];
+	try {
+		nodes = parseExplainJson(payload);
+	} catch {
+		// Text-format EXPLAIN. Hand back the plan the way psql prints it rather
+		// than an error about a shape the user never asked for.
+		//
+		// Deliberately not capped at `rowLimit`, as a decision rather than an
+		// omission. The row cap exists because `select * from events` gives no
+		// signal of its size; a plan's length is set by the query the
+		// developer just wrote, not by the table's contents. A cap here would
+		// also bound only the format the console never generates — the EXPLAIN
+		// button asks for `format json`, whose entire plan is one cell and is
+		// uncapped too — so the same plan would be refusable in one format and
+		// whole in the other. And a truncated text plan misleads in a way a
+		// truncated page of rows does not: the lines dropped are the trailing
+		// `Planning Time:` and `Execution Time:` ones people read first.
 		return {
 			...at,
 			sql: input.split.sql,
-			kind: "explain",
-			columns: ["plan"],
-			rows: [[encodeCell(payload)]],
-			rowCount: 1,
+			kind: "rows",
+			columns,
+			rows: result.rows.map((row) => encodeRow(row, columns)),
+			rowCount: result.rows.length,
 			truncated: false,
 			tookMs: elapsedSince(input.started),
 		};
@@ -605,10 +627,10 @@ const explainResult = async (input: {
 	return {
 		...at,
 		sql: input.split.sql,
-		kind: "rows",
-		columns,
-		rows: result.rows.map((row) => encodeRow(row, columns)),
-		rowCount: result.rows.length,
+		kind: "explain",
+		columns: ["plan"],
+		rows: [[nodes]],
+		rowCount: 1,
 		truncated: false,
 		tookMs: elapsedSince(input.started),
 	};
