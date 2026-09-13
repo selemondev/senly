@@ -16,9 +16,11 @@
  */
 import * as z from "zod";
 
-import { elapsedSince, encodeCell } from "./cells";
+import { cellCost, elapsedSince, encodeCell } from "./cells";
 import {
+	QUERY_BYTES_MAX,
 	QUERY_ROWS_MAX,
+	QUERY_RUN_TIMEOUT_MS,
 	QUERY_STATEMENTS_MAX,
 	QUERY_TIMEOUT_MS_DEFAULT,
 	QUERY_TIMEOUT_MS_MAX,
@@ -33,6 +35,11 @@ import type {
 	StatementResult,
 } from "./contract";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
+import {
+	inheritedTransaction,
+	isOwnSession,
+	OWN_TRANSACTION_COLUMN,
+} from "./executor";
 import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
 import { ExplainNotAPlanError, parseExplainJson } from "./explain";
 
@@ -483,12 +490,49 @@ export const leadingKeyword = (sql: string): string =>
  */
 const CURSOR = '"senly_studio_cursor"';
 
+/**
+ * Both facts the run needs about the connection it was handed, in one round
+ * trip taken BEFORE anything is sent: the backend a cancel would signal, and
+ * proof that no transaction was already open on it.
+ */
+const SESSION_PROBE = `select pg_backend_pid() as pid, ${OWN_TRANSACTION_COLUMN}`;
+
 const backendPidSchema = z.object({ pid: z.number().int() });
 
 /** The run's own backend, or null when the driver answered something else. */
 const backendPid = (result: SqlStatementResult): number | null => {
 	const parsed = backendPidSchema.safeParse(result.rows[0]);
 	return parsed.success ? parsed.data.pid : null;
+};
+
+/**
+ * What one session answers. A session on an inherited transaction carries no
+ * results and no failure of its own: the refusal is raised outside the
+ * session, because the one thing that must not happen on a connection holding
+ * somebody else's transaction is the `rollback` a failing session sends.
+ */
+type RunOutcome = { own: false } | { own: true; results: StatementResult[] };
+
+/**
+ * The run's byte budget, spent across the whole document rather than per
+ * statement: the connector holds every statement's rows at once and serializes
+ * them as one body, so per-statement caps would multiply by the statement
+ * count instead of bounding anything.
+ */
+type ByteLedger = {
+	/** Charge `cost`, or report that it does not fit and charge nothing. */
+	take(cost: number): boolean;
+};
+
+const byteLedger = (budget: number): ByteLedger => {
+	let left = budget;
+	return {
+		take: (cost) => {
+			if (cost > left) return false;
+			left -= cost;
+			return true;
+		},
+	};
 };
 
 /**
@@ -517,6 +561,43 @@ const locate = (split: SplitStatement, index: number): StatementLocation => ({
 	endLine: split.endLine,
 });
 
+/** A page of rows after both caps have had their say. */
+type EncodedPage = {
+	rows: CellValue[][];
+	truncatedBy: "rows" | "bytes" | undefined;
+};
+
+/**
+ * Encode driver rows, stopping at whichever cap bites first.
+ *
+ * Each row is PRICED from the driver's own values before any of it is built,
+ * so a row that does not fit the budget is never encoded: that is what bounds
+ * what the connector allocates, rather than reporting on it once the memory is
+ * already spent. `limit` is the row cap where there is one — the text plan
+ * below has none — and `rows` may hold the one row past it that proves more
+ * existed, which is dropped and never counted.
+ */
+const encodePage = (
+	rows: readonly Record<string, unknown>[],
+	columns: readonly string[],
+	ledger: ByteLedger,
+	limit: number,
+): EncodedPage => {
+	const capped = rows.length > limit;
+	const last = capped ? limit : rows.length;
+	const kept: CellValue[][] = [];
+	for (let index = 0; index < last; index += 1) {
+		const row = rows[index];
+		if (row === undefined) break;
+		// `[…]` plus a separator per cell: the accounting `cellCost` does.
+		let cost = 2;
+		for (const column of columns) cost += cellCost(row[column]) + 1;
+		if (!ledger.take(cost)) return { rows: kept, truncatedBy: "bytes" };
+		kept.push(encodeRow(row, columns));
+	}
+	return { rows: kept, truncatedBy: capped ? "rows" : undefined };
+};
+
 /**
  * Rows come back through a cursor, not the bare statement.
  *
@@ -538,6 +619,7 @@ const rowsResult = async (input: {
 	split: SplitStatement;
 	index: number;
 	rowLimit: number;
+	ledger: ByteLedger;
 	started: number;
 }): Promise<StatementResult> => {
 	await input.statement(
@@ -549,17 +631,22 @@ const rowsResult = async (input: {
 			`fetch forward ${input.rowLimit + 1} from ${CURSOR}`,
 			[],
 		);
-		const truncated = page.rows.length > input.rowLimit;
 		const columns = columnsOf(page);
-		const kept = truncated ? page.rows.slice(0, input.rowLimit) : page.rows;
+		const encoded = encodePage(
+			page.rows,
+			columns,
+			input.ledger,
+			input.rowLimit,
+		);
 		return {
 			...locate(input.split, input.index),
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
-			rows: kept.map((row) => encodeRow(row, columns)),
-			rowCount: kept.length,
-			truncated,
+			rows: encoded.rows,
+			rowCount: encoded.rows.length,
+			truncated: encoded.truncatedBy !== undefined,
+			truncatedBy: encoded.truncatedBy,
 			tookMs: elapsedSince(input.started),
 		};
 	} finally {
@@ -582,6 +669,7 @@ const explainResult = async (input: {
 	statement: SqlStatement;
 	split: SplitStatement;
 	index: number;
+	ledger: ByteLedger;
 	started: number;
 }): Promise<StatementResult> => {
 	const result = await input.statement(input.split.sql, []);
@@ -592,6 +680,18 @@ const explainResult = async (input: {
 			? result.rows[0]?.[column]
 			: undefined;
 	const at = locate(input.split, input.index);
+	// Priced before it is parsed, like every other value the run carries:
+	// `parseExplainJson` builds a normalized copy of whatever the plan column
+	// holds, and a plan too large to carry must not be copied first to find
+	// that out. A plan is one indivisible cell, so it is refused rather than
+	// truncated — half a plan is not a plan.
+	if (payload !== undefined && !input.ledger.take(cellCost(payload))) {
+		throw new StudioDatabaseError(
+			"query_failed",
+			`the plan does not fit what is left of the run's ${QUERY_BYTES_MAX} byte budget.`,
+			at,
+		);
+	}
 	// The payload is whatever the driver put in the plan column, so it is
 	// decoded rather than asserted: `parseExplainJson` rejects anything that is
 	// not a plan, and `kind: "explain"` therefore always means the cell holds a
@@ -614,19 +714,29 @@ const explainResult = async (input: {
 		// signal of its size; a plan's length is set by the query the
 		// developer just wrote, not by the table's contents. A cap here would
 		// also bound only the format the console never generates — the EXPLAIN
-		// button asks for `format json`, whose entire plan is one cell and is
-		// uncapped too — so the same plan would be refusable in one format and
-		// whole in the other. And a truncated text plan misleads in a way a
-		// truncated page of rows does not: the lines dropped are the trailing
-		// `Planning Time:` and `Execution Time:` ones people read first.
+		// button asks for `format json`, whose entire plan is one cell — so the
+		// same plan would be refusable in one format and whole in the other.
+		// And a truncated text plan misleads in a way a truncated page of rows
+		// does not: the lines dropped are the trailing `Planning Time:` and
+		// `Execution Time:` ones people read first.
+		//
+		// The run's byte budget still applies, because that one bounds memory
+		// rather than length, and no format is exempt from it.
+		const encoded = encodePage(
+			result.rows,
+			columns,
+			input.ledger,
+			result.rows.length,
+		);
 		return {
 			...at,
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
-			rows: result.rows.map((row) => encodeRow(row, columns)),
-			rowCount: result.rows.length,
-			truncated: false,
+			rows: encoded.rows,
+			rowCount: encoded.rows.length,
+			truncated: encoded.truncatedBy !== undefined,
+			truncatedBy: encoded.truncatedBy,
 			tookMs: elapsedSince(input.started),
 		};
 	}
@@ -648,6 +758,7 @@ const runStatement = async (input: {
 	index: number;
 	kind: StatementKind;
 	rowLimit: number;
+	ledger: ByteLedger;
 }): Promise<StatementResult> => {
 	const started = performance.now();
 	if (input.kind === "empty") {
@@ -667,6 +778,7 @@ const runStatement = async (input: {
 			statement: input.statement,
 			split: input.split,
 			index: input.index,
+			ledger: input.ledger,
 			started,
 		});
 	}
@@ -675,6 +787,7 @@ const runStatement = async (input: {
 		split: input.split,
 		index: input.index,
 		rowLimit: input.rowLimit,
+		ledger: input.ledger,
 		started,
 	});
 };
@@ -695,12 +808,30 @@ const runStatement = async (input: {
 const cancelBackend = async (
 	executor: SqlExecutor,
 	pid: number | null,
+	live: () => boolean,
 ): Promise<void> => {
 	if (pid === null) return;
 	// Best effort by design: the run's own error path is what answers the
 	// caller, and `statement_timeout` is the backstop if this never lands.
 	await executor
-		.query("select pg_cancel_backend($1)", [pid])
+		.session(async (statement) => {
+			// Checked HERE, with the connection already in hand, because the
+			// acquisition is the part that blocks: it comes from the app's own
+			// pool, and a busy pool makes it wait exactly when a cancel is
+			// wanted. `pid` names a PHYSICAL connection, not a run — if the run
+			// has meanwhile timed out, rolled back and released, that backend
+			// belongs to the app again, and cancelling it would kill the app's
+			// own unrelated statement. On a pool of one it would be worse than
+			// that: the cancel would acquire the very connection the run just
+			// released and cancel itself.
+			//
+			// Awaiting the cancel inside the run's session instead would close
+			// the same window and deadlock doing it: the run cannot release its
+			// connection until its callback returns, and the callback would be
+			// waiting for a connection the pool cannot give it.
+			if (!live()) return;
+			await statement("select pg_cancel_backend($1)", [pid]);
+		})
 		.catch(() => undefined);
 };
 
@@ -716,6 +847,8 @@ const asRunError = (
 	at: StatementLocation,
 	total: number,
 	signal: AbortSignal,
+	/** The run budget that ran out, or null while it still had room. */
+	expired: number | null,
 ): StudioDatabaseError => {
 	if (signal.aborted) {
 		return new StudioDatabaseError(
@@ -725,6 +858,16 @@ const asRunError = (
 		);
 	}
 	const mapped = toDatabaseError(cause);
+	// Both budgets end a statement as 57014, so the one that ran out is what
+	// tells the reader which number to change: the statement's `timeoutMs`, or
+	// nothing they can change at all.
+	if (mapped.code === "timeout" && expired !== null) {
+		return new StudioDatabaseError(
+			"timeout",
+			`the run passed its ${expired} ms budget during statement ${at.index + 1} of ${total}; a console run holds one of the app's connections, so it is bounded whatever its statements ask for.`,
+			at,
+		);
+	}
 	return new StudioDatabaseError(
 		mapped.code,
 		`statement ${at.index + 1} of ${total} failed: ${mapped.message}`,
@@ -793,6 +936,11 @@ const refusal = (sql: string, index: number): string => {
  * failure rolls the whole run back and rejects with the failing statement's
  * index and lines: `queryResultSchema` has no error channel, so there is no
  * partial result to return.
+ *
+ * The per-statement budget is not the whole story, because the connection the
+ * run pins belongs to the app: {@link QUERY_RUN_TIMEOUT_MS} bounds the run
+ * itself, expressed through the same `statement_timeout` so postgres stays the
+ * thing that enforces it.
  */
 export const runQuery = async (input: {
 	executor: SqlExecutor;
@@ -805,6 +953,8 @@ export const runQuery = async (input: {
 	 * no way to deliver.
 	 */
 	onUncancellable?: () => void;
+	/** The whole-run ceiling, clamped to the contract's. */
+	runTimeoutMs?: number | undefined;
 }): Promise<QueryResult> => {
 	const statements = splitStatements(input.request.sql);
 	if (statements.length > QUERY_STATEMENTS_MAX) {
@@ -853,77 +1003,141 @@ export const runQuery = async (input: {
 		Math.max(Math.floor(input.request.rowLimit ?? QUERY_ROWS_MAX), 1),
 		QUERY_ROWS_MAX,
 	);
+	const runBudget = Math.max(
+		1,
+		Math.floor(
+			Math.min(
+				input.runTimeoutMs ?? QUERY_RUN_TIMEOUT_MS,
+				QUERY_RUN_TIMEOUT_MS,
+			),
+		),
+	);
+	const ledger = byteLedger(QUERY_BYTES_MAX);
 	const startedAll = performance.now();
+	const deadline = startedAll + runBudget;
 
-	const done = await input.executor.session(async (statement) => {
-		const results: StatementResult[] = [];
-		await statement("begin read only", []);
-		try {
-			// `set local` reverts with the transaction, so the budget never leaks
-			// onto a pooled connection the app reuses.
-			await statement(`set local statement_timeout = ${budget}`, []);
-			const pid = backendPid(
-				await statement("select pg_backend_pid() as pid", []),
-			);
-			const onAbort = (): void => {
-				void cancelBackend(input.executor, pid);
-			};
-			input.signal.addEventListener("abort", onAbort, { once: true });
+	const outcome = await input.executor.session(
+		async (statement): Promise<RunOutcome> => {
+			const results: StatementResult[] = [];
+
+			// Before the `begin`, and before the `try` that rolls back: both
+			// orderings are the fix, not decoration. An app that returns a
+			// connection to its pool without committing leaves the next
+			// borrower inside its transaction, and `begin read only` does not
+			// rescue that — postgres warns and applies the read-only option to
+			// the transaction that is already open, so the run would be reading
+			// inside the app's transaction and its `commit` would end it.
+			// Refusing here leaves that transaction exactly as it was found:
+			// nothing sent to it but this one read, no `begin`, and no
+			// `rollback` of work that is not the run's to discard.
+			const probe = await statement(SESSION_PROBE, []);
+			if (!isOwnSession(probe.rows[0])) return { own: false };
+			const pid = backendPid(probe);
+			await statement("begin read only", []);
 
 			try {
-				for (const [index, split] of statements.entries()) {
-					const at = locate(split, index);
-					if (input.signal.aborted) {
-						throw new StudioDatabaseError(
-							"cancelled",
-							`the run was cancelled before statement ${index + 1} of ${statements.length}.`,
-							at,
-						);
+				// `set local` reverts with the transaction, so the budget never
+				// leaks onto a pooled connection the app reuses.
+				let timeout = Math.min(budget, runBudget);
+				await statement(`set local statement_timeout = ${timeout}`, []);
+
+				let live = true;
+				const onAbort = (): void => {
+					void cancelBackend(input.executor, pid, () => live);
+				};
+				input.signal.addEventListener("abort", onAbort, { once: true });
+
+				try {
+					for (const [index, split] of statements.entries()) {
+						const at = locate(split, index);
+						if (input.signal.aborted) {
+							throw new StudioDatabaseError(
+								"cancelled",
+								`the run was cancelled before statement ${index + 1} of ${statements.length}.`,
+								at,
+							);
+						}
+						// The run's ceiling re-expressed as this statement's, so
+						// the document cannot outlast it however its statements
+						// are shaped. Re-sent only when it actually changes:
+						// while the per-statement budget is the binding one, the
+						// run sends exactly the one `set local` it always did.
+						const left = Math.floor(deadline - performance.now());
+						const kind = kinds[index] ?? "empty";
+						if (left <= 0) {
+							throw new StudioDatabaseError(
+								"timeout",
+								`the run passed its ${runBudget} ms budget before statement ${index + 1} of ${statements.length}; a console run holds one of the app's connections, so it is bounded whatever its statements ask for.`,
+								at,
+							);
+						}
+						if (kind !== "empty" && Math.min(budget, left) !== timeout) {
+							timeout = Math.min(budget, left);
+							await statement(`set local statement_timeout = ${timeout}`, []);
+						}
+						try {
+							results.push(
+								await runStatement({
+									statement,
+									split,
+									index,
+									kind,
+									rowLimit,
+									ledger,
+								}),
+							);
+						} catch (cause) {
+							throw asRunError(
+								cause,
+								at,
+								statements.length,
+								input.signal,
+								performance.now() >= deadline ? runBudget : null,
+							);
+						}
 					}
-					try {
-						results.push(
-							await runStatement({
-								statement,
-								split,
-								index,
-								kind: kinds[index] ?? "empty",
-								rowLimit,
-							}),
-						);
-					} catch (cause) {
-						throw asRunError(cause, at, statements.length, input.signal);
-					}
+				} finally {
+					// Removed here rather than after the commit, deliberately:
+					// the listener's whole job is `pg_cancel_backend`, and a
+					// commit is not a statement to cancel. Postgres may have
+					// committed by the time the signal lands, leaving the caller
+					// unable to tell which happened — harmless while the
+					// transaction is read-only, a lie the moment it writes.
+					//
+					// `live` goes down in the same breath, and for the same
+					// reason one statement further out: past this point the pid
+					// is on its way back to the app, so a cancel already in
+					// flight must not issue.
+					live = false;
+					input.signal.removeEventListener("abort", onAbort);
 				}
-			} finally {
-				// Removed here rather than after the commit, deliberately: the
-				// listener's whole job is `pg_cancel_backend`, and a commit is
-				// not a statement to cancel. Postgres may have committed by the
-				// time the signal lands, leaving the caller unable to tell
-				// which happened — harmless while the transaction is read-only,
-				// a lie the moment it writes.
-				input.signal.removeEventListener("abort", onAbort);
-			}
 
-			// So the flag is honoured here instead: the last instant a cancel
-			// still costs nothing, since rolling back a read-only transaction
-			// discards exactly as much as committing it. A cancel that lands
-			// after this sees no map entry and answers `cancelled: false`.
-			if (input.signal.aborted) {
-				const last = statements[statements.length - 1];
-				throw new StudioDatabaseError(
-					"cancelled",
-					`the run was cancelled after statement ${statements.length} of ${statements.length}, before it committed.`,
-					last === undefined ? null : locate(last, statements.length - 1),
-				);
+				// So the flag is honoured here instead: the last instant a cancel
+				// still costs nothing, since rolling back a read-only transaction
+				// discards exactly as much as committing it. A cancel that lands
+				// after this sees no map entry and answers `cancelled: false`.
+				if (input.signal.aborted) {
+					const last = statements[statements.length - 1];
+					throw new StudioDatabaseError(
+						"cancelled",
+						`the run was cancelled after statement ${statements.length} of ${statements.length}, before it committed.`,
+						last === undefined ? null : locate(last, statements.length - 1),
+					);
+				}
+				input.onUncancellable?.();
+				await statement("commit", []);
+				return { own: true, results };
+			} catch (cause) {
+				await statement("rollback", []).catch(() => undefined);
+				throw cause;
 			}
-			input.onUncancellable?.();
-			await statement("commit", []);
-			return results;
-		} catch (cause) {
-			await statement("rollback", []).catch(() => undefined);
-			throw cause;
-		}
-	});
+		},
+	);
 
-	return { statements: done, totalMs: elapsedSince(startedAll) };
+	// Thrown out here, not inside the session, because the session's own error
+	// path ends the transaction it did not open — which on an inherited session
+	// is the app's.
+	if (!outcome.own) throw inheritedTransaction();
+
+	return { statements: outcome.results, totalMs: elapsedSince(startedAll) };
 };
