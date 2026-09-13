@@ -35,21 +35,67 @@ export const writeDraft = (
 	store.setItem(slot(scope), sql);
 };
 
+/**
+ * A value a page holds on one app's behalf, carried together with the scope
+ * it was read under. The pair is one object because that is the invariant
+ * every writer below depends on: there is no render in which the scope has
+ * moved on and the value has not.
+ */
+export type Scoped<T> = { scope: string; value: T };
+
+/**
+ * The scoped value a render must use, given what the page is holding.
+ *
+ * `SessionProvider` re-pairs without a reload, and neither the connection
+ * provider nor the router outlet is keyed by pairing, so a mounted console
+ * can watch `scope` flip to another app underneath it. Seeding once at
+ * mount would leave the old app's value beside the new app's key, and the
+ * debounced writer would then file one app's SQL under the other's slot.
+ *
+ * Returns the held object unchanged when the scope has not moved, so a
+ * reader mid-typing does not re-seed over their own text.
+ */
+export const seedScoped = <T>(
+	held: Scoped<T>,
+	scope: string,
+	read: (scope: string) => T,
+): Scoped<T> => (held.scope === scope ? held : { scope, value: read(scope) });
+
 /** How long a pause counts as "stopped typing" before the draft is stored. */
 const WRITE_DELAY_MS = 400;
 
 export const useSqlDraft = (
 	scope: string,
 ): { sql: string; setSql: (next: string) => void } => {
-	const [sql, setSql] = useState(() => readDraft(window.localStorage, scope));
+	const [held, setHeld] = useState<Scoped<string>>(() => ({
+		scope,
+		value: readDraft(window.localStorage, scope),
+	}));
+
+	// Re-seeded during the render, not in an effect: React discards this
+	// render and re-renders before committing, so the effect below never
+	// runs for a pair that mixes the old draft with the new app's scope.
+	// An effect would commit exactly that pair for one render, and 400ms
+	// is long enough for the write to land in the wrong slot.
+	const draft = seedScoped(held, scope, (key) =>
+		readDraft(window.localStorage, key),
+	);
+	if (draft !== held) setHeld(draft);
 
 	// Storing on every keystroke would be a synchronous write per character.
+	// Both arguments come off `draft`, so the text and the slot it is filed
+	// under are always the same render's.
 	useEffect(() => {
 		const timer = window.setTimeout(() => {
-			writeDraft(window.localStorage, scope, sql);
+			writeDraft(window.localStorage, draft.scope, draft.value);
 		}, WRITE_DELAY_MS);
 		return () => window.clearTimeout(timer);
-	}, [sql, scope]);
+	}, [draft.scope, draft.value]);
 
-	return { sql, setSql: useCallback((next: string) => setSql(next), []) };
+	return {
+		sql: draft.value,
+		setSql: useCallback((next: string) => {
+			setHeld((current) => ({ scope: current.scope, value: next }));
+		}, []),
+	};
 };
