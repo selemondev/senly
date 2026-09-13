@@ -21,6 +21,7 @@ import type { DatabaseLane } from "../src/lanes/database";
 import { ROWS_LIMIT_MAX } from "../src/lanes/database/contract";
 import type {
 	CellValue,
+	QueryRequest,
 	RowsPage,
 	RowsQuery,
 	SchemaSnapshot,
@@ -28,6 +29,8 @@ import type {
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { resolveSqlExecutor } from "../src/lanes/database/executor";
+import type { SqlExecutor } from "../src/lanes/database/executor";
+import { runQuery } from "../src/lanes/database/run";
 
 const skip = integrationUnavailableReason();
 
@@ -479,5 +482,143 @@ describe("studio database lane without a readable driver", () => {
 		expect(() => resolveSqlExecutor({ nothing: true })).toThrow(
 			/could not recognize/,
 		);
+	});
+});
+
+describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let executor: SqlExecutor;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		await kit.pool.query(`create table console_notes (
+			id bigint generated always as identity primary key,
+			title text not null
+		)`);
+		await kit.pool.query(
+			"insert into console_notes (title) select 'n' || g from generate_series(1, 20) g",
+		);
+		executor = resolveSqlExecutor(kit.pool);
+	}, 180_000);
+
+	afterAll(async () => {
+		await executor.close?.();
+		await kit?.teardown();
+	});
+
+	const run = (overrides: Partial<QueryRequest>, signal?: AbortSignal) =>
+		runQuery({
+			executor,
+			request: { sql: "select 1", runId: "run-abcdef12", ...overrides },
+			signal: signal ?? new AbortController().signal,
+		});
+
+	/**
+	 * Block until the run's own backend is executing the cursor fetch. Each
+	 * round trip to `pg_stat_activity` is the pacing, so nothing here guesses
+	 * at a duration: the condition the cancel needs is the thing awaited.
+	 */
+	const fetchInFlight = async (): Promise<void> => {
+		for (let attempt = 0; attempt < 500; attempt++) {
+			const active = await kit.pool.query<{ n: number }>(
+				`select count(*)::int as n from pg_stat_activity
+				 where state = 'active' and query like 'fetch forward%'`,
+			);
+			if ((active.rows[0]?.n ?? 0) > 0) return;
+		}
+		throw new Error("the console's fetch never reached the server");
+	};
+
+	it("runs a two-statement document in one read-only transaction", async () => {
+		const result = await run({
+			sql: "select count(*)::int as total from console_notes;\nselect title from console_notes order by id limit 2",
+		});
+
+		expect(result.statements).toHaveLength(2);
+		expect(result.statements[0]).toMatchObject({
+			index: 0,
+			kind: "rows",
+			columns: ["total"],
+			rows: [[20]],
+			truncated: false,
+		});
+		expect(result.statements[1]).toMatchObject({
+			index: 1,
+			columns: ["title"],
+			rows: [["n1"], ["n2"]],
+		});
+		expect(result.totalMs).toBeGreaterThanOrEqual(0);
+
+		// The budget left with the transaction: the next checkout is clean.
+		const after = await kit.pool.query("show statement_timeout");
+		expect(after.rows[0]?.statement_timeout).toBe("0");
+	});
+
+	it("caps rows at the requested limit and marks the page truncated", async () => {
+		const result = await run({
+			sql: "select id from console_notes order by id",
+			rowLimit: 5,
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			rowCount: 5,
+			truncated: true,
+		});
+		expect(result.statements[0]?.rows).toHaveLength(5);
+	});
+
+	it("refuses a write before sending it, and postgres refuses one anyway", async () => {
+		const refused = await rejection(() =>
+			run({ sql: "select 1;\nupdate console_notes set title = 'x'" }),
+		);
+		expect(refused.code).toBe("write_statement");
+		expect(refused.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
+
+		// The fence the refusal is only a message for: bypass the classifier
+		// entirely and postgres still refuses, with 25006.
+		const fenced = await rejection(() =>
+			executor.session(async (statement) => {
+				await statement("begin read only", []);
+				return statement("update console_notes set title = 'x'", []);
+			}),
+		);
+		expect(fenced.code).toBe("query_failed");
+		expect(fenced.message).toContain("read-only transaction");
+
+		// And nothing changed.
+		const rows = await kit.pool.query(
+			"select count(*)::int as n from console_notes where title = 'x'",
+		);
+		expect(rows.rows[0]?.n).toBe(0);
+	});
+
+	it("reports a blown statement timeout as timeout", async () => {
+		const error = await rejection(() =>
+			run({ sql: "select pg_sleep(5)", timeoutMs: 150 }),
+		);
+
+		expect(error.code).toBe("timeout");
+		expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
+	});
+
+	it("cancels a running statement through pg_cancel_backend", async () => {
+		const controller = new AbortController();
+		// Long enough that only the cancel can end it inside the budget.
+		const pending = run(
+			{ sql: "select pg_sleep(20)", timeoutMs: 30_000 },
+			controller.signal,
+		);
+		// The awaited condition itself, not a guessed delay: the cancel only
+		// means anything once the server is executing the run's fetch.
+		await fetchInFlight();
+		controller.abort();
+
+		const error = await rejection(() => pending);
+		expect(error.code).toBe("cancelled");
+
+		// The connection went back to the pool usable, which is the whole
+		// reason the cancel is a signal and not a destroyed client.
+		const after = await executor.query<{ ok: number }>("select 1 as ok", []);
+		expect(after.rows[0]?.ok).toBe(1);
 	});
 });

@@ -13,12 +13,18 @@ import { describe, expect, it } from "vitest";
 import {
 	QUERY_ROWS_MAX,
 	QUERY_SQL_MAX_CHARS,
+	QUERY_STATEMENTS_MAX,
+	QUERY_TIMEOUT_MS_DEFAULT,
 	QUERY_TIMEOUT_MS_MAX,
 	queryRequestSchema,
 } from "../src/lanes/database/contract";
+import type { QueryRequest } from "../src/lanes/database/contract";
+import { StudioDatabaseError } from "../src/lanes/database/errors";
+import type { SqlExecutor } from "../src/lanes/database/executor";
 import {
 	classifyStatement,
 	leadingKeyword,
+	runQuery,
 	splitStatements,
 } from "../src/lanes/database/run";
 
@@ -280,5 +286,269 @@ describe("console request contract", () => {
 		expect(queryRequestSchema.safeParse({ ...base, rowLimit: 0 }).success).toBe(
 			false,
 		);
+	});
+});
+
+/**
+ * A fake executor that records every statement in order. It is the only way to
+ * assert the shape of a run — one `begin read only`, one budget, the cursor
+ * dance, the `commit`/`rollback` — without a database, and the statements it
+ * records are exactly what postgres would have received.
+ */
+type FakeReply = { rows: Record<string, unknown>[]; fields: string[] };
+
+const fakeExecutor = (
+	reply: (text: string) => FakeReply | Error,
+): { executor: SqlExecutor; sent: string[] } => {
+	const sent: string[] = [];
+	const executor: SqlExecutor = {
+		dialect: "postgres",
+		query: async (text: string) => {
+			sent.push(text);
+			return { rows: [] };
+		},
+		session: (run) =>
+			run(async (text) => {
+				sent.push(text);
+				const answer = reply(text);
+				if (answer instanceof Error) throw answer;
+				return {
+					rows: answer.rows,
+					fields: answer.fields.map((name) => ({ name })),
+				};
+			}),
+	};
+	return { executor, sent };
+};
+
+/** The pid probe and the bookkeeping statements every run issues. */
+const houseKeeping = (text: string): FakeReply | null => {
+	if (text === "select pg_backend_pid() as pid") {
+		return { rows: [{ pid: 4242 }], fields: ["pid"] };
+	}
+	if (
+		text.startsWith("begin") ||
+		text.startsWith("set local") ||
+		text.startsWith("commit") ||
+		text.startsWith("rollback") ||
+		text.startsWith("declare") ||
+		text.startsWith("close")
+	) {
+		return { rows: [], fields: [] };
+	}
+	return null;
+};
+
+const request = (overrides: Partial<QueryRequest> = {}): QueryRequest => ({
+	sql: "select 1",
+	runId: "run-abcdef12",
+	...overrides,
+});
+
+/** Assert the run rejected, and hand back the error for code assertions. */
+const runRejection = async (
+	run: () => Promise<unknown>,
+): Promise<StudioDatabaseError> => {
+	try {
+		await run();
+	} catch (cause) {
+		if (cause instanceof StudioDatabaseError) return cause;
+		throw cause;
+	}
+	throw new Error("expected the run to reject, but it resolved");
+};
+
+describe("console runs", () => {
+	it("refuses more statements than one run may carry, before connecting", async () => {
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+		const sql = Array.from(
+			{ length: QUERY_STATEMENTS_MAX + 1 },
+			(_, index) => `select ${index}`,
+		).join(";\n");
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql }),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		expect(error.code).toBe("too_many_statements");
+		expect(error.message).toContain(`${QUERY_STATEMENTS_MAX + 1}`);
+		// Nothing was sent and no connection was taken: a run that cannot
+		// legally finish must not occupy one.
+		expect(sent).toEqual([]);
+	});
+
+	it("refuses a write by keyword and index, before anything is sent", async () => {
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: "select 1;\nselect 2;\nupdate app_notes set title = 'x'",
+				}),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		expect(error.code).toBe("write_statement");
+		expect(error.message).toContain("statement 3");
+		expect(error.message).toContain("UPDATE");
+		expect(error.statement).toEqual({ index: 2, startLine: 3, endLine: 3 });
+		expect(sent).toEqual([]);
+	});
+
+	it("runs statements in one read-only transaction with a per-statement budget", async () => {
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			return {
+				rows: [{ id: 1, title: "alpha" }],
+				fields: ["id", "title"],
+			};
+		});
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql: "select 1;\n-- nothing here\n" }),
+			signal: new AbortController().signal,
+		});
+
+		expect(sent).toEqual([
+			"begin read only",
+			`set local statement_timeout = ${QUERY_TIMEOUT_MS_DEFAULT}`,
+			"select pg_backend_pid() as pid",
+			'declare "senly_studio_cursor" no scroll cursor for select 1',
+			`fetch forward ${QUERY_ROWS_MAX + 1} from "senly_studio_cursor"`,
+			'close "senly_studio_cursor"',
+			"commit",
+		]);
+
+		expect(result.statements.map((statement) => statement.kind)).toEqual([
+			"rows",
+			"empty",
+		]);
+		expect(result.statements[0]).toMatchObject({
+			index: 0,
+			sql: "select 1",
+			startLine: 1,
+			endLine: 1,
+			columns: ["id", "title"],
+			rows: [[1, "alpha"]],
+			rowCount: 1,
+			truncated: false,
+		});
+		// A comment-only statement keeps its slot so the indexes line up with
+		// the document, and never reaches the database.
+		expect(result.statements[1]).toMatchObject({
+			index: 1,
+			kind: "empty",
+			columns: [],
+			rows: [],
+			rowCount: 0,
+		});
+	});
+
+	it("caps rows at the limit and reports that more existed", async () => {
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			// The runner asks for limit + 1; the extra row is how it knows.
+			return {
+				rows: Array.from({ length: 4 }, (_, index) => ({ n: index })),
+				fields: ["n"],
+			};
+		});
+
+		const result = await runQuery({
+			executor,
+			request: request({
+				sql: "select n from generate_series(1, 99) n",
+				rowLimit: 3,
+			}),
+			signal: new AbortController().signal,
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			rows: [[0], [1], [2]],
+			rowCount: 3,
+			truncated: true,
+		});
+	});
+
+	it("clamps the requested timeout to the ceiling", async () => {
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			return house ?? { rows: [], fields: ["n"] };
+		});
+
+		await runQuery({
+			executor,
+			// The wire schema refuses this; an in-process caller cannot widen it.
+			request: request({ timeoutMs: QUERY_TIMEOUT_MS_MAX * 3 }),
+			signal: new AbortController().signal,
+		});
+
+		expect(sent).toContain(
+			`set local statement_timeout = ${QUERY_TIMEOUT_MS_MAX}`,
+		);
+	});
+
+	it("rolls back, names the failing statement, and sends no more", async () => {
+		const { executor, sent } = fakeExecutor((text) => {
+			// Before the bookkeeping arms: a missing relation is rejected when the
+			// cursor is DECLARED, because that is when its query is planned.
+			if (text.includes("second")) {
+				return new Error('relation "second" does not exist\nLINE 1: …');
+			}
+			return houseKeeping(text) ?? { rows: [], fields: ["n"] };
+		});
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: "select 1 as n;\nselect * from second;\nselect 3 as n",
+				}),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		expect(error.code).toBe("query_failed");
+		expect(error.message).toBe(
+			'statement 2 of 3 failed: relation "second" does not exist',
+		);
+		expect(error.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
+		expect(sent).toContain("rollback");
+		expect(sent).not.toContain("commit");
+		// Statement 3 was never declared: the run stops at the failure.
+		expect(sent.some((text) => text.includes("select 3 as n"))).toBe(false);
+	});
+
+	it("reports a cancelled run as cancelled, not as a timeout", async () => {
+		const controller = new AbortController();
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			// What postgres answers a cancelled backend — the same SQLSTATE a
+			// blown statement_timeout raises.
+			controller.abort();
+			const cancelled = new Error("canceling statement due to user request");
+			return Object.assign(cancelled, { code: "57014" });
+		});
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: "select pg_sleep(30)" }),
+				signal: controller.signal,
+			}),
+		);
+
+		expect(error.code).toBe("cancelled");
+		expect(error.message).toContain("cancelled");
 	});
 });
