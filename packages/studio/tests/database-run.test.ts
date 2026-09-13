@@ -321,10 +321,12 @@ const fakeExecutor = (
 	return { executor, sent };
 };
 
-/** The pid probe and the bookkeeping statements every run issues. */
+/** The session probe and the bookkeeping statements every run issues. */
 const houseKeeping = (text: string): FakeReply | null => {
-	if (text === "select pg_backend_pid() as pid") {
-		return { rows: [{ pid: 4242 }], fields: ["pid"] };
+	// Both facts the run reads off the connection before it opens anything: the
+	// backend a cancel would signal, and proof no transaction was already open.
+	if (text.startsWith("select pg_backend_pid()")) {
+		return { rows: [{ pid: 4242, own: true }], fields: ["pid", "own"] };
 	}
 	if (
 		text.startsWith("begin") ||
@@ -418,9 +420,9 @@ describe("console runs", () => {
 		});
 
 		expect(sent).toEqual([
+			"select pg_backend_pid() as pid, (transaction_timestamp() = statement_timestamp()) as own",
 			"begin read only",
 			`set local statement_timeout = ${QUERY_TIMEOUT_MS_DEFAULT}`,
-			"select pg_backend_pid() as pid",
 			'declare "senly_studio_cursor" no scroll cursor for select 1',
 			`fetch forward ${QUERY_ROWS_MAX + 1} from "senly_studio_cursor"`,
 			'close "senly_studio_cursor"',

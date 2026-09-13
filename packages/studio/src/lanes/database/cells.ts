@@ -36,6 +36,62 @@ export const encodeCell = (value: unknown): CellValue => {
 	return String(value);
 };
 
+/** `"…"` — the two quotes JSON puts around every string. */
+const QUOTE_COST = 2;
+/** Longer than any number's JSON text, so pricing one never stringifies it. */
+const NUMBER_COST = 24;
+/** `null`, `true`/`false`, `"1970-01-01T00:00:00.000Z"`. */
+const NULL_COST = 4;
+const BOOLEAN_COST = 5;
+const DATE_COST = 26;
+/** `{"$bytes":"…","length":…}` around the base64 payload. */
+const BYTES_COST = 26 + NUMBER_COST;
+/** `[]`/`{}`, plus a separator per member and `":"` per key. */
+const BRACKET_COST = 2;
+const SEPARATOR_COST = 1;
+const KEY_COST = QUOTE_COST + 2;
+/** A driver value the encoder can only stringify; none of them are long. */
+const OPAQUE_COST = 32;
+
+/**
+ * What {@link encodeCell} would cost, priced BEFORE it is paid: a `bytea` cell
+ * is measured from `byteLength`, never by base64-encoding it and asking how
+ * long the answer came out. That is the whole point of the function — the
+ * console's byte budget exists to stop a value from being materialized, and a
+ * budget that has to build the value to price it cannot do that.
+ *
+ * Counted in JS string units, which is what the connector actually holds in
+ * memory and then copies again through `JSON.stringify`. A UTF-8 copy of the
+ * same payload can be larger, so this is a ceiling on the console's own
+ * footprint, not a Content-Length.
+ */
+export const cellCost = (value: unknown): number => {
+	if (value === null || value === undefined) return NULL_COST;
+	if (typeof value === "string") return value.length + QUOTE_COST;
+	if (typeof value === "boolean") return BOOLEAN_COST;
+	if (typeof value === "number" || typeof value === "bigint") {
+		return NUMBER_COST;
+	}
+	if (value instanceof Date) return DATE_COST;
+	// base64 is four characters per three bytes, rounded up to the padding.
+	if (value instanceof Uint8Array) {
+		return BYTES_COST + Math.ceil(value.byteLength / 3) * 4;
+	}
+	if (Array.isArray(value)) {
+		let total = BRACKET_COST;
+		for (const item of value) total += cellCost(item) + SEPARATOR_COST;
+		return total;
+	}
+	if (value instanceof Object) {
+		let total = BRACKET_COST;
+		for (const [key, nested] of Object.entries(value)) {
+			total += key.length + KEY_COST + SEPARATOR_COST + cellCost(nested);
+		}
+		return total;
+	}
+	return OPAQUE_COST;
+};
+
 /**
  * Chunked so a wide `bytea` cannot blow the argument limit `fromCharCode`
  * spreads into: 8 KiB of bytes per call, which is well inside every engine's

@@ -6,6 +6,7 @@
  * factory has no readable driver, and that must degrade to a `no_sql_access`
  * response from this lane — never to a connector that refuses to start.
  */
+import { QUERY_RUNS_MAX } from "./contract";
 import type {
 	CancelResult,
 	QueryRequest,
@@ -84,6 +85,12 @@ export const createDatabaseLane = (input: {
 	 */
 	const running = new Map<string, AbortController>();
 
+	/**
+	 * Runs holding a connection right now, including one past its cancel
+	 * window and still committing. See {@link QUERY_RUNS_MAX}.
+	 */
+	let inFlight = 0;
+
 	let captured: Promise<SchemaSnapshot> | null = null;
 
 	const capture = (): Promise<SchemaSnapshot> => {
@@ -119,8 +126,34 @@ export const createDatabaseLane = (input: {
 					`a console run with id ${request.runId} is already in flight.`,
 				);
 			}
+			// Every run pins one connection of the app's pool for its whole
+			// document, and the client's single-run guard is a `useRef` in one
+			// tab: two tabs, or any script holding the pairing token, otherwise
+			// start runs until the app itself cannot get a connection — and the
+			// out-of-band cancel, which needs a connection of its own, is the
+			// first thing that stops working. Counted separately from
+			// `running`, which holds only the runs a cancel can still stop: a
+			// run that has reached its `commit` is no longer cancellable but is
+			// still holding the connection this cap is about.
+			if (inFlight >= QUERY_RUNS_MAX) {
+				throw new StudioDatabaseError(
+					"invalid_query",
+					`the console already has ${inFlight} runs in flight; it runs at most ${QUERY_RUNS_MAX} at a time, because each one holds a connection of this app's pool.`,
+				);
+			}
 			const controller = new AbortController();
 			running.set(request.runId, controller);
+			inFlight += 1;
+			// Only ever this run's own entry. `onUncancellable` drops it before
+			// the commit, so a second run may legitimately claim the same id in
+			// the gap before this one settles, and a `finally` that deleted by
+			// id alone would take the second run's controller with it — leaving
+			// a run nothing can cancel and a `/cancel` that answers `false`.
+			const release = (): void => {
+				if (running.get(request.runId) === controller) {
+					running.delete(request.runId);
+				}
+			};
 			try {
 				// The console sets its own `statement_timeout` inside the run, so
 				// the executor's per-statement budget applies only to the
@@ -129,10 +162,11 @@ export const createDatabaseLane = (input: {
 					executor: connect(),
 					request,
 					signal: controller.signal,
-					onUncancellable: () => running.delete(request.runId),
+					onUncancellable: release,
 				});
 			} finally {
-				running.delete(request.runId);
+				inFlight -= 1;
+				release();
 			}
 		},
 		cancel: async (runId) => {
