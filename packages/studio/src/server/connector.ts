@@ -615,11 +615,11 @@ const invalidQuery = (
 /**
  * Answer a console request. The lane owns the run, its cancellation and its
  * error codes; this owns only the two things the connector can: decoding the
- * body, and tying the socket closing to a cancel.
+ * body, and tying an abandoned request to a cancel.
  */
 const runConsole = async (
 	lane: DatabaseLane,
-	request: IncomingMessage,
+	response: ServerResponse,
 	url: URL,
 	text: string,
 ): Promise<QueryResult | CancelResult> => {
@@ -642,18 +642,28 @@ const runConsole = async (
 	const parsed = queryRequestSchema.safeParse(payload);
 	if (!parsed.success) throw invalidQuery(parsed.error, "body");
 	const runId = parsed.data.runId;
-	// A closed tab must not leave a statement running: the socket closing is
-	// the same signal the cancel button sends. The listener comes off once the
-	// run has settled, so the `close` this very request fires on its way out
-	// can never reach a later run that reuses the id.
+	// A closed tab must not leave a statement running: losing the client is
+	// the same signal the cancel button sends.
+	//
+	// The RESPONSE carries that signal, not the request. Since node 16 an
+	// `IncomingMessage` emits `close` once its body has been read, and
+	// `readBody` resolves a promise from the `end` handler — so by the time
+	// this line runs the request has already closed, and a listener added
+	// here never fires at all. Measured, not reasoned: an abandoned run went
+	// uncancelled, silently, which is the opposite of what the listener was
+	// there for. A `ServerResponse` closing with `writableFinished` false is
+	// the narrow event meant here — the client went away before the answer
+	// was written — and the guard is what keeps a normal completion from
+	// cancelling the run it has just answered.
 	const closed = (): void => {
+		if (response.writableFinished) return;
 		void lane.cancel(runId);
 	};
-	request.on("close", closed);
+	response.on("close", closed);
 	try {
 		return await lane.query(parsed.data);
 	} finally {
-		request.off("close", closed);
+		response.off("close", closed);
 	}
 };
 
@@ -764,7 +774,7 @@ const serveDatabase = async (
 		respond(
 			response,
 			200,
-			JSON.stringify(await runConsole(lane, request, url, body.text)),
+			JSON.stringify(await runConsole(lane, response, url, body.text)),
 			headers,
 		);
 	} catch (error) {
