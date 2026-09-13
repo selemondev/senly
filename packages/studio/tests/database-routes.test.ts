@@ -45,8 +45,8 @@ afterAll(async () => {
 afterEach(() => {
 	laneState.failure = null;
 	laneState.hold = null;
-	laneState.started.length = 0;
 	laneState.cancelled.length = 0;
+	laneSignals.clear();
 });
 
 const SNAPSHOT: SchemaSnapshot = {
@@ -109,10 +109,44 @@ const laneState: {
 	failure: DatabaseErrorCode | null;
 	/** Parks `query` inside the run so a test can act while it is in flight. */
 	hold: Promise<void> | null;
-	/** Every runId that reached `query`, and every one `cancel` was told to stop. */
-	started: string[];
+	/** Every runId `cancel` was told to stop. */
 	cancelled: string[];
-} = { failure: null, hold: null, started: [], cancelled: [] };
+} = { failure: null, hold: null, cancelled: [] };
+
+/**
+ * One-shot signals the stub lane resolves as it is called, so a test waits on
+ * the connector's own work rather than on the clock or on event-loop turns.
+ *
+ * The abandoned-run case needs this: the cancel it waits for is triggered by a
+ * socket tearing down, which happens whenever the kernel and the server get
+ * round to it — later under a loaded suite than in a lone file. Polling turned
+ * that into a race and the case failed about once per three full runs. A
+ * promise the lane resolves has no such bound: it settles on the call itself.
+ */
+const laneSignals = new Map<string, PromiseWithResolvers<void>>();
+
+const laneSignal = (subject: string): PromiseWithResolvers<void> => {
+	const known = laneSignals.get(subject);
+	if (known !== undefined) return known;
+	const created = Promise.withResolvers<void>();
+	laneSignals.set(subject, created);
+	return created;
+};
+
+/** From inside the stub lane: the connector has just asked for `subject`. */
+const announce = (subject: string): void => {
+	laneSignal(subject).resolve();
+};
+
+/**
+ * Await a lane call, whether or not it has already happened.
+ *
+ * Nothing here expires, and that is the point: this promise settles when the
+ * connector makes the call, so the only way it does not settle is that the
+ * call never comes — the bug the case exists to catch. Vitest's own test
+ * timeout ends that run; load cannot.
+ */
+const reached = (subject: string): Promise<void> => laneSignal(subject).promise;
 
 const answer = <T>(value: T): T => {
 	if (laneState.failure === null) return value;
@@ -157,7 +191,7 @@ const stubLane: DatabaseLane = {
 	rows: async (query: RowsQuery) => answer({ ...PAGE, offset: query.offset }),
 	count: async () => answer(COUNT),
 	query: async (request: QueryRequest) => {
-		laneState.started.push(request.runId);
+		announce(`start ${request.runId}`);
 		await laneState.hold;
 		return answer({
 			...QUERY_RESULT,
@@ -170,6 +204,7 @@ const stubLane: DatabaseLane = {
 	},
 	cancel: async (runId: string) => {
 		laneState.cancelled.push(runId);
+		announce(`cancel ${runId}`);
 		return answer({ cancelled: runId === "run-live0001" });
 	},
 	refresh: async () => answer(SNAPSHOT),
@@ -203,22 +238,6 @@ const laneBody = async (
 ): Promise<{ code?: string; message?: string }> => {
 	// SAFETY: the lane answers JSON; only the error envelope is read here.
 	return (await response.json()) as { code?: string; message?: string };
-};
-
-/**
- * Block until the connector reaches a state, yielding a full event-loop turn
- * between checks so its I/O can make progress. No duration anywhere: the
- * condition is the thing awaited, and the bound is turns rather than
- * milliseconds, so a loaded machine waits longer instead of flaking.
- */
-const until = async (reached: () => boolean): Promise<void> => {
-	for (let turn = 0; turn < 10_000; turn++) {
-		if (reached()) return;
-		const { promise, resolve } = Promise.withResolvers<void>();
-		setImmediate(resolve);
-		await promise;
-	}
-	throw new Error(`the connector never reached ${reached.toString()}`);
 };
 
 describe("studio database routes", () => {
@@ -496,9 +515,9 @@ describe("studio sql console routes", () => {
 
 		// Abort only once the run is genuinely in flight, so the cancel has
 		// something to reach.
-		await until(() => laneState.started.includes("run-dropped1"));
+		await reached("start run-dropped1");
 		controller.abort();
-		await until(() => laneState.cancelled.includes("run-dropped1"));
+		await reached("cancel run-dropped1");
 
 		held.resolve();
 		await dropped;
