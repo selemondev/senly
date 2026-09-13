@@ -26,6 +26,15 @@ afterEach(async () => {
 	);
 });
 
+// The three cases carrying a 30s bound reach resolveInstance's dynamic
+// import, which transpiles and loads a TypeScript module out of a temp dir
+// through the same transform pipeline the rest of the suite is queueing on:
+// 29ms measured in isolation, 5.1s measured on a box running Docker
+// containers and sibling suites. Under vitest's 5s default that bound
+// reports the machine's load rather than the resolution behaviour, so it is
+// widened to a figure only a hang reaches. The two not-found cases throw
+// before importing anything and keep the default.
+
 describe("resolveInstance", () => {
 	it("resolves a default-exported instance and sets the studio flag on env", async () => {
 		const dir = await makeDir();
@@ -40,7 +49,7 @@ describe("resolveInstance", () => {
 		expect(resolved.instance.options.appName).toBe("x");
 		expect(resolved.path).toBe(path);
 		expect(env.SENLY_STUDIO).toBe("1");
-	});
+	}, 30_000);
 
 	it("finds an instance among named exports", async () => {
 		const dir = await makeDir();
@@ -59,7 +68,7 @@ describe("resolveInstance", () => {
 			env: {},
 		});
 		expect(resolved.instance.options.appName).toBe("named");
-	});
+	}, 30_000);
 
 	it("rejects when the module exports no senly instance", async () => {
 		const dir = await makeDir();
@@ -75,7 +84,7 @@ describe("resolveInstance", () => {
 		await expect(attempt).rejects.toThrowError(
 			"it has both `handler` and `options.database`",
 		);
-	});
+	}, 30_000);
 
 	it("rejects naming the default path when no instance module exists", async () => {
 		const dir = await makeDir();
