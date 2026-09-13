@@ -64,6 +64,18 @@ const OPAQUE_COST = 32;
  * memory and then copies again through `JSON.stringify`. A UTF-8 copy of the
  * same payload can be larger, so this is a ceiling on the console's own
  * footprint, not a Content-Length.
+ *
+ * And a ceiling on the tree, not on the body: a string is charged its own
+ * length because that is what the encoded rows hold — the encoder carries
+ * strings by reference — while `JSON.stringify` escapes `"`, `\` and the C0
+ * controls on the way out. Measured over 8 MiB of priced text, ordinary prose
+ * serializes at 1.0x, quote- or backslash-heavy text at 1.9x, and a column of
+ * `chr(1)` at 5.7x (`\u0001` is six characters, and Postgres stores it where
+ * it refuses `chr(0)`). Charging that worst case blindly would truncate
+ * ordinary text at 1.3 MiB of the 8, and charging it honestly needs a pass
+ * over every character of every cell — about 6x this function's cost, on the
+ * hot path of every cell of every row. So the overflow is left unpriced and
+ * named as a residual in the studio design note instead.
  */
 export const cellCost = (value: unknown): number => {
 	if (value === null || value === undefined) return NULL_COST;
