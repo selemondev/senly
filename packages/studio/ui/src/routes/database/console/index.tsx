@@ -36,6 +36,7 @@ import type { Scoped } from "./draft";
 import { ConsolePickers } from "./pickers";
 import { QueryResults } from "./results";
 import { shareableSearch } from "./search";
+import { readStored, writeStored } from "./storage";
 
 import "./console.css";
 
@@ -66,9 +67,14 @@ const splitSlot = (scope: string): string =>
 const clampHeight = (value: number, max: number): number =>
 	Math.min(max, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
 
+/**
+ * An origin that refuses storage throws from `getItem` too, and this runs
+ * inside a render — a refused read is the same answer as no stored height:
+ * the default, rather than an error boundary over the whole console.
+ */
 const storedHeight = (scope: string): number => {
 	const stored = Number.parseInt(
-		window.localStorage.getItem(splitSlot(scope)) ?? "",
+		readStored(window.localStorage, splitSlot(scope)) ?? "",
 		10,
 	);
 	return Number.isNaN(stored)
@@ -159,8 +165,15 @@ export const SqlConsolePage = (): ReactElement => {
 		void navigate({ search: { sql: undefined }, replace: true });
 	}, [search.sql, setSql, navigate]);
 
+	// The refusal is dropped on purpose: a height that will not persist is
+	// not worth a word to the reader, and this effect has no caller to throw
+	// to — the drag has already applied to the pane the reader is looking at.
 	useEffect(() => {
-		window.localStorage.setItem(splitSlot(split.scope), String(split.value));
+		writeStored(
+			window.localStorage,
+			splitSlot(split.scope),
+			String(split.value),
+		);
 	}, [split.scope, split.value]);
 
 	// `runner.mutate` rather than `runner`: the hook returns a fresh result

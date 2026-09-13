@@ -43,6 +43,32 @@ const memoryStore = (): DraftStore & { entries: Map<string, string> } => {
 	};
 };
 
+/**
+ * A locked-down origin denies the whole API, not just writes — and the
+ * draft reads during a render and writes from a timer, so both directions
+ * have to answer instead of throwing.
+ */
+const denyingStore = (): DraftStore => {
+	const deny = (): never => {
+		throw new DOMException("denied", "SecurityError");
+	};
+	return { getItem: deny, setItem: deny, removeItem: deny };
+};
+
+/** Writes refused for want of room; reads still work. */
+const fullStore = (): DraftStore & { entries: Map<string, string> } => {
+	const store = memoryStore();
+	return {
+		...store,
+		setItem: () => {
+			throw new DOMException("quota", "QuotaExceededError");
+		},
+		removeItem: () => {
+			throw new DOMException("quota", "QuotaExceededError");
+		},
+	};
+};
+
 describe("consoleSearchSchema", () => {
 	it("seeds the editor from a shared link", () => {
 		expect(consoleSearchSchema.parse({ sql: "select 1" })).toEqual({
@@ -133,6 +159,30 @@ describe("the console draft", () => {
 		expect(seedScoped(typing, shop, (key) => readDraft(store, key))).toBe(
 			typing,
 		);
+	});
+
+	it("keeps typing working in an origin that refuses storage", () => {
+		const store = denyingStore();
+		const shop = consoleScopeKey(handshake("shop"));
+
+		// The debounced writer has no caller to catch for it: a throw here
+		// is an uncaught exception on every 400ms pause in typing.
+		expect(writeDraft(store, shop, "select * from orders")).toBe(false);
+		expect(writeDraft(store, shop, "")).toBe(false);
+		// And the read runs during a render, where a throw costs the page.
+		expect(readDraft(store, shop)).toBe("");
+	});
+
+	it("leaves the stored draft standing when a write is refused", () => {
+		const store = fullStore();
+		const shop = consoleScopeKey(handshake("shop"));
+		store.entries.set(`senly-studio.console.draft.${shop}`, "select 1");
+
+		expect(writeDraft(store, shop, "select 1 -- refused")).toBe(false);
+
+		// `setItem` is atomic, so the refusal costs the keystrokes since the
+		// last durable write and nothing before them.
+		expect(readDraft(store, shop)).toBe("select 1");
 	});
 });
 
