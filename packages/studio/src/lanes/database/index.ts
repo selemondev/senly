@@ -40,9 +40,14 @@ export type DatabaseLane = {
 	count(query: CountQuery): Promise<RowCount>;
 	/**
 	 * Run a console document. The request's `runId` is the only handle
-	 * {@link DatabaseLane.cancel} has, and it is live only while the run is.
+	 * {@link DatabaseLane.cancel} has, and it is live only while the run can
+	 * still be stopped — up to the `commit` that ends its transaction.
 	 */
 	query(request: QueryRequest): Promise<QueryResult>;
+	/**
+	 * Stop a run in flight. `cancelled: true` means this run will reject with
+	 * `cancelled`; `false` means there was nothing left to stop.
+	 */
 	cancel(runId: string): Promise<CancelResult>;
 	/** Re-introspect after a migration and replace the cached snapshot. */
 	refresh(): Promise<SchemaSnapshot>;
@@ -69,10 +74,13 @@ export const createDatabaseLane = (input: {
 		));
 
 	/**
-	 * One controller per in-flight console run. This map is the only thing that
-	 * makes `/cancel` addressable, and a run removes itself in a `finally` — so
-	 * a click that lands after the run finished reports `cancelled: false`
-	 * instead of aborting the next run that reuses the id.
+	 * One controller per cancellable console run. This map is the only thing
+	 * that makes `/cancel` addressable, and an entry never outlives the window
+	 * in which a cancel can still stop the run: `runQuery` drops it when it
+	 * sends `commit`, and the `finally` covers every other way a run ends. So
+	 * a click that lands too late reports `cancelled: false` instead of
+	 * promising a cancellation nothing can deliver — or aborting the next run
+	 * that reuses the id.
 	 */
 	const running = new Map<string, AbortController>();
 
@@ -121,6 +129,7 @@ export const createDatabaseLane = (input: {
 					executor: connect(),
 					request,
 					signal: controller.signal,
+					onUncancellable: () => running.delete(request.runId),
 				});
 			} finally {
 				running.delete(request.runId);
