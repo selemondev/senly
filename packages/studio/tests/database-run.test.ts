@@ -48,6 +48,10 @@ describe("console statement splitting", () => {
 			["-- first\nselect 1", 1, 2],
 			["select 2", 3, 3],
 		]);
+
+		// Blank lines before a statement belong to no one: the range starts
+		// where the text does.
+		expect(split("\n\n  select 1")).toEqual([["select 1", 3, 3]]);
 	});
 
 	it("never splits inside a string, an identifier or a dollar-quoted block", () => {
@@ -79,6 +83,21 @@ describe("console statement splitting", () => {
 			["select * from t where id = $1", 1, 1],
 			["select 2", 1, 1],
 		]);
+		// A dollar-quoted body is opaque to everything, including a different
+		// tag inside it: only the matching tag closes it.
+		expect(split("select $o$ a $i$ b; c $i$ d $o$; select 2")).toEqual([
+			["select $o$ a $i$ b; c $i$ d $o$", 1, 1],
+			["select 2", 1, 1],
+		]);
+		// The other half of the `E'…'` rule: with
+		// `standard_conforming_strings = on` an ordinary string's backslash is
+		// literal, so this literal ends at the second quote and the `;` after it
+		// splits. Merging these two statements is how a well-meaning move to
+		// C-style escaping would break silently.
+		expect(split("select 'a\\'; select 2")).toEqual([
+			["select 'a\\'", 1, 1],
+			["select 2", 1, 1],
+		]);
 	});
 
 	it("never splits inside a comment, and nests block comments", () => {
@@ -94,6 +113,22 @@ describe("console statement splitting", () => {
 		// outer one and the `;` stays inside.
 		expect(split("/* a /* b ; */ c */ select 1")).toEqual([
 			["/* a /* b ; */ c */ select 1", 1, 1],
+		]);
+	});
+
+	it("emits an unterminated run as one statement, inventing no recovery point", () => {
+		// Postgres owns the syntax error in each of these. Guessing where the
+		// string, comment or body "should" have closed would only move the
+		// error to a line the user did not type.
+		expect(split("select 'oops; select 2")).toEqual([
+			["select 'oops; select 2", 1, 1],
+		]);
+		expect(split("select 1; /* never closed\nselect 2")).toEqual([
+			["select 1", 1, 1],
+			["/* never closed\nselect 2", 1, 2],
+		]);
+		expect(split("select $q$ oops; select 2")).toEqual([
+			["select $q$ oops; select 2", 1, 1],
 		]);
 	});
 
@@ -128,6 +163,23 @@ describe("console statement classification", () => {
 			// Not a write, but not something this phase runs either; the refusal
 			// message names the keyword and claims nothing more.
 			["show statement_timeout", "write"],
+			// `SELECT … INTO` creates a table, and a locking read takes row
+			// locks: the read-only transaction refuses both, so the console
+			// refuses them first and by name.
+			["select * into new_table from customers", "write"],
+			["select 1 for update", "write"],
+			["select 1 for share", "write"],
+			["select 1 for no key update", "write"],
+			["select 1 for key share", "write"],
+			["(select 1) for update", "write"],
+			// `FOR` inside a call's parentheses is not a locking clause, and an
+			// `INTO` inside a subquery is not this statement's.
+			["select substring(a from 1 for 2) from t", "rows"],
+			["select * from t where id in (select id from u) order by id", "rows"],
+			// The body scan reads tokens, not text: a column named `into` and a
+			// string spelling `for update` are neither clause.
+			['select "into" from t', "rows"],
+			["select 'for update' as note", "rows"],
 		];
 
 		for (const [sql, expected] of cases) {
@@ -152,6 +204,14 @@ describe("console statement classification", () => {
 			["with u as (update t set x = 1 returning *) select * from u", "write"],
 			// A `;` inside a CTE body's string must not have split this earlier.
 			["with a as (select ';' as s) select * from a", "rows"],
+			// An `INTO` in a CTE body creates a table just the same.
+			["with a as (select * into t from x) select 1", "write"],
+			["with a as (select 1) select 1 for update", "write"],
+			// A non-ASCII identifier is a legal postgres name. Refusing a
+			// readable query because the walker cannot lex its CTE name would
+			// be a worse failure than a clumsy message on an unreadable one.
+			["with café as (select 1) select * from café", "rows"],
+			["with a as (select 1) select * from café", "rows"],
 		];
 
 		for (const [sql, expected] of cases) {
@@ -172,6 +232,8 @@ describe("console statement classification", () => {
 				"explain (analyze) with d as (delete from t returning *) select * from d",
 				"write",
 			],
+			["explain select * into t from x", "write"],
+			["explain (analyze) select 1 for update", "write"],
 		];
 
 		for (const [sql, expected] of cases) {
