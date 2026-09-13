@@ -1,0 +1,56 @@
+/*
+ * The console's page shell: a toolbar, a resizable editor, a divider and the
+ * results. The four rows are one grid; the page overrides the editor row
+ * inline as the divider moves, so a drag is a style recalculation and not a
+ * React layout pass.
+ *
+ * Every colour is a token reference carrying its light default, so the page
+ * paints in both themes without a second rule set.
+ */
+.sql-console {
+	display: grid;
+	/* Overridden inline while the divider moves; this is the first paint. */
+	grid-template-rows: auto 260px auto 1fr;
+	height: 100%;
+	min-height: 0;
+	background: var(--senly-color-background, #f7f7f8);
+}
+
+.sql-console__bar {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+.sql-console__notice {
+	margin-left: auto;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.sql-console__editor,
+.sql-console__results {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.sql-console__editor-loading {
+	height: 100%;
+	background: var(--senly-color-card, #ffffff);
+}
+
+.sql-console__divider {
+	height: 6px;
+	cursor: row-resize;
+	background: var(--senly-color-border, rgb(19 19 22 / 8%));
+	transition: background var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+.sql-console__divider:hover,
+.sql-console__divider:focus-visible {
+	background: var(--senly-color-ring, #ff5800);
+	outline: none;
+}
