@@ -170,7 +170,11 @@ export type HistoryStore = {
 	record(entry: HistoryEntry): HistoryEntry[];
 	remove(id: string): HistoryEntry[];
 	clear(): HistoryEntry[];
-	/** False when the last write was dropped, so the picker can say so. */
+	/**
+	 * False while the stored trail is not the list you are looking at: a full
+	 * origin took only part of it, or refused it outright. The picker says so
+	 * rather than letting the reader believe a trail is safe.
+	 */
 	persisted(): boolean;
 };
 
@@ -212,42 +216,53 @@ const evictOtherScopes = (storage: Storage, key: string): boolean => {
 	return freed;
 };
 
-type Persisted = { entries: HistoryEntry[]; persisted: boolean };
-
 /**
- * The quota ladder. A full origin must never cost the reader the run they
- * just made, so this gives up the disk copy before it gives up the entry:
- * other connectors first, then halve, then stop — and the caller still gets
- * the full in-memory list back to render.
+ * The quota ladder, under two rules that decide every rung:
+ *
+ *  1. Never lose what is already durable. `setItem` is atomic — a refused
+ *     write leaves the previous value untouched — so nothing here deletes or
+ *     shortens the stored trail hoping to make room for a new one. A reader
+ *     whose origin fills up loses the run they just made, never the history
+ *     they already had.
+ *  2. Never shorten what the session shows. `list()` is always the whole
+ *     trail; only the durable copy is clipped, and `persisted()` reports
+ *     exactly that — the two answers never disagree silently.
+ *
+ * Rungs: the whole list; the whole list again once other connectors' trails
+ * are freed; then halved prefixes, newest first, until one lands. If not even
+ * a single entry fits, the stored trail stays exactly as it was.
  */
 const persist = (
 	storage: Storage,
 	key: string,
 	entries: HistoryEntry[],
-): Persisted => {
+): boolean => {
+	if (entries.length === 0) {
+		try {
+			// Erasing is the one intent a full origin can always honour, and
+			// the key has to actually go: leaving it would resurrect a trail
+			// the reader cleared on purpose.
+			storage.removeItem(key);
+			return true;
+		} catch {
+			return false;
+		}
+	}
 	let candidate = entries;
 	let evicted = false;
 	for (;;) {
 		try {
 			storage.setItem(key, JSON.stringify(candidate));
-			return { entries: candidate, persisted: true };
+			return candidate.length === entries.length;
 		} catch {
 			if (!evicted) {
 				evicted = true;
 				if (evictOtherScopes(storage, key)) continue;
 			}
-			if (candidate.length <= 1) break;
+			if (candidate.length <= 1) return false;
 			candidate = candidate.slice(0, Math.floor(candidate.length / 2));
 		}
 	}
-	try {
-		// A half-written key is worse than none: the next load would parse a
-		// trail that no longer matches what the session shows.
-		storage.removeItem(key);
-	} catch {
-		// Nothing further to try; the in-memory list is still correct.
-	}
-	return { entries, persisted: false };
 };
 
 export const createHistoryStore = (input: {
@@ -261,9 +276,11 @@ export const createHistoryStore = (input: {
 	let persisted = true;
 
 	const commit = (next: HistoryEntry[]): HistoryEntry[] => {
-		const outcome = persist(input.storage, key, next);
-		entries = outcome.entries;
-		persisted = outcome.persisted;
+		// The list the caller renders is decided here and never by the quota:
+		// storage reports how much of it survived, it does not get a vote on
+		// what the session holds.
+		entries = next;
+		persisted = persist(input.storage, key, next);
 		return entries;
 	};
 
