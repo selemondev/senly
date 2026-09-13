@@ -45,13 +45,6 @@
 	line-height: 16px;
 }
 
-.db-console__cancel {
-	flex: none;
-	gap: 4px;
-	height: 24px;
-	padding: 0 8px;
-}
-
 /* The cap notice is part of the table's chrome, not a toast: it has to be
    readable at the same moment as the rows it qualifies. */
 .db-console__truncated {
