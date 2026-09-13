@@ -44,6 +44,9 @@ afterAll(async () => {
 
 afterEach(() => {
 	laneState.failure = null;
+	laneState.hold = null;
+	laneState.started.length = 0;
+	laneState.cancelled.length = 0;
 });
 
 const SNAPSHOT: SchemaSnapshot = {
@@ -102,7 +105,14 @@ const COUNT: RowCount = {
  * hands a later request a socket it opened against the stopped server —
  * undici reports that as UND_ERR_SOCKET.
  */
-const laneState: { failure: DatabaseErrorCode | null } = { failure: null };
+const laneState: {
+	failure: DatabaseErrorCode | null;
+	/** Parks `query` inside the run so a test can act while it is in flight. */
+	hold: Promise<void> | null;
+	/** Every runId that reached `query`, and every one `cancel` was told to stop. */
+	started: string[];
+	cancelled: string[];
+} = { failure: null, hold: null, started: [], cancelled: [] };
 
 const answer = <T>(value: T): T => {
 	if (laneState.failure === null) return value;
@@ -146,17 +156,22 @@ const stubLane: DatabaseLane = {
 	schema: async () => answer(SNAPSHOT),
 	rows: async (query: RowsQuery) => answer({ ...PAGE, offset: query.offset }),
 	count: async () => answer(COUNT),
-	query: async (request: QueryRequest) =>
-		answer({
+	query: async (request: QueryRequest) => {
+		laneState.started.push(request.runId);
+		await laneState.hold;
+		return answer({
 			...QUERY_RESULT,
 			// Echo the sql back on the first statement so the test can prove the
 			// parsed body reached the lane.
 			statements: QUERY_RESULT.statements.map((statement, index) =>
 				index === 0 ? { ...statement, sql: request.sql } : statement,
 			),
-		}),
-	cancel: async (runId: string) =>
-		answer({ cancelled: runId === "run-live0001" }),
+		});
+	},
+	cancel: async (runId: string) => {
+		laneState.cancelled.push(runId);
+		return answer({ cancelled: runId === "run-live0001" });
+	},
 	refresh: async () => answer(SNAPSHOT),
 	close: async () => undefined,
 };
@@ -188,6 +203,22 @@ const laneBody = async (
 ): Promise<{ code?: string; message?: string }> => {
 	// SAFETY: the lane answers JSON; only the error envelope is read here.
 	return (await response.json()) as { code?: string; message?: string };
+};
+
+/**
+ * Block until the connector reaches a state, yielding a full event-loop turn
+ * between checks so its I/O can make progress. No duration anywhere: the
+ * condition is the thing awaited, and the bound is turns rather than
+ * milliseconds, so a loaded machine waits longer instead of flaking.
+ */
+const until = async (reached: () => boolean): Promise<void> => {
+	for (let turn = 0; turn < 10_000; turn++) {
+		if (reached()) return;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		setImmediate(resolve);
+		await promise;
+	}
+	throw new Error(`the connector never reached ${reached.toString()}`);
 };
 
 describe("studio database routes", () => {
@@ -434,6 +465,43 @@ describe("studio sql console routes", () => {
 		expect(body.statements).toHaveLength(2);
 		// The parsed body reached the lane, so the whole request did.
 		expect(body.statements[0]?.sql).toBe("select 1 as n;\nselect 2 as n");
+	});
+
+	/**
+	 * Losing the client cancels the run; answering it does not.
+	 *
+	 * Both halves matter, and the first version of this route got the first
+	 * one wrong in the quietest possible way: it listened on the REQUEST, and
+	 * an `IncomingMessage` has already emitted `close` by the time the body
+	 * has been read — so the listener never fired and an abandoned run kept
+	 * its statement on the server. Nothing else in this file can see that,
+	 * because every other case lets the response finish.
+	 */
+	it("cancels a run the client abandoned, and only that one", async () => {
+		const kept = await post("/query", {
+			sql: "select 1",
+			runId: "run-kept0001",
+		});
+		expect(kept.status).toBe(200);
+		expect(laneState.cancelled).not.toContain("run-kept0001");
+
+		const held = Promise.withResolvers<void>();
+		laneState.hold = held.promise;
+		const controller = new AbortController();
+		const dropped = post(
+			"/query",
+			{ sql: "select 1", runId: "run-dropped1" },
+			{ signal: controller.signal },
+		).catch(() => undefined);
+
+		// Abort only once the run is genuinely in flight, so the cancel has
+		// something to reach.
+		await until(() => laneState.started.includes("run-dropped1"));
+		controller.abort();
+		await until(() => laneState.cancelled.includes("run-dropped1"));
+
+		held.resolve();
+		await dropped;
 	});
 
 	it("answers the cancel route from the lane's run map", async () => {
