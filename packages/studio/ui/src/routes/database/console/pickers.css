@@ -1,0 +1,53 @@
+/*
+ * The pickers borrow the command palette's shell (`.studio-palette*` in
+ * styles/studio.css) so the two surfaces drive identically. Only the row's
+ * two-line shape, the hint strip and the save dialog's footer are new, which
+ * is why they live here rather than in the shared sheet.
+ */
+.studio-picker__row {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+/*
+ * `align-items: flex-start` sizes both lines to their content, so the
+ * `max-width` is what bounds them back to the row and lets the ellipsis land.
+ */
+.studio-picker__label {
+	max-width: 100%;
+	overflow: hidden;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: var(--senly-text-sm, 0.75rem);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/*
+ * Muted against the palette's resting row and against its active row: 6.3:1
+ * and 5.5:1 light, 6.9:1 and 5.6:1 dark, so the de-emphasis never costs
+ * legibility on either surface a row can be painted on.
+ */
+.studio-picker__meta {
+	max-width: 100%;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.studio-picker__hint {
+	margin: 0;
+	padding: 8px 16px;
+	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.studio-picker__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 16px;
+}

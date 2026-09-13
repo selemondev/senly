@@ -31,6 +31,7 @@ import {
 import { useConnection } from "../../../shell/connection";
 import { useDatabaseClient } from "../client";
 import { consoleScopeKey, useSqlDraft } from "./draft";
+import { ConsolePickers } from "./pickers";
 import { QueryResults } from "./results";
 import { shareableSearch } from "./search";
 
@@ -192,7 +193,7 @@ export const SqlConsolePage = (): ReactElement => {
 					<Square size={14} aria-hidden="true" />
 					Cancel
 				</Button>
-				{/* Tasks 10-12 mount the history and saved-query pickers here. */}
+				<ConsolePickers sql={sql} onLoad={setSql} runner={runner} />
 				<Button
 					size="sm"
 					variant="ghost"
