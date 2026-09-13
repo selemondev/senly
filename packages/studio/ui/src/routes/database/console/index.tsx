@@ -92,6 +92,13 @@ export const SqlConsolePage = (): ReactElement => {
 		window.localStorage.setItem(splitSlot(scope), String(editorHeight));
 	}, [editorHeight, scope]);
 
+	// `runner.mutate` rather than `runner`: the hook returns a fresh result
+	// object every render, so depending on it would rebuild these callbacks
+	// on every keystroke and make the editor reassign its handler ref each
+	// time. `mutate` is stable for the mutation's life.
+	const runMutate = runner.mutate;
+	const cancelMutate = canceller.mutate;
+
 	const run = useCallback(
 		(text: string): void => {
 			const trimmed = text.trim();
@@ -100,15 +107,15 @@ export const SqlConsolePage = (): ReactElement => {
 			runIdRef.current = runId;
 			// No timeout or row limit is sent: the lane's defaults are the
 			// policy, and a knob here would be a second one.
-			runner.mutate({ sql: trimmed, runId });
+			runMutate({ sql: trimmed, runId });
 		},
-		[runner],
+		[runMutate],
 	);
 
 	const cancel = useCallback((): void => {
 		if (runIdRef.current === "") return;
-		canceller.mutate(runIdRef.current);
-	}, [canceller]);
+		cancelMutate(runIdRef.current);
+	}, [cancelMutate]);
 
 	const share = useCallback((): void => {
 		const target = shareableSearch(sql);
