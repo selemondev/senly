@@ -12,6 +12,42 @@
 
 **Reference:** [data-peek](https://github.com/Rohithgilla12/data-peek), the experience bar the spec names at line 572. MIT, `Copyright (c) 2024 Rohith Gilla` (`LICENSE.md:1-3`; the commercial clause in that file binds pre-built binaries, not source — its `package.json` says `ISC`, a contradiction, and both are permissive). Every lifted function carries a comment naming the source file and that copyright line.
 
+## As-built corrections (2026-09-13)
+
+This plan is the record of what was _asked for_, and it is left standing as
+that. Six statements below it are nonetheless wrong about the code that
+shipped: four are places where the implementer departed from the brief and was
+right to — one of those a code block that could not have passed the tests this
+phase ended up pinning — and two were simply false when they were written.
+They are corrected here rather than edited away in place, so that the
+departure stays visible as a departure — a task brief silently rewritten to
+match its output would read as though the plan had been followed exactly, and
+the next reader would lose the reason the code won. Where a statement below
+contradicts a task brief further down, this section is the accurate one.
+
+| Plan says                                                                                                                                                              | Shipped code                                                                                                                                                                | Why the code won                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `encodeCell`'s `Buffer.from` base64 "moves verbatim" because oxlint does not flag it (Server-slice note 1; Task 2's "moving `read.ts:168-205` verbatim")               | `cells.ts` base64s through a chunked `Uint8Array` + `btoa` (`toBase64`, 8 KiB chunks)                                                                                       | The repo's `oxlint.config.ts` bans `Buffer` under `packages/**/src` at error level, which this plan's own Decision 3 records, and that decision already said the extraction would use `Uint8Array`. "Moves verbatim" contradicted both; moving the call would have carried a banned global into a new file. Chunking exists because `String.fromCharCode(...bytes)` blows the argument limit on a large `bytea`.                                                                                        |
+| Tasks 7, 8 and 9 append to `console/console.css` under a `/* Tasks 7-9 append below */` marker                                                                         | Three co-located files: `console/results.css`, `console/explain-tree.css`, `console/export-menu.css`. `console.css` keeps only the page shell, and carries no append marker | One 400-line stylesheet appended to by three tasks is a merge conflict per task and gives no clue which rules belong to which component. Each stylesheet now sits beside the component that imports it, which is the convention the rest of `ui/src` already follows.                                                                                                                                                                                                                                   |
+| `uniqueColumnNames` is produced by `console/results-view.ts` (Task 7's Interfaces, and Task 9's consumes list)                                                         | `console/columns.ts`, which exports nothing else; `results-view.ts` (`consoleGridColumns`) and `export.ts` (`toCsv`, `toTsv`, `toJson`) both import it from there           | The grid and all three export formats have to agree on one header row. Exporting it from `results-view.ts` would have made the export path import the results view — a module it otherwise shares nothing with — so the shared definition got a module of its own.                                                                                                                                                                                                                                      |
+| `uniqueColumnNames` tracks taken names in a `Record<string, true>` (Task 7's code block)                                                                               | A `Set<string>` (`taken`, in `columns.ts`)                                                                                                                                  | On a plain object, `select 1 as "__proto__"` writes through the inherited setter, so the name never reads back as taken and the function hands out exactly the collision it exists to stop. This phase's tests pin that case (`sql-export.test.ts`, "numbers a repeated \_\_proto\_\_"), and the `Record` version cannot pass them.                                                                                                                                                                     |
+| "`\r` … never lands inside `sql`" (the splitter's CRLF note)                                                                                                           | Interior CR survives: `splitStatements("select\r\n1")` returns `"select\r\n1"`                                                                                              | Nothing departed here — the sentence was false when written. A statement is one `sql.slice(start, end)` of the original document, so only boundary whitespace is trimmed. Corrected in place in that section; the plan's `isSpace` code block, which lists `\r`, was always right.                                                                                                                                                                                                                      |
+| "A driver message never crosses the wire… the caller gets a fixed sentence — the discipline `lanes/database/errors.ts` already applies to reads." (Global Constraints) | `toDatabaseError` (`lanes/database/errors.ts`) puts the driver's **first message line** on the wire — `raw.split("\n")[0]` — and drops everything after the first newline   | The database lane never had the fixed-sentence discipline this constraint credits it with; that is the _domain_ lane's rule. The console kept the primary line deliberately: `cannot execute INSERT in a read-only transaction`, or a syntax error's own wording, is what makes the failure actionable for a caller who wrote the SQL. `DETAIL`, `HINT`, position markers and stacks are what get stripped. The spec's design section now states this per-lane policy in full; read it there, not here. |
+
+One further difference is not an error in this plan but an addition after it.
+The Global Constraints below say the fence is `begin read only` in Postgres,
+which is what was asked for and what Task 2 built. Security review then found
+it insufficient on its own: the pool belongs to the developer's application,
+so a connection can arrive already inside a transaction the lane did not
+open, where `begin read only` nests — Postgres warns and applies nothing —
+and the closing `commit` would end the app's transaction. Every path that
+opens a transaction now probes `transaction_timestamp() =
+statement_timestamp()` before `begin` and refuses an inherited connection
+without writing to it (`lanes/database/executor.ts`,
+`OWN_TRANSACTION_COLUMN` and `inheritedTransaction`; commit `89c7003`). The
+spec's As-built block carries the full reasoning, including the two checks
+that were tried and disproved against real Postgres.
+
 ## Global Constraints
 
 - **Read-only this phase.** The console runs `SELECT` and `EXPLAIN`. The fence is `begin read only` in Postgres (`packages/studio/src/lanes/database/executor.ts:131-161`), not keyword matching — the classifier exists so the refusal message can name the statement, and it is never the security boundary. DML and DDL are a named follow-up phase with their own spec; the spec's "DML allowed with per-statement confirmation" (`:589`) is deliberately deferred.
@@ -263,7 +299,12 @@ syntax error, and the lane maps it to `query_failed`; inventing a recovery point
 would only move the error somewhere the user did not type.
 
 CRLF: `\r` is whitespace, so it is trimmed off statement boundaries and never
-lands inside `sql`; only `\n` advances the line counter.
+begins or ends a `sql` slice; only `\n` advances the line counter. An
+_interior_ `\r` does survive, because a statement is emitted as one
+`sql.slice(start, end)` of the original document rather than rebuilt from its
+tokens: `splitStatements("select\r\n1")` returns `"select\r\n1"`, CR included.
+Nothing downstream cares — Postgres treats it as whitespace, and the editor's
+underlining works off the line numbers, not the slice.
 
 **How `WITH … UPDATE` is detected**
 

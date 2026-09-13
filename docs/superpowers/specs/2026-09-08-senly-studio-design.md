@@ -624,6 +624,12 @@ Core (Phases 7-8):
   failure. `set local` reverts with the transaction, so a pooled
   connection handed back to the app carries no leftover budget, and the
   read-only fence is enforced by Postgres itself, not by string matching.
+  Since `89c7003` the unit opens with one statement more: the connection is
+  probed for a transaction the lane did not open and refused if it finds
+  one, before any `begin` is sent (`OWN_TRANSACTION_COLUMN`,
+  `inheritedTransaction`). That guard is not the console's alone — `readOnly`
+  wraps every driver shape `resolveSqlExecutor` recognises, so the explorer's
+  reads carry it too; the console block below carries the reasoning.
 - **Introspection** is one pass over `pg_catalog` per capture: columns
   (type, length, nullability, default, generated, enum members), primary
   keys, foreign keys (with on-delete/on-update), indexes, and `reltuples`
@@ -690,17 +696,52 @@ transaction` or a syntax error's own wording is the only text that makes
 rowLimit? }` and answers a `QueryResult` of per-statement results;
   `POST /api/studio/database/cancel` takes `{ runId }` and answers
   `{ cancelled }` — `false` for a late click on a finished run, which is not
-  an error. Both are token- and origin-guarded like every other route, and
-  both run through the same `begin read only` → `set local
-statement_timeout` → statement → `commit` unit the explorer's reads use.
-  Read-only is enforced by Postgres, never by string matching. A run is one
-  transaction, so a failure at statement 3 of 5 rolls back 1 and 2 and never
-  sends 4 and 5: there are no partial results.
-- **Bounded three ways before anything runs**: `QUERY_SQL_MAX_CHARS`
-  (100 000) on the document, `QUERY_STATEMENTS_MAX` (10) on the split, and
-  `QUERY_ROWS_MAX` (500) on each statement's rows, with `truncated` saying so
-  rather than a silently short answer. The timeout is the caller's up to
+  an error. Both are token- and origin-guarded like every other route. The
+  run goes through the same `begin read only` → `set local
+statement_timeout` → statement → `commit` unit the explorer's reads use;
+  `/cancel` opens no transaction of its own — it aborts the run's own
+  controller, and the `pg_cancel_backend` that follows runs as one statement
+  on a second connection. Read-only is enforced by Postgres, never by string
+  matching. A run is one transaction, so a failure at statement 3 of 5 rolls
+  back 1 and 2 and never sends 4 and 5: there are no partial results. The
+  fence is not `begin read only` alone: because the pool belongs to the
+  developer's own application, a connection can arrive already inside a
+  transaction the lane did not open, and there `begin read only` would
+  nest — Postgres warns and applies nothing — while the closing `commit`
+  would end the app's transaction and commit work that is not the lane's. So
+  every path that opens a transaction probes `transaction_timestamp() =
+statement_timestamp()` _before_ `begin`, which is true exactly when nothing
+  was open before that statement, and refuses an inherited connection
+  without having written to it at all. An unreadable answer counts as
+  inherited: a boundary that cannot be read is not one. The residual is a
+  missed detection, never a false refusal, and it needs the app's `begin` and
+  the probe to land on the same microsecond across two round trips.
+- **Bounded four ways**: `QUERY_SQL_MAX_CHARS` (100 000) on the document and
+  `QUERY_STATEMENTS_MAX` (10) on the split are refused before anything is
+  sent; `QUERY_ROWS_MAX` (500) is clamped off the request before the run and
+  enforced by the cursor's own `fetch forward`; `QUERY_BYTES_MAX`
+  (8 MiB) is spent as the run proceeds. `truncated` says so rather than
+  leaving a silently short answer. The timeout is the caller's up to
   `QUERY_TIMEOUT_MS_MAX` (30s), defaulting to 10s.
+- **A result's bytes are bounded, not just its rows.** The row cap alone left
+  the size of a result open: one statement returning 500 rows of multi-MB
+  `jsonb` or `bytea` — an audit-log table is the ordinary case — is fast
+  enough that `statement_timeout` never fires and small enough that the row
+  cap never trips, yet it buffers every cell inside the connector, which runs
+  in the developer's own app process. So one `QUERY_BYTES_MAX` ledger of
+  8 MiB is created per run and spent across the whole document — not per
+  statement and not per cell, because the connector holds every statement's
+  rows at once and serializes them as one body. It covers both formats: rows
+  pages, the text-format EXPLAIN that has no row cap of its own, and a
+  `format json` plan, which is priced before `parseExplainJson` normalizes
+  it. Rows are priced from the driver's own values before anything is
+  encoded — `cellCost` sizes a `bytea` by `byteLength` arithmetic rather than
+  base64-encoding it to find out — so a row that does not fit is never built:
+  there is no base64 inflation at 4/3, no intermediate binary string and
+  nothing for `JSON.stringify` to copy. A statement stopped this way reports
+  `truncated: true` with `truncatedBy: "bytes"`, against `"rows"` for the
+  cap, because the two are fixed by different edits: a smaller `rowLimit`
+  versus a narrower projection.
 - **SELECT and EXPLAIN only, this phase.** A statement classified `write` is
   refused as `write_statement` (403) naming its kind and index, before the
   transaction opens — and so are a locking read and `SELECT … INTO`, which
@@ -717,17 +758,38 @@ statement_timeout` → statement → `commit` unit the explorer's reads use.
   the client cancels the run too: the signal is the _response_ closing with
   `writableFinished` false, not the request, which has already closed by the
   time the body is read.
-- **The statement splitter is dialect-aware**, handling dollar-quoted
-  strings, comments and routine bodies rather than splitting on `;` —
-  lifted, with attribution, from data-peek's `sql-parser.ts` (MIT © 2024
-  Rohith Gilla).
+- **The statement splitter is dialect-aware**, handling dollar-quoted strings,
+  single- and double-quoted literals, `E'…'` escape strings and both comment
+  forms rather than splitting on `;` — lifted, with attribution, from
+  data-peek's `sql-parser.ts` (MIT © 2024 Rohith Gilla). It carries no depth
+  machine for routine bodies: the body of a `CREATE FUNCTION` reaches the
+  splitter either dollar-quoted or as a string literal, and both are already
+  opaque to it. The one form that is not — a PG14 `BEGIN ATOMIC … END` body,
+  whose interior `;` does split it — can only appear inside `CREATE FUNCTION`
+  or `CREATE PROCEDURE`, so the fragment carrying that keyword classifies as
+  `write`, and a run is refused at its first write statement before a
+  transaction opens. Interior fragments of a multi-statement body can
+  classify as `rows` on their own — `begin atomic select 1; select 2; end`
+  splits three ways, and the middle one reads as a plain `select` — but the
+  refusal is reached at the first fragment, so none of them is ever sent; a
+  body that splits past ten fragments is refused as `too_many_statements`
+  instead, equally before anything runs. An unterminated quote, dollar-quote
+  or block comment consumes the rest of the document and Postgres reports
+  the syntax error, rather than the splitter inventing a recovery point the
+  user did not type.
 - **EXPLAIN ANALYZE is a tree**, parsed from `FORMAT JSON` into
-  `ExplainNode { label, costTotal, rowsPlanned, rowsActual, actualMs, detail,
-children }`, depth-capped at 256 levels, with unrecognised plan lines kept
-  as display detail rather than dropped — so `BUFFERS` output appears without
-  the parser knowing about it. Self-time excludes a materialized CTE branch
-  by `subplanName?.startsWith("CTE ")` and nothing broader, so a scalar
-  InitPlan and a correlated SubPlan are each counted exactly once.
+  `ExplainNode { label, costTotal, rowsPlanned, rowsActual, actualMs,
+parentRelationship, subplanName, detail, children }`, depth-capped at 256
+  levels, with unrecognised plan lines kept as display detail rather than
+  dropped — so `BUFFERS` output appears without the parser knowing about it.
+  Self-time excludes a materialized CTE branch by
+  `subplanName?.startsWith("CTE ")` and nothing broader, so a scalar InitPlan
+  and a correlated SubPlan are each counted exactly once. `subplanName` is in
+  the shape precisely because that rule reads it (`isMaterializedCte`), and
+  because the parser folds it into the node's own `label`;
+  `parentRelationship` is normalized beside it — Postgres reports the pair
+  together, and it is what an `InitPlan`/`Outer`/`Inner` position would be
+  read from — but nothing reads it today, so it is carried, not relied on.
 - **CodeMirror 6, not Monaco.** The spec named Monaco (~line 588); the shell
   is a browser bundle that boots in under two seconds, and Monaco is ~3MB
   plus worker plumbing. The seven editor packages measure 395 KB raw /
@@ -774,8 +836,27 @@ children }`, depth-capped at 256 levels, with unrecognised plan lines kept
   in a POST body the journal never reads.
 - **Out of this phase, by name**: column statistics, watch mode, inline cell
   editing (it needs the write path), the EXPLAIN cost gate the table in
-  section E names, and the "run in transaction" toggle (a run is already one
-  transaction, and it is not the caller's to widen).
+  section E names, the "run in transaction" toggle (a run is already one
+  transaction, and it is not the caller's to widen), and `lock_timeout`. The
+  console bullet above promises "`statement_timeout` + lock timeout set per
+  query"; the run sets only `set local statement_timeout`. Deferred rather
+  than dropped, because `statement_timeout` already bounds a lock wait by the
+  clock — a statement blocked on a lock is cancelled at the same deadline as
+  one blocked on work, so the separate knob changes the error the developer
+  reads, not how long they wait for it. It is worth adding when the write
+  path lands and a blocked `UPDATE` needs to say _why_ it gave up.
+- **Driver-side row buffering stays unbounded, by name and by choice.** The
+  byte budget above bounds what the connector allocates _on top of_ the
+  driver; it does not bound what the driver itself buffers. `fetch forward
+rowLimit + 1` still lands up to 501 `pg` row objects — the cap plus the one
+  row whose existence is how truncation is known — in the developer's app
+  process before the console prices the first one. Bounding that too would
+  mean fetching in small pages with byte accounting between round trips,
+  turning one round trip per statement into N — a deliberate non-choice, not
+  an oversight. What the budget does remove is the multiplication that made
+  the peak several times the payload: base64 at 4/3, plus the full
+  `JSON.stringify` copy, plus the encoded tree held alongside the driver's own
+  rows.
 
 Later (Phase 9 polish):
 
