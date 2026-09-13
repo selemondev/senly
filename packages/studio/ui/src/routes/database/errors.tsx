@@ -95,6 +95,24 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
  */
 export class ConsoleLaneError extends DatabaseLaneError {}
 
+/**
+ * The error a console run hands its results panel.
+ *
+ * A lane error is retyped so the panel reads it as the console's rather than
+ * the explorer's; every other rejection travels as itself. Nothing is
+ * dropped here: a run that failed at the connector — nothing listening, a
+ * stale token, a refused origin, an answer this build cannot read — has no
+ * other surface, because the app-wide mutation toast is off for a run
+ * (`meta.surface` in lib/queries.ts). Answering `null` for those left the
+ * reader looking at the idle sentence after a run that never happened.
+ */
+export const consoleRunError = (error: Error | null): Error | null => {
+	if (error === null) return null;
+	return error instanceof DatabaseLaneError
+		? new ConsoleLaneError(error.code, error.message, error.status)
+		: error;
+};
+
 /** Only where the console's reading of a code differs from the explorer's. */
 const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	invalid_query: {
