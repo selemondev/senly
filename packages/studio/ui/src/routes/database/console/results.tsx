@@ -34,6 +34,7 @@ import {
 	sortColumnIndex,
 	sortRows,
 	statementSummary,
+	truncationBadge,
 	truncationNotice,
 } from "./results-view";
 
@@ -122,45 +123,48 @@ const ResultsBar = ({
 	exportable: boolean;
 	running: boolean;
 	onCancel: () => void;
-}): ReactElement => (
-	<div className="db-toolbar db-console__bar">
-		<span className="db-toolbar__range">{rowCountLabel(statement)}</span>
-		{statement.truncated ? (
-			<Badge variant="outline" className="db-console__cap">
-				capped at {statement.rowCount}
-			</Badge>
-		) : null}
+}): ReactElement => {
+	const badge = truncationBadge(statement);
+	return (
+		<div className="db-toolbar db-console__bar">
+			<span className="db-toolbar__range">{rowCountLabel(statement)}</span>
+			{badge === null ? null : (
+				<Badge variant="outline" className="db-console__cap">
+					{badge}
+				</Badge>
+			)}
 
-		<div className="db-toolbar__spacer" />
+			<div className="db-toolbar__spacer" />
 
-		{running ? <CancelButton onCancel={onCancel} /> : null}
+			{running ? <CancelButton onCancel={onCancel} /> : null}
 
-		{/* The rows handed over are the ones on screen, client sort included,
-		    so the file matches what the reader is looking at. */}
-		<ConsoleExportMenu
-			source={{ columns: statement.columns, rows }}
-			truncated={statement.truncated}
-			disabled={!exportable}
-		/>
+			{/* The rows handed over are the ones on screen, client sort included,
+			    so the file matches what the reader is looking at. */}
+			<ConsoleExportMenu
+				source={{ columns: statement.columns, rows }}
+				truncated={statement.truncated}
+				disabled={!exportable}
+			/>
 
-		<span
-			className="db-toolbar__took"
-			title="Time this statement spent in the lane"
-		>
-			{Math.round(statement.tookMs)}ms
-		</span>
-		{/* One statement's total restates its own time; only a multi-statement
-		    run has a second number worth printing. */}
-		{statementCount > 1 ? (
 			<span
 				className="db-toolbar__took"
-				title="Time the whole run spent in the lane"
+				title="Time this statement spent in the lane"
 			>
-				{Math.round(totalMs)}ms total
+				{Math.round(statement.tookMs)}ms
 			</span>
-		) : null}
-	</div>
-);
+			{/* One statement's total restates its own time; only a multi-statement
+			    run has a second number worth printing. */}
+			{statementCount > 1 ? (
+				<span
+					className="db-toolbar__took"
+					title="Time the whole run spent in the lane"
+				>
+					{Math.round(totalMs)}ms total
+				</span>
+			) : null}
+		</div>
+	);
+};
 
 const StatementPanel = ({
 	statement,

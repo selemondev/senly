@@ -224,9 +224,11 @@ describe("rowCountLabel", () => {
 	it("never prints a capped count as a plain total", () => {
 		// The cap bit; 500 is where the console stopped reading, not the size
 		// of the result, and the label may not claim otherwise.
-		expect(rowCountLabel(statement({ rowCount: 500, truncated: true }))).toBe(
-			"500+ rows",
-		);
+		expect(
+			rowCountLabel(
+				statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
+			),
+		).toBe("500+ rows");
 	});
 });
 
@@ -237,7 +239,7 @@ describe("truncationNotice", () => {
 
 	it("says the number is a cap, not a size", () => {
 		const notice = truncationNotice(
-			statement({ rowCount: 500, truncated: true }),
+			statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
 			false,
 		);
 		expect(notice).toContain("first 500 rows");
@@ -246,10 +248,22 @@ describe("truncationNotice", () => {
 
 	it("warns that a client sort only reorders the rows it has", () => {
 		const notice = truncationNotice(
-			statement({ rowCount: 500, truncated: true }),
+			statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
 			true,
 		);
 		expect(notice).toContain("reorders only these 500 rows");
+	});
+
+	// The warning is about the page, not about a row count: the budget stops a
+	// statement at the bytes it spent, and naming rows here is what makes a
+	// size limit read as a row cap.
+	it("warns about a sorted page the budget stopped without counting rows", () => {
+		const notice = truncationNotice(
+			statement({ rowCount: 20, truncated: true, truncatedBy: "bytes" }),
+			true,
+		);
+		expect(notice).toContain("reorders only what is on this page");
+		expect(notice).not.toContain("20 rows");
 	});
 });
 
