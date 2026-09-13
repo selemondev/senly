@@ -205,9 +205,15 @@ const SaveDialog = ({
 }) => {
 	const [name, setName] = useState(suggestion);
 
+	// The seed is read through a ref so only *opening* the dialog can set the
+	// field. `suggestion` is derived from the editor's document, which the
+	// parent recomputes on every keystroke; as an effect dependency it would
+	// be one non-modal surface away from overwriting a name mid-typing.
+	const suggestionRef = useRef(suggestion);
+	suggestionRef.current = suggestion;
 	useEffect(() => {
-		if (open) setName(suggestion);
-	}, [open, suggestion]);
+		if (open) setName(suggestionRef.current);
+	}, [open]);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
