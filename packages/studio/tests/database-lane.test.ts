@@ -816,6 +816,34 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	});
 
 	/**
+	 * A plan past the cap is reachable from a document the wire accepts: 300
+	 * nested scalar subqueries are ~15.5k characters against a 100k limit, and
+	 * postgres answers them with a 601-level plan — two nodes per level, an
+	 * InitPlan and the subquery scan that reads it. `offset 0` on each level is
+	 * what stops the planner flattening them back into one `Result`.
+	 */
+	it("refuses a real plan nested past the depth it reads", async () => {
+		let nested = "select 1 as c";
+		for (let level = 0; level < 300; level += 1) {
+			nested = `select (select c from (${nested} offset 0) t${level} limit 1) as c`;
+		}
+
+		const error = await rejection(() =>
+			run({ sql: `explain (format json) ${nested}`, timeoutMs: 30_000 }),
+		);
+
+		// The message, not just the code: a depth refusal is wire-identical to
+		// any other statement failure — `query_failed` with a location — so a
+		// test that pinned the code alone would pass for a lane that had
+		// started refusing every EXPLAIN. The tree test above is the control
+		// for that. What this rules out is the old answer: HTTP 200 carrying
+		// the raw plan object as a single grid cell.
+		expect(error.code).toBe("query_failed");
+		expect(error.message).toContain("nests deeper than the console reads");
+		expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
+	});
+
+	/**
 	 * The `runId` -> run map is what makes `/cancel` addressable, and its whole
 	 * safety property is that an entry never outlives its run: postgres reuses
 	 * backend pids, so a late click against a stale entry would signal whatever
