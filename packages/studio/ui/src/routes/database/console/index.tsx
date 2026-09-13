@@ -23,7 +23,6 @@ import {
 } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactElement } from "react";
 
-import { DatabaseLaneError } from "../../../lib/database-client";
 import {
 	useCancelQuery,
 	useRunQuery,
@@ -31,7 +30,7 @@ import {
 } from "../../../lib/queries";
 import { useConnection } from "../../../shell/connection";
 import { useDatabaseClient } from "../client";
-import { ConsoleLaneError } from "../errors";
+import { consoleRunError } from "../errors";
 import { consoleScopeKey, seedScoped, useSqlDraft } from "./draft";
 import type { Scoped } from "./draft";
 import { ConsolePickers } from "./pickers";
@@ -251,18 +250,9 @@ export const SqlConsolePage = (): ReactElement => {
 	);
 
 	// `QueryResults` hands the panel this error and nothing else, so which
-	// surface refused the run rides on the error's own type.
-	const error = useMemo(
-		() =>
-			runner.error instanceof DatabaseLaneError
-				? new ConsoleLaneError(
-						runner.error.code,
-						runner.error.message,
-						runner.error.status,
-					)
-				: null,
-		[runner.error],
-	);
+	// surface refused the run rides on the error's own type — see
+	// `consoleRunError`.
+	const error = useMemo(() => consoleRunError(runner.error), [runner.error]);
 
 	return (
 		<div
