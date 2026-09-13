@@ -42,6 +42,18 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "The database rejected the query",
 		body: "The statement reached the database and came back as an error. The message below is the database's own.",
 	},
+	too_many_statements: {
+		title: "Too many statements in one run",
+		body: "The console runs a bounded number of statements per run, so one pasted file cannot hold a connection for minutes. Split the document and run it in parts.",
+	},
+	write_statement: {
+		title: "The console runs SELECT and EXPLAIN only",
+		body: "This statement is neither, so it was refused before anything was sent. The connection behind the console is a read-only transaction, which would have refused it too.",
+	},
+	cancelled: {
+		title: "Run cancelled",
+		body: "The run stopped because it was cancelled, or because the page closed the socket it was running on. Nothing partial was left behind: the run is one read-only transaction.",
+	},
 };
 
 /** The `database` values that keep raw reads possible, as passed to createSenly. */

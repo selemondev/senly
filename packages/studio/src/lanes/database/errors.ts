@@ -3,15 +3,26 @@
  * {@link DatabaseErrorCode}; driver failures are translated here so a postgres
  * stack never reaches the wire.
  */
-import type { DatabaseErrorCode } from "./contract";
+import type { DatabaseErrorCode, StatementLocation } from "./contract";
 
 export class StudioDatabaseError extends Error {
 	readonly code: DatabaseErrorCode;
+	/**
+	 * Which statement of a console run this failure belongs to, when it belongs
+	 * to one. The wire carries it so the editor can underline the statement
+	 * instead of the whole document; a lane read never sets it.
+	 */
+	readonly statement: StatementLocation | null;
 
-	constructor(code: DatabaseErrorCode, message: string) {
+	constructor(
+		code: DatabaseErrorCode,
+		message: string,
+		statement: StatementLocation | null = null,
+	) {
 		super(message);
 		this.name = "StudioDatabaseError";
 		this.code = code;
+		this.statement = statement;
 	}
 }
 
@@ -25,6 +36,13 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	invalid_query: 400,
 	timeout: 504,
 	query_failed: 400,
+	too_many_statements: 400,
+	// Not 400: the request is well-formed and the lane understood it exactly.
+	// It is refused because the console is read-only this phase.
+	write_statement: 403,
+	// nginx's "client closed request". The caller asked for this outcome, so it
+	// is reported rather than dressed up as a server failure.
+	cancelled: 499,
 };
 
 /** Postgres `query_canceled` — what a blown `statement_timeout` reports. */
