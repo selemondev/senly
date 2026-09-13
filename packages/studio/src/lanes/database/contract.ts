@@ -177,6 +177,104 @@ export const rowCountSchema = z.object({
 export type RowCount = z.infer<typeof rowCountSchema>;
 
 /**
+ * The SQL console (Layer B, phase 8). Read-only this phase: the console runs
+ * SELECT and EXPLAIN, and the fence is postgres' own `begin read only` on a
+ * pinned connection (`executor.ts`), not the keyword check in `run.ts`.
+ */
+export const QUERY_SQL_MAX_CHARS = 100_000;
+export const QUERY_STATEMENTS_MAX = 10;
+export const QUERY_ROWS_MAX = 500;
+export const QUERY_TIMEOUT_MS_DEFAULT = 10_000;
+export const QUERY_TIMEOUT_MS_MAX = 30_000;
+
+export const queryRequestSchema = z.object({
+	sql: z.string().min(1).max(QUERY_SQL_MAX_CHARS),
+	/**
+	 * The caller's id for this run, and the only handle `/cancel` has. The
+	 * client generates it; the lane refuses a second run under the same id
+	 * while the first is in flight.
+	 */
+	runId: z.string().min(8).max(64),
+	timeoutMs: z.number().int().positive().max(QUERY_TIMEOUT_MS_MAX).optional(),
+	rowLimit: z.number().int().positive().max(QUERY_ROWS_MAX).optional(),
+});
+export type QueryRequest = z.infer<typeof queryRequestSchema>;
+
+export const cancelRequestSchema = z.object({
+	runId: z.string().min(8).max(64),
+});
+export type CancelRequest = z.infer<typeof cancelRequestSchema>;
+
+/** `false` when the run had already finished — a late click, not an error. */
+export const cancelResultSchema = z.object({ cancelled: z.boolean() });
+export type CancelResult = z.infer<typeof cancelResultSchema>;
+
+/**
+ * What a statement produced. `empty` is a comment-only statement: it is kept in
+ * the results so the indexes line up with the document, and it is never sent to
+ * the database. `explain` carries its plan as the single cell of a single row
+ * (`columns: ["plan"]`), already normalized into {@link ExplainNode}s.
+ */
+export const statementKindSchema = z.enum(["rows", "explain", "empty"]);
+export type StatementKind = z.infer<typeof statementKindSchema>;
+
+/** Where a statement sits in the document the caller submitted, 1-based lines. */
+export const statementLocationSchema = z.object({
+	index: z.number().int().nonnegative(),
+	startLine: z.number().int().positive(),
+	endLine: z.number().int().positive(),
+});
+export type StatementLocation = z.infer<typeof statementLocationSchema>;
+
+export const statementResultSchema = statementLocationSchema.extend({
+	sql: z.string(),
+	kind: statementKindSchema,
+	columns: z.array(z.string()),
+	rows: z.array(z.array(cellValueSchema)),
+	/** Rows in this payload — the capped count when `truncated`. */
+	rowCount: z.number().int().nonnegative(),
+	truncated: z.boolean(),
+	tookMs: z.number().nonnegative(),
+});
+export type StatementResult = z.infer<typeof statementResultSchema>;
+
+export const queryResultSchema = z.object({
+	statements: z.array(statementResultSchema),
+	totalMs: z.number().nonnegative(),
+});
+export type QueryResult = z.infer<typeof queryResultSchema>;
+
+/**
+ * One node of a postgres plan, normalized so the UI never reads postgres' own
+ * key names. `actualMs` is inclusive wall time already multiplied by loops;
+ * `rowsPlanned`/`rowsActual` stay per-loop as postgres reports them. Every
+ * measured field is null for a plan taken without ANALYZE.
+ */
+export type ExplainNode = {
+	/** e.g. `Seq Scan on customers`, `Index Scan using customers_pkey on customers`. */
+	label: string;
+	costTotal: number | null;
+	rowsPlanned: number | null;
+	rowsActual: number | null;
+	actualMs: number | null;
+	/** Display lines: `Filter: …`, `Buffers: shared hit=…`, `Loops: …`. */
+	detail: string[];
+	children: ExplainNode[];
+};
+
+export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
+	z.object({
+		label: z.string(),
+		costTotal: z.number().nullable(),
+		rowsPlanned: z.number().nullable(),
+		rowsActual: z.number().nullable(),
+		actualMs: z.number().nullable(),
+		detail: z.array(z.string()),
+		children: z.array(explainNodeSchema),
+	}),
+);
+
+/**
  * Errors the lane reports with a stable code so the UI can explain them
  * instead of showing a raw driver message:
  * - `no_sql_access`: the app passed an adapter factory, so no driver survives
@@ -185,6 +283,13 @@ export type RowCount = z.infer<typeof rowCountSchema>;
  * - `unknown_table` / `unknown_column`: identifier not in the snapshot.
  * - `timeout`: the statement exceeded the lane's timeout.
  * - `query_failed`: the database rejected the query.
+ * - `too_many_statements`: the console document holds more statements than one
+ *   run may carry.
+ * - `write_statement`: the console runs SELECT and EXPLAIN only this phase, and
+ *   this statement is neither. The refusal happens before the statement is
+ *   sent; the fence behind it is postgres' own `begin read only`.
+ * - `cancelled`: the caller cancelled this run through `/cancel`, or closed the
+ *   socket it was running on.
  */
 export const databaseErrorCodeSchema = z.enum([
 	"no_sql_access",
@@ -194,12 +299,20 @@ export const databaseErrorCodeSchema = z.enum([
 	"invalid_query",
 	"timeout",
 	"query_failed",
+	"too_many_statements",
+	"write_statement",
+	"cancelled",
 ]);
 export type DatabaseErrorCode = z.infer<typeof databaseErrorCodeSchema>;
 
 export const databaseErrorSchema = z.object({
 	code: databaseErrorCodeSchema,
 	message: z.string(),
+	/**
+	 * Which statement of a console run failed, when the failure belongs to one.
+	 * The editor underlines this range; no other lane populates it.
+	 */
+	statement: statementLocationSchema.optional(),
 });
 export type DatabaseErrorBody = z.infer<typeof databaseErrorSchema>;
 
