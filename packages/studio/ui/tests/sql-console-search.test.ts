@@ -10,6 +10,7 @@ import type { DraftStore } from "../src/routes/database/console/draft";
 import {
 	consoleScopeKey,
 	readDraft,
+	seedScoped,
 	writeDraft,
 } from "../src/routes/database/console/draft";
 import {
@@ -97,6 +98,41 @@ describe("the console draft", () => {
 		writeDraft(store, billing, "select * from invoices");
 		expect(readDraft(store, shop)).toBe("select * from orders");
 		expect(readDraft(store, billing)).toBe("select * from invoices");
+	});
+
+	/**
+	 * `SessionProvider` re-pairs without a reload, so the console can watch
+	 * its scope flip to another app while it is mounted holding the first
+	 * app's draft.
+	 */
+	it("re-seeds from the new app's slot when a re-pair swaps the scope", () => {
+		const store = memoryStore();
+		const shop = consoleScopeKey(handshake("shop"));
+		const billing = consoleScopeKey(handshake("billing"));
+		writeDraft(store, shop, "select * from orders");
+		writeDraft(store, billing, "select * from invoices");
+
+		const held = { scope: shop, value: readDraft(store, shop) };
+		const reseeded = seedScoped(held, billing, (key) => readDraft(store, key));
+
+		expect(reseeded.value).toBe("select * from invoices");
+		// The pair moves together, so the debounced writer cannot file the
+		// text it is holding under the other app's key.
+		writeDraft(store, reseeded.scope, reseeded.value);
+		expect(readDraft(store, shop)).toBe("select * from orders");
+	});
+
+	it("leaves a draft alone while the scope stands still", () => {
+		const store = memoryStore();
+		const shop = consoleScopeKey(handshake("shop"));
+		writeDraft(store, shop, "select * from orders");
+
+		// Mid-typing: what the reader has typed is ahead of the slot, and a
+		// re-seed on every render would drop it back to the stored draft.
+		const typing = { scope: shop, value: "select * from orders where id" };
+		expect(seedScoped(typing, shop, (key) => readDraft(store, key))).toBe(
+			typing,
+		);
 	});
 });
 
