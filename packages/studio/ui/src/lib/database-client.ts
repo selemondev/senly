@@ -1,16 +1,22 @@
 import type * as z from "zod";
 
 import {
+	cancelResultSchema,
 	DATABASE_LANE_BASE,
 	databaseErrorSchema,
 	encodeRowsQuery,
+	queryRequestSchema,
+	queryResultSchema,
 	rowCountSchema,
 	rowsPageSchema,
 	schemaSnapshotSchema,
 	UNARY_OPERATORS,
 } from "../../../src/lanes/database/contract";
 import type {
+	CancelResult,
 	DatabaseErrorCode,
+	QueryRequest,
+	QueryResult,
 	RowCount,
 	RowsPage,
 	RowsQuery,
@@ -54,6 +60,10 @@ export type DatabaseClient = {
 	fetchRows(query: RowsQuery, signal?: AbortSignal): Promise<RowsPage>;
 	/** Exact count for the query's table and filters; paging is irrelevant. */
 	fetchRowCount(query: RowsQuery, signal?: AbortSignal): Promise<RowCount>;
+	/** SELECT and EXPLAIN only; the lane's transaction is what enforces that. */
+	runQuery(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;
+	/** Asks the connector to cancel the run it is holding under this id. */
+	cancelQuery(runId: string, signal?: AbortSignal): Promise<CancelResult>;
 };
 
 /**
@@ -71,6 +81,19 @@ const encodeCountQuery = (query: RowsQuery): string => {
 		params.append("filter", `${filter.column}:${filter.operator}:${value}`);
 	}
 	return params.toString();
+};
+
+/**
+ * A 403 is the origin gate unless it carries the lane's own envelope: the
+ * console's `write_statement` is a 403 too, and the two need different
+ * recovery screens.
+ */
+const isLaneError = async (response: Response): Promise<boolean> => {
+	try {
+		return databaseErrorSchema.safeParse(await response.json()).success;
+	} catch {
+		return false;
+	}
 };
 
 export const createDatabaseClient = (
@@ -155,6 +178,65 @@ export const createDatabaseClient = (
 		return parsed.data;
 	};
 
+	const post = async <T>(
+		path: string,
+		body: unknown,
+		schema: z.ZodType<T>,
+		signal: AbortSignal | undefined,
+	): Promise<T> => {
+		let response: Response;
+		try {
+			response = await fetch(`${client.baseUrl}${path}`, {
+				method: "POST",
+				headers: {
+					"x-studio-token": pairing.token,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(body),
+				signal,
+			});
+		} catch (error) {
+			if (error instanceof DOMException && error.name === "AbortError")
+				throw error;
+			throw new ConnectorError(
+				"unreachable",
+				`No connector answered at ${client.target}.`,
+			);
+		}
+
+		// The dev proxy answers 599 when the connector refused the connection.
+		if (import.meta.env.DEV && response.status === 599) {
+			throw new ConnectorError(
+				"unreachable",
+				`No connector answered at ${client.target}.`,
+			);
+		}
+		if (response.status === 401) {
+			throw new ConnectorError(
+				"unauthorized",
+				"The connector rejected the pairing token.",
+				401,
+			);
+		}
+		if (response.status === 403 && !(await isLaneError(response.clone()))) {
+			throw new ConnectorError(
+				"forbidden",
+				"The connector rejected this page's origin.",
+				403,
+			);
+		}
+		if (!response.ok) return laneError(response, path);
+
+		const parsed = schema.safeParse(await response.json());
+		if (!parsed.success) {
+			throw new ConnectorError(
+				"protocol",
+				`The connector's ${path} response did not match the database lane contract.`,
+			);
+		}
+		return parsed.data;
+	};
+
 	return {
 		id: client.id,
 		fetchSchemaSnapshot: (signal) =>
@@ -169,6 +251,34 @@ export const createDatabaseClient = (
 			request(
 				`${DATABASE_LANE_BASE}/count?${encodeCountQuery(query)}`,
 				rowCountSchema,
+				signal,
+			),
+		runQuery: (input, signal) => {
+			// The contract validates before the wire, so an over-long or
+			// empty draft is refused here in the lane's own vocabulary
+			// rather than after a pointless round trip.
+			const parsed = queryRequestSchema.safeParse(input);
+			if (!parsed.success) {
+				return Promise.reject(
+					new DatabaseLaneError(
+						"invalid_query",
+						"This query is longer than the console accepts.",
+						400,
+					),
+				);
+			}
+			return post(
+				`${DATABASE_LANE_BASE}/query`,
+				parsed.data,
+				queryResultSchema,
+				signal,
+			);
+		},
+		cancelQuery: (runId, signal) =>
+			post(
+				`${DATABASE_LANE_BASE}/cancel`,
+				{ runId },
+				cancelResultSchema,
 				signal,
 			),
 	};
