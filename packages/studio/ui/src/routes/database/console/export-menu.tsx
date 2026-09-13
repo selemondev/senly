@@ -20,8 +20,10 @@ import { Copy, Download, FileCode2 } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
+import type { StatementResult } from "../../../../../src/lanes/database/contract";
 import { exportFilename, exportMimeType, serializeExport } from "./export";
 import type { ExportFormat, ExportSource } from "./export";
+import { exportScopeLabel, resultUnit } from "./results-view";
 
 import "./export-menu.css";
 
@@ -58,11 +60,16 @@ const download = (text: string, filename: string, mimeType: string): void => {
 
 export const ConsoleExportMenu = ({
 	source,
-	truncated,
+	statement,
 	disabled,
 }: {
 	source: ExportSource;
-	truncated: boolean;
+	/**
+	 * The statement `source` was taken from. The menu's copy has to agree
+	 * with the bar's about what came back and what stopped it, so it reads
+	 * the answer rather than a boolean about it.
+	 */
+	statement: StatementResult;
 	disabled: boolean;
 }): ReactElement => {
 	const [open, setOpen] = useState(false);
@@ -84,16 +91,18 @@ export const ConsoleExportMenu = ({
 					<Button variant="ghost" size="xs" className="db-export__trigger" />
 				}
 				disabled={disabled}
-				title="Export these rows (⌘E)"
+				title={`Export these ${resultUnit(statement)} (⌘E)`}
 			>
 				<Download size={12} aria-hidden="true" />
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
 				{/* The file is capped exactly as the grid is, and the label says
-				    so: a 500-row export of a larger result is not the result. */}
+				    so in the units and the cause the bar above it used: a
+				    500-row export of a larger result is not the result, and
+				    neither is what a spent byte budget let through. */}
 				<DropdownMenuLabel>
-					{`Export ${source.rows.length} rows${truncated ? " (capped)" : ""}`}
+					{exportScopeLabel(statement, source.rows.length)}
 				</DropdownMenuLabel>
 				{FORMATS.map((item) => (
 					<DropdownMenuItem
