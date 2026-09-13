@@ -207,6 +207,15 @@ const SaveDialog = ({
 	onSave: (name: string) => void;
 }) => {
 	const [name, setName] = useState(suggestion);
+	// The node is state, not a ref, because `@senly/ui/dialog` is Base UI and
+	// its `Dialog.Popup` mounts the portal child in a *later* commit than the
+	// one where `open` flips: a ref still reads null when an effect keyed on
+	// `open` runs, and nothing re-fires once the input finally attaches.
+	// `setInput` is also what keeps the identity stable — an inline ref
+	// callback re-attaches on every render, so selecting inside one re-selects
+	// after every keystroke and eats what the reader types (measured: typing
+	// "Nine hundred rows" into that version leaves the field holding "s").
+	const [input, setInput] = useState<HTMLInputElement | null>(null);
 
 	// The seed is read through a ref so only *opening* the dialog can set the
 	// field. `suggestion` is derived from the editor's document, which the
@@ -214,9 +223,40 @@ const SaveDialog = ({
 	// be one non-modal surface away from overwriting a name mid-typing.
 	const suggestionRef = useRef(suggestion);
 	suggestionRef.current = suggestion;
+	// What *this* open must select, captured so the check below compares the
+	// DOM against the seed rather than against whatever `name` currently is.
+	const seedRef = useRef("");
+	const pendingRef = useRef(false);
 	useEffect(() => {
-		if (open) setName(suggestionRef.current);
+		pendingRef.current = open;
+		if (!open) return;
+		seedRef.current = suggestionRef.current;
+		setName(seedRef.current);
 	}, [open]);
+
+	/*
+	 * Selecting the suggestion needs two things that arrive in an order this
+	 * component does not control: the input attached, and the seed written to
+	 * it. The popup attaches a commit late, so a selection keyed on the open
+	 * alone finds no node; and writing a controlled input's value collapses
+	 * any selection already in it, so selecting before the seed lands is
+	 * undone a commit later. Waiting until the DOM actually holds the seed is
+	 * what makes both orders converge — today's order is attach-last, and the
+	 * check is what stops the other order becoming a silent regression.
+	 *
+	 * `pendingRef` is the guarantee from 9db861b, kept: armed only by an open
+	 * and disarmed by the first selection, so this can never reach in and eat
+	 * what the reader is typing.
+	 */
+	useEffect(() => {
+		if (!pendingRef.current || input === null) return;
+		if (input.value !== seedRef.current) return;
+		pendingRef.current = false;
+		input.focus();
+		// Without this the caret sits after the suggestion and the documented
+		// flow — ⌘S, type a name, Enter — appends to it instead of replacing.
+		input.select();
+	}, [input, name]);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -225,12 +265,12 @@ const SaveDialog = ({
 					Save this query
 				</DialogTitle>
 				<input
+					ref={setInput}
 					className="studio-palette__input"
 					placeholder="Name this query"
 					aria-label="Name this query"
 					maxLength={SAVED_NAME_MAX_CHARS}
 					value={name}
-					autoFocus
 					onChange={(event) => setName(event.target.value)}
 					onKeyDown={(event) => {
 						if (event.key !== "Enter") return;
