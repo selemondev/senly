@@ -172,6 +172,68 @@ describe("query history storage", () => {
 		expect(storage.getItem(historyKey(OTHER))).toBeNull();
 	});
 
+	it("writes as much of the trail as fits and calls the copy partial", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		for (let index = 0; index < 8; index++) {
+			store.record(entry({ id: `run-${index}`, sql: `select ${index}` }));
+		}
+		// Room for part of the trail and not all of it: the ladder's middle
+		// rung, which neither a refused origin nor a roomy one reaches.
+		storage.limit = Math.floor(
+			(storage.getItem(historyKey(SCOPE))?.length ?? 0) * 0.6,
+		);
+
+		const after = store.record(entry({ id: "newest", sql: "select 99" }));
+		const stored = parseHistory(storage.getItem(historyKey(SCOPE)));
+
+		// The session shows every run; only the durable copy is clipped, and
+		// the store says so rather than quietly shortening what is on screen.
+		expect(after).toHaveLength(9);
+		expect(store.list()).toHaveLength(9);
+		expect(store.persisted()).toBe(false);
+		expect(stored.length).toBeGreaterThan(0);
+		expect(stored.length).toBeLessThan(after.length);
+		// What did land is the newest end of the trail, not an arbitrary slice.
+		expect(stored[0]?.id).toBe("newest");
+	});
+
+	it("keeps the trail already on disk when not one entry more fits", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		store.record(entry({ id: "earlier", sql: "select 1" }));
+		const durable = storage.getItem(historyKey(SCOPE));
+		storage.limit = 1;
+
+		const after = store.record(entry({ id: "newest", sql: "select 2" }));
+
+		expect(after.map((row) => row.id)).toEqual(["newest", "earlier"]);
+		expect(store.persisted()).toBe(false);
+		// Losing the history you already had to a write that failed is worse
+		// than the failure it was handling.
+		expect(storage.getItem(historyKey(SCOPE))).toBe(durable);
+		expect(
+			createHistoryStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["earlier"]);
+	});
+
+	it("erases the stored trail even when no write of any size fits", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1" }));
+		storage.limit = 1;
+
+		expect(store.clear()).toEqual([]);
+
+		// Erasing is the one intent a full origin can always honour: dropping
+		// the key frees space instead of needing it, and a cleared trail that
+		// came back on reload would be the worst answer of the three.
+		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
+		expect(store.persisted()).toBe(true);
+	});
+
 	it("drops only the entries a corrupt payload ruined", () => {
 		const storage = fakeStorage();
 		storage.setItem(
