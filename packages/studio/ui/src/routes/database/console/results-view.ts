@@ -31,19 +31,24 @@ const COMMENT_MARKER = /^\s*(?:--+|\/\*+|\*+)\s*/;
 /**
  * The console has no schema metadata for an arbitrary statement: the wire
  * carries `columns: string[]` and nothing else, because a join or an
- * expression has no `TableMeta` to look up. `"unknown"` is the same fallback
- * the explorer uses for a column missing from its snapshot
- * (routes/database/table.tsx:130), so `compactType` and `CellValueView`
- * already handle it. The cost is the timestamp reformat and the numeric
- * alignment, both of which read `dataType`; everything `CellValueView`
- * decides from the value — NULL, booleans, numbers, bytes, json — is
- * unaffected, which is why a json cell looks the same here as in the explorer.
+ * expression has no `TableMeta` to look up. `null` says exactly that, and
+ * the header then prints the name alone.
+ *
+ * It deliberately does not borrow the explorer's `"unknown"`
+ * (routes/database/table.tsx:130): there the badge marks the rare column its
+ * snapshot is missing, so it carries information. Here it would be on every
+ * column of every result, which is how a reader learns to stop seeing it.
+ *
+ * The cost is the timestamp reformat and the numeric alignment, both of which
+ * read `dataType`; everything `CellValueView` decides from the value — NULL,
+ * booleans, numbers, bytes, json — is unaffected, which is why a json cell
+ * looks the same here as in the explorer.
  */
 export const consoleGridColumns = (columns: string[]): DataGridColumn[] =>
 	uniqueColumnNames(columns).map((name) => ({
 		id: name,
 		header: name,
-		dataType: "unknown",
+		dataType: null,
 		isPrimaryKey: false,
 		nullable: true,
 		foreignKey: null,
