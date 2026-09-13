@@ -24,7 +24,6 @@ import type {
 	DataGridColumn,
 	DataGridSort,
 } from "../../../components/data-grid";
-import type { DatabaseLaneError } from "../../../lib/database-client";
 import { DatabaseErrorPanel } from "../errors";
 import { ExplainTree } from "./explain-tree";
 import { explainNodes } from "./explain-view";
@@ -226,7 +225,14 @@ const StatementPanel = ({
 
 export type QueryResultsProps = {
 	result: QueryResult | null;
-	error: DatabaseLaneError | null;
+	/**
+	 * Any rejection the run came back with, not only the lane's own: the
+	 * panel has copy for a dead connector, a stale token, a refused origin
+	 * and a protocol mismatch, and this surface is the only one that shows
+	 * them for a run — the app-wide mutation toast is off for it
+	 * (`meta.surface` in lib/queries.ts).
+	 */
+	error: Error | null;
 	running: boolean;
 	onCancel: () => void;
 };
