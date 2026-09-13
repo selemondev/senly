@@ -300,8 +300,10 @@ could satisfy.
   and the write did not happen for a reason the caller cannot act on). Two
   more come from the connector rather than the lane: `method_not_allowed` 405
   and `unknown_route` 404. A driver or callable message never reaches the
-  wire: it goes to the connector's own output, where the developer who
-  started it can read it, and the caller gets a fixed sentence.
+  wire **on this lane**: it goes to the connector's own output, where the
+  developer who started it can read it, and the caller gets a fixed sentence
+  (`src/lanes/domain/errors.ts`). The database lane's policy is different,
+  and deliberately so — see its own section.
 - **Writes** (`ui/src/routes/customers/write.tsx`, `src/lanes/domain/write.ts`):
   create, edit and delete each invoke the matching `senly.$api` callable, so
   Studio's writes are the API's writes — proven rather than asserted: a
@@ -639,12 +641,24 @@ Core (Phases 7-8):
   JSON-safe: bigint/numeric as decimal strings, `bytea` as
   `{ $bytes, length }`, timestamps as ISO strings, json/jsonb parsed
   through.
-- **Stable error codes** instead of driver text: `no_sql_access` (the app
+- **Stable error codes** rather than driver classes: `no_sql_access` (the app
   passed an adapter factory, so no driver survives on `options.database`
   and raw reads are impossible), `unsupported_dialect`, `unknown_table`,
   `unknown_column`, `invalid_query`, `timeout` (SQLSTATE 57014),
   `query_failed`. Each maps to an HTTP status and to a UI panel that
   explains the cause instead of showing a stack.
+- **Driver text on the wire: the primary message line, and only that.**
+  `query_failed` carries the driver's message with everything after the
+  first newline dropped (`toDatabaseError`, `src/lanes/database/errors.ts`),
+  so `DETAIL`, `HINT`, position markers and stacks never leave the
+  connector; a console run prefixes what survives as `statement N of M
+failed: <primary line>`. This is where the database lane parts company
+  with the domain lane, which returns a fixed sentence and logs the driver
+  text instead. The trade is deliberate: a console caller wrote the SQL and
+  can already read the schema, so `cannot execute INSERT in a read-only
+transaction` or a syntax error's own wording is the only text that makes
+  the failure actionable, while the fields that could carry facts the caller
+  did not supply are stripped before the message is built.
 - **Postgres only today** (`KyselyDatabaseType` has a single member).
   Studio does not import `kysely` — the driver shapes are matched
   structurally, so Studio is not pinned to the app's kysely release.
@@ -1056,6 +1070,19 @@ read-only refusal.
   TRUNCATE, row deletes in explorer.
 - No remote access story, no tunnel exposure (the cloudflare tunnel plugin
   is for provider callbacks, not Studio).
+- **What the allowlist buys, restated after the SQL console (2026-09-12).**
+  On the database lane, allowlisting `https://studio.senly.app` used to buy
+  a compromised version of that origin three GET routes: the schema
+  snapshot, a rows page capped at 200, and a count. It now buys arbitrary
+  read-only SQL against the developer's own application database, at the
+  app's own DB role, on every machine with a paired console open. The token
+  never reaches that origin's server: it is delivered in the URL fragment
+  (`src/server/launch.ts`), so it is absent from the hosted server's logs
+  and from any `Referer`. The residual risk is the page's own JavaScript —
+  whoever controls the bytes the browser runs controls the token the browser
+  holds. Subresource integrity, a strict CSP on the hosted page, and
+  deploy-signing are proportionate to that asset and are what the Phase 2
+  hosted-UI hardening below has to deliver.
 
 ### Triage amendments (independent review, 2026-09-09 — all owner-approved)
 
