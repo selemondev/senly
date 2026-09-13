@@ -48,7 +48,7 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	},
 	write_statement: {
 		title: "The console runs SELECT and EXPLAIN only",
-		body: "This statement is neither, so it was refused before anything was sent. The console is read-only this phase, whether or not the statement itself writes.",
+		body: "This statement was refused before anything was sent. The console is read-only this phase, whether or not the statement itself writes — a locking read and a SELECT … INTO are refused here too.",
 	},
 	cancelled: {
 		title: "Run cancelled",
