@@ -489,6 +489,118 @@ describe("studio database lane without a readable driver", () => {
 	});
 });
 
+/** What a `pg` client answers: rows keyed by column, plus the column list. */
+type DriverRows = {
+	rows: Record<string, unknown>[];
+	fields: { name: string }[];
+};
+
+/**
+ * The instant a run stops being cancellable — between its last statement and
+ * its commit — cannot be aimed at from outside: a cancel would have to land
+ * inside a round trip whose duration is a guess. So the driver holds still
+ * instead. This is a pg-pool-shaped fake that blocks on the statement the
+ * test names and answers the console's own statements otherwise; the lane,
+ * the run and the cancel path above it are the real ones.
+ */
+const consolePool = (hold: string) => {
+	let reached = (): void => {};
+	const atHold = new Promise<void>((done) => {
+		reached = done;
+	});
+	let release = (): void => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	const answer = (text: string): DriverRows => {
+		if (text.startsWith("select pg_backend_pid"))
+			return { rows: [{ pid: 4242 }], fields: [{ name: "pid" }] };
+		if (text.startsWith("fetch forward"))
+			return { rows: [{ n: 1 }], fields: [{ name: "n" }] };
+		return { rows: [], fields: [] };
+	};
+	return {
+		atHold,
+		release: (): void => release(),
+		pool: {
+			connect: async () => ({
+				query: async (text: string): Promise<DriverRows> => {
+					if (text.startsWith(hold)) {
+						reached();
+						await held;
+					}
+					return answer(text);
+				},
+				release: (): void => {},
+			}),
+		},
+	};
+};
+
+describe("studio sql console cancel window", () => {
+	it("reports false for a cancel that lands once the run is committing", async () => {
+		const driver = consolePool("commit");
+		const lane = createDatabaseLane({ database: driver.pool, readOnly: true });
+		try {
+			const pending = lane.query({
+				sql: "select 1 as n",
+				runId: "run-commit01",
+			});
+			await driver.atHold;
+
+			// The commit is already in flight, and a commit is not a thing to
+			// cancel: the lane must not answer for a cancellation it cannot
+			// deliver, whatever the transaction it would have stopped.
+			expect(await lane.cancel("run-commit01")).toEqual({ cancelled: false });
+
+			driver.release();
+			const result = await pending;
+			expect(result.statements[0]).toMatchObject({
+				kind: "rows",
+				rows: [[1]],
+			});
+		} finally {
+			await lane.close();
+		}
+	});
+
+	it("still cancels a run whose last statement has already answered", async () => {
+		const driver = consolePool("fetch forward");
+		const lane = createDatabaseLane({ database: driver.pool, readOnly: true });
+		try {
+			const pending = lane.query({
+				sql: "select 1 as n",
+				runId: "run-lastone1",
+			});
+			await driver.atHold;
+
+			expect(await lane.cancel("run-lastone1")).toEqual({ cancelled: true });
+			driver.release();
+
+			// The statement answers anyway — a fake backend takes no signal —
+			// so `true` is only honest because the run refuses to commit.
+			expect((await rejection(() => pending)).code).toBe("cancelled");
+		} finally {
+			await lane.close();
+		}
+	});
+
+	it("aborts a run that close() catches before its commit", async () => {
+		const driver = consolePool("fetch forward");
+		const lane = createDatabaseLane({ database: driver.pool, readOnly: true });
+		const pending = lane.query({
+			sql: "select 1 as n",
+			runId: "run-closing1",
+		});
+		await driver.atHold;
+
+		await lane.close();
+		driver.release();
+
+		expect((await rejection(() => pending)).code).toBe("cancelled");
+	});
+});
+
 describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let executor: SqlExecutor;
