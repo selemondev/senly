@@ -205,7 +205,14 @@ export const cancelRequestSchema = z.object({
 });
 export type CancelRequest = z.infer<typeof cancelRequestSchema>;
 
-/** `false` when the run had already finished — a late click, not an error. */
+/**
+ * `false` when there was nothing left to stop — a late click, not an error.
+ * The dividing instant is the run's `commit`: before it, a cancel rolls the
+ * transaction back and the run rejects with `cancelled`; from it on, the run
+ * is no longer cancellable, because postgres may have committed by the time a
+ * cancel of the commit itself landed and nobody could then tell which
+ * happened. `true` therefore means this run will reject with `cancelled`.
+ */
 export const cancelResultSchema = z.object({ cancelled: z.boolean() });
 export type CancelResult = z.infer<typeof cancelResultSchema>;
 
