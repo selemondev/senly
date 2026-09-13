@@ -132,6 +132,31 @@ describe("query history storage", () => {
 		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
 	});
 
+	it("survives a storage that refuses even to be enumerated", () => {
+		// A locked-down origin denies the whole API, not just writes, and the
+		// eviction pass walks `length`/`key` from inside the failed-write
+		// path — so that walk is reached only when storage is already angry.
+		const deny = (): never => {
+			throw new DOMException("denied", "SecurityError");
+		};
+		const hostile: Storage = {
+			get length(): number {
+				return deny();
+			},
+			clear: deny,
+			getItem: deny,
+			key: deny,
+			removeItem: deny,
+			setItem: deny,
+		};
+		const store = createHistoryStore({ storage: hostile, scope: SCOPE });
+
+		const after = store.record(entry({ id: "kept", sql: "select 1" }));
+
+		expect(after.map((row) => row.id)).toEqual(["kept"]);
+		expect(store.persisted()).toBe(false);
+	});
+
 	it("frees other connectors' history before shrinking its own", () => {
 		const storage = fakeStorage();
 		createHistoryStore({ storage, scope: OTHER }).record(
