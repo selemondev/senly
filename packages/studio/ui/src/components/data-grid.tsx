@@ -38,7 +38,14 @@ import "./data-grid.css";
 export type DataGridColumn = {
 	id: string;
 	header: string;
-	dataType: string;
+	/**
+	 * The physical type, or `null` where the surface has none to show. The
+	 * explorer's `"unknown"` is a statement about its snapshot — that column
+	 * is missing from it — and still paints; an arbitrary statement's column
+	 * has no metadata at all, and a badge reading `unknown` on every column
+	 * teaches the reader to ignore the one that means something.
+	 */
+	dataType: string | null;
 	isPrimaryKey: boolean;
 	nullable: boolean;
 	foreignKey: { table: string; column: string } | null;
@@ -80,6 +87,15 @@ const MAX_COLUMN_WIDTH = 1440;
 const GUTTER_DIGIT_WIDTH = 8;
 const GUTTER_PADDING = 16;
 const GUTTER_MIN_WIDTH = 40;
+
+/**
+ * `name · varchar(15) · not null`, with whatever the column cannot say left
+ * out rather than spelled as a placeholder.
+ */
+const headerTitle = (column: DataGridColumn): string => {
+	const type = column.dataType === null ? "" : ` · ${column.dataType}`;
+	return `${column.header}${type}${column.nullable ? "" : " · not null"}`;
+};
 
 /**
  * Column widths for one layout pass: the user's own widths where they exist,
@@ -457,15 +473,17 @@ export const DataGrid = ({
 									type="button"
 									className="senly-grid__head-button"
 									onClick={() => cycleSort(meta.id)}
-									title={`${meta.header} · ${meta.dataType}${meta.nullable ? "" : " · not null"}`}
+									title={headerTitle(meta)}
 								>
 									<span className="senly-grid__head-name">{meta.header}</span>
 									{/* The physical type reads as part of the label, the way a
 									    schema line does: `name varchar(15)`. The tooltip above
 									    still carries the type as postgres spells it. */}
-									<span className="senly-grid__head-type">
-										{compactType(meta.dataType)}
-									</span>
+									{meta.dataType === null ? null : (
+										<span className="senly-grid__head-type">
+											{compactType(meta.dataType)}
+										</span>
+									)}
 									{meta.isPrimaryKey ? (
 										<span className="senly-grid__flag" title="Primary key">
 											PK
