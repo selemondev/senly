@@ -36,9 +36,18 @@ const isSpace = (char: string): boolean =>
 	char === "\f" ||
 	char === "\v";
 
-/** A word may start with a letter or `_`; `$` never starts one here. */
+/**
+ * A word may start with a letter or `_`; `$` never starts one here. Postgres
+ * counts every non-ASCII character as a letter in an unquoted identifier, so
+ * `café` is one word and not `CAF` followed by a token the CTE walker cannot
+ * place — refusing a readable query over its own name would be worse than any
+ * message this classifier writes.
+ */
 const isWordStart = (char: string): boolean =>
-	(char >= "a" && char <= "z") || (char >= "A" && char <= "Z") || char === "_";
+	(char >= "a" && char <= "z") ||
+	(char >= "A" && char <= "Z") ||
+	char === "_" ||
+	char >= "\u0080";
 
 const isDigit = (char: string): boolean => char >= "0" && char <= "9";
 
@@ -261,33 +270,60 @@ const skipParens = (sql: string, at: number): number => {
 };
 
 /** Leading keywords the console runs. Everything else is refused. */
-const READ_KEYWORDS: Record<string, true> = {
-	SELECT: true,
-	TABLE: true,
-	VALUES: true,
-};
+const READ_KEYWORDS = new Set(["SELECT", "TABLE", "VALUES"]);
 
 /** Words that may sit between `EXPLAIN` and the statement it explains. */
-const EXPLAIN_WORDS: Record<string, true> = {
-	ANALYZE: true,
-	ANALYSE: true,
-	VERBOSE: true,
-};
+const EXPLAIN_WORDS = new Set(["ANALYZE", "ANALYSE", "VERBOSE"]);
 
 /** Keywords that can open the statement a `WITH` list is attached to. */
-const MAIN_KEYWORDS: Record<string, true> = {
-	SELECT: true,
-	TABLE: true,
-	VALUES: true,
-	INSERT: true,
-	UPDATE: true,
-	DELETE: true,
-	MERGE: true,
-	WITH: true,
-};
+const MAIN_KEYWORDS = new Set([
+	"SELECT",
+	"TABLE",
+	"VALUES",
+	"INSERT",
+	"UPDATE",
+	"DELETE",
+	"MERGE",
+	"WITH",
+]);
+
+/** The four locking strengths `SELECT … FOR` can name. */
+const LOCKING_WORDS = new Set(["UPDATE", "SHARE", "NO", "KEY"]);
 
 /** Past this much nesting the classifier refuses rather than recurses. */
 const CLASSIFY_MAX_DEPTH = 8;
+
+/**
+ * Whether a read's own body turns it into something the read-only transaction
+ * refuses. Two clauses do, and both sit after the leading keyword where a
+ * check on that keyword alone never sees them:
+ *
+ * - `SELECT … INTO t` creates a table.
+ * - `SELECT … FOR UPDATE` — and `FOR SHARE`, `FOR NO KEY UPDATE`,
+ *   `FOR KEY SHARE` — takes row locks.
+ *
+ * Only this body counts: the scan skips parenthesised groups, so a subquery's
+ * clauses and `substring(a from 1 for 2)` belong to nobody here, and it stops
+ * at the `)` that closes the body when the caller started inside one (a CTE
+ * body, or a parenthesised branch of a set operation).
+ */
+const bodyWrites = (sql: string, at: number): boolean => {
+	let cursor = at;
+	for (;;) {
+		const token = nextToken(sql, cursor);
+		if (token === null || token.text === ")") return false;
+		if (token.text === "(") {
+			cursor = skipParens(sql, token.start);
+			continue;
+		}
+		if (token.text === "INTO") return true;
+		if (token.text === "FOR") {
+			const strength = nextToken(sql, token.end);
+			if (strength !== null && LOCKING_WORDS.has(strength.text)) return true;
+		}
+		cursor = token.end;
+	}
+};
 
 const classifyFrom = (
 	sql: string,
@@ -297,11 +333,19 @@ const classifyFrom = (
 	const head = nextToken(sql, at);
 	if (head === null) return "empty";
 	if (depth > CLASSIFY_MAX_DEPTH) return "write";
-	if (READ_KEYWORDS[head.text] === true) return "rows";
+	if (READ_KEYWORDS.has(head.text)) {
+		return bodyWrites(sql, head.end) ? "write" : "rows";
+	}
 	if (head.text === "EXPLAIN") return classifyExplain(sql, head.end, depth);
 	if (head.text === "WITH") return classifyWith(sql, head.end, depth);
-	// A parenthesized query: `(select 1) union all (select 2)`.
-	if (head.text === "(") return classifyFrom(sql, head.start + 1, depth + 1);
+	// A parenthesized query: `(select 1) union all (select 2)`. What follows
+	// the group is still this statement's, so `(select 1) for update` is read
+	// as the locking read it is.
+	if (head.text === "(") {
+		const inner = classifyFrom(sql, head.start + 1, depth + 1);
+		if (inner === "write") return "write";
+		return bodyWrites(sql, skipParens(sql, head.start)) ? "write" : inner;
+	}
 	return "write";
 };
 
@@ -319,7 +363,7 @@ const classifyExplain = (
 			cursor = skipParens(sql, token.start);
 			continue;
 		}
-		if (EXPLAIN_WORDS[token.text] === true) {
+		if (EXPLAIN_WORDS.has(token.text)) {
 			cursor = token.end;
 			continue;
 		}
@@ -396,7 +440,7 @@ const classifyWith = (
 				cursor = skipParens(sql, token.start);
 				continue;
 			}
-			if (MAIN_KEYWORDS[token.text] === true) {
+			if (MAIN_KEYWORDS.has(token.text)) {
 				return classifyFrom(sql, token.start, depth + 1);
 			}
 			cursor = token.end;
