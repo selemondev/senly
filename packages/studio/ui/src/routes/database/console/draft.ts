@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { Handshake } from "../../../lib/connector";
+import { readStored, removeStored, writeStored } from "./storage";
 
 /** The slice of `Storage` the draft needs, so a test can supply it. */
 export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -20,20 +21,27 @@ export const consoleScopeKey = (handshake: Handshake): string =>
 
 const slot = (scope: string): string => `senly-studio.console.draft.${scope}`;
 
+/**
+ * An origin that refuses the API throws from `getItem` too, and this read
+ * runs during a render — an empty editor is the only answer that leaves the
+ * console on screen.
+ */
 export const readDraft = (store: DraftStore, scope: string): string =>
-	store.getItem(slot(scope)) ?? "";
+	readStored(store, slot(scope)) ?? "";
 
+/**
+ * `false` when the draft did not reach storage. Nothing here retries or
+ * escalates: the text the reader is typing lives in React state, and this
+ * is called from a debounced timer where a throw would be uncaught.
+ */
 export const writeDraft = (
 	store: DraftStore,
 	scope: string,
 	sql: string,
-): void => {
-	if (sql === "") {
-		store.removeItem(slot(scope));
-		return;
-	}
-	store.setItem(slot(scope), sql);
-};
+): boolean =>
+	sql === ""
+		? removeStored(store, slot(scope))
+		: writeStored(store, slot(scope), sql);
 
 /**
  * A value a page holds on one app's behalf, carried together with the scope
