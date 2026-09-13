@@ -665,8 +665,103 @@ Core (Phases 7-8):
   sends can trip the lane's over-max rejection). Counts are estimates until
   asked: the exact count is an on-demand button, not a cost paid on every
   page.
-- **No writes.** The lane is read-only in both senses today: inline edits,
-  the SQL console, and the write lane's confirmations are still ahead.
+- **No writes.** The lane is read-only in both senses: inline cell edits and
+  the console's DML are still ahead, and the console's fence is Postgres'
+  own, not a keyword blocklist.
+
+**As built (2026-09-13) — the SQL console.**
+
+- **Two routes, one transaction, one fence.**
+  `POST /api/studio/database/query` takes `{ sql, runId, timeoutMs?,
+rowLimit? }` and answers a `QueryResult` of per-statement results;
+  `POST /api/studio/database/cancel` takes `{ runId }` and answers
+  `{ cancelled }` — `false` for a late click on a finished run, which is not
+  an error. Both are token- and origin-guarded like every other route, and
+  both run through the same `begin read only` → `set local
+statement_timeout` → statement → `commit` unit the explorer's reads use.
+  Read-only is enforced by Postgres, never by string matching. A run is one
+  transaction, so a failure at statement 3 of 5 rolls back 1 and 2 and never
+  sends 4 and 5: there are no partial results.
+- **Bounded three ways before anything runs**: `QUERY_SQL_MAX_CHARS`
+  (100 000) on the document, `QUERY_STATEMENTS_MAX` (10) on the split, and
+  `QUERY_ROWS_MAX` (500) on each statement's rows, with `truncated` saying so
+  rather than a silently short answer. The timeout is the caller's up to
+  `QUERY_TIMEOUT_MS_MAX` (30s), defaulting to 10s.
+- **SELECT and EXPLAIN only, this phase.** A statement classified `write` is
+  refused as `write_statement` (403) naming its kind and index, before the
+  transaction opens — and so are a locking read and `SELECT … INTO`, which
+  Postgres would also refuse. The spec's "DML with per-statement
+  confirmation" is a named follow-up phase with its own spec, not a deferred
+  detail of this one. The new codes are `too_many_statements` (400),
+  `write_statement` (403) and `cancelled` (499).
+- **Cancel is Postgres' own.** `/cancel` runs `pg_cancel_backend` from a
+  second connection; the lane's run map holds an `AbortController` rather
+  than a pid, because Postgres reuses backend pids and a surviving entry
+  could let a late click cancel an unrelated query in the developer's own
+  database. A cancel and a timeout share SQLSTATE 57014, so the lane
+  discriminates on `signal.aborted` before mapping the driver error. Losing
+  the client cancels the run too: the signal is the _response_ closing with
+  `writableFinished` false, not the request, which has already closed by the
+  time the body is read.
+- **The statement splitter is dialect-aware**, handling dollar-quoted
+  strings, comments and routine bodies rather than splitting on `;` —
+  lifted, with attribution, from data-peek's `sql-parser.ts` (MIT © 2024
+  Rohith Gilla).
+- **EXPLAIN ANALYZE is a tree**, parsed from `FORMAT JSON` into
+  `ExplainNode { label, costTotal, rowsPlanned, rowsActual, actualMs, detail,
+children }`, depth-capped at 256 levels, with unrecognised plan lines kept
+  as display detail rather than dropped — so `BUFFERS` output appears without
+  the parser knowing about it. Self-time excludes a materialized CTE branch
+  by `subplanName?.startsWith("CTE ")` and nothing broader, so a scalar
+  InitPlan and a correlated SubPlan are each counted exactly once.
+- **CodeMirror 6, not Monaco.** The spec named Monaco (~line 588); the shell
+  is a browser bundle that boots in under two seconds, and Monaco is ~3MB
+  plus worker plumbing. The seven editor packages measure 395 KB raw /
+  128 KB gzipped and are loaded only when the console mounts, so they cost
+  the shell's boot path nothing; they bring a real Lezer SQL grammar and take
+  schema-aware completion straight from the introspection snapshot. This
+  overrides the "no syntax-highlighting dependency" rule in
+  `docs/superpowers/plans/2026-09-11-studio-code-colour.md`, which is amended
+  to record it.
+- **⌘⇧F formats, for 20 KB gzipped.** `sql-formatter` is imported as
+  `formatDialect` + `postgresql` rather than through its barrel: 73.7 KB
+  minified / 20.0 KB gzipped against 295.1 / 76.5 for every dialect. About
+  3 KB of that is nearley's _runtime_ interpreter, which sits on the
+  formatter's core parse path and no import style shakes out; the generator
+  proper never ships.
+- **⌘E exports CSV, TSV and JSON**, each as a download or a clipboard copy.
+  CSV is RFC 4180 with NULL as an empty field and an empty string quoted; TSV
+  is Postgres text format with NULL as `\N`; JSON is the lossless one, where
+  `bytea` keeps its `{ $bytes, length }` envelope. **INSERT statements are
+  not offered**: a console result has no single source table — a join has
+  two, an expression none — and the wire contract carries no per-column table
+  identity, so an INSERT would have to invent a table name. The menu shows
+  the row disabled with that reason rather than hiding it.
+- **History and saved queries are localStorage, no backend**, keyed on
+  `${environment}:${appName}` from the handshake — _not_ on the pairing: the
+  connector rotates its token every run and binds across 4983-4993, so a
+  pairing-derived key would empty the trail on every restart. History caps at
+  100 entries and 256 KiB of SQL, collapses consecutive identical runs, and
+  gives up the disk copy before it gives up the run just made. Saved queries
+  keep a name (80 chars), the SQL and two timestamps — folders, tags, pins,
+  usage counts and descriptions were all cut — and a full store (200) refuses
+  a new name rather than evicting authored work. An origin that refuses a
+  write also refuses enumeration, so every `storage.length` reachable from a
+  failed write is guarded.
+- **Three palette entries, no new palette.** The console contributes
+  `Query history` (⌘⇧H), `Saved queries` (⌘⇧O) and `Save this query…` (⌘S) to
+  the existing action registry, so the ⌘K palette lists them with their
+  shortcuts and drops them when the console unmounts. The pickers themselves
+  are dialogs that reuse the palette's markup, because a run trail is data,
+  not commands.
+- **The journal records that a run happened, never its SQL.** A console
+  request writes one NDJSON line carrying `lane`, `actor`, `op`, `method`,
+  `url.pathname`, `outcome` and `status` — and nothing else. The SQL travels
+  in a POST body the journal never reads.
+- **Out of this phase, by name**: column statistics, watch mode, inline cell
+  editing (it needs the write path), the EXPLAIN cost gate the table in
+  section E names, and the "run in transaction" toggle (a run is already one
+  transaction, and it is not the caller's to widen).
 
 Later (Phase 9 polish):
 
@@ -1044,7 +1139,7 @@ see money moving, debug webhooks, tail logs.
 | 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same                                                                                |
 | 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
 | 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
-| 8     | SQL console (timeouts, cost gate, history)                                                                     | same                                                                                |
+| 8     | SQL console, read-only (timeouts, statement cap, EXPLAIN tree, history) — DML and cost gate deferred           | same                                                                                |
 | 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                 |
 | 10    | Repair agent: UI-only defects fixed on a scratch branch, everything else escalates                             | stub agent binary + temp git repo (no model calls)                                  |
 
@@ -1072,7 +1167,14 @@ overview counters and the Customers list/detail, reading through
 instance's params-aware callable tree as `senly.$api`, ran the three
 customer writes through it, made `--read-only` the default outside
 Development, journaled every rpc, and gave the shell its mutating client
-with create/edit/delete screens. Phases 3-6 — the rest of the resource
+with create/edit/delete screens. **Phase 8 then shipped read-only**
+(2026-09-13): two `POST …/database/{query,cancel}` routes behind the same
+read-only transaction the explorer uses, a dialect-aware statement splitter,
+EXPLAIN ANALYZE as a tree, CodeMirror 6 in place of the spec's Monaco, and
+localStorage history and saved queries keyed on the app rather than the
+pairing. DML with per-statement confirmation, the EXPLAIN cost gate, column
+statistics, watch mode and inline cell editing are not built and are named in
+the console's own As-built block above. Phases 3-6 — the rest of the resource
 pages, the event/log tails, and the jobs inspector — are not built, and the
 nav renders them as disabled entries carrying their phase number. The
 reference's remaining work (per-endpoint version gating, search over
