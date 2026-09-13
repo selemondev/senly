@@ -6,6 +6,8 @@ import type {
 } from "../../src/lanes/database/contract";
 import {
 	consoleGridColumns,
+	exportScopeLabel,
+	gridEmptyMessage,
 	rowCountLabel,
 	sortColumnIndex,
 	sortRows,
@@ -229,6 +231,108 @@ describe("rowCountLabel", () => {
 				statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
 			),
 		).toBe("500+ rows");
+	});
+});
+
+/** A text-format EXPLAIN as the lane hands one back: rows of `QUERY PLAN`. */
+const planText = (patch: Partial<StatementResult>): StatementResult =>
+	statement({
+		sql: "explain analyze select * from customers",
+		columns: ["QUERY PLAN"],
+		...patch,
+	});
+
+describe("exportScopeLabel", () => {
+	it("names the file's own count and nothing else when the result is whole", () => {
+		expect(exportScopeLabel(statement({ rowCount: 12 }), 12)).toBe(
+			"Export 12 rows",
+		);
+	});
+
+	it("calls the row cap capped, which is what it is", () => {
+		expect(
+			exportScopeLabel(
+				statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
+				500,
+			),
+		).toBe("Export 500 rows (capped)");
+	});
+
+	// The label sits one click from a bar reading "8 MiB budget"; a cap is
+	// the one cause a byte-stopped result was not stopped by.
+	it("names the budget, not a cap, for a byte-stopped result", () => {
+		expect(
+			exportScopeLabel(
+				statement({ rowCount: 8, truncated: true, truncatedBy: "bytes" }),
+				8,
+			),
+		).toBe("Export 8 rows (8 MiB budget)");
+	});
+
+	it("counts a stopped plan in plan lines, down to none of them", () => {
+		const label = exportScopeLabel(
+			planText({
+				rowCount: 0,
+				rows: [],
+				truncated: true,
+				truncatedBy: "bytes",
+			}),
+			0,
+		);
+		expect(label).toBe("Export 0 plan lines (8 MiB budget)");
+		expect(label).not.toContain("row");
+	});
+
+	it("prescribes nothing when the answer carried no cause", () => {
+		expect(
+			exportScopeLabel(statement({ rowCount: 20, truncated: true }), 20),
+		).toBe("Export 20 rows (incomplete)");
+	});
+});
+
+describe("gridEmptyMessage", () => {
+	it("reads an empty result as an empty result", () => {
+		expect(gridEmptyMessage(statement({ rowCount: 0, rows: [] }))).toBe(
+			"This statement returned no rows.",
+		);
+	});
+
+	// Nothing came back because the statement was stopped, which is a
+	// different fact from a query that matched nothing — and the notice
+	// directly above the grid is where the cause is already spelled out.
+	it("does not call a stopped statement an empty one, whatever stopped it", () => {
+		for (const stopped of [
+			statement({
+				rowCount: 0,
+				rows: [],
+				truncated: true,
+				truncatedBy: "rows",
+			}),
+			statement({
+				rowCount: 0,
+				rows: [],
+				truncated: true,
+				truncatedBy: "bytes",
+			}),
+			statement({ rowCount: 0, rows: [], truncated: true }),
+		]) {
+			const message = gridEmptyMessage(stopped);
+			expect(message).toContain("cut off before anything came through");
+			expect(message).not.toContain("returned no");
+		}
+	});
+
+	it("keeps row vocabulary off a plan the budget stopped", () => {
+		expect(
+			gridEmptyMessage(
+				planText({
+					rowCount: 0,
+					rows: [],
+					truncated: true,
+					truncatedBy: "bytes",
+				}),
+			),
+		).not.toContain("row");
 	});
 });
 
