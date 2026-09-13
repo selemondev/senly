@@ -5,12 +5,19 @@ import type {
 	ServerResponse,
 } from "node:http";
 
+import type * as z from "zod";
+
 import type { DatabaseLane } from "../lanes/database";
 import {
+	cancelRequestSchema,
 	DATABASE_LANE_BASE,
 	decodeRowsQuery,
+	queryRequestSchema,
 } from "../lanes/database/contract";
 import type {
+	CancelResult,
+	DatabaseErrorBody,
+	QueryResult,
 	RowCount,
 	RowsPage,
 	SchemaSnapshot,
@@ -244,21 +251,50 @@ const handle = (
 	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
-		// Recorded on `finish`, not here: the status code is the outcome, and
-		// it is not known until the lane has answered. The OPTIONS preflight
-		// returned above — a preflight is not an rpc.
-		response.on("finish", () => {
+		// Recorded when the response ends, not here: the status code is the
+		// outcome, and it is not known until the lane has answered. The
+		// OPTIONS preflight returned above — a preflight is not an rpc.
+		//
+		// The entry is transport-level, and for the console that is the whole
+		// decision, in both directions. `database.query` records THAT a run
+		// happened and how it ended — 200, 403 `write_statement`, 499
+		// `cancelled` — and never the sql. A read-only console does nothing to
+		// the instance, so the transport fact is the complete fact; statement
+		// text is content, and a `where email = '…'` typed into the editor
+		// would land in an append-only file that nothing rotates and nothing
+		// expires, sized (journal.ts) for one line per rpc. A hash was
+		// considered and rejected: it buys "the same unknown query ran 40
+		// times", which nothing reads, for a new field on a shape four lanes
+		// share. The DML phase, where "what did it change" is answerable only
+		// from the statement text, owns the decision to revisit this.
+		//
+		// `finish` alone would be a hole the caller chooses: it fires only
+		// once the answer has been fully written, so a client that opens a
+		// run and then destroys its socket executes a statement against the
+		// developer's database and leaves no line behind. `close` is the
+		// event this file already uses for abandonment (`runConsole`), and an
+		// abandoned run ends the way the lane says a cancelled one does, 499.
+		// Both events fire on a normal answer, so the entry is latched to the
+		// first of them.
+		let recorded = false;
+		const record = (status: number): void => {
+			if (recorded) return;
+			recorded = true;
 			journal.record({
 				at: new Date().toISOString(),
 				lane: rpc.lane,
 				op: rpc.op,
 				actor: STUDIO_ACTOR,
-				outcome: response.statusCode < 400 ? "ok" : "error",
-				status: response.statusCode,
+				outcome: status < 400 ? "ok" : "error",
+				status,
 				method: request.method ?? "GET",
 				path: url.pathname,
 			});
-		});
+		};
+		response.on("finish", () => record(response.statusCode));
+		response.on("close", () =>
+			record(response.writableFinished ? response.statusCode : 499),
+		);
 	}
 
 	// `/` is NOT handled here: it is the shell bundle's index, served by the
@@ -292,7 +328,9 @@ const handle = (
 	if (
 		url.pathname === `${DATABASE_LANE_BASE}/schema` ||
 		url.pathname === `${DATABASE_LANE_BASE}/rows` ||
-		url.pathname === `${DATABASE_LANE_BASE}/count`
+		url.pathname === `${DATABASE_LANE_BASE}/count` ||
+		url.pathname === `${DATABASE_LANE_BASE}/query` ||
+		url.pathname === `${DATABASE_LANE_BASE}/cancel`
 	) {
 		// The lane reads asynchronously; `serveDatabase` owns the response and
 		// answers every failure itself, so nothing can escape this handler.
@@ -368,6 +406,18 @@ const handle = (
  */
 const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
 
+/**
+ * How much request body the database lane accepts.
+ *
+ * `QUERY_SQL_MAX_CHARS` is 100_000 *characters*, and UTF-8 spends up to four
+ * bytes on one, so a byte cap under 400 KB would refuse a document the wire
+ * contract calls valid. 512 KiB covers that worst case plus json framing. Like
+ * the domain lane's cap this is not a security boundary — the connector is
+ * loopback and token-guarded — it is what stops a stuck client from making the
+ * connector buffer without end.
+ */
+const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
+
 /** The verbs that carry a body and change state; absent keys are reads. */
 const MUTATING_METHODS: Record<string, true> = {
 	POST: true,
@@ -378,7 +428,7 @@ const MUTATING_METHODS: Record<string, true> = {
 type BodyRead = { ok: true; text: string } | { ok: false; message: string };
 
 /**
- * Read a request body, refusing anything past {@link DOMAIN_BODY_LIMIT_BYTES}.
+ * Read a request body, refusing anything past `limit`.
  *
  * `content-length` is checked first so the ordinary oversize case costs zero
  * bytes read; the streaming count is still enforced, because a chunked upload
@@ -386,10 +436,14 @@ type BodyRead = { ok: true; text: string } | { ok: false; message: string };
  * the caller answers first and destroys the socket once the response has
  * flushed, or the client reads a connection reset instead of the reason.
  */
-const readBody = (request: IncomingMessage): Promise<BodyRead> => {
-	const tooLarge = `the request body is larger than the ${DOMAIN_BODY_LIMIT_BYTES} bytes the domain lane accepts.`;
+const readBody = (
+	request: IncomingMessage,
+	limit: number,
+	lane: string,
+): Promise<BodyRead> => {
+	const tooLarge = `the request body is larger than the ${limit} bytes the ${lane} lane accepts.`;
 	const declared = Number(headerGet(request.headers, "content-length") ?? "");
-	if (Number.isFinite(declared) && declared > DOMAIN_BODY_LIMIT_BYTES) {
+	if (Number.isFinite(declared) && declared > limit) {
 		return Promise.resolve({ ok: false, message: tooLarge });
 	}
 
@@ -405,7 +459,7 @@ const readBody = (request: IncomingMessage): Promise<BodyRead> => {
 
 		request.on("data", (chunk: Uint8Array) => {
 			size += chunk.length;
-			if (size > DOMAIN_BODY_LIMIT_BYTES) {
+			if (size > limit) {
 				request.pause();
 				settle({ ok: false, message: tooLarge });
 				return;
@@ -416,6 +470,18 @@ const readBody = (request: IncomingMessage): Promise<BodyRead> => {
 			settle({ ok: true, text: Buffer.concat(chunks).toString("utf8") }),
 		);
 		request.on("error", () =>
+			settle({ ok: false, message: "the request body could not be read." }),
+		);
+		// `close` is the settlement guarantee; `error` is not. A client that
+		// half-sends a body and drops the socket is only reported as an error
+		// because node's abort path destroys the request with a reset
+		// exception and emits it when a listener happens to be attached —
+		// version-dependent courtesy, where `close` is the stream's own
+		// contract. An unsettled promise strands the awaiting handler and
+		// holds every buffered chunk, up to `limit` bytes per abandoned
+		// request. `end` and `error` both precede `close`, so this settles
+		// only what neither of them saw.
+		request.on("close", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
 	});
@@ -519,7 +585,7 @@ const serveDomain = async (
 
 	let payload: unknown;
 	if (mutating) {
-		const body = await readBody(request);
+		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "domain");
 		if (!body.ok) {
 			// `connection: close` plus a destroy after the flush: the refusal
 			// has to reach the client, and the rest of the upload must not.
@@ -560,6 +626,75 @@ const serveDomain = async (
 	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
+/** One issue is what a caller can act on; the rest repeat the same mistake. */
+const invalidQuery = (
+	error: z.ZodError,
+	subject: string,
+): StudioDatabaseError => {
+	const issue = error.issues[0];
+	return new StudioDatabaseError(
+		"invalid_query",
+		issue === undefined
+			? `the ${subject} could not be parsed.`
+			: `${issue.path.join(".") || subject}: ${issue.message}`,
+	);
+};
+
+/**
+ * Answer a console request. The lane owns the run, its cancellation and its
+ * error codes; this owns only the two things the connector can: decoding the
+ * body, and tying an abandoned request to a cancel.
+ */
+const runConsole = async (
+	lane: DatabaseLane,
+	response: ServerResponse,
+	url: URL,
+	text: string,
+): Promise<QueryResult | CancelResult> => {
+	let payload: unknown;
+	try {
+		payload = JSON.parse(text);
+	} catch {
+		throw new StudioDatabaseError(
+			"invalid_query",
+			"the request body is not valid json.",
+		);
+	}
+
+	if (url.pathname === `${DATABASE_LANE_BASE}/cancel`) {
+		const parsed = cancelRequestSchema.safeParse(payload);
+		if (!parsed.success) throw invalidQuery(parsed.error, "body");
+		return lane.cancel(parsed.data.runId);
+	}
+
+	const parsed = queryRequestSchema.safeParse(payload);
+	if (!parsed.success) throw invalidQuery(parsed.error, "body");
+	const runId = parsed.data.runId;
+	// A closed tab must not leave a statement running: losing the client is
+	// the same signal the cancel button sends.
+	//
+	// The RESPONSE carries that signal, not the request. Since node 16 an
+	// `IncomingMessage` emits `close` once its body has been read, and
+	// `readBody` resolves a promise from the `end` handler — so by the time
+	// this line runs the request has already closed, and a listener added
+	// here never fires at all. Measured, not reasoned: an abandoned run went
+	// uncancelled, silently, which is the opposite of what the listener was
+	// there for. A `ServerResponse` closing with `writableFinished` false is
+	// the narrow event meant here — the client went away before the answer
+	// was written — and the guard is what keeps a normal completion from
+	// cancelling the run it has just answered.
+	const closed = (): void => {
+		if (response.writableFinished) return;
+		void lane.cancel(runId);
+	};
+	response.on("close", closed);
+	try {
+		return await lane.query(parsed.data);
+	} finally {
+		response.off("close", closed);
+	}
+};
+
 const readDatabase = async (
 	lane: DatabaseLane,
 	url: URL,
@@ -567,15 +702,7 @@ const readDatabase = async (
 	if (url.pathname === `${DATABASE_LANE_BASE}/schema`) return lane.schema();
 
 	const parsed = decodeRowsQuery(url.searchParams);
-	if (!parsed.success) {
-		const issue = parsed.error.issues[0];
-		throw new StudioDatabaseError(
-			"invalid_query",
-			issue === undefined
-				? "the rows query could not be parsed."
-				: `${issue.path.join(".") || "query"}: ${issue.message}`,
-		);
-	}
+	if (!parsed.success) throw invalidQuery(parsed.error, "query");
 	return url.pathname === `${DATABASE_LANE_BASE}/rows`
 		? lane.rows(parsed.data)
 		: lane.count(parsed.data);
@@ -609,21 +736,12 @@ const serveDatabase = async (
 		return;
 	}
 
-	const failure =
-		request.method === "GET"
-			? null
-			: new StudioDatabaseError(
-					"invalid_query",
-					`the database lane is read-only; ${request.method ?? "that method"} is not allowed.`,
-				);
 	const lane = ctx.database;
-	if (failure !== null || lane === null) {
-		const error =
-			failure ??
-			new StudioDatabaseError(
-				"no_sql_access",
-				"this connector was started without a readable database, so the explorer has nothing to read.",
-			);
+	if (lane === null) {
+		const error = new StudioDatabaseError(
+			"no_sql_access",
+			"this connector was started without a readable database, so the explorer has nothing to read.",
+		);
 		respond(
 			response,
 			DATABASE_ERROR_STATUS[error.code],
@@ -633,11 +751,58 @@ const serveDatabase = async (
 		return;
 	}
 
+	// The console is the lane's only POST surface: everything else is a read,
+	// and the read paths stay GET-only exactly as before. Deliberately NOT
+	// gated on `handshake.readOnly` — `--read-only` refuses writes to the
+	// instance, and a console that runs inside `begin read only` writes
+	// nothing, so refusing it there would remove a read the flag allows.
+	const consoleRoute =
+		url.pathname === `${DATABASE_LANE_BASE}/query` ||
+		url.pathname === `${DATABASE_LANE_BASE}/cancel`;
+	const method = request.method ?? "GET";
+	const allowed = consoleRoute ? "POST" : "GET";
+	if (method !== allowed) {
+		const error = new StudioDatabaseError(
+			"invalid_query",
+			`${method} is not allowed on ${url.pathname}; this path answers ${allowed}.`,
+		);
+		respond(
+			response,
+			DATABASE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			{ ...headers, allow: allowed },
+		);
+		return;
+	}
+
 	try {
+		if (!consoleRoute) {
+			respond(
+				response,
+				200,
+				JSON.stringify(await readDatabase(lane, url)),
+				headers,
+			);
+			return;
+		}
+
+		const body = await readBody(request, DATABASE_BODY_LIMIT_BYTES, "database");
+		if (!body.ok) {
+			// `connection: close` plus a destroy after the flush: the refusal has
+			// to reach the client, and the rest of the upload must not.
+			respond(
+				response,
+				DATABASE_ERROR_STATUS.invalid_query,
+				JSON.stringify({ code: "invalid_query", message: body.message }),
+				{ ...headers, connection: "close" },
+			);
+			response.on("finish", () => request.destroy());
+			return;
+		}
 		respond(
 			response,
 			200,
-			JSON.stringify(await readDatabase(lane, url)),
+			JSON.stringify(await runConsole(lane, response, url, body.text)),
 			headers,
 		);
 	} catch (error) {
@@ -648,10 +813,21 @@ const serveDatabase = async (
 						"query_failed",
 						"the database lane could not answer this request.",
 					);
+		// `statement` rides along only when the failure belongs to one, so the
+		// editor can underline it. Built by branch rather than a conditional
+		// spread, which `anti-slop/no-conditional-empty-object-spread` flags.
+		const body: DatabaseErrorBody =
+			mapped.statement === null
+				? { code: mapped.code, message: mapped.message }
+				: {
+						code: mapped.code,
+						message: mapped.message,
+						statement: mapped.statement,
+					};
 		respond(
 			response,
 			DATABASE_ERROR_STATUS[mapped.code],
-			JSON.stringify({ code: mapped.code, message: mapped.message }),
+			JSON.stringify(body),
 			headers,
 		);
 	}

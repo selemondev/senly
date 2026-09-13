@@ -1,0 +1,212 @@
+/* The plan tree, co-located with `explain-tree.tsx` and imported by it. */
+
+.db-explain {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.db-explain__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+	height: 32px;
+	padding: 0 8px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+.db-explain__spacer {
+	flex: 1;
+	min-width: 8px;
+}
+
+.db-explain__total,
+.db-explain__folded-count {
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	line-height: 16px;
+	letter-spacing: 0.6px;
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-explain__legend,
+.db-explain__row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 168px 132px 88px;
+	align-items: center;
+	column-gap: 8px;
+	padding: 0 8px;
+}
+
+.db-explain__legend {
+	flex: none;
+	height: 24px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-explain__rows {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+}
+
+.db-explain__rows:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -2px;
+}
+
+.db-explain__row {
+	min-height: 24px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.db-explain__row[data-active="true"] {
+	background: var(--senly-color-muted, #f0f0f2);
+}
+
+/* A 2px rule, not a text colour: the `slowest` badge beside it carries the
+   meaning in words, and its text is the muted token (6.26:1 light,
+   7.03:1 dark against the card). */
+.db-explain__row[data-worst="true"] {
+	box-shadow: inset 2px 0 0 var(--senly-color-brand, #ff5800);
+}
+
+.db-explain__label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.db-explain__leaf {
+	flex: none;
+	width: 22px;
+}
+
+.db-explain__chevron {
+	flex: none;
+	width: 22px;
+	height: 22px;
+}
+
+/* The name outranks every chip beside it: a row whose node type has been
+   ellipsised away cannot answer "which node is costing me", so the name
+   keeps a floor and the chips give up their width first. */
+.db-explain__name {
+	flex: 0 1 auto;
+	min-width: 14ch;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	letter-spacing: 0.6px;
+	color: var(--senly-color-foreground, #131316);
+}
+
+.db-explain__slowest {
+	flex: none;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-explain__folded {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/* The one colour that carries meaning, so it clears 4.5:1 on every surface
+   this row is ever painted on — including the active row, which is
+   `--senly-color-muted` and the state the first row starts in.
+   `--senly-color-destructive` itself does not: #d92d20 on #f0f0f2 is 4.25:1
+   and #f04438 on #212126 is 4.27:1. `--senly-color-destructive-hover` does,
+   with no new token: #b42318 measures 5.78:1 on the light active row, 6.57:1
+   on the card and 6.14:1 on the page; #f97066 measures 5.75:1 on the dark
+   active row, 6.16:1 on the card and 6.66:1 on the page. */
+.db-explain__misestimate {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	/* Shrinks to its leading factor rather than vanishing; the `title`
+	   carries both counts exactly. */
+	flex: 0 1 auto;
+	min-width: 9ch;
+	overflow: hidden;
+	white-space: nowrap;
+	color: var(--senly-color-destructive-hover, #b42318);
+	border-color: color-mix(
+		in srgb,
+		var(--senly-color-destructive-hover, #b42318) 32%,
+		transparent
+	);
+}
+
+.db-explain__misestimate > svg {
+	flex: none;
+}
+
+.db-explain__estimate,
+.db-explain__cost {
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-explain__time {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-variant-numeric: tabular-nums;
+}
+
+.db-explain__bar {
+	position: absolute;
+	inset: 3px auto 3px 0;
+	border-radius: 2px;
+	background: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 22%,
+		transparent
+	);
+}
+
+.db-explain__ms {
+	position: relative;
+	color: var(--senly-color-foreground, #131316);
+}
+
+.db-explain__share {
+	position: relative;
+	width: 34px;
+	text-align: right;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-explain__detail {
+	display: flex;
+	flex-direction: column;
+	grid-column: 1 / -1;
+	padding-bottom: 4px;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
