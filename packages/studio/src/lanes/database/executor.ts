@@ -57,6 +57,63 @@ type QueryRows = {
 	fields?: readonly { name: string }[];
 };
 
+/**
+ * Whether this statement is the first of its own transaction — which is to say
+ * whether the connection arrived without one already open.
+ *
+ * node-postgres does not reset a connection on release, so an app that returns
+ * one without committing leaves the next borrower inside its transaction. Two
+ * checks that look like they would catch that do not:
+ *
+ * - Asserting `current_setting('transaction_read_only')` after `begin read
+ *   only` passes in exactly the case it is meant to fail. Postgres warns
+ *   "there is already a transaction in progress" and then applies the
+ *   statement's options to the transaction that IS open, so the setting reads
+ *   `on` while the transaction is still the app's. Measured on 16.
+ * - An assigned backend xid only exists once that transaction has WRITTEN. An
+ *   app that opened one and only read has none, and the read path's `commit`
+ *   would still end the app's transaction under it.
+ *
+ * `transaction_timestamp()` is fixed when a transaction starts and
+ *  `statement_timestamp()` when the current statement does; postgres sets them
+ * from the same instant for the statement that opens its own transaction, and
+ * only for that one. So they are equal exactly when nothing was open before
+ * this statement — written or not, `begin`-and-nothing-else included.
+ * Reading the WARNING postgres emits for a nested `begin` would be exact too,
+ * but `pg` reports it on the client's `notice` event, and only the pool
+ * executor below ever holds a client: the kysely and dialect paths would have
+ * been left unguarded, and a fence that covers one driver of three is worse
+ * than none, because the next reader trusts it.
+ *
+ * Read BEFORE `begin`, so a connection that fails it is never written to at
+ * all — not even the `begin` whose read-only option would otherwise land on
+ * the app's own transaction.
+ *
+ * The residual is a missed detection, never a false refusal: it needs the
+ * app's `begin` and this probe to land on the same microsecond across two
+ * round trips. Not impossible in principle; not reachable in practice.
+ */
+export const OWN_TRANSACTION_COLUMN =
+	"(transaction_timestamp() = statement_timestamp()) as own";
+
+/**
+ * Whether a row of a statement carrying {@link OWN_TRANSACTION_COLUMN} proves
+ * this session is the lane's own. An unreadable answer counts as inherited:
+ * the boundary is what is being established, and one that cannot be read is
+ * not one.
+ */
+export const isOwnSession = (row: unknown): boolean => {
+	if (!(row instanceof Object) || !("own" in row)) return false;
+	return row.own === true;
+};
+
+/** What every path refuses with when the connection is not the lane's to use. */
+export const inheritedTransaction = (): StudioDatabaseError =>
+	new StudioDatabaseError(
+		"query_failed",
+		"this connection arrived inside a transaction the lane did not open: running here would put the read inside the app's transaction, and ending it would commit or discard work that is not the lane's. Nothing was sent.",
+	);
+
 /** Runs one statement on an already-acquired connection. */
 type RunStatement = (
 	text: string,
@@ -166,6 +223,16 @@ const readOnly = (
 	return async <T>(text: string, params: readonly unknown[]) => {
 		try {
 			return await withConnection(async (statement) => {
+				// Before the `begin`, and before the `try` that rolls back,
+				// because this path ends in `commit`: on a connection the app
+				// leaked an open transaction onto, this read would run inside
+				// that transaction and the `commit` would commit the APP's
+				// uncommitted work — and the `rollback` in the catch would
+				// discard it, which is no more the lane's to do. Refusing here
+				// leaves the connection exactly as it was found: the only thing
+				// sent to it is this one read.
+				const probe = await statement(`select ${OWN_TRANSACTION_COLUMN}`, []);
+				if (!isOwnSession(probe.rows?.[0])) throw inheritedTransaction();
 				await statement("begin read only", []);
 				try {
 					// `set local` reverts with the transaction, so the budget
