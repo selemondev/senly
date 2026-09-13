@@ -1,0 +1,106 @@
+/*
+ * The results panel. Geometry matches the explorer — 32px rows, 12px/16px
+ * type — and every colour reads a `--senly-*` token with its light value as
+ * the fallback, so the dark theme is a token swap and nothing here.
+ */
+
+.db-console__results {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* The grid ships as `height: 100%`, which as a flex item would claim the
+   whole column and push the bar and the notice around. */
+.db-console__results > .senly-grid {
+	flex: 1 1 0;
+	min-height: 0;
+	height: auto;
+}
+
+.db-console__statements {
+	flex: none;
+	gap: 2px;
+	height: 32px;
+	padding: 0 8px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+.db-console__tab-count {
+	margin-left: 6px;
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-console__bar {
+	flex: none;
+	height: 32px;
+}
+
+.db-console__cap {
+	flex: none;
+	margin-left: 6px;
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.db-console__cancel {
+	flex: none;
+	gap: 4px;
+	height: 24px;
+	padding: 0 8px;
+}
+
+/* The cap notice is part of the table's chrome, not a toast: it has to be
+   readable at the same moment as the rows it qualifies. */
+.db-console__truncated {
+	flex: none;
+	margin: 0;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	background: var(--senly-color-muted, #f0f0f2);
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-console__empty,
+.db-console__idle {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	flex: 1 1 auto;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	padding: 24px;
+	text-align: center;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-console__empty-title {
+	margin: 0;
+	font-size: var(--senly-text-base, 0.8125rem);
+	color: var(--senly-color-foreground, #131316);
+}
+
+.db-console__empty-body {
+	max-width: 44ch;
+	margin: 0;
+}
+
+.db-console__skeleton {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	flex: 1 1 auto;
+	padding: 8px;
+}
+
+.db-console__skeleton-row {
+	flex: none;
+	height: 24px;
+}
