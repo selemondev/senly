@@ -497,6 +497,24 @@ describe("console runs", () => {
 		);
 	});
 
+	it("floors a row limit the wire schema would have refused", async () => {
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			return house ?? { rows: [], fields: ["n"] };
+		});
+
+		// Only an in-process caller can get here; `fetch forward 0` would answer
+		// an empty page that looks complete, and a negative count is a syntax
+		// error.
+		await runQuery({
+			executor,
+			request: request({ rowLimit: 0 }),
+			signal: new AbortController().signal,
+		});
+
+		expect(sent).toContain('fetch forward 2 from "senly_studio_cursor"');
+	});
+
 	it("rolls back, names the failing statement, and sends no more", async () => {
 		const { executor, sent } = fakeExecutor((text) => {
 			// Before the bookkeeping arms: a missing relation is rejected when the

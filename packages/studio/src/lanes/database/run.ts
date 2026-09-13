@@ -814,8 +814,12 @@ export const runQuery = async (input: {
 			),
 		),
 	);
+	// Floored as well as capped, exactly like the budget above: the wire schema
+	// refuses a non-positive limit, but an in-process caller could otherwise
+	// send `fetch forward 1` (a page that looks complete at zero rows) or a
+	// negative count postgres rejects outright.
 	const rowLimit = Math.min(
-		input.request.rowLimit ?? QUERY_ROWS_MAX,
+		Math.max(Math.floor(input.request.rowLimit ?? QUERY_ROWS_MAX), 1),
 		QUERY_ROWS_MAX,
 	);
 	const startedAll = performance.now();
