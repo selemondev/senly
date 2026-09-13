@@ -1335,4 +1335,36 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			client.release();
 		}
 	});
+
+	/**
+	 * Postgres' grammar is `with_clause select_clause`, and a `select_clause`
+	 * may be `select_with_parens`: the statement a WITH list is attached to can
+	 * BE a parenthesized group. The classifier walked past one as if it were a
+	 * SEARCH/CYCLE clause and then ran out of statement, refusing a read the
+	 * server runs — a false refusal, which is the failure mode this classifier
+	 * exists to avoid.
+	 */
+	it("runs a WITH whose main statement is parenthesized", async () => {
+		const parenthesized = [
+			"with a as (select 1) (select 2 as n)",
+			"with a as (select 1) (select 1 as n) union (select 2)",
+		];
+
+		for (const sql of parenthesized) {
+			expect(classifyStatement(sql)).toBe("rows");
+			const result = await run({ sql });
+			expect(result.statements[0]?.kind).toBe("rows");
+			expect(result.statements[0]?.rowCount).toBeGreaterThan(0);
+		}
+
+		// The conservative direction is unchanged: what follows the group is
+		// still the statement's, so a locking read is refused exactly as it was
+		// before, and a group whose interior writes stays a write.
+		expect(
+			classifyStatement("with a as (select 1) (select 2) for update"),
+		).toBe("write");
+		expect(
+			classifyStatement("with a as (select 1) (delete from t returning *)"),
+		).toBe("write");
+	});
 });
