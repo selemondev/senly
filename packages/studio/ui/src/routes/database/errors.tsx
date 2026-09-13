@@ -82,7 +82,30 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 };
 
+/**
+ * A lane error the console produced rather than the explorer.
+ *
+ * The two surfaces read `invalid_query` differently. In the explorer it is
+ * a filter or sort the reader can clear, and the lane's sentence describes
+ * a query string the reader never saw; in the console the reader typed the
+ * statement, so the lane's sentence — that the draft is longer than the
+ * console accepts, or which run is already in flight — is the answer. The
+ * console's results panel passes this error and nothing else, so the
+ * surface travels on the error's type.
+ */
+export class ConsoleLaneError extends DatabaseLaneError {}
+
+/** Only where the console's reading of a code differs from the explorer's. */
+const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
+	invalid_query: {
+		title: "The lane refused this query",
+		body: "The connector rejected the run before it reached the database. Its own reason is below.",
+	},
+};
+
 const explain = (error: Error): LaneCopy => {
+	if (error instanceof ConsoleLaneError)
+		return CONSOLE_COPY[error.code] ?? LANE_COPY[error.code];
 	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
 	if (error instanceof ConnectorError) {
 		return (
@@ -134,11 +157,15 @@ export const DatabaseErrorPanel = ({
 
 			{/* `write_statement`'s message is the part that names which
 			    statement, and `too_many_statements` names how many were
-			    found, so both show the lane's own sentence too. */}
+			    found, so both show the lane's own sentence too. The console
+			    adds `invalid_query`: there the message is about the
+			    statement the reader just typed, and the copy above has no
+			    filters to send them back to. */}
 			{code === "query_failed" ||
 			code === "write_statement" ||
 			code === "too_many_statements" ||
-			code === null ? (
+			code === null ||
+			(code === "invalid_query" && error instanceof ConsoleLaneError) ? (
 				<p className="db-error__detail">{error.message}</p>
 			) : null}
 
