@@ -30,7 +30,8 @@ import {
 } from "../../../lib/queries";
 import { useConnection } from "../../../shell/connection";
 import { useDatabaseClient } from "../client";
-import { consoleScopeKey, useSqlDraft } from "./draft";
+import { consoleScopeKey, seedScoped, useSqlDraft } from "./draft";
+import type { Scoped } from "./draft";
 import { ConsolePickers } from "./pickers";
 import { QueryResults } from "./results";
 import { shareableSearch } from "./search";
@@ -58,6 +59,14 @@ const splitSlot = (scope: string): string =>
 const clampHeight = (value: number): number =>
 	Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
 
+const storedHeight = (scope: string): number => {
+	const stored = Number.parseInt(
+		window.localStorage.getItem(splitSlot(scope)) ?? "",
+		10,
+	);
+	return Number.isNaN(stored) ? DEFAULT_EDITOR_HEIGHT : clampHeight(stored);
+};
+
 export const SqlConsolePage = (): ReactElement => {
 	const client = useDatabaseClient();
 	const { handshake } = useConnection();
@@ -71,13 +80,23 @@ export const SqlConsolePage = (): ReactElement => {
 	const canceller = useCancelQuery(client);
 	const runIdRef = useRef("");
 	const [notice, setNotice] = useState("");
-	const [editorHeight, setEditorHeight] = useState(() => {
-		const stored = Number.parseInt(
-			window.localStorage.getItem(splitSlot(scope)) ?? "",
-			10,
-		);
-		return Number.isNaN(stored) ? DEFAULT_EDITOR_HEIGHT : clampHeight(stored);
-	});
+	// The split is stored per app, and a re-pair can swap the app under a
+	// mounted console, so the height and the scope it was read under travel
+	// as one object — see `seedScoped`. Seeded once, this page would write
+	// the previous app's height into the new app's slot.
+	const [heldSplit, setHeldSplit] = useState<Scoped<number>>(() => ({
+		scope,
+		value: storedHeight(scope),
+	}));
+	const split = seedScoped(heldSplit, scope, storedHeight);
+	if (split !== heldSplit) setHeldSplit(split);
+	const editorHeight = split.value;
+	const resize = useCallback((next: (current: number) => number): void => {
+		setHeldSplit((current) => ({
+			scope: current.scope,
+			value: next(current.value),
+		}));
+	}, []);
 	const shellRef = useRef<HTMLDivElement>(null);
 
 	// A shared link is a seed, not state: adopt it, then strip it, so the
@@ -90,8 +109,8 @@ export const SqlConsolePage = (): ReactElement => {
 	}, [search.sql, setSql, navigate]);
 
 	useEffect(() => {
-		window.localStorage.setItem(splitSlot(scope), String(editorHeight));
-	}, [editorHeight, scope]);
+		window.localStorage.setItem(splitSlot(split.scope), String(split.value));
+	}, [split.scope, split.value]);
 
 	// `runner.mutate` rather than `runner`: the hook returns a fresh result
 	// object every render, so depending on it would rebuild these callbacks
@@ -100,10 +119,29 @@ export const SqlConsolePage = (): ReactElement => {
 	const runMutate = runner.mutate;
 	const cancelMutate = canceller.mutate;
 
+	// The editor's keymap invokes its command whatever the toolbar's
+	// `disabled` says, and `isPending` is render state that two Mod+Enter
+	// presses in one tick would both read as `false`. Unguarded, the second
+	// press builds a second mutation, TanStack detaches the first, and the
+	// abandoned run holds one of the app's pooled connections until the
+	// lane's per-statement timeout — with `runIdRef` already overwritten,
+	// so Cancel no longer addresses it.
+	const pendingRef = useRef(false);
+	useEffect(() => {
+		if (!runner.isPending) pendingRef.current = false;
+	}, [runner.isPending]);
+
 	const run = useCallback(
 		(text: string): void => {
+			if (pendingRef.current) {
+				// A refused keypress says so: on a keyboard-first surface,
+				// silence is indistinguishable from a dropped keystroke.
+				setNotice("A run is already going — cancel it, or wait for it.");
+				return;
+			}
 			const trimmed = text.trim();
 			if (trimmed === "") return;
+			pendingRef.current = true;
 			const runId = crypto.randomUUID();
 			runIdRef.current = runId;
 			// No timeout or row limit is sent: the lane's defaults are the
@@ -141,21 +179,24 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
-	const startDrag = useCallback((event: ReactPointerEvent): void => {
-		const shell = shellRef.current;
-		if (shell === null) return;
-		event.preventDefault();
-		const top = shell.getBoundingClientRect().top;
-		const onMove = (moved: PointerEvent): void => {
-			setEditorHeight(clampHeight(moved.clientY - top));
-		};
-		const onUp = (): void => {
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-	}, []);
+	const startDrag = useCallback(
+		(event: ReactPointerEvent): void => {
+			const shell = shellRef.current;
+			if (shell === null) return;
+			event.preventDefault();
+			const top = shell.getBoundingClientRect().top;
+			const onMove = (moved: PointerEvent): void => {
+				resize(() => clampHeight(moved.clientY - top));
+			};
+			const onUp = (): void => {
+				window.removeEventListener("pointermove", onMove);
+				window.removeEventListener("pointerup", onUp);
+			};
+			window.addEventListener("pointermove", onMove);
+			window.addEventListener("pointerup", onUp);
+		},
+		[resize],
+	);
 
 	const error = runner.error instanceof DatabaseLaneError ? runner.error : null;
 
@@ -238,10 +279,10 @@ export const SqlConsolePage = (): ReactElement => {
 					// A mouse-only divider in a keyboard-first app is a bug.
 					if (event.key === "ArrowUp") {
 						event.preventDefault();
-						setEditorHeight((height) => clampHeight(height - DRAG_STEP));
+						resize((height) => clampHeight(height - DRAG_STEP));
 					} else if (event.key === "ArrowDown") {
 						event.preventDefault();
-						setEditorHeight((height) => clampHeight(height + DRAG_STEP));
+						resize((height) => clampHeight(height + DRAG_STEP));
 					}
 				}}
 			/>
