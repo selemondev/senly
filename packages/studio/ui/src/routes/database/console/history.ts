@@ -17,6 +17,7 @@ import type {
 	DatabaseErrorCode,
 	QueryResult,
 } from "../../../../../src/lanes/database/contract";
+import { readStored, removeStored, writeStored } from "./storage";
 
 /**
  * enough that "what did I run before this broke" is still answerable after a
@@ -178,15 +179,6 @@ export type HistoryStore = {
 	persisted(): boolean;
 };
 
-/** Locked-down browsers throw from `getItem` itself, not only from writes. */
-const readRaw = (storage: Storage, key: string): string | null => {
-	try {
-		return storage.getItem(key);
-	} catch {
-		return null;
-	}
-};
-
 /**
  * Another connector's trail is the cheapest thing in the origin: free it
  * before touching the reader's current one. Keys are collected before any
@@ -238,30 +230,23 @@ const persist = (
 	entries: HistoryEntry[],
 ): boolean => {
 	if (entries.length === 0) {
-		try {
-			// Erasing is the one intent a full origin can always honour, and
-			// the key has to actually go: leaving it would resurrect a trail
-			// the reader cleared on purpose.
-			storage.removeItem(key);
-			return true;
-		} catch {
-			return false;
-		}
+		// Erasing is the one intent a full origin can always honour, and the
+		// key has to actually go: leaving it would resurrect a trail the
+		// reader cleared on purpose.
+		return removeStored(storage, key);
 	}
 	let candidate = entries;
 	let evicted = false;
 	for (;;) {
-		try {
-			storage.setItem(key, JSON.stringify(candidate));
+		if (writeStored(storage, key, JSON.stringify(candidate))) {
 			return candidate.length === entries.length;
-		} catch {
-			if (!evicted) {
-				evicted = true;
-				if (evictOtherScopes(storage, key)) continue;
-			}
-			if (candidate.length <= 1) return false;
-			candidate = candidate.slice(0, Math.floor(candidate.length / 2));
 		}
+		if (!evicted) {
+			evicted = true;
+			if (evictOtherScopes(storage, key)) continue;
+		}
+		if (candidate.length <= 1) return false;
+		candidate = candidate.slice(0, Math.floor(candidate.length / 2));
 	}
 };
 
@@ -272,7 +257,7 @@ export const createHistoryStore = (input: {
 	const key = historyKey(input.scope);
 	// Capped on load as well as on write: a payload from a build with larger
 	// caps must not paint an unbounded list.
-	let entries = capHistory(parseHistory(readRaw(input.storage, key)));
+	let entries = capHistory(parseHistory(readStored(input.storage, key)));
 	let persisted = true;
 
 	const commit = (next: HistoryEntry[]): HistoryEntry[] => {
