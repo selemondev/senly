@@ -129,9 +129,14 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* The one colour that carries meaning. `--senly-color-destructive` is
-   4.83:1 on the light card (#d92d20 on #ffffff) and 4.63:1 on the dark one
-   (#f04438 on #1b1b1f), so no new token and no new contrast pass. */
+/* The one colour that carries meaning, so it clears 4.5:1 on every surface
+   this row is ever painted on — including the active row, which is
+   `--senly-color-muted` and the state the first row starts in.
+   `--senly-color-destructive` itself does not: #d92d20 on #f0f0f2 is 4.25:1
+   and #f04438 on #212126 is 4.27:1. `--senly-color-destructive-hover` does,
+   with no new token: #b42318 measures 5.78:1 on the light active row, 6.57:1
+   on the card and 6.14:1 on the page; #f97066 measures 5.75:1 on the dark
+   active row, 6.16:1 on the card and 6.66:1 on the page. */
 .db-explain__misestimate {
 	display: inline-flex;
 	align-items: center;
@@ -142,10 +147,10 @@
 	min-width: 9ch;
 	overflow: hidden;
 	white-space: nowrap;
-	color: var(--senly-color-destructive, #d92d20);
+	color: var(--senly-color-destructive-hover, #b42318);
 	border-color: color-mix(
 		in srgb,
-		var(--senly-color-destructive, #d92d20) 32%,
+		var(--senly-color-destructive-hover, #b42318) 32%,
 		transparent
 	);
 }
