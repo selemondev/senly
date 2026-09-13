@@ -138,6 +138,23 @@ const NOT_A_PLAN =
 	"this EXPLAIN did not return a JSON plan; add `format json` to see it as a tree.";
 const TOO_DEEP = `this EXPLAIN plan nests deeper than the console reads (${EXPLAIN_MAX_DEPTH} levels).`;
 
+/** A plan the decoder itself could not finish: shape unknown, not shallow. */
+const UNREADABLE =
+	"this EXPLAIN plan could not be read; run the statement without `format json` to see the plan as text.";
+
+/**
+ * The payload was not a plan at all — text-format output, an empty array, a
+ * future reshape. It carries no data beyond the base error, and exists only so
+ * `run.ts` can tell it apart: this one downgrades the statement to the driver's
+ * own rows, and every other parse failure — the depth refusal above all — has
+ * to reach the reader as the error it is, not as a JSON blob in the grid.
+ */
+export class ExplainNotAPlanError extends StudioDatabaseError {
+	constructor() {
+		super("query_failed", NOT_A_PLAN);
+	}
+}
+
 /**
  * Measure the plan breadth-first, iteratively, starting from an outline its
  * caller already decoded. Recursion is exactly what this guards against, so
@@ -284,13 +301,12 @@ const explainEntryNode = (entry: {
 	// and a deep enough chain exhausts the stack inside `safeParse`, which
 	// reports nothing — it throws.
 	const outline = planChildrenSchema.safeParse(entry.Plan);
-	if (!outline.success)
-		throw new StudioDatabaseError("query_failed", NOT_A_PLAN);
+	if (!outline.success) throw new ExplainNotAPlanError();
 	if (!withinDepthLimit(outline.data))
 		throw new StudioDatabaseError("query_failed", TOO_DEEP);
 
 	const plan = explainPlanSchema.safeParse(entry.Plan);
-	if (!plan.success) throw new StudioDatabaseError("query_failed", NOT_A_PLAN);
+	if (!plan.success) throw new ExplainNotAPlanError();
 
 	const node = toExplainNode(plan.data);
 	// Whole-statement timings have no node of their own, and the root is where
@@ -309,21 +325,23 @@ const explainEntryNode = (entry: {
  *
  * The payload is whatever the driver put in the plan column, so it is decoded
  * at this boundary rather than asserted. A payload that is not a plan — text
- * output, an empty array, a future reshape — rejects; the caller catches that
- * and hands back the driver's own rows instead, so `kind: "explain"` always
- * means the cell holds a validated node array.
+ * output, an empty array, a future reshape — rejects with
+ * {@link ExplainNotAPlanError}; the caller catches that one and hands back the
+ * driver's own rows instead, so `kind: "explain"` always means the cell holds
+ * a validated node array. Every other rejection is the statement's error.
  */
 export const parseExplainJson = (payload: unknown): ExplainNode[] => {
 	try {
 		const payloads = explainPayloadSchema.safeParse(payload);
-		if (!payloads.success)
-			throw new StudioDatabaseError("query_failed", NOT_A_PLAN);
+		if (!payloads.success) throw new ExplainNotAPlanError();
 		return payloads.data.map(explainEntryNode);
 	} catch (cause) {
 		if (cause instanceof StudioDatabaseError) throw cause;
-		// Nothing foreign may leave: the caller downgrades the statement on the
-		// lane's error type and on nothing else, so an escaping RangeError
-		// would cost the user the whole result rather than the tree view.
-		throw new StudioDatabaseError("query_failed", NOT_A_PLAN);
+		// Nothing foreign may leave: a decoder's own stack overflow must not
+		// reach the wire. It leaves as a failure rather than as a downgrade,
+		// because only a payload proven not to be a plan may be handed back as
+		// rows — anything else would put a blob in the grid where the reader
+		// needs a sentence.
+		throw new StudioDatabaseError("query_failed", UNREADABLE);
 	}
 };
