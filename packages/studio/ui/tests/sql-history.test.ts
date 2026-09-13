@@ -1,0 +1,317 @@
+import { describe, expect, it } from "vitest";
+
+import {
+	capHistory,
+	createHistoryStore,
+	historyEntryFromRun,
+	historyKey,
+	historyMeta,
+	HISTORY_MAX_ENTRIES,
+	matchesNeedle,
+	parseHistory,
+	queryLabel,
+} from "../src/routes/database/console/history";
+import type { HistoryEntry } from "../src/routes/database/console/history";
+
+type FakeStorage = Storage & {
+	/** Throw `QuotaExceededError` from `setItem` until this is lowered. */
+	limit: number;
+};
+
+const fakeStorage = (): FakeStorage => {
+	const entries = new Map<string, string>();
+	const storage = {
+		limit: Number.POSITIVE_INFINITY,
+		get length() {
+			return entries.size;
+		},
+		clear: () => entries.clear(),
+		getItem: (key: string) => entries.get(key) ?? null,
+		key: (index: number) => Array.from(entries.keys())[index] ?? null,
+		removeItem: (key: string) => {
+			entries.delete(key);
+		},
+		setItem: (key: string, value: string) => {
+			let used = value.length;
+			for (const [name, held] of entries) {
+				if (name !== key) used += held.length;
+			}
+			if (used > storage.limit) {
+				throw new DOMException("quota", "QuotaExceededError");
+			}
+			entries.set(key, value);
+		},
+	};
+	return storage;
+};
+
+const SCOPE = "development:senly-fixture";
+const OTHER = "development:other-app";
+
+const entry = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
+	id: "run-1",
+	sql: "select 1",
+	at: 1_757_000_000_000,
+	tookMs: 4,
+	rowCount: 1,
+	statements: 1,
+	errorCode: null,
+	...over,
+});
+
+describe("query history storage", () => {
+	it("records a run and finds it again after a reload", () => {
+		const storage = fakeStorage();
+		createHistoryStore({ storage, scope: SCOPE }).record(entry());
+
+		// A reload is a second store over the same storage — nothing else.
+		const reloaded = createHistoryStore({ storage, scope: SCOPE });
+
+		expect(reloaded.list()).toEqual([entry()]);
+		expect(reloaded.persisted()).toBe(true);
+	});
+
+	it("collapses a consecutive re-run into one entry carrying the latest outcome", () => {
+		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1", tookMs: 9 }));
+
+		const after = store.record(
+			entry({ id: "b", sql: "select 1", tookMs: 3, rowCount: 7 }),
+		);
+
+		expect(after).toHaveLength(1);
+		expect(after[0]).toMatchObject({ id: "b", tookMs: 3, rowCount: 7 });
+	});
+
+	it("keeps a repeat that is not consecutive", () => {
+		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1" }));
+		store.record(entry({ id: "b", sql: "select 2" }));
+
+		const after = store.record(entry({ id: "c", sql: "select 1" }));
+
+		expect(after.map((row) => row.id)).toEqual(["c", "b", "a"]);
+	});
+
+	it("evicts the oldest once the entry cap is reached", () => {
+		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
+		for (let index = 0; index <= HISTORY_MAX_ENTRIES; index++) {
+			store.record(entry({ id: `run-${index}`, sql: `select ${index}` }));
+		}
+
+		const list = store.list();
+
+		expect(list).toHaveLength(HISTORY_MAX_ENTRIES);
+		expect(list[0]?.id).toBe(`run-${HISTORY_MAX_ENTRIES}`);
+		expect(list.at(-1)?.id).toBe("run-1");
+	});
+
+	it("evicts by character budget but never drops the run just made", () => {
+		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
+		store.record(entry({ id: "small", sql: "select 1" }));
+
+		// One statement larger than the whole budget: the caps must still
+		// keep it, because losing the run you just made is the one
+		// unacceptable outcome.
+		const huge = entry({ id: "huge", sql: "s".repeat(300_000) });
+		const after = store.record(huge);
+
+		expect(after.map((row) => row.id)).toEqual(["huge"]);
+	});
+
+	it("never throws when the quota is exhausted, and says it did not persist", () => {
+		const storage = fakeStorage();
+		storage.limit = 0;
+		const store = createHistoryStore({ storage, scope: SCOPE });
+
+		const after = store.record(entry({ id: "kept", sql: "select 1" }));
+
+		// The session's history stays on screen; only the disk copy is lost.
+		expect(after.map((row) => row.id)).toEqual(["kept"]);
+		expect(store.persisted()).toBe(false);
+		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
+	});
+
+	it("frees other connectors' history before shrinking its own", () => {
+		const storage = fakeStorage();
+		createHistoryStore({ storage, scope: OTHER }).record(
+			entry({ id: "stale", sql: "x".repeat(400) }),
+		);
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		storage.limit = 600;
+
+		const after = store.record(entry({ id: "mine", sql: "y".repeat(200) }));
+
+		expect(after.map((row) => row.id)).toEqual(["mine"]);
+		expect(store.persisted()).toBe(true);
+		expect(storage.getItem(historyKey(OTHER))).toBeNull();
+	});
+
+	it("drops only the entries a corrupt payload ruined", () => {
+		const storage = fakeStorage();
+		storage.setItem(
+			historyKey(SCOPE),
+			JSON.stringify([entry({ id: "good" }), { id: 7 }, "nonsense"]),
+		);
+
+		expect(
+			createHistoryStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["good"]);
+
+		storage.setItem(historyKey(SCOPE), "{not json at all");
+		expect(createHistoryStore({ storage, scope: SCOPE }).list()).toEqual([]);
+	});
+
+	it("keeps two connectors' histories apart", () => {
+		const storage = fakeStorage();
+		createHistoryStore({ storage, scope: SCOPE }).record(entry({ id: "mine" }));
+		createHistoryStore({ storage, scope: OTHER }).record(
+			entry({ id: "theirs", sql: "select 2" }),
+		);
+
+		expect(
+			createHistoryStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["mine"]);
+		expect(
+			createHistoryStore({ storage, scope: OTHER })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["theirs"]);
+	});
+
+	it("removes one entry and clears the rest", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1" }));
+		store.record(entry({ id: "b", sql: "select 2" }));
+
+		expect(store.remove("a").map((row) => row.id)).toEqual(["b"]);
+		expect(store.clear()).toEqual([]);
+		expect(createHistoryStore({ storage, scope: SCOPE }).list()).toEqual([]);
+	});
+
+	it("keeps the newest when the stored payload is over the caps", () => {
+		const overflowing = [
+			entry({ id: "newest", sql: "select 0" }),
+			...Array.from({ length: HISTORY_MAX_ENTRIES + 5 }, (_, index) =>
+				entry({ id: `old-${index}`, sql: `select ${index + 1}` }),
+			),
+		];
+
+		const capped = capHistory(overflowing);
+
+		expect(capped).toHaveLength(HISTORY_MAX_ENTRIES);
+		expect(capped[0]?.id).toBe("newest");
+	});
+});
+
+describe("historyEntryFromRun", () => {
+	it("sums the rows of every statement and prefers the server's own total", () => {
+		const built = historyEntryFromRun({
+			id: "run-9",
+			sql: "select 1; select 2",
+			at: 1_757_000_000_000,
+			elapsedMs: 120,
+			result: {
+				totalMs: 31.5,
+				statements: [
+					{
+						index: 0,
+						startLine: 1,
+						endLine: 1,
+						sql: "select 1",
+						kind: "rows",
+						columns: ["a"],
+						rows: [],
+						rowCount: 3,
+						truncated: false,
+						tookMs: 10,
+					},
+					{
+						index: 1,
+						startLine: 1,
+						endLine: 1,
+						sql: "select 2",
+						kind: "rows",
+						columns: ["b"],
+						rows: [],
+						rowCount: 4,
+						truncated: false,
+						tookMs: 21.5,
+					},
+				],
+			},
+			errorCode: null,
+		});
+
+		// 120ms is the round trip; 31.5ms is what the database actually spent.
+		expect(built).toMatchObject({
+			rowCount: 7,
+			statements: 2,
+			tookMs: 31.5,
+			errorCode: null,
+		});
+	});
+
+	it("records the failure's code and the wall clock when there is no result", () => {
+		const built = historyEntryFromRun({
+			id: "run-10",
+			sql: "select * from nope",
+			at: 1_757_000_000_000,
+			elapsedMs: 84,
+			result: null,
+			errorCode: "query_failed",
+		});
+
+		expect(built).toMatchObject({
+			rowCount: 0,
+			statements: 0,
+			tookMs: 84,
+			errorCode: "query_failed",
+		});
+	});
+});
+
+describe("history labels", () => {
+	it("labels a run by its statement, collapsed onto one line", () => {
+		expect(queryLabel("select *\n  from customers\n where id = 1")).toBe(
+			"select * from customers where id = 1",
+		);
+	});
+
+	it("clips a long statement rather than letting the row grow", () => {
+		const label = queryLabel(`select ${"column_name, ".repeat(40)}1`);
+
+		expect(label).toHaveLength(72);
+		expect(label.endsWith("…")).toBe(true);
+	});
+
+	it("reads a run's outcome without the caller formatting anything", () => {
+		expect(historyMeta({ ...entry(), rowCount: 1, tookMs: 4.2 })).toBe(
+			"1 row · 4 ms",
+		);
+		expect(historyMeta({ ...entry(), rowCount: 40, tookMs: 12.6 })).toBe(
+			"40 rows · 13 ms",
+		);
+		expect(
+			historyMeta({ ...entry(), errorCode: "timeout", tookMs: 10_000 }),
+		).toBe("timeout · 10000 ms");
+	});
+
+	it("matches a needle against the sql and ignores case and padding", () => {
+		expect(matchesNeedle("select * from CUSTOMERS", "  customers ")).toBe(true);
+		expect(matchesNeedle("select * from customers", "invoices")).toBe(false);
+		// An empty box shows everything rather than nothing.
+		expect(matchesNeedle("anything", "   ")).toBe(true);
+	});
+});
+
+describe("parseHistory", () => {
+	it("answers an empty list for an absent key", () => {
+		expect(parseHistory(null)).toEqual([]);
+	});
+});
