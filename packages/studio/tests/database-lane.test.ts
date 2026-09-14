@@ -1377,3 +1377,291 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		).toBe("write");
 	});
 });
+/**
+ * The confirmed-write protocol against real PostgreSQL: what a token
+ * spends, what a document keeps when it dies between two autocommitted
+ * writes, and what a moved schema refuses. The fake-driver tests pin what
+ * the lane SENDS; only a server can pin the command tag's count, a unique
+ * constraint's refusal, a row lock to cancel against, and a hash that
+ * moved between preview and confirm.
+ */
+describe.skipIf(skip !== null)(
+	"studio sql console confirmed writes (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let executor: SqlExecutor;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			await kit.pool.query(`create table dml_notes (
+				id bigint generated always as identity primary key,
+				title text not null,
+				body text
+			)`);
+			// What a document's second write can trip over honestly: a rename
+			// onto a title another row already holds.
+			await kit.pool.query(
+				"create unique index dml_notes_title_idx on dml_notes (title)",
+			);
+			executor = resolveSqlExecutor(kit.pool);
+		}, 180_000);
+
+		afterAll(async () => {
+			await executor.close?.();
+			await kit?.teardown();
+		});
+
+		/** The three rows every test names, so each one stands alone. */
+		const seed = async (): Promise<void> => {
+			await kit.pool.query("truncate table dml_notes restart identity");
+			await kit.pool.query(
+				"insert into dml_notes (title, body) values ('alpha', 'first'), ('bravo', 'second'), ('charlie', 'third')",
+			);
+		};
+
+		const run = (overrides: Partial<QueryRequest>, signal?: AbortSignal) =>
+			runQuery({
+				executor,
+				request: { sql: "select 1", runId: "run-abcdef12", ...overrides },
+				signal: signal ?? new AbortController().signal,
+			});
+
+		/**
+		 * Block until the run's backend holds the second write waiting on the
+		 * gate's row lock. The round trips to `pg_stat_activity` are the
+		 * pacing, like the reads' `fetchInFlight`: the condition the cancel
+		 * needs is the thing awaited, never a guessed delay.
+		 */
+		const writeWaiting = async (): Promise<void> => {
+			for (let attempt = 0; attempt < 500; attempt++) {
+				const waiting = await kit.pool.query<{ n: number }>(
+					`select count(*)::int as n from pg_stat_activity
+					 where state = 'active' and wait_event_type = 'Lock'
+					   and query like 'update dml_notes set title = ''charlie-stopped''%'`,
+				);
+				if ((waiting.rows[0]?.n ?? 0) > 0) return;
+			}
+			throw new Error("the second write never reached the row lock");
+		};
+
+		it("applies a confirmed update alone and returns its RETURNING row", async () => {
+			await seed();
+			const sql =
+				"update dml_notes set title = 'alpha-renamed' where id = 1 returning *";
+			const preview = await rejection(() => run({ sql }));
+			expect(preview.code).toBe("confirmation_required");
+			const token = preview.preview?.token ?? "";
+
+			const result = await run({ sql, confirmationToken: token });
+
+			// The command tag is the write's fact; the RETURNING row is an
+			// ordinary row, encoded exactly like a read's.
+			expect(result.statements).toHaveLength(1);
+			expect(result.statements[0]).toMatchObject({
+				index: 0,
+				kind: "write",
+				write: { kind: "update", tables: ["dml_notes"], applied: 1 },
+				columns: ["id", "title", "body"],
+				rowCount: 1,
+				truncated: false,
+			});
+			expect(result.statements[0]?.rows[0]).toEqual([
+				"1",
+				"alpha-renamed",
+				"first",
+			]);
+
+			// Alone means alone: no other row moved.
+			const titles = await kit.pool.query<{ title: string }>(
+				"select title from dml_notes order by id",
+			);
+			expect(titles.rows.map((row) => row.title)).toEqual([
+				"alpha-renamed",
+				"bravo",
+				"charlie",
+			]);
+
+			// A write has no transaction to revert its budget with, so the
+			// reset must have run before the connection went back.
+			const after = await kit.pool.query("show statement_timeout");
+			expect(after.rows[0]?.statement_timeout).toBe("0");
+		});
+
+		it("keeps the first write applied when the second trips a constraint", async () => {
+			await seed();
+			const sql = [
+				"update dml_notes set title = 'bravo-renamed' where id = 2",
+				// Row 1 holds 'alpha', so this rename cannot apply.
+				"update dml_notes set title = 'alpha' where id = 3",
+			].join(";\n");
+			const preview = await rejection(() => run({ sql }));
+			expect(preview.code).toBe("confirmation_required");
+
+			const error = await rejection(() =>
+				run({ sql, confirmationToken: preview.preview?.token ?? "" }),
+			);
+
+			// Per-statement autocommit: the failure names the second write,
+			// and the error carries the first's result — nothing rolled it
+			// back, because it never shared a transaction with the failure.
+			expect(error.code).toBe("query_failed");
+			expect(error.message).toContain("statement 2 of 2 failed");
+			expect(error.message).toContain("duplicate key");
+			expect(error.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
+			expect(error.statements).toHaveLength(1);
+			expect(error.statements?.[0]).toMatchObject({
+				index: 0,
+				kind: "write",
+				write: { kind: "update", tables: ["dml_notes"], applied: 1 },
+			});
+
+			const titles = await kit.pool.query<{ title: string }>(
+				"select title from dml_notes order by id",
+			);
+			expect(titles.rows.map((row) => row.title)).toEqual([
+				"alpha",
+				"bravo-renamed",
+				"charlie",
+			]);
+		});
+
+		it("cancels between two writes, keeping what already applied", async () => {
+			await seed();
+			// The gate a cancel can be aimed at: this transaction holds row
+			// 3's lock, so the second write parks on it instead of finishing.
+			// Both writes are fast on their own — no pg_sleep anywhere.
+			const gate = await kit.pool.connect();
+			try {
+				await gate.query("begin");
+				await gate.query("select id from dml_notes where id = 3 for update");
+
+				const sql = [
+					"update dml_notes set title = 'bravo-stopped' where id = 2",
+					"update dml_notes set title = 'charlie-stopped' where id = 3",
+				].join(";\n");
+				const preview = await rejection(() => run({ sql }));
+				expect(preview.code).toBe("confirmation_required");
+
+				const controller = new AbortController();
+				const pending = run(
+					{
+						sql,
+						confirmationToken: preview.preview?.token ?? "",
+						timeoutMs: 30_000,
+					},
+					controller.signal,
+				);
+				await writeWaiting();
+				controller.abort();
+
+				const error = await rejection(() => pending);
+				expect(error.code).toBe("cancelled");
+				expect(error.message).toContain(
+					"the run was cancelled during statement 2 of 2.",
+				);
+				expect(error.statement).toEqual({
+					index: 1,
+					startLine: 2,
+					endLine: 2,
+				});
+				// The partial array names where it stopped: after write 1,
+				// inside write 2.
+				expect(error.statements).toHaveLength(1);
+				expect(error.statements?.[0]).toMatchObject({
+					index: 0,
+					kind: "write",
+					write: { kind: "update", tables: ["dml_notes"], applied: 1 },
+				});
+			} finally {
+				await gate.query("rollback").catch(() => undefined);
+				gate.release();
+			}
+
+			// The first write stayed applied and the parked one applied
+			// nothing: a cancel stops the document at a boundary instead of
+			// unwinding it.
+			const titles = await kit.pool.query<{ title: string }>(
+				"select title from dml_notes order by id",
+			);
+			expect(titles.rows.map((row) => row.title)).toEqual([
+				"alpha",
+				"bravo-stopped",
+				"charlie",
+			]);
+
+			// The run's connection went back to the pool usable, which is
+			// the whole reason a cancel is a signal and not a broken client.
+			const after = await executor.query<{ ok: number }>("select 1 as ok", []);
+			expect(after.rows[0]?.ok).toBe(1);
+		});
+
+		it("refuses a confirmation after the served schema moved, and spends the token", async () => {
+			await seed();
+			const lane = createDatabaseLane({ database: kit.pool, readOnly: false });
+			try {
+				// The hash a token binds to is the lane's SERVED one, so a
+				// schema must have been captured before the preview.
+				await lane.schema();
+				const sql = "update dml_notes set title = 'alpha-drifted' where id = 1";
+				const preview = await rejection(() =>
+					lane.query({ sql, runId: "run-drift0001" }),
+				);
+				expect(preview.code).toBe("confirmation_required");
+				const token = preview.preview?.token ?? "";
+
+				// A schema change only: the rows the tests write never move
+				// this hash, which is what keeps the refusal below a schema
+				// fact rather than a data one.
+				await kit.pool.query("create table drift_canary (n int)");
+				await lane.refresh();
+
+				const drift = await rejection(() =>
+					lane.query({
+						sql,
+						runId: "run-drift0002",
+						confirmationToken: token,
+					}),
+				);
+				expect(drift.code).toBe("schema_drift");
+				expect(drift.message).toContain(
+					"the schema changed since this write was previewed",
+				);
+				expect(drift.statement).toEqual({
+					index: 0,
+					startLine: 1,
+					endLine: 1,
+				});
+
+				// Refused before anything executed, not rolled back after.
+				const titles = await kit.pool.query<{ title: string }>(
+					"select title from dml_notes order by id",
+				);
+				expect(titles.rows.map((row) => row.title)).toEqual([
+					"alpha",
+					"bravo",
+					"charlie",
+				]);
+
+				// The token died with the refusal. A second attempt with it is
+				// an unknown token, and the lane answers that with the
+				// document's next preview — never by repeating a verdict it
+				// already gave.
+				const again = await rejection(() =>
+					lane.query({
+						sql,
+						runId: "run-drift0003",
+						confirmationToken: token,
+					}),
+				);
+				expect(again.code).toBe("confirmation_required");
+				expect(again.preview?.token).toMatch(/^[0-9a-f]{32}$/);
+				expect(again.preview?.token).not.toBe(token);
+			} finally {
+				// The canary must not outlive the test: a later lane would
+				// otherwise capture a schema that already moved.
+				await kit.pool.query("drop table if exists drift_canary");
+				await lane.close();
+			}
+		});
+	},
+);
