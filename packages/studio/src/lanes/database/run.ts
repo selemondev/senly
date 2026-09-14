@@ -33,6 +33,7 @@ import type {
 	StatementKind,
 	StatementLocation,
 	StatementResult,
+	WriteKind,
 } from "./contract";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 import {
@@ -493,6 +494,184 @@ export const classifyStatement = (sql: string): StatementClass =>
 /** The statement's first bare word, so a refusal can quote what it saw. */
 export const leadingKeyword = (sql: string): string =>
 	nextToken(sql, 0)?.text ?? "";
+
+/** What one DML statement does, and to which tables. */
+type DmlInfo = { kind: WriteKind; tables: string[] };
+
+/**
+ * One identifier as a preview names it: a bare word lowercased — an
+ * unquoted postgres name folds to lowercase however it was typed — or a
+ * quoted identifier's own text minus its quotes, with a doubled quote
+ * folded back to the one character it escapes. `nextToken` reports a
+ * whole quoted run as one token, so the slice below cannot walk past the
+ * name into what follows it.
+ */
+const identifierOf = (
+	sql: string,
+	token: Token,
+): { name: string; end: number } | null => {
+	if (token.text === '"') {
+		const inner = sql.slice(token.start + 1, token.end - 1);
+		return { name: inner.replaceAll('""', '"'), end: token.end };
+	}
+	if (isWordStart(sql[token.start] ?? "")) {
+		return { name: token.text.toLowerCase(), end: token.end };
+	}
+	return null;
+};
+
+/**
+ * The relation a DML statement names, with any schema qualifiers. Each
+ * part quotes separately, so `App."Notes"` keeps its case exactly where it
+ * was quoted and nowhere else.
+ */
+const targetName = (
+	sql: string,
+	at: number,
+): { name: string; end: number } | null => {
+	const head = nextToken(sql, at);
+	if (head === null) return null;
+	const first = identifierOf(sql, head);
+	if (first === null) return null;
+	let name = first.name;
+	let cursor = first.end;
+	for (;;) {
+		const dot = nextToken(sql, cursor);
+		if (dot === null || dot.text !== ".") return { name, end: cursor };
+		const part = nextToken(sql, dot.end);
+		if (part === null) return null;
+		const piece = identifierOf(sql, part);
+		if (piece === null) return null;
+		name = `${name}.${piece.name}`;
+		cursor = piece.end;
+	}
+};
+
+/**
+ * `INSERT INTO name [(columns)] …`. The parse stops at the name: the
+ * column list that may follow is not a second target, and everything
+ * after it — values, query, `on conflict` — leaves the target alone.
+ */
+const insertInfo = (sql: string, at: number): DmlInfo | null => {
+	const into = nextToken(sql, at);
+	if (into === null || into.text !== "INTO") return null;
+	const target = targetName(sql, into.end);
+	return target === null ? null : { kind: "insert", tables: [target.name] };
+};
+
+/**
+ * `UPDATE [ONLY] name …`, where `ONLY` opts out of inheriting children.
+ * The verb is already consumed: `at` sits on `ONLY` or the target.
+ */
+const updateInfo = (sql: string, at: number): DmlInfo | null => {
+	const head = nextToken(sql, at);
+	if (head === null) return null;
+	const target = targetName(sql, head.text === "ONLY" ? head.end : head.start);
+	return target === null ? null : { kind: "update", tables: [target.name] };
+};
+
+/** `DELETE FROM [ONLY] name …`, same shape as an update's target. */
+const deleteInfo = (sql: string, at: number): DmlInfo | null => {
+	const from = nextToken(sql, at);
+	if (from === null || from.text !== "FROM") return null;
+	const head = nextToken(sql, from.end);
+	if (head === null) return null;
+	const target = targetName(sql, head.text === "ONLY" ? head.end : head.start);
+	return target === null ? null : { kind: "delete", tables: [target.name] };
+};
+
+/**
+ * Walk a `WITH` list to the statement it is attached to, and parse THAT:
+ * the main statement is what the document does, so it — not the CTEs
+ * feeding it — is what a preview names. A data-modifying CTE under a
+ * reading main statement walks to a read and returns null, keeping
+ * today's refusal: this phase confirms plain DML, not writes smuggled
+ * through a CTE. A DML main statement with writing CTEs runs them with
+ * it, and the statement's own text — which a preview shows verbatim —
+ * stays the truth of what it does.
+ */
+const dmlInfoWith = (sql: string, at: number): DmlInfo | null => {
+	let cursor = at;
+	const recursive = nextToken(sql, cursor);
+	if (recursive !== null && recursive.text === "RECURSIVE") {
+		cursor = recursive.end;
+	}
+
+	for (;;) {
+		const name = nextToken(sql, cursor);
+		if (name === null) return null;
+		cursor = name.end;
+
+		let head = nextToken(sql, cursor);
+		if (head === null) return null;
+		if (head.text === "(") {
+			// The CTE's column list.
+			cursor = skipParens(sql, head.start);
+			head = nextToken(sql, cursor);
+			if (head === null) return null;
+		}
+		if (head.text !== "AS") return null;
+		cursor = head.end;
+
+		for (;;) {
+			const modifier = nextToken(sql, cursor);
+			if (modifier === null) return null;
+			if (modifier.text === "NOT" || modifier.text === "MATERIALIZED") {
+				cursor = modifier.end;
+				continue;
+			}
+			if (modifier.text !== "(") return null;
+			cursor = skipParens(sql, modifier.start);
+			break;
+		}
+
+		// Another CTE, or the main statement. `SEARCH …`/`CYCLE …` clauses
+		// in between carry no statement keyword, and a parenthesised group
+		// here is a main statement only a select clause can be — never DML
+		// — so it is skipped rather than parsed.
+		let separated = false;
+		while (!separated) {
+			const token = nextToken(sql, cursor);
+			if (token === null) return null;
+			if (token.text === ",") {
+				cursor = token.end;
+				separated = true;
+				continue;
+			}
+			if (token.text === "(") {
+				cursor = skipParens(sql, token.start);
+				continue;
+			}
+			if (token.text === "INSERT") return insertInfo(sql, token.end);
+			if (token.text === "UPDATE") return updateInfo(sql, token.end);
+			if (token.text === "DELETE") return deleteInfo(sql, token.end);
+			// A reading main statement, or `MERGE`: not DML this phase runs.
+			if (MAIN_KEYWORDS.has(token.text)) return null;
+			cursor = token.end;
+		}
+	}
+};
+
+const dmlInfoFrom = (sql: string, at: number): DmlInfo | null => {
+	const head = nextToken(sql, at);
+	if (head === null) return null;
+	if (head.text === "INSERT") return insertInfo(sql, head.end);
+	if (head.text === "UPDATE") return updateInfo(sql, head.end);
+	if (head.text === "DELETE") return deleteInfo(sql, head.end);
+	if (head.text === "WITH") return dmlInfoWith(sql, head.end);
+	return null;
+};
+
+/**
+ * What a write-classified statement is when it is DML this phase runs —
+ * its kind and its target tables — or null when it is anything else: DDL,
+ * transaction control, a locking read, EXPLAIN of a write. Those keep the
+ * old refusal, so the run set and the refused set stay the two the spec
+ * names. Parsed with the tokenizer rather than matched against text, for
+ * the classifier's own reason: an `update` inside a string or a comment
+ * is not a verb.
+ */
+export const dmlInfo = (sql: string): DmlInfo | null => dmlInfoFrom(sql, 0);
 
 /**
  * One cursor name for the whole run: each statement declares it, drains it and
