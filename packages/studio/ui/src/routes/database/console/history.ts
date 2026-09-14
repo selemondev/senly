@@ -12,7 +12,10 @@
  */
 import * as z from "zod";
 
-import { databaseErrorCodeSchema } from "../../../../../src/lanes/database/contract";
+import {
+	databaseErrorCodeSchema,
+	writeKindSchema,
+} from "../../../../../src/lanes/database/contract";
 import type { QueryResult } from "../../../../../src/lanes/database/contract";
 import {
 	connectorFailureKindSchema,
@@ -72,6 +75,14 @@ const historyFailureCode = (error: Error): HistoryFailureCode => {
 	return UNCLASSIFIED_FAILURE;
 };
 
+/** One applied write statement: what kind it was and what it touched. */
+const historyWriteSchema = z.object({
+	kind: writeKindSchema,
+	tables: z.array(z.string()).min(1),
+});
+
+export type HistoryWrite = z.infer<typeof historyWriteSchema>;
+
 export const historyEntrySchema = z.object({
 	id: z.string().min(1),
 	sql: z.string().min(1),
@@ -80,6 +91,13 @@ export const historyEntrySchema = z.object({
 	tookMs: z.number().nonnegative(),
 	rowCount: z.number().int().nonnegative(),
 	statements: z.number().int().nonnegative(),
+	/**
+	 * The write statements a confirmed run applied, as `kind tables` marks —
+	 * the trail's answer to "what did I change", which a RETURNING row
+	 * count never was. Absent when the run wrote nothing, so entries from
+	 * before the field stay as small as they were.
+	 */
+	writes: z.array(historyWriteSchema).optional(),
 	/**
 	 * What refused the run, or `null` when it answered. A run that never
 	 * reached the lane has no lane code and is recorded by its connector
@@ -169,6 +187,15 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 	const statements = outcome.result?.statements ?? [];
 	let rowCount = 0;
 	for (const statement of statements) rowCount += statement.rowCount;
+	// `write` is present iff the statement is one, so it is the whole mark:
+	// the kind and the parsed targets, not `applied`, because the trail's
+	// question is "what did I change" and not "how many rows" — the count
+	// is beside it in `rowCount` when RETURNING produced one.
+	const writes = statements.flatMap((statement) =>
+		statement.write === undefined
+			? []
+			: [{ kind: statement.write.kind, tables: statement.write.tables }],
+	);
 	return {
 		id: outcome.id,
 		sql: outcome.sql,
@@ -178,6 +205,7 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		tookMs: outcome.result?.totalMs ?? outcome.elapsedMs,
 		rowCount,
 		statements: statements.length,
+		writes: writes.length === 0 ? undefined : writes,
 		errorCode:
 			outcome.error === null ? null : historyFailureCode(outcome.error),
 	};
@@ -195,6 +223,14 @@ export const queryLabel = (sql: string): string => {
 export const historyMeta = (entry: HistoryEntry): string => {
 	const took = `${Math.round(entry.tookMs)} ms`;
 	if (entry.errorCode !== null) return `${entry.errorCode} · ${took}`;
+	// A write run is marked by what it changed — the kinds and targets the
+	// classifier parsed — because that is the question a write leaves
+	// behind, and a RETURNING row count never answered it.
+	if (entry.writes !== undefined && entry.writes.length > 0) {
+		return `${entry.writes
+			.map((write) => `${write.kind} ${write.tables.join(", ")}`)
+			.join("; ")} · ${took}`;
+	}
 	const rows = entry.rowCount === 1 ? "1 row" : `${entry.rowCount} rows`;
 	return `${rows} · ${took}`;
 };
