@@ -28,6 +28,7 @@ import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
 import {
 	DATABASE_LANE_BASE,
+	databaseErrorSchema,
 	encodeRowsQuery,
 	QUERY_SQL_MAX_CHARS,
 	queryResultSchema,
@@ -42,8 +43,11 @@ import type {
 	RowsPage,
 	RowsQuery,
 	SchemaSnapshot,
+	StatementResult,
+	WritePreview,
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
+import { STUDIO_ACTOR } from "../src/lanes/domain/actor";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import type { RpcJournal } from "../src/server/journal";
 import { createRpcJournal, journalPath } from "../src/server/journal";
@@ -52,14 +56,13 @@ import { bootOnFreePort } from "./support/free-port";
 
 const servers: Array<() => Promise<void>> = [];
 
-afterAll(async () => {
-	await Promise.all(servers.splice(0).map((stop) => stop()));
-});
-
 afterEach(() => {
 	laneState.failure = null;
+	laneState.failureError = null;
 	laneState.hold = null;
 	laneState.cancelled.length = 0;
+	laneState.seen.length = 0;
+	laneState.result = null;
 	laneSignals.clear();
 });
 
@@ -124,11 +127,27 @@ const COUNT: RowCount = {
  */
 const laneState: {
 	failure: DatabaseErrorCode | null;
+	/**
+	 * A whole error to throw as-is — the codes a bare `failure` cannot
+	 * dress, i.e. the ones carrying a preview or partial results.
+	 */
+	failureError: StudioDatabaseError | null;
 	/** Parks `query` inside the run so a test can act while it is in flight. */
 	hold: Promise<void> | null;
 	/** Every runId `cancel` was told to stop. */
 	cancelled: string[];
-} = { failure: null, hold: null, cancelled: [] };
+	/** Every parsed request `query` received, oldest first. */
+	seen: QueryRequest[];
+	/** The result `query` answers, when a case needs one the fixture is not. */
+	result: QueryResult | null;
+} = {
+	failure: null,
+	failureError: null,
+	hold: null,
+	cancelled: [],
+	seen: [],
+	result: null,
+};
 
 /**
  * One-shot signals the stub lane resolves as it is called, so a test waits on
@@ -166,6 +185,7 @@ const announce = (subject: string): void => {
 const reached = (subject: string): Promise<void> => laneSignal(subject).promise;
 
 const answer = <T>(value: T): T => {
+	if (laneState.failureError !== null) throw laneState.failureError;
 	if (laneState.failure === null) return value;
 	throw new StudioDatabaseError(
 		laneState.failure,
@@ -203,21 +223,79 @@ const QUERY_RESULT: QueryResult = {
 	totalMs: 1.2,
 };
 
+/** One applied write, as the second statement of a confirmed document. */
+const APPLIED_WRITE: StatementResult = {
+	index: 1,
+	startLine: 2,
+	endLine: 2,
+	sql: "update customers set name = 'x' where id = 1",
+	kind: "write",
+	write: { kind: "update", tables: ["customers"], applied: 1 },
+	columns: [],
+	rows: [],
+	rowCount: 0,
+	truncated: false,
+	tookMs: 0.4,
+};
+
+/** What a run that died after its only write reports as already applied. */
+const PARTIALS: StatementResult[] = [
+	{
+		index: 0,
+		startLine: 1,
+		endLine: 1,
+		sql: "select 1 as n",
+		kind: "rows",
+		columns: ["n"],
+		rows: [[1]],
+		rowCount: 1,
+		truncated: false,
+		tookMs: 0.2,
+	},
+	APPLIED_WRITE,
+];
+
+/** A whole confirmed write run's answer. */
+const WRITE_RESULT: QueryResult = {
+	statements: [APPLIED_WRITE],
+	totalMs: 0.6,
+};
+
+/** The preview a `confirmation_required` refusal carries. */
+const PREVIEW: WritePreview = {
+	statements: [
+		{
+			index: 1,
+			kind: "update",
+			tables: ["customers"],
+			sql: "update customers set name = 'x' where id = 1",
+		},
+	],
+	token: "0123456789abcdef0123456789abcdef",
+	expiresAt: 1_767_225_600_000,
+};
+
 const stubLane: DatabaseLane = {
 	schema: async () => answer(SNAPSHOT),
 	rows: async (query: RowsQuery) => answer({ ...PAGE, offset: query.offset }),
 	count: async () => answer(COUNT),
 	query: async (request: QueryRequest) => {
+		laneState.seen.push(request);
 		announce(`start ${request.runId}`);
 		await laneState.hold;
-		return answer({
-			...QUERY_RESULT,
-			// Echo the sql back on the first statement so the test can prove the
-			// parsed body reached the lane.
-			statements: QUERY_RESULT.statements.map((statement, index) =>
-				index === 0 ? { ...statement, sql: request.sql } : statement,
-			),
-		});
+		// A case-supplied result wins; the default echoes the sql back on the
+		// first statement so a test can prove the parsed body reached the
+		// lane.
+		const result =
+			laneState.result === null
+				? {
+						...QUERY_RESULT,
+						statements: QUERY_RESULT.statements.map((statement, index) =>
+							index === 0 ? { ...statement, sql: request.sql } : statement,
+						),
+					}
+				: laneState.result;
+		return answer(result);
 	},
 	cancel: async (runId: string) => {
 		laneState.cancelled.push(runId);
@@ -629,6 +707,10 @@ describe("studio sql console routes", () => {
 		const expected: Array<[DatabaseErrorCode, number]> = [
 			["too_many_statements", 400],
 			["write_statement", 403],
+			// The lane's answer to a write document on a read-only connector:
+			// permission, so the console's reads keep running under
+			// `--read-only` while its writes are refused before any handshake.
+			["read_only_connector", 403],
 			["cancelled", 499],
 		];
 
@@ -641,6 +723,65 @@ describe("studio sql console routes", () => {
 			expect(response.status).toBe(status);
 			expect((await laneBody(response)).code).toBe(code);
 		}
+	});
+
+	// The refusal the confirm sheet opens on: a preview lost between the
+	// lane and the wire leaves the sheet nothing to list, and the write can
+	// never be confirmed.
+	it("carries the preview on a confirmation_required refusal", async () => {
+		laneState.failureError = new StudioDatabaseError(
+			"confirmation_required",
+			"this document writes; confirm it to run it.",
+			null,
+			PREVIEW,
+		);
+
+		const response = await post("/query", {
+			sql: "update customers set name = 'x' where id = 1",
+			runId: "run-abcdef12",
+		});
+
+		expect(response.status).toBe(409);
+		expect(databaseErrorSchema.parse(await response.json()).preview).toEqual(
+			PREVIEW,
+		);
+	});
+
+	// The resubmission is this same route with one field more; a connector
+	// that dropped it would hand every confirm back as a fresh preview.
+	it("forwards a confirmation token to the lane untouched", async () => {
+		const token = "fedcba9876543210fedcba9876543210";
+		const response = await post("/query", {
+			sql: "update customers set name = 'x' where id = 1",
+			runId: "run-abcdef12",
+			confirmationToken: token,
+		});
+
+		expect(response.status).toBe(200);
+		// The whole parsed request reached the lane, token included.
+		expect(laneState.seen.at(-1)?.confirmationToken).toBe(token);
+	});
+
+	// A run that died mid-document answers with what it already did, so the
+	// reader is not left to guess which statements the instance kept.
+	it("carries the partial results a dead run already applied", async () => {
+		laneState.failureError = new StudioDatabaseError(
+			"query_failed",
+			"statement 2 of 2 failed.",
+			null,
+			null,
+			PARTIALS,
+		);
+
+		const response = await post("/query", {
+			sql: "select 1 as n;\nupdate customers set name = 'x' where id = 1",
+			runId: "run-abcdef12",
+		});
+
+		expect(response.status).toBe(400);
+		expect(databaseErrorSchema.parse(await response.json()).statements).toEqual(
+			PARTIALS,
+		);
 	});
 });
 
@@ -758,5 +899,107 @@ describe("studio sql console journal", () => {
 			status: 499,
 			outcome: "error",
 		});
+	});
+
+	it("counts the writes of a confirmed run that answered", async () => {
+		const served = await bootJournaled();
+		laneState.result = WRITE_RESULT;
+
+		await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				sql: "update customers set name = 'x' where id = 1",
+				runId: "run-write0001",
+			}),
+		});
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			status: 200,
+			outcome: "ok",
+			writeCount: 1,
+		});
+		// The count is the whole fact recorded; the statement's text stays
+		// out of the line, exactly as the read-era decision promised.
+		expect(lines.join("\n")).not.toContain("update customers");
+	});
+
+	it("leaves a read run's line byte-identical to its pre-write shape", async () => {
+		const served = await bootJournaled();
+
+		await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({ sql: "select 1", runId: "run-read0001" }),
+		});
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		// The exact bytes this route wrote before write progress existed —
+		// same keys in the same order, optional fields absent — pinned so a
+		// new field cannot arrive silently on a reader's parse.
+		const at = JSON.parse(lines[0] ?? "{}").at;
+		expect(lines[0]).toBe(
+			`{"at":${JSON.stringify(at)},"lane":"database",` +
+				`"op":"database.query","actor":${JSON.stringify(STUDIO_ACTOR)},` +
+				`"outcome":"ok","status":200,"method":"POST",` +
+				`"path":${JSON.stringify(`${DATABASE_LANE_BASE}/query`)}}`,
+		);
+	});
+
+	// The write-side counterpart of the abandonment case above: cancelled
+	// mid-document, the line says how much of it the instance had already
+	// kept when it died — the question a read run never raises.
+	it("records how much an abandoned confirmed run had already applied", async () => {
+		const served = await bootJournaled();
+		laneState.failureError = new StudioDatabaseError(
+			"cancelled",
+			"the run was cancelled after statement 2 of 2.",
+			null,
+			null,
+			PARTIALS,
+		);
+
+		const response = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				sql: "select 1 as n;\nupdate customers set name = 'x' where id = 1",
+				runId: "run-applied001",
+			}),
+		});
+		await served.journal.flush();
+
+		// The answer carries the partials themselves; the line carries their
+		// count — one write applied, and the read in the partials does not
+		// count.
+		expect(response.status).toBe(499);
+		expect(databaseErrorSchema.parse(await response.json()).statements).toEqual(
+			PARTIALS,
+		);
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			status: 499,
+			outcome: "error",
+			applied: 1,
+		});
+		expect(lines.join("\n")).not.toContain("update customers");
 	});
 });

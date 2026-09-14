@@ -27,6 +27,7 @@ import { introspectPostgres } from "./introspect";
 import { countRows, readRows } from "./read";
 import type { CountQuery } from "./read";
 import { runQuery } from "./run";
+import type { ConfirmationMap } from "./run";
 
 export type { CountQuery } from "./read";
 
@@ -132,6 +133,15 @@ export const createDatabaseLane = (input: {
 	const running = new Map<string, AbortController>();
 
 	/**
+	 * Write confirmations this lane has issued, keyed by token. Lane-owned,
+	 * not run-owned: the confirm is a second request, so a token must outlive
+	 * the preview that minted it — and never the lane, since a token from a
+	 * dead connector should confirm nothing. `createConfirmation` sweeps the
+	 * expired tail, so the map stays bounded by the TTL window.
+	 */
+	const confirmations: ConfirmationMap = new Map();
+
+	/**
 	 * Runs holding a connection right now, including one past its cancel
 	 * window and still committing. See {@link QUERY_RUNS_MAX}.
 	 */
@@ -231,6 +241,8 @@ export const createDatabaseLane = (input: {
 					request,
 					signal: controller.signal,
 					onUncancellable: release,
+					confirmations,
+					readOnly: input.readOnly,
 					// The hash of the schema the connector is serving right
 					// now — deliberately NOT awaited into existence here: a
 					// run must not pay an introspection pass (five
