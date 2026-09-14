@@ -375,6 +375,10 @@ describe("QueryResults, when the confirm handshake named a code", () => {
 		expect(markup).toContain(
 			"The schema changed since the preview — reload the schema, then run it again.",
 		);
+		// The title fits only one of the code's two cases; the lane's own
+		// sentence is what says which — a cold lane never previewed a
+		// schema for anything to have moved.
+		expect(markup).toContain("the hash moved on");
 		expect(markup).not.toContain(IDLE);
 	});
 

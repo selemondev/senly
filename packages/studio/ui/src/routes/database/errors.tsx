@@ -207,13 +207,17 @@ export const DatabaseErrorPanel = ({
 			) : null}
 
 			{/* `write_statement`'s message is the part that names which
-			    statement, and `too_many_statements` names how many were
-			    found, so both show the lane's own sentence too. The console
-			    adds `invalid_query`: there the message is about the
-			    statement the reader just typed, and the copy above has no
-			    filters to send them back to. */}
+		    statement, and `too_many_statements` names how many were
+		    found, so both show the lane's own sentence too. The console
+		    adds `invalid_query`: there the message is about the
+		    statement the reader just typed, and the copy above has no
+		    filters to send them back to. `schema_drift` joins for the
+		    opposite reason: the title can name only one of its two
+		    cases, and the lane's sentence is what says which — a cold
+		    lane never previewed a schema for anything to have moved. */}
 			{code === "query_failed" ||
 			code === "write_statement" ||
+			code === "schema_drift" ||
 			code === "too_many_statements" ||
 			code === null ||
 			(code === "invalid_query" && error instanceof ConsoleLaneError) ? (
