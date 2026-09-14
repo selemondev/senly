@@ -37,8 +37,19 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	timeout: 504,
 	query_failed: 400,
 	too_many_statements: 400,
+	// Conflict, not bad request: the document is exactly what the lane read,
+	// and its write is one confirmed resubmission away. The expiry-family
+	// codes share it — the answer is state, not a mistake.
+	confirmation_required: 409,
+	confirmation_expired: 409,
+	// The schema the token was issued against is gone; retrying against the
+	// moved one silently is the failure mode the guard exists to prevent.
+	schema_drift: 409,
+	// The connector serves reads only: permission, not conflict.
+	read_only_connector: 403,
 	// Not 400: the request is well-formed and the lane understood it exactly.
-	// It is refused because the console is read-only this phase.
+	// It is refused because the statement is not DML — a database's shape is
+	// not a console decision.
 	write_statement: 403,
 	// nginx's "client closed request". The caller asked for this outcome, so it
 	// is reported rather than dressed up as a server failure.
