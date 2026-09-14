@@ -25,8 +25,10 @@ import type { QueryRequest, WriteKind } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import {
+	CONFIRMATIONS_MAX,
 	CONFIRMATION_TTL_MS,
 	classifyStatement,
+	createConfirmation,
 	dmlInfo,
 	leadingKeyword,
 	runQuery,
@@ -903,7 +905,7 @@ describe("console write confirmation", () => {
 		expect(sent).toEqual([]);
 	});
 
-	it("keeps refusing a document that is not all dml", async () => {
+	it("refuses a mixed document at its DDL, not at the DML before it", async () => {
 		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
 
 		const error = await runRejection(() =>
@@ -917,10 +919,43 @@ describe("console write confirmation", () => {
 		);
 
 		// One unparseable write holds the whole document back: the preview
-		// would have to lie by omission about what confirming runs.
+		// would have to lie by omission about what confirming runs. The
+		// refusal names and locates THAT statement — the update before it
+		// is DML this phase runs, so blaming it would underline a
+		// statement the same document previews on its own — and the
+		// policy it ends with is the truth the panel beside it tells:
+		// reads and confirmed writes, not read-only statements.
 		expect(error.code).toBe("write_statement");
-		expect(error.message).toContain("statement 1");
+		expect(error.message).toContain("statement 2");
+		expect(error.message).toContain("`CREATE`");
+		expect(error.message).toContain("runs reads and confirmed writes");
+		expect(error.message).not.toContain("read-only statements only");
+		expect(error.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
 		expect(sent).toEqual([]);
+	});
+
+	it("caps the outstanding confirmations, evicting the oldest first", () => {
+		const confirmations: ConfirmationMap = new Map();
+		const tokens: string[] = [];
+		for (let issued = 0; issued < CONFIRMATIONS_MAX + 5; issued += 1) {
+			tokens.push(
+				createConfirmation(
+					confirmations,
+					`update app_notes set title = 'x ${issued}'`,
+					[],
+					"",
+				).token,
+			);
+		}
+
+		// The store holds the cap, not the backlog past it. Eviction, not
+		// refusal: every issue above answered, and the five that made way
+		// were the oldest — a loop-script's own backlog, never the newest
+		// yes a reader was about to send.
+		expect(confirmations.size).toBe(CONFIRMATIONS_MAX);
+		expect(confirmations.has(tokens[4] ?? "")).toBe(false);
+		expect(confirmations.has(tokens[5] ?? "")).toBe(true);
+		expect(confirmations.has(tokens.at(-1) ?? "")).toBe(true);
 	});
 
 	it("refuses a confirmed write whose schema moved, sending nothing", async () => {
