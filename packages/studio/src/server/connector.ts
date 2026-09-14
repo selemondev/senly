@@ -42,7 +42,7 @@ import {
 	toReferenceError,
 } from "../lanes/reference/errors";
 import type { HandshakeInfo } from "./handshake";
-import type { RpcJournal, RpcLane } from "./journal";
+import type { RpcJournal, RpcJournalEntry, RpcLane } from "./journal";
 import { createStudioGuard, studioOriginAllowlist } from "./security";
 import type { StudioGuard } from "./security";
 import { renderShellPage } from "./shell";
@@ -185,6 +185,17 @@ const respond = (
 };
 
 /**
+ * What a console query run changed, for the journal line alone: counts of
+ * write statements, never the sql or the token. Keyed by the response
+ * because that is the one object both halves hold — the run's outcome sets
+ * it below, the response's end-event reads it in the journal hook — and a
+ * `WeakMap` entry dies with the response it names.
+ */
+type DatabaseWriteProgress = Pick<RpcJournalEntry, "writeCount" | "applied">;
+
+const writeProgress = new WeakMap<ServerResponse, DatabaseWriteProgress>();
+
+/**
  * Name the rpc a request is asking for, before anything dispatches.
  *
  * `null` means "not an rpc": the shell html, its hashed assets and the
@@ -254,7 +265,6 @@ const handle = (
 		// Recorded when the response ends, not here: the status code is the
 		// outcome, and it is not known until the lane has answered. The
 		// OPTIONS preflight returned above — a preflight is not an rpc.
-		//
 		// The entry is transport-level, and for the console that is the whole
 		// decision, in both directions. `database.query` records THAT a run
 		// happened and how it ended — 200, 403 `write_statement`, 499
@@ -265,8 +275,11 @@ const handle = (
 		// expires, sized (journal.ts) for one line per rpc. A hash was
 		// considered and rejected: it buys "the same unknown query ran 40
 		// times", which nothing reads, for a new field on a shape four lanes
-		// share. The DML phase, where "what did it change" is answerable only
-		// from the statement text, owns the decision to revisit this.
+		// share. The DML phase kept the reservation: a write run appends
+		// `writeCount` — and a run that died mid-document `applied` — counts
+		// an operator can act on, with no text to reconstruct what changed.
+		// A count answers "how much"; it cannot answer "what", and that gap
+		// is the point.
 		//
 		// `finish` alone would be a hole the caller chooses: it fires only
 		// once the answer has been fully written, so a client that opens a
@@ -280,7 +293,7 @@ const handle = (
 		const record = (status: number): void => {
 			if (recorded) return;
 			recorded = true;
-			journal.record({
+			const entry: RpcJournalEntry = {
 				at: new Date().toISOString(),
 				lane: rpc.lane,
 				op: rpc.op,
@@ -289,7 +302,14 @@ const handle = (
 				status,
 				method: request.method ?? "GET",
 				path: url.pathname,
-			});
+			};
+			// Only a console query response ever carries write progress, so
+			// its presence is the whole gate — every other line, reads
+			// included, keeps the exact shape it always had.
+			const progress = writeProgress.get(response);
+			journal.record(
+				progress === undefined ? entry : { ...entry, ...progress },
+			);
 		};
 		response.on("finish", () => record(response.statusCode));
 		response.on("close", () =>
@@ -689,7 +709,31 @@ const runConsole = async (
 	};
 	response.on("close", closed);
 	try {
-		return await lane.query(parsed.data);
+		const result = await lane.query(parsed.data);
+		// The journal line is written when this response ends, which is after
+		// this return — so the count travels on the response itself, and only
+		// when there is one: a read run's line keeps its pre-write shape.
+		if ("statements" in result) {
+			const writes = result.statements.filter(
+				(statement) => statement.kind === "write",
+			).length;
+			if (writes > 0) writeProgress.set(response, { writeCount: writes });
+		}
+		return result;
+	} catch (error) {
+		// A run that died mid-document leaves the journal the count of writes
+		// the instance already kept — the fact the error's partial results
+		// carry, and the only one an operator can act on.
+		if (
+			error instanceof StudioDatabaseError &&
+			error.statements !== undefined
+		) {
+			const applied = error.statements.filter(
+				(statement) => statement.kind === "write",
+			).length;
+			if (applied > 0) writeProgress.set(response, { applied });
+		}
+		throw error;
 	} finally {
 		response.off("close", closed);
 	}
@@ -753,9 +797,11 @@ const serveDatabase = async (
 
 	// The console is the lane's only POST surface: everything else is a read,
 	// and the read paths stay GET-only exactly as before. Deliberately NOT
-	// gated on `handshake.readOnly` — `--read-only` refuses writes to the
-	// instance, and a console that runs inside `begin read only` writes
-	// nothing, so refusing it there would remove a read the flag allows.
+	// gated on `handshake.readOnly`: since the DML phase the console does
+	// write, and the refusal belongs to the one place that knows the
+	// document — the lane answers a write document from a read-only
+	// connector with `read_only_connector`, while a read still runs, which
+	// a gate here would have taken away.
 	const consoleRoute =
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`;
@@ -814,16 +860,24 @@ const serveDatabase = async (
 						"the database lane could not answer this request.",
 					);
 		// `statement` rides along only when the failure belongs to one, so the
-		// editor can underline it. Built by branch rather than a conditional
-		// spread, which `anti-slop/no-conditional-empty-object-spread` flags.
-		const body: DatabaseErrorBody =
-			mapped.statement === null
-				? { code: mapped.code, message: mapped.message }
-				: {
-						code: mapped.code,
-						message: mapped.message,
-						statement: mapped.statement,
-					};
+		// editor can underline it; `preview` when the refusal is the write
+		// handshake's first step, so the confirm sheet can open; `statements`
+		// when a run died mid-document, so what the instance kept is not a
+		// mystery. Built by branch rather than a conditional spread, which
+		// `anti-slop/no-conditional-empty-object-spread` flags.
+		let body: DatabaseErrorBody = {
+			code: mapped.code,
+			message: mapped.message,
+		};
+		if (mapped.statement !== null) {
+			body = { ...body, statement: mapped.statement };
+		}
+		if (mapped.preview !== null) {
+			body = { ...body, preview: mapped.preview };
+		}
+		if (mapped.statements !== undefined) {
+			body = { ...body, statements: mapped.statements };
+		}
 		respond(
 			response,
 			DATABASE_ERROR_STATUS[mapped.code],
