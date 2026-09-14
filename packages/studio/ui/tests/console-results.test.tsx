@@ -12,9 +12,19 @@ import { describe, expect, it } from "vitest";
  * the counter, the badge and the notice are three places one wrong cause can
  * send the reader to the wrong edit.
  */
-import type { StatementResult } from "../../src/lanes/database/contract";
+import type {
+	StatementResult,
+	WritePreview,
+} from "../../src/lanes/database/contract";
 import { ConnectorError } from "../src/lib/connector";
-import { DatabaseLaneError } from "../src/lib/database-client";
+import {
+	createDatabaseClient,
+	DatabaseLaneError,
+} from "../src/lib/database-client";
+import {
+	sheetPreview,
+	WritePreviewList,
+} from "../src/routes/database/console/confirm";
 import { QueryResults } from "../src/routes/database/console/results";
 import { consoleRunError } from "../src/routes/database/errors";
 
@@ -272,5 +282,210 @@ describe("QueryResults, when the statement came back whole", () => {
 		expect(markup).toContain("This statement returned no rows.");
 		expect(markup).toContain("Export these rows");
 		expect(markup).not.toContain("cut off");
+	});
+});
+
+/** One write document the connector would ask to confirm, as the lane parses it. */
+const PREVIEW: WritePreview = {
+	statements: [
+		{
+			index: 0,
+			kind: "update",
+			tables: ["customers"],
+			sql: "update customers\nset tier = 'gold'\nwhere id = 1",
+		},
+		{
+			index: 1,
+			kind: "delete",
+			tables: ["audit_log"],
+			sql: "delete from audit_log\nwhere at < now() - interval '30 days'",
+		},
+	],
+	token: "wrt_0123456789abcdef0123456789abcdef",
+	expiresAt: 1_789_000_000_000,
+};
+
+const WRITE_SQL = "update customers set tier = 'gold' where id = 1";
+
+describe("the confirm sheet's statement list", () => {
+	// The portal means the sheet itself is driven in the browser, not in
+	// static markup; the list is what the reader confirms against, so it is
+	// what has to be verbatim here.
+	it("renders each statement's kind, targets and text verbatim", () => {
+		const markup = renderToStaticMarkup(
+			<WritePreviewList statements={PREVIEW.statements} />,
+		).replaceAll("&#x27;", "'");
+
+		expect(markup).toContain("update");
+		expect(markup).toContain("delete");
+		expect(markup).toContain("customers");
+		expect(markup).toContain("audit_log");
+		// The exact text, newline and apostrophe included: a confirmation of
+		// anything else would be a confirmation of nothing.
+		expect(markup).toContain("update customers\nset tier = 'gold'");
+		expect(markup).toContain("interval '30 days'");
+	});
+});
+
+describe("which surface owns a confirmation_required rejection", () => {
+	it("takes the preview a preview-carrying rejection offers", () => {
+		expect(
+			sheetPreview(
+				new DatabaseLaneError(
+					"confirmation_required",
+					"confirm these statements",
+					409,
+					PREVIEW,
+				),
+			),
+		).toBe(PREVIEW);
+	});
+
+	// No preview, no sheet: the panel's fallback copy is the surface, and
+	// the sheet must not open over a reply it cannot show.
+	it("leaves a preview-less confirmation to the panel", () => {
+		expect(
+			sheetPreview(
+				new DatabaseLaneError(
+					"confirmation_required",
+					"confirm these statements",
+					409,
+				),
+			),
+		).toBe(null);
+	});
+
+	it("leaves every other rejection to the panel", () => {
+		expect(
+			sheetPreview(new DatabaseLaneError("schema_drift", "moved", 409)),
+		).toBe(null);
+		expect(
+			sheetPreview(new ConnectorError("unreachable", "nothing there")),
+		).toBe(null);
+		expect(sheetPreview(null)).toBe(null);
+	});
+});
+
+describe("QueryResults, when the confirm handshake named a code", () => {
+	it("says the schema moved, in the sentence that names the fix", () => {
+		const markup = surface(
+			new DatabaseLaneError("schema_drift", "the hash moved on", 409),
+		);
+
+		expect(markup).toContain(
+			"The schema changed since the preview — reload the schema, then run it again.",
+		);
+		expect(markup).not.toContain(IDLE);
+	});
+
+	it("says a spent confirmation is re-earned by the next Run", () => {
+		const markup = surface(
+			new DatabaseLaneError("confirmation_expired", "the token is gone", 409),
+		);
+
+		expect(markup).toContain("press Run again");
+		expect(markup).toContain("re-previews");
+		expect(markup).not.toContain(IDLE);
+	});
+
+	it("names a read-only connector as the reason a write cannot run", () => {
+		const markup = surface(
+			new DatabaseLaneError("read_only_connector", "writes are off", 403),
+		);
+
+		expect(markup).toContain("This connector is read-only");
+		expect(markup).not.toContain(IDLE);
+	});
+
+	it("falls back to a sentence when the reply carried no preview", () => {
+		const markup = surface(
+			new DatabaseLaneError(
+				"confirmation_required",
+				"confirm these statements",
+				409,
+			),
+		);
+
+		expect(markup).toContain(
+			"This write needs a confirmation this page cannot show",
+		);
+		expect(markup).not.toContain(IDLE);
+	});
+});
+
+describe("the client's confirm round trip", () => {
+	/**
+	 * A connector that answers every `/query` with the same 409 preview.
+	 * `fetch` is swapped, not stubbed at the network layer, so the client's
+	 * own status handling runs exactly as it does in the app.
+	 */
+	const laneClient = () => {
+		const calls: string[] = [];
+		const original = globalThis.fetch;
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			calls.push(String(init?.body));
+			return new Response(
+				JSON.stringify({
+					code: "confirmation_required",
+					message: "confirm these statements",
+					preview: PREVIEW,
+				}),
+				{ status: 409, headers: { "content-type": "application/json" } },
+			);
+		}) as typeof fetch;
+		return {
+			client: createDatabaseClient(
+				{
+					id: "4983:pairing",
+					baseUrl: "http://127.0.0.1:4983",
+					target: "http://127.0.0.1:4983",
+					handshake: () => Promise.reject(new Error("not used")),
+				},
+				{ token: "t".repeat(43), port: 4983 },
+			),
+			calls,
+			restore: () => {
+				globalThis.fetch = original;
+			},
+		};
+	};
+
+	it("hands the rejection's preview to the sheet", async () => {
+		const lane = laneClient();
+		try {
+			await lane.client.runQuery({ sql: WRITE_SQL, runId: "run-ask-0001" });
+			expect.unreachable();
+		} catch (error) {
+			// The client parses the reply, so the preview on the rejection
+			// is a new object: same statements, token and expiry.
+			expect(sheetPreview(error as Error)).toEqual(PREVIEW);
+		} finally {
+			lane.restore();
+		}
+	});
+
+	// The confirm button's resubmission in one wire shape: the token rides
+	// the same document, byte for byte — the binding the lane checks.
+	it("puts the token on the confirming resubmission of the same text", async () => {
+		const lane = laneClient();
+		try {
+			await lane.client
+				.runQuery({
+					sql: WRITE_SQL,
+					runId: "run-confirm-01",
+					confirmationToken: PREVIEW.token,
+				})
+				.catch(() => undefined);
+		} finally {
+			lane.restore();
+		}
+
+		expect(JSON.parse(lane.calls.at(-1) ?? "{}")).toMatchObject({
+			sql: WRITE_SQL,
+			confirmationToken: PREVIEW.token,
+		});
 	});
 });
