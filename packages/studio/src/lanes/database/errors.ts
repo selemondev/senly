@@ -6,6 +6,7 @@
 import type {
 	DatabaseErrorCode,
 	StatementLocation,
+	StatementResult,
 	WritePreview,
 } from "./contract";
 
@@ -24,18 +25,27 @@ export class StudioDatabaseError extends Error {
 	 * "confirm" and shows nothing.
 	 */
 	readonly preview: WritePreview | null;
+	/**
+	 * The results a run that died mid-document leaves behind: every
+	 * statement that had already answered, reads and writes alike, in
+	 * document order. Set only by a confirmed run that stopped partway —
+	 * a refusal before any execution carries nothing.
+	 */
+	readonly statements?: StatementResult[];
 
 	constructor(
 		code: DatabaseErrorCode,
 		message: string,
 		statement: StatementLocation | null = null,
 		preview: WritePreview | null = null,
+		statements?: StatementResult[],
 	) {
 		super(message);
 		this.name = "StudioDatabaseError";
 		this.code = code;
 		this.statement = statement;
 		this.preview = preview;
+		this.statements = statements;
 	}
 }
 
