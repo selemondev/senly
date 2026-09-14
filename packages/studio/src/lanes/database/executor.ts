@@ -41,6 +41,12 @@ export type SqlStatementResult = {
 	rows: Record<string, unknown>[];
 	/** Column names in output order; empty when the driver reports none. */
 	fields: readonly { name: string }[];
+	/**
+	 * The command tag's affected-row count for a DML statement, or null when
+	 * the driver reports none. Deliberately not `rows.length`: RETURNING
+	 * pages can differ from the tag, and a console write reports the tag.
+	 */
+	affectedCount?: number | null;
 };
 
 export type SqlStatement = (
@@ -55,6 +61,8 @@ type QueryRows = {
 	rows?: unknown[];
 	/** `pg` reports output columns here; kysely's connection does not. */
 	fields?: readonly { name: string }[];
+	/** `pg` calls the command tag's count `rowCount`; drivers pass it through. */
+	rowCount?: number | null;
 };
 
 /**
@@ -264,6 +272,7 @@ const asStatement =
 			// same view `readRows` takes with `query<Record<string, unknown>>`.
 			rows: (result.rows ?? []) as Record<string, unknown>[],
 			fields: result.fields ?? [],
+			affectedCount: result.rowCount ?? null,
 		};
 	};
 
