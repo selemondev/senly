@@ -231,6 +231,12 @@ export const queryRequestSchema = z.object({
 	runId: z.string().min(8).max(64),
 	timeoutMs: z.number().int().positive().max(QUERY_TIMEOUT_MS_MAX).optional(),
 	rowLimit: z.number().int().positive().max(QUERY_ROWS_MAX).optional(),
+	/**
+	 * The token a `confirmation_required` reply issued for this exact
+	 * document. Absent on the first ask, which is what makes that ask a
+	 * preview and not a write.
+	 */
+	confirmationToken: z.string().min(16).max(64).optional(),
 });
 export type QueryRequest = z.infer<typeof queryRequestSchema>;
 
@@ -251,12 +257,28 @@ export const cancelResultSchema = z.object({ cancelled: z.boolean() });
 export type CancelResult = z.infer<typeof cancelResultSchema>;
 
 /**
+ * The DML kinds the console runs after a confirmation. The boundary of this
+ * phase: everything else a statement could be is not DML, and stays refused
+ * with `write_statement`.
+ */
+export const writeKindSchema = z.enum(["insert", "update", "delete"]);
+export type WriteKind = z.infer<typeof writeKindSchema>;
+
+/**
  * What a statement produced. `empty` is a comment-only statement: it is kept in
  * the results so the indexes line up with the document, and it is never sent to
  * the database. `explain` carries its plan as the single cell of a single row
- * (`columns: ["plan"]`), already normalized into {@link ExplainNode}s.
+ * (`columns: ["plan"]`), already normalized into {@link ExplainNode}s. `write`
+ * is a DML statement that ran confirmed and alone, outside the read
+ * transaction; its `RETURNING` output is ordinary `rows`, and
+ * {@link StatementResult.write} carries what it did.
  */
-export const statementKindSchema = z.enum(["rows", "explain", "empty"]);
+export const statementKindSchema = z.enum([
+	"rows",
+	"explain",
+	"empty",
+	"write",
+]);
 export type StatementKind = z.infer<typeof statementKindSchema>;
 
 /** Where a statement sits in the document the caller submitted, 1-based lines. */
@@ -270,6 +292,18 @@ export type StatementLocation = z.infer<typeof statementLocationSchema>;
 export const statementResultSchema = statementLocationSchema.extend({
 	sql: z.string(),
 	kind: statementKindSchema,
+	/**
+	 * Present iff `kind === "write"`: the confirmed statement's kind, its
+	 * parsed target tables, and `applied` — the count the command tag
+	 * reported. Rows RETURNED are ordinary `rows` above, not this count.
+	 */
+	write: z
+		.object({
+			kind: writeKindSchema,
+			tables: z.array(z.string()),
+			applied: z.number().int().nonnegative(),
+		})
+		.optional(),
 	columns: z.array(z.string()),
 	rows: z.array(z.array(cellValueSchema)),
 	/** Rows in this payload — the capped count when `truncated`. */
@@ -295,6 +329,33 @@ export const queryResultSchema = z.object({
 	totalMs: z.number().nonnegative(),
 });
 export type QueryResult = z.infer<typeof queryResultSchema>;
+
+/**
+ * One write statement of the preview a `confirmation_required` reply carries:
+ * its kind, its parsed target tables, and its exact text — parsed by the
+ * classifier, never executed, so the reader confirms what they wrote and not
+ * an estimate the planner would have had to run the statement to make.
+ */
+export const writePreviewStatementSchema = z.object({
+	index: z.number().int().nonnegative(), // matches statementLocationSchema
+	kind: writeKindSchema,
+	tables: z.array(z.string()).min(1), // parsed targets, unquoted, lowercase
+	sql: z.string(),
+});
+export type WritePreviewStatement = z.infer<typeof writePreviewStatementSchema>;
+
+/**
+ * The handshake payload: what the token will run once confirmed, and until
+ * when. Single-use and bound to the exact document text, which is what makes
+ * the confirming resubmission a write the server asked for rather than a
+ * boolean anyone could type.
+ */
+export const writePreviewSchema = z.object({
+	statements: z.array(writePreviewStatementSchema).min(1),
+	token: z.string().min(16).max(64),
+	expiresAt: z.number().int().positive(), // epoch ms
+});
+export type WritePreview = z.infer<typeof writePreviewSchema>;
 
 /**
  * One node of a postgres plan, normalized so the UI never reads postgres' own
@@ -352,9 +413,19 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
  * - `query_failed`: the database rejected the query.
  * - `too_many_statements`: the console document holds more statements than one
  *   run may carry.
- * - `write_statement`: the console runs SELECT and EXPLAIN only this phase, and
- *   this statement is neither. The refusal happens before the statement is
- *   sent; the fence behind it is postgres' own `begin read only`.
+ * - `confirmation_required`: the document holds DML, so this reply is its
+ *   preview with a token; the write runs only when the same document comes
+ *   back carrying that token.
+ * - `confirmation_expired`: the token is past its TTL or was already consumed;
+ *   the next run re-previews.
+ * - `schema_drift`: the schema hash moved between preview and confirmation;
+ *   nothing ran, and the answer is a reload.
+ * - `read_only_connector`: the connector serves reads only, so no write
+ *   handshake starts.
+ * - `write_statement`: the statement is not DML — DDL, transaction control,
+ *   locking reads, `SELECT … INTO` — and the console refuses it. The refusal
+ *   happens before the statement is sent; the fence behind it is postgres'
+ *   own `begin read only`.
  * - `cancelled`: the caller cancelled this run through `/cancel`, or closed the
  *   socket it was running on.
  */
@@ -367,6 +438,10 @@ export const databaseErrorCodeSchema = z.enum([
 	"timeout",
 	"query_failed",
 	"too_many_statements",
+	"confirmation_required",
+	"confirmation_expired",
+	"schema_drift",
+	"read_only_connector",
 	"write_statement",
 	"cancelled",
 ]);
@@ -380,6 +455,12 @@ export const databaseErrorSchema = z.object({
 	 * The editor underlines this range; no other lane populates it.
 	 */
 	statement: statementLocationSchema.optional(),
+	/**
+	 * What a `confirmation_required` reply offers to confirm; no other code
+	 * populates it. The resubmission carrying the preview's token is the only
+	 * path to a write.
+	 */
+	preview: writePreviewSchema.optional(),
 });
 export type DatabaseErrorBody = z.infer<typeof databaseErrorSchema>;
 
