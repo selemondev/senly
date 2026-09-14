@@ -22,6 +22,7 @@ import {
 } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactElement } from "react";
 
+import { DatabaseLaneError } from "../../../lib/database-client";
 import {
 	useCancelQuery,
 	useRunQuery,
@@ -30,6 +31,8 @@ import {
 import { useConnection } from "../../../shell/connection";
 import { useDatabaseClient } from "../client";
 import { consoleRunError } from "../errors";
+import { WriteConfirmSheet, sheetPreview } from "./confirm";
+import type { ConfirmingWrite } from "./confirm";
 import { consoleScopeKey, seedScoped, useSqlDraft } from "./draft";
 import type { Scoped } from "./draft";
 import { useDeferredPending } from "./pending";
@@ -209,7 +212,7 @@ export const SqlConsolePage = (): ReactElement => {
 	}, [runner.isPending]);
 
 	const run = useCallback(
-		(text: string): void => {
+		(text: string, confirmationToken?: string): void => {
 			if (pendingRef.current) return;
 			const trimmed = text.trim();
 			if (trimmed === "") return;
@@ -217,8 +220,14 @@ export const SqlConsolePage = (): ReactElement => {
 			const runId = crypto.randomUUID();
 			runIdRef.current = runId;
 			// No timeout or row limit is sent: the lane's defaults are the
-			// policy, and a knob here would be a second one.
-			runMutate({ sql: trimmed, runId });
+			// policy, and a knob here would be a second one. The token rides
+			// only a confirming resubmission — a first ask without one is
+			// what makes that ask a preview and not a write.
+			runMutate(
+				confirmationToken === undefined
+					? { sql: trimmed, runId }
+					: { sql: trimmed, runId, confirmationToken },
+			);
 		},
 		[runMutate],
 	);
@@ -312,10 +321,60 @@ export const SqlConsolePage = (): ReactElement => {
 		[setSplit, editorMax],
 	);
 
+	// The write the sheet is holding, opened by a `confirmation_required`
+	// rejection rather than by any control: the Run button does not change,
+	// because the confirmation — not a second button — is the gate.
+	const [confirming, setConfirming] = useState<ConfirmingWrite | null>(null);
+	const rejection = runner.error;
+	const runVariables = runner.variables;
+	useEffect(() => {
+		if (rejection === null || runVariables === undefined) return;
+		const preview = sheetPreview(rejection);
+		if (preview !== null) {
+			// The token is bound to the exact document that earned it, so
+			// the sheet holds that text — not the editor's draft, which may
+			// have moved on while the sheet was open.
+			setConfirming({ sql: runVariables.sql, preview });
+			return;
+		}
+		// A dead token takes the sheet with it: the panel underneath holds
+		// the sentence that says what to do next, which the sheet cannot.
+		if (
+			rejection instanceof DatabaseLaneError &&
+			(rejection.code === "schema_drift" ||
+				rejection.code === "confirmation_expired")
+		) {
+			setConfirming(null);
+		}
+	}, [rejection, runVariables]);
+
+	// Confirming sends the document the token was issued for — the same
+	// text, byte for byte — with the token riding it. The pending
+	// deferral, the re-entry guard and Cancel all apply unchanged: this is
+	// the same mutation with one more field, not a second path.
+	const confirmWrite = useCallback(() => {
+		if (confirming === null) return;
+		const { sql, preview } = confirming;
+		setConfirming(null);
+		run(sql, preview.token);
+	}, [confirming, run]);
+
+	const dismissWrite = useCallback(() => {
+		setConfirming(null);
+	}, []);
+
 	// `QueryResults` hands the panel this error and nothing else, so which
 	// surface refused the run rides on the error's own type — see
-	// `consoleRunError`.
-	const error = useMemo(() => consoleRunError(runner.error), [runner.error]);
+	// `consoleRunError`. A preview-carrying rejection is the sheet's, not
+	// the panel's: while the sheet is up the panel keeps whatever it had,
+	// and a dismissal does not turn a write the reader declined into an
+	// error — the panel returns to its idle sentence instead. The drift and
+	// expiry copy lands only after the effect above has brought the sheet
+	// down.
+	const error = useMemo(() => {
+		if (confirming !== null || sheetPreview(runner.error) !== null) return null;
+		return consoleRunError(runner.error);
+	}, [confirming, runner.error]);
 
 	return (
 		<div
@@ -439,6 +498,14 @@ export const SqlConsolePage = (): ReactElement => {
 					running={showPending}
 				/>
 			</section>
+
+			{/* Portalled: the sheet is not part of the split, and its modal
+			    overlay is what stands the console's own `Esc` down above. */}
+			<WriteConfirmSheet
+				confirming={confirming}
+				onConfirm={confirmWrite}
+				onDismiss={dismissWrite}
+			/>
 		</div>
 	);
 };
