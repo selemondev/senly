@@ -469,6 +469,12 @@ export const databaseErrorSchema = z.object({
 	 * path to a write.
 	 */
 	preview: writePreviewSchema.optional(),
+	/**
+	 * The results that had already answered when a run died mid-document —
+	 * reads and writes, in document order. A refusal that executed nothing
+	 * carries nothing.
+	 */
+	statements: z.array(statementResultSchema).optional(),
 });
 export type DatabaseErrorBody = z.infer<typeof databaseErrorSchema>;
 
