@@ -5,14 +5,26 @@
  * passed, and every lane error code lands on its documented status.
  *
  * The lane is stubbed here on purpose — the SQL behaviour is proven against
- * real postgres in `database-lane.test.ts`; this file is about the wire.
+ * real postgres in `database-lane.test.ts`; this file is about the wire. The
+ * one exception is the schema hash, whose stability is a property of what
+ * the lane serves rather than of postgres, so it is pinned against a fake
+ * introspection pass below.
  */
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
+import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
 import {
 	DATABASE_LANE_BASE,
@@ -20,6 +32,7 @@ import {
 	QUERY_SQL_MAX_CHARS,
 	queryResultSchema,
 	ROWS_LIMIT_MAX,
+	schemaSnapshotSchema,
 } from "../src/lanes/database/contract";
 import type {
 	DatabaseErrorCode,
@@ -80,6 +93,9 @@ const SNAPSHOT: SchemaSnapshot = {
 	],
 	capturedAt: "2026-09-10T00:00:00.000Z",
 	readOnly: true,
+	// Any 32-hex value stands in for the lane's md5 on the wire; the real
+	// computation is pinned against the lane itself, further down.
+	schemaHash: "1f".repeat(16),
 };
 
 const PAGE: RowsPage = {
@@ -275,7 +291,14 @@ describe("studio database routes", () => {
 		expect(response.headers.get("access-control-allow-origin")).toBe(
 			"https://studio.senly.app",
 		);
-		expect(await response.json()).toEqual(SNAPSHOT);
+		const snapshot = await response.json();
+		expect(snapshot).toEqual(SNAPSHOT);
+		// Parsed through the contract, not just compared to the stub's
+		// fixture: the 32-hex shape is the wire's promise, and it is what
+		// the console's drift guard anchors a confirmation to.
+		expect(schemaSnapshotSchema.parse(snapshot).schemaHash).toMatch(
+			/^[0-9a-f]{32}$/,
+		);
 	});
 
 	it("reads the rows query through the contract's decoder", async () => {
@@ -360,6 +383,76 @@ describe("studio database routes", () => {
 
 		expect((await laneBody(posted)).code).toBe("invalid_query");
 		expect(unknown.status).toBe(404);
+	});
+});
+describe("the schema hash the write handshake binds to", () => {
+	/**
+	 * A pool whose connection answers the lane's introspection pass with
+	 * exactly the tables it was handed and nothing else: no columns, no
+	 * indexes, no foreign keys, no estimates. The fence probe and the budget
+	 * statements the executor sends around each read get the empty answer
+	 * they ignore.
+	 */
+	const introspectingPool = (
+		tables: Array<{ table_schema: string; table_name: string }>,
+	) => {
+		const query = async (text: string) => {
+			if (text.includes("transaction_timestamp")) {
+				return { rows: [{ own: true }] };
+			}
+			if (text.includes("from information_schema.tables")) {
+				return { rows: tables };
+			}
+			return { rows: [] };
+		};
+		return { connect: async () => ({ query, release: () => undefined }) };
+	};
+
+	it("hashes one snapshot source to one value across builds", async () => {
+		// Two lanes over one shared source, plus the first lane's own
+		// re-capture, must all name the same schema. The system clock is
+		// pinned a second apart across the two captures — their
+		// `capturedAt` values provably differ, so only a hash that leaves
+		// the wall clock out can come out equal — and the third build
+		// runs on the real clock, so the pin does not lean on the fake
+		// one either.
+		const pool = introspectingPool([
+			{ table_schema: "public", table_name: "customers" },
+		]);
+		const firstLane = createDatabaseLane({ database: pool, readOnly: true });
+		const secondLane = createDatabaseLane({ database: pool, readOnly: true });
+
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-09-14T00:00:00.000Z"));
+		const first = await firstLane.schema();
+		vi.setSystemTime(new Date("2026-09-14T00:00:01.000Z"));
+		const recaptured = await firstLane.refresh();
+		vi.useRealTimers();
+		const second = await secondLane.schema();
+
+		expect(first.capturedAt).not.toBe(recaptured.capturedAt);
+		expect(first.schemaHash).toMatch(/^[0-9a-f]{32}$/);
+		expect(recaptured.schemaHash).toBe(first.schemaHash);
+		expect(second.schemaHash).toBe(first.schemaHash);
+	});
+
+	it("moves when the schema the connector serves moves", async () => {
+		const before = await createDatabaseLane({
+			database: introspectingPool([
+				{ table_schema: "public", table_name: "customers" },
+			]),
+			readOnly: true,
+		}).schema();
+		const after = await createDatabaseLane({
+			database: introspectingPool([
+				{ table_schema: "public", table_name: "customers" },
+				{ table_schema: "public", table_name: "orders" },
+			]),
+			readOnly: true,
+		}).schema();
+
+		expect(after.schemaHash).toMatch(/^[0-9a-f]{32}$/);
+		expect(after.schemaHash).not.toBe(before.schemaHash);
 	});
 });
 
