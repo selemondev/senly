@@ -3,7 +3,11 @@
  * {@link DatabaseErrorCode}; driver failures are translated here so a postgres
  * stack never reaches the wire.
  */
-import type { DatabaseErrorCode, StatementLocation } from "./contract";
+import type {
+	DatabaseErrorCode,
+	StatementLocation,
+	WritePreview,
+} from "./contract";
 
 export class StudioDatabaseError extends Error {
 	readonly code: DatabaseErrorCode;
@@ -13,16 +17,25 @@ export class StudioDatabaseError extends Error {
 	 * instead of the whole document; a lane read never sets it.
 	 */
 	readonly statement: StatementLocation | null;
+	/**
+	 * The preview a `confirmation_required` refusal carries, and no other
+	 * code does: the statements the token it issues would run, so the
+	 * caller can confirm what they wrote rather than a code that says
+	 * "confirm" and shows nothing.
+	 */
+	readonly preview: WritePreview | null;
 
 	constructor(
 		code: DatabaseErrorCode,
 		message: string,
 		statement: StatementLocation | null = null,
+		preview: WritePreview | null = null,
 	) {
 		super(message);
 		this.name = "StudioDatabaseError";
 		this.code = code;
 		this.statement = statement;
+		this.preview = preview;
 	}
 }
 

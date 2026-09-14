@@ -984,12 +984,21 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		expect(result.statements[0]?.rows).toHaveLength(5);
 	});
 
-	it("refuses a write before sending it, and postgres refuses one anyway", async () => {
+	it("previews a write before running it, and postgres refuses one anyway", async () => {
 		const refused = await rejection(() =>
 			run({ sql: "select 1;\nupdate console_notes set title = 'x'" }),
 		);
-		expect(refused.code).toBe("write_statement");
+		expect(refused.code).toBe("confirmation_required");
 		expect(refused.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
+		expect(refused.preview?.statements).toEqual([
+			{
+				index: 1,
+				kind: "update",
+				tables: ["console_notes"],
+				sql: "update console_notes set title = 'x'",
+			},
+		]);
+		expect(refused.preview?.token).toMatch(/^[0-9a-f]{32}$/);
 
 		// The fence the refusal is only a message for: bypass the classifier
 		// entirely and postgres still refuses, with 25006.

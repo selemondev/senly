@@ -14,6 +14,8 @@
  * and rolled back. What the classifier buys is a refusal that names the
  * statement, its keyword and its lines before anything is sent.
  */
+import { createHash, randomUUID } from "node:crypto";
+
 import * as z from "zod";
 
 import { cellCost, elapsedSince, encodeCell } from "./cells";
@@ -34,6 +36,8 @@ import type {
 	StatementLocation,
 	StatementResult,
 	WriteKind,
+	WritePreview,
+	WritePreviewStatement,
 } from "./contract";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 import {
@@ -1116,6 +1120,104 @@ const refusal = (sql: string, index: number): string => {
 	return `statement ${index + 1} ${verb} \`${keyword}\`; ${REFUSAL_POLICY}`;
 };
 
+/** How long a write confirmation lives: five minutes, then a fresh preview. */
+export const CONFIRMATION_TTL_MS = 300_000;
+
+/**
+ * One issued confirmation. `sql` is not the document: it is the sha256 of
+ * it, so the store never holds statement text — the discipline the journal
+ * keeps — while the token still binds to the exact text confirmed.
+ */
+export type ConfirmationEntry = {
+	sql: string;
+	schemaHash: string;
+	expiresAt: number;
+};
+
+/** Issued-but-unconsumed confirmations, keyed by token. */
+export type ConfirmationMap = Map<string, ConfirmationEntry>;
+
+/**
+ * Issue a confirmation for this document: a single-use token bound to the
+ * document's whole text — the hash of it, not a per-statement bag, so
+ * reordering the same statements cannot borrow one — and to the schema
+ * hash the lane is serving now. Expired entries are swept here and
+ * nowhere else: nothing else ever reads them, so the map stays bounded by
+ * the TTL window.
+ */
+export const createConfirmation = (
+	map: ConfirmationMap,
+	documentSql: string,
+	previewStatements: WritePreviewStatement[],
+	schemaHash: string,
+): WritePreview => {
+	const token = randomUUID().replaceAll("-", "");
+	const now = Date.now();
+	for (const [issued, entry] of map) {
+		if (entry.expiresAt <= now) map.delete(issued);
+	}
+	map.set(token, {
+		sql: createHash("sha256").update(documentSql).digest("hex"),
+		schemaHash,
+		expiresAt: now + CONFIRMATION_TTL_MS,
+	});
+	return {
+		statements: previewStatements,
+		token,
+		expiresAt: now + CONFIRMATION_TTL_MS,
+	};
+};
+
+/**
+ * Consume a confirmation. The entry dies on EVERY outcome — a token that
+ * failed is as spent as one that ran, so nothing gets a second attempt on
+ * one yes. An unknown token and an edited document are both `mismatch`,
+ * which the caller answers with a fresh preview rather than an error: an
+ * edited document is a new question, not a wrong answer.
+ */
+export const takeConfirmation = (
+	map: ConfirmationMap,
+	token: string,
+	documentSql: string,
+	schemaHash: string,
+): "ok" | "expired" | "drift" | "mismatch" => {
+	const entry = map.get(token);
+	if (entry === undefined) return "mismatch";
+	map.delete(token);
+	if (Date.now() >= entry.expiresAt) return "expired";
+	if (entry.sql !== createHash("sha256").update(documentSql).digest("hex")) {
+		return "mismatch";
+	}
+	if (entry.schemaHash !== schemaHash) return "drift";
+	return "ok";
+};
+
+/**
+ * The schema hash a confirmation binds to: the lane's served hash, `""`
+ * when there is no provider (the read path and the tests owe the handshake
+ * nothing), and null when the lane has never served a schema — a cold
+ * lane cannot honestly confirm a write against a snapshot it cannot name,
+ * so its writes are refused rather than bound to nothing.
+ */
+const servedSchemaHash = (
+	provider: (() => string) | undefined,
+): string | null => {
+	if (provider === undefined) return "";
+	try {
+		return provider();
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Confirmations for callers that bring no map of their own. A lane
+ * threads its own in — entries should live as long as the lane does, not
+ * as long as one call — and the fallback keeps the handshake working for
+ * callers with no lane state behind them.
+ */
+const fallbackConfirmations: ConfirmationMap = new Map();
+
 /**
  * Run a console document: every statement sequentially, on one pinned
  * connection, inside one `begin read only`.
@@ -1152,6 +1254,18 @@ export const runQuery = async (input: {
 	 * a dependency they do not exercise.
 	 */
 	schemaHashProvider?: () => string;
+	/**
+	 * The lane's confirmation store, so tokens live as long as the lane
+	 * does rather than as long as one call. Absent, a module-local map
+	 * stands in — enough for callers with no lane state of their own.
+	 */
+	confirmations?: ConfirmationMap;
+	/**
+	 * Set when the connector serves reads only. A write document is then
+	 * refused before any handshake: there is nothing to confirm a write
+	 * against on a connector that cannot run one.
+	 */
+	readOnly?: boolean;
 }): Promise<QueryResult> => {
 	const statements = splitStatements(input.request.sql);
 	if (statements.length > QUERY_STATEMENTS_MAX) {
@@ -1161,24 +1275,104 @@ export const runQuery = async (input: {
 		);
 	}
 
-	// See the module header: this refusal is a message, not the fence. A write
-	// the classifier misses is still refused by postgres inside the
-	// `begin read only` below, with SQLSTATE 25006.
+	// A write the classifier names is DML this phase runs after a
+	// confirmation; everything else it calls a write keeps today's refusal.
+	// Both are still messages, not fences: the reads below run inside
+	// `begin read only`, so a write the classifier MISSES is refused by
+	// postgres there with SQLSTATE 25006 and rolled back.
 	const classes = statements.map((split) => classifyStatement(split.sql));
+	const writes = statements.flatMap((split, index) => {
+		if (classes[index] !== "write") return [];
+		const info = dmlInfo(split.sql);
+		return info === null ? [] : [{ split, index, info }];
+	});
 	const refused = classes.indexOf("write");
 	if (refused !== -1) {
-		const split = statements[refused];
-		throw new StudioDatabaseError(
-			"write_statement",
-			refusal(split?.sql ?? "", refused),
-			split === undefined ? null : locate(split, refused),
+		// Anything the parser cannot name — DDL, transaction control, a
+		// locking read, EXPLAIN of a write — keeps today's refusal, with
+		// today's first offender named.
+		const writeCount = classes.filter((kind) => kind === "write").length;
+		const [firstWrite] = writes;
+		if (firstWrite === undefined || writes.length !== writeCount) {
+			const split = statements[refused];
+			throw new StudioDatabaseError(
+				"write_statement",
+				refusal(split?.sql ?? "", refused),
+				split === undefined ? null : locate(split, refused),
+			);
+		}
+		if (input.readOnly === true) {
+			throw new StudioDatabaseError(
+				"read_only_connector",
+				"this connector serves reads only: its console cannot run a write document, and no confirmation changes that.",
+				locate(firstWrite.split, firstWrite.index),
+			);
+		}
+		const schemaHash = servedSchemaHash(input.schemaHashProvider);
+		const firstAt = locate(firstWrite.split, firstWrite.index);
+		if (schemaHash === null) {
+			throw new StudioDatabaseError(
+				"schema_drift",
+				"this lane has not served a schema to confirm a write against; load the schema, then run the document again.",
+				firstAt,
+			);
+		}
+		const confirmations = input.confirmations ?? fallbackConfirmations;
+		const previewStatements: WritePreviewStatement[] = writes.map(
+			({ split, index, info }) => ({
+				index,
+				kind: info.kind,
+				tables: info.tables,
+				sql: split.sql,
+			}),
 		);
+		const requireConfirmation = (): StudioDatabaseError =>
+			new StudioDatabaseError(
+				"confirmation_required",
+				"this document writes; confirm it to run it.",
+				firstAt,
+				createConfirmation(
+					confirmations,
+					input.request.sql,
+					previewStatements,
+					schemaHash,
+				),
+			);
+
+		const token = input.request.confirmationToken;
+		if (token === undefined) throw requireConfirmation();
+		const verdict = takeConfirmation(
+			confirmations,
+			token,
+			input.request.sql,
+			schemaHash,
+		);
+		if (verdict === "expired") {
+			throw new StudioDatabaseError(
+				"confirmation_expired",
+				"this write confirmation is past its five minutes; run the document again to preview it afresh.",
+				firstAt,
+			);
+		}
+		if (verdict === "drift") {
+			throw new StudioDatabaseError(
+				"schema_drift",
+				"the schema changed since this write was previewed; reload the schema, then run the document again.",
+				firstAt,
+			);
+		}
+		if (verdict === "mismatch") {
+			// The document moved under the token — edited, or the token
+			// already spent. The answer is the document's next preview, not
+			// a complaint about a state the reader cannot see.
+			throw requireConfirmation();
+		}
 	}
 
-	// `write` is gone, so every remaining class is already a wire kind. The
-	// fallback arm is unreachable; it exists so the narrowing needs no
-	// assertion, which `require-safety-comment-for-type-assertion` would
-	// otherwise want justified.
+	// A confirmed write class reaches here; this checkpoint has no
+	// execution for it yet, so it runs as nothing rather than as a read.
+	// The write's own execution — alone, outside the read transaction —
+	// lands with the next commit.
 	const kinds: StatementKind[] = classes.map((kind) =>
 		kind === "write" ? "empty" : kind,
 	);
