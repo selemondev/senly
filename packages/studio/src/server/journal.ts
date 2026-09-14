@@ -29,6 +29,18 @@ export type RpcJournalEntry = {
 	method: string;
 	/** `url.pathname` only — a query string can carry a token. */
 	path: string;
+	/**
+	 * Write statements a confirmed console run carried. Absent rather than
+	 * zero on a read, so the line a reader parsed before writes existed
+	 * parses unchanged — a count is recorded only when there is one.
+	 */
+	writeCount?: number;
+	/**
+	 * Writes the instance had already kept when a confirmed run died
+	 * mid-document. The distance to `writeCount` is the part that never
+	 * applied, which is the fact an audit trail of writes exists to hold.
+	 */
+	applied?: number;
 };
 
 export type RpcJournal = {
