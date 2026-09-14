@@ -20,11 +20,12 @@ import {
 	queryRequestSchema,
 	statementResultSchema,
 } from "../src/lanes/database/contract";
-import type { QueryRequest } from "../src/lanes/database/contract";
+import type { QueryRequest, WriteKind } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import {
 	classifyStatement,
+	dmlInfo,
 	leadingKeyword,
 	runQuery,
 	splitStatements,
@@ -253,6 +254,83 @@ describe("console statement classification", () => {
 		expect(leadingKeyword("  -- c\n  update t set x = 1")).toBe("UPDATE");
 		expect(leadingKeyword("/* c */ select 1")).toBe("SELECT");
 		expect(leadingKeyword("   ")).toBe("");
+	});
+});
+
+describe("console dml parsing", () => {
+	it("parses a dml statement's kind and target tables", () => {
+		const cases: Array<[string, WriteKind, string[]]> = [
+			["insert into events values (1)", "insert", ["events"]],
+			["Insert Into Events (Id) Values (1)", "insert", ["events"]],
+			[
+				"insert into analytics.events values (1)",
+				"insert",
+				["analytics.events"],
+			],
+			// The column list after the name is not a second target, and
+			// `on conflict` does not move the one there was.
+			[
+				"insert into events (id, kind) values (1, 'x') on conflict do nothing",
+				"insert",
+				["events"],
+			],
+			["update customers set name = 'x' where id = 1", "update", ["customers"]],
+			// `ONLY` opts out of inheriting children; quoted names keep their
+			// own case, and a schema part quotes separately from its table.
+			["UPDATE ONLY Customers SET name = 'x'", "update", ["customers"]],
+			[
+				"update analytics.\"App Customers\" as c set name = 'x'",
+				"update",
+				["analytics.App Customers"],
+			],
+			["delete from orders where id = 1", "delete", ["orders"]],
+			["DELETE FROM ONLY orders", "delete", ["orders"]],
+			[
+				"-- bump the counter\ndelete from counters where id = 1",
+				"delete",
+				["counters"],
+			],
+			// The statement a WITH list feeds is the one the document runs.
+			[
+				"with moved as (select * from events) insert into archive select * from moved",
+				"insert",
+				["archive"],
+			],
+			[
+				"with recursive ids(n) as (select 1) update counters set n = n + 1",
+				"update",
+				["counters"],
+			],
+		];
+
+		for (const [sql, kind, tables] of cases) {
+			expect([sql, dmlInfo(sql)]).toEqual([sql, { kind, tables }]);
+		}
+	});
+
+	it("names nothing for statements this phase still refuses", () => {
+		const cases = [
+			"create table t (id int)",
+			"select 1",
+			"truncate t",
+			// EXPLAIN of a write executes it under ANALYZE, so it is a write.
+			"explain (analyze) update t set x = 1",
+			// A data-modifying CTE under a reading main statement.
+			"with d as (delete from t returning *) select * from d",
+			// MERGE writes but is not one of the three kinds.
+			"merge into t using s on t.id = s.id when matched then update set n = 1",
+		];
+
+		for (const sql of cases) {
+			expect([sql, dmlInfo(sql)]).toEqual([sql, null]);
+		}
+	});
+
+	it("still classifies dml as a write — the parse is a split, not a switch", () => {
+		expect(classifyStatement("insert into t values (1)")).toBe("write");
+		expect(classifyStatement("with a as (select 1) update t set x = 1")).toBe(
+			"write",
+		);
 	});
 });
 
