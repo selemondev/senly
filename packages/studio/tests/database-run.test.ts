@@ -11,6 +11,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	QUERY_BYTES_MAX,
 	QUERY_ROWS_MAX,
 	QUERY_SQL_MAX_CHARS,
 	QUERY_STATEMENTS_MAX,
@@ -454,7 +455,13 @@ describe("console write contract", () => {
  * dance, the `commit`/`rollback` — without a database, and the statements it
  * records are exactly what postgres would have received.
  */
-type FakeReply = { rows: Record<string, unknown>[]; fields: string[] };
+type FakeReply = {
+	rows: Record<string, unknown>[];
+	fields: string[];
+	/** The command tag's count, so a write's `applied` can differ from its
+	 * RETURNING rows — as it does on a real server. */
+	affectedCount?: number;
+};
 
 const fakeExecutor = (
 	reply: (text: string) => FakeReply | Error,
@@ -474,6 +481,7 @@ const fakeExecutor = (
 				return {
 					rows: answer.rows,
 					fields: answer.fields.map((name) => ({ name })),
+					affectedCount: answer.affectedCount ?? null,
 				};
 			}),
 	};
@@ -794,6 +802,9 @@ describe("console write confirmation", () => {
 			confirmations,
 		});
 		expect(sent.length).toBeGreaterThan(0);
+		// The confirmed run executed the write itself, not a placeholder:
+		// the document's own update text reached the driver, verbatim.
+		expect(sent).toContain("update app_notes set title = 'x'");
 
 		// The token is spent: the same document previews afresh rather than
 		// running a second time on one confirmation.
@@ -944,5 +955,268 @@ describe("console write confirmation", () => {
 		expect(error.code).toBe("schema_drift");
 		// Nothing ran: drift is refused before the connection is taken.
 		expect(sent).toEqual([]);
+	});
+});
+
+describe("console confirmed writes", () => {
+	/** A token for `sql`, taken the way the sheet takes one: preview the
+	 * document, keep the token the preview issued. */
+	const tokenFor = async (
+		executor: SqlExecutor,
+		confirmations: ConfirmationMap,
+		sql: string,
+	): Promise<string | undefined> => {
+		const preview = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+		expect(preview.code).toBe("confirmation_required");
+		return preview.preview?.token;
+	};
+
+	it("applies each confirmed write alone: probe first, no begin, reset after", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			return { rows: [], fields: [], affectedCount: 1 };
+		});
+		const sql =
+			"update app_notes set title = 'a';\nupdate app_notes set title = 'b'";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql, confirmationToken: token }),
+			signal: new AbortController().signal,
+			confirmations,
+		});
+
+		expect(result.statements.map((statement) => statement.kind)).toEqual([
+			"write",
+			"write",
+		]);
+		expect(
+			result.statements.map((statement) => statement.write?.applied),
+		).toEqual([1, 1]);
+		const first = sent.indexOf("update app_notes set title = 'a'");
+		const second = sent.indexOf("update app_notes set title = 'b'");
+		expect(first).toBeGreaterThan(-1);
+		expect(second).toBeGreaterThan(first);
+		// Autocommit is the execution model: a write document opens no
+		// transaction anywhere, so nothing of the read path's ever appears.
+		expect(sent.filter((text) => text.startsWith("begin"))).toEqual([]);
+		expect(sent.filter((text) => text.startsWith("commit"))).toEqual([]);
+		// The fence applies to writes for their own reason — probe before
+		// anything — and the pooled connection goes back with its budget
+		// reset, write or no write after it.
+		expect(sent[first - 2] ?? "").toMatch(/^select pg_backend_pid/);
+		expect(sent[first - 1] ?? "").toMatch(/^set statement_timeout = \d+$/);
+		expect(sent[first + 1] ?? "").toBe("reset statement_timeout");
+		expect(sent[second - 2] ?? "").toMatch(/^select pg_backend_pid/);
+		expect(sent[second + 1] ?? "").toBe("reset statement_timeout");
+	});
+
+	it("keeps document order: the read after a write sees it", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		let applied = false;
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			if (text.startsWith("update")) {
+				applied = true;
+				return { rows: [], fields: [], affectedCount: 2 };
+			}
+			// The fake IS the database here: what a read answers depends on
+			// whether the write ran yet, which is what pins the order.
+			return { rows: [{ n: applied ? 1 : 0 }], fields: ["n"] };
+		});
+		const sql =
+			"select 1 as n;\nupdate app_notes set title = 'x';\nselect 2 as n";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql, confirmationToken: token }),
+			signal: new AbortController().signal,
+			confirmations,
+		});
+
+		expect(
+			result.statements.map((statement) => ({
+				index: statement.index,
+				kind: statement.kind,
+			})),
+		).toEqual([
+			{ index: 0, kind: "rows" },
+			{ index: 1, kind: "write" },
+			{ index: 2, kind: "rows" },
+		]);
+		expect(result.statements[0]?.rows).toEqual([[0]]);
+		expect(result.statements[2]?.rows).toEqual([[1]]);
+		// The write sits between the two read segments, not inside either.
+		const before = sent.findIndex((text) => text.includes("select 1 as n"));
+		const write = sent.indexOf("update app_notes set title = 'x'");
+		const after = sent.findIndex((text) => text.includes("select 2 as n"));
+		expect(before).toBeGreaterThan(-1);
+		expect(write).toBeGreaterThan(before);
+		expect(after).toBeGreaterThan(write);
+	});
+
+	it("stops at a failing write with the first applied, and names the second", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			if (text.includes("second")) {
+				return new Error('update "second" violates foreign key');
+			}
+			return { rows: [], fields: [], affectedCount: 3 };
+		});
+		const sql =
+			"update app_notes set title = 'first';\nupdate second set y = 2";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql, confirmationToken: token }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+
+		expect(error.code).toBe("query_failed");
+		expect(error.message).toContain("statement 2 of 2 failed");
+		expect(error.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
+		// What DID run rides the error: write 1's result, applied count and
+		// all, in document order.
+		expect(error.statements?.length).toBe(1);
+		expect(error.statements?.[0]).toMatchObject({
+			index: 0,
+			kind: "write",
+			write: { kind: "update", tables: ["app_notes"], applied: 3 },
+		});
+		// The failing write's connection still went back clean.
+		expect(sent.at(-1)).toBe("reset statement_timeout");
+	});
+
+	it("honours a cancel between writes and carries the partials", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const controller = new AbortController();
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			if (text.includes("first")) {
+				// The cancel lands while the first write is in flight; it
+				// completes anyway, and the check before statement 2 is
+				// what stops the document.
+				controller.abort();
+				return { rows: [], fields: [], affectedCount: 1 };
+			}
+			return { rows: [], fields: [], affectedCount: 0 };
+		});
+		const sql =
+			"update app_notes set title = 'first';\nupdate app_notes set title = 'second'";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql, confirmationToken: token }),
+				signal: controller.signal,
+				confirmations,
+			}),
+		);
+
+		expect(error.code).toBe("cancelled");
+		expect(error.message).toContain("before statement 2 of 2");
+		expect(error.statements?.length).toBe(1);
+		expect(error.statements?.[0]).toMatchObject({
+			index: 0,
+			kind: "write",
+			write: { applied: 1 },
+		});
+	});
+
+	it("budgets a write's RETURNING against the ledger the reads already spent", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		// A read that fits the run's byte budget only just, then a write
+		// whose RETURNING row cannot: the ledger is the run's, shared
+		// across reads and writes alike.
+		const bigRead = "x".repeat(QUERY_BYTES_MAX - 10);
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			if (text.startsWith("update")) {
+				return {
+					rows: [{ pad: "y".repeat(QUERY_BYTES_MAX) }],
+					fields: ["pad"],
+					affectedCount: 1,
+				};
+			}
+			return { rows: [{ pad: bigRead }], fields: ["pad"] };
+		});
+		const sql =
+			"select pad from t;\nupdate app_notes set title = 'x' returning pad";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql, confirmationToken: token }),
+			signal: new AbortController().signal,
+			confirmations,
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			kind: "rows",
+			rowCount: 1,
+			truncated: false,
+		});
+		expect(result.statements[1]).toMatchObject({
+			kind: "write",
+			rows: [],
+			rowCount: 0,
+			truncated: true,
+			truncatedBy: "bytes",
+			// The tag's count survives the truncation: `applied` is what the
+			// statement did, not what the payload could carry.
+			write: { applied: 1 },
+		});
+	});
+
+	it("reports applied from the command tag, not the RETURNING rows", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			return {
+				rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
+				fields: ["id"],
+				// The tag says five; RETURNING shows three. They are
+				// different facts, and the tag is the one that ran.
+				affectedCount: 5,
+			};
+		});
+		const sql = "update app_notes set title = 'x' returning id";
+		const token = await tokenFor(executor, confirmations, sql);
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql, confirmationToken: token }),
+			signal: new AbortController().signal,
+			confirmations,
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			kind: "write",
+			rows: [[1], [2], [3]],
+			rowCount: 3,
+			write: { applied: 5 },
+		});
 	});
 });

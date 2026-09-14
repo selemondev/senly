@@ -8,11 +8,14 @@
  * cannot meet, and with line numbers tracked during the single pass instead of
  * by re-finding each statement in the source.
  *
- * `classifyStatement` is a MESSAGE-QUALITY device, not a security boundary. The
- * boundary is postgres': every console run happens inside `begin read only`, so
- * a write the classifier misses is refused by the server with SQLSTATE 25006
- * and rolled back. What the classifier buys is a refusal that names the
- * statement, its keyword and its lines before anything is sent.
+ * `classifyStatement` is a MESSAGE-QUALITY device, not a security boundary.
+ * For reads the boundary is postgres': they run inside `begin read only`, so
+ * a write the classifier misses among them is refused by the server with
+ * SQLSTATE 25006 and rolled back. A confirmed write runs outside that
+ * transaction by design — but only one the classifier named AND parsed as
+ * DML ever reaches a confirmation. What the classifier buys is a refusal
+ * that names the statement, its keyword and its lines before anything is
+ * sent.
  */
 import { createHash, randomUUID } from "node:crypto";
 
@@ -699,14 +702,6 @@ const backendPid = (result: SqlStatementResult): number | null => {
 };
 
 /**
- * What one session answers. A session on an inherited transaction carries no
- * results and no failure of its own: the refusal is raised outside the
- * session, because the one thing that must not happen on a connection holding
- * somebody else's transaction is the `rollback` a failing session sends.
- */
-type RunOutcome = { own: false } | { own: true; results: StatementResult[] };
-
-/**
  * The run's byte budget, spent across the whole document rather than per
  * statement: the connector holds every statement's rows at once and serializes
  * them as one body, so per-statement caps would multiply by the statement
@@ -1219,19 +1214,27 @@ const servedSchemaHash = (
 const fallbackConfirmations: ConfirmationMap = new Map();
 
 /**
- * Run a console document: every statement sequentially, on one pinned
- * connection, inside one `begin read only`.
+ * Run a console document: every statement sequentially, in document order,
+ * on pinned connections. Reads run inside `begin read only` — one
+ * transaction per maximal run of them; a confirmed write runs alone on its
+ * own connection, in no transaction at all, so it autocommits the moment it
+ * answers and a later failure leaves it applied.
  *
- * `statement_timeout` is per statement, so one `set local` after `begin` gives
- * each statement its own budget and still reverts with the transaction. A
- * failure rolls the whole run back and rejects with the failing statement's
- * index and lines: `queryResultSchema` has no error channel, so there is no
- * partial result to return.
+ * `statement_timeout` is per statement. A read's `set local` after `begin`
+ * gives each one its own budget and still reverts with the transaction; a
+ * write has no transaction to revert one, so its budget rides a
+ * session-scoped `set statement_timeout` that a `finally` resets before the
+ * connection goes back to the app's pool.
  *
- * The per-statement budget is not the whole story, because the connection the
- * run pins belongs to the app: {@link QUERY_RUN_TIMEOUT_MS} bounds the run
- * itself, expressed through the same `statement_timeout` so postgres stays the
- * thing that enforces it.
+ * A failing statement stops the document there. `queryResultSchema` has no
+ * error channel, so the partial results ride the error itself
+ * ({@link StudioDatabaseError.statements}): every statement that had already
+ * answered, reads and writes, in document order.
+ *
+ * The per-statement budget is not the whole story, because the connections
+ * the run pins belong to the app: {@link QUERY_RUN_TIMEOUT_MS} bounds the run
+ * itself, expressed through the same `statement_timeout` so postgres stays
+ * the thing that enforces it.
  */
 export const runQuery = async (input: {
 	executor: SqlExecutor;
@@ -1369,14 +1372,9 @@ export const runQuery = async (input: {
 		}
 	}
 
-	// A confirmed write class reaches here; this checkpoint has no
-	// execution for it yet, so it runs as nothing rather than as a read.
-	// The write's own execution — alone, outside the read transaction —
-	// lands with the next commit.
-	const kinds: StatementKind[] = classes.map((kind) =>
-		kind === "write" ? "empty" : kind,
-	);
-
+	// Confirmed writes execute here; a document with none of them never
+	// reached a handshake, so what follows is the read-only run it always
+	// was, plus the writes interleaved in their document positions.
 	const budget = Math.max(
 		1,
 		Math.floor(
@@ -1406,11 +1404,38 @@ export const runQuery = async (input: {
 	const ledger = byteLedger(QUERY_BYTES_MAX);
 	const startedAll = performance.now();
 	const deadline = startedAll + runBudget;
+	const total = statements.length;
+	const results: StatementResult[] = [];
 
-	const outcome = await input.executor.session(
-		async (statement): Promise<RunOutcome> => {
-			const results: StatementResult[] = [];
+	/** The cancel a statement never saw, in the same words for either kind. */
+	const cancelledBefore = (at: StatementLocation): StudioDatabaseError =>
+		new StudioDatabaseError(
+			"cancelled",
+			`the run was cancelled before statement ${at.index + 1} of ${total}.`,
+			at,
+		);
 
+	/** The run's ceiling, hit between statements, for either kind. */
+	const budgetSpent = (at: StatementLocation): StudioDatabaseError =>
+		new StudioDatabaseError(
+			"timeout",
+			`the run passed its ${runBudget} ms budget before statement ${at.index + 1} of ${total}; a console run holds one of the app's connections, so it is bounded whatever its statements ask for.`,
+			at,
+		);
+
+	/** Each write's parsed DML, by the statement index it belongs to. */
+	const writeInfo = new Map(writes.map(({ index, info }) => [index, info]));
+
+	/**
+	 * One maximal run of reads, inside one `begin read only` exactly as the
+	 * whole-document run always did. The results land in the shared array,
+	 * so a walk that dies mid-document still knows what finished.
+	 */
+	const runReads = async (
+		pending: Array<{ split: SplitStatement; index: number }>,
+	): Promise<void> => {
+		if (pending.length === 0) return;
+		const own = await input.executor.session(async (statement) => {
 			// Before the `begin`, and before the `try` that rolls back: both
 			// orderings are the fix, not decoration. An app that returns a
 			// connection to its pool without committing leaves the next
@@ -1422,7 +1447,7 @@ export const runQuery = async (input: {
 			// nothing sent to it but this one read, no `begin`, and no
 			// `rollback` of work that is not the run's to discard.
 			const probe = await statement(SESSION_PROBE, []);
-			if (!isOwnSession(probe.rows[0])) return { own: false };
+			if (!isOwnSession(probe.rows[0])) return false;
 			const pid = backendPid(probe);
 			await statement("begin read only", []);
 
@@ -1439,29 +1464,17 @@ export const runQuery = async (input: {
 				input.signal.addEventListener("abort", onAbort, { once: true });
 
 				try {
-					for (const [index, split] of statements.entries()) {
+					for (const { split, index } of pending) {
 						const at = locate(split, index);
-						if (input.signal.aborted) {
-							throw new StudioDatabaseError(
-								"cancelled",
-								`the run was cancelled before statement ${index + 1} of ${statements.length}.`,
-								at,
-							);
-						}
+						if (input.signal.aborted) throw cancelledBefore(at);
 						// The run's ceiling re-expressed as this statement's, so
 						// the document cannot outlast it however its statements
 						// are shaped. Re-sent only when it actually changes:
 						// while the per-statement budget is the binding one, the
-						// run sends exactly the one `set local` it always did.
+						// segment sends exactly the one `set local` it always did.
 						const left = Math.floor(deadline - performance.now());
-						const kind = kinds[index] ?? "empty";
-						if (left <= 0) {
-							throw new StudioDatabaseError(
-								"timeout",
-								`the run passed its ${runBudget} ms budget before statement ${index + 1} of ${statements.length}; a console run holds one of the app's connections, so it is bounded whatever its statements ask for.`,
-								at,
-							);
-						}
+						const kind = classes[index] ?? "empty";
+						if (left <= 0) throw budgetSpent(at);
 						if (kind !== "empty" && Math.min(budget, left) !== timeout) {
 							timeout = Math.min(budget, left);
 							await statement(`set local statement_timeout = ${timeout}`, []);
@@ -1481,7 +1494,7 @@ export const runQuery = async (input: {
 							throw asRunError(
 								cause,
 								at,
-								statements.length,
+								total,
 								input.signal,
 								performance.now() >= deadline ? runBudget : null,
 							);
@@ -1503,32 +1516,173 @@ export const runQuery = async (input: {
 					input.signal.removeEventListener("abort", onAbort);
 				}
 
-				// So the flag is honoured here instead: the last instant a cancel
-				// still costs nothing, since rolling back a read-only transaction
-				// discards exactly as much as committing it. A cancel that lands
-				// after this sees no map entry and answers `cancelled: false`.
-				if (input.signal.aborted) {
-					const last = statements[statements.length - 1];
+				const last = pending[pending.length - 1];
+				// The last instant a cancel still costs nothing: rolling back a
+				// read-only transaction discards exactly as much as committing
+				// it. A cancel that lands after this — on the FINAL segment —
+				// sees no map entry and answers `cancelled: false`.
+				if (last !== undefined && input.signal.aborted) {
 					throw new StudioDatabaseError(
 						"cancelled",
-						`the run was cancelled after statement ${statements.length} of ${statements.length}, before it committed.`,
-						last === undefined ? null : locate(last, statements.length - 1),
+						`the run was cancelled after statement ${last.index + 1} of ${total}, before it committed.`,
+						locate(last.split, last.index),
 					);
 				}
-				input.onUncancellable?.();
+				// Only the document's last statement makes the run
+				// uncancellable: a write still to come can be stopped before it
+				// starts, and it moves the flag at its own completion instead.
+				if (last !== undefined && last.index === total - 1) {
+					input.onUncancellable?.();
+				}
 				await statement("commit", []);
-				return { own: true, results };
+				return true;
 			} catch (cause) {
 				await statement("rollback", []).catch(() => undefined);
 				throw cause;
 			}
-		},
-	);
+		});
+		// Thrown out here, not inside the session: its own error path ends
+		// the transaction it did not open — which on an inherited session is
+		// the app's.
+		if (!own) throw inheritedTransaction();
+	};
 
-	// Thrown out here, not inside the session, because the session's own error
-	// path ends the transaction it did not open — which on an inherited session
-	// is the app's.
-	if (!outcome.own) throw inheritedTransaction();
+	/**
+	 * One confirmed write, alone on its own connection, in no transaction.
+	 * Autocommit is the point: each write stands or falls by itself, so a
+	 * mid-document failure leaves exactly the statements before it applied,
+	 * and a cancel stops the document at a boundary instead of unwinding it.
+	 */
+	const runWrite = async (
+		split: SplitStatement,
+		index: number,
+		info: DmlInfo,
+	): Promise<void> => {
+		const at = locate(split, index);
+		// Before the session opens, unlike a read's in-transaction check:
+		// there is nothing to open for a statement that will not run, and a
+		// pooled connection is not the run's to hold for a cancelled one.
+		if (input.signal.aborted) throw cancelledBefore(at);
+		const left = Math.floor(deadline - performance.now());
+		if (left <= 0) throw budgetSpent(at);
+		const timeout = Math.min(budget, left);
 
-	return { statements: outcome.results, totalMs: elapsedSince(startedAll) };
+		const own = await input.executor.session(async (statement) => {
+			// The fence runs before a write too, for its own reason: a
+			// transaction an app left open on this connection would swallow
+			// the write into itself — one confirmed statement riding the
+			// app's commit-or-rollback is exactly what the probe exists to
+			// rule out.
+			const probe = await statement(SESSION_PROBE, []);
+			if (!isOwnSession(probe.rows[0])) return false;
+			const pid = backendPid(probe);
+
+			let live = true;
+			const onAbort = (): void => {
+				void cancelBackend(input.executor, pid, () => live);
+			};
+			input.signal.addEventListener("abort", onAbort, { once: true });
+			try {
+				try {
+					// No transaction means no `set local` to revert with: the
+					// budget rides the session and the `finally` below resets
+					// it by hand. The driver shape exposes no per-query
+					// timeout to use instead — `SqlStatement` is text and
+					// parameters only.
+					await statement(`set statement_timeout = ${timeout}`, []);
+					const started = performance.now();
+					const result = await statement(split.sql, []);
+					// Autocommitted the moment it answered: nothing later in
+					// this document is stoppable, so the listener comes off
+					// before the result is even built.
+					live = false;
+					input.signal.removeEventListener("abort", onAbort);
+					// The command tag's count, never the RETURNING rows: they
+					// are different facts, and a driver reporting no tag
+					// answers zero rather than a guess dressed up as a count.
+					const tag = result.affectedCount;
+					const applied = typeof tag === "number" ? tag : 0;
+					const columns = columnsOf(result);
+					const encoded = encodePage(result.rows, columns, ledger, rowLimit);
+					results.push({
+						...at,
+						sql: split.sql,
+						kind: "write",
+						write: { kind: info.kind, tables: info.tables, applied },
+						columns,
+						rows: encoded.rows,
+						rowCount: encoded.rows.length,
+						truncated: encoded.truncatedBy !== undefined,
+						truncatedBy: encoded.truncatedBy,
+						tookMs: elapsedSince(started),
+					});
+				} catch (cause) {
+					throw asRunError(
+						cause,
+						at,
+						total,
+						input.signal,
+						performance.now() >= deadline ? runBudget : null,
+					);
+				}
+				// A document ending here has nothing left to stop: the write
+				// already committed, so the lane's cancel entry goes now —
+				// before the reset, which is bookkeeping no cancel has a
+				// claim on.
+				if (index === total - 1) input.onUncancellable?.();
+			} finally {
+				// Sent even when the write failed: the connection returns to
+				// the app's pool either way, and the budget must not ride
+				// along on it.
+				await statement("reset statement_timeout", []).catch(() => undefined);
+				input.signal.removeEventListener("abort", onAbort);
+			}
+			return true;
+		});
+		// Same place as the reads' refusal, for the same reason.
+		if (!own) throw inheritedTransaction();
+	};
+
+	// Document order, kept by walking once: reads collect into the pending
+	// segment, a write flushes it first so no read runs past the write's
+	// effects, and the tail flush carries whatever the document ends on.
+	let pending: Array<{ split: SplitStatement; index: number }> = [];
+	try {
+		for (const [index, split] of statements.entries()) {
+			if (classes[index] !== "write") {
+				pending.push({ split, index });
+				continue;
+			}
+			await runReads(pending);
+			pending = [];
+			const info = writeInfo.get(index);
+			if (info === undefined) {
+				// Unreachable past the handshake, which refused any write it
+				// could not parse — kept because a map lookup is not a proof.
+				throw new StudioDatabaseError(
+					"write_statement",
+					refusal(split.sql, index),
+					locate(split, index),
+				);
+			}
+			await runWrite(split, index, info);
+		}
+		await runReads(pending);
+	} catch (cause) {
+		// A document that died mid-way carries what it finished — reads and
+		// writes alike, in document order — so the caller can show what did
+		// run rather than only what did not.
+		if (cause instanceof StudioDatabaseError && results.length > 0) {
+			throw new StudioDatabaseError(
+				cause.code,
+				cause.message,
+				cause.statement,
+				cause.preview ?? undefined,
+				[...results],
+			);
+		}
+		throw cause;
+	}
+
+	return { statements: results, totalMs: elapsedSince(startedAll) };
 };
