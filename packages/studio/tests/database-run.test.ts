@@ -24,14 +24,14 @@ import type { QueryRequest, WriteKind } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import {
+	CONFIRMATION_TTL_MS,
 	classifyStatement,
 	dmlInfo,
 	leadingKeyword,
 	runQuery,
 	splitStatements,
 } from "../src/lanes/database/run";
-
-/** `[sql, startLine, endLine]` per statement, which is all these cases read. */
+import type { ConfirmationMap } from "../src/lanes/database/run";
 const split = (sql: string): Array<[string, number, number]> =>
 	splitStatements(sql).map((statement) => [
 		statement.sql,
@@ -549,7 +549,10 @@ describe("console runs", () => {
 			runQuery({
 				executor,
 				request: request({
-					sql: "select 1;\nselect 2;\nupdate app_notes set title = 'x'",
+					// DDL: the shape of a database is the one write the
+					// handshake never covers. A DML verb here would preview
+					// now — pinned in the confirmation block below.
+					sql: "select 1;\nselect 2;\ncreate table app_notes (id int)",
 				}),
 				signal: new AbortController().signal,
 			}),
@@ -557,7 +560,7 @@ describe("console runs", () => {
 
 		expect(error.code).toBe("write_statement");
 		expect(error.message).toContain("statement 3");
-		expect(error.message).toContain("UPDATE");
+		expect(error.message).toContain("CREATE");
 		expect(error.statement).toEqual({ index: 2, startLine: 3, endLine: 3 });
 		expect(sent).toEqual([]);
 	});
@@ -729,5 +732,217 @@ describe("console runs", () => {
 
 		expect(error.code).toBe("cancelled");
 		expect(error.message).toContain("cancelled");
+	});
+});
+
+describe("console write confirmation", () => {
+	// The document the old write-refusal test used to run: same text, and
+	// the answer is now the preview it always asked for. The pair of that
+	// test (DDL refused) and this block (DML previewed) is the phase's
+	// decision boundary.
+	const writeDoc = "select 1;\nselect 2;\nupdate app_notes set title = 'x'";
+
+	it("previews a write document and sends nothing to the driver", async () => {
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		expect(error.code).toBe("confirmation_required");
+		expect(error.preview?.statements).toEqual([
+			{
+				index: 2,
+				kind: "update",
+				tables: ["app_notes"],
+				sql: "update app_notes set title = 'x'",
+			},
+		]);
+		expect(error.preview?.token).toMatch(/^[0-9a-f]{32}$/);
+		expect(error.preview?.expiresAt).toBeGreaterThan(Date.now());
+		expect(error.preview?.expiresAt).toBeLessThanOrEqual(
+			Date.now() + CONFIRMATION_TTL_MS,
+		);
+		expect(error.statement).toEqual({ index: 2, startLine: 3, endLine: 3 });
+		// The preview is a read of the document, not of the database.
+		expect(sent).toEqual([]);
+	});
+
+	it("runs the document the token was issued for, once", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor(
+			(text) => houseKeeping(text) ?? { rows: [], fields: [] },
+		);
+		const preview = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+		const token = preview.preview?.token;
+
+		await runQuery({
+			executor,
+			request: request({ sql: writeDoc, confirmationToken: token }),
+			signal: new AbortController().signal,
+			confirmations,
+		});
+		expect(sent.length).toBeGreaterThan(0);
+
+		// The token is spent: the same document previews afresh rather than
+		// running a second time on one confirmation.
+		const again = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc, confirmationToken: token }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+		expect(again.code).toBe("confirmation_required");
+		expect(again.preview?.token).not.toBe(token);
+		expect(again.preview?.statements[0]?.sql).toBe(
+			"update app_notes set title = 'x'",
+		);
+	});
+
+	it("re-previews an edited document rather than confirming it", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+		const preview = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+		const edited = "select 1;\nselect 2;\nupdate app_notes set title = 'y'";
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: edited,
+					confirmationToken: preview.preview?.token,
+				}),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+
+		expect(error.code).toBe("confirmation_required");
+		expect(error.preview?.statements[0]).toMatchObject({
+			kind: "update",
+			tables: ["app_notes"],
+			sql: "update app_notes set title = 'y'",
+		});
+		expect(sent).toEqual([]);
+	});
+
+	it("refuses an expired confirmation", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+		const preview = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+		const token = preview.preview?.token;
+		// Inject age: the store is the caller's own map, so the test can
+		// reach the one field the clock normally hides.
+		const entry = token === undefined ? undefined : confirmations.get(token);
+		if (entry !== undefined) entry.expiresAt = Date.now() - 1;
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc, confirmationToken: token }),
+				signal: new AbortController().signal,
+				confirmations,
+			}),
+		);
+
+		expect(error.code).toBe("confirmation_expired");
+		expect(sent).toEqual([]);
+	});
+
+	it("refuses a write on a read-only connector before any handshake", async () => {
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+				readOnly: true,
+			}),
+		);
+
+		expect(error.code).toBe("read_only_connector");
+		expect(sent).toEqual([]);
+	});
+
+	it("keeps refusing a document that is not all dml", async () => {
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: "update app_notes set title = 'x';\ncreate table audit_log (id int)",
+				}),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		// One unparseable write holds the whole document back: the preview
+		// would have to lie by omission about what confirming runs.
+		expect(error.code).toBe("write_statement");
+		expect(error.message).toContain("statement 1");
+		expect(sent).toEqual([]);
+	});
+
+	it("refuses a confirmed write whose schema moved, sending nothing", async () => {
+		const confirmations: ConfirmationMap = new Map();
+		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
+		let hash = "a".repeat(32);
+		const provider = (): string => hash;
+		const preview = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({ sql: writeDoc }),
+				signal: new AbortController().signal,
+				confirmations,
+				schemaHashProvider: provider,
+			}),
+		);
+		hash = "b".repeat(32);
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: writeDoc,
+					confirmationToken: preview.preview?.token,
+				}),
+				signal: new AbortController().signal,
+				confirmations,
+				schemaHashProvider: provider,
+			}),
+		);
+
+		expect(error.code).toBe("schema_drift");
+		// Nothing ran: drift is refused before the connection is taken.
+		expect(sent).toEqual([]);
 	});
 });
