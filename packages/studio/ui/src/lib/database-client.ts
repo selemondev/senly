@@ -21,6 +21,7 @@ import type {
 	RowsPage,
 	RowsQuery,
 	SchemaSnapshot,
+	WritePreview,
 } from "../../../src/lanes/database/contract";
 import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
@@ -44,12 +45,25 @@ import type { Pairing } from "./pairing";
 export class DatabaseLaneError extends Error {
 	readonly code: DatabaseErrorCode;
 	readonly status: number;
+	/**
+	 * The preview a `confirmation_required` reply carried, when it did. The
+	 * confirm sheet opens on this rather than on the error panel; every
+	 * other code, and a confirmation with no preview to show, leaves it
+	 * `undefined`.
+	 */
+	readonly preview: WritePreview | undefined;
 
-	constructor(code: DatabaseErrorCode, message: string, status: number) {
+	constructor(
+		code: DatabaseErrorCode,
+		message: string,
+		status: number,
+		preview?: WritePreview,
+	) {
 		super(message);
 		this.name = "DatabaseLaneError";
 		this.code = code;
 		this.status = status;
+		this.preview = preview;
 	}
 }
 
@@ -60,7 +74,11 @@ export type DatabaseClient = {
 	fetchRows(query: RowsQuery, signal?: AbortSignal): Promise<RowsPage>;
 	/** Exact count for the query's table and filters; paging is irrelevant. */
 	fetchRowCount(query: RowsQuery, signal?: AbortSignal): Promise<RowCount>;
-	/** SELECT and EXPLAIN only; the lane's transaction is what enforces that. */
+	/**
+	 * Reads run inside the lane's read-only transaction; a write runs only
+	 * behind the `confirmationToken` a `confirmation_required` reply issued
+	 * for the same document, which `runQuery` passes through untouched.
+	 */
 	runQuery(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;
 	/** Asks the connector to cancel the run it is holding under this id. */
 	cancelQuery(runId: string, signal?: AbortSignal): Promise<CancelResult>;
@@ -116,6 +134,7 @@ export const createDatabaseClient = (
 				parsed.data.code,
 				parsed.data.message,
 				response.status,
+				parsed.data.preview,
 			);
 		}
 		throw new ConnectorError(
