@@ -1065,7 +1065,7 @@ const asRunError = (
 
 /** What every write refusal ends with: the policy, not the diagnosis. */
 const REFUSAL_POLICY =
-	"in this phase the SQL console runs read-only statements only: SELECT, TABLE, VALUES, and EXPLAIN of those.";
+	"the console runs reads and confirmed writes; everything else — DDL, transaction control, locking reads, SELECT … INTO — belongs outside it.";
 
 /** The keyword of the statement an EXPLAIN explains, options list skipped. */
 const explainedKeyword = (sql: string): string => {
@@ -1119,6 +1119,14 @@ const refusal = (sql: string, index: number): string => {
 export const CONFIRMATION_TTL_MS = 300_000;
 
 /**
+ * Outstanding confirmations one store holds at most. No human holds this
+ * many at once — the cap exists for a script previewing in a loop, and the
+ * eviction it triggers costs that script its own oldest token, never a
+ * reader a yes it was about to send.
+ */
+export const CONFIRMATIONS_MAX = 256;
+
+/**
  * One issued confirmation. `sql` is not the document: it is the sha256 of
  * it, so the store never holds statement text — the discipline the journal
  * keeps — while the token still binds to the exact text confirmed.
@@ -1137,8 +1145,8 @@ export type ConfirmationMap = Map<string, ConfirmationEntry>;
  * document's whole text — the hash of it, not a per-statement bag, so
  * reordering the same statements cannot borrow one — and to the schema
  * hash the lane is serving now. Expired entries are swept here and
- * nowhere else: nothing else ever reads them, so the map stays bounded by
- * the TTL window.
+ * nowhere else: nothing else ever reads them, so the map stays bounded
+ * by the TTL window and the cap.
  */
 export const createConfirmation = (
 	map: ConfirmationMap,
@@ -1150,6 +1158,14 @@ export const createConfirmation = (
 	const now = Date.now();
 	for (const [issued, entry] of map) {
 		if (entry.expiresAt <= now) map.delete(issued);
+	}
+	// Room past the cap comes from the oldest outstanding token, never
+	// from refusing the issue: a reader previewing several documents at
+	// once is legitimate, and a loop-script loses only its own backlog.
+	// Maps iterate in issue order, so the first key is the oldest entry.
+	for (const oldest of map.keys()) {
+		if (map.size < CONFIRMATIONS_MAX) break;
+		map.delete(oldest);
 	}
 	map.set(token, {
 		sql: createHash("sha256").update(documentSql).digest("hex"),
@@ -1292,16 +1308,22 @@ export const runQuery = async (input: {
 	const refused = classes.indexOf("write");
 	if (refused !== -1) {
 		// Anything the parser cannot name — DDL, transaction control, a
-		// locking read, EXPLAIN of a write — keeps today's refusal, with
-		// today's first offender named.
+		// locking read, EXPLAIN of a write — keeps today's refusal. The
+		// statement it names is the first of THOSE, not the first write
+		// the classifier saw: a DML statement before it is one this phase
+		// previews and runs, and must not take its blame.
 		const writeCount = classes.filter((kind) => kind === "write").length;
 		const [firstWrite] = writes;
 		if (firstWrite === undefined || writes.length !== writeCount) {
-			const split = statements[refused];
+			const offender = statements.findIndex(
+				(split, index) =>
+					classes[index] === "write" && dmlInfo(split.sql) === null,
+			);
+			const split = statements[offender];
 			throw new StudioDatabaseError(
 				"write_statement",
-				refusal(split?.sql ?? "", refused),
-				split === undefined ? null : locate(split, refused),
+				refusal(split?.sql ?? "", offender),
+				split === undefined ? null : locate(split, offender),
 			);
 		}
 		if (input.readOnly === true) {
