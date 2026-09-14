@@ -74,6 +74,14 @@ export const schemaSnapshotSchema = z.object({
 	capturedAt: z.string(),
 	/** Server-side read-only lane state, mirrored from the connector flags. */
 	readOnly: z.boolean(),
+	/**
+	 * md5 over the snapshot's schema content (`dialect` and `tables`), as the
+	 * lane computes it. The anchor of the write-confirmation handshake: a
+	 * token issued under one hash is refused once the hash the connector
+	 * serves has moved, so a console holding a stale schema cannot confirm a
+	 * write against a schema that changed under it.
+	 */
+	schemaHash: z.string().length(32),
 });
 export type SchemaSnapshot = z.infer<typeof schemaSnapshotSchema>;
 
