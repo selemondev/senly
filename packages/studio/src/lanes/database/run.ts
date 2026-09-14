@@ -965,6 +965,14 @@ export const runQuery = async (input: {
 	onUncancellable?: () => void;
 	/** The whole-run ceiling, clamped to the contract's. */
 	runTimeoutMs?: number | undefined;
+	/**
+	 * The hash of the schema the connector is currently serving. Write
+	 * confirmations are bound to it, so a document previewed against one
+	 * schema cannot be confirmed after a migration moved the database under
+	 * it. The default of no hash keeps the read path and the tests free of
+	 * a dependency they do not exercise.
+	 */
+	schemaHashProvider?: () => string;
 }): Promise<QueryResult> => {
 	const statements = splitStatements(input.request.sql);
 	if (statements.length > QUERY_STATEMENTS_MAX) {
