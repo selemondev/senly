@@ -16,7 +16,9 @@ import {
 	QUERY_STATEMENTS_MAX,
 	QUERY_TIMEOUT_MS_DEFAULT,
 	QUERY_TIMEOUT_MS_MAX,
+	databaseErrorSchema,
 	queryRequestSchema,
+	statementResultSchema,
 } from "../src/lanes/database/contract";
 import type { QueryRequest } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
@@ -286,6 +288,85 @@ describe("console request contract", () => {
 		expect(queryRequestSchema.safeParse({ ...base, rowLimit: 0 }).success).toBe(
 			false,
 		);
+		// The confirmation token rides the same request as the document it
+		// was issued for; its bounds are the preview contract's.
+		expect(
+			queryRequestSchema.safeParse({
+				...base,
+				confirmationToken: "wrt_0123456789abcdef",
+			}).success,
+		).toBe(true);
+		expect(
+			queryRequestSchema.safeParse({ ...base, confirmationToken: "short" })
+				.success,
+		).toBe(false);
+	});
+});
+
+describe("console write contract", () => {
+	// Phase 9 pins the wire before any of it runs: the preview a refusal
+	// carries and the result a confirmed write produces both have to
+	// round-trip before the lane behind them exists.
+	it("round-trips a confirmation_required error with its preview", () => {
+		const body = {
+			code: "confirmation_required",
+			message: "this document writes; confirm it to run it.",
+			preview: {
+				statements: [
+					{
+						index: 1,
+						kind: "update",
+						tables: ["customers"],
+						sql: "update customers set name = 'x' where id = 1",
+					},
+				],
+				token: "wrt_0123456789abcdef",
+				expiresAt: Date.now() + 300_000,
+			},
+		};
+
+		const parsed = databaseErrorSchema.safeParse(body);
+		expect(parsed.success).toBe(true);
+		if (parsed.success) expect(parsed.data).toEqual(body);
+	});
+
+	it("round-trips a write statement result with its applied count", () => {
+		const result = {
+			index: 0,
+			startLine: 1,
+			endLine: 1,
+			sql: "update customers set name = 'x' where id = 1 returning id",
+			kind: "write",
+			columns: ["id"],
+			rows: [[1]],
+			rowCount: 1,
+			truncated: false,
+			tookMs: 4,
+			write: { kind: "update", tables: ["customers"], applied: 1 },
+		};
+
+		const parsed = statementResultSchema.safeParse(result);
+		expect(parsed.success).toBe(true);
+		if (parsed.success) expect(parsed.data).toEqual(result);
+	});
+
+	it("still parses a plain read result, unchanged by the write contract", () => {
+		const result = {
+			index: 0,
+			startLine: 1,
+			endLine: 1,
+			sql: "select id from customers",
+			kind: "rows",
+			columns: ["id"],
+			rows: [[1]],
+			rowCount: 1,
+			truncated: false,
+			tookMs: 2,
+		};
+
+		const parsed = statementResultSchema.safeParse(result);
+		expect(parsed.success).toBe(true);
+		if (parsed.success) expect(parsed.data).toEqual(result);
 	});
 });
 
