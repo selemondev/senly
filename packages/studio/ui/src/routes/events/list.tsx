@@ -1,0 +1,520 @@
+import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
+import { Card } from "@senly/ui/card";
+import { Input } from "@senly/ui/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
+import { Skeleton } from "@senly/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@senly/ui/table";
+import { useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
+import { useMemo, useState } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
+
+import { formatDate } from "../../lib/domain-format";
+import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
+import { useDomainClient } from "../customers/client";
+
+import "../domain.css";
+import { DomainErrorPanel } from "../customers/errors";
+import { eventQueryFromSearch, objectRefHref, PAGE_SIZES } from "./search";
+import type { EventsSearch } from "./search";
+
+const route = getRouteApi("/events/");
+
+const SKELETON_ROWS = 8;
+const COUNT = new Intl.NumberFormat();
+
+/**
+ * The columns are the event's own fields in the order a reader scans them:
+ * which event, what kind, what it happened to, how its webhooks landed, and
+ * when.
+ */
+const HEADERS = ["Event", "Type", "Object", "Deliveries", "Created"];
+
+/** The stream's connection state, in the words the strip shows. */
+const STATE_LABEL = {
+	connecting: "Connecting…",
+	open: "Live",
+	reconnecting: "Reconnecting…",
+} as const;
+
+/** The object ref a runtime frame carries, read defensively from its payload. */
+const objectRefOf = (
+	data: unknown,
+): { objectType: string | null; objectId: string | null } => {
+	const api = (
+		data as { apiEvent?: { objectType?: unknown; objectId?: unknown } } | null
+	)?.apiEvent;
+	return {
+		objectType: typeof api?.objectType === "string" ? api.objectType : null,
+		objectId: typeof api?.objectId === "string" ? api.objectId : null,
+	};
+};
+
+/** A runtime frame's epoch-ms stamp as a wall-clock time. */
+const frameTime = (timestamp: number): string =>
+	new Date(timestamp).toLocaleTimeString();
+
+/** The object cell's body: the id linked where it has a page, plain when not. */
+const ObjectRef = ({
+	objectType,
+	objectId,
+}: {
+	objectType: string | null;
+	objectId: string | null;
+}): ReactElement => {
+	if (objectType === null || objectId === null) return <>—</>;
+	const href = objectRefHref(objectType, objectId);
+	if (href === null) {
+		return (
+			<>
+				{objectType} {objectId}
+			</>
+		);
+	}
+	return (
+		<Link to="/payment-intents/$id" params={{ id: objectId }}>
+			{objectId}
+		</Link>
+	);
+};
+
+export const EventsListPage = (): ReactElement => {
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const client = useDomainClient();
+	const queryClient = useQueryClient();
+	const [live, setLive] = useState(false);
+
+	const query = useMemo(() => eventQueryFromSearch(search), [search]);
+	const list = useEventList(client, query);
+
+	// Only the type filter crosses to the stream: the runtime bus approximates
+	// the object ref from the frame's payload rather than the durable id shapes
+	// the list filters by, so an object filter would drop live rows the list
+	// would keep. An empty box is no filter, not an empty-string one.
+	const streamType = (search.type ?? "").trim();
+	const streamQuery = useMemo(
+		() => ({ type: streamType === "" ? undefined : streamType }),
+		[streamType],
+	);
+	const tail = useEventTail(streamQuery, live);
+
+	// nuqs owns the type box: the state updates on every keystroke while the
+	// URL write — and the request behind it — waits for a pause. Clearing is a
+	// decision, not typing, so it skips the debounce. See `customers/list.tsx`
+	// for the full rationale.
+	const [term, setTerm] = useQueryState(
+		"type",
+		parseAsString.withDefault("").withOptions({
+			history: "replace",
+			limitUrlUpdates: debounce(250),
+			clearOnDefault: true,
+		}),
+	);
+
+	const committed = (search.type ?? "").trim();
+
+	const setSearch = (patch: Partial<EventsSearch>): void => {
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	};
+
+	// A new filter re-cuts the pages, so the cursor and its trail no longer
+	// describe anything — reset the pager alongside the term.
+	const resetPager = (): void => {
+		if (
+			search.starting_after === undefined &&
+			search.ending_before === undefined &&
+			search.trail.length === 0
+		) {
+			return;
+		}
+		setSearch({
+			starting_after: undefined,
+			ending_before: undefined,
+			trail: [],
+		});
+	};
+
+	const changeType = (value: string): void => {
+		resetPager();
+		void setTerm(value);
+	};
+
+	const clearType = (): void => {
+		resetPager();
+		void setTerm("", { limitUrlUpdates: defaultRateLimit });
+	};
+
+	// The live strip is a nudge that the list is stale, not a feed to read
+	// into it: refreshing drops the cached pages so the next read carries the
+	// new rows, and consumes the nudge that prompted it.
+	const refreshList = (): void => {
+		void queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.events(client.id, query),
+		});
+		tail.clear();
+	};
+
+	const rows = list.data?.data ?? [];
+	const canOlder = list.data?.hasMore ?? false;
+	const canNewer = search.ending_before !== undefined;
+	const last = rows[rows.length - 1];
+
+	const page = search.trail.length + (canNewer ? 1 : 0);
+	const from = page * search.limit + 1;
+	const to = page * search.limit + rows.length;
+
+	const openEvent = (id: string): void => {
+		void navigate({ to: "/events/$id", params: { id } });
+	};
+
+	const onRowKeyDown = (
+		event: KeyboardEvent<HTMLTableRowElement>,
+		id: string,
+	): void => {
+		if (event.key !== "Enter") return;
+		event.preventDefault();
+		openEvent(id);
+	};
+
+	return (
+		<div className="domain-list">
+			<div className="domain-list__head">
+				<h1 className="domain-list__title">Events</h1>
+
+				<div className="domain-list__tools">
+					<div className="domain-search">
+						<Search
+							size={14}
+							className="domain-search__icon"
+							aria-hidden="true"
+						/>
+						<Input
+							className="domain-search__input"
+							value={term}
+							placeholder="Filter by event type"
+							aria-label="Filter events by type"
+							autoComplete="off"
+							spellCheck={false}
+							onChange={(event) => changeType(event.target.value)}
+						/>
+						{term === "" ? null : (
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								className="domain-search__clear"
+								aria-label="Clear type filter"
+								onClick={clearType}
+							>
+								<X size={13} aria-hidden="true" />
+							</Button>
+						)}
+					</div>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="domain-list__refresh"
+						aria-label="Refresh"
+						data-busy={list.isFetching}
+						onClick={() => {
+							void list.refetch();
+						}}
+					>
+						<RefreshCw size={14} aria-hidden="true" />
+					</Button>
+				</div>
+			</div>
+
+			<Card className="domain-card">
+				<div
+					style={{
+						display: "flex",
+						alignItems: "center",
+						gap: "0.75rem",
+					}}
+				>
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-pressed={live}
+						aria-label={live ? "Pause live events" : "Watch live events"}
+						onClick={() => setLive((on) => !on)}
+					>
+						<span
+							className="domain-live"
+							data-state={live ? tail.state : undefined}
+						>
+							<span className="domain-live__dot" aria-hidden="true" />
+							Live
+						</span>
+					</Button>
+					<span className="domain-detail__stamp">
+						{live ? STATE_LABEL[tail.state] : "Paused"}
+					</span>
+					{tail.events.length === 0 ? null : (
+						<div
+							style={{
+								marginInlineStart: "auto",
+								display: "flex",
+								gap: "0.5rem",
+							}}
+						>
+							<Button variant="outline" size="sm" onClick={refreshList}>
+								New events — refresh
+							</Button>
+							<Button variant="ghost" size="sm" onClick={tail.clear}>
+								Clear
+							</Button>
+						</div>
+					)}
+				</div>
+				{tail.events.length === 0 ? (
+					<p className="domain-empty__body">
+						{live
+							? "Watching for new events as they happen."
+							: "Turn on Live to watch events arrive."}
+					</p>
+				) : (
+					<ul
+						style={{
+							listStyle: "none",
+							margin: 0,
+							padding: 0,
+							display: "flex",
+							flexDirection: "column",
+							gap: "0.25rem",
+						}}
+					>
+						{[...tail.events].reverse().map((frame) => {
+							const { objectType, objectId } = objectRefOf(frame.data);
+							return (
+								<li
+									key={frame.id}
+									style={{
+										display: "flex",
+										alignItems: "baseline",
+										gap: "0.4rem",
+									}}
+								>
+									<span>{frame.type}</span>
+									<span aria-hidden="true">·</span>
+									<span className="domain-cell--muted">
+										<ObjectRef objectType={objectType} objectId={objectId} />
+									</span>
+									<span aria-hidden="true">·</span>
+									<span className="domain-detail__stamp">
+										{frameTime(frame.timestamp)}
+									</span>
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</Card>
+
+			{list.error !== null ? (
+				<DomainErrorPanel
+					error={list.error}
+					onRetry={() => {
+						void list.refetch();
+					}}
+				>
+					{committed === "" ? null : (
+						<Button variant="outline" size="sm" onClick={clearType}>
+							Clear filter
+						</Button>
+					)}
+				</DomainErrorPanel>
+			) : (
+				<>
+					<div className="domain-rows" data-busy={list.isFetching}>
+						<Table className="domain-rows__table">
+							<TableHeader>
+								<TableRow>
+									{HEADERS.map((header) => (
+										<TableHead key={header}>{header}</TableHead>
+									))}
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{list.isPending ? (
+									Array.from({ length: SKELETON_ROWS }, (_, row) => (
+										<TableRow key={row} className="domain-rows__row" aria-busy>
+											{HEADERS.map((header) => (
+												<TableCell key={header}>
+													<Skeleton className="domain-line" />
+												</TableCell>
+											))}
+										</TableRow>
+									))
+								) : rows.length === 0 ? (
+									<TableRow className="domain-rows__row domain-rows__row--empty">
+										<TableCell colSpan={HEADERS.length}>
+											<div className="domain-empty">
+												<p className="domain-empty__title">
+													{committed === ""
+														? "No events yet"
+														: `No events of type ${committed}`}
+												</p>
+												<p className="domain-empty__body">
+													{committed === ""
+														? "Events appear here as your app emits them."
+														: "No event of that type is on record."}
+												</p>
+												{committed === "" ? null : (
+													<Button
+														variant="outline"
+														size="sm"
+														onClick={clearType}
+													>
+														Clear filter
+													</Button>
+												)}
+											</div>
+										</TableCell>
+									</TableRow>
+								) : (
+									rows.map((event) => (
+										<TableRow
+											key={event.id}
+											className="domain-rows__row domain-rows__row--link"
+											role="link"
+											tabIndex={0}
+											aria-label={`Open event ${event.id}`}
+											onClick={() => openEvent(event.id)}
+											onKeyDown={(keyEvent) => onRowKeyDown(keyEvent, event.id)}
+										>
+											<TableCell className="domain-rows__id" title={event.id}>
+												{event.id}
+											</TableCell>
+											<TableCell className="domain-cell--muted">
+												{event.type}
+											</TableCell>
+											<TableCell
+												className="domain-cell--muted"
+												title={event.objectId ?? undefined}
+											>
+												<ObjectRef
+													objectType={event.objectType}
+													objectId={event.objectId}
+												/>
+											</TableCell>
+											<TableCell>
+												<span>{event.successfulDeliveries}</span>
+												{" / "}
+												{event.failedDeliveries > 0 ? (
+													<Badge
+														variant="secondary"
+														className="domain-status"
+														data-tone="negative"
+													>
+														{event.failedDeliveries}
+													</Badge>
+												) : (
+													<span>{event.failedDeliveries}</span>
+												)}
+											</TableCell>
+											<TableCell
+												className="domain-rows__created"
+												title={event.createdAt}
+											>
+												{formatDate(event.createdAt)}
+											</TableCell>
+										</TableRow>
+									))
+								)}
+							</TableBody>
+						</Table>
+					</div>
+
+					<div className="domain-pager">
+						<span className="domain-pager__range">
+							{rows.length === 0
+								? null
+								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+						</span>
+
+						<div className="domain-pager__controls">
+							<Select
+								value={String(search.limit)}
+								onValueChange={(next: unknown) => {
+									const size = Number(next);
+									setSearch({
+										limit: Number.isFinite(size) ? size : undefined,
+										starting_after: undefined,
+										ending_before: undefined,
+										trail: [],
+									});
+								}}
+							>
+								<SelectTrigger
+									className="domain-pager__size"
+									aria-label="Events per page"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{PAGE_SIZES.map((size) => (
+										<SelectItem key={size} value={String(size)}>
+											{size} per page
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+
+							<Button
+								variant="outline"
+								size="icon-sm"
+								aria-label="Previous page"
+								disabled={!canNewer}
+								onClick={() =>
+									setSearch({
+										ending_before: search.trail[search.trail.length - 1],
+										trail: search.trail.slice(0, -1),
+										starting_after: undefined,
+									})
+								}
+							>
+								<ChevronLeft size={14} aria-hidden="true" />
+							</Button>
+							<Button
+								variant="outline"
+								size="icon-sm"
+								aria-label="Next page"
+								disabled={!canOlder || last === undefined}
+								onClick={() =>
+									setSearch({
+										ending_before: last?.id,
+										trail:
+											search.ending_before === undefined
+												? []
+												: [...search.trail, search.ending_before],
+										starting_after: undefined,
+									})
+								}
+							>
+								<ChevronRight size={14} aria-hidden="true" />
+							</Button>
+						</div>
+					</div>
+				</>
+			)}
+		</div>
+	);
+};
