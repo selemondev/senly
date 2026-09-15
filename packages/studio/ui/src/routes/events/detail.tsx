@@ -21,7 +21,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { objectRefHref } from "./search";
+import { initialEventsSearch, objectRefHref } from "./search";
 
 const route = getRouteApi("/events/$id");
 
@@ -95,7 +95,11 @@ export const EventDetailPage = (): ReactElement => {
 	return (
 		<div className="domain-detail">
 			<div className="domain-detail__head">
-				<Link to="/events" className="domain-detail__back">
+				<Link
+					to="/events"
+					search={initialEventsSearch}
+					className="domain-detail__back"
+				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Events
 				</Link>
