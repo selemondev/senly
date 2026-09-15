@@ -18,6 +18,14 @@ export class StudioDomainError extends Error {
 /** HTTP status per lane error code. */
 export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_customer: 404,
+	// Every Phase 3 resource a detail path can miss answers the same 404 —
+	// a malformed id is not that resource either, so the two share a status
+	// and never a distinction.
+	unknown_payment_intent: 404,
+	unknown_transaction: 404,
+	unknown_event: 404,
+	unknown_webhook_endpoint: 404,
+	unknown_webhook_delivery: 404,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,

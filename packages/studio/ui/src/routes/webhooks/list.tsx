@@ -1,0 +1,306 @@
+import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
+import { Skeleton } from "@senly/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@senly/ui/table";
+import { getRouteApi } from "@tanstack/react-router";
+import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useMemo } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
+
+import { formatDate, orDash } from "../../lib/domain-format";
+import { useWebhookEndpointList } from "../../lib/queries";
+import { useDomainClient } from "../customers/client";
+
+import "../domain.css";
+import { DomainErrorPanel } from "../customers/errors";
+import { hostOf, PAGE_SIZES, webhookEndpointQueryFromSearch } from "./search";
+import type { WebhooksSearch } from "./search";
+
+const route = getRouteApi("/webhooks/");
+
+const SKELETON_ROWS = 8;
+const COUNT = new Intl.NumberFormat();
+
+/**
+ * The columns are the endpoint's own fields in the order a reader scans them:
+ * where events go, what it is for, which events it wants, whether it is live,
+ * and when it was added. The summary carries the subscription's shape, not a
+ * count — the enabled-events list itself is one click away on the detail.
+ */
+const HEADERS = ["Endpoint", "Description", "Events", "Active", "Created"];
+
+/** The active filter's three states; a Select needs non-empty values. */
+const ALL = "__all";
+const ACTIVE = "active";
+const INACTIVE = "inactive";
+
+export const WebhooksListPage = (): ReactElement => {
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+	const client = useDomainClient();
+
+	const query = useMemo(() => webhookEndpointQueryFromSearch(search), [search]);
+	const list = useWebhookEndpointList(client, query);
+
+	const setSearch = (patch: Partial<WebhooksSearch>): void => {
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	};
+
+	// A changed filter re-cuts the result set, so the cursor and its trail no
+	// longer describe anything — reset the pager alongside the filter.
+	const resetPager = {
+		starting_after: undefined,
+		ending_before: undefined,
+		trail: [] as string[],
+	};
+
+	const rows = list.data?.data ?? [];
+	const canOlder = list.data?.hasMore ?? false;
+	const canNewer = search.ending_before !== undefined;
+	const last = rows[rows.length - 1];
+
+	const page = search.trail.length + (canNewer ? 1 : 0);
+	const from = page * search.limit + 1;
+	const to = page * search.limit + rows.length;
+
+	const filterValue =
+		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
+
+	const openEndpoint = (id: string): void => {
+		void navigate({ to: "/webhooks/$id", params: { id } });
+	};
+
+	const onRowKeyDown = (
+		event: KeyboardEvent<HTMLTableRowElement>,
+		id: string,
+	): void => {
+		if (event.key !== "Enter") return;
+		event.preventDefault();
+		openEndpoint(id);
+	};
+
+	return (
+		<div className="domain-list">
+			<div className="domain-list__head">
+				<h1 className="domain-list__title">Webhook endpoints</h1>
+
+				<div className="domain-list__tools">
+					<Select
+						value={filterValue}
+						onValueChange={(next: unknown) => {
+							const value = String(next);
+							setSearch({
+								active:
+									value === ACTIVE
+										? true
+										: value === INACTIVE
+											? false
+											: undefined,
+								...resetPager,
+							});
+						}}
+					>
+						<SelectTrigger
+							className="domain-filter"
+							aria-label="Filter by active"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={ALL}>All endpoints</SelectItem>
+							<SelectItem value={ACTIVE}>Active</SelectItem>
+							<SelectItem value={INACTIVE}>Inactive</SelectItem>
+						</SelectContent>
+					</Select>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="domain-list__refresh"
+						aria-label="Refresh"
+						data-busy={list.isFetching}
+						onClick={() => {
+							void list.refetch();
+						}}
+					>
+						<RefreshCw size={14} aria-hidden="true" />
+					</Button>
+				</div>
+			</div>
+
+			{list.error !== null ? (
+				<DomainErrorPanel
+					error={list.error}
+					onRetry={() => {
+						void list.refetch();
+					}}
+				/>
+			) : (
+				<>
+					<div className="domain-rows" data-busy={list.isFetching}>
+						<Table className="domain-rows__table">
+							<TableHeader>
+								<TableRow>
+									{HEADERS.map((header) => (
+										<TableHead key={header}>{header}</TableHead>
+									))}
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{list.isPending ? (
+									Array.from({ length: SKELETON_ROWS }, (_, row) => (
+										<TableRow key={row} className="domain-rows__row" aria-busy>
+											{HEADERS.map((header) => (
+												<TableCell key={header}>
+													<Skeleton className="domain-line" />
+												</TableCell>
+											))}
+										</TableRow>
+									))
+								) : rows.length === 0 ? (
+									<TableRow className="domain-rows__row domain-rows__row--empty">
+										<TableCell colSpan={HEADERS.length}>
+											<div className="domain-empty">
+												<p className="domain-empty__title">
+													No webhook endpoints match this view
+												</p>
+												<p className="domain-empty__body">
+													Endpoints appear here as your app registers them.
+												</p>
+											</div>
+										</TableCell>
+									</TableRow>
+								) : (
+									rows.map((endpoint) => (
+										<TableRow
+											key={endpoint.id}
+											className="domain-rows__row domain-rows__row--link"
+											role="link"
+											tabIndex={0}
+											aria-label={`Open webhook endpoint ${endpoint.id}`}
+											onClick={() => openEndpoint(endpoint.id)}
+											onKeyDown={(event) => onRowKeyDown(event, endpoint.id)}
+										>
+											<TableCell
+												className="domain-rows__id"
+												title={endpoint.url}
+											>
+												{hostOf(endpoint.url)}
+											</TableCell>
+											<TableCell
+												className="domain-cell--muted"
+												title={endpoint.description ?? undefined}
+											>
+												{orDash(endpoint.description)}
+											</TableCell>
+											<TableCell>
+												<Badge variant="secondary">{endpoint.eventShape}</Badge>
+											</TableCell>
+											<TableCell>
+												<Badge
+													variant="secondary"
+													className="domain-status"
+													data-tone={endpoint.isActive ? "positive" : "neutral"}
+												>
+													{endpoint.isActive ? "Active" : "Inactive"}
+												</Badge>
+											</TableCell>
+											<TableCell
+												className="domain-rows__created"
+												title={endpoint.createdAt}
+											>
+												{formatDate(endpoint.createdAt)}
+											</TableCell>
+										</TableRow>
+									))
+								)}
+							</TableBody>
+						</Table>
+					</div>
+
+					<div className="domain-pager">
+						<span className="domain-pager__range">
+							{rows.length === 0
+								? null
+								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+						</span>
+
+						<div className="domain-pager__controls">
+							<Select
+								value={String(search.limit)}
+								onValueChange={(next: unknown) => {
+									const size = Number(next);
+									setSearch({
+										limit: Number.isFinite(size) ? size : undefined,
+										...resetPager,
+									});
+								}}
+							>
+								<SelectTrigger
+									className="domain-pager__size"
+									aria-label="Endpoints per page"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{PAGE_SIZES.map((size) => (
+										<SelectItem key={size} value={String(size)}>
+											{size} per page
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+
+							<Button
+								variant="outline"
+								size="icon-sm"
+								aria-label="Previous page"
+								disabled={!canNewer}
+								onClick={() =>
+									setSearch({
+										ending_before: search.trail[search.trail.length - 1],
+										trail: search.trail.slice(0, -1),
+										starting_after: undefined,
+									})
+								}
+							>
+								<ChevronLeft size={14} aria-hidden="true" />
+							</Button>
+							<Button
+								variant="outline"
+								size="icon-sm"
+								aria-label="Next page"
+								disabled={!canOlder || last === undefined}
+								onClick={() =>
+									setSearch({
+										ending_before: last?.id,
+										trail:
+											search.ending_before === undefined
+												? []
+												: [...search.trail, search.ending_before],
+										starting_after: undefined,
+									})
+								}
+							>
+								<ChevronRight size={14} aria-hidden="true" />
+							</Button>
+						</div>
+					</div>
+				</>
+			)}
+		</div>
+	);
+};

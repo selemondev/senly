@@ -51,6 +51,8 @@ const TRANSACTION = 7;
 const EVENT = 8;
 const WEBHOOK_ENDPOINT = 9;
 const WEBHOOK_DELIVERY = 10;
+const LEDGER = 11;
+const REFUND = 12;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -63,9 +65,11 @@ const SEEDED_TABLES = [
 	"payment_intents",
 	"invoices",
 	"transactions",
+	"refunds",
 	"events",
 	"webhook_endpoints",
 	"webhook_deliveries",
+	"ledger_entries",
 ];
 
 const insertRows = async (
@@ -825,6 +829,112 @@ const seedTransactions = async () => {
 	await insertRows("transactions", columns, rows);
 };
 
+/**
+ * One SUCCEEDED refund per `i % 10 === 9` intent — the same intents whose
+ * transaction is the half-amount REFUND — so the PaymentIntent detail's
+ * Refunds list has data in every fixture run.
+ */
+const seedRefunds = async () => {
+	const columns = [
+		"id",
+		"payment_intent_id",
+		"transaction_id",
+		"customer_id",
+		"amount",
+		"currency",
+		"reason",
+		"status",
+		"payment_provider",
+		"provider_reference",
+		"succeeded_at",
+		"created_at",
+		"updated_at",
+	];
+	const rows: unknown[][] = [];
+	for (let i = 9; i < INTENT_COUNT; i += 10) {
+		// Mirrors the REFUND transaction: half the intent (floor 100), the
+		// same DARAJA reference, five minutes after the intent was created.
+		const createdAt = intentCreatedAt[i] + 300_000;
+		rows.push([
+			uuidFor(REFUND, i),
+			uuidFor(PAYMENT_INTENT, i),
+			uuidFor(TRANSACTION, i),
+			uuidFor(CUSTOMER, intentCustomer[i]),
+			Math.max(100, Math.floor(intentAmount[i] / 2)),
+			"KES",
+			"REQUESTED_BY_CUSTOMER",
+			"SUCCEEDED",
+			"DARAJA",
+			`DAR${(700_000 + i * 13).toString()}`,
+			iso(createdAt),
+			iso(createdAt),
+			iso(createdAt + 60_000),
+		]);
+	}
+	await insertRows("refunds", columns, rows);
+};
+
+/**
+ * One balanced DEBIT/CREDIT group per COMPLETED transaction — the shape
+ * `checkLedgerConservation` audits. Both legs of a group carry the same
+ * amount, so the per-group DEBIT and CREDIT sums always match.
+ */
+const seedLedgerEntries = async () => {
+	const columns = [
+		"id",
+		"entry_group_id",
+		"account",
+		"direction",
+		"amount",
+		"currency",
+		"source_type",
+		"source_id",
+		"transaction_id",
+		"created_at",
+	];
+	const rows: unknown[][] = [];
+	for (let i = 0; i < INTENT_COUNT; i += 1) {
+		const refund = i % 10 === 9;
+		// A REFUND transaction settles COMPLETED whatever its intent status
+		// projected to; for charges only a SUCCEEDED intent gets there.
+		if (!refund && intentStatus[i] !== "SUCCEEDED") {
+			continue;
+		}
+		const amount = refund
+			? Math.max(100, Math.floor(intentAmount[i] / 2))
+			: intentAmount[i];
+		const sourceType = refund ? "refund" : "payment_intent";
+		const sourceId = refund ? uuidFor(REFUND, i) : uuidFor(PAYMENT_INTENT, i);
+		// Double-entry legs: MPESA_CLEARING against the revenue book for
+		// charges, against refunds payable for give-backs.
+		const legs: Array<[string, string]> = refund
+			? [
+					["REFUNDS_PAYABLE", "DEBIT"],
+					["MPESA_CLEARING", "CREDIT"],
+				]
+			: [
+					["MPESA_CLEARING", "DEBIT"],
+					["REVENUE", "CREDIT"],
+				];
+		const createdAt = iso(intentCreatedAt[i] + 200_000);
+		for (const [leg, [account, direction]] of legs.entries()) {
+			rows.push([
+				uuidFor(LEDGER, i * 2 + leg),
+				uuidFor(LEDGER, i),
+				account,
+				direction,
+				amount,
+				"KES",
+				sourceType,
+				sourceId,
+				uuidFor(TRANSACTION, i),
+				createdAt,
+			]);
+		}
+	}
+	await insertRows("ledger_entries", columns, rows);
+};
+
 type EventType =
 	| "payment_intent.succeeded"
 	| "payment_intent.failed"
@@ -1085,9 +1195,11 @@ const main = async () => {
 	await seedPaymentIntents();
 	await seedInvoices();
 	await seedTransactions();
+	await seedRefunds();
 	await seedEvents();
 	await seedWebhookEndpoints();
 	await seedWebhookDeliveries();
+	await seedLedgerEntries();
 
 	// Studio's table list shows `pg_class.reltuples`, which stays at -1 until
 	// the planner has seen the table — without this every freshly seeded table

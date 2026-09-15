@@ -5,10 +5,26 @@ import {
 	customerDetailSchema,
 	customerListSchema,
 	customerSummarySchema,
+	deliveryListSchema,
+	deliverySummarySchema,
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
 	encodeCustomerListQuery,
+	encodeDeliveryListQuery,
+	encodeEventListQuery,
+	encodePaymentIntentListQuery,
+	encodeTransactionListQuery,
+	encodeWebhookEndpointListQuery,
+	eventDetailSchema,
+	eventListSchema,
+	paymentIntentDetailSchema,
+	paymentIntentListSchema,
+	transactionDetailSchema,
+	transactionListSchema,
+	webhookDeliveryDetailSchema,
+	webhookEndpointDetailSchema,
+	webhookEndpointListSchema,
 } from "../../../src/lanes/domain/contract";
 import type {
 	CustomerCreateInput,
@@ -18,8 +34,24 @@ import type {
 	CustomerListQueryInput,
 	CustomerSummary,
 	CustomerUpdateInput,
+	DeliveryList,
+	DeliveryListQueryInput,
+	DeliverySummary,
 	DomainErrorCode,
 	DomainOverview,
+	EventDetail,
+	EventList,
+	EventListQueryInput,
+	PaymentIntentDetail,
+	PaymentIntentList,
+	PaymentIntentListQueryInput,
+	TransactionDetail,
+	TransactionList,
+	TransactionListQueryInput,
+	WebhookDeliveryDetail,
+	WebhookEndpointDetail,
+	WebhookEndpointList,
+	WebhookEndpointListQueryInput,
 } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
@@ -71,6 +103,45 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CustomerSummary>;
 	deleteCustomer(id: string, signal?: AbortSignal): Promise<CustomerDeleted>;
+	listPaymentIntents(
+		query: PaymentIntentListQueryInput,
+		signal?: AbortSignal,
+	): Promise<PaymentIntentList>;
+	getPaymentIntent(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentIntentDetail>;
+	listTransactions(
+		query: TransactionListQueryInput,
+		signal?: AbortSignal,
+	): Promise<TransactionList>;
+	getTransaction(id: string, signal?: AbortSignal): Promise<TransactionDetail>;
+	listEvents(
+		query: EventListQueryInput,
+		signal?: AbortSignal,
+	): Promise<EventList>;
+	getEvent(id: string, signal?: AbortSignal): Promise<EventDetail>;
+	listWebhookEndpoints(
+		query: WebhookEndpointListQueryInput,
+		signal?: AbortSignal,
+	): Promise<WebhookEndpointList>;
+	getWebhookEndpoint(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<WebhookEndpointDetail>;
+	listWebhookDeliveries(
+		query: DeliveryListQueryInput,
+		signal?: AbortSignal,
+	): Promise<DeliveryList>;
+	getWebhookDelivery(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<WebhookDeliveryDetail>;
+	/** The money half's one write: re-queue a delivery through the SDK. */
+	retryWebhookDelivery(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<DeliverySummary>;
 };
 
 export const createDomainClient = (
@@ -208,6 +279,88 @@ export const createDomainClient = (
 				customerDeletedSchema,
 				signal,
 				{ method: "DELETE" },
+			),
+		// The Phase 3 reads ride the same request loop as the customers pair:
+		// query encoded by the contract, id path-segment encoded, response
+		// parsed by the schema the lane's own routes answer through.
+		listPaymentIntents: (query, signal) => {
+			const encoded = encodePaymentIntentListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/payment-intents${encoded === "" ? "" : `?${encoded}`}`,
+				paymentIntentListSchema,
+				signal,
+			);
+		},
+		getPaymentIntent: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/payment-intents/${encodeURIComponent(id)}`,
+				paymentIntentDetailSchema,
+				signal,
+			),
+		listTransactions: (query, signal) => {
+			const encoded = encodeTransactionListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/transactions${encoded === "" ? "" : `?${encoded}`}`,
+				transactionListSchema,
+				signal,
+			);
+		},
+		getTransaction: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/transactions/${encodeURIComponent(id)}`,
+				transactionDetailSchema,
+				signal,
+			),
+		listEvents: (query, signal) => {
+			const encoded = encodeEventListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/events${encoded === "" ? "" : `?${encoded}`}`,
+				eventListSchema,
+				signal,
+			);
+		},
+		getEvent: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/events/${encodeURIComponent(id)}`,
+				eventDetailSchema,
+				signal,
+			),
+		listWebhookEndpoints: (query, signal) => {
+			const encoded = encodeWebhookEndpointListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/webhooks${encoded === "" ? "" : `?${encoded}`}`,
+				webhookEndpointListSchema,
+				signal,
+			);
+		},
+		getWebhookEndpoint: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}`,
+				webhookEndpointDetailSchema,
+				signal,
+			),
+		listWebhookDeliveries: (query, signal) => {
+			const encoded = encodeDeliveryListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/webhook-deliveries${encoded === "" ? "" : `?${encoded}`}`,
+				deliveryListSchema,
+				signal,
+			);
+		},
+		getWebhookDelivery: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhook-deliveries/${encodeURIComponent(id)}`,
+				webhookDeliveryDetailSchema,
+				signal,
+			),
+		// An empty body: the retry carries nothing the lane does not already
+		// know — the id in the path is the whole of the request.
+		retryWebhookDelivery: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhook-deliveries/${encodeURIComponent(id)}/retry`,
+				deliverySummarySchema,
+				signal,
+				{ method: "POST" },
 			),
 	};
 };

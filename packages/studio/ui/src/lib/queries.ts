@@ -5,6 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 
 import type {
 	CancelResult,
@@ -23,14 +24,45 @@ import type {
 	CustomerListQueryInput,
 	CustomerSummary,
 	CustomerUpdateInput,
+	DeliveryList,
+	DeliveryListQueryInput,
+	DeliverySummary,
 	DomainOverview,
+	EventDetail,
+	EventList,
+	EventListQueryInput,
+	PaymentIntentDetail,
+	PaymentIntentList,
+	PaymentIntentListQueryInput,
+	TransactionDetail,
+	TransactionList,
+	TransactionListQueryInput,
+	WebhookDeliveryDetail,
+	WebhookEndpointDetail,
+	WebhookEndpointList,
+	WebhookEndpointListQueryInput,
 } from "../../../src/lanes/domain/contract";
+import type {
+	EventStreamQueryInput,
+	LogStreamQueryInput,
+	RuntimeEventFrame,
+} from "../../../src/lanes/system/contract";
+import {
+	encodeEventStreamQuery,
+	encodeLogStreamQuery,
+	EVENTS_STREAM_PATH,
+	LOGS_STREAM_PATH,
+	runtimeEventFrameSchema,
+} from "../../../src/lanes/system/contract";
+import { useSession } from "../shell/session";
 import type { ConnectorClient, Handshake } from "./connector";
 import { ConnectorError } from "./connector";
 import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
+import type { SseFrame, StreamOutcome } from "./system-client";
+import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
 /**
  * Invalidation roots live beside the leaf keys so a mutation can drop every
@@ -77,6 +109,61 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"customer",
+			id,
+		],
+		// The Phase 3 resources keep the same discipline: the query object is
+		// part of the key so a filtered page and an unfiltered one never share
+		// an entry, and each detail owns its id leaf.
+		paymentIntents: (
+			clientId: string,
+			query: PaymentIntentListQueryInput,
+		): unknown[] => ["domain", clientId, "paymentIntents", query],
+		paymentIntent: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"paymentIntent",
+			id,
+		],
+		transactions: (
+			clientId: string,
+			query: TransactionListQueryInput,
+		): unknown[] => ["domain", clientId, "transactions", query],
+		transaction: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"transaction",
+			id,
+		],
+		events: (clientId: string, query: EventListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"events",
+			query,
+		],
+		event: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"event",
+			id,
+		],
+		webhookEndpoints: (
+			clientId: string,
+			query: WebhookEndpointListQueryInput,
+		): unknown[] => ["domain", clientId, "webhookEndpoints", query],
+		webhookEndpoint: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"webhookEndpoint",
+			id,
+		],
+		deliveries: (
+			clientId: string,
+			query: DeliveryListQueryInput,
+		): unknown[] => ["domain", clientId, "deliveries", query],
+		delivery: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"delivery",
 			id,
 		],
 	},
@@ -310,4 +397,356 @@ export const useDeleteCustomer = (
 				queryKey: studioQueryKeys.domain.all(client.id),
 			}),
 	});
+};
+
+// ---------------------------------------------------------------------------
+// The Phase 3 resources: the same read hooks the customers pair has, over
+// the same client, with the same paging discipline — only the resources are
+// new. The one write is the delivery retry.
+// ---------------------------------------------------------------------------
+
+export const usePaymentIntentList = (
+	client: DomainClient,
+	query: PaymentIntentListQueryInput,
+): UseQueryResult<PaymentIntentList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentIntents(client.id, query),
+		queryFn: ({ signal }) => client.listPaymentIntents(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePaymentIntent = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<PaymentIntentDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentIntent(client.id, id),
+		queryFn: ({ signal }) => client.getPaymentIntent(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useTransactionList = (
+	client: DomainClient,
+	query: TransactionListQueryInput,
+): UseQueryResult<TransactionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.transactions(client.id, query),
+		queryFn: ({ signal }) => client.listTransactions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useTransaction = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<TransactionDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.transaction(client.id, id),
+		queryFn: ({ signal }) => client.getTransaction(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useEventList = (
+	client: DomainClient,
+	query: EventListQueryInput,
+): UseQueryResult<EventList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.events(client.id, query),
+		queryFn: ({ signal }) => client.listEvents(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useEvent = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<EventDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.event(client.id, id),
+		queryFn: ({ signal }) => client.getEvent(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useWebhookEndpointList = (
+	client: DomainClient,
+	query: WebhookEndpointListQueryInput,
+): UseQueryResult<WebhookEndpointList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.webhookEndpoints(client.id, query),
+		queryFn: ({ signal }) => client.listWebhookEndpoints(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useWebhookEndpoint = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<WebhookEndpointDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.webhookEndpoint(client.id, id),
+		queryFn: ({ signal }) => client.getWebhookEndpoint(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useDeliveryList = (
+	client: DomainClient,
+	query: DeliveryListQueryInput,
+): UseQueryResult<DeliveryList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.deliveries(client.id, query),
+		queryFn: ({ signal }) => client.listWebhookDeliveries(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useDelivery = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<WebhookDeliveryDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.delivery(client.id, id),
+		queryFn: ({ signal }) => client.getWebhookDelivery(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+/**
+ * A retried delivery changes the delivery itself, the event's delivery
+ * counters and possibly the endpoint's next page — the lane root drop is
+ * the established answer to "which of those went stale".
+ */
+export const useRetryDelivery = (
+	client: DomainClient,
+): UseMutationResult<DeliverySummary, Error, string> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => client.retryWebhookDelivery(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+// ---------------------------------------------------------------------------
+// The system lane's two live tails. Both are streams, not queries: no cache
+// and no invalidation, just a buffer capped in place and a connection state
+// the page's chip renders.
+// ---------------------------------------------------------------------------
+
+export type StreamState = "connecting" | "open" | "reconnecting";
+
+/** The logs tail keeps half a screen of history; replay tops it up. */
+export const LOG_ROWS_MAX = 500;
+
+/** The events strip is a nudge to refresh, not a feed to read. */
+export const LIVE_EVENTS_MAX = 50;
+
+type StreamHandle = {
+	close(): void;
+	done: Promise<StreamOutcome>;
+};
+type StreamOpen = (input: {
+	lastEventId: string | null;
+	signal: AbortSignal;
+	onOpen: () => void;
+	onFrame: (frame: SseFrame) => void;
+}) => StreamHandle;
+
+/**
+ * Both tails share one spine: open, hand every frame onward, and when the
+ * stream ends while still wanted, reopen it with backoff carrying the last
+ * seen frame id so the server resumes instead of replaying. Any frame resets
+ * the backoff — a frame is proof the connection is alive.
+ */
+const useSystemStream = (
+	enabled: boolean,
+	open: StreamOpen,
+	onFrame: (frame: SseFrame) => void,
+): { state: StreamState; retry: () => void } => {
+	const [state, setState] = useState<StreamState>("connecting");
+	// Bumping this tears the effect down and reopens immediately — the
+	// manual "Reconnect" that does not wait out the backoff.
+	const [nonce, setNonce] = useState(0);
+
+	useEffect(() => {
+		if (!enabled) {
+			// A disabled tail is neither open nor reconnecting; the chip shows
+			// the state it will have the moment it is switched back on.
+			setState("connecting");
+			return;
+		}
+		let cancelled = false;
+		let handle: StreamHandle | null = null;
+		let aborter: AbortController | null = null;
+		let timer: number | undefined;
+		let attempt = 0;
+		let lastEventId: string | null = null;
+
+		const openNow = (): void => {
+			if (cancelled) return;
+			setState("connecting");
+			aborter = new AbortController();
+			handle = open({
+				lastEventId,
+				signal: aborter.signal,
+				onOpen: () => {
+					if (!cancelled) setState("open");
+				},
+				onFrame: (frame) => {
+					attempt = 0;
+					if (frame.id !== null) lastEventId = frame.id;
+					onFrame(frame);
+				},
+			});
+			void handle.done.then(() => {
+				// `cancelled` covers every deliberate end — unmount, a disabled
+				// toggle, a changed query — so reaching here means the tail died
+				// while still wanted: reconnect.
+				if (cancelled) return;
+				setState("reconnecting");
+				timer = window.setTimeout(openNow, nextBackoffMs(attempt));
+				attempt += 1;
+			});
+		};
+
+		openNow();
+		return () => {
+			cancelled = true;
+			window.clearTimeout(timer);
+			aborter?.abort();
+			handle?.close();
+		};
+	}, [enabled, open, onFrame, nonce]);
+
+	const retry = useCallback((): void => {
+		setNonce((count) => count + 1);
+	}, []);
+
+	return { state, retry };
+};
+
+/**
+ * The logger's tail: replay plus live, filtered server-side. `rows` is the
+ * capped buffer and `lastEventId` the resume point a reopen carries (and a
+ * clear keeps, so the cleared history is not replayed back over the empty
+ * buffer).
+ */
+export const useLogStream = (
+	query: LogStreamQueryInput,
+	enabled: boolean,
+): {
+	state: StreamState;
+	rows: Array<Record<string, unknown>>;
+	lastEventId: string | null;
+	retry: () => void;
+	clear: () => void;
+} => {
+	const { session } = useSession();
+	const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+	const [lastEventId, setLastEventId] = useState<string | null>(null);
+
+	// Only `log` frames carry a record; `connected` is the sentinel that
+	// opens the stream and never a row.
+	const onFrame = useCallback((frame: SseFrame): void => {
+		if (frame.event !== "log") return;
+		// SAFETY: the guard below proves `data` is a non-null object, and a
+		// JSON object's own properties are string-keyed by construction — the
+		// record shape the logs page indexes into.
+		if (typeof frame.data !== "object" || frame.data === null) return;
+		if (frame.id !== null) setLastEventId(frame.id);
+		setRows((current) =>
+			appendCapped(
+				current,
+				frame.data as Record<string, unknown>,
+				LOG_ROWS_MAX,
+			),
+		);
+	}, []);
+
+	const open = useCallback<StreamOpen>(
+		({ lastEventId: resumeId, signal, onOpen, onFrame: forward }) => {
+			if (session === null) {
+				throw new Error("studio: the system streams require a paired session");
+			}
+			return openSystemStream({
+				baseUrl: session.client.baseUrl,
+				token: session.pairing.token,
+				path: LOGS_STREAM_PATH,
+				query: encodeLogStreamQuery(query),
+				lastEventId: resumeId ?? undefined,
+				signal,
+				onOpen,
+				onFrame: forward,
+			});
+		},
+		// The query rides the dependency by identity: a new filter object is a
+		// new stream, even when it encodes to the same string.
+		[query, session],
+	);
+
+	const { state, retry } = useSystemStream(enabled, open, onFrame);
+
+	const clear = useCallback((): void => {
+		setRows([]);
+	}, []);
+
+	return { state, rows, lastEventId, retry, clear };
+};
+
+/**
+ * The runtime bus's live tail: a nudge that new events exist, capped at a
+ * strip's worth. There is no resumption half — the bus keeps no buffer.
+ */
+export const useEventTail = (
+	query: EventStreamQueryInput,
+	enabled: boolean,
+): { state: StreamState; events: RuntimeEventFrame[]; clear: () => void } => {
+	const { session } = useSession();
+	const [events, setEvents] = useState<RuntimeEventFrame[]>([]);
+
+	// A runtime frame that does not fit the structural schema has nothing a
+	// strip can show: it is dropped rather than rendered half-shaped.
+	const onFrame = useCallback((frame: SseFrame): void => {
+		if (frame.event !== "event") return;
+		const parsed = runtimeEventFrameSchema.safeParse(frame.data);
+		if (!parsed.success) return;
+		setEvents((current) => appendCapped(current, parsed.data, LIVE_EVENTS_MAX));
+	}, []);
+
+	const open = useCallback<StreamOpen>(
+		({ signal, onOpen, onFrame: forward }) => {
+			if (session === null) {
+				throw new Error("studio: the system streams require a paired session");
+			}
+			return openSystemStream({
+				baseUrl: session.client.baseUrl,
+				token: session.pairing.token,
+				path: EVENTS_STREAM_PATH,
+				query: encodeEventStreamQuery(query),
+				signal,
+				onOpen,
+				onFrame: forward,
+			});
+		},
+		[query, session],
+	);
+
+	const { state } = useSystemStream(enabled, open, onFrame);
+
+	const clear = useCallback((): void => {
+		setEvents([]);
+	}, []);
+
+	return { state, events, clear };
 };
