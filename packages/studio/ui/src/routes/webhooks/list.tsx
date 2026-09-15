@@ -27,6 +27,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { WebhookQueue } from "./queue";
 import { hostOf, PAGE_SIZES, webhookEndpointQueryFromSearch } from "./search";
 import type { WebhooksSearch } from "./search";
 
@@ -48,7 +49,7 @@ const ALL = "__all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
 
-export const WebhooksListPage = (): ReactElement => {
+const EndpointsView = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
@@ -94,51 +95,47 @@ export const WebhooksListPage = (): ReactElement => {
 	};
 
 	return (
-		<div className="domain-list">
-			<div className="domain-list__head">
-				<h1 className="domain-list__title">Webhook endpoints</h1>
-
-				<div className="domain-list__tools">
-					<Select
-						value={filterValue}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								active:
-									value === ACTIVE
-										? true
-										: value === INACTIVE
-											? false
-											: undefined,
-								...resetPager,
-							});
-						}}
+		<>
+			<div className="domain-list__tools">
+				<Select
+					value={filterValue}
+					onValueChange={(next: unknown) => {
+						const value = String(next);
+						setSearch({
+							active:
+								value === ACTIVE
+									? true
+									: value === INACTIVE
+										? false
+										: undefined,
+							...resetPager,
+						});
+					}}
+				>
+					<SelectTrigger
+						className="domain-filter"
+						aria-label="Filter by active"
 					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by active"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All endpoints</SelectItem>
-							<SelectItem value={ACTIVE}>Active</SelectItem>
-							<SelectItem value={INACTIVE}>Inactive</SelectItem>
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
-				</div>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={ALL}>All endpoints</SelectItem>
+						<SelectItem value={ACTIVE}>Active</SelectItem>
+						<SelectItem value={INACTIVE}>Inactive</SelectItem>
+					</SelectContent>
+				</Select>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					className="domain-list__refresh"
+					aria-label="Refresh"
+					data-busy={list.isFetching}
+					onClick={() => {
+						void list.refetch();
+					}}
+				>
+					<RefreshCw size={14} aria-hidden="true" />
+				</Button>
 			</div>
 
 			{list.error !== null ? (
@@ -301,6 +298,56 @@ export const WebhooksListPage = (): ReactElement => {
 					</div>
 				</>
 			)}
+		</>
+	);
+};
+
+/** The two segments of the webhooks page, in the order they are offered. */
+const TABS = [
+	{ view: "endpoints", label: "Endpoints" },
+	{ view: "queue", label: "Queue" },
+] as const;
+
+/**
+ * The webhooks page is two views under one `?view=` tab: the endpoints table
+ * a reader manages, and the live delivery queue across every endpoint. The
+ * tab writes with `replace` so switching views is not a back-button stop, and
+ * the active view's own tools sit under the shared header.
+ */
+export const WebhooksListPage = (): ReactElement => {
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
+
+	const setView = (view: WebhooksSearch["view"]): void => {
+		void navigate({ search: (prev) => ({ ...prev, view }), replace: true });
+	};
+
+	return (
+		<div className="domain-list">
+			<div className="domain-list__head">
+				<h1 className="domain-list__title">Webhooks</h1>
+				<div
+					className="webhooks-tabs"
+					role="tablist"
+					aria-label="Webhooks views"
+				>
+					{TABS.map((tab) => (
+						<button
+							key={tab.view}
+							type="button"
+							role="tab"
+							aria-selected={search.view === tab.view}
+							className="webhooks-tabs__tab"
+							data-active={search.view === tab.view}
+							onClick={() => setView(tab.view)}
+						>
+							{tab.label}
+						</button>
+					))}
+				</div>
+			</div>
+
+			{search.view === "queue" ? <WebhookQueue active /> : <EndpointsView />}
 		</div>
 	);
 };
