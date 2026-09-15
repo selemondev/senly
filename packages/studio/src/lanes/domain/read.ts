@@ -21,7 +21,13 @@
 import {
 	CUSTOMER_DETAIL_RELATED_LIMIT,
 	customerIdSchema,
+	DETAIL_RELATED_LIMIT,
+	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
+	paymentIntentIdSchema,
+	transactionIdSchema,
+	webhookDeliveryIdSchema,
+	webhookEndpointIdSchema,
 } from "./contract";
 import type {
 	CustomerDetail,
@@ -31,7 +37,30 @@ import type {
 	CustomerPaymentIntent,
 	CustomerSubscription,
 	CustomerSummary,
+	CustomerTransaction,
+	DeliveryList,
+	DeliveryListQuery,
+	DeliverySummary,
 	DomainCounters,
+	EventDetail,
+	EventList,
+	EventListQuery,
+	EventSummary,
+	LedgerEntry,
+	PaymentIntentDetail,
+	PaymentIntentList,
+	PaymentIntentListQuery,
+	PaymentIntentSummary,
+	RefundSummary,
+	TransactionDetail,
+	TransactionList,
+	TransactionListQuery,
+	TransactionSummary,
+	WebhookDeliveryDetail,
+	WebhookEndpointDetail,
+	WebhookEndpointList,
+	WebhookEndpointListQuery,
+	WebhookEndpointSummary,
 } from "./contract";
 import { StudioDomainError } from "./errors";
 
@@ -80,6 +109,121 @@ type SdkSubscription = {
 	current_period_start: number;
 	current_period_end: number;
 	created_at: number;
+};
+
+/**
+ * The Phase 3 resources as the SDK returns them. Timestamps are unix
+ * seconds. The response schemas mark `updated_at` nullable defensively;
+ * every one of these tables declares it NOT NULL (schema.pg.sql), so the
+ * mappers below read it as always set.
+ */
+
+/** A payment intent as the SDK returns it. Timestamps are unix seconds. */
+export type SdkPaymentIntentFull = {
+	id: string;
+	status: string;
+	provider: string;
+	amount: number;
+	currency: string;
+	customer_id: string;
+	phone_number: string;
+	subscription_id: string | null;
+	invoice_id: string | null;
+	provider_transaction_id: string | null;
+	provider_metadata: unknown;
+	idempotency_key: string | null;
+	description: string | null;
+	last_error: unknown;
+	metadata: unknown;
+	completed_at: number | null;
+	canceled_at: number | null;
+	created_at: number;
+	updated_at: number | null;
+};
+
+/**
+ * A transaction as the SDK returns it. Timestamps are unix seconds. No
+ * `currency`: the column is a `currency_type` enum with exactly one member,
+ * which is why the SDK's payload omits it — see {@link TRANSACTION_CURRENCY}.
+ */
+export type SdkTransactionFull = {
+	id: string;
+	customer_id: string;
+	payment_intent_id: string;
+	amount: number;
+	type: string;
+	status: string;
+	payment_provider: string;
+	provider_reference: string;
+	provider_metadata: unknown;
+	description: string | null;
+	metadata: unknown;
+	created_at: number;
+	updated_at: number | null;
+};
+
+/** A refund as the SDK returns it. Timestamps are unix seconds. */
+export type SdkRefund = {
+	id: string;
+	payment_intent_id: string;
+	amount: number;
+	currency: string;
+	reason: string;
+	status: string;
+	created_at: number;
+};
+
+/** An event as the SDK returns it. Timestamps are unix seconds. */
+export type SdkEventFull = {
+	id: string;
+	type: string;
+	data: unknown;
+	object_type: string | null;
+	object_id: string | null;
+	api_version: string;
+	idempotency_key: string;
+	delivery_count: number;
+	last_delivered_at: number | null;
+	last_delivery_status: string | null;
+	successful_deliveries: number;
+	failed_deliveries: number;
+	request_id: string | null;
+	created_at: number;
+};
+
+/** A webhook endpoint as the SDK returns it. Timestamps are unix seconds. */
+export type SdkWebhookEndpoint = {
+	id: string;
+	url: string;
+	description: string | null;
+	enabled_events: string[];
+	is_active: boolean;
+	event_shape: string;
+	api_version: string;
+	metadata: unknown;
+	created_at: number;
+	updated_at: number | null;
+};
+
+/** A webhook delivery as the SDK returns it. Timestamps are unix seconds. */
+export type SdkWebhookDeliveryFull = {
+	id: string;
+	endpoint_id: string;
+	event_id: string;
+	url: string;
+	payload: Record<string, unknown>;
+	headers: Record<string, string> | null;
+	status_code: number | null;
+	response_body: string | null;
+	response_time_ms: number | null;
+	error: string | null;
+	status: string;
+	attempts: number;
+	next_retry_at: number | null;
+	delivered_at: number | null;
+	trigger: string;
+	created_at: number;
+	updated_at: number | null;
 };
 
 type SdkPaymentIntent = {
@@ -132,6 +276,30 @@ type CustomerRow = {
 	created_at: Date;
 };
 
+/**
+ * A `ledger_entries` row as the columns hold it, for the one Phase 3 read no
+ * typed SDK method serves (the ledger is internal bookkeeping, never served
+ * by the api). Only the columns the transaction detail reads or answers with.
+ *
+ * The adapter cannot supply this type. Senly's generated row types come from
+ * drizzle's `InferSelectModel` over the generated schema, which collapses to
+ * a bare string index signature over untyped columns, so `findMany` is
+ * declared below as returning untyped rows and the lane names what it reads.
+ */
+export type LedgerEntryRow = {
+	id: string;
+	entry_group_id: string;
+	account: string;
+	direction: string;
+	amount: number;
+	currency: string;
+	source_type: string;
+	source_id: string;
+	transaction_id: string | null;
+	description: string | null;
+	created_at: Date;
+};
+
 /** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
@@ -152,6 +320,12 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<CustomerRow>>>;
+		findMany(data: {
+			model: "ledger_entries";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<LedgerEntryRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -171,14 +345,66 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: CustomerOwnedFilter,
-		): Promise<SdkList<SdkPaymentIntent>>;
+			where?: { customer_id?: string; status?: string },
+		): Promise<SdkList<SdkPaymentIntentFull>>;
 		listInvoices(
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: CustomerOwnedFilter,
 		): Promise<SdkList<SdkInvoice>>;
+		findPaymentIntentById(
+			intentId: string,
+		): Promise<SdkPaymentIntentFull | null>;
+		findTransactionById(
+			transactionId: string,
+		): Promise<SdkTransactionFull | null>;
+		listTransactions(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { customer_id?: string; status?: string; type?: string },
+		): Promise<SdkList<SdkTransactionFull>>;
+		findTransactionsByPaymentIntent(
+			paymentIntentId: string,
+		): Promise<SdkTransactionFull[]>;
+		findRefundsByPaymentIntent(paymentIntentId: string): Promise<SdkRefund[]>;
+		findEventById(eventId: string): Promise<SdkEventFull | null>;
+		listEvents(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: {
+				type?: string;
+				object_type?: string;
+				object_id?: string;
+			},
+		): Promise<SdkList<SdkEventFull>>;
+		findWebhookEndpointById(
+			endpointId: string,
+		): Promise<SdkWebhookEndpoint | null>;
+		listWebhookEndpoints(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { is_active?: boolean },
+		): Promise<SdkList<SdkWebhookEndpoint>>;
+		findWebhookDeliveryById(
+			deliveryId: string,
+		): Promise<SdkWebhookDeliveryFull | null>;
+		listWebhookDeliveries(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: {
+				endpoint_id?: string;
+				event_id?: string;
+				status?: string;
+			},
+		): Promise<SdkList<SdkWebhookDeliveryFull>>;
+		findWebhookDeliveriesByEvent(
+			eventId: string,
+		): Promise<SdkWebhookDeliveryFull[]>;
 	};
 };
 
@@ -242,6 +468,134 @@ const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
 	currency: invoice.currency,
 	dueDate: invoice.due_date === null ? null : isoFromUnix(invoice.due_date),
 	createdAt: isoFromUnix(invoice.created_at),
+});
+
+/**
+ * The transactions table's `currency` is a `currency_type` enum with exactly
+ * one member, so the SDK's transaction payload omits the field — it cannot
+ * differ today. The wire contract carries a currency beside every amount, so
+ * the lane states the column's only possible value here; the day the enum
+ * grows a member, the SDK's response will start carrying the field and this
+ * constant becomes the mapper's input instead.
+ */
+const TRANSACTION_CURRENCY = "KES";
+
+/**
+ * The Phase 3 mappers. Status, type and trigger arrive as plain strings that
+ * ARE the Postgres enum labels — the column's own constraint, not studio,
+ * guarantees membership — so the casts below only re-attach the literal union
+ * the wire schema words.
+ */
+export const toPaymentIntentSummary = (
+	intent: SdkPaymentIntentFull,
+): PaymentIntentSummary => ({
+	id: intent.id,
+	status: intent.status as PaymentIntentSummary["status"],
+	provider: intent.provider,
+	amount: intent.amount,
+	currency: intent.currency,
+	customerId: intent.customer_id,
+	description: intent.description,
+	createdAt: isoFromUnix(intent.created_at),
+});
+
+export const toTransactionSummary = (
+	transaction: SdkTransactionFull,
+): TransactionSummary => ({
+	id: transaction.id,
+	type: transaction.type as TransactionSummary["type"],
+	status: transaction.status as TransactionSummary["status"],
+	customerId: transaction.customer_id,
+	paymentIntentId: transaction.payment_intent_id,
+	amount: transaction.amount,
+	currency: TRANSACTION_CURRENCY,
+	provider: transaction.payment_provider,
+	description: transaction.description,
+	createdAt: isoFromUnix(transaction.created_at),
+});
+
+export const toCustomerTransaction = (
+	transaction: SdkTransactionFull,
+): CustomerTransaction => ({
+	id: transaction.id,
+	type: transaction.type as CustomerTransaction["type"],
+	status: transaction.status as CustomerTransaction["status"],
+	amount: transaction.amount,
+	currency: TRANSACTION_CURRENCY,
+	description: transaction.description,
+	createdAt: isoFromUnix(transaction.created_at),
+});
+
+const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
+	id: refund.id,
+	paymentIntentId: refund.payment_intent_id,
+	status: refund.status,
+	amount: refund.amount,
+	currency: refund.currency,
+	reason: refund.reason,
+	createdAt: isoFromUnix(refund.created_at),
+});
+
+export const toEventSummary = (event: SdkEventFull): EventSummary => ({
+	id: event.id,
+	type: event.type,
+	objectType: event.object_type,
+	objectId: event.object_id,
+	deliveryCount: event.delivery_count,
+	lastDeliveryStatus: event.last_delivery_status,
+	successfulDeliveries: event.successful_deliveries,
+	failedDeliveries: event.failed_deliveries,
+	createdAt: isoFromUnix(event.created_at),
+});
+
+export const toEndpointSummary = (
+	endpoint: SdkWebhookEndpoint,
+): WebhookEndpointSummary => ({
+	id: endpoint.id,
+	url: endpoint.url,
+	description: endpoint.description,
+	isActive: endpoint.is_active,
+	eventShape: endpoint.event_shape,
+	apiVersion: endpoint.api_version,
+	createdAt: isoFromUnix(endpoint.created_at),
+});
+
+export const toDeliverySummary = (
+	delivery: SdkWebhookDeliveryFull,
+): DeliverySummary => ({
+	id: delivery.id,
+	endpointId: delivery.endpoint_id,
+	eventId: delivery.event_id,
+	url: delivery.url,
+	status: delivery.status as DeliverySummary["status"],
+	attempts: delivery.attempts,
+	statusCode: delivery.status_code,
+	responseTimeMs: delivery.response_time_ms,
+	deliveredAt:
+		delivery.delivered_at === null ? null : isoFromUnix(delivery.delivered_at),
+	nextRetryAt:
+		delivery.next_retry_at === null
+			? null
+			: isoFromUnix(delivery.next_retry_at),
+	trigger: delivery.trigger as DeliverySummary["trigger"],
+	createdAt: isoFromUnix(delivery.created_at),
+});
+
+export const toLedgerEntry = (row: LedgerEntryRow): LedgerEntry => ({
+	id: row.id,
+	entryGroupId: row.entry_group_id,
+	account: row.account,
+	direction: row.direction as LedgerEntry["direction"],
+	amount: row.amount,
+	currency: row.currency,
+	sourceType: row.source_type,
+	sourceId: row.source_id,
+	transactionId: row.transaction_id,
+	description: row.description,
+	// Whole seconds, like every timestamp the api serves: a row read
+	// directly must not carry finer precision than the same fact read
+	// through the SDK.
+	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
 });
 
 /**
@@ -485,7 +839,7 @@ export const readCustomers = async (
  *
  * The customer is fetched first and on its own: a missing (or soft-deleted)
  * customer must answer `unknown_customer` instead of an empty detail page, and
- * three related reads against a nonexistent id would be wasted work.
+ * four related reads against a nonexistent id would be wasted work.
  */
 export const readCustomerDetail = async (
 	ctx: DomainContext,
@@ -510,26 +864,33 @@ export const readCustomerDetail = async (
 	}
 
 	const where = { customer_id: customer.id };
-	const [subscriptions, paymentIntents, invoices] = await Promise.all([
-		ctx.internalAdapter.listSubscriptions(
-			CUSTOMER_DETAIL_RELATED_LIMIT,
-			undefined,
-			undefined,
-			where,
-		),
-		ctx.internalAdapter.listPaymentIntents(
-			CUSTOMER_DETAIL_RELATED_LIMIT,
-			undefined,
-			undefined,
-			where,
-		),
-		ctx.internalAdapter.listInvoices(
-			CUSTOMER_DETAIL_RELATED_LIMIT,
-			undefined,
-			undefined,
-			where,
-		),
-	]);
+	const [subscriptions, paymentIntents, invoices, transactions] =
+		await Promise.all([
+			ctx.internalAdapter.listSubscriptions(
+				CUSTOMER_DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				where,
+			),
+			ctx.internalAdapter.listPaymentIntents(
+				CUSTOMER_DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				where,
+			),
+			ctx.internalAdapter.listInvoices(
+				CUSTOMER_DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				where,
+			),
+			ctx.internalAdapter.listTransactions(
+				CUSTOMER_DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				where,
+			),
+		]);
 
 	return {
 		customer: {
@@ -539,5 +900,387 @@ export const readCustomerDetail = async (
 		subscriptions: subscriptions.data.map(toSubscription),
 		paymentIntents: paymentIntents.data.map(toPaymentIntent),
 		invoices: invoices.data.map(toInvoice),
+		transactions: transactions.data.map(toCustomerTransaction),
+	};
+};
+
+// ---------------------------------------------------------------------------
+// The Phase 3 reads: five resources, the same two rules as everything above.
+// Lists forward the parsed query to the SDK's own list method verbatim — the
+// cursors and the over-fetch verdict stay the api's — and each detail
+// validates its id before anything touches a uuid comparison, mirroring
+// {@link readCustomerDetail}'s two branches exactly.
+// ---------------------------------------------------------------------------
+
+/** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const INTENT_ID_PREFIX = "pi_";
+const TRANSACTION_ID_PREFIX = "txn_";
+const EVENT_ID_PREFIX = "evt_";
+const ENDPOINT_ID_PREFIX = "we_";
+const DELIVERY_ID_PREFIX = "whd_";
+
+/** One page of payment intents, filtered and cursor-walked by the SDK. */
+export const readPaymentIntents = async (
+	ctx: DomainContext,
+	query: PaymentIntentListQuery,
+): Promise<PaymentIntentList> => {
+	const where: { customer_id?: string; status?: string } = {};
+	if (query.customer !== undefined) where.customer_id = query.customer;
+	if (query.status !== undefined) where.status = query.status;
+
+	const page = await ctx.internalAdapter.listPaymentIntents(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toPaymentIntentSummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One payment intent with its timeline and money trail.
+ *
+ * The related lists key on the bare uuid: `events.object_id` stores it (the
+ * api strips the public prefix on insert), while the transaction and refund
+ * finders take whatever the adapter strips for themselves — both spellings
+ * would work, and the bare one is what the columns hold.
+ */
+export const readPaymentIntentDetail = async (
+	ctx: DomainContext,
+	intentId: string,
+): Promise<PaymentIntentDetail> => {
+	if (!paymentIntentIdSchema.safeParse(intentId).success) {
+		throw new StudioDomainError(
+			"unknown_payment_intent",
+			`"${intentId}" is not a payment intent id.`,
+		);
+	}
+
+	const intent = await ctx.internalAdapter.findPaymentIntentById(intentId);
+	if (intent === null) {
+		throw new StudioDomainError(
+			"unknown_payment_intent",
+			`no payment intent "${intentId}" on this instance.`,
+		);
+	}
+
+	const physicalId = intent.id.slice(INTENT_ID_PREFIX.length);
+	const [events, transactions, refunds] = await Promise.all([
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "payment_intent",
+			object_id: physicalId,
+		}),
+		ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
+		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
+	]);
+
+	return {
+		intent: {
+			...toPaymentIntentSummary(intent),
+			phoneNumber: intent.phone_number,
+			subscriptionId: intent.subscription_id,
+			invoiceId: intent.invoice_id,
+			providerTransactionId: intent.provider_transaction_id,
+			providerMetadata: intent.provider_metadata,
+			idempotencyKey: intent.idempotency_key,
+			lastError: intent.last_error,
+			metadata: intent.metadata,
+			completedAt:
+				intent.completed_at === null ? null : isoFromUnix(intent.completed_at),
+			canceledAt:
+				intent.canceled_at === null ? null : isoFromUnix(intent.canceled_at),
+			updatedAt: isoFromUnix(intent.updated_at as number),
+		},
+		events: events.data.map(toEventSummary),
+		// The unpaged finders return storage order; a detail is a summary, so
+		// newest first and capped, like every related list on the customer
+		// detail.
+		transactions: [...transactions]
+			.sort((a, b) => b.created_at - a.created_at)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toTransactionSummary),
+		refunds: [...refunds]
+			.sort((a, b) => b.created_at - a.created_at)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toRefundSummary),
+	};
+};
+
+/** One page of transactions, filtered and cursor-walked by the SDK. */
+export const readTransactions = async (
+	ctx: DomainContext,
+	query: TransactionListQuery,
+): Promise<TransactionList> => {
+	const where: { customer_id?: string; status?: string; type?: string } = {};
+	if (query.customer !== undefined) where.customer_id = query.customer;
+	if (query.status !== undefined) where.status = query.status;
+	if (query.type !== undefined) where.type = query.type;
+
+	const page = await ctx.internalAdapter.listTransactions(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toTransactionSummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One transaction with every ledger entry its double entry owns — all of
+ * them, not a page, because a transaction's legs are few and only whole is
+ * the balance readable. The ledger is the one Phase 3 read no typed SDK
+ * method serves, so it goes through the model-typed adapter with the bare
+ * uuid the column holds.
+ */
+export const readTransactionDetail = async (
+	ctx: DomainContext,
+	transactionId: string,
+): Promise<TransactionDetail> => {
+	if (!transactionIdSchema.safeParse(transactionId).success) {
+		throw new StudioDomainError(
+			"unknown_transaction",
+			`"${transactionId}" is not a transaction id.`,
+		);
+	}
+
+	const transaction =
+		await ctx.internalAdapter.findTransactionById(transactionId);
+	if (transaction === null) {
+		throw new StudioDomainError(
+			"unknown_transaction",
+			`no transaction "${transactionId}" on this instance.`,
+		);
+	}
+
+	const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
+	const rows = await ctx.adapter.findMany({
+		model: "ledger_entries",
+		where: [{ field: "transaction_id", value: physicalId }],
+		sortBy: { field: "entry_group_id", direction: "asc" },
+	});
+	// SAFETY: these are `ledger_entries` columns as the Senly schema declares
+	// them — every one the detail reads NOT NULL except `transaction_id`,
+	// `description` and the nullable ones the row type carries. The narrowing
+	// is needed only because the SDK's generated row types erase to untyped
+	// columns (see {@link LedgerEntryRow}).
+	const ledger = rows as LedgerEntryRow[];
+
+	return {
+		transaction: {
+			...toTransactionSummary(transaction),
+			providerReference: transaction.provider_reference,
+			providerMetadata: transaction.provider_metadata,
+			metadata: transaction.metadata,
+			updatedAt: isoFromUnix(transaction.updated_at as number),
+		},
+		ledger: ledger.map(toLedgerEntry),
+	};
+};
+
+/** One page of events, filtered and cursor-walked by the SDK. */
+export const readEvents = async (
+	ctx: DomainContext,
+	query: EventListQuery,
+): Promise<EventList> => {
+	const where: {
+		type?: string;
+		object_type?: string;
+		object_id?: string;
+	} = {};
+	if (query.type !== undefined) where.type = query.type;
+	if (query.objectType !== undefined) where.object_type = query.objectType;
+	if (query.objectId !== undefined) where.object_id = query.objectId;
+
+	const page = await ctx.internalAdapter.listEvents(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toEventSummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One event with its deliveries — all of them, unpaged: the fan-out is
+ * endpoint-count-bounded, so the list cannot grow past the endpoints an
+ * instance has.
+ */
+export const readEventDetail = async (
+	ctx: DomainContext,
+	eventId: string,
+): Promise<EventDetail> => {
+	if (!eventIdSchema.safeParse(eventId).success) {
+		throw new StudioDomainError(
+			"unknown_event",
+			`"${eventId}" is not an event id.`,
+		);
+	}
+
+	const event = await ctx.internalAdapter.findEventById(eventId);
+	if (event === null) {
+		throw new StudioDomainError(
+			"unknown_event",
+			`no event "${eventId}" on this instance.`,
+		);
+	}
+
+	const physicalId = event.id.slice(EVENT_ID_PREFIX.length);
+	const deliveries =
+		await ctx.internalAdapter.findWebhookDeliveriesByEvent(physicalId);
+
+	return {
+		event: {
+			...toEventSummary(event),
+			data: event.data,
+			apiVersion: event.api_version,
+			idempotencyKey: event.idempotency_key,
+			requestId: event.request_id,
+			lastDeliveredAt:
+				event.last_delivered_at === null
+					? null
+					: isoFromUnix(event.last_delivered_at),
+		},
+		deliveries: [...deliveries]
+			.sort((a, b) => b.created_at - a.created_at)
+			.map(toDeliverySummary),
+	};
+};
+
+/** One page of webhook endpoints, filtered and cursor-walked by the SDK. */
+export const readWebhookEndpoints = async (
+	ctx: DomainContext,
+	query: WebhookEndpointListQuery,
+): Promise<WebhookEndpointList> => {
+	const where: { is_active?: boolean } = {};
+	if (query.active !== undefined) where.is_active = query.active;
+
+	const page = await ctx.internalAdapter.listWebhookEndpoints(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toEndpointSummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One webhook endpoint. Its deliveries do not ride along: they page through
+ * the deliveries list with the endpoint filter, on the page's own search
+ * params — a detail body that grew with paging would page twice.
+ */
+export const readWebhookEndpointDetail = async (
+	ctx: DomainContext,
+	endpointId: string,
+): Promise<WebhookEndpointDetail> => {
+	if (!webhookEndpointIdSchema.safeParse(endpointId).success) {
+		throw new StudioDomainError(
+			"unknown_webhook_endpoint",
+			`"${endpointId}" is not a webhook endpoint id.`,
+		);
+	}
+
+	const endpoint =
+		await ctx.internalAdapter.findWebhookEndpointById(endpointId);
+	if (endpoint === null) {
+		throw new StudioDomainError(
+			"unknown_webhook_endpoint",
+			`no webhook endpoint "${endpointId}" on this instance.`,
+		);
+	}
+
+	return {
+		endpoint: {
+			...toEndpointSummary(endpoint),
+			enabledEvents: endpoint.enabled_events,
+			metadata: endpoint.metadata,
+			updatedAt: isoFromUnix(endpoint.updated_at as number),
+		},
+	};
+};
+
+/** One page of webhook deliveries, filtered and cursor-walked by the SDK. */
+export const readWebhookDeliveries = async (
+	ctx: DomainContext,
+	query: DeliveryListQuery,
+): Promise<DeliveryList> => {
+	const where: { endpoint_id?: string; status?: string } = {};
+	if (query.endpointId !== undefined) where.endpoint_id = query.endpointId;
+	if (query.status !== undefined) where.status = query.status;
+
+	const page = await ctx.internalAdapter.listWebhookDeliveries(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toDeliverySummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One delivery flanked by the event it carries and the endpoint it was sent
+ * to — both already prefixed in the SDK's response, so the finders take them
+ * as-is. Either flank may be missing: the event row can be gone and
+ * endpoints are soft-deleted while their deliveries stay, and a deleted
+ * endpoint must not 404 its own deliveries, so a missing flank serializes as
+ * null rather than failing the page.
+ */
+export const readWebhookDeliveryDetail = async (
+	ctx: DomainContext,
+	deliveryId: string,
+): Promise<WebhookDeliveryDetail> => {
+	if (!webhookDeliveryIdSchema.safeParse(deliveryId).success) {
+		throw new StudioDomainError(
+			"unknown_webhook_delivery",
+			`"${deliveryId}" is not a webhook delivery id.`,
+		);
+	}
+
+	const delivery =
+		await ctx.internalAdapter.findWebhookDeliveryById(deliveryId);
+	if (delivery === null) {
+		throw new StudioDomainError(
+			"unknown_webhook_delivery",
+			`no webhook delivery "${deliveryId}" on this instance.`,
+		);
+	}
+
+	const [event, endpoint] = await Promise.all([
+		ctx.internalAdapter.findEventById(delivery.event_id),
+		ctx.internalAdapter.findWebhookEndpointById(delivery.endpoint_id),
+	]);
+
+	return {
+		delivery: {
+			...toDeliverySummary(delivery),
+			responseBody: delivery.response_body,
+			error: delivery.error,
+			// No headers were stored for this delivery; an empty record says
+			// so without inventing a shape the page would render as real.
+			headers: delivery.headers ?? {},
+			payload: delivery.payload,
+			updatedAt: isoFromUnix(delivery.updated_at as number),
+		},
+		event: event === null ? null : toEventSummary(event),
+		endpoint: endpoint === null ? null : toEndpointSummary(endpoint),
 	};
 };
