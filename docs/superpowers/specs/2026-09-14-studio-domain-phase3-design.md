@@ -1,6 +1,6 @@
 # Studio Domain Phase 3 — Design
 
-**Status:** Proposed (2026-09-14)
+**Status:** Implemented (2026-09-14)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § Webhook semantics, § Logs/events/jobs, roadmap row 3)
 **Plan:** `docs/superpowers/plans/2026-09-14-studio-domain-phase3.md`
 
@@ -266,6 +266,49 @@ functions, search encode/decode per list, retry-state and ledger-grouping
 view models. Rendering is the browser gate's, per the house rule: both
 themes, DOM-measured, verbatim strings, journal + database probed
 server-side for the retry round-trip, fixture restored.
+
+## As built (2026-09-14)
+
+Shipped as designed — the money surfaces, the delivery attempt view with
+Retry through `webhookDeliveries.replay`, the events list/detail with its
+Live strip, and the two SSE tails — with these deviations, the code
+winning over the plan:
+
+- **Route registration is serial, not per-directory.** The plan's
+  route-definition module per page directory (`routes/<dir>/route.ts` with
+  route-object hooks) existed only to let five page tasks compile
+  file-disjoint in parallel. Execution turned serial — a template page
+  landed first and its siblings copied it — so that mechanism was dropped:
+  the pages use `getRouteApi("/<path>")` like Customers and Database
+  already do, and `router.tsx` registers every route centrally in one flat
+  sibling tree (`ui/src/router.tsx`). No `route.ts` modules ship.
+- **Delivery detail back-links carry the list's initial search.** Once the
+  list routes gained `validateSearch`, a bare `<Link to="/<list>">` failed
+  its required search; every detail page's back-link passes
+  `search={initial<Resource>Search}` (`initialPaymentIntentsSearch`,
+  `initialTransactionsSearch`, `initialEventsSearch`, `initialWebhooksSearch`).
+- **A deliveries LIST surface was added.** The plan's route enumeration
+  named only `webhook_deliveries.get`/`.retry`, but the endpoint detail's
+  paged Deliveries table, `readWebhookDeliveries`, the `listWebhookDeliveries`
+  client and `useDeliveryList` all depend on a list read. `GET
+/api/studio/domain/webhook-deliveries` and the `webhook_deliveries.list` op
+  ship (`contract.ts`, `lanes/domain/index.ts`); without them the table
+  would 404.
+- **Receipts and Payment Methods resolve to Layer B** (Ruling 1), phase
+  badges dropped: `nav.ts` points them at `/database/payment_receipts` and
+  `/database/payment_methods`. The phase-3 API items (Payment Intents,
+  Transactions, Events, Webhooks, Logs) are live links with no badge.
+- **The SSE transport is fetch-streaming with `x-studio-token`** (Ruling
+  4), never `EventSource`, no token in any query string;
+  `Last-Event-ID` rides a header on reconnect (`ui/src/lib/system-client.ts`).
+  Each stream journals exactly one line at close — 200 with `streamMs` and
+  `events` counts only, even on client hang-up (`server/journal.ts`,
+  `server/connector.ts`).
+- **The fixture seeds 54 ledger entries in 27 balanced groups**, not the
+  plan's stale 116: 21 SUCCEEDED charges + 6 completed refund transactions
+  = 27 COMPLETED transactions, one balanced two-leg group each
+  (DEBIT == CREDIT, verified). Plus 6 refunds. The plan's Task 3 figure is
+  corrected to match.
 
 ## Out of phase (recorded, deliberately)
 

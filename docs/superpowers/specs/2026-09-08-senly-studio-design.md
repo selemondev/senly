@@ -212,6 +212,14 @@ opening it in a new tab. Icons are deliberately absent from the API index —
 fifteen icons in a uniform list read as noise. Settings are not in
 the nav list at all: they live behind a gear in its footer (section D).
 
+**Phase 3 (2026-09-14) lit five more:** Payment Intents, Transactions,
+Events and Webhooks under API, and Logs under System — all now live links
+with no phase badge. Receipts and Payment Methods carry no Layer A page, so
+their items deep-link into the Database explorer
+(`to: "/database/payment_receipts"`, `/database/payment_methods`) and
+dropped their badges too; a delivery detail (`/webhook-deliveries/<id>`)
+has no nav item of its own, reached only from a Webhooks or Events row.
+
 ### Resource model and pages
 
 Dedicated domain pages (Layer A), each with a consistent tab shape —
@@ -1328,9 +1336,21 @@ as built in
 `docs/superpowers/specs/2026-09-14-studio-sql-console-dml-design.md`. The
 EXPLAIN cost gate, column statistics, watch mode and inline cell editing
 are not built and are named in the console's own As-built block above.
-Phases 3-6 — the rest of the resource pages, the event/log tails, and the
-jobs inspector — are not built, and the
-nav renders them as disabled entries carrying their phase number. The
+**Phase 3 shipped 2026-09-14** — the money surfaces and the live tails.
+Payment Intents and Transactions (list + detail, the transaction detail
+carrying its ledger entries grouped by `entry_group_id`); Events (list,
+detail, and a Live strip fed by an SSE runtime-event tail); Webhook
+endpoints and the delivery attempt view with Retry through
+`webhookDeliveries.replay`; and a Logs page streaming the instance's
+redacted log records over SSE with replay, filters and `Last-Event-ID`
+resumption. Reads go through `internalAdapter` as Phase 2's do; the two
+tails run a new `lanes/system` SSE lane, fetch-streamed with
+`x-studio-token` and journaled one line per stream at close (`streamMs` and
+`events` counts only). Receipts and Payment Methods gained no Layer A page
+— their nav items deep-link into the Database explorer instead. Recorded as
+built in `docs/superpowers/specs/2026-09-14-studio-domain-phase3-design.md`.
+**Phases 4-6** — the catalog, billing and jobs pages — are not built, and
+the nav renders them as disabled entries carrying their phase number. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
