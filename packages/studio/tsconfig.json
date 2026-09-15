@@ -12,7 +12,8 @@
     "**/node_modules/**",
     "./tests/database-lane.test.ts",
     "./tests/domain-lane.test.ts",
-    "./tests/domain-reads-phase3.test.ts"
+    "./tests/domain-reads-phase3.test.ts",
+    "./tests/domain-routes-phase3.test.ts"
   ],
   "compilerOptions": {
     "paths": {
