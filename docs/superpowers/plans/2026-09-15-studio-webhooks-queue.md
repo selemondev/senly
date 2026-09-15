@@ -40,11 +40,11 @@ Wave contract: Task 1 owns the domain lane (`contract.ts`, `read.ts`) + its test
 - `deliverySummarySchema` gains `eventType: z.string().nullable()` — placed after `eventId`, with a one-line doc comment ("the event's type, carried in the delivery payload; null when the payload has none"). `DeliverySummary` type picks it up via inference.
 - `toDeliverySummary(value)` in read.ts maps `eventType` from the SDK delivery row's `payload.type`: read `payload` defensively (it is `unknown`/possibly absent), return the string when `payload` is an object with a string `type`, else `null`. Do NOT add a per-row event lookup. Do NOT otherwise change the mapper.
 
-- [ ] **Step 1: Write failing tests.** (a) contract round-trip: a delivery summary object WITH `eventType: "payment_intent.succeeded"` parses; one with `eventType: null` parses; (b) in the Docker-gated domain-reads test, extend the existing delivery seed/read case to assert the read delivery's `eventType` equals the seeded payload's `type`, and that a delivery whose payload has no `type` reads `eventType: null`. Read how the existing delivery read test seeds payload first.
-- [ ] **Step 2: Run red.** The contract test needs no Docker; the reads test is Docker-gated (`printf 'cd packages/studio && bunx vitest run --config ../../vitest.config.ts tests/domain-reads-phase3.test.ts\n' > /tmp/x.sh && newgrp docker < /tmp/x.sh` — tell Main before/after). Expect FAIL (field/mapping missing).
-- [ ] **Step 3: Implement** the schema field + the `toDeliverySummary` mapping (defensive payload read).
-- [ ] **Step 4: Run green + types.** Both tests green; `bunx tsc` src + tests exit 0.
-- [ ] **Step 5: Lint/format/commit.** oxfmt, oxlint (unpiped, exit 0). Index granted. Commit `feat(studio): carry the event type on a delivery summary`.
+- [x] **Step 1: Write failing tests.** (a) contract round-trip: a delivery summary object WITH `eventType: "payment_intent.succeeded"` parses; one with `eventType: null` parses; (b) in the Docker-gated domain-reads test, extend the existing delivery seed/read case to assert the read delivery's `eventType` equals the seeded payload's `type`, and that a delivery whose payload has no `type` reads `eventType: null`. Read how the existing delivery read test seeds payload first.
+- [x] **Step 2: Run red.** The contract test needs no Docker; the reads test is Docker-gated (`printf 'cd packages/studio && bunx vitest run --config ../../vitest.config.ts tests/domain-reads-phase3.test.ts\n' > /tmp/x.sh && newgrp docker < /tmp/x.sh` — tell Main before/after). Expect FAIL (field/mapping missing).
+- [x] **Step 3: Implement** the schema field + the `toDeliverySummary` mapping (defensive payload read).
+- [x] **Step 4: Run green + types.** Both tests green; `bunx tsc` src + tests exit 0.
+- [x] **Step 5: Lint/format/commit.** oxfmt, oxlint (unpiped, exit 0). Index granted. Commit `feat(studio): carry the event type on a delivery summary`.
 
 ### Task 2: Webhooks Queue tab and live feed
 
@@ -68,10 +68,10 @@ Behaviour (queue.tsx):
 - Row: response-code badge (`responseCodeTone`), status badge (`statusTone`), `eventType` (orDash), target URL via `hostOf(url)`, attempts, `formatDateTime(createdAt)`; row links to `/webhook-deliveries/$id`. Newest first (already sorted).
 - Empty (no rows in 24h): "No webhook deliveries in the last 24 hours. Deliveries appear here as your app emits events." Loading: skeleton rows. Error: `DomainErrorPanel` with retry. `capped` shows a subtle "showing the most recent 100" note.
 
-- [ ] **Step 1: Failing tests.** In webhooks-page.test.ts: `webhooksSearchSchema` heals `?view=bogus` → `endpoints` and keeps `queue`; `cutToWindow` keeps in-window rows, drops old, and sets `capped` correctly (all-kept-at-cap vs some-dropped); `responseCodeTone` maps 200/404/500/null. (No React render test — the feed is browser-gated.)
-- [ ] **Step 2: Implement** search `view`, the tab header + switch in list.tsx, queue.tsx (+ helpers), the css.
-- [ ] **Step 3: Run green + types.** `cd packages/studio/ui && bunx vitest run --config ../../../vitest.config.ts tests/webhooks-page.test.ts` green; `bunx tsc -p packages/studio/ui/tsconfig.json --noEmit` clean once Task 1's field has landed (note the dependency if you type-check before it).
-- [ ] **Step 4: Lint/format/commit.** oxfmt, oxlint unpiped exit 0. Index granted. Commit `feat(studio): a live webhooks delivery queue`.
+- [x] **Step 1: Failing tests.** In webhooks-page.test.ts: `webhooksSearchSchema` heals `?view=bogus` → `endpoints` and keeps `queue`; `cutToWindow` keeps in-window rows, drops old, and sets `capped` correctly (all-kept-at-cap vs some-dropped); `responseCodeTone` maps 200/404/500/null. (No React render test — the feed is browser-gated.)
+- [x] **Step 2: Implement** search `view`, the tab header + switch in list.tsx, queue.tsx (+ helpers), the css.
+- [x] **Step 3: Run green + types.** `cd packages/studio/ui && bunx vitest run --config ../../../vitest.config.ts tests/webhooks-page.test.ts` green; `bunx tsc -p packages/studio/ui/tsconfig.json --noEmit` clean once Task 1's field has landed (note the dependency if you type-check before it).
+- [x] **Step 4: Lint/format/commit.** oxfmt, oxlint unpiped exit 0. Index granted. Commit `feat(studio): a live webhooks delivery queue`.
 
 ---
 
@@ -79,7 +79,7 @@ Behaviour (queue.tsx):
 
 ### Task 3: Gate, browser verify, docs
 
-- [ ] Static: `bun run check-types`; `bunx oxlint packages/studio` exit 0; `bunx oxfmt --check .` clean. Full suite under Docker once (0 skipped).
-- [ ] Browser gate (fixture harness; both themes, DOM-measured): the Queue tab lists recent deliveries with response-code + status badges + event type + host; a runtime event (emit one via a fixture write, e.g. a customer create or a retry) triggers a debounced refetch (observe the network refetch and/or a new row); a row opens `/webhook-deliveries/$id`; `?view=` round-trips and heals; empty-state when the window is empty (or note if the fixture always has recent rows); the live dot reflects tail state. Verbatim strings for the empty/capped copy.
-- [ ] Docs: flip the spec Status → Implemented with an As-built block; add a one-line note to the parent spec's Webhooks As-built. Tick this plan's boxes.
-- [ ] Commit `docs(studio): record the webhooks queue as built`.
+- [x] Static: `bun run check-types`; `bunx oxlint packages/studio` exit 0; `bunx oxfmt --check .` clean. Full suite under Docker once (0 skipped).
+- [x] Browser gate (fixture harness; both themes, DOM-measured): the Queue tab lists recent deliveries with response-code + status badges + event type + host; a runtime event (emit one via a fixture write, e.g. a customer create or a retry) triggers a debounced refetch (observe the network refetch and/or a new row); a row opens `/webhook-deliveries/$id`; `?view=` round-trips and heals; empty-state when the window is empty (or note if the fixture always has recent rows); the live dot reflects tail state. Verbatim strings for the empty/capped copy.
+- [x] Docs: flip the spec Status → Implemented with an As-built block; add a one-line note to the parent spec's Webhooks As-built. Tick this plan's boxes.
+- [x] Commit `docs(studio): record the webhooks queue as built`.
