@@ -196,6 +196,16 @@ type DatabaseWriteProgress = Pick<RpcJournalEntry, "writeCount" | "applied">;
 const writeProgress = new WeakMap<ServerResponse, DatabaseWriteProgress>();
 
 /**
+ * The same run's settlement, keyed the same way: `runConsole` registers the
+ * promise in the synchronous block that starts the run and resolves it in
+ * its `finally`, once the counts are in. The journal hook's abandonment
+ * path waits on it before writing the 499 — the client's socket can die
+ * mid-run, and a line latched that early would predate the outcome it
+ * exists to record.
+ */
+const runSettlement = new WeakMap<ServerResponse, Promise<void>>();
+
+/**
  * Name the rpc a request is asking for, before anything dispatches.
  *
  * `null` means "not an rpc": the shell html, its hashed assets and the
@@ -289,32 +299,52 @@ const handle = (
 		// abandoned run ends the way the lane says a cancelled one does, 499.
 		// Both events fire on a normal answer, so the entry is latched to the
 		// first of them.
+		//
+		// But `close` can fire while the run is still executing, and a line
+		// latched that early would predate the outcome it exists to record —
+		// an abandoned write run would read as "applied nothing" even when
+		// the instance kept half the document. So the abandonment path waits
+		// for the run's settlement before it writes. The wait is bounded
+		// twice over: the same `close` already issued the run's cancel
+		// (`runConsole`), and statement_timeout backstops a run that ignores
+		// it. A delivered answer still journals at `finish`, undelayed — its
+		// counts arrived before the response ended.
 		let recorded = false;
-		const record = (status: number): void => {
+		const record = (status: number, settled?: Promise<void>): void => {
 			if (recorded) return;
 			recorded = true;
-			const entry: RpcJournalEntry = {
-				at: new Date().toISOString(),
-				lane: rpc.lane,
-				op: rpc.op,
-				actor: STUDIO_ACTOR,
-				outcome: status < 400 ? "ok" : "error",
-				status,
-				method: request.method ?? "GET",
-				path: url.pathname,
+			const write = (): void => {
+				const entry: RpcJournalEntry = {
+					at: new Date().toISOString(),
+					lane: rpc.lane,
+					op: rpc.op,
+					actor: STUDIO_ACTOR,
+					outcome: status < 400 ? "ok" : "error",
+					status,
+					method: request.method ?? "GET",
+					path: url.pathname,
+				};
+				// Only a console query response ever carries write progress, so
+				// its presence is the whole gate — every other line, reads
+				// included, keeps the exact shape it always had.
+				const progress = writeProgress.get(response);
+				journal.record(
+					progress === undefined ? entry : { ...entry, ...progress },
+				);
 			};
-			// Only a console query response ever carries write progress, so
-			// its presence is the whole gate — every other line, reads
-			// included, keeps the exact shape it always had.
-			const progress = writeProgress.get(response);
-			journal.record(
-				progress === undefined ? entry : { ...entry, ...progress },
-			);
+			if (settled === undefined) {
+				write();
+				return;
+			}
+			void settled.then(write);
 		};
-		response.on("finish", () => record(response.statusCode));
-		response.on("close", () =>
-			record(response.writableFinished ? response.statusCode : 499),
-		);
+		response.on("close", () => {
+			if (response.writableFinished) {
+				record(response.statusCode);
+				return;
+			}
+			record(499, runSettlement.get(response));
+		});
 	}
 
 	// `/` is NOT handled here: it is the shell bundle's index, served by the
@@ -708,6 +738,11 @@ const runConsole = async (
 		void lane.cancel(runId);
 	};
 	response.on("close", closed);
+	// Registered in the same synchronous block that starts the run: the
+	// client can vanish the moment the body lands, and the journal's
+	// abandonment path needs something to wait on from that instant.
+	const settled = Promise.withResolvers<void>();
+	runSettlement.set(response, settled.promise);
 	try {
 		const result = await lane.query(parsed.data);
 		// The journal line is written when this response ends, which is after
@@ -736,6 +771,9 @@ const runConsole = async (
 		throw error;
 	} finally {
 		response.off("close", closed);
+		// Resolved only now, with the counts the try/catch just wrote, so
+		// the journal's deferred 499 line reads them.
+		settled.resolve();
 	}
 };
 
