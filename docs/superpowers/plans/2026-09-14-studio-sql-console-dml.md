@@ -57,9 +57,9 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - `databaseErrorCodeSchema` gains `"confirmation_required" | "confirmation_expired" | "schema_drift" | "read_only_connector"`. Extend the enum's doc comment: one line per code, same voice as the existing entries, and **correct the `write_statement` line** — it is now "not DML" (DDL, transaction control, locking reads, `SELECT … INTO`), not "the console runs SELECT and EXPLAIN only".
 - `databaseErrorSchema` gains `preview: writePreviewSchema.optional()` — present iff code is `confirmation_required`.
 
-- [ ] Add the schemas/types above; run `bunx tsc -p packages/studio/tsconfig.json --noEmit` (expect errors only in run.ts until Task 4 — if so, note it and keep the commit to contract.ts + tests; Task 4 lands the consumer).
-- [ ] Round-trip tests: a `confirmation_required` error with a preview parses; a `write` statement result with `applied` parses; a plain read result still parses unchanged.
-- [ ] Commit: `feat(studio): contract for the console's confirmed writes`
+- [x] Add the schemas/types above; run `bunx tsc -p packages/studio/tsconfig.json --noEmit` (expect errors only in run.ts until Task 4 — if so, note it and keep the commit to contract.ts + tests; Task 4 lands the consumer).
+- [x] Round-trip tests: a `confirmation_required` error with a preview parses; a `write` statement result with `applied` parses; a plain read result still parses unchanged.
+- [x] Commit: `feat(studio): contract for the console's confirmed writes`
 
 ### Task 2: Classifier — DML kind and target tables
 
@@ -73,9 +73,9 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - Consumes: `writeKindSchema` (Task 1).
 - Produces: `export const dmlInfo = (sql: string): { kind: WriteKind; tables: string[] } | null` — null when the statement is not DML. Uses the existing tokenizer (`nextToken`), not regex over raw text. Handles: `insert into t`, `insert into s.t`, `update t set`, `delete from t`, `with … as (…) insert into t` (main statement wins), `on conflict` (target unchanged), `insert into t (a, b)` (column list is not a table). Identifier unquoting follows the tokenizer's existing rules; a quoted identifier keeps its raw text minus quotes.
 
-- [ ] Table-driven cases: the five shapes above, plus `UPDATE only c SET` (postgres `UPDATE ONLY`), `DELETE FROM ONLY t`, uppercase/lowercase/mixed, and three non-DML (`create table`, `select`, `truncate`) returning null. Reuse the file's existing fake-driver test conventions.
-- [ ] `classifyStatement` is NOT changed here: a DML statement still classifies `write` (Task 4 decides execution). Pin that with one assertion so the split is deliberate.
-- [ ] Commit: `feat(studio): parse a dml statement's kind and targets`
+- [x] Table-driven cases: the five shapes above, plus `UPDATE only c SET` (postgres `UPDATE ONLY`), `DELETE FROM ONLY t`, uppercase/lowercase/mixed, and three non-DML (`create table`, `select`, `truncate`) returning null. Reuse the file's existing fake-driver test conventions.
+- [x] `classifyStatement` is NOT changed here: a DML statement still classifies `write` (Task 4 decides execution). Pin that with one assertion so the split is deliberate.
+- [x] Commit: `feat(studio): parse a dml statement's kind and targets`
 
 ### Task 3: Lane — the confirmation handshake
 
@@ -92,8 +92,8 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - In `runConsole`'s current `write_statement` refusal site: if every write-classified statement has non-null `dmlInfo` AND the lane's `options.readOnly !== true`, return `confirmation_required` with the preview when no token; validate the token when present. If `options.readOnly === true`, return `read_only_connector`. Any write-classified statement with null `dmlInfo` keeps today's `write_statement` refusal — that is the DDL path, unchanged. Check how the lane learns readOnly: read `packages/studio/src/server/connector.ts` for what it passes when constructing the lane; if the flag does not reach the lane, thread it through the existing options object and say so in the report.
 - Expiry sweep: drop entries older than the TTL when creating a new one (bounded map).
 
-- [ ] Fake-driver tests: no-token document with one UPDATE → `confirmation_required`, preview lists kind/tables/index, nothing was sent to the driver; token consumed → second take with the same token is `mismatch` (fresh preview); edited document → mismatch; expired (inject `expiresAt` in the past) → `confirmation_expired`; readOnly lane → `read_only_connector`; DDL document → `write_statement` as today.
-- [ ] Commit: `feat(studio): confirm a console write document before it runs`
+- [x] Fake-driver tests: no-token document with one UPDATE → `confirmation_required`, preview lists kind/tables/index, nothing was sent to the driver; token consumed → second take with the same token is `mismatch` (fresh preview); edited document → mismatch; expired (inject `expiresAt` in the past) → `confirmation_expired`; readOnly lane → `read_only_connector`; DDL document → `write_statement` as today.
+- [x] Commit: `feat(studio): confirm a console write document before it runs`
 
 ### Task 4: Lane — executing confirmed writes
 
@@ -109,9 +109,9 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - Per-statement outcomes: statement 3 of 5 failing stops the document there with `query_failed` naming the statement (existing message machinery), statements 1-2 already applied and present in the results; the error response carries the partial `statements` array (extend the error payload the way `cancelled` already does — read how it returns partials and match it).
 - Cancel between statements: check `signal.aborted` before each write statement; a cancel after statement 2 returns the `cancelled` code with the partial array naming where it stopped.
 
-- [ ] Fake-driver tests: confirmed 2-write document applies both in order, no `begin` in the sent statements; failure on the second leaves the first applied and the error names statement 2; cancel between writes returns partials; `RETURNING` rows are budgeted (a wide RETURNING trips `truncatedBy: "bytes"` as reads do).
-- [ ] `bunx tsc` both programs; Task 1's forward references now resolve.
-- [ ] Commit: `feat(studio): run each confirmed write statement alone`
+- [x] Fake-driver tests: confirmed 2-write document applies both in order, no `begin` in the sent statements; failure on the second leaves the first applied and the error names statement 2; cancel between writes returns partials; `RETURNING` rows are budgeted (a wide RETURNING trips `truncatedBy: "bytes"` as reads do).
+- [x] `bunx tsc` both programs; Task 1's forward references now resolve.
+- [x] Commit: `feat(studio): run each confirmed write statement alone`
 
 ### Task 5: schemaHash — the drift guard
 
@@ -125,8 +125,8 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - Produces: the snapshot cache carries `schemaHash = createHash("md5").update(canonicalJson).digest("hex")` where `canonicalJson` is `JSON.stringify(snapshot)` with stable key order (the snapshot builder already emits stable shapes — assert stability with one test that two builds hash equal). The schema response wire gains the field; the UI reads it (Task 7).
 - `createConfirmation` (Task 3) stores the hash; `takeConfirmation` compares against the CURRENT hash → `"drift"` → `schema_drift` error, nothing executed.
 
-- [ ] Tests: hash is stable across two snapshot builds; token issued under hash A, hash moves to B (mutate the cached snapshot in the test), confirm → `schema_drift` with zero driver sends; the schema route response includes `schemaHash`.
-- [ ] Commit: `feat(studio): refuse a confirmed write when the schema moved`
+- [x] Tests: hash is stable across two snapshot builds; token issued under hash A, hash moves to B (mutate the cached snapshot in the test), confirm → `schema_drift` with zero driver sends; the schema route response includes `schemaHash`.
+- [x] Commit: `feat(studio): refuse a confirmed write when the schema moved`
 
 ### Task 6: Connector — route, journal, readOnly
 
@@ -140,8 +140,8 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - Consumes: Tasks 1-5.
 - The `/database/query` handler passes `confirmationToken` through to the lane (read how the body is parsed today and extend it). The journal record for a run gains `writeCount` (0 for reads) and, for a confirmed run that ends abandoned mid-document, `applied` — the count already applied when the response died. Read the journal's existing shape (`packages/studio/src/server/journal.ts`) and extend minimally; the 499-on-close latch from `a8cfc8a` must keep working unchanged (its test asserts one line per run — keep that green).
 
-- [ ] Route tests: token round-trips to the lane; a confirmed write run's journal line carries `writeCount > 0`; an abandoned confirmed run journals 499 with `applied` set to the partial count; a read run's line is byte-identical to today's (pin it).
-- [ ] Commit: `feat(studio): journal a confirmed write run and its progress`
+- [x] Route tests: token round-trips to the lane; a confirmed write run's journal line carries `writeCount > 0`; an abandoned confirmed run journals 499 with `applied` set to the partial count; a read run's line is byte-identical to today's (pin it).
+- [x] Commit: `feat(studio): journal a confirmed write run and its progress`
 
 ### Task 7: UI — the confirm sheet, history marks, new error copy
 
@@ -158,9 +158,9 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - History: an entry from a write run shows the kinds/tables (`update customers`), stored via the existing `historyFailureCode`/`historyMeta` vocabulary — read `895c973`'s shape and extend, do not fork it.
 - The pending-state deferral (`pending.ts`) applies to the resubmission unchanged.
 
-- [ ] Tests: preview renders kind/tables/sql verbatim; confirm calls the client with the token; `Esc`/dismiss sends nothing; drift copy is exact; a write history entry carries `update customers`-shaped meta and survives a store reload.
-- [ ] Browser verification per the house rule (drive it, measure it): see Task 8's gate — do a local pass anyway for your own iteration.
-- [ ] Commit: `feat(studio): confirm a console write before it runs`
+- [x] Tests: preview renders kind/tables/sql verbatim; confirm calls the client with the token; `Esc`/dismiss sends nothing; drift copy is exact; a write history entry carries `update customers`-shaped meta and survives a store reload.
+- [x] Browser verification per the house rule (drive it, measure it): see Task 8's gate — do a local pass anyway for your own iteration.
+- [x] Commit: `feat(studio): confirm a console write before it runs`
 
 ### Task 8: Real-Postgres pins, spec As-built, gate
 
@@ -169,7 +169,7 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
 - Test: `packages/studio/tests/database-lane.test.ts` (extend, following `89c7003`'s real-pg patterns)
 - Modify: `docs/superpowers/specs/2026-09-14-studio-sql-console-dml-design.md` (Status → Implemented, As-built corrections), `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (console As-built block: DML no longer "not built"; roadmap line), this plan's checkboxes
 
-- [ ] Real-pg: a confirmed `update customers set … where id = … returning *` changes exactly that row and returns it; a two-write document whose second fails leaves the first applied (assert by select); cancel between two `pg_sleep`-free writes returns partials; drift fires when the snapshot is mutated between preview and confirm; a `write` with no `begin` visible in `pg_stat_activity` is NOT asserted (flaky) — assert instead via the fake-driver ordering test from Task 4.
-- [ ] Gate (Docker): full `bun run test` three times, 0 skipped; `bun run check-types`; `oxlint` 0 errors; `oxfmt --check` clean.
-- [ ] Browser gate per the house rule, both themes: sheet opens on a write document, lists the statements, confirm applies and history marks it, `Esc` runs nothing, drift copy on a forced hash change, read-only connector shows `read_only_connector` copy. DOM-measured evidence, verbatim strings, screenshots.
-- [ ] Commit: `test(studio): pin the console's confirmed writes against real postgres`, then `docs(studio): record the dml phase as built`
+- [x] Real-pg: a confirmed `update customers set … where id = … returning *` changes exactly that row and returns it; a two-write document whose second fails leaves the first applied (assert by select); cancel between two `pg_sleep`-free writes returns partials; drift fires when the snapshot is mutated between preview and confirm; a `write` with no `begin` visible in `pg_stat_activity` is NOT asserted (flaky) — assert instead via the fake-driver ordering test from Task 4.
+- [x] Gate (Docker): full `bun run test` three times, 0 skipped; `bun run check-types`; `oxlint` 0 errors; `oxfmt --check` clean.
+- [x] Browser gate per the house rule, both themes: sheet opens on a write document, lists the statements, confirm applies and history marks it, `Esc` runs nothing, drift copy on a forced hash change, read-only connector shows `read_only_connector` copy. DOM-measured evidence, verbatim strings, screenshots.
+- [x] Commit: `test(studio): pin the console's confirmed writes against real postgres`, then `docs(studio): record the dml phase as built`

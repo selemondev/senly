@@ -685,9 +685,10 @@ transaction` or a syntax error's own wording is the only text that makes
   sends can trip the lane's over-max rejection). Counts are estimates until
   asked: the exact count is an on-demand button, not a cost paid on every
   page.
-- **No writes.** The lane is read-only in both senses: inline cell edits and
-  the console's DML are still ahead, and the console's fence is Postgres'
-  own, not a keyword blocklist.
+- **No writes.** The lane was read-only in both senses at this point:
+  inline cell edits are still ahead, the console's DML shipped confirmed
+  on 2026-09-14 (its As-built block follows), and the console's fence is
+  Postgres' own, not a keyword blocklist.
 
 **As built (2026-09-13) — the SQL console.**
 
@@ -749,14 +750,23 @@ statement_timestamp()` _before_ `begin`, which is true exactly when nothing
   `Execution Time:` lines it lost. An answer carrying the bit without the
   cause, from a connector of another release, gets the fact both causes share
   and no prescription, because the wrong guess costs the reader the query
-  twice.
-- **SELECT and EXPLAIN only, this phase.** A statement classified `write` is
-  refused as `write_statement` (403) naming its kind and index, before the
-  transaction opens — and so are a locking read and `SELECT … INTO`, which
-  Postgres would also refuse. The spec's "DML with per-statement
-  confirmation" is a named follow-up phase with its own spec, not a deferred
-  detail of this one. The new codes are `too_many_statements` (400),
-  `write_statement` (403) and `cancelled` (499).
+- **Confirmed DML since 2026-09-14; SELECT and EXPLAIN only before that.**
+  A write-classified statement the parser cannot call DML is refused as
+  `write_statement` (403) naming its kind and index, before anything opens
+  — and so are a locking read and `SELECT … INTO`, which Postgres would
+  also refuse. The spec's "DML with per-statement confirmation" shipped as
+  a per-document one: `INSERT`/`UPDATE`/`DELETE` (with `WITH`,
+  `ON CONFLICT`, `RETURNING`) are never executed on the first ask — the
+  reply is `409 confirmation_required` with a parsed preview and a
+  single-use token bound to the document's sha256 and the served
+  `schemaHash` — and the resubmission carrying the token runs each write
+  statement alone in autocommit while reads keep their `begin read only`
+  segments in document order. Drift, expiry and a read-only connector
+  answer `schema_drift`, `confirmation_expired` (both 409) and
+  `read_only_connector` (403); the codes with the read half are
+  `too_many_statements` (400), `write_statement` (403) and `cancelled`
+  (499). Spec and As-built:
+  `docs/superpowers/specs/2026-09-14-studio-sql-console-dml-design.md`.
 - **Cancel is Postgres' own.** `/cancel` runs `pg_cancel_backend` from a
   second connection; the lane's run map holds an `AbortController` rather
   than a pid, because Postgres reuses backend pids and a surviving entry
@@ -843,16 +853,19 @@ parentRelationship, subplanName, detail, children }`, depth-capped at 256
   `url.pathname`, `outcome` and `status` — and nothing else. The SQL travels
   in a POST body the journal never reads.
 - **Out of this phase, by name**: column statistics, watch mode, inline cell
-  editing (it needs the write path), the EXPLAIN cost gate the table in
-  section E names, the "run in transaction" toggle (a run is already one
-  transaction, and it is not the caller's to widen), and `lock_timeout`. The
-  console bullet above promises "`statement_timeout` + lock timeout set per
-  query"; the run sets only `set local statement_timeout`. Deferred rather
-  than dropped, because `statement_timeout` already bounds a lock wait by the
-  clock — a statement blocked on a lock is cancelled at the same deadline as
-  one blocked on work, so the separate knob changes the error the developer
-  reads, not how long they wait for it. It is worth adding when the write
-  path lands and a blocked `UPDATE` needs to say _why_ it gave up.
+  editing (the write path it needed landed 2026-09-14; the surface is
+  still ahead), the EXPLAIN cost gate the table in section E names, the
+  "run in transaction" toggle (per-statement autocommit is the only write
+  mode, by the DML phase's own ruling), and `lock_timeout`. The console
+  bullet above promises "`statement_timeout` + lock timeout set per
+  query"; a read sets only `set local statement_timeout`, and a write's
+  budget rides a session-scoped `set statement_timeout` a `finally`
+  resets. Deferred rather than dropped, because `statement_timeout`
+  already bounds a lock wait by the clock — a statement blocked on a lock
+  is cancelled at the same deadline as one blocked on work, so the
+  separate knob changes the error the developer reads, not how long they
+  wait for it. Now the write path has landed, it is worth adding when a
+  blocked `UPDATE` needs to say _why_ it gave up.
 - **Driver-side row buffering stays unbounded, by name and by choice.** The
   byte budget above bounds what the connector allocates _on top of_ the
   driver; it does not bound what the driver itself buffers. `fetch forward
@@ -1275,7 +1288,7 @@ see money moving, debug webhooks, tail logs.
 | 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same                                                                                |
 | 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
 | 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
-| 8     | SQL console, read-only (timeouts, statement cap, EXPLAIN tree, history) — DML and cost gate deferred           | same                                                                                |
+| 8     | SQL console (timeouts, statement cap, EXPLAIN tree, history) — DML shipped 2026-09-14; cost gate deferred      | same                                                                                |
 | 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                 |
 | 10    | Repair agent: UI-only defects fixed on a scratch branch, everything else escalates                             | stub agent binary + temp git repo (no model calls)                                  |
 
@@ -1308,20 +1321,26 @@ with create/edit/delete screens. **Phase 8 then shipped read-only**
 read-only transaction the explorer uses, a dialect-aware statement splitter,
 EXPLAIN ANALYZE as a tree, CodeMirror 6 in place of the spec's Monaco, and
 localStorage history and saved queries keyed on the app rather than the
-pairing. DML with per-statement confirmation, the EXPLAIN cost gate, column
-statistics, watch mode and inline cell editing are not built and are named in
-the console's own As-built block above. Phases 3-6 — the rest of the resource
-pages, the event/log tails, and the jobs inspector — are not built, and the
+pairing. **Phase 8's write half shipped 2026-09-14**: DML runs after a
+per-document confirmation — preview, single-use token bound to the document
+and the served schema hash, per-statement autocommit — spec'd and recorded
+as built in
+`docs/superpowers/specs/2026-09-14-studio-sql-console-dml-design.md`. The
+EXPLAIN cost gate, column statistics, watch mode and inline cell editing
+are not built and are named in the console's own As-built block above.
+Phases 3-6 — the rest of the resource pages, the event/log tails, and the
+jobs inspector — are not built, and the
 nav renders them as disabled entries carrying their phase number. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
 
-**Two gaps Phase 3 must not assume closed.** The `schemaHash` drift guard on
-mutating requests (section B) was never built: the string occurs nowhere in
-`packages/studio`, so a shell holding a stale schema and a connector whose
-instance has moved on have nothing to recognise each other by, and the
-cheap "reload Studio" protection the table promises does not exist. And
+**Two gaps Phase 3 must not assume closed — the first since closed.** The
+`schemaHash` drift guard (section B) was not built by the phases above; the
+DML phase shipped it on 2026-09-14 for the console's writes, the mutating
+request Studio actually has: the schema wire carries `schemaHash`, and
+every write confirmation is issued and re-checked against it, so a console
+holding a stale schema cannot confirm a write against one that moved. And
 **`studio:dev` does not reach `audit_logs`**: `actor_type` is a closed
 Postgres enum (`PROVIDER | SYSTEM | API`), and a verified live write left
 `actor_id` empty with `actor_type` = `API`, so Studio's identity exists only
