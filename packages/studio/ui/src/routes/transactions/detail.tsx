@@ -26,7 +26,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { groupLedgerEntries } from "./search";
+import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
 
@@ -83,7 +83,11 @@ export const TransactionDetailPage = (): ReactElement => {
 	return (
 		<div className="domain-detail">
 			<div className="domain-detail__head">
-				<Link to="/transactions" className="domain-detail__back">
+				<Link
+					to="/transactions"
+					search={initialTransactionsSearch}
+					className="domain-detail__back"
+				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Transactions
 				</Link>
