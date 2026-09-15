@@ -134,6 +134,7 @@ export const consoleRunError = (error: Error | null): Error | null => {
 				error.message,
 				error.status,
 				error.preview,
+				error.statements,
 			)
 		: error;
 };
