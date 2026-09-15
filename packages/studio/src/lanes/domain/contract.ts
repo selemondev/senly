@@ -1104,6 +1104,7 @@ export const domainOpSchema = z.enum([
 	"events.get",
 	"webhook_endpoints.list",
 	"webhook_endpoints.get",
+	"webhook_deliveries.list",
 	"webhook_deliveries.get",
 	"webhook_deliveries.retry",
 ]);
