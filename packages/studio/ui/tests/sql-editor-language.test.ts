@@ -62,6 +62,9 @@ const table = (
 
 const SNAPSHOT: SchemaSnapshot = {
 	dialect: "postgres",
+	// Any 32 hex chars: the hash's value is opaque to the editor, which
+	// never reads it — the field only has to satisfy the snapshot type.
+	schemaHash: "0123456789abcdef0123456789abcdef",
 	capturedAt: "2026-09-12T00:00:00.000Z",
 	readOnly: false,
 	tables: [

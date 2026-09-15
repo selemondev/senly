@@ -3,7 +3,12 @@
  * {@link DatabaseErrorCode}; driver failures are translated here so a postgres
  * stack never reaches the wire.
  */
-import type { DatabaseErrorCode, StatementLocation } from "./contract";
+import type {
+	DatabaseErrorCode,
+	StatementLocation,
+	StatementResult,
+	WritePreview,
+} from "./contract";
 
 export class StudioDatabaseError extends Error {
 	readonly code: DatabaseErrorCode;
@@ -13,16 +18,34 @@ export class StudioDatabaseError extends Error {
 	 * instead of the whole document; a lane read never sets it.
 	 */
 	readonly statement: StatementLocation | null;
+	/**
+	 * The preview a `confirmation_required` refusal carries, and no other
+	 * code does: the statements the token it issues would run, so the
+	 * caller can confirm what they wrote rather than a code that says
+	 * "confirm" and shows nothing.
+	 */
+	readonly preview: WritePreview | null;
+	/**
+	 * The results a run that died mid-document leaves behind: every
+	 * statement that had already answered, reads and writes alike, in
+	 * document order. Set only by a confirmed run that stopped partway —
+	 * a refusal before any execution carries nothing.
+	 */
+	readonly statements?: StatementResult[];
 
 	constructor(
 		code: DatabaseErrorCode,
 		message: string,
 		statement: StatementLocation | null = null,
+		preview: WritePreview | null = null,
+		statements?: StatementResult[],
 	) {
 		super(message);
 		this.name = "StudioDatabaseError";
 		this.code = code;
 		this.statement = statement;
+		this.preview = preview;
+		this.statements = statements;
 	}
 }
 
@@ -37,8 +60,19 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	timeout: 504,
 	query_failed: 400,
 	too_many_statements: 400,
+	// Conflict, not bad request: the document is exactly what the lane read,
+	// and its write is one confirmed resubmission away. The expiry-family
+	// codes share it — the answer is state, not a mistake.
+	confirmation_required: 409,
+	confirmation_expired: 409,
+	// The schema the token was issued against is gone; retrying against the
+	// moved one silently is the failure mode the guard exists to prevent.
+	schema_drift: 409,
+	// The connector serves reads only: permission, not conflict.
+	read_only_connector: 403,
 	// Not 400: the request is well-formed and the lane understood it exactly.
-	// It is refused because the console is read-only this phase.
+	// It is refused because the statement is not DML — a database's shape is
+	// not a console decision.
 	write_statement: 403,
 	// nginx's "client closed request". The caller asked for this outcome, so it
 	// is reported rather than dressed up as a server failure.
