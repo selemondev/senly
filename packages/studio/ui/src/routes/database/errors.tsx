@@ -46,9 +46,29 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "Too many statements in one run",
 		body: "The console runs a bounded number of statements per run, so one pasted file cannot hold a connection for minutes. Split the document and run it in parts.",
 	},
+	// The confirm sheet owns this code's normal reply — a preview-carrying
+	// rejection opens the sheet, not the panel (confirm.tsx). This entry is
+	// the fallback for a reply with no preview to show, which is a
+	// connector from another build talking to this page.
+	confirmation_required: {
+		title: "This write needs a confirmation this page cannot show",
+		body: "The document holds a write, so the connector answered with a preview instead of running it. Reload Studio — a page and a connector that agree can show it.",
+	},
+	confirmation_expired: {
+		title: "The confirmation ran out",
+		body: "A confirmation lasts five minutes and works once, so this one is spent. Nothing ran — press Run again and the console re-previews the statements for a fresh one.",
+	},
+	schema_drift: {
+		title: "The schema moved since the preview",
+		body: "The schema changed since the preview — reload the schema, then run it again.",
+	},
+	read_only_connector: {
+		title: "This connector is read-only",
+		body: "The app booted Senly with writes turned off, so the console can read this database and never change it. The statement was refused before anything was sent.",
+	},
 	write_statement: {
-		title: "The console runs SELECT and EXPLAIN only",
-		body: "This statement was refused before anything was sent. The console is read-only this phase, whether or not the statement itself writes — a locking read and a SELECT … INTO are refused here too.",
+		title: "The console runs reads and confirmed writes",
+		body: "This statement is not one of them: DDL, transaction control, locking reads and SELECT … INTO are refused before anything was sent. INSERT, UPDATE and DELETE run after the confirm sheet — a change to the database's shape belongs in a migration, not the console.",
 	},
 	cancelled: {
 		title: "Run cancelled",
@@ -109,7 +129,13 @@ export class ConsoleLaneError extends DatabaseLaneError {}
 export const consoleRunError = (error: Error | null): Error | null => {
 	if (error === null) return null;
 	return error instanceof DatabaseLaneError
-		? new ConsoleLaneError(error.code, error.message, error.status)
+		? new ConsoleLaneError(
+				error.code,
+				error.message,
+				error.status,
+				error.preview,
+				error.statements,
+			)
 		: error;
 };
 
@@ -118,6 +144,14 @@ const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	invalid_query: {
 		title: "The lane refused this query",
 		body: "The connector rejected the run before it reached the database. Its own reason is below.",
+	},
+	// The lane's sentence below is true for the explorer, which only ever
+	// reads. A cancelled console document may hold confirmed writes, and a
+	// write stopped mid-document leaves the statements before it applied —
+	// saying "nothing partial was left behind" there would be a lie.
+	cancelled: {
+		title: "Run cancelled",
+		body: "The run stopped where it stood. Reads roll back with the run's own transaction; write statements that had already applied stay applied — the results and the connector's journal say how far it got.",
 	},
 };
 
@@ -174,13 +208,17 @@ export const DatabaseErrorPanel = ({
 			) : null}
 
 			{/* `write_statement`'s message is the part that names which
-			    statement, and `too_many_statements` names how many were
-			    found, so both show the lane's own sentence too. The console
-			    adds `invalid_query`: there the message is about the
-			    statement the reader just typed, and the copy above has no
-			    filters to send them back to. */}
+		    statement, and `too_many_statements` names how many were
+		    found, so both show the lane's own sentence too. The console
+		    adds `invalid_query`: there the message is about the
+		    statement the reader just typed, and the copy above has no
+		    filters to send them back to. `schema_drift` joins for the
+		    opposite reason: the title can name only one of its two
+		    cases, and the lane's sentence is what says which — a cold
+		    lane never previewed a schema for anything to have moved. */}
 			{code === "query_failed" ||
 			code === "write_statement" ||
+			code === "schema_drift" ||
 			code === "too_many_statements" ||
 			code === null ||
 			(code === "invalid_query" && error instanceof ConsoleLaneError) ? (

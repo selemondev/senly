@@ -6,15 +6,19 @@
  * factory has no readable driver, and that must degrade to a `no_sql_access`
  * response from this lane — never to a connector that refuses to start.
  */
+import { createHash } from "node:crypto";
+
 import { QUERY_RUNS_MAX } from "./contract";
 import type {
 	CancelResult,
+	DatabaseDialect,
 	QueryRequest,
 	QueryResult,
 	RowCount,
 	RowsPage,
 	RowsQuery,
 	SchemaSnapshot,
+	TableMeta,
 } from "./contract";
 import { StudioDatabaseError } from "./errors";
 import { resolveSqlExecutor, STATEMENT_TIMEOUT_MS } from "./executor";
@@ -23,6 +27,7 @@ import { introspectPostgres } from "./introspect";
 import { countRows, readRows } from "./read";
 import type { CountQuery } from "./read";
 import { runQuery } from "./run";
+import type { ConfirmationMap } from "./run";
 
 export type { CountQuery } from "./read";
 
@@ -33,6 +38,48 @@ export type { CountQuery } from "./read";
 export type SenlySchemaTables = {
 	tables?: ReadonlyArray<{ name: string }> | undefined;
 };
+
+/**
+ * The snapshot the lane is serving, paired with the hash bound to it.
+ * Written only by the capture the lane still memoizes, so the hash and the
+ * snapshot it names can never disagree.
+ */
+export type ServedSchema = {
+	snapshot: SchemaSnapshot;
+	schemaHash: string;
+};
+
+/**
+ * The hash of the schema the lane is currently serving. Write confirmations
+ * are issued under this value and re-checked against it, so the provider a
+ * run hands to `runQuery` answers with the one thing drift needs to know:
+ * what `/schema` is answering with right now.
+ *
+ * Throws when no capture has answered yet — a write document run against a
+ * lane nobody has ever asked for a schema, which the console's own flow
+ * cannot produce (its page loads `/schema` before anything runs).
+ */
+export const currentSchemaHash = (served: ServedSchema | null): string => {
+	if (served === null) {
+		throw new Error(
+			"the database lane was asked for a schema hash before it captured a schema",
+		);
+	}
+	return served.schemaHash;
+};
+
+/**
+ * md5 over the snapshot's schema content, which is the part a migration can
+ * move. Two wire fields sit deliberately outside the hash: `capturedAt` is
+ * the wall clock of the pass, and a refresh of an unchanged database is not
+ * drift; `readOnly` is a connector flag whose flip the handshake refuses as
+ * `read_only_connector`, not as schema movement. Key order needs no
+ * canonicalizing pass — this module and `introspectPostgres` assemble the
+ * snapshot from fixed object literals, so `JSON.stringify` walks the same
+ * order on every build.
+ */
+const schemaHashOf = (dialect: DatabaseDialect, tables: TableMeta[]): string =>
+	createHash("md5").update(JSON.stringify({ dialect, tables })).digest("hex");
 
 export type DatabaseLane = {
 	/** The cached snapshot, captured on first use. */
@@ -86,6 +133,15 @@ export const createDatabaseLane = (input: {
 	const running = new Map<string, AbortController>();
 
 	/**
+	 * Write confirmations this lane has issued, keyed by token. Lane-owned,
+	 * not run-owned: the confirm is a second request, so a token must outlive
+	 * the preview that minted it — and never the lane, since a token from a
+	 * dead connector should confirm nothing. `createConfirmation` sweeps the
+	 * expired tail, so the map stays bounded by the TTL window.
+	 */
+	const confirmations: ConfirmationMap = new Map();
+
+	/**
 	 * Runs holding a connection right now, including one past its cancel
 	 * window and still committing. See {@link QUERY_RUNS_MAX}.
 	 */
@@ -93,17 +149,39 @@ export const createDatabaseLane = (input: {
 
 	let captured: Promise<SchemaSnapshot> | null = null;
 
+	/**
+	 * The last capture that answered, with the hash of what it captured.
+	 * `null` until the first one lands: until then the lane is serving no
+	 * schema at all, and there is nothing honest to hash.
+	 */
+	let served: ServedSchema | null = null;
+
 	const capture = (): Promise<SchemaSnapshot> => {
 		const pending = (async () => {
 			const sql = connect();
+			const dialect = sql.dialect;
+			const tables = await introspectPostgres(sql, senlyTables);
 			return {
-				dialect: sql.dialect,
-				tables: await introspectPostgres(sql, senlyTables),
+				dialect,
+				tables,
 				capturedAt: new Date().toISOString(),
 				readOnly: input.readOnly,
-			};
+				schemaHash: schemaHashOf(dialect, tables),
+			} satisfies SchemaSnapshot;
 		})();
 		captured = pending;
+		// Publish the pair only while this is still the memoized capture: a
+		// `refresh` racing an older `schema()` must not let the older pass
+		// overwrite the newer one's snapshot-and-hash pair. The trailing
+		// swallow keeps a failed capture from surfacing twice — the failure
+		// itself travels on `pending`, which every caller awaits.
+		pending
+			.then((snapshot) => {
+				if (captured === pending) {
+					served = { snapshot, schemaHash: snapshot.schemaHash };
+				}
+			})
+			.catch(() => undefined);
 		// A failed capture must not stick: the next request re-introspects
 		// instead of replaying the failure forever.
 		pending.catch(() => {
@@ -163,6 +241,18 @@ export const createDatabaseLane = (input: {
 					request,
 					signal: controller.signal,
 					onUncancellable: release,
+					confirmations,
+					readOnly: input.readOnly,
+					// The hash of the schema the connector is serving right
+					// now — deliberately NOT awaited into existence here: a
+					// run must not pay an introspection pass (five
+					// connections of the app's pool) just to start, and the
+					// console's page always loads `/schema` before anything
+					// runs. A write document against a lane nobody ever
+					// asked for a schema makes the provider throw, which is
+					// the run's signal that there is no served schema to
+					// bind a confirmation to.
+					schemaHashProvider: () => currentSchemaHash(served),
 				});
 			} finally {
 				inFlight -= 1;
@@ -175,13 +265,14 @@ export const createDatabaseLane = (input: {
 			return { cancelled: controller !== undefined };
 		},
 		close: async () => {
-			// A connector shutting down must not leave a statement running on a
-			// connection it is about to release.
+			// A connector shutting down must not leave a statement running on
+			// a connection it is about to release.
 			for (const controller of running.values()) controller.abort();
 			running.clear();
 			const open = executor;
 			executor = null;
 			captured = null;
+			served = null;
 			await open?.close?.();
 		},
 	};
