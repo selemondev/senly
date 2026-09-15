@@ -1,11 +1,6 @@
-import {
-	createRootRoute,
-	createRoute,
-	createRouter,
-	redirect,
-} from "@tanstack/react-router";
+import { createRoute, createRouter, redirect } from "@tanstack/react-router";
 
-import { NuqsAdapter } from "./lib/nuqs-adapter";
+import { rootRoute } from "./router-root";
 import { CustomerDetailPage } from "./routes/customers/detail";
 import { CustomersListPage } from "./routes/customers/list";
 import { customersSearchSchema } from "./routes/customers/search";
@@ -15,23 +10,6 @@ import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
 import { DatabaseTablePage } from "./routes/database/table";
-import { RootLayout } from "./shell/root-layout";
-
-/**
- * `nuqs` owns the search params a single control types or toggles — it does
- * the throttling, the replace-vs-push choice and the clear-on-default that
- * every one of those controls used to hand-roll. Route-level validation stays
- * with TanStack Router, which is still the source of truth for what a URL
- * means; the adapter just lets a control write one key without rebuilding the
- * whole search object.
- */
-const rootRoute = createRootRoute({
-	component: () => (
-		<NuqsAdapter>
-			<RootLayout />
-		</NuqsAdapter>
-	),
-});
 
 // There is no dashboard: the first resource in the nav is the landing
 // surface, so the root path forwards to it rather than holding a page of
