@@ -58,14 +58,20 @@ export const webhooksSearchSchema = z.object({
 	starting_after: z.string().min(1).optional().catch(undefined),
 	/** Enabled/disabled filter; an unknown value self-heals to no filter. */
 	active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
+	/**
+	 * Which webhooks view is on screen — the endpoints table or the live
+	 * delivery queue. A hand-edited or stale value self-heals to the table.
+	 */
+	view: z.enum(["endpoints", "queue"]).catch("endpoints"),
 });
 
 export type WebhooksSearch = z.infer<typeof webhooksSearchSchema>;
 
-/** The search a webhooks link starts from: newest page, no filter. */
+/** The search a webhooks link starts from: the endpoints tab, newest page. */
 export const initialWebhooksSearch: WebhooksSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 	trail: [],
+	view: "endpoints",
 };
 
 /** Turn the validated search into the wire query the lane's list route reads. */
