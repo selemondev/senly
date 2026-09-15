@@ -27,6 +27,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
 
@@ -76,7 +77,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	return (
 		<div className="domain-detail">
 			<div className="domain-detail__head">
-				<Link to="/payment-intents" className="domain-detail__back">
+				<Link
+					to="/payment-intents"
+					search={initialPaymentIntentsSearch}
+					className="domain-detail__back"
+				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Payment intents
 				</Link>
