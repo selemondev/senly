@@ -27,7 +27,7 @@ import type {
 	DeliveryTrigger,
 } from "./contract";
 import { StudioDomainError, toDomainError } from "./errors";
-import { toCustomerSummary } from "./read";
+import { eventTypeFromPayload, toCustomerSummary } from "./read";
 import type { SdkCustomer } from "./read";
 
 /**
@@ -179,6 +179,7 @@ type SdkDelivery = {
 	id: string;
 	endpoint_id: string;
 	event_id: string;
+	payload: Record<string, unknown>;
 	url: string;
 	status: string;
 	attempts: number;
@@ -236,6 +237,7 @@ const deliveryFrom = (value: unknown): DeliverySummary => {
 		id: value.id,
 		endpointId: value.endpoint_id,
 		eventId: value.event_id,
+		eventType: eventTypeFromPayload(value.payload),
 		url: value.url,
 		status: value.status as DeliveryStatus,
 		attempts: value.attempts,
