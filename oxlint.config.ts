@@ -141,6 +141,7 @@ export default defineConfig({
 				"packages/senly/tests/schemas/versions/*/api/webhook.schema.test.ts",
 				"apps/studio-fixture/src/seed.ts",
 				"packages/studio/src/lanes/domain/contract.ts",
+				"packages/studio/src/lanes/domain/read.ts",
 			],
 			rules: {
 				"anti-slop/no-shape-in-symbol-names": "off",

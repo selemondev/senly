@@ -499,13 +499,15 @@ export type TransactionList = z.infer<typeof transactionListSchema>;
 /**
  * An event as the list shows it: what happened, the object it happened
  * to, and how the delivery fan-out is going — counters the detail's
- * Deliveries list backs row by row.
+ * Deliveries list backs row by row. `objectType`/`objectId` are null for
+ * an event that carries no object reference — Senly emits those, and the
+ * grid shows the event alone rather than inventing a blank object.
  */
 export const eventSummarySchema = z.object({
 	id: z.string(),
 	type: z.string(),
-	objectType: z.string(),
-	objectId: z.string(),
+	objectType: z.string().nullable(),
+	objectId: z.string().nullable(),
 	deliveryCount: z.number().int(),
 	lastDeliveryStatus: z.string().nullable(),
 	successfulDeliveries: z.number().int(),
@@ -739,12 +741,14 @@ export type DeliveryFull = z.infer<typeof deliveryFullSchema>;
 /**
  * What `GET …/webhook-deliveries/<id>` answers: the delivery flanked by
  * the event it carries and the endpoint it was sent to — the two rows
- * every link on that page needs.
+ * every link on that page needs. Either flank may be null: the event row
+ * can be gone, and endpoints are soft-deleted while their deliveries
+ * stay — a deleted endpoint must not 404 its own deliveries.
  */
 export const webhookDeliveryDetailSchema = z.object({
 	delivery: deliveryFullSchema,
-	event: eventSummarySchema,
-	endpoint: webhookEndpointSummarySchema,
+	event: eventSummarySchema.nullable(),
+	endpoint: webhookEndpointSummarySchema.nullable(),
 });
 export type WebhookDeliveryDetail = z.infer<typeof webhookDeliveryDetailSchema>;
 
