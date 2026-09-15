@@ -19,7 +19,13 @@ import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
 } from "./contract";
-import type { CustomerDeleted, CustomerSummary } from "./contract";
+import type {
+	CustomerDeleted,
+	CustomerSummary,
+	DeliveryStatus,
+	DeliverySummary,
+	DeliveryTrigger,
+} from "./contract";
 import { StudioDomainError, toDomainError } from "./errors";
 import { toCustomerSummary } from "./read";
 import type { SdkCustomer } from "./read";
@@ -40,6 +46,9 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
+	};
+	webhookDeliveries: {
+		replay: DomainWriteCallable;
 	};
 };
 
@@ -152,5 +161,120 @@ export const deleteCustomer = async (
 		);
 	} catch (error) {
 		throw toDomainError(error, "write_failed");
+	}
+};
+
+/** Unix seconds (what the callable answers) to the wire's ISO 8601 string. */
+const isoFromUnix = (seconds: number): string =>
+	new Date(seconds * 1000).toISOString();
+
+const isoFromUnixOrNull = (seconds: number | null): string | null =>
+	seconds === null ? null : isoFromUnix(seconds);
+
+/**
+ * A delivery as the replay callable answers it: the SDK's snake_case row
+ * with unix-second timestamps, not the wire's camelCase ISO shape.
+ */
+type SdkDelivery = {
+	id: string;
+	endpoint_id: string;
+	event_id: string;
+	url: string;
+	status: string;
+	attempts: number;
+	status_code: number | null;
+	response_time_ms: number | null;
+	delivered_at: number | null;
+	next_retry_at: number | null;
+	trigger: string;
+	created_at: number;
+};
+
+/**
+ * Whether the callable's answer carries every summary field. `status` and
+ * `trigger` are checked as strings only: they are the route's own enum
+ * values, validated by the route that produced them — the guard is for a
+ * route answering something else entirely after an upgrade.
+ */
+const isDelivery = (value: unknown): value is SdkDelivery => {
+	if (typeof value !== "object" || value === null) return false;
+	// SAFETY: a non-null object; every member is optional and `unknown`,
+	// and each read below is checked before `isDelivery` answers true.
+	const row = value as Record<string, unknown>;
+	return (
+		typeof row.id === "string" &&
+		typeof row.endpoint_id === "string" &&
+		typeof row.event_id === "string" &&
+		typeof row.url === "string" &&
+		typeof row.status === "string" &&
+		typeof row.attempts === "number" &&
+		(row.status_code === null || typeof row.status_code === "number") &&
+		(row.response_time_ms === null ||
+			typeof row.response_time_ms === "number") &&
+		(row.delivered_at === null || typeof row.delivered_at === "number") &&
+		(row.next_retry_at === null || typeof row.next_retry_at === "number") &&
+		typeof row.trigger === "string" &&
+		typeof row.created_at === "number"
+	);
+};
+
+/**
+ * The callable answers the value its route already validated against the
+ * version's delivery schema; this maps it to the wire's row — camelCase,
+ * ISO timestamps — in one place, because no read-side mapper runs after a
+ * write. Anything that is not a delivery must not reach the wire as a
+ * half-filled row.
+ */
+const deliveryFrom = (value: unknown): DeliverySummary => {
+	if (!isDelivery(value)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a delivery retry with something that is not a delivery.",
+		);
+	}
+	return {
+		id: value.id,
+		endpointId: value.endpoint_id,
+		eventId: value.event_id,
+		url: value.url,
+		status: value.status as DeliveryStatus,
+		attempts: value.attempts,
+		statusCode: value.status_code,
+		responseTimeMs: value.response_time_ms,
+		deliveredAt: isoFromUnixOrNull(value.delivered_at),
+		nextRetryAt: isoFromUnixOrNull(value.next_retry_at),
+		trigger: value.trigger as DeliveryTrigger,
+		createdAt: isoFromUnix(value.created_at),
+	};
+};
+
+/**
+ * Re-queue one webhook delivery for a manual resend. The row flips back to
+ * `PENDING` with `next_retry_at` now and any pending automatic retry is
+ * NOT cancelled — duplicates are expected, and consumers dedupe on the
+ * event's idempotency key. The id is not pre-validated here, for the same
+ * reason `updateCustomer` does not: the route answers 404 for an id that
+ * resolves to nothing, and one verdict from one place is what keeps studio
+ * and the api saying the same thing.
+ */
+export const retryWebhookDelivery = async (
+	api: DomainWriteCallables,
+	deliveryId: string,
+): Promise<DeliverySummary> => {
+	try {
+		return deliveryFrom(
+			await api.webhookDeliveries.replay({ params: { id: deliveryId } }),
+		);
+	} catch (error) {
+		const failure = toDomainError(error, "write_failed");
+		// `toDomainError` codes every not-found verdict `unknown_customer` —
+		// customers were the whole lane when that mapping was written. This
+		// write's missing row is a delivery, so the verdict is re-coded for
+		// the resource the caller named; the api's own sentence, which is
+		// all the caller can act on, crosses unchanged.
+		if (failure.code === "unknown_customer") {
+			throw new StudioDomainError("unknown_webhook_delivery", failure.message);
+		}
+		throw failure;
 	}
 };
