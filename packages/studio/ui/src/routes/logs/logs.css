@@ -1,0 +1,248 @@
+/*
+ * System -> Logs. The tail is the page: a filter bar and a connection chip
+ * above one scrolling column of rows that fills the shell and follows its own
+ * bottom. Everything here is layout plus reads of the `--senly-*` token layer
+ * with light-theme fallbacks; component styling stays in @senly/ui, and the
+ * level tones are literal for the same reason the domain statuses are — the
+ * token layer carries no warning ramp.
+ */
+
+/* --- connection chip ------------------------------------------------------ */
+
+.log__status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+.log-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 10px;
+	border: 1px solid var(--senly-color-border, #e4e4e9);
+	border-radius: 999px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.log-chip__dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+/* Live is the only state that pulses — a still dot for a settled stream. */
+.log-chip[data-tone="open"] {
+	color: #0d7a45;
+	border-color: rgb(17 133 78 / 24%);
+}
+
+.log-chip[data-tone="open"] .log-chip__dot {
+	animation: log-pulse 1.6s ease-in-out infinite;
+}
+
+.log-chip[data-tone="reconnecting"] {
+	color: #b4321d;
+	border-color: rgb(201 51 31 / 24%);
+}
+
+:where([data-senly-theme="dark"], .dark) .log-chip[data-tone="open"] {
+	color: #4ade80;
+	border-color: rgb(52 199 123 / 28%);
+}
+
+:where([data-senly-theme="dark"], .dark) .log-chip[data-tone="reconnecting"] {
+	color: #f87171;
+	border-color: rgb(248 113 113 / 28%);
+}
+
+@keyframes log-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.3;
+	}
+}
+
+/* --- filter bar ----------------------------------------------------------- */
+
+.log__filters {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.log-level-filter {
+	width: 148px;
+	height: 32px;
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.log-filter {
+	width: 176px;
+	height: 32px;
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+/* Live sits at the far end: the switch that owns the whole tail. */
+.log__live {
+	margin-left: auto;
+}
+
+.log__live-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentColor;
+	opacity: 0.5;
+}
+
+.log__live-dot[data-live="true"] {
+	opacity: 1;
+	animation: log-pulse 1.6s ease-in-out infinite;
+}
+
+/* --- the tail ------------------------------------------------------------- */
+
+/*
+ * The tail fills what the head and filters leave and scrolls inside its own
+ * card; the jump affordance floats over its bottom-right so it never pushes a
+ * row off the screen.
+ */
+.log__tail {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+
+.log__scroll {
+	height: 100%;
+	overflow-y: auto;
+	border: 1px solid var(--senly-color-border, #e4e4e9);
+	border-radius: var(--senly-radius-md, 10px);
+	background: var(--senly-color-card, #fff);
+}
+
+.log-row {
+	border-bottom: 1px solid var(--senly-color-border, #e4e4e9);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.log-row:last-child {
+	border-bottom: none;
+}
+
+/*
+ * One row per line: a fixed time and level, then domain and action sized to
+ * their content, then the message taking the rest and truncating. The marker
+ * is dropped for a caret of our own so the grid columns line up.
+ */
+.log-row__summary {
+	display: grid;
+	grid-template-columns: 132px auto minmax(64px, 132px) minmax(96px, 180px) 1fr;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 12px;
+	cursor: pointer;
+	list-style: none;
+}
+
+.log-row__summary::-webkit-details-marker {
+	display: none;
+}
+
+.log-row__summary:hover {
+	background: var(--senly-color-muted, #f4f4f6);
+}
+
+.log-row__time {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.log-level-badge {
+	justify-self: start;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+}
+
+.log-level-badge[data-tone="warn"] {
+	border-color: rgb(180 120 20 / 28%);
+	background: rgb(180 120 20 / 12%);
+	color: #9a6a12;
+}
+
+.log-level-badge[data-tone="destructive"] {
+	border-color: rgb(201 51 31 / 24%);
+	background: rgb(201 51 31 / 12%);
+	color: #b4321d;
+}
+
+:where([data-senly-theme="dark"], .dark) .log-level-badge[data-tone="warn"] {
+	border-color: rgb(234 179 8 / 30%);
+	background: rgb(234 179 8 / 16%);
+	color: #eab308;
+}
+
+:where([data-senly-theme="dark"], .dark)
+	.log-level-badge[data-tone="destructive"] {
+	border-color: rgb(248 113 113 / 28%);
+	background: rgb(248 113 113 / 16%);
+	color: #f87171;
+}
+
+.log-row__domain {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.log-row__action {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.log-row__message {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The record's own JSON, indented under the row it belongs to. */
+.log-row__json {
+	display: block;
+	margin: 0 12px 10px 24px;
+	padding: 10px 12px;
+	border-radius: var(--senly-radius-sm, 8px);
+	background: var(--senly-color-muted, #f4f4f6);
+	overflow-x: auto;
+	white-space: pre;
+}
+
+.log__jump {
+	position: absolute;
+	right: 14px;
+	bottom: 14px;
+	box-shadow: var(--senly-shadow-md, 0 4px 12px rgb(0 0 0 / 12%));
+}
+
+.log__note {
+	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.log-chip[data-tone="open"] .log-chip__dot,
+	.log__live-dot[data-live="true"] {
+		animation: none;
+	}
+}
