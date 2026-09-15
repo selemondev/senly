@@ -21,6 +21,7 @@ import type {
 	RowsPage,
 	RowsQuery,
 	SchemaSnapshot,
+	StatementResult,
 	WritePreview,
 } from "../../../src/lanes/database/contract";
 import { ConnectorError } from "./connector";
@@ -52,18 +53,27 @@ export class DatabaseLaneError extends Error {
 	 * `undefined`.
 	 */
 	readonly preview: WritePreview | undefined;
+	/**
+	 * The statements that had already answered when a run died
+	 * mid-document — reads and writes, in document order, exactly as they
+	 * would have sat in a whole run's result. Only a console run's death
+	 * carries them; a refusal that executed nothing leaves `undefined`.
+	 */
+	readonly statements: StatementResult[] | undefined;
 
 	constructor(
 		code: DatabaseErrorCode,
 		message: string,
 		status: number,
 		preview?: WritePreview,
+		statements?: StatementResult[],
 	) {
 		super(message);
 		this.name = "DatabaseLaneError";
 		this.code = code;
 		this.status = status;
 		this.preview = preview;
+		this.statements = statements;
 	}
 }
 
@@ -135,6 +145,7 @@ export const createDatabaseClient = (
 				parsed.data.message,
 				response.status,
 				parsed.data.preview,
+				parsed.data.statements,
 			);
 		}
 		throw new ConnectorError(
