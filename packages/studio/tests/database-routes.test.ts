@@ -300,7 +300,11 @@ const stubLane: DatabaseLane = {
 	cancel: async (runId: string) => {
 		laneState.cancelled.push(runId);
 		announce(`cancel ${runId}`);
-		return answer({ cancelled: runId === "run-live0001" });
+		// Not `answer`: a cancel is not the run, and the real lane's cancel
+		// cannot reject — an abandoned failing run still needs its cancel
+		// answered, or the floating call the connector makes on close would
+		// turn into an unhandled rejection.
+		return { cancelled: runId === "run-live0001" };
 	},
 	refresh: async () => answer(SNAPSHOT),
 	close: async () => undefined,
@@ -793,7 +797,18 @@ describe("studio sql console journal", () => {
 		root: string;
 	}> => {
 		const root = await mkdtemp(join(tmpdir(), "studio-console-journal-"));
-		const journal = createRpcJournal({ root });
+		const base = createRpcJournal({ root });
+		// The abandoned-write case's line is written only once its run
+		// settles, so a bare `flush()` can race the record itself; the
+		// announcement gives that case the same wait-on-work every other
+		// case has.
+		const journal: RpcJournal = {
+			record: (entry) => {
+				announce("journal line");
+				base.record(entry);
+			},
+			flush: () => base.flush(),
+		};
 		const token = generatePairingToken();
 		const server = await bootOnFreePort((port) =>
 			startStudioConnector({
@@ -888,6 +903,9 @@ describe("studio sql console journal", () => {
 		await reached("cancel run-jrnl0001");
 		held.resolve();
 		await dropped;
+		// The line is deferred until the run settles, so wait on the record
+		// itself — a bare flush could return before the entry is queued.
+		await reached("journal line");
 		await served.journal.flush();
 
 		const lines = await journalLines(served.root);
@@ -958,10 +976,11 @@ describe("studio sql console journal", () => {
 		);
 	});
 
-	// The write-side counterpart of the abandonment case above: cancelled
-	// mid-document, the line says how much of it the instance had already
-	// kept when it died — the question a read run never raises.
-	it("records how much an abandoned confirmed run had already applied", async () => {
+	// The write-side counterpart of the abandonment case above, on the half
+	// where the client stays connected to receive the error — the cancel
+	// button, Esc: the lane's 499 is answered, and the line says how much
+	// of the document the instance had already kept when the run died.
+	it("records how much a cancelled run it answered for had already applied", async () => {
 		const served = await bootJournaled();
 		laneState.failureError = new StudioDatabaseError(
 			"cancelled",
@@ -1000,6 +1019,67 @@ describe("studio sql console journal", () => {
 			outcome: "error",
 			applied: 1,
 		});
+		expect(lines.join("\n")).not.toContain("update customers");
+	});
+
+	/**
+	 * The half no answer reaches: the client is gone, so the journal line
+	 * is the only record the run will ever get. `close` fires the moment
+	 * the socket dies — mid-run, before the outcome exists — and a line
+	 * latched there would read "applied nothing" even though the instance
+	 * kept the write, which on an irreversible action is the one answer an
+	 * audit trail must not guess at. The hook waits for the run to settle,
+	 * so the 499 carries what was actually applied.
+	 */
+	it("journals the applied count of a run the client abandoned mid-document", async () => {
+		const served = await bootJournaled();
+		const held = Promise.withResolvers<void>();
+		laneState.hold = held.promise;
+		laneState.failureError = new StudioDatabaseError(
+			"cancelled",
+			"the run was cancelled after statement 2 of 2.",
+			null,
+			null,
+			PARTIALS,
+		);
+
+		const controller = new AbortController();
+		const dropped = fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				sql: "select 1 as n;\nupdate customers set name = 'x' where id = 1",
+				runId: "run-applied002",
+			}),
+			signal: controller.signal,
+		}).catch(() => undefined);
+
+		// Abandon mid-document, and release the hold only once the cancel
+		// the abandonment issued has landed — the line has to survive being
+		// latched before the run's outcome exists.
+		await reached("start run-applied002");
+		controller.abort();
+		await reached("cancel run-applied002");
+		held.resolve();
+
+		await dropped;
+		// The deferred record, not the clock: the wait ends when the line is
+		// handed to the journal, and flush settles everything behind it.
+		await reached("journal line");
+		await served.journal.flush();
+
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			status: 499,
+			outcome: "error",
+			applied: 1,
+		});
+		// Counts only, still: the document's text never reaches the line.
 		expect(lines.join("\n")).not.toContain("update customers");
 	});
 });
