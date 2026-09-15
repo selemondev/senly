@@ -514,6 +514,37 @@ describe("system lane streams", () => {
 		harness.emit("close");
 	});
 
+	it("never subscribes to the source when the sentinel write fails first", async () => {
+		const logs = fakeLogSource([record("log-1", "error", "first")]);
+		const route = routeFor(
+			laneRoutes(logs.source, fakeContext().ctx),
+			"logs.stream",
+		);
+		const harness = fakeResponse();
+		// The client vanished between flushHeaders and the sentinel: the very
+		// first write throws, driving finish() before open() would run.
+		let writes = 0;
+		harness.raw.write = () => {
+			writes += 1;
+			if (writes === 1) throw new Error("EPIPE");
+			return true;
+		};
+		const { settlements, settle } = settleRecorder();
+
+		await route.handle(
+			fakeRequest(),
+			harness.response,
+			local(LOGS_STREAM_PATH),
+			null,
+			settle,
+		);
+
+		// No listener leaked onto the process-lifetime source, and the stream
+		// settled exactly once.
+		expect(logs.subscriptions).toHaveLength(0);
+		expect(settlements).toHaveLength(1);
+	});
+
 	it("serializes frames and comments to the sse byte format", () => {
 		expect(serializeFrame({ id: null, event: "log", data: { a: 1 } })).toBe(
 			'event: log\ndata: {"a":1}\n\n',
