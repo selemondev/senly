@@ -31,6 +31,7 @@ const DELIVERY = {
 	id: DELIVERY_ID,
 	endpointId: "we_40010000-000d-4000-8000-0000000f424d",
 	eventId: "evt_40010000-000d-4000-8000-0000000f424d",
+	eventType: "payment_intent.succeeded",
 	url: "https://hooks.example.test/senly",
 	status: "PENDING",
 	attempts: 2,
