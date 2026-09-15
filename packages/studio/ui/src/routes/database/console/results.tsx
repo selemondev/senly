@@ -10,7 +10,6 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
-import { CircleStop } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -24,6 +23,7 @@ import type {
 	DataGridColumn,
 	DataGridSort,
 } from "../../../components/data-grid";
+import { DatabaseLaneError } from "../../../lib/database-client";
 import { DatabaseErrorPanel } from "../errors";
 import { ExplainTree } from "./explain-tree";
 import { explainNodes } from "./explain-view";
@@ -39,23 +39,15 @@ import {
 	truncationNotice,
 } from "./results-view";
 
+// The confirm sheet's statement list, reused under the error panel for the
+// statements a dead run leaves behind: one statement-list surface, styled in
+// one place, so the reader meets the same kind badge and the same sql block
+// before a write runs and after a document dies.
+import "./confirm.css";
 import "./results.css";
 
 /** Rows a skeleton stands in for, matching the explorer's page placeholder. */
 const SKELETON_ROWS = 12;
-
-const CancelButton = ({ onCancel }: { onCancel: () => void }): ReactElement => (
-	<Button
-		variant="outline"
-		size="xs"
-		className="db-console__cancel"
-		title="Stop this run on the connector"
-		onClick={onCancel}
-	>
-		<CircleStop size={12} aria-hidden="true" />
-		Cancel
-	</Button>
-);
 
 /**
  * One tab per statement, and only when there is more than one: a selector
@@ -104,6 +96,50 @@ const StatementStrip = ({
 );
 
 /**
+ * The statements that had already answered when the run died mid-document —
+ * the answer the panel's `cancelled` copy promises. Same three things the
+ * confirm sheet shows before a write runs — kind, targets, exact text —
+ * because "how far did it get" is the same question after the fact. A write
+ * wears the kind the classifier parsed (`update`, not the generic `write`);
+ * a read wears the kind its own results carry and has no targets to name.
+ */
+const PartialStatements = ({
+	statements,
+}: {
+	statements: StatementResult[];
+}): ReactElement => (
+	<ul
+		className="console-confirm__statements"
+		// The results track clips rather than scrolls (`overflow: hidden`,
+		// console.css), and a document can hold up to nine answered
+		// statements before the tenth that died — the list owns its scroll
+		// so the tail stays reachable.
+		style={{ maxHeight: "288px", overflowY: "auto" }}
+	>
+		{statements.map((statement) => (
+			<li className="console-confirm__statement" key={statement.index}>
+				<div className="console-confirm__statement-head">
+					<span
+						className="console-confirm__kind"
+						data-kind={statement.write?.kind ?? statement.kind}
+					>
+						{statement.write?.kind ?? statement.kind}
+					</span>
+					{statement.write === undefined ? null : (
+						<span className="console-confirm__tables">
+							{statement.write.tables.join(", ")}
+						</span>
+					)}
+				</div>
+				<pre className="console-confirm__sql">
+					<code>{statement.sql}</code>
+				</pre>
+			</li>
+		))}
+	</ul>
+);
+
+/**
  * The telemetry row the spec calls the results bar. The display idiom is the
  * explorer toolbar's, classes included: 12px tabular monospace in the muted
  * foreground (database.css:385-398).
@@ -114,16 +150,12 @@ const ResultsBar = ({
 	totalMs,
 	statementCount,
 	exportable,
-	running,
-	onCancel,
 }: {
 	statement: StatementResult;
 	rows: StatementResult["rows"];
 	totalMs: number;
 	statementCount: number;
 	exportable: boolean;
-	running: boolean;
-	onCancel: () => void;
 }): ReactElement => {
 	const badge = truncationBadge(statement);
 	return (
@@ -136,8 +168,6 @@ const ResultsBar = ({
 			)}
 
 			<div className="db-toolbar__spacer" />
-
-			{running ? <CancelButton onCancel={onCancel} /> : null}
 
 			{/* The rows handed over are the ones on screen, client sort included,
 			    so the file matches what the reader is looking at. */}
@@ -239,14 +269,12 @@ export type QueryResultsProps = {
 	 */
 	error: Error | null;
 	running: boolean;
-	onCancel: () => void;
 };
 
 export const QueryResults = ({
 	result,
 	error,
 	running,
-	onCancel,
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
@@ -293,9 +321,19 @@ export const QueryResults = ({
 	}, [statement, sort, sortedAt]);
 
 	if (error !== null) {
+		// A run that died mid-document carries the statements that had
+		// already answered on the rejection itself, reads and writes in
+		// document order; the panel's copy for `cancelled` promises them,
+		// and every other mid-document death gets the same answer.
+		const partials =
+			error instanceof DatabaseLaneError ? error.statements : undefined;
 		return (
 			<div className="db-console__results">
-				<DatabaseErrorPanel error={error} />
+				<DatabaseErrorPanel error={error}>
+					{partials === undefined || partials.length === 0 ? null : (
+						<PartialStatements statements={partials} />
+					)}
+				</DatabaseErrorPanel>
 			</div>
 		);
 	}
@@ -304,17 +342,11 @@ export const QueryResults = ({
 		return (
 			<div className="db-console__results">
 				{running ? (
-					<>
-						<div className="db-toolbar db-console__bar">
-							<div className="db-toolbar__spacer" />
-							<CancelButton onCancel={onCancel} />
-						</div>
-						<div className="db-console__skeleton" aria-busy="true">
-							{Array.from({ length: SKELETON_ROWS }, (_unused, row) => (
-								<Skeleton key={row} className="db-console__skeleton-row" />
-							))}
-						</div>
-					</>
+					<div className="db-console__skeleton" aria-busy="true">
+						{Array.from({ length: SKELETON_ROWS }, (_unused, row) => (
+							<Skeleton key={row} className="db-console__skeleton-row" />
+						))}
+					</div>
 				) : (
 					<p className="db-console__idle">
 						{result === null
@@ -345,8 +377,6 @@ export const QueryResults = ({
 				// shown disabled rather than hidden — a missing control reads
 				// as an oversight, a disabled one as a decision.
 				exportable={plan === null && statement.columns.length > 0}
-				running={running}
-				onCancel={onCancel}
 			/>
 			<StatementPanel
 				statement={statement}

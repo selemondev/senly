@@ -1,0 +1,72 @@
+/*
+ * The confirm sheet: the save dialog's shell (`.senly-dialog` from
+ * @senly/ui) with a statement list the save dialog never has. Every colour
+ * is a token reference carrying its light default, so the sheet paints in
+ * both themes without a second rule set.
+ */
+
+/* Wide enough that a statement's text is read, not scrolled. */
+.console-confirm {
+	max-width: 36rem;
+}
+
+.console-confirm__statements {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.console-confirm__statement {
+	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-radius: var(--senly-radius-control, 0.375rem);
+	overflow: hidden;
+}
+
+.console-confirm__statement-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 6px 10px;
+	background-color: var(--senly-color-muted, #f0f0f2);
+}
+
+/*
+ * The kind word reads as a keyword out of the editor's own code palette
+ * (`code-palette.css`): the same word the reader typed, the same colour it
+ * has in the editor, on a quiet chip.
+ */
+.console-confirm__kind {
+	color: var(--senly-code-keyword, #a626a4);
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+}
+
+.console-confirm__tables {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	overflow-wrap: anywhere;
+}
+
+/*
+ * `pre` rather than a wrapping block: a confirmation is of exact text, and
+ * a soft-wrapped statement is a different statement to the eye. The block
+ * scrolls instead; the newline the reader typed is the newline they see.
+ */
+.console-confirm__sql {
+	margin: 0;
+	padding: 8px 10px;
+	overflow-x: auto;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+.console-confirm__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 16px;
+}
