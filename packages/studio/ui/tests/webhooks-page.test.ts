@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { DeliverySummary } from "../../src/lanes/domain/contract";
+import { cutToWindow, responseCodeTone } from "../src/routes/webhooks/queue";
 import {
 	endpointDeliveriesSearchSchema,
 	hostOf,
@@ -18,6 +20,7 @@ describe("webhookEndpointQueryFromSearch", () => {
 				limit: 50,
 				trail: [CURSOR],
 				ending_before: CURSOR,
+				view: "endpoints",
 			}),
 		).toMatchObject({ limit: 50, endingBefore: CURSOR });
 	});
@@ -58,6 +61,7 @@ describe("webhooksSearchSchema", () => {
 			active: true,
 			ending_before: CURSOR,
 			trail: [CURSOR],
+			view: "endpoints",
 		});
 	});
 
@@ -68,7 +72,15 @@ describe("webhooksSearchSchema", () => {
 				active: "weird",
 				trail: 7,
 			}),
-		).toEqual({ limit: 25, trail: [] });
+		).toEqual({ limit: 25, trail: [], view: "endpoints" });
+	});
+
+	it("keeps a real view and heals an unknown one to the endpoints tab", () => {
+		expect(webhooksSearchSchema.parse({ view: "queue" }).view).toBe("queue");
+		expect(webhooksSearchSchema.parse({ view: "bogus" }).view).toBe(
+			"endpoints",
+		);
+		expect(webhooksSearchSchema.parse({}).view).toBe("endpoints");
 	});
 });
 
@@ -99,5 +111,63 @@ describe("hostOf", () => {
 
 	it("shows an unparseable url verbatim rather than dropping it", () => {
 		expect(hostOf("not a url")).toBe("not a url");
+	});
+});
+
+/** A delivery summary with only its window-relevant fields varied. */
+const delivery = (createdAt: string): DeliverySummary => ({
+	id: DELIVERY,
+	endpointId: "we_40060000-0000-4000-8000-0000000493e0",
+	eventId: "evt_40050000-0000-4000-8000-000000030d40",
+	eventType: null,
+	url: "https://example.test/webhooks",
+	status: "SUCCEEDED",
+	attempts: 1,
+	statusCode: 200,
+	responseTimeMs: 24,
+	deliveredAt: null,
+	nextRetryAt: null,
+	trigger: "SYSTEM",
+	createdAt,
+});
+
+describe("cutToWindow", () => {
+	const NOW = Date.parse("2026-09-15T12:00:00.000Z");
+	const DAY = 24 * 60 * 60 * 1000;
+
+	it("keeps rows inside the window and drops older ones", () => {
+		const fresh = delivery(new Date(NOW - 60_000).toISOString());
+		const edge = delivery(new Date(NOW - DAY + 1_000).toISOString());
+		const stale = delivery(new Date(NOW - DAY - 1_000).toISOString());
+		const cut = cutToWindow([fresh, edge, stale], NOW, DAY);
+		expect(cut.rows).toEqual([fresh, edge]);
+		expect(cut.capped).toBe(false);
+	});
+
+	it("caps only when a full page is entirely in the window", () => {
+		const iso = new Date(NOW - 60_000).toISOString();
+		const full = Array.from({ length: 100 }, () => delivery(iso));
+		expect(cutToWindow(full, NOW, DAY).capped).toBe(true);
+
+		const partial = full.slice();
+		partial[0] = delivery(new Date(NOW - DAY - 1_000).toISOString());
+		const cut = cutToWindow(partial, NOW, DAY);
+		expect(cut.rows).toHaveLength(99);
+		expect(cut.capped).toBe(false);
+	});
+
+	it("does not cap a page shorter than the fetch limit", () => {
+		const iso = new Date(NOW - 60_000).toISOString();
+		const short = Array.from({ length: 10 }, () => delivery(iso));
+		expect(cutToWindow(short, NOW, DAY).capped).toBe(false);
+	});
+});
+
+describe("responseCodeTone", () => {
+	it("colours a delivery by its last response code", () => {
+		expect(responseCodeTone(200)).toBe("positive");
+		expect(responseCodeTone(404)).toBe("negative");
+		expect(responseCodeTone(500)).toBe("negative");
+		expect(responseCodeTone(null)).toBe("neutral");
 	});
 });
