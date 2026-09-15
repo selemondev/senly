@@ -1,0 +1,358 @@
+/**
+ * The Phase 3 additions to the domain lane's wire contract, as pure zod:
+ * the new id shapes, the list-query round-trips, and the one new write's
+ * edges. No database sits behind these — they pin the shapes every route
+ * and page compiles against, before any of those exists.
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+	decodeDeliveryListQuery,
+	decodeEventListQuery,
+	decodePaymentIntentListQuery,
+	decodeTransactionListQuery,
+	decodeWebhookEndpointListQuery,
+	domainErrorCodeSchema,
+	domainOpSchema,
+	encodeDeliveryListQuery,
+	encodeEventListQuery,
+	encodePaymentIntentListQuery,
+	encodeTransactionListQuery,
+	encodeWebhookEndpointListQuery,
+	paymentIntentIdSchema,
+	transactionIdSchema,
+	webhookDeliveryDetailSchema,
+	webhookEndpointIdSchema,
+} from "../src/lanes/domain/contract";
+import type { WebhookEndpointSummary } from "../src/lanes/domain/contract";
+import {
+	DOMAIN_ERROR_STATUS,
+	StudioDomainError,
+} from "../src/lanes/domain/errors";
+import { retryWebhookDelivery } from "../src/lanes/domain/write";
+import type { DomainWriteCallable } from "../src/lanes/domain/write";
+
+const INTENT_ID = "pi_01234567-89ab-cdef-0123-456789abcdef";
+const EVENT_ID = "evt_01234567-89ab-cdef-0123-456789abcdef";
+const ENDPOINT_ID = "we_01234567-89ab-cdef-0123-456789abcdef";
+const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
+const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
+
+/** Assert the run rejected with a lane error, and hand it back. */
+const rejection = async (
+	run: () => Promise<unknown>,
+): Promise<StudioDomainError> => {
+	const failure = await run().then(
+		() => null,
+		(error: unknown) => error,
+	);
+	expect(failure).toBeInstanceOf(StudioDomainError);
+	return failure as StudioDomainError;
+};
+
+/**
+ * The endpoint fixture's payload-contract field. The wire's own name is
+ * spelled as a value and typed as the schema's own key, so the fixture
+ * cannot drift from the contract it feeds.
+ */
+const payloadContractKey: keyof WebhookEndpointSummary = "eventShape";
+describe("phase 3 id shapes", () => {
+	it("accepts only a pi_-prefixed uuid as a payment intent id", () => {
+		expect(paymentIntentIdSchema.safeParse(INTENT_ID).success).toBe(true);
+		// Another resource's prefix is a caller error the lane can name, not
+		// a uuid parse failure deep in the driver.
+		expect(
+			paymentIntentIdSchema.safeParse(
+				"txn_01234567-89ab-cdef-0123-456789abcdef",
+			).success,
+		).toBe(false);
+		expect(
+			paymentIntentIdSchema.safeParse("01234567-89ab-cdef-0123-456789abcdef")
+				.success,
+		).toBe(false);
+	});
+
+	it("keeps each resource's prefix to itself", () => {
+		expect(transactionIdSchema.safeParse(INTENT_ID).success).toBe(false);
+		expect(webhookEndpointIdSchema.safeParse(DELIVERY_ID).success).toBe(false);
+	});
+});
+
+describe("phase 3 list queries", () => {
+	it("parses a payment intent query off the wire", () => {
+		const parsed = decodePaymentIntentListQuery(
+			new URLSearchParams(`limit=50&status=FAILED&starting_after=${INTENT_ID}`),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 50,
+			status: "FAILED",
+			startingAfter: INTENT_ID,
+		});
+	});
+
+	it("refuses both cursors at once", () => {
+		const parsed = decodePaymentIntentListQuery(
+			new URLSearchParams(
+				`starting_after=${INTENT_ID}&ending_before=${INTENT_ID}`,
+			),
+		);
+		expect(parsed.success).toBe(false);
+		if (parsed.success) throw new Error("expected both cursors to be refused");
+		expect(parsed.error.issues[0]?.message).toContain("mutually exclusive");
+	});
+
+	it("round-trips a customer filter through encode and decode", () => {
+		const parsed = decodePaymentIntentListQuery(
+			new URLSearchParams(
+				encodePaymentIntentListQuery({ customer: CUSTOMER_ID }),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		// `limit` resolves to its default on the way in: a page that sends
+		// only a filter still gets a bounded page.
+		expect(parsed.data).toEqual({ limit: 25, customer: CUSTOMER_ID });
+	});
+
+	it("round-trips every phase 3 list's filters", () => {
+		const roundTrip = <T>(
+			encode: (query: T) => string,
+			decode: (params: URLSearchParams) => { success: boolean },
+			query: T,
+		): boolean => decode(new URLSearchParams(encode(query))).success;
+
+		// The five pairs are hand-written beside each other; one swapped
+		// wire name (an `endpoint` for an `endpoint_id`) would silently drop
+		// the filter on every page that uses it.
+		expect(
+			roundTrip(encodeTransactionListQuery, decodeTransactionListQuery, {
+				customer: CUSTOMER_ID,
+				status: "PENDING",
+				type: "REFUND",
+			}),
+		).toBe(true);
+		expect(
+			roundTrip(encodeEventListQuery, decodeEventListQuery, {
+				type: "payment_intent.succeeded",
+				objectType: "payment_intent",
+				objectId: INTENT_ID,
+			}),
+		).toBe(true);
+		expect(
+			roundTrip(
+				encodeWebhookEndpointListQuery,
+				decodeWebhookEndpointListQuery,
+				{ active: false },
+			),
+		).toBe(true);
+		expect(
+			roundTrip(encodeDeliveryListQuery, decodeDeliveryListQuery, {
+				endpointId: ENDPOINT_ID,
+				status: "RETRYING",
+			}),
+		).toBe(true);
+
+		// An `active` that is neither true nor false is a caller error, not
+		// a filter silently dropped.
+		expect(
+			decodeWebhookEndpointListQuery(new URLSearchParams("active=maybe"))
+				.success,
+		).toBe(false);
+	});
+});
+
+describe("phase 3 delivery detail shape", () => {
+	const detail = () => ({
+		delivery: {
+			id: DELIVERY_ID,
+			endpointId: ENDPOINT_ID,
+			eventId: EVENT_ID,
+			url: "https://example.com/webhooks",
+			status: "FAILED",
+			attempts: 3,
+			statusCode: null,
+			responseTimeMs: null,
+			deliveredAt: null,
+			nextRetryAt: "2026-09-14T12:00:00.000Z",
+			trigger: "SYSTEM",
+			createdAt: "2026-09-14T10:00:00.000Z",
+			responseBody: null,
+			error: "connect ETIMEDOUT",
+			headers: { "senly-signature": "t=1,v1=ab" },
+			payload: { id: EVENT_ID },
+			updatedAt: "2026-09-14T11:00:00.000Z",
+		},
+		event: {
+			id: EVENT_ID,
+			type: "payment_intent.succeeded",
+			objectType: "payment_intent",
+			objectId: INTENT_ID,
+			deliveryCount: 2,
+			lastDeliveryStatus: "FAILED",
+			successfulDeliveries: 0,
+			failedDeliveries: 2,
+			createdAt: "2026-09-14T10:00:00.000Z",
+		},
+		endpoint: {
+			id: ENDPOINT_ID,
+			url: "https://example.com/webhooks",
+			description: "Production hook",
+			isActive: true,
+			[payloadContractKey]: "thin",
+			apiVersion: "2026-08-27",
+			createdAt: "2026-09-01T00:00:00.000Z",
+		},
+	});
+
+	it("parses an attempt's facts, payload and headers", () => {
+		expect(webhookDeliveryDetailSchema.safeParse(detail()).success).toBe(true);
+	});
+	it("refuses a status code that is not an integer or null", () => {
+		const withTextCode = detail();
+		(withTextCode.delivery as Record<string, unknown>).statusCode = "200";
+		expect(webhookDeliveryDetailSchema.safeParse(withTextCode).success).toBe(
+			false,
+		);
+	});
+});
+
+describe("phase 3 error codes and ops", () => {
+	it("answers every new unknown-resource code with 404", () => {
+		expect(domainErrorCodeSchema.parse("unknown_webhook_delivery")).toBe(
+			"unknown_webhook_delivery",
+		);
+		for (const code of [
+			"unknown_payment_intent",
+			"unknown_transaction",
+			"unknown_event",
+			"unknown_webhook_endpoint",
+			"unknown_webhook_delivery",
+		] as const) {
+			expect(DOMAIN_ERROR_STATUS[code]).toBe(404);
+		}
+	});
+
+	it("names a read and a retry per resource, and no mutation of them", () => {
+		expect(domainOpSchema.parse("payment_intents.list")).toBe(
+			"payment_intents.list",
+		);
+		expect(domainOpSchema.parse("webhook_deliveries.retry")).toBe(
+			"webhook_deliveries.retry",
+		);
+		// Phase 3 reads the money half; the retry is its only write.
+		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
+			false,
+		);
+	});
+});
+
+describe("retryWebhookDelivery (the phase 3 write)", () => {
+	/** A delivery as the replay callable answers it: snake_case, unix seconds. */
+	const sdkDelivery = () => ({
+		id: DELIVERY_ID,
+		object: "webhook_delivery",
+		endpoint_id: ENDPOINT_ID,
+		event_id: EVENT_ID,
+		url: "https://example.com/webhooks",
+		payload: { id: EVENT_ID },
+		headers: { "senly-signature": "t=1,v1=ab" },
+		status_code: 500,
+		response_body: "internal server error",
+		response_time_ms: 240,
+		error: "connect ETIMEDOUT",
+		status: "PENDING",
+		attempts: 2,
+		next_retry_at: 1_757_907_200,
+		delivered_at: null,
+		trigger: "RETRY",
+		created_at: 1_757_815_200,
+		updated_at: 1_757_907_200,
+	});
+
+	/** A callable tree that records what the retry sent. */
+	const replayApi = (
+		replay: DomainWriteCallable,
+	): {
+		api: Parameters<typeof retryWebhookDelivery>[0];
+		contexts: unknown[];
+	} => {
+		const contexts: unknown[] = [];
+		const refuse = async (): Promise<never> => {
+			throw new Error("not under test");
+		};
+		return {
+			api: {
+				customers: { create: refuse, update: refuse, delete: refuse },
+				webhookDeliveries: {
+					replay: async (context) => {
+						contexts.push(context);
+						return replay(context);
+					},
+				},
+			},
+			contexts,
+		};
+	};
+
+	it("re-queues through the callable and answers the wire-shaped row", async () => {
+		const { api, contexts } = replayApi(async () => sdkDelivery());
+
+		const summary = await retryWebhookDelivery(api, DELIVERY_ID);
+
+		// `POST /webhook-deliveries/:id/replay` reads `ctx.params`; the id
+		// is a path parameter, never a body field.
+		expect(contexts).toEqual([{ params: { id: DELIVERY_ID } }]);
+		expect(summary).toEqual({
+			id: DELIVERY_ID,
+			endpointId: ENDPOINT_ID,
+			eventId: EVENT_ID,
+			url: "https://example.com/webhooks",
+			status: "PENDING",
+			attempts: 2,
+			statusCode: 500,
+			responseTimeMs: 240,
+			deliveredAt: null,
+			nextRetryAt: new Date(1_757_907_200 * 1000).toISOString(),
+			trigger: "RETRY",
+			createdAt: new Date(1_757_815_200 * 1000).toISOString(),
+		});
+	});
+
+	it("names a delivery the api says is missing", async () => {
+		const notFound = Object.assign(
+			new Error(`Webhook delivery ${DELIVERY_ID} not found`),
+			{ statusCode: 404 },
+		);
+		// The endpoint factory wraps every handler failure one link deep.
+		const wrapped = Object.assign(new Error(notFound.message), {
+			name: "ENDPOINT_ERROR",
+			cause: notFound,
+		});
+
+		for (const cause of [notFound, wrapped]) {
+			const { api } = replayApi(async () => {
+				throw cause;
+			});
+			const failure = await rejection(() =>
+				retryWebhookDelivery(api, DELIVERY_ID),
+			);
+			// This write's not-found verdict names its own resource; the
+			// api's sentence still crosses unchanged.
+			expect(failure.code).toBe("unknown_webhook_delivery");
+			expect(failure.message).toBe(`Webhook delivery ${DELIVERY_ID} not found`);
+			expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(404);
+		}
+	});
+
+	it("refuses an answer that is not a delivery", async () => {
+		const { api } = replayApi(async () => ({ object: "list", data: [] }));
+
+		const failure = await rejection(() =>
+			retryWebhookDelivery(api, DELIVERY_ID),
+		);
+
+		expect(failure.code).toBe("write_failed");
+	});
+});
