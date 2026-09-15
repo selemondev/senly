@@ -366,6 +366,95 @@ describe("which surface owns a confirmation_required rejection", () => {
 	});
 });
 
+/**
+ * What a three-statement document had already answered when its third
+ * statement died mid-run: one applied write, one answered read, document
+ * order kept — exactly what the lane sends on the error body.
+ */
+const PARTIALS: StatementResult[] = [
+	{
+		index: 0,
+		startLine: 1,
+		endLine: 1,
+		sql: "update customers\nset tier = 'gold'\nwhere id = 1",
+		kind: "write",
+		write: { kind: "update", tables: ["customers"], applied: 1 },
+		columns: [],
+		rows: [],
+		rowCount: 0,
+		truncated: false,
+		tookMs: 9,
+	},
+	{
+		index: 1,
+		startLine: 3,
+		endLine: 3,
+		sql: "select id from customers where tier = 'gold'",
+		kind: "rows",
+		columns: ["id"],
+		rows: [[1]],
+		rowCount: 1,
+		truncated: false,
+		tookMs: 2,
+	},
+];
+
+describe("QueryResults, when a run died mid-document", () => {
+	// The cancelled copy promises "the results and the connector's journal
+	// say how far it got"; this list is the results it means, on the only
+	// surface a run has. Without it the sentence points at nothing.
+	it("lists the statements that had already answered, verbatim", () => {
+		const markup = surface(
+			new DatabaseLaneError(
+				"cancelled",
+				"cancelled before statement 3 of 3",
+				499,
+				undefined,
+				PARTIALS,
+			),
+		).replaceAll("&#x27;", "'");
+
+		expect(markup).toContain("Run cancelled");
+		expect(markup).toContain(
+			"write statements that had already applied stay applied",
+		);
+		// The exact text, newline and apostrophe included: the reader
+		// recognises how far it got by the statements they typed.
+		expect(markup).toContain("update customers\nset tier = 'gold'");
+		expect(markup).toContain("select id from customers where tier = 'gold'");
+	});
+
+	// A write wears the kind the classifier parsed and the tables it
+	// targeted — the same badge-and-targets head the confirm sheet shows
+	// before a write runs — while a read wears the kind its own results
+	// carry and names no table.
+	it("badges a write by its kind and targets, a read by its kind alone", () => {
+		const markup = surface(
+			new DatabaseLaneError("cancelled", "stopped", 499, undefined, PARTIALS),
+		);
+
+		expect(markup).toContain('data-kind="update"');
+		expect(markup).toContain('data-kind="rows"');
+		expect(markup).toContain("customers");
+	});
+
+	// A cancel that landed before the first statement answered carries no
+	// statements, and so does every refusal that executed nothing: the
+	// copy's promise is about results, and there are none to show.
+	it("keeps the sentence alone when nothing had answered", () => {
+		const markup = surface(
+			new DatabaseLaneError(
+				"cancelled",
+				"cancelled before statement 1 of 2",
+				499,
+			),
+		);
+
+		expect(markup).toContain("Run cancelled");
+		expect(markup).not.toContain("console-confirm__sql");
+	});
+});
+
 describe("QueryResults, when the confirm handshake named a code", () => {
 	it("says the schema moved, in the sentence that names the fix", () => {
 		const markup = surface(
@@ -491,5 +580,46 @@ describe("the client's confirm round trip", () => {
 			sql: WRITE_SQL,
 			confirmationToken: PREVIEW.token,
 		});
+	});
+});
+
+describe("the client's cancelled round trip", () => {
+	// The lane sends the partial statements on the error body for every
+	// mid-document death; the client is where they were dropped, and the
+	// console's re-wrap is where they must survive to reach the panel.
+	it("keeps the statements the death carried on the rejection", async () => {
+		const original = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(
+				JSON.stringify({
+					code: "cancelled",
+					message: "cancelled before statement 3 of 3",
+					statements: PARTIALS,
+				}),
+				{ status: 499, headers: { "content-type": "application/json" } },
+			)) as typeof fetch;
+		try {
+			await createDatabaseClient(
+				{
+					id: "4983:pairing",
+					baseUrl: "http://127.0.0.1:4983",
+					target: "http://127.0.0.1:4983",
+					handshake: () => Promise.reject(new Error("not used")),
+				},
+				{ token: "t".repeat(43), port: 4983 },
+			).runQuery({ sql: WRITE_SQL, runId: "run-die-0001" });
+			expect.unreachable();
+		} catch (error) {
+			const lane = error as DatabaseLaneError;
+			expect(lane).toBeInstanceOf(DatabaseLaneError);
+			expect(lane.code).toBe("cancelled");
+			// Parsed off the wire, so a new object with the same statements.
+			expect(lane.statements).toEqual(PARTIALS);
+			const wrapped = consoleRunError(error as Error) as DatabaseLaneError;
+			expect(wrapped).toBeInstanceOf(DatabaseLaneError);
+			expect(wrapped.statements).toEqual(PARTIALS);
+		} finally {
+			globalThis.fetch = original;
+		}
 	});
 });
