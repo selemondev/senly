@@ -3,6 +3,7 @@ import { createDomainLane, domainRoutes } from "../lanes/domain";
 import type { DomainWriteCallables } from "../lanes/domain";
 import { createReferenceLane } from "../lanes/reference";
 import type { ReferenceContext } from "../lanes/reference";
+import { createSystemLane } from "../lanes/system";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
@@ -234,12 +235,27 @@ export const launchStudio = async (input: {
 	// inspected, not to the studio package.
 	const journal = createRpcJournal({ root: input.cwd });
 
+	// Same reasoning for the system lane: its events tail reads the booted
+	// context's runtime-event bus (its logs tail reads the logger's
+	// module-level stream, which needs no context), so an instance whose
+	// context never resolves still gets a connector whose every other route
+	// works — the tail degrades to `no_context` on its own route.
+	const system = createSystemLane({
+		ctxPromise:
+			instance.$context ??
+			Promise.reject(
+				new StudioInstanceError(
+					`"${resolved.path}" exports a senly instance without a \`$context\`, so its runtime events cannot be streamed.`,
+				),
+			),
+	});
 	const server = await startStudioConnector({
 		port,
 		token,
 		handshake,
 		database,
 		reference,
+		system,
 		domain: domainRoutes(domainLane),
 		journal,
 	});

@@ -23,21 +23,21 @@ import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
-import { useCustomer } from "../../lib/queries";
-import { useConnection } from "../../shell/connection";
-import { encodeFilter, initialTableSearch } from "../database/search";
-import { useDomainClient } from "./client";
-
-import "./domain.css";
-import { DomainErrorPanel } from "./errors";
 import {
-	customerName,
 	formatDate,
 	formatDateTime,
 	formatMoney,
 	orDash,
 	statusTone,
-} from "./format";
+} from "../../lib/domain-format";
+import { useCustomer } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
+import { encodeFilter, initialTableSearch } from "../database/search";
+import { useDomainClient } from "./client";
+
+import "../domain.css";
+import { DomainErrorPanel } from "./errors";
+import { customerName } from "./format";
 import { initialCustomersSearch } from "./search";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
@@ -49,7 +49,12 @@ const SKELETON_ROWS = 3;
 /** How long a copy confirmation stays on screen. */
 const COPIED_MS = 1600;
 
-const RELATED_TITLES = ["Subscriptions", "Payment intents", "Invoices"];
+const RELATED_TITLES = [
+	"Subscriptions",
+	"Payment intents",
+	"Transactions",
+	"Invoices",
+];
 
 /**
  * Headers whose column carries money, and so is right-aligned: a reader
@@ -65,6 +70,26 @@ const AMOUNT_HEADERS = ["Amount", "Total", "Amount due"];
 const physicalId = (id: string): string => {
 	const underscore = id.indexOf("_");
 	return underscore === -1 ? id : id.slice(underscore + 1);
+};
+
+/**
+ * Where a related record's id points. Payment intents and transactions have
+ * their own screens as of Phase 3, so those ids navigate straight to the page;
+ * subscriptions and invoices do not yet (Phase 5), so their ids still deep-link
+ * into the database explorer, filtered to the one physical row.
+ */
+export type RelatedTarget =
+	| { kind: "route"; to: "/payment-intents/$id" | "/transactions/$id" }
+	| { kind: "explorer"; table: string; rowId: string };
+
+export const relatedTarget = (table: string, id: string): RelatedTarget => {
+	if (table === "payment_intents") {
+		return { kind: "route", to: "/payment-intents/$id" };
+	}
+	if (table === "transactions") {
+		return { kind: "route", to: "/transactions/$id" };
+	}
+	return { kind: "explorer", table, rowId: physicalId(id) };
 };
 
 /**
@@ -122,10 +147,11 @@ const useCopy = (): [boolean, (value: string) => void] => {
 };
 
 /**
- * A related record has no screen of its own yet, so its id links into the
- * database explorer filtered to that one row: a real destination that already
- * exists, rather than a dead link or an inert cell. The label keeps the public
- * id, because that is the id the reader knows.
+ * A related record's id. Payment intents and transactions link to their own
+ * screen; the rest have no screen yet, so their id links into the database
+ * explorer filtered to that one row — a real destination that already exists,
+ * rather than a dead link or an inert cell. Either way the label keeps the
+ * public id, because that is the id the reader knows.
  */
 const RowLink = ({
 	table,
@@ -134,17 +160,42 @@ const RowLink = ({
 	table: string;
 	id: string;
 }): ReactElement => {
-	const rowId = physicalId(id);
+	const target = relatedTarget(table, id);
+	if (target.kind === "route") {
+		// A concrete `to` per branch: TanStack derives the params shape from the
+		// literal route, and both of these carry the same `$id`.
+		return target.to === "/transactions/$id" ? (
+			<Link
+				to="/transactions/$id"
+				params={{ id }}
+				className="domain-row-link"
+				title={`Open ${id}`}
+			>
+				<span className="domain-row-link__id">{id}</span>
+			</Link>
+		) : (
+			<Link
+				to="/payment-intents/$id"
+				params={{ id }}
+				className="domain-row-link"
+				title={`Open ${id}`}
+			>
+				<span className="domain-row-link__id">{id}</span>
+			</Link>
+		);
+	}
 	return (
 		<Link
 			to="/database/$table"
-			params={{ table }}
+			params={{ table: target.table }}
 			search={{
 				...initialTableSearch("public"),
-				filter: [encodeFilter({ column: "id", operator: "eq", value: rowId })],
+				filter: [
+					encodeFilter({ column: "id", operator: "eq", value: target.rowId }),
+				],
 			}}
 			className="domain-row-link"
-			title={`Open ${table} row ${rowId}`}
+			title={`Open ${target.table} row ${target.rowId}`}
 		>
 			<span className="domain-row-link__id">{id}</span>
 			<ExternalLink size={11} aria-hidden="true" />
@@ -353,7 +404,8 @@ export const CustomerDetailPage = (): ReactElement => {
 		);
 	}
 
-	const { customer, subscriptions, paymentIntents, invoices } = detail.data;
+	const { customer, subscriptions, paymentIntents, transactions, invoices } =
+		detail.data;
 	const metadata =
 		customer.metadata === null || customer.metadata === undefined
 			? null
@@ -527,6 +579,38 @@ export const CustomerDetailPage = (): ReactElement => {
 						</TableCell>
 						<TableCell title={intent.createdAt}>
 							{formatDate(intent.createdAt)}
+						</TableCell>
+					</TableRow>
+				))}
+			</RelatedCard>
+
+			<RelatedCard
+				title="Transactions"
+				count={transactions.length}
+				headers={["Transaction", "Type", "Status", "Amount", "Created"]}
+			>
+				{transactions.map((transaction) => (
+					<TableRow key={transaction.id}>
+						<TableCell>
+							<RowLink table="transactions" id={transaction.id} />
+						</TableCell>
+						<TableCell className="domain-cell--muted">
+							{transaction.type}
+						</TableCell>
+						<TableCell>
+							<Badge
+								variant="secondary"
+								className="domain-status"
+								data-tone={statusTone(transaction.status)}
+							>
+								{transaction.status}
+							</Badge>
+						</TableCell>
+						<TableCell className="domain-cell--amount">
+							{formatMoney(transaction.amount, transaction.currency)}
+						</TableCell>
+						<TableCell title={transaction.createdAt}>
+							{formatDate(transaction.createdAt)}
 						</TableCell>
 					</TableRow>
 				))}
