@@ -560,12 +560,25 @@ export const toEndpointSummary = (
 	createdAt: isoFromUnix(endpoint.created_at),
 });
 
+/**
+ * The event's `type`, lifted out of the delivery payload so the queue can
+ * label a row without a per-row event lookup. The payload is the instance's
+ * own JSON — read it defensively: a string `type` on an object, else null.
+ */
+export const eventTypeFromPayload = (payload: unknown): string | null =>
+	typeof payload === "object" &&
+	payload !== null &&
+	typeof (payload as Record<string, unknown>).type === "string"
+		? ((payload as Record<string, unknown>).type as string)
+		: null;
+
 export const toDeliverySummary = (
 	delivery: SdkWebhookDeliveryFull,
 ): DeliverySummary => ({
 	id: delivery.id,
 	endpointId: delivery.endpoint_id,
 	eventId: delivery.event_id,
+	eventType: eventTypeFromPayload(delivery.payload),
 	url: delivery.url,
 	status: delivery.status as DeliverySummary["status"],
 	attempts: delivery.attempts,
