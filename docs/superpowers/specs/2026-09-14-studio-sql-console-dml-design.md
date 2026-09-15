@@ -1,6 +1,6 @@
 # Studio SQL Console DML — Design
 
-**Status:** Proposed (2026-09-14)
+**Status:** Implemented (2026-09-14; As-built below)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ SQL console & database explorer; its As-built block names this phase)
 
 ## Goal
@@ -143,3 +143,70 @@ in the browser with measured evidence, not a Playwright suite.
 Transaction toggle; DDL with warnings; inline cell editing; watch mode;
 column statistics; the EXPLAIN cost gate. Each is a named follow-up in the
 parent spec's As-built block and stays there.
+
+## As built (2026-09-14)
+
+Contract `fbcc058`, classifier `b970d04`, handshake `5105840`, schemaHash
+`b75f21b`+`f1ed2cc`, execution `3cb14ee`, sheet `c5b5a75`,
+connector/journal `00ea301`; review fixes `7b3477b`, real-Postgres pins
+`7bf1806`. The protocol, the preview's content, the journal's no-text
+discipline and the sheet's behaviour landed as written, statuses 409, 409,
+409 and 403 for the four new codes. Where the built thing differs, the
+code won:
+
+- **The token is 32 bare hex characters** — `randomUUID()` with the dashes
+  stripped, no `wrt_` prefix as the example above showed. The TTL is five
+  minutes (`CONFIRMATION_TTL_MS = 300_000`), and the store caps at
+  `CONFIRMATIONS_MAX = 256` outstanding confirmations, evicting the oldest
+  when a script previews in a loop — a cap review added, not this design.
+- **The store binds by hash, not by text.** What is kept per token is the
+  sha256 of the whole document, the schema hash and the expiry — the
+  journal's no-text discipline, held by the confirmation store too — so a
+  reordered document cannot borrow a token either. A mismatch (an edited
+  document, an unknown or already-spent token) answers with a fresh
+  preview, never an error, and the entry dies on every take, failed or not.
+- **The hash is md5 over `{ dialect, tables }`, not the whole snapshot.**
+  `capturedAt` sits outside it — a refresh of an unchanged database is not
+  drift — and so does `readOnly`, whose flip is `read_only_connector`
+  business, not schema movement. A lane that has never served a schema
+  refuses a write document as `schema_drift` with its own sentence: a cold
+  lane cannot confirm against a snapshot it cannot name.
+- **Execution is segmented, not reads-then-writes.** The document walks in
+  order: each maximal run of reads opens its own `begin read only` exactly
+  as the whole-document run always did, and a write flushes the pending
+  read segment ahead of it — a `select` after an `update` must see the
+  update's effect, which batching reads first would have stolen. A write
+  runs alone on its own session with no `begin` (the Goal's "in its own
+  transaction" was the loose phrase; autocommit is the point): fence
+  probe, `set statement_timeout` — session-scoped, because `set local`
+  needs a transaction this path deliberately has none of — the statement,
+  then `reset statement_timeout` in a `finally` before the connection
+  returns to the app's pool. `applied` is the command tag's count, zero
+  when a driver reports no tag; `RETURNING` rows are ordinary rows through
+  the same encoder, cap and ledger.
+- **Any mid-document death carries partials, not only a cancel.** A
+  failing statement, a cancel between writes and the run budget all stop
+  the document where it stands, and the error body carries the
+  `statements` that already answered — a channel new on the wire
+  (`databaseErrorSchema.statements`), for every code, not `cancelled`
+  alone. The journal line stays one per run: `writeCount` on a completed
+  write run, `applied` — the count the instance already kept — on one that
+  died mid-document. Counts only, never text.
+- **A mixed DML+DDL document refuses at the DDL.** The `write_statement`
+  refusal names and locates the first write-classified statement the
+  parser cannot call DML — the true offender — not the first write the
+  classifier saw, which since DML became previewable is often a perfectly
+  runnable statement (review finding, `7b3477b`).
+- **The sheet holds the document, not the editor.** It opens from the
+  rejection's own preview — a `confirmation_required` carrying one never
+  reaches the error panel; a preview-less reply from a connector of
+  another build falls back to panel copy — and it holds the exact text the
+  token was issued for, so a draft that moved on while the sheet was open
+  cannot be confirmed by mistake. Esc, the backdrop and Cancel are all
+  refusals; the destructive confirm button is the only sender.
+  `schema_drift` and `confirmation_expired` take the sheet with them, and
+  the drift panel shows the lane's own sentence beside its title, because
+  the title can name only one of the code's two cases. History marks a
+  write run as `kind tables` — `update customers` — the classifier's parse
+  without `applied`: the trail's question is "what did I change", and the
+  count sits in `rowCount` when `RETURNING` produced one.
