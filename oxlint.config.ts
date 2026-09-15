@@ -21,7 +21,20 @@ export default defineConfig({
 	],
 	jsPlugins: [
 		{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
+		// @shadcn/lint: agent-first linter for the @senly/ui design system.
+		// Registration only — no shadcn/* rules are enabled here. Configure
+		// rules and read the rule list per shadcn-lint-report.md.
+		"@shadcn/lint",
 	],
+	// @shadcn/lint component discovery for the shared UI package. Consumers
+	// import it as `@senly/ui` / `@senly/ui/<component>`; this prefix lets
+	// future shadcn/* rules recognize those imports. No rule is enabled by
+	// this setting alone.
+	settings: {
+		shadcn: {
+			ui: "@senly/ui",
+		},
+	},
 	rules: {
 		// anti-slop: reject low-evidence TypeScript patterns.
 		//
