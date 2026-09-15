@@ -252,7 +252,11 @@ const serveStream = (
 		event: "connected",
 		data: { at: new Date().toISOString() },
 	});
-	cleanup.unsubscribe = open(sendFrame);
+	// Subscribe only if the sentinel frame landed. A client that vanished
+	// between flushHeaders and this point already drove sendFrame → finish,
+	// so settled is set; opening here would leak a listener on a
+	// process-lifetime stream into the now-inert cleanup cell.
+	if (!settled) cleanup.unsubscribe = open(sendFrame);
 
 	response.on("close", () => {
 		if (!response.writableFinished) finish();
