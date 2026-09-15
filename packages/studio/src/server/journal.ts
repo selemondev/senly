@@ -37,8 +37,9 @@ export type RpcJournalEntry = {
 	writeCount?: number;
 	/**
 	 * Writes the instance had already kept when a confirmed run died
-	 * mid-document. The distance to `writeCount` is the part that never
-	 * applied, which is the fact an audit trail of writes exists to hold.
+	 * mid-document — the delivered-error and abandoned paths. Never
+	 * beside `writeCount`: a run that completed journals the whole
+	 * count, and one that died journals how far it got.
 	 */
 	applied?: number;
 };
