@@ -1,0 +1,299 @@
+import {
+	AlertDialog,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@senly/ui/alert-dialog";
+import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
+import { Card } from "@senly/ui/card";
+import { Skeleton } from "@senly/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@senly/ui/table";
+import { toast } from "@senly/ui/toast";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { ArrowLeft, Check, Copy, RotateCw } from "lucide-react";
+import { useState } from "react";
+import type { ReactElement, ReactNode } from "react";
+
+import { JsonCode } from "../../components/json-code";
+import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
+import { useDelivery, useRetryDelivery } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
+import { useDomainClient } from "../customers/client";
+
+import "../domain.css";
+import { DomainErrorPanel } from "../customers/errors";
+
+const route = getRouteApi("/webhook-deliveries/$id");
+
+const COPIED_MS = 1600;
+
+/** The one sentence a reader must weigh before re-queueing a delivery. */
+const RETRY_WARNING =
+	"Retry re-queues this delivery to the same endpoint. It does not cancel any pending automatic retry — the endpoint may receive this event more than once, and consumers are expected to deduplicate on the event's idempotency key.";
+
+/** A labelled field in a facts card; `—` when the value is absent. */
+const Field = ({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}): ReactElement => (
+	<div className="domain-field">
+		<span className="domain-field__label">{label}</span>
+		<span className="domain-field__value">{children}</span>
+	</div>
+);
+
+/**
+ * Retry is the one write this screen carries, and it is not idempotent — the
+ * endpoint may see the event twice — so it goes through a confirm the reader
+ * has to read, and the button carries its own read-only refusal in the label
+ * a screen reader finds rather than only in a tooltip.
+ */
+const RetryDeliveryButton = ({
+	deliveryId,
+	readOnly,
+}: {
+	deliveryId: string;
+	readOnly: boolean;
+}): ReactElement => {
+	const client = useDomainClient();
+	const retry = useRetryDelivery(client);
+	const [open, setOpen] = useState(false);
+
+	const submit = (): void => {
+		retry.mutate(deliveryId, {
+			onSuccess: (summary) => {
+				toast({
+					title: "Delivery re-queued",
+					description:
+						summary.nextRetryAt === null
+							? `Status ${summary.status}`
+							: `Status ${summary.status} · next retry ${formatDateTime(summary.nextRetryAt)}`,
+				});
+				setOpen(false);
+			},
+		});
+	};
+
+	return (
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={readOnly || retry.isPending}
+				aria-label={
+					readOnly
+						? "Retry — unavailable, this connector is read-only"
+						: "Retry delivery"
+				}
+				onClick={() => setOpen(true)}
+			>
+				<RotateCw size={14} aria-hidden="true" />
+				Retry
+			</Button>
+			<AlertDialog open={open} onOpenChange={setOpen}>
+				<AlertDialogContent className="domain-write">
+					<AlertDialogHeader>
+						<AlertDialogTitle>Retry this delivery?</AlertDialogTitle>
+						<AlertDialogDescription>{RETRY_WARNING}</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogClose render={<Button variant="outline" size="sm" />}>
+							Cancel
+						</AlertDialogClose>
+						<Button
+							variant="default"
+							size="sm"
+							disabled={retry.isPending}
+							onClick={submit}
+						>
+							{retry.isPending ? "Retrying…" : "Retry delivery"}
+						</Button>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+		</>
+	);
+};
+
+export const WebhookDeliveryDetailPage = (): ReactElement => {
+	const { id } = route.useParams();
+	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const detail = useDelivery(client, id);
+
+	const [copied, setCopied] = useState(false);
+	const copy = (value: string): void => {
+		void navigator.clipboard
+			?.writeText(value)
+			.then(() => {
+				setCopied(true);
+				setTimeout(() => setCopied(false), COPIED_MS);
+			})
+			.catch(() => undefined);
+	};
+
+	return (
+		<div className="domain-detail">
+			<div className="domain-detail__head">
+				<Link to="/webhooks" className="domain-detail__back">
+					<ArrowLeft size={14} aria-hidden="true" />
+					Webhook endpoints
+				</Link>
+			</div>
+
+			{detail.error !== null ? (
+				<DomainErrorPanel
+					error={detail.error}
+					onRetry={() => {
+						void detail.refetch();
+					}}
+				/>
+			) : detail.isPending ? (
+				<Skeleton className="domain-detail__skeleton" />
+			) : (
+				(() => {
+					const { delivery, event, endpoint } = detail.data;
+					const headers = Object.entries(delivery.headers);
+					return (
+						<>
+							<div className="domain-detail__title">
+								<Badge
+									variant="secondary"
+									className="domain-status"
+									data-tone={statusTone(delivery.status)}
+								>
+									{delivery.status}
+								</Badge>
+								<button
+									type="button"
+									className="domain-idchip"
+									aria-label="Copy delivery id"
+									onClick={() => copy(delivery.id)}
+								>
+									<code>{delivery.id}</code>
+									{copied ? (
+										<Check size={12} aria-hidden="true" />
+									) : (
+										<Copy size={12} aria-hidden="true" />
+									)}
+								</button>
+								<div className="domain-detail__actions">
+									<RetryDeliveryButton
+										deliveryId={delivery.id}
+										readOnly={handshake.readOnly}
+									/>
+								</div>
+							</div>
+
+							<Card className="domain-card">
+								<h2 className="domain-card__title">Attempt</h2>
+								<div className="domain-fields">
+									<Field label="Status">
+										<Badge
+											variant="secondary"
+											className="domain-status"
+											data-tone={statusTone(delivery.status)}
+										>
+											{delivery.status}
+										</Badge>
+									</Field>
+									<Field label="Attempts">{delivery.attempts}</Field>
+									<Field label="Next automatic retry">
+										{delivery.nextRetryAt === null
+											? "—"
+											: formatDateTime(delivery.nextRetryAt)}
+									</Field>
+									<Field label="Last status code">
+										{delivery.statusCode === null ? "—" : delivery.statusCode}
+									</Field>
+									<Field label="Response time">
+										{delivery.responseTimeMs === null
+											? "—"
+											: `${delivery.responseTimeMs} ms`}
+									</Field>
+									<Field label="Trigger">{delivery.trigger}</Field>
+									<Field label="Event">
+										{event === null ? (
+											orDash(delivery.eventId)
+										) : (
+											<Link to="/events/$id" params={{ id: event.id }}>
+												{event.id}
+											</Link>
+										)}
+									</Field>
+									<Field label="Endpoint">
+										{endpoint === null ? (
+											orDash(delivery.endpointId)
+										) : (
+											<Link to="/webhooks/$id" params={{ id: endpoint.id }}>
+												{endpoint.id}
+											</Link>
+										)}
+									</Field>
+								</div>
+								<Field label="Error">{orDash(delivery.error)}</Field>
+								<div className="domain-card__json">
+									<h3 className="domain-card__subtitle">Response body</h3>
+									<pre className="domain-field__value--mono">
+										{delivery.responseBody ?? "—"}
+									</pre>
+								</div>
+							</Card>
+
+							<Card className="domain-card">
+								<h2 className="domain-card__title">Payload</h2>
+								<div className="domain-card__json">
+									<JsonCode value={JSON.stringify(delivery.payload, null, 2)} />
+								</div>
+							</Card>
+
+							<Card className="domain-card">
+								<h2 className="domain-card__title">Headers</h2>
+								{headers.length === 0 ? (
+									<p className="domain-empty__body">
+										This request carried no headers.
+									</p>
+								) : (
+									<Table className="domain-rows__table">
+										<TableHeader>
+											<TableRow>
+												<TableHead>Header</TableHead>
+												<TableHead>Value</TableHead>
+											</TableRow>
+										</TableHeader>
+										<TableBody>
+											{headers.map(([name, value]) => (
+												<TableRow key={name}>
+													<TableCell className="domain-cell--muted">
+														{name}
+													</TableCell>
+													<TableCell className="domain-field__value--mono">
+														{value}
+													</TableCell>
+												</TableRow>
+											))}
+										</TableBody>
+									</Table>
+								)}
+							</Card>
+						</>
+					);
+				})()
+			)}
+		</div>
+	);
+};
