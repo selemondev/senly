@@ -356,6 +356,11 @@ could satisfy.
 - **Manual invoke** — dev-only "send test event" creating a synthetic event
   through the same pipeline (`events.emit` path). Phase 9; not MVP.
 
+**As built (2026-09-15).** The Webhooks page gained a live delivery
+**Queue** tab (`/webhooks?view=queue`) — a 24h feed of recent deliveries
+across every endpoint, refreshed off the runtime-events SSE. Design +
+As-built: `docs/superpowers/specs/2026-09-15-studio-webhooks-queue-design.md`.
+
 ### Logs, events, jobs
 
 - **Events** = the unified activity model. The `events` table (typed,

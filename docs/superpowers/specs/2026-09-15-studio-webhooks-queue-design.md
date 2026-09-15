@@ -1,8 +1,39 @@
 # Studio Webhooks Queue — Design
 
-**Status:** Proposed (2026-09-15)
+**Status:** Implemented (2026-09-15)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Webhooks)
 **Feasibility scout:** `.superpowers/sdd/2026-09-15-studio-webhooks-queue/scout-report.md`
+
+## As-built
+
+Shipped on `dev` in two commits.
+
+- **a9f0c18** `feat(studio): carry the event type on a delivery summary` —
+  `deliverySummarySchema` gains `eventType`, mapped in `read.ts` from the
+  delivery payload's `type` (`null` when the payload has none).
+- **ab507ed** `feat(studio): a live webhooks delivery queue` — the `?view=`
+  tab (`webhooks/search.ts` view enum), the tab header (`webhooks/list.tsx`),
+  the Queue view (`webhooks/queue.tsx`: `WebhookQueue` + the `cutToWindow`
+  and `responseCodeTone` helpers), and the row/tab CSS (`domain.css`).
+- **999f5f9** `test(studio): carry the event type on the delivery retry
+client fixture` — a gate fix: the now-required `eventType` was added to a
+  retry-response mock that predated the field.
+
+What actually shipped, verified against the code:
+
+- The Queue is at `/webhooks?view=queue`; an unknown `view` self-heals to
+  `endpoints`.
+- It reads one bounded page —
+  `useDeliveryList(client, { limit: DOMAIN_LIST_LIMIT_MAX })` with no
+  `endpointId` — and cuts to the last 24h client-side via `cutToWindow`.
+- Refetch is debounced 800ms (`TAIL_DEBOUNCE_MS`) off `useEventTail`; the
+  live tail is gated on the tab being on screen.
+- Row columns are Code / Status / Event / Endpoint / Attempts / Sent:
+  response-code and status badges, event type via `orDash`, host via
+  `hostOf`; each row links to `/webhook-deliveries/$id`.
+- Empty copy is a split title "No webhook deliveries in the last 24 hours."
+  - body "Deliveries appear here as your app emits events."
+- The capped note reads "Showing the most recent 100 deliveries."
 
 ## Goal
 
