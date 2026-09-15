@@ -12,6 +12,7 @@ import {
 	decodePaymentIntentListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
+	deliverySummarySchema,
 	domainErrorCodeSchema,
 	domainOpSchema,
 	encodeDeliveryListQuery,
@@ -169,6 +170,7 @@ describe("phase 3 delivery detail shape", () => {
 			id: DELIVERY_ID,
 			endpointId: ENDPOINT_ID,
 			eventId: EVENT_ID,
+			eventType: "payment_intent.succeeded",
 			url: "https://example.com/webhooks",
 			status: "FAILED",
 			attempts: 3,
@@ -215,6 +217,40 @@ describe("phase 3 delivery detail shape", () => {
 		expect(webhookDeliveryDetailSchema.safeParse(withTextCode).success).toBe(
 			false,
 		);
+	});
+});
+
+describe("phase 3 delivery summary carries the event type", () => {
+	const summary = (eventType: string | null) => ({
+		id: DELIVERY_ID,
+		endpointId: ENDPOINT_ID,
+		eventId: EVENT_ID,
+		eventType,
+		url: "https://example.com/webhooks",
+		status: "FAILED",
+		attempts: 3,
+		statusCode: null,
+		responseTimeMs: null,
+		deliveredAt: null,
+		nextRetryAt: "2026-09-14T12:00:00.000Z",
+		trigger: "SYSTEM",
+		createdAt: "2026-09-14T10:00:00.000Z",
+	});
+
+	it("parses a summary whose payload named an event type", () => {
+		const parsed = deliverySummarySchema.safeParse(
+			summary("payment_intent.succeeded"),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the summary to parse");
+		expect(parsed.data.eventType).toBe("payment_intent.succeeded");
+	});
+
+	it("parses a summary whose payload named none", () => {
+		const parsed = deliverySummarySchema.safeParse(summary(null));
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the summary to parse");
+		expect(parsed.data.eventType).toBeNull();
 	});
 });
 
@@ -308,6 +344,7 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			id: DELIVERY_ID,
 			endpointId: ENDPOINT_ID,
 			eventId: EVENT_ID,
+			eventType: null,
 			url: "https://example.com/webhooks",
 			status: "PENDING",
 			attempts: 2,
