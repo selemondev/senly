@@ -958,3 +958,44 @@
 		transition-duration: 0.01ms;
 	}
 }
+
+/* The live-tail indicator shared by the events strip and the logs tail: a
+   dot that pulses while a stream is open. Its keyframe is named for the
+   design system so a second live surface reuses it rather than redefining. */
+.domain-live {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.domain-live__dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 9999px;
+	background: var(--senly-color-muted-foreground);
+}
+
+.domain-live[data-state="open"] .domain-live__dot {
+	background: var(--senly-color-success, #16a34a);
+	animation: senly-pulse 1.6s ease-in-out infinite;
+}
+
+.domain-live[data-state="reconnecting"] .domain-live__dot {
+	background: var(--senly-color-warning, #d97706);
+}
+
+@keyframes senly-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.35;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.domain-live[data-state="open"] .domain-live__dot {
+		animation: none;
+	}
+}
