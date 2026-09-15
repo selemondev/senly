@@ -1565,6 +1565,19 @@ export const runQuery = async (input: {
 			} catch (cause) {
 				await statement("rollback", []).catch(() => undefined);
 				throw cause;
+			} finally {
+				// The segment's `set local` reverts with the transaction, but a
+				// read-classified statement can smuggle a SESSION-scope GUC
+				// through the fence — `select set_config('statement_timeout',
+				// '0', false)` classifies as rows and postgres allows GUC
+				// assignment inside `begin read only`, so the smuggled value
+				// would survive the commit and ride the pooled connection to
+				// every later borrower. After the commit or rollback, in
+				// autocommit, the reset restores the pooled default. Re-arming
+				// per statement is deliberately out of scope: a timeout defeated
+				// inside its own segment harms that segment alone, and the run
+				// deadline and /cancel still bound it.
+				await statement("reset statement_timeout", []).catch(() => undefined);
 			}
 		});
 		// Thrown out here, not inside the session: its own error path ends

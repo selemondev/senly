@@ -503,7 +503,8 @@ const houseKeeping = (text: string): FakeReply | null => {
 		text.startsWith("commit") ||
 		text.startsWith("rollback") ||
 		text.startsWith("declare") ||
-		text.startsWith("close")
+		text.startsWith("close") ||
+		text.startsWith("reset statement_timeout")
 	) {
 		return { rows: [], fields: [] };
 	}
@@ -599,6 +600,7 @@ describe("console runs", () => {
 			`fetch forward ${QUERY_ROWS_MAX + 1} from "senly_studio_cursor"`,
 			'close "senly_studio_cursor"',
 			"commit",
+			"reset statement_timeout",
 		]);
 
 		expect(result.statements.map((statement) => statement.kind)).toEqual([
@@ -718,6 +720,66 @@ describe("console runs", () => {
 		expect(sent).not.toContain("commit");
 		// Statement 3 was never declared: the run stops at the failure.
 		expect(sent.some((text) => text.includes("select 3 as n"))).toBe(false);
+	});
+
+	it("resets a session-scope timeout a set_config read smuggles in", async () => {
+		// SECDML-001: `set_config` classifies as a read, and postgres allows
+		// GUC assignment inside `begin read only` — the session-scope variant
+		// survives the segment's own commit. The segment must not hand the
+		// app's pooled connection back with the smuggled value armed.
+		const smuggle = "select set_config('statement_timeout', '0', false)";
+		const { executor, sent } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			return house ?? { rows: [], fields: ["set_config"] };
+		});
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql: `${smuggle};\nselect 1 as n` }),
+			signal: new AbortController().signal,
+		});
+
+		// The classifier verdict that makes the smuggle a read at all.
+		expect(result.statements.map((statement) => statement.kind)).toEqual([
+			"rows",
+			"rows",
+		]);
+		// It ran inside the segment, not around it…
+		const inside = sent.findIndex((text) => text.includes("set_config"));
+		expect(inside).toBeGreaterThan(sent.indexOf("begin read only"));
+		expect(inside).toBeLessThan(sent.indexOf("commit"));
+		// …and the segment closes commit-then-reset, so the session scope
+		// the document armed cannot outlive it on the pooled connection.
+		expect(sent.slice(-2)).toEqual(["commit", "reset statement_timeout"]);
+	});
+
+	it("sends the segment's timeout reset even when the segment dies mid-way", async () => {
+		// The same smuggle, with the next statement killing the segment: the
+		// reset rides the segment's `finally`, so a connection that saw the
+		// smuggled GUC still goes back to the pool at the pooled default.
+		const smuggle = "select set_config('statement_timeout', '0', false)";
+		const { executor, sent } = fakeExecutor((text) => {
+			if (text.includes("missing_relation")) {
+				return new Error('relation "missing_relation" does not exist');
+			}
+			const house = houseKeeping(text);
+			return house ?? { rows: [], fields: ["set_config"] };
+		});
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: `${smuggle};\nselect * from missing_relation`,
+				}),
+				signal: new AbortController().signal,
+			}),
+		);
+
+		expect(error.code).toBe("query_failed");
+		// Rollback first — the reset must land in autocommit, after the
+		// transaction it closes — and the reset last, off the finally.
+		expect(sent.slice(-2)).toEqual(["rollback", "reset statement_timeout"]);
 	});
 
 	it("reports a cancelled run as cancelled, not as a timeout", async () => {
