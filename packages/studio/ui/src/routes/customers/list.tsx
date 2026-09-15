@@ -29,13 +29,14 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
+import { formatDate, orDash } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
 
-import "./domain.css";
+import "../domain.css";
 import { DomainErrorPanel } from "./errors";
-import { customerName, formatDate, orDash } from "./format";
+import { customerName } from "./format";
 import { customerQueryFromSearch, PAGE_SIZES } from "./search";
 import type { CustomersSearch } from "./search";
 import { CustomerCreateDialog } from "./write";

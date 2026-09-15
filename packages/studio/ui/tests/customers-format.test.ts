@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
-import {
-	customerName,
-	formatDate,
-	formatMoney,
-	statusTone,
-} from "../src/routes/customers/format";
+import { formatDate, formatMoney, statusTone } from "../src/lib/domain-format";
+import { customerName } from "../src/routes/customers/format";
 
 const customer = (patch: Partial<CustomerSummary>): CustomerSummary => ({
 	id: "cus_40010000-0027-4000-8000-0000000f4267",
