@@ -992,6 +992,17 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/customers customers.create`,
 			`PUT ${DOMAIN_LANE_BASE}/customers/:id customers.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/customers/:id customers.delete`,
+			`GET ${DOMAIN_LANE_BASE}/payment-intents payment_intents.list`,
+			`GET ${DOMAIN_LANE_BASE}/payment-intents/:id payment_intents.get`,
+			`GET ${DOMAIN_LANE_BASE}/transactions transactions.list`,
+			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
+			`GET ${DOMAIN_LANE_BASE}/events events.list`,
+			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
+			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,
+			`GET ${DOMAIN_LANE_BASE}/webhooks/:id webhook_endpoints.get`,
+			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries webhook_deliveries.list`,
+			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries/:id webhook_deliveries.get`,
+			`POST ${DOMAIN_LANE_BASE}/webhook-deliveries/:id/retry webhook_deliveries.retry`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a
