@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { QueryResult } from "../../src/lanes/database/contract";
+import type {
+	QueryResult,
+	StatementResult,
+} from "../../src/lanes/database/contract";
 import {
 	ConnectorError,
 	connectorFailureKindSchema,
@@ -550,6 +553,92 @@ describe("the write marks a confirmed run leaves", () => {
 
 		expect(built.writes).toBeUndefined();
 		expect(historyMeta(built)).toBe("1 row · 4 ms");
+	});
+});
+
+/**
+ * What the lane sent on a cancelled run's rejection: the first write had
+ * applied and a read after it had answered, before the second write died.
+ */
+const PARTIAL_DEATH: StatementResult[] = [
+	{
+		index: 0,
+		startLine: 1,
+		endLine: 1,
+		sql: "update customers set tier = 'gold' where id = 1",
+		kind: "write",
+		write: { kind: "update", tables: ["customers"], applied: 1 },
+		columns: [],
+		rows: [],
+		rowCount: 0,
+		truncated: false,
+		tookMs: 9,
+	},
+	{
+		index: 1,
+		startLine: 1,
+		endLine: 1,
+		sql: "select id from customers where tier = 'gold'",
+		kind: "rows",
+		columns: ["id"],
+		rows: [[1]],
+		rowCount: 1,
+		truncated: false,
+		tookMs: 2,
+	},
+];
+
+describe("the write marks a partial death leaves", () => {
+	// `result` is null on a failed run, so the marks would be lost with it:
+	// the rejection carries what had answered, and the trail reads it there
+	// — "what did I change" has an answer even when the run died halfway.
+	it("marks the writes that had already applied", () => {
+		const built = historyEntryFromRun({
+			id: "run-24",
+			sql: "update customers set tier = 'gold' where id = 1; select id from customers; delete from audit_log",
+			at: 1_757_000_000_000,
+			elapsedMs: 25,
+			result: null,
+			error: new DatabaseLaneError(
+				"cancelled",
+				"cancelled before statement 3 of 3",
+				499,
+				undefined,
+				PARTIAL_DEATH,
+			),
+		});
+
+		expect(built.errorCode).toBe("cancelled");
+		expect(built.writes).toEqual([{ kind: "update", tables: ["customers"] }]);
+		// Only what had answered counts: two statements, the read's one row,
+		// and the wall clock — a failed run has no server total.
+		expect(built.statements).toBe(2);
+		expect(built.rowCount).toBe(1);
+		expect(built.tookMs).toBe(25);
+		expect(historyMeta(built)).toBe("cancelled · update customers · 25 ms");
+	});
+
+	// The code stays first — what stopped the run reads before what it
+	// changed — and a death that applied no write reads as failures
+	// always have.
+	it("keeps a code-only meta for a death that applied no write", () => {
+		const built = historyEntryFromRun({
+			id: "run-25",
+			sql: "select 1; select 2",
+			at: 1_757_000_000_000,
+			elapsedMs: 12,
+			result: null,
+			error: new DatabaseLaneError(
+				"cancelled",
+				"cancelled before statement 1 of 2",
+				499,
+				undefined,
+				[],
+			),
+		});
+
+		expect(built.writes).toBeUndefined();
+		expect(historyMeta(built)).toBe("cancelled · 12 ms");
 	});
 });
 
