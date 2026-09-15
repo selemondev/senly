@@ -41,6 +41,12 @@ import {
 	StudioReferenceError,
 	toReferenceError,
 } from "../lanes/reference/errors";
+import type { StreamSettler, SystemRoute } from "../lanes/system";
+import {
+	resolveSystemRoute,
+	SYSTEM_ERROR_STATUS,
+	SYSTEM_LANE_BASE,
+} from "../lanes/system";
 import type { HandshakeInfo } from "./handshake";
 import type { RpcJournal, RpcJournalEntry, RpcLane } from "./journal";
 import { createStudioGuard, studioOriginAllowlist } from "./security";
@@ -85,6 +91,8 @@ export const startStudioConnector = async (options: {
 	shellRoot?: string | undefined;
 	/** Absent when the instance's context could not be reached. */
 	domain?: DomainRoute[] | undefined;
+	/** Absent when no system lane was built; system paths answer 501. */
+	system?: { routes: SystemRoute[] } | undefined;
 	/**
 	 * Append-only record of every rpc this connector answers. Absent in the
 	 * suites that boot a bare connector; `launchStudio` always supplies one.
@@ -100,6 +108,7 @@ export const startStudioConnector = async (options: {
 		handshake: options.handshake,
 		database: options.database ?? null,
 		domain: options.domain ?? null,
+		system: options.system?.routes ?? null,
 		journal: options.journal ?? null,
 		reference: options.reference ?? null,
 		referenceAssets: options.referenceAssets ?? createReferenceAssets(),
@@ -160,6 +169,7 @@ type HandleContext = {
 	handshake: HandshakeInfo;
 	database: DatabaseLane | null;
 	domain: DomainRoute[] | null;
+	system: SystemRoute[] | null;
 	journal: RpcJournal | null;
 	reference: ReferenceLane | null;
 	referenceAssets: ReferenceAssets;
@@ -206,6 +216,26 @@ const writeProgress = new WeakMap<ServerResponse, DatabaseWriteProgress>();
 const runSettlement = new WeakMap<ServerResponse, Promise<void>>();
 
 /**
+ * What a stream delivered, for the journal line alone: how long it stayed
+ * open and how many frames left, never any frame's text. Keyed by the
+ * response for the same reason the console counts above are.
+ */
+type StreamProgress = Pick<RpcJournalEntry, "streamMs" | "events">;
+
+const streamProgress = new WeakMap<ServerResponse, StreamProgress>();
+
+/**
+ * The stream's settlement, keyed the same way: `serveSystem` registers the
+ * promise in the synchronous block that starts the stream, and the settle
+ * callback the lane calls exactly once resolves it, after the counts are
+ * in. A stream's client hang-up is its normal end, so the journal hook
+ * waits on it to write the 200 with counts rather than a 499 — the counts
+ * arrive moments after the socket dies, and a line latched that early
+ * would record nothing.
+ */
+const streamSettlement = new WeakMap<ServerResponse, Promise<void>>();
+
+/**
  * Name the rpc a request is asking for, before anything dispatches.
  *
  * `null` means "not an rpc": the shell html, its hashed assets and the
@@ -218,6 +248,7 @@ const classifyRpc = (
 	method: string,
 	url: URL,
 	routes: DomainRoute[] | null,
+	systemRoutes: SystemRoute[] | null,
 ): { lane: RpcLane; op: string } | null => {
 	if (url.pathname === "/api/studio/handshake")
 		return { lane: "handshake", op: "handshake.get" };
@@ -232,6 +263,19 @@ const classifyRpc = (
 			routes === null ? null : matchDomainRoute(routes, url, method);
 		return {
 			lane: "domain",
+			op: matched !== null && matched.ok ? matched.route.op : "unknown",
+		};
+	}
+	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
+		// The domain branch's discipline, copied: the op is the stream the
+		// request actually named, and an unknown path or a wrong verb has
+		// none at all.
+		const matched =
+			systemRoutes === null
+				? null
+				: resolveSystemRoute(systemRoutes, url, method);
+		return {
+			lane: "system",
 			op: matched !== null && matched.ok ? matched.route.op : "unknown",
 		};
 	}
@@ -269,7 +313,7 @@ const handle = (
 
 	// One hook for every lane, above every branch: a lane that has to
 	// remember to journal is a hole the next route leaves open.
-	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain);
+	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain, ctx.system);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
 		// Recorded when the response ends, not here: the status code is the
@@ -324,10 +368,12 @@ const handle = (
 					method: request.method ?? "GET",
 					path: url.pathname,
 				};
-				// Only a console query response ever carries write progress, so
-				// its presence is the whole gate — every other line, reads
-				// included, keeps the exact shape it always had.
-				const progress = writeProgress.get(response);
+				// Only a console query response ever carries write progress and
+				// only a stream ever carried stream counts, so each map's
+				// presence is the whole gate — every other line, reads included,
+				// keeps the exact shape it always had.
+				const progress =
+					writeProgress.get(response) ?? streamProgress.get(response);
 				journal.record(
 					progress === undefined ? entry : { ...entry, ...progress },
 				);
@@ -341,6 +387,15 @@ const handle = (
 		response.on("close", () => {
 			if (response.writableFinished) {
 				record(response.statusCode);
+				return;
+			}
+			// A stream's client hang-up is its normal end, so it journals as a
+			// 200 with counts, never a 499: the settlement resolves once the
+			// lane has counted its frames. A death before any stream opened —
+			// no settlement — keeps the console's 499 discipline below.
+			const stream = streamSettlement.get(response);
+			if (stream !== undefined) {
+				void stream.then(() => record(200));
 				return;
 			}
 			record(499, runSettlement.get(response));
@@ -406,6 +461,15 @@ const handle = (
 		// translation; `serveDomain` matches the request against its route
 		// table and answers every failure itself.
 		void serveDomain(request, response, url, ctx, corsOrigin);
+		return;
+	}
+
+	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
+		// The lane owns its two exact stream paths under this prefix, their
+		// query parsing and their streams' lifecycle; `serveSystem` matches
+		// the request against its route table and answers every failure
+		// itself, so nothing can escape this handler.
+		void serveSystem(request, response, url, ctx, corsOrigin);
 		return;
 	}
 
@@ -674,6 +738,98 @@ const serveDomain = async (
 
 	const result = await match.route.handle(url, payload);
 	respond(response, result.status, JSON.stringify(result.body), headers);
+};
+
+/**
+ * Answer a system-lane request: one of the two SSE tails. The lane owns
+ * its route table, its query parsing and its stream lifecycle, so this
+ * owns only what the connector can: the guard, the absent-lane refusal,
+ * the 404/405 translation, and the settlement bridge the journal hook
+ * waits on.
+ */
+const serveSystem = async (
+	request: IncomingMessage,
+	response: ServerResponse,
+	url: URL,
+	ctx: HandleContext,
+	corsOrigin: string | null,
+): Promise<void> => {
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+	};
+	// Echo the allowlisted origin on errors too, or the UI cannot read them.
+	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+
+	const verdict = ctx.guard.authorize({
+		headers: { get: (name: string) => headerGet(request.headers, name) },
+		url: url.href,
+	});
+	if (!verdict.ok) {
+		respond(
+			response,
+			verdict.status,
+			JSON.stringify({ error: verdict.reason }),
+			headers,
+		);
+		return;
+	}
+
+	const routes = ctx.system;
+	if (routes === null) {
+		respond(
+			response,
+			SYSTEM_ERROR_STATUS.no_context,
+			JSON.stringify({
+				code: "no_context",
+				message:
+					"this connector was started without a system lane, so nothing can be streamed.",
+			}),
+			headers,
+		);
+		return;
+	}
+
+	const method = request.method ?? "GET";
+	const match = resolveSystemRoute(routes, url, method);
+	if (!match.ok) {
+		if (match.reason === "method_not_allowed") {
+			// The path exists; the verb does not. The `allow` header is what
+			// says so without a doc.
+			respond(
+				response,
+				405,
+				JSON.stringify({
+					code: "method_not_allowed",
+					message: `${method} is not allowed on ${url.pathname}; this path answers ${match.allow.join(", ")}.`,
+				}),
+				{ ...headers, allow: match.allow.join(", ") },
+			);
+			return;
+		}
+
+		respond(
+			response,
+			404,
+			JSON.stringify({
+				code: "unknown_route",
+				message: `no system route answers ${url.pathname}.`,
+			}),
+			headers,
+		);
+		return;
+	}
+
+	// The settlement is registered before the stream opens, not when it
+	// settles: a client that vanishes on the first frame still leaves the
+	// journal hook a promise to wait on — the same discipline the console
+	// run's settlement follows.
+	const settlement = Promise.withResolvers<void>();
+	streamSettlement.set(response, settlement.promise);
+	const settle: StreamSettler = (info) => {
+		streamProgress.set(response, info);
+		settlement.resolve();
+	};
+	await match.route.handle(request, response, url, corsOrigin, settle);
 };
 
 /** One issue is what a caller can act on; the rest repeat the same mistake. */
