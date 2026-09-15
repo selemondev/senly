@@ -252,6 +252,7 @@
         "@lezer/common": "^1.5.2",
         "@lezer/highlight": "^1.2.3",
         "@senly/core": "workspace:*",
+        "@senly/logger": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.10.0",
         "@tanstack/react-query": "^5.102.8",

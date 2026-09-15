@@ -88,20 +88,29 @@ export const NAV_GROUPS: NavGroup[] = [
 				id: "payment-intents",
 				label: "Payment Intents",
 				icon: CreditCardIcon,
-				phase: 3,
+				to: "/payment-intents",
 			},
 			{
 				id: "transactions",
 				label: "Transactions",
 				icon: TrendingUpDownIcon,
-				phase: 3,
+				to: "/transactions",
 			},
-			{ id: "receipts", label: "Receipts", icon: ReceiptIcon, phase: 3 },
+			// Receipts and payment methods have no Layer A page this phase, so
+			// they open the explorer on their table — a real destination now,
+			// not a dead phase chip. The table route's search self-heals, so a
+			// bare path lands on the table's first page.
+			{
+				id: "receipts",
+				label: "Receipts",
+				icon: ReceiptIcon,
+				to: "/database/payment_receipts",
+			},
 			{
 				id: "payment-methods",
 				label: "Payment Methods",
 				icon: WalletIcon,
-				phase: 3,
+				to: "/database/payment_methods",
 			},
 			{
 				id: "subscriptions",
@@ -113,8 +122,8 @@ export const NAV_GROUPS: NavGroup[] = [
 			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
 			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
 			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
-			{ id: "events", label: "Events", icon: ZapIcon, phase: 3 },
-			{ id: "webhooks", label: "Webhooks", icon: WebhookIcon, phase: 3 },
+			{ id: "events", label: "Events", icon: ZapIcon, to: "/events" },
+			{ id: "webhooks", label: "Webhooks", icon: WebhookIcon, to: "/webhooks" },
 		],
 	},
 	{
@@ -123,7 +132,7 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "system",
 		label: "System",
 		items: [
-			{ id: "logs", label: "Logs", icon: HistoryIcon, phase: 3 },
+			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs" },
 			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
 		],
 	},

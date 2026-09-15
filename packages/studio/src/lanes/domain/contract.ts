@@ -1,7 +1,8 @@
 /**
- * Wire contract for the domain lane (Phase 2): the Senly-object surface —
- * overview counters and the customer explorer — as opposed to the raw table
- * reads of the database lane.
+ * Wire contract for the domain lane: the Senly-object surface — overview
+ * counters and the customer explorer (Phase 2), the money and webhook
+ * surfaces (Phase 3) — as opposed to the raw table reads of the database
+ * lane.
  *
  * Imported by BOTH the connector routes and the studio shell, so this module
  * stays free of node/browser APIs: zod schemas, inferred types and constants
@@ -36,8 +37,33 @@ export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Page bounds every Phase 3 list shares — the same numbers as the
+ * customers pair above, stated once for the surfaces that follow.
+ */
+export const DOMAIN_LIST_LIMIT_DEFAULT = 25;
+export const DOMAIN_LIST_LIMIT_MAX = 100;
+
+/**
+ * How many rows each related list on the Phase 3 detail surfaces carries:
+ * the customer detail's own verdict — a detail is a summary, not a paged
+ * explorer, and the dedicated list surfaces page.
+ */
+export const DETAIL_RELATED_LIMIT = 10;
+
+/**
+ * The deliveries table inside the endpoint detail pages 25 rows where the
+ * SDK's own list default is 10: that table is the reason a reader opens
+ * the page, and a page that ends before the story does hides it.
+ */
+export const DELIVERIES_PAGE_DEFAULT = 25;
+
+/**
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
+ * - `unknown_<resource>`: no such payment intent, transaction, event,
+ *   webhook endpoint or webhook delivery. A malformed id is the same
+ *   verdict — a bad id is not that resource — so neither is distinguished
+ *   from a row that is merely missing.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -52,6 +78,11 @@ export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
  */
 export const domainErrorCodeSchema = z.enum([
 	"unknown_customer",
+	"unknown_payment_intent",
+	"unknown_transaction",
+	"unknown_event",
+	"unknown_webhook_endpoint",
+	"unknown_webhook_delivery",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -156,15 +187,78 @@ export const customerInvoiceSchema = z.object({
 export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
 
 /**
- * What `GET /api/studio/domain/customers/<id>` answers: the customer plus the
- * three related lists, each capped at {@link CUSTOMER_DETAIL_RELATED_LIMIT}
- * and newest first.
+ * Status and kind enums for the Phase 3 surfaces. Each mirrors the labels
+ * of the Postgres type its own comment names, kept as literals because
+ * studio does not depend on `@senly/shared` — and these labels are exactly
+ * what the columns store.
+ */
+
+/** `payment_intent_status`: an intent's lifecycle, terminal states included. */
+export const paymentIntentStatusSchema = z.enum([
+	"REQUIRES_CONFIRMATION",
+	"PROCESSING",
+	"REQUIRES_ACTION",
+	"SUCCEEDED",
+	"FAILED",
+	"CANCELED",
+]);
+export type PaymentIntentStatus = z.infer<typeof paymentIntentStatusSchema>;
+
+/** `transaction_type`: which way the money moved. */
+export const transactionTypeSchema = z.enum(["PAYMENT", "REFUND"]);
+export type TransactionType = z.infer<typeof transactionTypeSchema>;
+
+/** `transaction_status`: a transaction's lifecycle, reversal included. */
+export const transactionStatusSchema = z.enum([
+	"PENDING",
+	"COMPLETED",
+	"FAILED",
+	"REVERSED",
+]);
+export type TransactionStatus = z.infer<typeof transactionStatusSchema>;
+
+/** `webhook_event_status`: a delivery's state, mid-retry included. */
+export const deliveryStatusSchema = z.enum([
+	"PENDING",
+	"PROCESSING",
+	"SUCCEEDED",
+	"FAILED",
+	"RETRYING",
+]);
+export type DeliveryStatus = z.infer<typeof deliveryStatusSchema>;
+
+/** `webhook_trigger`: what caused a delivery attempt. */
+export const deliveryTriggerSchema = z.enum(["SYSTEM", "MANUAL", "RETRY"]);
+export type DeliveryTrigger = z.infer<typeof deliveryTriggerSchema>;
+
+/**
+ * A transaction on the customer detail's Transactions list — the money
+ * half's one addition to the customer surface; the row links out to the
+ * transaction detail for the ledger behind it.
+ */
+export const customerTransactionSchema = z.object({
+	id: z.string(),
+	type: transactionTypeSchema,
+	status: transactionStatusSchema,
+	/** Minor units of {@link customerTransactionSchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	description: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CustomerTransaction = z.infer<typeof customerTransactionSchema>;
+
+/**
+ * What `GET /api/studio/domain/customers/<id>` answers: the customer plus
+ * the four related lists, each capped at
+ * {@link CUSTOMER_DETAIL_RELATED_LIMIT} and newest first.
  */
 export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
 	subscriptions: z.array(customerSubscriptionSchema),
 	paymentIntents: z.array(customerPaymentIntentSchema),
 	invoices: z.array(customerInvoiceSchema),
+	transactions: z.array(customerTransactionSchema),
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
@@ -299,6 +393,697 @@ export const customerDeletedSchema = z.object({
 });
 export type CustomerDeleted = z.infer<typeof customerDeletedSchema>;
 
+// ---------------------------------------------------------------------------
+// The Phase 3 surfaces: payment intents, transactions, events, webhook
+// endpoints and webhook deliveries. Same two wire conventions as everything
+// above; only the resources are new.
+// ---------------------------------------------------------------------------
+
+/**
+ * The Phase 3 resources' public ids. Each is {@link customerIdSchema}'s
+ * verdict for its own prefix: cursors and detail paths are matched against
+ * the shape so a mistyped id is a caller error the lane names, rather than
+ * a uuid parse failure deep in the driver that reads as "unreachable".
+ */
+export const paymentIntentIdSchema = z
+	.string()
+	.regex(
+		/^pi_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a payment intent id of the form pi_<uuid>",
+	);
+
+export const transactionIdSchema = z
+	.string()
+	.regex(
+		/^txn_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a transaction id of the form txn_<uuid>",
+	);
+
+export const eventIdSchema = z
+	.string()
+	.regex(
+		/^evt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected an event id of the form evt_<uuid>",
+	);
+
+export const webhookEndpointIdSchema = z
+	.string()
+	.regex(
+		/^we_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a webhook endpoint id of the form we_<uuid>",
+	);
+
+export const webhookDeliveryIdSchema = z
+	.string()
+	.regex(
+		/^whd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a webhook delivery id of the form whd_<uuid>",
+	);
+
+/**
+ * A payment intent as the list grid shows it. `customerId` is null for an
+ * intent that belongs to no customer; the grid then shows the intent alone.
+ */
+export const paymentIntentSummarySchema = z.object({
+	id: z.string(),
+	status: paymentIntentStatusSchema,
+	provider: z.string(),
+	/** Minor units of {@link paymentIntentSummarySchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	customerId: z.string().nullable(),
+	description: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type PaymentIntentSummary = z.infer<typeof paymentIntentSummarySchema>;
+
+/**
+ * What `GET …/payment-intents` answers. `hasMore` is the SDK's own
+ * over-fetch-by-one verdict, as on every list in this module.
+ */
+export const paymentIntentListSchema = z.object({
+	data: z.array(paymentIntentSummarySchema),
+	hasMore: z.boolean(),
+});
+export type PaymentIntentList = z.infer<typeof paymentIntentListSchema>;
+
+/**
+ * A transaction as the list grid shows it: a movement of money, always
+ * tied to the payment intent it settled or refunded.
+ */
+export const transactionSummarySchema = z.object({
+	id: z.string(),
+	type: transactionTypeSchema,
+	status: transactionStatusSchema,
+	customerId: z.string().nullable(),
+	paymentIntentId: z.string(),
+	/** Minor units of {@link transactionSummarySchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	provider: z.string(),
+	description: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type TransactionSummary = z.infer<typeof transactionSummarySchema>;
+
+/**
+ * What `GET …/transactions` answers. `hasMore` is the SDK's own
+ * over-fetch-by-one verdict, as on every list in this module.
+ */
+export const transactionListSchema = z.object({
+	data: z.array(transactionSummarySchema),
+	hasMore: z.boolean(),
+});
+export type TransactionList = z.infer<typeof transactionListSchema>;
+
+/**
+ * An event as the list shows it: what happened, the object it happened
+ * to, and how the delivery fan-out is going — counters the detail's
+ * Deliveries list backs row by row. `objectType`/`objectId` are null for
+ * an event that carries no object reference — Senly emits those, and the
+ * grid shows the event alone rather than inventing a blank object.
+ */
+export const eventSummarySchema = z.object({
+	id: z.string(),
+	type: z.string(),
+	objectType: z.string().nullable(),
+	objectId: z.string().nullable(),
+	deliveryCount: z.number().int(),
+	lastDeliveryStatus: z.string().nullable(),
+	successfulDeliveries: z.number().int(),
+	failedDeliveries: z.number().int(),
+	createdAt: z.string(),
+});
+export type EventSummary = z.infer<typeof eventSummarySchema>;
+
+/**
+ * What `GET …/events` answers. `hasMore` is the SDK's own over-fetch-by-one
+ * verdict, as on every list in this module.
+ */
+export const eventListSchema = z.object({
+	data: z.array(eventSummarySchema),
+	hasMore: z.boolean(),
+});
+export type EventList = z.infer<typeof eventListSchema>;
+
+/**
+ * A webhook endpoint as the list shows it. `eventShape` stays a plain
+ * string — the badge renders it, nothing branches on it.
+ */
+export const webhookEndpointSummarySchema = z.object({
+	id: z.string(),
+	url: z.string(),
+	description: z.string().nullable(),
+	isActive: z.boolean(),
+	eventShape: z.string(),
+	apiVersion: z.string(),
+	createdAt: z.string(),
+});
+export type WebhookEndpointSummary = z.infer<
+	typeof webhookEndpointSummarySchema
+>;
+
+/**
+ * What `GET …/webhook-endpoints` answers. `hasMore` is the SDK's own
+ * over-fetch-by-one verdict, as on every list in this module.
+ */
+export const webhookEndpointListSchema = z.object({
+	data: z.array(webhookEndpointSummarySchema),
+	hasMore: z.boolean(),
+});
+export type WebhookEndpointList = z.infer<typeof webhookEndpointListSchema>;
+
+/**
+ * A delivery as every deliveries table shows it. `statusCode` and
+ * `responseTimeMs` are the LAST attempt's — the table keeps a counter and
+ * the last attempt's facts, not a history, and there is no attempts table
+ * to page. `nextRetryAt` is the schedule the sweeper honors.
+ */
+export const deliverySummarySchema = z.object({
+	id: z.string(),
+	endpointId: z.string(),
+	eventId: z.string(),
+	url: z.string(),
+	status: deliveryStatusSchema,
+	attempts: z.number().int(),
+	statusCode: z.number().int().nullable(),
+	responseTimeMs: z.number().int().nullable(),
+	deliveredAt: z.string().nullable(),
+	nextRetryAt: z.string().nullable(),
+	trigger: deliveryTriggerSchema,
+	createdAt: z.string(),
+});
+export type DeliverySummary = z.infer<typeof deliverySummarySchema>;
+
+/**
+ * What `GET …/webhook-deliveries` answers. `hasMore` is the SDK's own
+ * over-fetch-by-one verdict, as on every list in this module.
+ */
+export const deliveryListSchema = z.object({
+	data: z.array(deliverySummarySchema),
+	hasMore: z.boolean(),
+});
+export type DeliveryList = z.infer<typeof deliveryListSchema>;
+
+/**
+ * One leg of a transaction's double entry. Rows group under their
+ * `entryGroupId` in the view; the balance across a group is the writer's
+ * invariant, not something the page re-derives. `direction` mirrors the
+ * `ledger_direction` type.
+ */
+export const ledgerEntrySchema = z.object({
+	id: z.string(),
+	entryGroupId: z.string(),
+	account: z.string(),
+	direction: z.enum(["DEBIT", "CREDIT"]),
+	/** Minor units of {@link ledgerEntrySchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	sourceType: z.string(),
+	sourceId: z.string(),
+	transactionId: z.string().nullable(),
+	description: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
+
+/**
+ * A refund against a payment intent. `status` stays a plain string — the
+ * refund lifecycle is the SDK's to word; studio displays it.
+ */
+export const refundSummarySchema = z.object({
+	id: z.string(),
+	paymentIntentId: z.string(),
+	status: z.string(),
+	/** Minor units of {@link refundSummarySchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	reason: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type RefundSummary = z.infer<typeof refundSummarySchema>;
+
+/**
+ * A payment intent as the detail route answers it: the summary plus the
+ * provider's side of the story and the timestamps of its terminal states.
+ * `providerMetadata`, `lastError` and `metadata` cross as passthrough
+ * JSON — the provider's words are displayed, never interpreted.
+ */
+export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
+	phoneNumber: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	invoiceId: z.string().nullable(),
+	providerTransactionId: z.string().nullable(),
+	providerMetadata: z.unknown(),
+	idempotencyKey: z.string().nullable(),
+	lastError: z.unknown(),
+	metadata: z.unknown(),
+	completedAt: z.string().nullable(),
+	canceledAt: z.string().nullable(),
+	updatedAt: z.string(),
+});
+export type PaymentIntentFull = z.infer<typeof paymentIntentFullSchema>;
+
+/**
+ * What `GET …/payment-intents/<id>` answers: the intent, the events whose
+ * object it is (the timeline), and its transactions and refunds — each
+ * related list capped at {@link DETAIL_RELATED_LIMIT}, newest first.
+ */
+export const paymentIntentDetailSchema = z.object({
+	intent: paymentIntentFullSchema,
+	events: z.array(eventSummarySchema),
+	transactions: z.array(transactionSummarySchema),
+	refunds: z.array(refundSummarySchema),
+});
+export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
+
+/**
+ * A transaction as the detail route answers it: the summary plus the
+ * provider's reference and both metadata blobs, as passthrough JSON.
+ */
+export const transactionFullSchema = transactionSummarySchema.extend({
+	providerReference: z.string().nullable(),
+	providerMetadata: z.unknown(),
+	metadata: z.unknown(),
+	updatedAt: z.string(),
+});
+export type TransactionFull = z.infer<typeof transactionFullSchema>;
+
+/**
+ * What `GET …/transactions/<id>` answers: the transaction and every ledger
+ * entry its double entry owns — all of them, not a page, because a
+ * transaction's legs are few and only whole is the balance readable.
+ */
+export const transactionDetailSchema = z.object({
+	transaction: transactionFullSchema,
+	ledger: z.array(ledgerEntrySchema),
+});
+export type TransactionDetail = z.infer<typeof transactionDetailSchema>;
+
+/**
+ * An event as the detail route answers it: the summary plus the stored
+ * `data` JSON verbatim and the delivery bookkeeping around it.
+ */
+export const eventFullSchema = eventSummarySchema.extend({
+	data: z.unknown(),
+	apiVersion: z.string(),
+	idempotencyKey: z.string().nullable(),
+	requestId: z.string().nullable(),
+	lastDeliveredAt: z.string().nullable(),
+});
+export type EventFull = z.infer<typeof eventFullSchema>;
+
+/**
+ * What `GET …/events/<id>` answers: the event and its deliveries, newest
+ * first.
+ */
+export const eventDetailSchema = z.object({
+	event: eventFullSchema,
+	deliveries: z.array(deliverySummarySchema),
+});
+export type EventDetail = z.infer<typeof eventDetailSchema>;
+
+/**
+ * A webhook endpoint as the detail route answers it: the summary plus the
+ * events it subscribed to and its metadata, as passthrough JSON.
+ */
+export const webhookEndpointFullSchema = webhookEndpointSummarySchema.extend({
+	enabledEvents: z.array(z.string()),
+	metadata: z.unknown(),
+	updatedAt: z.string(),
+});
+export type WebhookEndpointFull = z.infer<typeof webhookEndpointFullSchema>;
+
+/**
+ * What `GET …/webhook-endpoints/<id>` answers: the endpoint alone — its
+ * deliveries page through the deliveries list with the endpoint filter,
+ * on this route's own search params, not inside this body.
+ */
+export const webhookEndpointDetailSchema = z.object({
+	endpoint: webhookEndpointFullSchema,
+});
+export type WebhookEndpointDetail = z.infer<typeof webhookEndpointDetailSchema>;
+
+/**
+ * A delivery as the detail route answers it: the summary plus the last
+ * attempt's response body and error, and the exact payload and headers
+ * that were sent.
+ */
+export const deliveryFullSchema = deliverySummarySchema.extend({
+	responseBody: z.string().nullable(),
+	error: z.string().nullable(),
+	headers: z.record(z.string(), z.string()),
+	payload: z.record(z.string(), z.unknown()),
+	updatedAt: z.string(),
+});
+export type DeliveryFull = z.infer<typeof deliveryFullSchema>;
+
+/**
+ * What `GET …/webhook-deliveries/<id>` answers: the delivery flanked by
+ * the event it carries and the endpoint it was sent to — the two rows
+ * every link on that page needs. Either flank may be null: the event row
+ * can be gone, and endpoints are soft-deleted while their deliveries
+ * stay — a deleted endpoint must not 404 its own deliveries.
+ */
+export const webhookDeliveryDetailSchema = z.object({
+	delivery: deliveryFullSchema,
+	event: eventSummarySchema.nullable(),
+	endpoint: webhookEndpointSummarySchema.nullable(),
+});
+export type WebhookDeliveryDetail = z.infer<typeof webhookDeliveryDetailSchema>;
+
+/**
+ * The Phase 3 list queries. Each mirrors the customer pair: the same
+ * `limit` bounds ({@link DOMAIN_LIST_LIMIT_DEFAULT} /
+ * {@link DOMAIN_LIST_LIMIT_MAX}), the SDK's own cursors forwarded verbatim
+ * under their snake_case wire names, the two cursors mutually exclusive,
+ * and the SDK list's own filters — a filter studio sends is one the
+ * instance's list method understands.
+ */
+export const paymentIntentListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: paymentIntentIdSchema.optional(),
+		endingBefore: paymentIntentIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		status: paymentIntentStatusSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type PaymentIntentListQuery = z.infer<
+	typeof paymentIntentListQuerySchema
+>;
+/** The query a caller supplies: every field optional. */
+export type PaymentIntentListQueryInput = z.input<
+	typeof paymentIntentListQuerySchema
+>;
+
+/** Serialize a payment intent list query into the query string it accepts. */
+export const encodePaymentIntentListQuery = (
+	query: PaymentIntentListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.status !== undefined) params.set("status", query.status);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodePaymentIntentListQuery}. */
+export const decodePaymentIntentListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<PaymentIntentListQuery> => {
+	const limit = params.get("limit");
+	return paymentIntentListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		status: params.get("status") ?? undefined,
+	});
+};
+
+/** The transactions list's query — the customer pair plus `type`. */
+export const transactionListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: transactionIdSchema.optional(),
+		endingBefore: transactionIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		status: transactionStatusSchema.optional(),
+		type: transactionTypeSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type TransactionListQuery = z.infer<typeof transactionListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type TransactionListQueryInput = z.input<
+	typeof transactionListQuerySchema
+>;
+
+/** Serialize a transaction list query into the query string it accepts. */
+export const encodeTransactionListQuery = (
+	query: TransactionListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.type !== undefined) params.set("type", query.type);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeTransactionListQuery}. */
+export const decodeTransactionListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<TransactionListQuery> => {
+	const limit = params.get("limit");
+	return transactionListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		status: params.get("status") ?? undefined,
+		type: params.get("type") ?? undefined,
+	});
+};
+
+/**
+ * The events list's query. `type` is free text, not a registry lookup —
+ * plugin events are unknowable to studio, so an unknown type answers an
+ * empty list, never an error. `objectType`/`objectId` narrow to one
+ * object's history. Each is trimmed, and a whitespace-only term is a
+ * caller error rather than a silent "match everything".
+ */
+export const eventListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: eventIdSchema.optional(),
+		endingBefore: eventIdSchema.optional(),
+		type: z.string().trim().min(1).optional(),
+		objectType: z.string().trim().min(1).optional(),
+		objectId: z.string().trim().min(1).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type EventListQuery = z.infer<typeof eventListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type EventListQueryInput = z.input<typeof eventListQuerySchema>;
+
+/** Serialize an events list query into the query string it accepts. */
+export const encodeEventListQuery = (query: EventListQueryInput): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.type !== undefined) params.set("type", query.type);
+	if (query.objectType !== undefined) {
+		params.set("object_type", query.objectType);
+	}
+	if (query.objectId !== undefined) params.set("object_id", query.objectId);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeEventListQuery}. */
+export const decodeEventListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<EventListQuery> => {
+	const limit = params.get("limit");
+	return eventListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		type: params.get("type") ?? undefined,
+		objectType: params.get("object_type") ?? undefined,
+		objectId: params.get("object_id") ?? undefined,
+	});
+};
+
+/**
+ * The endpoints list's query. `active` rides the wire as `true`/`false`;
+ * anything else is a refused query, not a filter that silently disappears.
+ */
+export const webhookEndpointListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: webhookEndpointIdSchema.optional(),
+		endingBefore: webhookEndpointIdSchema.optional(),
+		active: z.boolean().optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type WebhookEndpointListQuery = z.infer<
+	typeof webhookEndpointListQuerySchema
+>;
+/** The query a caller supplies: every field optional. */
+export type WebhookEndpointListQueryInput = z.input<
+	typeof webhookEndpointListQuerySchema
+>;
+
+/** Serialize an endpoints list query into the query string it accepts. */
+export const encodeWebhookEndpointListQuery = (
+	query: WebhookEndpointListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.active !== undefined) params.set("active", String(query.active));
+	return params.toString();
+};
+
+/**
+ * `true`/`false` on the wire to a boolean; anything else is handed back
+ * for the schema to refuse, so no filter disappears silently.
+ */
+const activeParam = (value: string): boolean | string => {
+	if (value === "true") return true;
+	if (value === "false") return false;
+	return value;
+};
+
+/** Parse the query string produced by {@link encodeWebhookEndpointListQuery}. */
+export const decodeWebhookEndpointListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<WebhookEndpointListQuery> => {
+	const limit = params.get("limit");
+	const active = params.get("active");
+	return webhookEndpointListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		active: active === null ? undefined : activeParam(active),
+	});
+};
+
+/** The deliveries list's query, scoped to one endpoint or one status. */
+export const deliveryListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: webhookDeliveryIdSchema.optional(),
+		endingBefore: webhookDeliveryIdSchema.optional(),
+		endpointId: webhookEndpointIdSchema.optional(),
+		status: deliveryStatusSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type DeliveryListQuery = z.infer<typeof deliveryListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type DeliveryListQueryInput = z.input<typeof deliveryListQuerySchema>;
+
+/** Serialize a deliveries list query into the query string it accepts. */
+export const encodeDeliveryListQuery = (
+	query: DeliveryListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.endpointId !== undefined) {
+		params.set("endpoint_id", query.endpointId);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeDeliveryListQuery}. */
+export const decodeDeliveryListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<DeliveryListQuery> => {
+	const limit = params.get("limit");
+	return deliveryListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		endpointId: params.get("endpoint_id") ?? undefined,
+		status: params.get("status") ?? undefined,
+	});
+};
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -311,5 +1096,16 @@ export const domainOpSchema = z.enum([
 	"customers.create",
 	"customers.update",
 	"customers.delete",
+	"payment_intents.list",
+	"payment_intents.get",
+	"transactions.list",
+	"transactions.get",
+	"events.list",
+	"events.get",
+	"webhook_endpoints.list",
+	"webhook_endpoints.get",
+	"webhook_deliveries.list",
+	"webhook_deliveries.get",
+	"webhook_deliveries.retry",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;

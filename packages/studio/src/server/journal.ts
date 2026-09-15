@@ -15,7 +15,12 @@ import { dirname, join } from "node:path";
 /** Rotate once past this; a checkout holds at most two generations. */
 export const JOURNAL_MAX_BYTES = 8 * 1024 * 1024;
 
-export type RpcLane = "handshake" | "domain" | "database" | "reference";
+export type RpcLane =
+	| "handshake"
+	| "domain"
+	| "database"
+	| "reference"
+	| "system";
 
 export type RpcJournalEntry = {
 	/** ISO 8601, stamped when the response finished. */
@@ -42,6 +47,13 @@ export type RpcJournalEntry = {
 	 * count, and one that died journals how far it got.
 	 */
 	applied?: number;
+	/**
+	 * Milliseconds a system stream stayed open. Absent unless this line is a
+	 * stream.
+	 */
+	streamMs?: number;
+	/** Frames a system stream delivered — counts only, never frame text. */
+	events?: number;
 };
 
 export type RpcJournal = {

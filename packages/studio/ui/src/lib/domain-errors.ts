@@ -15,6 +15,26 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such customer",
 		body: "This instance has no customer with that id. It may have been deleted, or the id may belong to another environment.",
 	},
+	unknown_payment_intent: {
+		title: "No such payment intent",
+		body: "This instance has no payment intent with that id. It may have been deleted, or the id may belong to another environment.",
+	},
+	unknown_transaction: {
+		title: "No such transaction",
+		body: "This instance has no transaction with that id. It may have been deleted, or the id may belong to another environment.",
+	},
+	unknown_event: {
+		title: "No such event",
+		body: "This instance has no event with that id. It may have been deleted, or the id may belong to another environment.",
+	},
+	unknown_webhook_endpoint: {
+		title: "No such webhook endpoint",
+		body: "This instance has no webhook endpoint with that id. It may have been deleted, or the id may belong to another environment.",
+	},
+	unknown_webhook_delivery: {
+		title: "No such webhook delivery",
+		body: "This instance has no webhook delivery with that id. It may have been deleted, or the id may belong to another environment.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",

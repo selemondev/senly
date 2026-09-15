@@ -16,10 +16,22 @@
  * own their own body handling and error translation, so mounting the lane is a
  * short hookup and this module stays free of `node:http`.
  */
+import type * as z from "zod";
+
 import {
 	customerListQuerySchema,
 	decodeCustomerListQuery,
+	decodeDeliveryListQuery,
+	decodeEventListQuery,
+	decodePaymentIntentListQuery,
+	decodeTransactionListQuery,
+	decodeWebhookEndpointListQuery,
+	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
+	eventListQuerySchema,
+	paymentIntentListQuerySchema,
+	transactionListQuerySchema,
+	webhookEndpointListQuerySchema,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -27,17 +39,52 @@ import type {
 	CustomerList,
 	CustomerListQueryInput,
 	CustomerSummary,
+	DeliveryList,
+	DeliveryListQueryInput,
+	DeliverySummary,
 	DomainOp,
 	DomainOverview,
+	EventDetail,
+	EventList,
+	EventListQueryInput,
+	PaymentIntentDetail,
+	PaymentIntentList,
+	PaymentIntentListQueryInput,
+	TransactionDetail,
+	TransactionList,
+	TransactionListQueryInput,
+	WebhookDeliveryDetail,
+	WebhookEndpointDetail,
+	WebhookEndpointList,
+	WebhookEndpointListQueryInput,
 } from "./contract";
 import {
 	DOMAIN_ERROR_STATUS,
 	StudioDomainError,
 	toDomainError,
 } from "./errors";
-import { readCounters, readCustomerDetail, readCustomers } from "./read";
+import {
+	readCounters,
+	readCustomerDetail,
+	readCustomers,
+	readEventDetail,
+	readEvents,
+	readPaymentIntentDetail,
+	readPaymentIntents,
+	readTransactionDetail,
+	readTransactions,
+	readWebhookDeliveries,
+	readWebhookDeliveryDetail,
+	readWebhookEndpointDetail,
+	readWebhookEndpoints,
+} from "./read";
 import type { DomainContext } from "./read";
-import { createCustomer, deleteCustomer, updateCustomer } from "./write";
+import {
+	createCustomer,
+	deleteCustomer,
+	retryWebhookDelivery,
+	updateCustomer,
+} from "./write";
 import type { DomainWriteCallables } from "./write";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
@@ -101,6 +148,39 @@ export type DomainLane = {
 	updateCustomer(customerId: string, input: unknown): Promise<CustomerSummary>;
 	/** Rejects with `invalid_input` when the customer still has subscriptions. */
 	deleteCustomer(customerId: string): Promise<CustomerDeleted>;
+	/**
+	 * Validates and defaults its own query, like {@link listCustomers}: a bad
+	 * cursor rejects with `invalid_query` before it reaches the sdk.
+	 */
+	listPaymentIntents(
+		query: PaymentIntentListQueryInput,
+	): Promise<PaymentIntentList>;
+	/** Rejects with `unknown_payment_intent` when the id resolves to nothing. */
+	getPaymentIntent(intentId: string): Promise<PaymentIntentDetail>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listTransactions(query: TransactionListQueryInput): Promise<TransactionList>;
+	/** Rejects with `unknown_transaction` when the id resolves to nothing. */
+	getTransaction(transactionId: string): Promise<TransactionDetail>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listEvents(query: EventListQueryInput): Promise<EventList>;
+	/** Rejects with `unknown_event` when the id resolves to nothing. */
+	getEvent(eventId: string): Promise<EventDetail>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listWebhookEndpoints(
+		query: WebhookEndpointListQueryInput,
+	): Promise<WebhookEndpointList>;
+	/** Rejects with `unknown_webhook_endpoint` when the id is unknown. */
+	getWebhookEndpoint(endpointId: string): Promise<WebhookEndpointDetail>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listWebhookDeliveries(query: DeliveryListQueryInput): Promise<DeliveryList>;
+	/** Rejects with `unknown_webhook_delivery` when the id is unknown. */
+	getWebhookDelivery(deliveryId: string): Promise<WebhookDeliveryDetail>;
+	/**
+	 * Re-queues one delivery through the sdk's replay callable. Reports
+	 * `unknown_webhook_delivery` for an id that resolves to nothing and
+	 * `domain_unavailable` when the instance exposes no `$api`.
+	 */
+	retryWebhookDelivery(deliveryId: string): Promise<DeliverySummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -136,6 +216,24 @@ export type DomainMatch =
 	| { ok: true; route: DomainRoute }
 	| { ok: false; reason: "unknown_route" }
 	| { ok: false; reason: "method_not_allowed"; allow: string[] };
+
+/**
+ * The first issue of a refused query, worded the way every list surface
+ * reports one: the field, then the sdk's own sentence — or a whole-query
+ * fallback when zod raised no positioned issue.
+ */
+const invalidQuery = (
+	error: z.ZodError,
+	whenEmpty: string,
+): StudioDomainError => {
+	const issue = error.issues[0];
+	return new StudioDomainError(
+		"invalid_query",
+		issue === undefined
+			? whenEmpty
+			: `${issue.path.join(".") || "query"}: ${issue.message}`,
+	);
+};
 
 export const createDomainLane = (input: {
 	/**
@@ -218,14 +316,8 @@ export const createDomainLane = (input: {
 			// uuid comparison and reports itself as the instance being down.
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
-				const issue = parsed.error.issues[0];
 				return Promise.reject(
-					new StudioDomainError(
-						"invalid_query",
-						issue === undefined
-							? "the customer query could not be parsed."
-							: `${issue.path.join(".") || "query"}: ${issue.message}`,
-					),
+					invalidQuery(parsed.error, "the customer query could not be parsed."),
 				);
 			}
 			return run((ctx) => readCustomers(ctx, parsed.data));
@@ -237,6 +329,74 @@ export const createDomainLane = (input: {
 			updateCustomer(callables(), customerId, payload),
 		deleteCustomer: async (customerId) =>
 			deleteCustomer(callables(), customerId),
+		listPaymentIntents: (query) => {
+			const parsed = paymentIntentListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the payment intent query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readPaymentIntents(ctx, parsed.data));
+		},
+		getPaymentIntent: (intentId) =>
+			run((ctx) => readPaymentIntentDetail(ctx, intentId)),
+		listTransactions: (query) => {
+			const parsed = transactionListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the transaction query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readTransactions(ctx, parsed.data));
+		},
+		getTransaction: (transactionId) =>
+			run((ctx) => readTransactionDetail(ctx, transactionId)),
+		listEvents: (query) => {
+			const parsed = eventListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the event query could not be parsed."),
+				);
+			}
+			return run((ctx) => readEvents(ctx, parsed.data));
+		},
+		getEvent: (eventId) => run((ctx) => readEventDetail(ctx, eventId)),
+		listWebhookEndpoints: (query) => {
+			const parsed = webhookEndpointListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the webhook endpoint query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readWebhookEndpoints(ctx, parsed.data));
+		},
+		getWebhookEndpoint: (endpointId) =>
+			run((ctx) => readWebhookEndpointDetail(ctx, endpointId)),
+		listWebhookDeliveries: (query) => {
+			const parsed = deliveryListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the webhook delivery query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readWebhookDeliveries(ctx, parsed.data));
+		},
+		getWebhookDelivery: (deliveryId) =>
+			run((ctx) => readWebhookDeliveryDetail(ctx, deliveryId)),
+		retryWebhookDelivery: async (deliveryId) =>
+			retryWebhookDelivery(callables(), deliveryId),
 	};
 };
 
@@ -245,6 +405,18 @@ const ID_SEGMENT = ":id";
 
 const CUSTOMERS_PATH = `${DOMAIN_LANE_BASE}/customers`;
 const CUSTOMER_DETAIL_PATH = `${CUSTOMERS_PATH}/${ID_SEGMENT}`;
+
+const PAYMENT_INTENTS_PATH = `${DOMAIN_LANE_BASE}/payment-intents`;
+const PAYMENT_INTENT_DETAIL_PATH = `${PAYMENT_INTENTS_PATH}/${ID_SEGMENT}`;
+const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
+const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
+const EVENTS_PATH = `${DOMAIN_LANE_BASE}/events`;
+const EVENT_DETAIL_PATH = `${EVENTS_PATH}/${ID_SEGMENT}`;
+const WEBHOOKS_PATH = `${DOMAIN_LANE_BASE}/webhooks`;
+const WEBHOOK_DETAIL_PATH = `${WEBHOOKS_PATH}/${ID_SEGMENT}`;
+const WEBHOOK_DELIVERIES_PATH = `${DOMAIN_LANE_BASE}/webhook-deliveries`;
+const WEBHOOK_DELIVERY_DETAIL_PATH = `${WEBHOOK_DELIVERIES_PATH}/${ID_SEGMENT}`;
+const WEBHOOK_DELIVERY_RETRY_PATH = `${WEBHOOK_DELIVERY_DETAIL_PATH}/retry`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -267,6 +439,48 @@ const answer = async (
 };
 
 /**
+ * A list GET: decode this route's own query, then read — or answer
+ * `invalid_query` with the first issue, the way every list surface does.
+ */
+const listing = <T>(
+	decode: (params: URLSearchParams) => z.ZodSafeParseResult<T>,
+	url: URL,
+	whenEmpty: string,
+	read: (query: T) => Promise<unknown>,
+): Promise<DomainRouteResult> => {
+	const parsed = decode(url.searchParams);
+	if (!parsed.success) {
+		return Promise.resolve(failure(invalidQuery(parsed.error, whenEmpty)));
+	}
+	return answer(() => read(parsed.data));
+};
+
+/**
+ * A detail route: pull the single `<id>` segment from the path and read it,
+ * or answer `invalid_query` when the segment is absent. `noun` names the
+ * resource in that message.
+ */
+const byId = (
+	base: string,
+	url: URL,
+	noun: string,
+	read: (id: string) => Promise<unknown>,
+): Promise<DomainRouteResult> => {
+	const id = idFrom(base, url.pathname);
+	if (id === null) {
+		return Promise.resolve(
+			failure(
+				new StudioDomainError(
+					"invalid_query",
+					`a ${noun} id is required in the path.`,
+				),
+			),
+		);
+	}
+	return answer(() => read(id));
+};
+
+/**
  * The routes the connector mounts for this lane. Each entry owns its own query
  * parsing and error translation, so the connector only has to match a route
  * with {@link matchDomainRoute}, hand `handle` the parsed body when there is
@@ -283,42 +497,20 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "GET",
 		op: "customers.list",
 		path: CUSTOMERS_PATH,
-		handle: (url) => {
-			const parsed = decodeCustomerListQuery(url.searchParams);
-			if (!parsed.success) {
-				const issue = parsed.error.issues[0];
-				return Promise.resolve(
-					failure(
-						new StudioDomainError(
-							"invalid_query",
-							issue === undefined
-								? "the customer query could not be parsed."
-								: `${issue.path.join(".") || "query"}: ${issue.message}`,
-						),
-					),
-				);
-			}
-			return answer(() => lane.listCustomers(parsed.data));
-		},
+		handle: (url) =>
+			listing(
+				decodeCustomerListQuery,
+				url,
+				"the customer query could not be parsed.",
+				(query) => lane.listCustomers(query),
+			),
 	},
 	{
 		method: "GET",
 		op: "customers.get",
 		path: CUSTOMER_DETAIL_PATH,
-		handle: (url) => {
-			const id = customerIdFrom(url.pathname);
-			if (id === null) {
-				return Promise.resolve(
-					failure(
-						new StudioDomainError(
-							"invalid_query",
-							"a customer id is required in the path.",
-						),
-					),
-				);
-			}
-			return answer(() => lane.getCustomer(id));
-		},
+		handle: (url) =>
+			byId(CUSTOMERS_PATH, url, "customer", (id) => lane.getCustomer(id)),
 	},
 	{
 		method: "POST",
@@ -332,56 +524,180 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "PUT",
 		op: "customers.update",
 		path: CUSTOMER_DETAIL_PATH,
-		handle: (url, body) => {
-			const id = customerIdFrom(url.pathname);
-			if (id === null) {
-				return Promise.resolve(
-					failure(
-						new StudioDomainError(
-							"invalid_query",
-							"a customer id is required in the path.",
-						),
-					),
-				);
-			}
-			return answer(() => lane.updateCustomer(id, body));
-		},
+		handle: (url, body) =>
+			byId(CUSTOMERS_PATH, url, "customer", (id) =>
+				lane.updateCustomer(id, body),
+			),
 	},
 	{
 		method: "DELETE",
 		op: "customers.delete",
 		path: CUSTOMER_DETAIL_PATH,
+		handle: (url) =>
+			byId(CUSTOMERS_PATH, url, "customer", (id) => lane.deleteCustomer(id)),
+	},
+	{
+		method: "GET",
+		op: "payment_intents.list",
+		path: PAYMENT_INTENTS_PATH,
+		handle: (url) =>
+			listing(
+				decodePaymentIntentListQuery,
+				url,
+				"the payment intent query could not be parsed.",
+				(query) => lane.listPaymentIntents(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "payment_intents.get",
+		path: PAYMENT_INTENT_DETAIL_PATH,
+		handle: (url) =>
+			byId(PAYMENT_INTENTS_PATH, url, "payment intent", (id) =>
+				lane.getPaymentIntent(id),
+			),
+	},
+	{
+		method: "GET",
+		op: "transactions.list",
+		path: TRANSACTIONS_PATH,
+		handle: (url) =>
+			listing(
+				decodeTransactionListQuery,
+				url,
+				"the transaction query could not be parsed.",
+				(query) => lane.listTransactions(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "transactions.get",
+		path: TRANSACTION_DETAIL_PATH,
+		handle: (url) =>
+			byId(TRANSACTIONS_PATH, url, "transaction", (id) =>
+				lane.getTransaction(id),
+			),
+	},
+	{
+		method: "GET",
+		op: "events.list",
+		path: EVENTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeEventListQuery,
+				url,
+				"the event query could not be parsed.",
+				(query) => lane.listEvents(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "events.get",
+		path: EVENT_DETAIL_PATH,
+		handle: (url) => byId(EVENTS_PATH, url, "event", (id) => lane.getEvent(id)),
+	},
+	{
+		method: "GET",
+		op: "webhook_endpoints.list",
+		path: WEBHOOKS_PATH,
+		handle: (url) =>
+			listing(
+				decodeWebhookEndpointListQuery,
+				url,
+				"the webhook endpoint query could not be parsed.",
+				(query) => lane.listWebhookEndpoints(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "webhook_endpoints.get",
+		path: WEBHOOK_DETAIL_PATH,
+		handle: (url) =>
+			byId(WEBHOOKS_PATH, url, "webhook endpoint", (id) =>
+				lane.getWebhookEndpoint(id),
+			),
+	},
+	{
+		method: "GET",
+		op: "webhook_deliveries.list",
+		path: WEBHOOK_DELIVERIES_PATH,
+		handle: (url) =>
+			listing(
+				decodeDeliveryListQuery,
+				url,
+				"the webhook delivery query could not be parsed.",
+				(query) => lane.listWebhookDeliveries(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "webhook_deliveries.get",
+		path: WEBHOOK_DELIVERY_DETAIL_PATH,
+		handle: (url) =>
+			byId(WEBHOOK_DELIVERIES_PATH, url, "webhook delivery", (id) =>
+				lane.getWebhookDelivery(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "webhook_deliveries.retry",
+		path: WEBHOOK_DELIVERY_RETRY_PATH,
+		// No body: a retry names its delivery in the path and carries nothing
+		// else. The connector's read-only gate and body limit already wrap it.
 		handle: (url) => {
-			const id = customerIdFrom(url.pathname);
+			const id = retryIdFrom(url.pathname);
 			if (id === null) {
 				return Promise.resolve(
 					failure(
 						new StudioDomainError(
 							"invalid_query",
-							"a customer id is required in the path.",
+							"a webhook delivery id is required in the path.",
 						),
 					),
 				);
 			}
-			return answer(() => lane.deleteCustomer(id));
+			return answer(() => lane.retryWebhookDelivery(id));
 		},
 	},
 ];
 
-/** The `<id>` of `/api/studio/domain/customers/<id>`, or null if absent. */
-const customerIdFrom = (pathname: string): string | null => {
-	if (!pathname.startsWith(`${CUSTOMERS_PATH}/`)) return null;
-	const rest = pathname.slice(CUSTOMERS_PATH.length + 1);
-	// One segment only: a nested path is a different (unmounted) route, not a
-	// customer id with a slash in it.
+/** The single `<id>` segment of `${base}/<id>`, or null if absent or nested. */
+const idFrom = (base: string, pathname: string): string | null => {
+	if (!pathname.startsWith(`${base}/`)) return null;
+	const rest = pathname.slice(base.length + 1);
+	// One segment only: a nested path is a different (unmounted) route, not an
+	// id with a slash in it.
 	if (rest === "" || rest.includes("/")) return null;
 	return decodeURIComponent(rest);
 };
 
-const pathMatches = (route: DomainRoute, url: URL): boolean =>
-	route.path === url.pathname ||
-	(route.path === CUSTOMER_DETAIL_PATH &&
-		customerIdFrom(url.pathname) !== null);
+/**
+ * The `<id>` of `${WEBHOOK_DELIVERIES_PATH}/<id>/retry`, or null unless the
+ * path is exactly that shape — a deeper path is a different (unmounted) route.
+ */
+const retryIdFrom = (pathname: string): string | null => {
+	const prefix = `${WEBHOOK_DELIVERIES_PATH}/`;
+	const suffix = "/retry";
+	if (!pathname.startsWith(prefix) || !pathname.endsWith(suffix)) return null;
+	const id = pathname.slice(prefix.length, -suffix.length);
+	if (id === "" || id.includes("/")) return null;
+	return decodeURIComponent(id);
+};
+
+/**
+ * Whether a route answers this url. Compared segment by segment so a `:id`
+ * placeholder matches any single non-empty segment wherever it sits — which
+ * is what lets `/webhook-deliveries/:id/retry` match with the id in front of
+ * a fixed tail.
+ */
+const pathMatches = (route: DomainRoute, url: URL): boolean => {
+	const want = route.path.split("/");
+	const got = url.pathname.split("/");
+	if (want.length !== got.length) return false;
+	return want.every((segment, index) =>
+		segment === ID_SEGMENT ? got[index] !== "" : segment === got[index],
+	);
+};
 
 /**
  * Resolve a request against a route table, honouring the `:id` placeholder.

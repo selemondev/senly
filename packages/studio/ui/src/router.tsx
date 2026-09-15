@@ -1,11 +1,6 @@
-import {
-	createRootRoute,
-	createRoute,
-	createRouter,
-	redirect,
-} from "@tanstack/react-router";
+import { createRoute, createRouter, redirect } from "@tanstack/react-router";
 
-import { NuqsAdapter } from "./lib/nuqs-adapter";
+import { rootRoute } from "./router-root";
 import { CustomerDetailPage } from "./routes/customers/detail";
 import { CustomersListPage } from "./routes/customers/list";
 import { customersSearchSchema } from "./routes/customers/search";
@@ -15,23 +10,24 @@ import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
 import { DatabaseTablePage } from "./routes/database/table";
-import { RootLayout } from "./shell/root-layout";
-
-/**
- * `nuqs` owns the search params a single control types or toggles — it does
- * the throttling, the replace-vs-push choice and the clear-on-default that
- * every one of those controls used to hand-roll. Route-level validation stays
- * with TanStack Router, which is still the source of truth for what a URL
- * means; the adapter just lets a control write one key without rebuilding the
- * whole search object.
- */
-const rootRoute = createRootRoute({
-	component: () => (
-		<NuqsAdapter>
-			<RootLayout />
-		</NuqsAdapter>
-	),
-});
+import { EventDetailPage } from "./routes/events/detail";
+import { EventsListPage } from "./routes/events/list";
+import { eventsSearchSchema } from "./routes/events/search";
+import { LogsPage } from "./routes/logs/index";
+import { logsSearchSchema } from "./routes/logs/view";
+import { PaymentIntentDetailPage } from "./routes/payment-intents/detail";
+import { PaymentIntentsListPage } from "./routes/payment-intents/list";
+import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
+import { TransactionDetailPage } from "./routes/transactions/detail";
+import { TransactionsListPage } from "./routes/transactions/list";
+import { transactionsSearchSchema } from "./routes/transactions/search";
+import { WebhookDeliveryDetailPage } from "./routes/webhook-deliveries/detail";
+import { WebhookEndpointDetailPage } from "./routes/webhooks/detail";
+import { WebhooksListPage } from "./routes/webhooks/list";
+import {
+	endpointDeliveriesSearchSchema,
+	webhooksSearchSchema,
+} from "./routes/webhooks/search";
 
 // There is no dashboard: the first resource in the nav is the landing
 // surface, so the root path forwards to it rather than holding a page of
@@ -102,11 +98,126 @@ const customerDetailRoute = createRoute({
 	component: CustomerDetailPage,
 });
 
+const paymentIntentsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/payment-intents",
+});
+
+const paymentIntentsListRoute = createRoute({
+	getParentRoute: () => paymentIntentsRoute,
+	path: "/",
+	// Every field self-heals, so a hand-edited URL degrades to the newest
+	// page instead of throwing into an error boundary.
+	validateSearch: (input: Record<string, unknown>) =>
+		paymentIntentsSearchSchema.parse(input),
+	component: PaymentIntentsListPage,
+});
+
+const paymentIntentDetailRoute = createRoute({
+	getParentRoute: () => paymentIntentsRoute,
+	path: "$id",
+	component: PaymentIntentDetailPage,
+});
+
+const transactionsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/transactions",
+});
+
+const transactionsListRoute = createRoute({
+	getParentRoute: () => transactionsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		transactionsSearchSchema.parse(input),
+	component: TransactionsListPage,
+});
+
+const transactionDetailRoute = createRoute({
+	getParentRoute: () => transactionsRoute,
+	path: "$id",
+	component: TransactionDetailPage,
+});
+
+const eventsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/events",
+});
+
+const eventsListRoute = createRoute({
+	getParentRoute: () => eventsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		eventsSearchSchema.parse(input),
+	component: EventsListPage,
+});
+
+const eventDetailRoute = createRoute({
+	getParentRoute: () => eventsRoute,
+	path: "$id",
+	component: EventDetailPage,
+});
+
+const webhooksRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/webhooks",
+});
+
+const webhooksListRoute = createRoute({
+	getParentRoute: () => webhooksRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		webhooksSearchSchema.parse(input),
+	component: WebhooksListPage,
+});
+
+// The endpoint detail pages its deliveries through the URL, so its own
+// search self-heals to the first page like every list route.
+const webhookDetailRoute = createRoute({
+	getParentRoute: () => webhooksRoute,
+	path: "$id",
+	validateSearch: (input: Record<string, unknown>) =>
+		endpointDeliveriesSearchSchema.parse(input),
+	component: WebhookEndpointDetailPage,
+});
+
+// A delivery is reached from an endpoint or an event, never listed on its
+// own, so this resource is a lone detail route.
+const webhookDeliveriesRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/webhook-deliveries",
+});
+
+const webhookDeliveryDetailRoute = createRoute({
+	getParentRoute: () => webhookDeliveriesRoute,
+	path: "$id",
+	component: WebhookDeliveryDetailPage,
+});
+
+const logsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/logs",
+	validateSearch: (input: Record<string, unknown>) =>
+		logsSearchSchema.parse(input),
+	component: LogsPage,
+});
+
 // Code-based routes, not file-based: the route set is small, every page is
 // eagerly loaded for instant navigation, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
+	paymentIntentsRoute.addChildren([
+		paymentIntentsListRoute,
+		paymentIntentDetailRoute,
+	]),
+	transactionsRoute.addChildren([
+		transactionsListRoute,
+		transactionDetailRoute,
+	]),
+	eventsRoute.addChildren([eventsListRoute, eventDetailRoute]),
+	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
+	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
+	logsRoute,
 	databaseRoute.addChildren([
 		databaseIndexRoute,
 		databaseConsoleRoute,
