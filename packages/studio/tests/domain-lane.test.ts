@@ -911,6 +911,11 @@ describe("domain lane writes without an instance", () => {
 					return { id: customer.id, object: "customer", deleted: true };
 				},
 			},
+			webhookDeliveries: {
+				replay: async () => {
+					throw new Error("no delivery retry under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
