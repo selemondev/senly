@@ -23,21 +23,21 @@ import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
-import { useCustomer } from "../../lib/queries";
-import { useConnection } from "../../shell/connection";
-import { encodeFilter, initialTableSearch } from "../database/search";
-import { useDomainClient } from "./client";
-
-import "./domain.css";
-import { DomainErrorPanel } from "./errors";
 import {
-	customerName,
 	formatDate,
 	formatDateTime,
 	formatMoney,
 	orDash,
 	statusTone,
-} from "./format";
+} from "../../lib/domain-format";
+import { useCustomer } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
+import { encodeFilter, initialTableSearch } from "../database/search";
+import { useDomainClient } from "./client";
+
+import "../domain.css";
+import { DomainErrorPanel } from "./errors";
+import { customerName } from "./format";
 import { initialCustomersSearch } from "./search";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
