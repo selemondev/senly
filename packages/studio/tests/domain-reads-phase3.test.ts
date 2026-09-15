@@ -389,6 +389,7 @@ describe.skipIf(skip !== null)(
 					deliveredAt: at(90 * MINUTE + SECOND),
 					trigger: "SYSTEM",
 					createdAt: at(90 * MINUTE),
+					payload: { event: "payment_intent.succeeded" },
 				},
 				{
 					id: WHD[1],
@@ -403,6 +404,7 @@ describe.skipIf(skip !== null)(
 					deliveredAt: null,
 					trigger: "RETRY",
 					createdAt: at(90 * MINUTE + SECOND),
+					payload: { type: "payment_intent.succeeded" },
 				},
 				{
 					id: WHD[2],
@@ -417,6 +419,7 @@ describe.skipIf(skip !== null)(
 					deliveredAt: at(90 * MINUTE + 3 * SECOND),
 					trigger: "MANUAL",
 					createdAt: at(90 * MINUTE + 2 * SECOND),
+					payload: { event: "payment_intent.succeeded" },
 				},
 			]) {
 				await kit.pool.query(
@@ -431,7 +434,7 @@ describe.skipIf(skip !== null)(
 						delivery.endpoint,
 						delivery.event,
 						"https://hooks.example.test/active",
-						JSON.stringify({ event: "payment_intent.succeeded" }),
+						JSON.stringify(delivery.payload),
 						JSON.stringify({
 							"x-senly-event": "payment_intent.succeeded",
 							"x-senly-signature": "t=1,v1=abc",
@@ -615,6 +618,10 @@ describe.skipIf(skip !== null)(
 			for (const row of page.data) {
 				expect(row.endpointId).toBe(`we_${WE_ACTIVE}`);
 			}
+			// WHD[1]'s payload carries a `type`; WHD[0]'s carries only an
+			// `event`, so its lifted event type is null.
+			expect(page.data[0]?.eventType).toBe("payment_intent.succeeded");
+			expect(page.data[1]?.eventType).toBeNull();
 		});
 
 		it("flanks a delivery with its event and endpoint, parsed", async () => {

@@ -563,6 +563,9 @@ export const deliverySummarySchema = z.object({
 	id: z.string(),
 	endpointId: z.string(),
 	eventId: z.string(),
+	// The event's type, carried in the delivery payload; null when the
+	// payload has none.
+	eventType: z.string().nullable(),
 	url: z.string(),
 	status: deliveryStatusSchema,
 	attempts: z.number().int(),
