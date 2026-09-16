@@ -29,6 +29,7 @@ import {
 	formatDate,
 	formatMoney,
 	orDash,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { useTransactionList } from "../../lib/queries";
@@ -261,7 +262,7 @@ export const TransactionsListPage = (): ReactElement => {
 											onKeyDown={(event) => onRowKeyDown(event, txn.id)}
 										>
 											<TableCell className="domain-rows__id" title={txn.id}>
-												{txn.id}
+												{shortId(txn.id)}
 											</TableCell>
 											<TableCell className="domain-cell--muted">
 												{txn.type}
@@ -290,7 +291,7 @@ export const TransactionsListPage = (): ReactElement => {
 													params={{ id: txn.paymentIntentId }}
 													onClick={(event) => event.stopPropagation()}
 												>
-													{txn.paymentIntentId}
+													{shortId(txn.paymentIntentId)}
 												</Link>
 											</TableCell>
 											<TableCell className="domain-cell--amount">
