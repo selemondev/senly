@@ -97,3 +97,17 @@ export const statusTone = (status: string): StatusTone =>
 /** `null` and `""` both mean "nothing to show" in a dense table. */
 export const orDash = (value: string | null | undefined): string =>
 	value === null || value === undefined || value === "" ? "—" : value;
+
+/**
+ * A long prefixed id (`pi_<uuid>`) shortened for a dense table cell: the type
+ * prefix stays, the uuid collapses to its first and last four so rows are
+ * still told apart by the tail. The full id rides the cell's `title`. An id
+ * with no `_` prefix, or one too short to shorten, is returned unchanged.
+ */
+export const shortId = (id: string): string => {
+	const underscore = id.indexOf("_");
+	const prefix = underscore === -1 ? "" : id.slice(0, underscore + 1);
+	const rest = underscore === -1 ? id : id.slice(underscore + 1);
+	if (rest.length <= 8) return id;
+	return `${prefix}${rest.slice(0, 4)}…${rest.slice(-4)}`;
+};
