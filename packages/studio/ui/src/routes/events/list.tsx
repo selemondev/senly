@@ -25,7 +25,7 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
-import { formatDate } from "../../lib/domain-format";
+import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
@@ -401,7 +401,7 @@ export const EventsListPage = (): ReactElement => {
 											onKeyDown={(keyEvent) => onRowKeyDown(keyEvent, event.id)}
 										>
 											<TableCell className="domain-rows__id" title={event.id}>
-												{event.id}
+												{shortId(event.id)}
 											</TableCell>
 											<TableCell className="domain-cell--muted">
 												{event.type}

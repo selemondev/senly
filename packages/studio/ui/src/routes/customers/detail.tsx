@@ -28,6 +28,7 @@ import {
 	formatDateTime,
 	formatMoney,
 	orDash,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { useCustomer } from "../../lib/queries";
@@ -171,7 +172,7 @@ const RowLink = ({
 				className="domain-row-link"
 				title={`Open ${id}`}
 			>
-				<span className="domain-row-link__id">{id}</span>
+				<span className="domain-row-link__id">{shortId(id)}</span>
 			</Link>
 		) : (
 			<Link
@@ -180,7 +181,7 @@ const RowLink = ({
 				className="domain-row-link"
 				title={`Open ${id}`}
 			>
-				<span className="domain-row-link__id">{id}</span>
+				<span className="domain-row-link__id">{shortId(id)}</span>
 			</Link>
 		);
 	}
@@ -197,7 +198,7 @@ const RowLink = ({
 			className="domain-row-link"
 			title={`Open ${target.table} row ${target.rowId}`}
 		>
-			<span className="domain-row-link__id">{id}</span>
+			<span className="domain-row-link__id">{shortId(id)}</span>
 			<ExternalLink size={11} aria-hidden="true" />
 		</Link>
 	);

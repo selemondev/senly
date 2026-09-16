@@ -29,7 +29,7 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
-import { formatDate, orDash } from "../../lib/domain-format";
+import { formatDate, orDash, shortId } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
@@ -342,7 +342,7 @@ export const CustomersListPage = (): ReactElement => {
 												className="domain-rows__id"
 												title={customer.id}
 											>
-												{customer.id}
+												{shortId(customer.id)}
 											</TableCell>
 											<TableCell className="domain-rows__external">
 												{orDash(customer.externalId)}
