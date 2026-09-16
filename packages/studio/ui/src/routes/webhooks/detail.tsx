@@ -22,7 +22,12 @@ import { useMemo, useState } from "react";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
+import {
+	formatDateTime,
+	orDash,
+	shortId,
+	statusTone,
+} from "../../lib/domain-format";
 import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
@@ -274,7 +279,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 																	className="domain-rows__id"
 																	title={delivery.id}
 																>
-																	{delivery.id}
+																	{shortId(delivery.id)}
 																</TableCell>
 																<TableCell>
 																	<Badge
