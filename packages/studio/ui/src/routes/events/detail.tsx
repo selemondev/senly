@@ -15,7 +15,12 @@ import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
+import {
+	formatDateTime,
+	orDash,
+	shortId,
+	statusTone,
+} from "../../lib/domain-format";
 import { useEvent } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
@@ -209,20 +214,26 @@ export const EventDetailPage = (): ReactElement => {
 										<TableBody>
 											{deliveries.map((delivery) => (
 												<TableRow key={delivery.id}>
-													<TableCell className="domain-rows__id">
+													<TableCell
+														className="domain-rows__id"
+														title={delivery.id}
+													>
 														<Link
 															to="/webhook-deliveries/$id"
 															params={{ id: delivery.id }}
 														>
-															{delivery.id}
+															{shortId(delivery.id)}
 														</Link>
 													</TableCell>
-													<TableCell className="domain-rows__id">
+													<TableCell
+														className="domain-rows__id"
+														title={delivery.endpointId}
+													>
 														<Link
 															to="/webhooks/$id"
 															params={{ id: delivery.endpointId }}
 														>
-															{delivery.endpointId}
+															{shortId(delivery.endpointId)}
 														</Link>
 													</TableCell>
 													<TableCell>
