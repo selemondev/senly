@@ -20,6 +20,7 @@ import {
 	formatDateTime,
 	formatMoney,
 	orDash,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { usePaymentIntent } from "../../lib/queries";
@@ -199,9 +200,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										<TableBody>
 											{events.map((event) => (
 												<TableRow key={event.id}>
-													<TableCell>
+													<TableCell title={event.id}>
 														<Link to="/events/$id" params={{ id: event.id }}>
-															{event.id}
+															{shortId(event.id)}
 														</Link>
 													</TableCell>
 													<TableCell className="domain-cell--muted">
@@ -245,12 +246,12 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										<TableBody>
 											{transactions.map((txn) => (
 												<TableRow key={txn.id}>
-													<TableCell>
+													<TableCell title={txn.id}>
 														<Link
 															to="/transactions/$id"
 															params={{ id: txn.id }}
 														>
-															{txn.id}
+															{shortId(txn.id)}
 														</Link>
 													</TableCell>
 													<TableCell className="domain-cell--muted">
@@ -303,8 +304,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										<TableBody>
 											{refunds.map((refund) => (
 												<TableRow key={refund.id}>
-													<TableCell className="domain-rows__id">
-														{refund.id}
+													<TableCell
+														className="domain-rows__id"
+														title={refund.id}
+													>
+														{shortId(refund.id)}
 													</TableCell>
 													<TableCell>
 														<Badge

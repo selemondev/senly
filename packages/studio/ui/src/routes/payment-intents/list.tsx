@@ -26,6 +26,7 @@ import {
 	formatDate,
 	formatMoney,
 	orDash,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { usePaymentIntentList } from "../../lib/queries";
@@ -228,7 +229,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 											onKeyDown={(event) => onRowKeyDown(event, intent.id)}
 										>
 											<TableCell className="domain-rows__id" title={intent.id}>
-												{intent.id}
+												{shortId(intent.id)}
 											</TableCell>
 											<TableCell>
 												<Badge
