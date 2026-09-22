@@ -57,7 +57,7 @@
 
 <style scoped>
 .hero-background {
-	background-image: url("@assets/vitest/hero-background.jpg");
+	background-image: url("@assets/rolldown/hero-background.jpg");
 	background-size: cover;
 	background-position: center;
 }
