@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { transformerNotationWordHighlight } from "@shikijs/transformers";
 import { withPwa } from "@vite-pwa/vitepress";
 import { extendConfig } from "@voidzero-dev/vitepress-theme/config";
@@ -114,6 +116,19 @@ export default () => {
 				],
 				lastUpdated: true,
 				vite: {
+					// LAN_HTTPS=1 vitepress dev -> serves https on all interfaces
+					// (self-signed cert in .vitepress/https-dev, gitignored)
+					...(process.env.LAN_HTTPS
+						? {
+								server: {
+									host: true,
+									https: {
+										key: readFileSync(".vitepress/https-dev/key.pem"),
+										cert: readFileSync(".vitepress/https-dev/cert.pem"),
+									},
+								},
+							}
+						: {}),
 					plugins: [
 						groupIconVitePlugin({
 							customIcon: {
