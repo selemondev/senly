@@ -84,6 +84,7 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(
 		return (
 			<SelectPrimitive.Portal>
 				<SelectPrimitive.Positioner
+					className="senly-select__positioner"
 					side={side}
 					align={align}
 					sideOffset={sideOffset}

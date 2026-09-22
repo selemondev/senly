@@ -77,8 +77,7 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, box-shadow;
+	transition-property: background-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -88,13 +87,22 @@
 
 .senly-calendar .rdp-button_previous:hover:not(:disabled),
 .senly-calendar .rdp-button_next:hover:not(:disabled) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
 .senly-calendar .rdp-button_previous:focus-visible,
-.senly-calendar .rdp-button_next:focus-visible {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+.senly-calendar .rdp-button_next:focus-visible,
+.senly-calendar .rdp-day_button:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	.senly-calendar .rdp-button_previous:focus-visible,
+	.senly-calendar .rdp-button_next:focus-visible,
+	.senly-calendar .rdp-day_button:focus-visible {
+		outline-color: Highlight;
+	}
 }
 
 /* Disabled: opacity only, never a fill change. */
@@ -117,8 +125,7 @@
 	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 400;
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -127,12 +134,7 @@
 }
 
 .senly-calendar .rdp-day_button:hover:not(:disabled) {
-	background-color: var(--senly-color-muted, #f0f0f2);
-}
-
-.senly-calendar .rdp-day_button:focus-visible {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
 /* Disabled and outside days: quiet ink, never a fill change. */
@@ -163,7 +165,8 @@
 	transform: translateX(-50%);
 }
 
-/* Selected: primary fill, white ink, lifted off the surface. */
+/* Selected: primary fill, white ink, lifted off the surface. The 2px card
+ * halo doubles as the focus ring's offset gap. */
 .senly-calendar .rdp-selected .rdp-day_button {
 	background-color: var(--senly-color-primary, #e04e00);
 	color: var(--senly-color-primary-foreground, #ffffff);
@@ -181,13 +184,6 @@
 	background-color: var(--senly-color-primary-hover, #c94600);
 }
 
-.senly-calendar .rdp-selected .rdp-day_button:focus-visible {
-	box-shadow:
-		0 0 0 2px var(--senly-color-card, #ffffff),
-		0 0 0 5px
-			color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
-}
-
 /* Range band: tint across the row, rounded at the row edges. */
 .senly-calendar .rdp-range_middle .rdp-day_button {
 	border-radius: 9999px;
@@ -203,11 +199,6 @@
 		var(--senly-color-brand, #ff5800) 24%,
 		var(--senly-color-card, #ffffff)
 	);
-}
-
-.senly-calendar .rdp-range_middle .rdp-day_button:focus-visible {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
 }
 
 .senly-calendar .rdp-week > .rdp-range_middle:first-child {

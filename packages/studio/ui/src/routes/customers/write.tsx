@@ -20,7 +20,7 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { Plus, X } from "lucide-react";
+import { LoaderCircle, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
@@ -199,6 +199,14 @@ const MetadataEditor = ({
 }): ReactElement => (
 	<>
 		<div className="customer-sheet__meta">
+			{rows.length === 0 ? null : (
+				// Visible column labels for the boxes below; each box also names
+				// its own row for a screen reader, so this row is hidden from it.
+				<div className="customer-sheet__meta-row" aria-hidden="true">
+					<span className="customer-sheet__meta-head">Key</span>
+					<span className="customer-sheet__meta-head">Value</span>
+				</div>
+			)}
 			{rows.map((row, index) => {
 				const error = errors.metadataRows?.[row.id];
 				const named = row.key === "" ? `entry ${index + 1}` : row.key;
@@ -207,7 +215,6 @@ const MetadataEditor = ({
 						<Field name={metaName(row.id, "key")} invalid={error !== undefined}>
 							<FieldControl
 								value={row.key}
-								placeholder="Key"
 								aria-label={`Metadata key, ${named}`}
 								disabled={disabled}
 								autoComplete="off"
@@ -225,7 +232,6 @@ const MetadataEditor = ({
 						<Field name={metaName(row.id, "value")}>
 							<FieldControl
 								value={row.value}
-								placeholder="Value"
 								aria-label={`Metadata value for ${named}`}
 								disabled={disabled}
 								autoComplete="off"
@@ -241,8 +247,7 @@ const MetadataEditor = ({
 						</Field>
 						<Button
 							variant="ghost"
-							size="icon-sm"
-							className="customer-sheet__meta-remove"
+							size="icon"
 							// Named, not just "Remove": a column of identical buttons
 							// tells a screen reader nothing about which key goes.
 							aria-label={`Remove metadata ${named}`}
@@ -535,8 +540,16 @@ export const CustomerCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" disabled={create.isPending} onClick={submit}>
-						{create.isPending ? "Creating…" : "Create customer"}
+					<Button
+						size="sm"
+						disabled={create.isPending}
+						aria-busy={create.isPending}
+						onClick={submit}
+					>
+						{create.isPending ? (
+							<LoaderCircle className="domain-spin" aria-hidden="true" />
+						) : null}
+						Create customer
 					</Button>
 				</SheetFooter>
 				<DiscardGuard
@@ -650,8 +663,16 @@ export const CustomerEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" disabled={update.isPending} onClick={submit}>
-						{update.isPending ? "Saving…" : "Save changes"}
+					<Button
+						size="sm"
+						disabled={update.isPending}
+						aria-busy={update.isPending}
+						onClick={submit}
+					>
+						{update.isPending ? (
+							<LoaderCircle className="domain-spin" aria-hidden="true" />
+						) : null}
+						Save changes
 					</Button>
 				</SheetFooter>
 				<DiscardGuard
@@ -730,9 +751,13 @@ export const CustomerDeleteDialog = ({
 						variant="destructive"
 						size="sm"
 						disabled={!confirmed || remove.isPending}
+						aria-busy={remove.isPending}
 						onClick={submit}
 					>
-						{remove.isPending ? "Deleting…" : "Delete customer"}
+						{remove.isPending ? (
+							<LoaderCircle className="domain-spin" aria-hidden="true" />
+						) : null}
+						Delete customer
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>

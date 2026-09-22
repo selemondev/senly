@@ -20,7 +20,7 @@ import { useDatabaseClient } from "./client";
 
 import "./database.css";
 import { DatabaseErrorPanel } from "./errors";
-import { FilterChips } from "./filter-bar";
+import { describeFilter, FilterChips } from "./filter-bar";
 import { RowSheet } from "./row-sheet";
 import type { RowField } from "./row-sheet";
 import { encodeFilter, rowsQueryFromSearch } from "./search";
@@ -146,6 +146,15 @@ export const DatabaseTablePage = (): ReactElement => {
 			: pageRows.map((row) => keptIndexes.map((index) => row[index] ?? null));
 
 	const exact = count.data?.count;
+	// A filtered page that came back empty names what matched nothing; the
+	// chips above it carry the "Clear filters" action.
+	const [firstFilter] = query.filters;
+	const emptyMessage =
+		firstFilter === undefined
+			? "This table has no rows."
+			: query.filters.length === 1
+				? `No rows match ${describeFilter(firstFilter)}.`
+				: `No rows match all ${query.filters.length} filters.`;
 	// The row sheet shows the whole row, including columns folded out of the
 	// grid: the reader asked for this record, not for the current projection.
 	const activeValues = activeRow === null ? undefined : pageRows[activeRow];
@@ -286,11 +295,7 @@ export const DatabaseTablePage = (): ReactElement => {
 							}
 							onRowActivate={setActiveRow}
 							isFetching={rows.isFetching}
-							emptyMessage={
-								query.filters.length === 0
-									? "This table has no rows."
-									: "No rows match these filters."
-							}
+							emptyMessage={emptyMessage}
 						/>
 					)}
 				</>

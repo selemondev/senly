@@ -31,7 +31,12 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { eventQueryFromSearch, objectRefHref, PAGE_SIZES } from "./search";
+import { LIVE_STATE_LABEL } from "./live-state";
+import {
+	eventQueryFromSearch,
+	PAGE_SIZES,
+	paymentIntentIdOfObjectRef,
+} from "./search";
 import type { EventsSearch } from "./search";
 
 const route = getRouteApi("/events/");
@@ -45,13 +50,6 @@ const COUNT = new Intl.NumberFormat();
  * when.
  */
 const HEADERS = ["Event", "Type", "Object", "Deliveries", "Created"];
-
-/** The stream's connection state, in the words the strip shows. */
-const STATE_LABEL = {
-	connecting: "Connecting…",
-	open: "Live",
-	reconnecting: "Reconnecting…",
-} as const;
 
 /** The object ref a runtime frame carries, read defensively from its payload. */
 const objectRefOf = (
@@ -79,8 +77,8 @@ const ObjectRef = ({
 	objectId: string | null;
 }): ReactElement => {
 	if (objectType === null || objectId === null) return <>—</>;
-	const href = objectRefHref(objectType, objectId);
-	if (href === null) {
+	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
+	if (intentId === null) {
 		return (
 			<>
 				{objectType} {objectId}
@@ -90,10 +88,12 @@ const ObjectRef = ({
 	return (
 		<Link
 			to="/payment-intents/$id"
-			params={{ id: objectId }}
+			params={{ id: intentId }}
+			className="domain-row-link"
+			title={objectId}
 			onClick={(event) => event.stopPropagation()}
 		>
-			{objectId}
+			<span className="domain-row-link__id">{objectId}</span>
 		</Link>
 	);
 };
@@ -136,6 +136,31 @@ export const EventsListPage = (): ReactElement => {
 	const hasObjectFilter =
 		search.objectType !== undefined || search.objectId !== undefined;
 	const hasFilters = committed !== "" || hasObjectFilter;
+
+	// The filter chip and the empty state both name what is being filtered;
+	// each empty title is its own full sentence rather than stitched fragments.
+	const objectFilterChip = [
+		search.objectType === undefined ? null : `object type ${search.objectType}`,
+		search.objectId === undefined ? null : `object id ${search.objectId}`,
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const objectFilterLabel =
+		search.objectType !== undefined && search.objectId !== undefined
+			? `${search.objectType} ${search.objectId}`
+			: search.objectType !== undefined
+				? `any ${search.objectType}`
+				: search.objectId !== undefined
+					? `object ${search.objectId}`
+					: null;
+	const emptyTitle =
+		committed !== "" && objectFilterLabel !== null
+			? `No ${committed} events for ${objectFilterLabel}`
+			: committed !== ""
+				? `No ${committed} events`
+				: objectFilterLabel !== null
+					? `No events for ${objectFilterLabel}`
+					: "No events yet";
 
 	const setSearch = (patch: Partial<EventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -275,45 +300,32 @@ export const EventsListPage = (): ReactElement => {
 			</div>
 
 			{hasObjectFilter ? (
-				<div className="domain-chip-group">
-					<span className="domain-chip">
-						<span className="domain-chip__value">
-							{[
-								search.objectType === undefined
-									? null
-									: `object type ${search.objectType}`,
-								search.objectId === undefined
-									? null
-									: `object id ${search.objectId}`,
-							]
-								.filter(Boolean)
-								.join(" · ")}
-						</span>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Clear object filter"
-							onClick={clearObjectFilter}
-						>
-							<X size={13} aria-hidden="true" />
-						</Button>
-					</span>
+				<div className="domain-chip-group domain-chip-group--filter">
+					<Badge
+						variant="outline"
+						className="domain-chip"
+						title={objectFilterChip}
+					>
+						<span className="domain-chip__value">{objectFilterChip}</span>
+					</Badge>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Clear object filter"
+						onClick={clearObjectFilter}
+					>
+						<X size={13} aria-hidden="true" />
+					</Button>
 				</div>
 			) : null}
 
 			<Card className="domain-card">
-				<div
-					style={{
-						display: "flex",
-						alignItems: "center",
-						gap: "0.75rem",
-					}}
-				>
+				<div className="events-live__bar">
 					<Button
 						variant="ghost"
 						size="sm"
 						aria-pressed={live}
-						aria-label={live ? "Pause live events" : "Watch live events"}
+						aria-label="Live events"
 						onClick={() => setLive((on) => !on)}
 					>
 						<span
@@ -324,19 +336,13 @@ export const EventsListPage = (): ReactElement => {
 							Live
 						</span>
 					</Button>
-					<span className="domain-detail__stamp">
-						{live ? STATE_LABEL[tail.state] : "Paused"}
+					<span className="domain-detail__stamp" role="status">
+						{live ? LIVE_STATE_LABEL[tail.state] : "Paused"}
 					</span>
 					{tail.events.length === 0 ? null : (
-						<div
-							style={{
-								marginInlineStart: "auto",
-								display: "flex",
-								gap: "0.5rem",
-							}}
-						>
+						<div className="events-live__actions">
 							<Button variant="outline" size="sm" onClick={refreshList}>
-								New events — refresh
+								Show new events
 							</Button>
 							<Button variant="ghost" size="sm" onClick={tail.clear}>
 								Clear
@@ -345,33 +351,17 @@ export const EventsListPage = (): ReactElement => {
 					)}
 				</div>
 				{tail.events.length === 0 ? (
-					<p className="domain-empty__body">
+					<p className="domain-panel__empty">
 						{live
 							? "Watching for new events as they happen."
 							: "Turn on Live to watch events arrive."}
 					</p>
 				) : (
-					<ul
-						style={{
-							listStyle: "none",
-							margin: 0,
-							padding: 0,
-							display: "flex",
-							flexDirection: "column",
-							gap: "0.25rem",
-						}}
-					>
+					<ul className="events-live__feed">
 						{[...tail.events].reverse().map((frame) => {
 							const { objectType, objectId } = objectRefOf(frame.data);
 							return (
-								<li
-									key={frame.id}
-									style={{
-										display: "flex",
-										alignItems: "baseline",
-										gap: "0.4rem",
-									}}
-								>
+								<li key={frame.id} className="events-live__frame">
 									<span>{frame.type}</span>
 									<span aria-hidden="true">·</span>
 									<span className="domain-cell--muted">
@@ -427,14 +417,10 @@ export const EventsListPage = (): ReactElement => {
 									<TableRow className="domain-rows__row domain-rows__row--empty">
 										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{hasFilters
-														? "No events match these filters"
-														: "No events yet"}
-												</p>
+												<p className="domain-empty__title">{emptyTitle}</p>
 												<p className="domain-empty__body">
 													{hasFilters
-														? "No events matching the active filters are on record."
+														? "Matching events appear here as your app emits them."
 														: "Events appear here as your app emits them."}
 												</p>
 												{!hasFilters ? null : (

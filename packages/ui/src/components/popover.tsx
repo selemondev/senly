@@ -41,6 +41,7 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(
 		return (
 			<PopoverPrimitive.Portal>
 				<PopoverPrimitive.Positioner
+					className="senly-popover__positioner"
 					side={side}
 					align={align}
 					sideOffset={sideOffset}

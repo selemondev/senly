@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
 import {
@@ -16,7 +17,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import {
 	ChevronLeft,
 	ChevronRight,
@@ -27,7 +28,7 @@ import {
 } from "lucide-react";
 import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { formatDate, orDash, shortId } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
@@ -47,6 +48,11 @@ const route = getRouteApi("/customers/");
 const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
+
+/** The page-size trigger shows the item's label, not the bare number. */
+const PAGE_SIZE_ITEMS = Object.fromEntries(
+	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
+);
 
 /**
  * The columns are the customer object's own fields, in the order a reader
@@ -161,21 +167,12 @@ export const CustomersListPage = (): ReactElement => {
 		void navigate({ to: "/customers/$id", params: { id } });
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		if (event.key !== "Enter") return;
-		event.preventDefault();
-		openCustomer(id);
-	};
-
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
 				<h1 className="domain-list__title">Customers</h1>
 				{total === undefined ? null : (
-					<span className="domain-list__count">{COUNT.format(total)}</span>
+					<Badge variant="secondary">{COUNT.format(total)}</Badge>
 				)}
 
 				<div className="domain-list__tools">
@@ -208,7 +205,7 @@ export const CustomersListPage = (): ReactElement => {
 					</div>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
 						className="domain-list__refresh"
 						aria-label="Refresh"
 						data-busy={list.isFetching}
@@ -219,7 +216,6 @@ export const CustomersListPage = (): ReactElement => {
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
 					<Button
-						size="sm"
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						// Disabled, never hidden: a missing button reads as a missing
@@ -227,13 +223,13 @@ export const CustomersListPage = (): ReactElement => {
 						// it rather than in a tooltip a keyboard never opens.
 						aria-label={
 							handshake.readOnly
-								? "New customer — unavailable, this connector is read-only"
-								: "New customer"
+								? "Create customer — unavailable, this connector is read-only"
+								: "Create customer"
 						}
 						onClick={() => setCreating(true)}
 					>
 						<UserPlus size={14} aria-hidden="true" />
-						New customer
+						Create customer
 					</Button>
 				</div>
 			</div>
@@ -253,7 +249,11 @@ export const CustomersListPage = (): ReactElement => {
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
+					<div
+						className="domain-rows"
+						data-busy={list.isFetching}
+						aria-busy={list.isFetching}
+					>
 						<Table className="domain-rows__table">
 							<TableHeader>
 								<TableRow>
@@ -320,17 +320,26 @@ export const CustomersListPage = (): ReactElement => {
 										<TableRow
 											key={customer.id}
 											className="domain-rows__row domain-rows__row--link"
-											// The row is the target, not a link inside one of its
-											// cells: the reader aims at the person, and a keyboard
-											// gets there with Tab and opens it with Enter.
-											role="link"
-											tabIndex={0}
-											aria-label={`Open ${customerName(customer)}`}
-											onClick={() => openCustomer(customer.id)}
-											onKeyDown={(event) => onRowKeyDown(event, customer.id)}
+											// The whole row opens the person for the pointer; the
+											// name is the real link, so Tab, Enter and Cmd/Ctrl- or
+											// middle-click all behave as they do on any link.
+											onClick={(event) => {
+												if (
+													event.target instanceof Element &&
+													event.target.closest("a") !== null
+												)
+													return;
+												openCustomer(customer.id);
+											}}
 										>
 											<TableCell className="domain-rows__name">
-												{customerName(customer)}
+												<Link
+													to="/customers/$id"
+													params={{ id: customer.id }}
+													className="domain-rows__link"
+												>
+													{customerName(customer)}
+												</Link>
 											</TableCell>
 											<TableCell className="domain-rows__email">
 												{orDash(customer.email)}
@@ -341,6 +350,7 @@ export const CustomersListPage = (): ReactElement => {
 											<TableCell
 												className="domain-rows__id"
 												title={customer.id}
+												translate="no"
 											>
 												{shortId(customer.id)}
 											</TableCell>
@@ -365,13 +375,14 @@ export const CustomersListPage = (): ReactElement => {
 							{rows.length === 0
 								? null
 								: committed === "" && total !== undefined
-									? `Showing ${COUNT.format(from)}-${COUNT.format(to)} of ${COUNT.format(total)}`
-									: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+									? `Showing ${COUNT.format(from)}–${COUNT.format(to)} of ${COUNT.format(total)}`
+									: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
 							<Select
 								value={String(search.limit)}
+								items={PAGE_SIZE_ITEMS}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
 									// A different page size re-cuts the pages, so the trail of
@@ -401,7 +412,7 @@ export const CustomersListPage = (): ReactElement => {
 
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
 								onClick={() =>
@@ -419,7 +430,7 @@ export const CustomersListPage = (): ReactElement => {
 							</Button>
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
 								onClick={() =>
