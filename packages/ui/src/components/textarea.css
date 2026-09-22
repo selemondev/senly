@@ -17,9 +17,8 @@
 	font-weight: 400;
 	line-height: var(--senly-leading-base, 1.125rem);
 	letter-spacing: var(--senly-tracking, 0em);
-	outline: none;
 	resize: vertical;
-	transition-property: color, border-color, box-shadow;
+	transition-property: color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -32,18 +31,18 @@
 }
 
 :where(.senly-textarea:focus-visible) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-textarea:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-textarea[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-textarea[aria-invalid="true"]:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */

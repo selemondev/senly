@@ -396,8 +396,7 @@ export const SqlConsolePage = (): ReactElement => {
 					{showPending ? (
 						<Button
 							size="sm"
-							variant="destructive"
-							className="sql-console__cancel"
+							variant="outline"
 							onClick={cancel}
 							aria-busy="true"
 							title="Stop this run on the connector · Esc"

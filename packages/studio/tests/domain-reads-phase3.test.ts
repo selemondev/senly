@@ -584,6 +584,49 @@ describe.skipIf(skip !== null)(
 			expect(bare?.objectId).toBeNull();
 		});
 
+		it("walks the event list with endingBefore into older rows", async () => {
+			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s).
+			const first = await readEvents(
+				ctx,
+				eventListQuerySchema.parse({ limit: 1 }),
+			);
+			expect(first.data.map((row) => row.id)).toEqual([`evt_${EVT_NO_OBJECT}`]);
+			expect(first.hasMore).toBe(true);
+
+			const second = await readEvents(
+				ctx,
+				eventListQuerySchema.parse({
+					limit: 1,
+					endingBefore: `evt_${EVT_NO_OBJECT}`,
+				}),
+			);
+			expect(second.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
+			expect(second.hasMore).toBe(true);
+
+			const last = await readEvents(
+				ctx,
+				eventListQuerySchema.parse({
+					limit: 1,
+					endingBefore: `evt_${EVT_FAILED}`,
+				}),
+			);
+			expect(last.data.map((row) => row.id)).toEqual([`evt_${EVT}`]);
+			expect(last.hasMore).toBe(false);
+		});
+
+		it("answers the newest events above a startingAfter cursor", async () => {
+			const newer = await readEvents(
+				ctx,
+				eventListQuerySchema.parse({ limit: 5, startingAfter: `evt_${EVT}` }),
+			);
+
+			expect(newer.data.map((row) => row.id)).toEqual([
+				`evt_${EVT_NO_OBJECT}`,
+				`evt_${EVT_FAILED}`,
+			]);
+			expect(newer.hasMore).toBe(false);
+		});
+
 		it("filters the endpoint list by active, excluding inactive rows", async () => {
 			const active = await readWebhookEndpoints(
 				ctx,

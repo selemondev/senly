@@ -23,7 +23,7 @@
 }
 
 :where(.senly-field__error) {
-	color: var(--senly-color-destructive, #d92d20);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 400;
 	line-height: var(--senly-leading-sm, 1rem);

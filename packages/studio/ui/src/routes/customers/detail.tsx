@@ -1,5 +1,5 @@
 import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Button, buttonVariants } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import {
@@ -11,15 +11,8 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ArrowLeft,
-	Check,
-	Copy,
-	ExternalLink,
-	Pencil,
-	Trash2,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -35,6 +28,7 @@ import { useCustomer } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { useDomainClient } from "./client";
+import { CopyIcon, IdChip, useCopy } from "./copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "./errors";
@@ -46,9 +40,6 @@ const route = getRouteApi("/customers/$id");
 
 /** Rows a related-table skeleton stands in for while the read is in flight. */
 const SKELETON_ROWS = 3;
-
-/** How long a copy confirmation stays on screen. */
-const COPIED_MS = 1600;
 
 const RELATED_TITLES = [
 	"Subscriptions",
@@ -94,60 +85,6 @@ export const relatedTarget = (table: string, id: string): RelatedTarget => {
 };
 
 /**
- * The async Clipboard API is the right path and the only one that works
- * without a selection, but it is also the one that is missing or denied most
- * often: it needs a secure context (Studio reached over the LAN is plain
- * http) and a permission the browser can refuse. So a refusal falls through
- * to the legacy selection-and-copy path rather than silently doing nothing.
- */
-const writeClipboard = async (value: string): Promise<boolean> => {
-	try {
-		await navigator.clipboard.writeText(value);
-		return true;
-	} catch {
-		// Missing API, insecure origin or a denied permission: try the old way.
-	}
-	const holder = document.createElement("textarea");
-	holder.value = value;
-	holder.readOnly = true;
-	holder.style.position = "fixed";
-	holder.style.top = "0";
-	holder.style.opacity = "0";
-	document.body.append(holder);
-	holder.select();
-	let copied = false;
-	try {
-		copied = document.execCommand("copy");
-	} catch {
-		copied = false;
-	}
-	holder.remove();
-	return copied;
-};
-
-/**
- * `true` for one {@link COPIED_MS} window after `copy` succeeds, so the
- * affordance can say it worked instead of leaving the reader guessing whether
- * the click landed.
- */
-const useCopy = (): [boolean, (value: string) => void] => {
-	const [copied, setCopied] = useState(false);
-	useEffect(() => {
-		if (!copied) return;
-		const timer = setTimeout(() => setCopied(false), COPIED_MS);
-		return () => {
-			clearTimeout(timer);
-		};
-	}, [copied]);
-	return [
-		copied,
-		(value) => {
-			void writeClipboard(value).then(setCopied);
-		},
-	];
-};
-
-/**
  * A related record's id. Payment intents and transactions link to their own
  * screen; the rest have no screen yet, so their id links into the database
  * explorer filtered to that one row — a real destination that already exists,
@@ -172,7 +109,9 @@ const RowLink = ({
 				className="domain-row-link"
 				title={`Open ${id}`}
 			>
-				<span className="domain-row-link__id">{shortId(id)}</span>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(id)}
+				</span>
 			</Link>
 		) : (
 			<Link
@@ -181,7 +120,9 @@ const RowLink = ({
 				className="domain-row-link"
 				title={`Open ${id}`}
 			>
-				<span className="domain-row-link__id">{shortId(id)}</span>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(id)}
+				</span>
 			</Link>
 		);
 	}
@@ -198,34 +139,11 @@ const RowLink = ({
 			className="domain-row-link"
 			title={`Open ${target.table} row ${target.rowId}`}
 		>
-			<span className="domain-row-link__id">{shortId(id)}</span>
+			<span className="domain-row-link__id" translate="no">
+				{shortId(id)}
+			</span>
 			<ExternalLink size={11} aria-hidden="true" />
 		</Link>
-	);
-};
-
-/** The customer's own id: monospace, and one click from the clipboard. */
-const IdChip = ({ id }: { id: string }): ReactElement => {
-	const [copied, copy] = useCopy();
-	return (
-		<span className="domain-chip-group">
-			<button
-				type="button"
-				className="domain-chip"
-				aria-label={`Copy customer id ${id}`}
-				onClick={() => copy(id)}
-			>
-				<span className="domain-chip__value">{id}</span>
-				{copied ? (
-					<Check size={12} aria-hidden="true" />
-				) : (
-					<Copy size={12} aria-hidden="true" />
-				)}
-			</button>
-			<span className="domain-chip__flash" role="status">
-				{copied ? "Copied" : ""}
-			</span>
-		</span>
 	);
 };
 
@@ -257,11 +175,7 @@ const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 						aria-label="Copy metadata"
 						onClick={() => copy(json)}
 					>
-						{copied ? (
-							<Check size={12} aria-hidden="true" />
-						) : (
-							<Copy size={12} aria-hidden="true" />
-						)}
+						<CopyIcon copied={copied} />
 						{copied ? "Copied" : "Copy"}
 					</Button>
 				</div>
@@ -420,7 +334,7 @@ export const CustomerDetailPage = (): ReactElement => {
 				<div className="domain-detail__heading">
 					<h1 className="domain-detail__title">{customerName(customer)}</h1>
 					<div className="domain-detail__meta">
-						<IdChip id={customer.id} />
+						<IdChip id={customer.id} label="Copy customer id" />
 						<span
 							className="domain-detail__stamp"
 							title={customer.createdAt}
@@ -441,7 +355,11 @@ export const CustomerDetailPage = (): ReactElement => {
 								}),
 							],
 						}}
-						className="domain-detail__database"
+						className={buttonVariants({
+							variant: "outline",
+							size: "sm",
+							className: "domain-detail__database",
+						})}
 					>
 						Open in database
 						<ExternalLink size={12} aria-hidden="true" />
@@ -508,7 +426,10 @@ export const CustomerDetailPage = (): ReactElement => {
 						)}
 					</Field>
 					<Field label="External ID">
-						<span className="domain-field__value domain-field__value--mono">
+						<span
+							className="domain-field__value domain-field__value--mono"
+							translate="no"
+						>
 							{orDash(customer.externalId)}
 						</span>
 					</Field>
