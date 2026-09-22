@@ -19,7 +19,7 @@ import {
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import {
 	transactionStatusSchema,
@@ -28,7 +28,6 @@ import {
 import {
 	formatDate,
 	formatMoney,
-	orDash,
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
@@ -63,6 +62,26 @@ const HEADERS = [
 
 /** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
+
+/** What each filter value reads as in the trigger; the raw value is not a label. */
+const TYPE_ITEMS: Record<string, string> = {
+	[ALL]: "All types",
+	...Object.fromEntries(
+		transactionTypeSchema.options.map((type) => [type, type]),
+	),
+};
+
+const STATUS_ITEMS: Record<string, string> = {
+	[ALL]: "All statuses",
+	...Object.fromEntries(
+		transactionStatusSchema.options.map((status) => [status, status]),
+	),
+};
+
+/** The page-size trigger shows the item's label, not the bare number. */
+const PAGE_SIZE_ITEMS = Object.fromEntries(
+	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
+);
 
 export const TransactionsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -102,15 +121,13 @@ export const TransactionsListPage = (): ReactElement => {
 		});
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		// Nested controls own their Enter key.
-		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
-		event.preventDefault();
-		openTransaction(id);
-	};
+	// What the view is narrowed by, named in the empty state that it explains.
+	const filters: string[] = [];
+	if (search.type !== undefined) filters.push(`type ${search.type}`);
+	if (search.status !== undefined) filters.push(`status ${search.status}`);
+	if (search.customer !== undefined) {
+		filters.push(`customer ${search.customer}`);
+	}
 
 	return (
 		<div className="domain-list">
@@ -119,6 +136,7 @@ export const TransactionsListPage = (): ReactElement => {
 
 				<div className="domain-list__tools">
 					<Select
+						items={TYPE_ITEMS}
 						value={search.type ?? ALL}
 						onValueChange={(next: unknown) => {
 							const value = String(next);
@@ -147,6 +165,7 @@ export const TransactionsListPage = (): ReactElement => {
 						</SelectContent>
 					</Select>
 					<Select
+						items={STATUS_ITEMS}
 						value={search.status ?? ALL}
 						onValueChange={(next: unknown) => {
 							const value = String(next);
@@ -176,7 +195,7 @@ export const TransactionsListPage = (): ReactElement => {
 					</Select>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
 						className="domain-list__refresh"
 						aria-label="Refresh"
 						data-busy={list.isFetching}
@@ -190,20 +209,24 @@ export const TransactionsListPage = (): ReactElement => {
 			</div>
 
 			{search.customer === undefined ? null : (
-				<div className="domain-chip-group">
-					<span className="domain-chip">
-						<span className="domain-chip__value">
+				<div className="domain-chip-group domain-chip-group--filter">
+					<Badge
+						variant="outline"
+						className="domain-chip"
+						title={search.customer}
+					>
+						<span className="domain-chip__value" translate="no">
 							customer {search.customer}
 						</span>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Clear customer filter"
-							onClick={() => setSearch({ customer: undefined, ...resetPager })}
-						>
-							<X size={13} aria-hidden="true" />
-						</Button>
-					</span>
+					</Badge>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Clear customer filter"
+						onClick={() => setSearch({ customer: undefined, ...resetPager })}
+					>
+						<X size={13} aria-hidden="true" />
+					</Button>
 				</div>
 			)}
 
@@ -216,7 +239,11 @@ export const TransactionsListPage = (): ReactElement => {
 				/>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
+					<div
+						className="domain-rows"
+						data-busy={list.isFetching}
+						aria-busy={list.isFetching}
+					>
 						<Table className="domain-rows__table">
 							<TableHeader>
 								<TableRow>
@@ -248,11 +275,31 @@ export const TransactionsListPage = (): ReactElement => {
 										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
 												<p className="domain-empty__title">
-													No transactions match this view
+													{filters.length === 0
+														? "No transactions yet"
+														: "No transactions match these filters"}
 												</p>
 												<p className="domain-empty__body">
-													Transactions appear here as payment intents settle.
+													{filters.length === 0
+														? "Transactions appear here as payment intents settle."
+														: `Filtered by ${filters.join(" and ")}.`}
 												</p>
+												{filters.length === 0 ? null : (
+													<Button
+														variant="outline"
+														size="sm"
+														onClick={() =>
+															setSearch({
+																type: undefined,
+																status: undefined,
+																customer: undefined,
+																...resetPager,
+															})
+														}
+													>
+														Clear filters
+													</Button>
+												)}
 											</div>
 										</TableCell>
 									</TableRow>
@@ -261,14 +308,32 @@ export const TransactionsListPage = (): ReactElement => {
 										<TableRow
 											key={txn.id}
 											className="domain-rows__row domain-rows__row--link"
-											role="link"
-											tabIndex={0}
-											aria-label={`Open transaction ${txn.id}`}
-											onClick={() => openTransaction(txn.id)}
-											onKeyDown={(event) => onRowKeyDown(event, txn.id)}
+											// The whole row opens the transaction for the pointer;
+											// the id is the real link, so Tab, Enter and Cmd/Ctrl-
+											// or middle-click all behave as they do on any link.
+											onClick={(event) => {
+												if (
+													event.target instanceof Element &&
+													event.target.closest("a") !== null
+												)
+													return;
+												openTransaction(txn.id);
+											}}
 										>
-											<TableCell className="domain-rows__id" title={txn.id}>
-												{shortId(txn.id)}
+											<TableCell
+												className="domain-rows__id"
+												title={txn.id}
+												translate="no"
+											>
+												<Link
+													to="/transactions/$id"
+													params={{ id: txn.id }}
+													state={{ from: "list" }}
+													className="domain-rows__link"
+													aria-label={`Open transaction ${txn.id}`}
+												>
+													{shortId(txn.id)}
+												</Link>
 											</TableCell>
 											<TableCell className="domain-cell--muted">
 												{txn.type}
@@ -283,19 +348,23 @@ export const TransactionsListPage = (): ReactElement => {
 												</Badge>
 											</TableCell>
 											<TableCell
-												className="domain-cell--muted"
+												className="domain-rows__id"
 												title={txn.customerId ?? undefined}
+												translate="no"
 											>
-												{orDash(txn.customerId)}
+												{txn.customerId === null
+													? "—"
+													: shortId(txn.customerId)}
 											</TableCell>
 											<TableCell
 												className="domain-rows__id"
 												title={txn.paymentIntentId}
+												translate="no"
 											>
 												<Link
+													className="domain-row-link"
 													to="/payment-intents/$id"
 													params={{ id: txn.paymentIntentId }}
-													onClick={(event) => event.stopPropagation()}
 												>
 													{shortId(txn.paymentIntentId)}
 												</Link>
@@ -323,11 +392,12 @@ export const TransactionsListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
 							<Select
+								items={PAGE_SIZE_ITEMS}
 								value={String(search.limit)}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
@@ -354,7 +424,7 @@ export const TransactionsListPage = (): ReactElement => {
 
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
 								onClick={() =>
@@ -369,7 +439,7 @@ export const TransactionsListPage = (): ReactElement => {
 							</Button>
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
 								onClick={() =>

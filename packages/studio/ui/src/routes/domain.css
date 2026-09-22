@@ -15,7 +15,6 @@
 
 .domain-line {
 	height: 12px;
-	border-radius: var(--senly-radius-small, 0.25rem);
 }
 
 .domain-line--title {
@@ -78,34 +77,34 @@
 
 .domain-list__title {
 	margin: 0;
-	font-size: 1.25rem;
-	line-height: 1.75rem;
+	font-size: var(--senly-text-lg, 1rem);
+	line-height: var(--senly-leading-lg, 1.5rem);
 	font-weight: 600;
 	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	text-wrap: balance;
 }
 
-/* The size of the whole set, beside its name: context, not a column. */
-.domain-list__count {
-	padding: 2px 8px;
-	border-radius: 999px;
-	background: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-variant-numeric: tabular-nums;
-}
-
+/*
+ * The tools take whatever the title leaves and sit at its far end; when the
+ * column is too narrow for both they drop to a row of their own and wrap
+ * inside it, still right-aligned, rather than pushing the page sideways.
+ */
 .domain-list__tools {
 	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
 	gap: 6px;
-	margin-left: auto;
+	min-width: 0;
 }
 
 .domain-search {
 	position: relative;
 	display: flex;
+	flex: 0 1 288px;
 	align-items: center;
-	width: 288px;
+	min-width: 0;
 }
 
 .domain-search__icon {
@@ -116,44 +115,51 @@
 }
 
 .domain-search__input {
-	height: 32px;
 	padding-left: 30px;
 	padding-right: 30px;
 }
 
 .domain-search__clear {
 	position: absolute;
-	right: 3px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	right: 4px;
 }
 
-.domain-list__refresh {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.domain-list__refresh[data-busy="true"] {
-	color: var(--senly-color-foreground, #131316);
-}
-
-/* The list toolbar's status/type Selects, sized so the filters line up. */
+/*
+ * The list toolbar's status/type Selects, sized so the filters line up. The
+ * trigger fills its container by default, which in a wrapping toolbar is the
+ * whole row; here it takes its content's width instead.
+ */
 .domain-filter {
+	width: auto;
 	min-width: 150px;
 }
 
 /*
- * The rows sit on a card of their own so the table reads as one object. A
- * refetch dims it instead of replacing it with a skeleton: the page the
- * reader is looking at stays where it is.
+ * Phone width: the search takes the whole toolbar row and the filters share
+ * one, so the controls stay full-size touch targets instead of a ragged wrap.
+ */
+@media (max-width: 40rem) {
+	.domain-search {
+		flex-basis: 100%;
+	}
+
+	.domain-filter {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+}
+
+/*
+ * The rows are one table, framed by the table's own container (its border,
+ * radius and fill) so the list reads as one object. A refetch dims it
+ * instead of replacing it with a skeleton: the page the reader is looking at
+ * stays where it is.
  */
 .domain-rows {
 	display: flex;
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-large, 0.5rem);
-	background: var(--senly-color-card, #ffffff);
-	overflow: hidden;
 	transition: opacity var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -163,12 +169,12 @@
 }
 
 /*
- * `@senly/ui` gives the table's scroll container its own border, radius and
- * fill: right for a table standing alone, a box inside a box here, where the
- * rows card and the detail's panels already draw that edge.
+ * Inside a detail section the section's Card already draws the edge, so the
+ * table's own frame would be a box inside a box. `@senly/ui`'s Table has no
+ * frameless variant yet; until it does, the frame is dropped here.
  */
-.domain-rows .senly-table__container,
-.domain-panel .senly-table__container {
+.domain-panel .senly-table__container,
+.domain-card .senly-table__container {
 	border: 0;
 	border-radius: 0;
 	background: transparent;
@@ -189,9 +195,7 @@
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	height: 34px;
 	background: var(--senly-color-card, #ffffff);
-	font-weight: 500;
 	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
@@ -199,16 +203,32 @@
 	height: 44px;
 	padding-top: 0;
 	padding-bottom: 0;
+	font-variant-numeric: tabular-nums;
 }
 
+/*
+ * The whole row opens the record for the pointer; the primary cell carries
+ * the real link, so keyboard, Cmd/Ctrl-click and middle-click all work.
+ */
 .domain-rows__row--link {
 	cursor: pointer;
 }
 
-.domain-rows__row--link:focus-visible {
+.domain-rows__link {
+	color: inherit;
+	text-decoration: none;
+}
+
+@media (hover: hover) {
+	.domain-rows__link:hover {
+		text-decoration: underline;
+	}
+}
+
+.domain-rows__link:focus-visible {
 	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: -2px;
-	background-color: var(--senly-color-muted, #f0f0f2);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small, 0.25rem);
 }
 
 .domain-rows__row--empty td {
@@ -246,13 +266,13 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .domain-rows__external {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	white-space: nowrap;
 }
@@ -275,6 +295,7 @@
 	margin: 0;
 	font-weight: 500;
 	overflow-wrap: anywhere;
+	text-wrap: balance;
 }
 
 .domain-empty__body {
@@ -282,10 +303,12 @@
 	max-width: 44ch;
 	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-wrap: pretty;
 }
 
 .domain-pager {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
@@ -306,8 +329,6 @@
 
 .domain-pager__size {
 	width: auto;
-	height: 28px;
-	font-size: var(--senly-text-sm, 0.75rem);
 }
 
 /* --- customer detail ------------------------------------------------------ */
@@ -324,13 +345,22 @@
 	align-items: center;
 	gap: 4px;
 	align-self: flex-start;
+	min-height: 24px;
 	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	text-decoration: none;
 }
 
-.domain-detail__back:hover {
-	color: var(--senly-color-foreground, #131316);
+@media (hover: hover) {
+	.domain-detail__back:hover {
+		color: var(--senly-color-foreground, #131316);
+	}
+}
+
+.domain-detail__back:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small, 0.25rem);
 }
 
 .domain-detail__head {
@@ -357,22 +387,29 @@
 	align-items: center;
 	gap: 10px;
 	flex-wrap: wrap;
+	min-width: 0;
 	margin: 0;
-	font-size: 1.25rem;
-	line-height: 1.75rem;
+	font-size: var(--senly-text-lg, 1rem);
+	line-height: var(--senly-leading-lg, 1.5rem);
 	font-weight: 600;
 	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	text-wrap: balance;
 }
 
-/* The headline figure: money reads straighter in tabular figures. */
+/*
+ * The headline figure is the page's h1, set in the title row's type rather
+ * than the browser's heading size; money reads straighter in tabular figures.
+ */
 .domain-detail__amount {
+	margin: 0;
+	font: inherit;
+	letter-spacing: inherit;
 	font-variant-numeric: tabular-nums;
 }
 
 /* The detail's whole body while it loads, before its cards take shape. */
 .domain-detail__skeleton {
 	height: 320px;
-	border-radius: var(--senly-radius-control, 0.375rem);
 }
 
 .domain-detail__meta {
@@ -387,72 +424,52 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
+/* The cross-lane link wears the stock outline button; this only places it. */
 .domain-detail__database {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	height: 28px;
-	padding: 0 10px;
 	margin-left: auto;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-card, #ffffff);
-	/* The buttons beside this link set 13px text on line-height 1; matching
-	   their metrics keeps every control's glyphs on one rendered baseline —
-	   a 12px/18px box centers a fraction off and shows as a 1px wobble at
-	   fractional zoom, which reads as a misaligned row. The quieter color
-	   still separates the cross-lane link from the in-lane actions. */
-	font-size: var(--senly-text-base, 0.8125rem);
-	line-height: 1;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	text-decoration: none;
-	white-space: nowrap;
 }
 
-.domain-detail__database:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
-}
-
-.domain-detail__database:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: 2px;
-}
-
-/* The customer's own id: a value to copy, not a column to read. */
+/*
+ * Chips. An id to copy is a stock secondary `xs` Button, a value to read is
+ * an outline Badge; neither is restyled. What lives here is placement and
+ * the value's mono face, which truncates so a long id never pushes the row
+ * past a phone-width column — the full id stays in the copy and the title.
+ */
 .domain-chip-group {
 	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.domain-chip {
-	display: inline-flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px;
-	height: 24px;
-	padding: 0 8px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	cursor: pointer;
+	min-width: 0;
+	max-width: 100%;
 }
 
-.domain-chip:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
+/* A removable filter chip keeps its clear button beside it: the chip gives. */
+.domain-chip-group--filter {
+	flex-wrap: nowrap;
 }
 
-.domain-chip:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: 2px;
+.domain-chip,
+.domain-idchip {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
 }
 
-.domain-chip__value {
+/* Raw ids are set in the mono face; the chip's own type is left alone. */
+.domain-chip__value,
+.domain-idchip__value {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 11px;
-	letter-spacing: 0.4px;
+}
+
+/* The copy → check swap's slot: one icon wide, so the chip never jumps. */
+.domain-copy-icon {
+	display: inline-flex;
+	flex: none;
 }
 
 .domain-chip__flash {
@@ -461,81 +478,43 @@
 }
 
 /*
- * The detail header's id: the whole chip is the value and the copy control at
- * once, so it carries the mono face itself rather than wrapping a value span.
+ * Detail sections: a stock Card (its own block padding and gap), with the
+ * inline inset its `CardContent` would give, since these sections lay their
+ * heading, fields and tables straight into the card. `.domain-panel` (the
+ * customer detail) and `.domain-card` (the money-lane and event details) are
+ * the same section and share every rule so the two detail families match.
  */
-.domain-idchip {
-	display: inline-flex;
-	align-items: center;
-	height: 24px;
-	padding: 0 8px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 11px;
-	letter-spacing: 0.4px;
-	cursor: pointer;
+.domain-panel,
+.domain-card {
+	padding-inline: 1.25rem;
 }
 
-.domain-idchip:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
-}
-
-.domain-idchip:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: 2px;
-}
-
-.domain-panel {
-	gap: 14px;
-	padding: 16px 18px;
-}
-
-.domain-panel__head {
+.domain-panel__head,
+.domain-card__title {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 }
 
-.domain-panel__title {
+.domain-panel__title,
+.domain-card__title {
 	margin: 0;
 	font-size: var(--senly-text-base, 0.8125rem);
 	font-weight: 600;
+	text-wrap: balance;
 }
 
 .domain-panel__empty {
 	margin: 0;
 	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-wrap: pretty;
 }
 
 .domain-panel__skeleton {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-}
-
-/*
- * The money lane's detail sections. `@senly/ui`'s Card draws the frame; this
- * owns the internal rhythm, mirroring `.domain-panel` a page over.
- */
-.domain-card {
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
-	padding: 16px 18px;
-}
-
-.domain-card__title {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
-	font-weight: 600;
 }
 
 .domain-card__subtitle {
@@ -563,8 +542,8 @@
 	overflow: auto;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-background, #f7f7f8);
-	font-size: 12px;
-	line-height: 17px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1.45;
 	tab-size: 2;
 }
 
@@ -593,7 +572,7 @@
 
 .domain-ledger-group__id {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
 	color: var(--senly-color-foreground, #131316);
 }
 
@@ -626,21 +605,35 @@
 
 .domain-field__value--mono {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+/* A long identifier: one line, cut with an ellipsis, whole in its title. */
+.domain-field__value--truncate {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .domain-field__value--empty {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
+/*
+ * Field links are text, not buttons, so they keep the value's line; the
+ * inline padding grows the hit area to 24px without moving the line box.
+ */
 .domain-field__link {
+	padding-block: 3px;
 	color: inherit;
 	text-decoration: none;
 	overflow-wrap: anywhere;
 }
 
-.domain-field__link:hover {
-	text-decoration: underline;
+@media (hover: hover) {
+	.domain-field__link:hover {
+		text-decoration: underline;
+	}
 }
 
 .domain-field__link:focus-visible {
@@ -683,8 +676,8 @@
 	overflow: auto;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-background, #f7f7f8);
-	font-size: 12px;
-	line-height: 17px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1.45;
 	tab-size: 2;
 }
 
@@ -692,20 +685,23 @@
 	max-height: 440px;
 }
 
-.domain-related-table th {
-	height: 30px;
-	padding-left: 0;
-	font-weight: 500;
-}
-
-.domain-related-table td {
-	height: 40px;
+/*
+ * A table set straight into a detail section: its first and last columns sit
+ * on the section's own inset, so the column heads line up with the section
+ * title above them instead of starting a cell's padding further in.
+ */
+.domain-related-table th:first-child,
+.domain-related-table td:first-child {
 	padding-left: 0;
 }
 
 .domain-related-table th:last-child,
 .domain-related-table td:last-child {
 	padding-right: 0;
+}
+
+.domain-related-table td {
+	font-variant-numeric: tabular-nums;
 }
 
 .domain-cell--amount {
@@ -737,13 +733,16 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	min-height: 24px;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	text-decoration: none;
 }
 
-.domain-row-link:hover {
-	color: var(--senly-color-foreground, #131316);
-	text-decoration: underline;
+@media (hover: hover) {
+	.domain-row-link:hover {
+		color: var(--senly-color-foreground, #131316);
+		text-decoration: underline;
+	}
 }
 
 .domain-row-link:focus-visible {
@@ -754,34 +753,29 @@
 
 .domain-row-link__id {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 11px;
-	letter-spacing: 0.4px;
+	font-size: var(--senly-text-sm, 0.75rem);
 }
 
 /* --- error panel ---------------------------------------------------------- */
 
+/*
+ * The error panel is a stock destructive Alert; this only bounds its width,
+ * lays the title row out and spaces the ways out of the screen.
+ */
 .domain-error {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
 	max-width: 560px;
-	padding: 16px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background: var(--senly-color-card, #ffffff);
 }
 
 .domain-error__head {
 	display: flex;
-	align-items: center;
+	flex-wrap: wrap;
+	align-items: baseline;
 	gap: 8px;
-	color: var(--senly-color-destructive, #d92d20);
 }
 
 .domain-error__title {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
-	font-weight: 600;
+	font: inherit;
 }
 
 .domain-error__code {
@@ -793,51 +787,45 @@
 .domain-error__body,
 .domain-error__detail {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
-	line-height: var(--senly-leading-base, 1.125rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-wrap: pretty;
 }
 
 .domain-error__detail {
+	margin-top: 4px;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: var(--senly-text-sm, 0.75rem);
 	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .domain-error__actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
+	margin-top: 8px;
 }
 
 /*
  * Status tones. `@senly/ui`'s emphasis variant is the brand fill, which on a
- * payment status reads as a warning, so tone is carried here instead: enough
- * colour to sort good from bad at a glance, quiet enough not to turn a table
- * into a traffic light. Values are literal because the token layer has no
- * success/warning ramp; each is set per theme.
+ * payment status reads as a warning, and it has no success badge yet, so
+ * tone is carried here: enough colour to sort good from bad at a glance,
+ * quiet enough not to turn a table into a traffic light. Every value is a
+ * status token, defined for both themes, so there is no per-theme block.
  */
 .domain-status[data-tone="positive"] {
-	border-color: rgb(17 133 78 / 24%);
-	background: rgb(17 133 78 / 12%);
-	color: #0d7a45;
+	border-color: color-mix(in srgb, var(--senly-color-success) 24%, transparent);
+	background: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
 }
 
 .domain-status[data-tone="negative"] {
-	border-color: rgb(201 51 31 / 24%);
-	background: rgb(201 51 31 / 12%);
-	color: #b4321d;
-}
-
-:where([data-senly-theme="dark"], .dark) .domain-status[data-tone="positive"] {
-	border-color: rgb(52 199 123 / 28%);
-	background: rgb(52 199 123 / 16%);
-	color: #4ade80;
-}
-
-:where([data-senly-theme="dark"], .dark) .domain-status[data-tone="negative"] {
-	border-color: rgb(248 113 113 / 28%);
-	background: rgb(248 113 113 / 16%);
-	color: #f87171;
+	border-color: color-mix(
+		in srgb,
+		var(--senly-color-destructive) 24%,
+		transparent
+	);
+	background: var(--senly-color-destructive-subtle);
+	color: var(--senly-color-destructive-subtle-foreground);
 }
 
 /*
@@ -847,6 +835,7 @@
  */
 .domain-detail__actions {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 }
@@ -866,51 +855,30 @@
  * list, which grows downwards, and a panel anchored to one edge can grow
  * with it without the page jumping around underneath.
  *
- * The sheet primitive owns position, animation and z-index; everything here
- * is width and the internal three-part frame — fixed header, scrolling body,
- * fixed footer — so the primary action never scrolls out of reach.
+ * The sheet primitive owns position, padding, animation and z-index; this
+ * sets its width and makes the body the one scrollport between the stock
+ * header and footer, so the primary action never scrolls out of reach.
  */
 .customer-sheet {
-	gap: 0;
-	padding: 0;
 	width: min(27rem, calc(100vw - 3rem));
 	overflow: hidden;
 }
 
-/* Below the two-column breakpoint the panel is the page. */
-@media (max-width: 40rem) {
-	.customer-sheet {
-		width: 100vw;
-		border-radius: 0;
-	}
-}
-
 /*
- * Header and footer carry the padding the panel gave up, and the header
- * leaves room on the right for the primitive's absolutely positioned close
- * control so a long title never runs under it.
+ * The only scrollport in the sheet. It bleeds 4px past the sheet's inset on
+ * each side and pads it back, so a focused field's ring is not cut off by
+ * the scroll edge.
  */
-.customer-sheet .senly-sheet__header {
-	padding: 18px 56px 14px 20px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-}
-
-.customer-sheet .senly-sheet__footer {
-	align-items: center;
-	padding: 14px 20px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	background: var(--senly-color-card, #ffffff);
-}
-
-/* The only scrollport in the sheet. */
 .customer-sheet__body {
 	display: flex;
 	flex-direction: column;
 	gap: 18px;
 	flex: 1;
 	min-height: 0;
-	padding: 16px 20px 24px;
+	margin-inline: -4px;
+	padding: 4px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 /*
@@ -1018,14 +986,12 @@
 	font-size: var(--senly-text-base, 0.8125rem);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
-	user-select: none;
 	pointer-events: none;
 }
 
 /*
- * Metadata is a list the reader builds, so the row is the unit: key, value,
- * and a remove that stays out of the way until the pointer is on the row it
- * belongs to — a column of red buttons would read as a column of errors.
+ * Metadata is a list the reader builds, so the row is the unit: key, value
+ * and its remove, under one pair of column labels.
  */
 .customer-sheet__meta {
 	display: flex;
@@ -1039,6 +1005,14 @@
 	align-items: start;
 	gap: 8px;
 }
+
+/* The column labels the key and value boxes sit under. */
+.customer-sheet__meta-head {
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
 /* Narrow: key and value split the row evenly rather than favouring value. */
 @media (max-width: 30rem) {
 	.customer-sheet__meta-row {
@@ -1046,59 +1020,25 @@
 	}
 }
 
-.customer-sheet__meta-remove {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: 2rem;
-	height: 2rem;
-	padding: 0;
-	border: 1px solid transparent;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: transparent;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	cursor: pointer;
-	transition-property: background-color, border-color, color;
-	transition-duration: var(--senly-duration-control, 150ms);
-	transition-timing-function: var(
-		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
-	);
-}
-
-.customer-sheet__meta-row:hover .customer-sheet__meta-remove,
-.customer-sheet__meta-remove:hover {
-	border-color: var(--senly-color-border, rgb(19 19 22 / 8%));
-	color: var(--senly-color-foreground, #131316);
-}
-
-.customer-sheet__meta-remove:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
-	color: var(--senly-color-destructive, #d92d20);
-}
-
-.customer-sheet__meta-remove:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
-	outline-offset: 1px;
-	color: var(--senly-color-foreground, #131316);
-}
-
-.customer-sheet__meta-remove svg {
-	width: 14px;
-	height: 14px;
-}
-
 .customer-sheet__meta-add {
 	align-self: flex-start;
-	height: 1.75rem;
-	padding-inline: 0.625rem;
-	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+/* A pending write's spinner, beside the label it does not replace. */
+@media (prefers-reduced-motion: no-preference) {
+	.domain-spin {
+		animation: domain-spin 0.8s linear infinite;
+	}
+}
+
+@keyframes domain-spin {
+	to {
+		rotate: 360deg;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.customer-sheet__phone,
-	.customer-sheet__meta-remove {
+	.customer-sheet__phone {
 		transition-duration: 0.01ms;
 	}
 }
@@ -1144,37 +1084,13 @@
 	}
 }
 
-/* The webhooks page's two-view tab strip: a segmented control in the list
-   header that writes `?view=`. The active segment lifts onto the card colour
-   so the choice reads at a glance. */
-.webhooks-tabs {
-	display: inline-flex;
-	gap: 2px;
-	padding: 2px;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-muted, #f0f0f2);
-}
-
-.webhooks-tabs__tab {
-	appearance: none;
-	border: 0;
-	padding: 4px 12px;
-	border-radius: var(--senly-radius-small, 0.25rem);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	background: transparent;
-	cursor: pointer;
-}
-
-.webhooks-tabs__tab[data-active="true"] {
-	color: var(--senly-color-foreground, #131316);
-	background: var(--senly-color-card, #ffffff);
-}
-
 /* The live delivery queue's rows: a six-column grid — response code, status,
-   event type, endpoint host, attempts, sent — that a whole row links from.
-   The head row sticks so the columns stay named while the feed scrolls. */
+   event type, endpoint host, attempts, delivered — that a whole row links
+   from. The columns live on the scroller and every row is a subgrid of them,
+   so a narrow content column scrolls the whole table sideways inside its own
+   box (rows, borders, hover and the sticky head all span the full width)
+   instead of pushing the page. The head row sticks so the columns stay named
+   while the feed scrolls. */
 .webhook-queue__capped {
 	margin: 0;
 	font-size: var(--senly-text-sm, 0.75rem);
@@ -1182,10 +1098,15 @@
 }
 
 .webhook-queue__rows {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns:
+		5rem 7rem minmax(8rem, 1fr) minmax(10rem, 2fr) 5rem
+		10rem;
+	align-content: start;
+	column-gap: 10px;
 	min-height: 0;
 	overflow: auto;
+	container-type: inline-size;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background: var(--senly-color-card, #ffffff);
@@ -1198,13 +1119,21 @@
 
 .webhook-queue__row {
 	display: grid;
-	grid-template-columns:
-		5rem 7rem minmax(8rem, 1fr) minmax(10rem, 2fr) 5rem
-		12rem;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
 	align-items: center;
-	gap: 10px;
 	padding: 10px 12px;
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+/* The empty state spans the grid but pins to the visible box, so its copy
+   stays centred in view when the columns are wider than the scroller. */
+.webhook-queue__rows > .domain-empty {
+	grid-column: 1 / -1;
+	position: sticky;
+	left: 0;
+	width: 100cqi;
+	box-sizing: border-box;
 }
 
 .webhook-queue__row:last-child {
@@ -1214,6 +1143,7 @@
 .webhook-queue__row--head {
 	position: sticky;
 	top: 0;
+	z-index: 1;
 	background: var(--senly-color-card, #ffffff);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
@@ -1224,9 +1154,19 @@
 	color: inherit;
 	text-decoration: none;
 	cursor: pointer;
+	transition: background-color var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
-.webhook-queue__row--link:hover {
+@media (hover: hover) {
+	.webhook-queue__row--link:hover {
+		background: var(--senly-color-muted, #f0f0f2);
+	}
+}
+
+.webhook-queue__row--link:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline-offset: -2px;
 	background: var(--senly-color-muted, #f0f0f2);
 }
 
@@ -1240,14 +1180,86 @@
 .webhook-queue__cell--type,
 .webhook-queue__cell--host {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
 }
 
 .webhook-queue__cell--num {
 	font-variant-numeric: tabular-nums;
 }
 
-.webhook-queue__cell--sent {
+.webhook-queue__cell--delivered {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+}
+
+/* A detail page's headline h1 when it is a name, not a figure: the event's
+   type, the endpoint's host and path. Set in the title row's type, and one
+   unbroken run, so it wraps anywhere rather than pushing the header past a
+   narrow column. */
+.events-detail__type,
+.webhook-endpoint__host {
+	min-width: 0;
+	margin: 0;
+	font: inherit;
+	letter-spacing: inherit;
+	overflow-wrap: anywhere;
+}
+
+/* The endpoint's delivery table dims while a page refetches, as the list
+   tables do, rather than blanking to a skeleton. */
+.webhook-endpoint__deliveries {
+	min-width: 0;
+	transition: opacity var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+.webhook-endpoint__deliveries[data-busy="true"] {
+	opacity: 0.6;
+}
+
+/* A delivery's headers: names stay on one line; values (signatures, long
+   tokens) wrap inside their cell instead of widening the table. */
+.webhook-delivery__header-name {
+	white-space: nowrap;
+}
+
+.webhook-delivery__header-value {
+	overflow-wrap: anywhere;
+}
+
+/* The events list's live-tail strip: the toggle and its state on one line,
+   the refresh/clear pair pushed to the end, wrapping under them when the
+   column is narrow. Each frame wraps its type · object · time instead of
+   running past the card on a long object id. */
+.events-live__bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+}
+
+.events-live__actions {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-inline-start: auto;
+}
+
+.events-live__feed {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.events-live__frame {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 0.4rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }

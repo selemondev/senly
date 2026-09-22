@@ -28,8 +28,7 @@
 	line-height: 1;
 	letter-spacing: var(--senly-tracking, 0em);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -59,11 +58,18 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
+/* Lifted so the ring paints over the neighbouring items. */
 :where(.senly-toggle-group__item:focus-visible) {
 	position: relative;
 	z-index: 1;
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-toggle-group__item:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 /* Disabled: opacity only, never a fill change. */

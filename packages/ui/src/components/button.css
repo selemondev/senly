@@ -22,7 +22,6 @@
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
-	outline: none;
 	user-select: none;
 	-webkit-tap-highlight-color: transparent;
 	transition-property:
@@ -35,9 +34,14 @@
 }
 
 :where(.senly-button:focus-visible) {
-	outline: 3px solid
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
-	outline-offset: 0;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-button:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-button:active:not(:disabled, [aria-haspopup])) {
@@ -45,15 +49,7 @@
 }
 
 :where(.senly-button[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-button[aria-invalid="true"]:focus-visible) {
-	outline-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive, #d92d20) 24%,
-		transparent
-	);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-button > svg) {
@@ -117,7 +113,7 @@
 }
 
 :where(.senly-button--destructive) {
-	background-color: var(--senly-color-destructive, #d92d20);
+	background-color: var(--senly-color-destructive, #d02334);
 	color: var(--senly-color-destructive-foreground, #ffffff);
 	box-shadow: var(
 		--senly-shadow-raised,
@@ -127,15 +123,7 @@
 }
 
 :where(.senly-button--destructive:hover:not(:disabled)) {
-	background-color: var(--senly-color-destructive-hover, #b42318);
-}
-
-:where(.senly-button--destructive:focus-visible) {
-	outline-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive, #d92d20) 24%,
-		transparent
-	);
+	background-color: var(--senly-color-destructive-hover, #b01d2b);
 }
 
 :where(.senly-button--link) {

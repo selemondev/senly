@@ -14,6 +14,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
 import { Skeleton } from "@senly/ui/skeleton";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
@@ -24,7 +25,7 @@ import {
 	useSearch,
 } from "@tanstack/react-router";
 import { ListFilter, RefreshCw, Table2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
@@ -52,6 +53,14 @@ const DATABASE_PREFIX = "/database/";
 
 /** Below this the grid is unusable, so the page scrolls instead. */
 const MIN_SHELL_HEIGHT = 360;
+
+/**
+ * Below this shell width (40rem, the app's two-column breakpoint) a 14rem
+ * rail would leave the grid a sliver, so the table list leaves the grid and
+ * opens as a sheet instead. It is the shell that is measured, not the
+ * window: the app's own nav rail decides how much of the window we get.
+ */
+const COMPACT_SHELL_WIDTH = 640;
 
 /** Which half of the table list the sidebar shows. */
 type Scope = "all" | "senly" | "host";
@@ -112,7 +121,9 @@ const TableRow = ({
 			title={table.name}
 		>
 			<Table2 size={13} aria-hidden="true" className="db-tables__icon" />
-			<span className="db-tables__name">{table.name}</span>
+			<span className="db-tables__name" translate="no">
+				{table.name}
+			</span>
 			<span
 				className="db-tables__count"
 				title={
@@ -173,6 +184,27 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	}, [target]);
 };
 
+/** Whether the shell is too narrow to keep the table list beside the body. */
+const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
+	const [compact, setCompact] = useState(false);
+
+	// Layout effect: the first paint must already be the right layout, or a
+	// phone would flash the rail before folding it.
+	useLayoutEffect(() => {
+		const element = target.current;
+		if (element === null) return;
+		const sync = (): void => {
+			setCompact(element.clientWidth < COMPACT_SHELL_WIDTH);
+		};
+		sync();
+		const observer = new ResizeObserver(sync);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [target]);
+
+	return compact;
+};
+
 export const DatabaseLayout = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
@@ -185,21 +217,34 @@ export const DatabaseLayout = (): ReactElement => {
 	const [scope, setScope] = useState<Scope>("all");
 	const [pickedSchema, setPickedSchema] = useState<string | null>(null);
 	const [collapsed, setCollapsed] = useState(false);
+	const [drawerOpen, setDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const editableFocused = useEditableFocus();
+	const compact = useCompact(shellRef);
 
 	useMeasuredHeight(shellRef);
 
 	useHotkey(
 		{ key: "/" },
 		() => {
-			// A folded sidebar has nothing to focus, so `/` unfolds it first.
+			// A folded list has nothing to focus, so `/` unfolds it first. The
+			// sheet moves focus to the search field itself once it has opened.
+			if (compact) {
+				setDrawerOpen(true);
+				return;
+			}
 			setCollapsed(false);
 			searchRef.current?.focus();
 		},
 		{ enabled: !editableFocused },
 	);
+
+	// Picking a table is what the sheet was opened for, so arriving anywhere
+	// new puts it away and hands the body back.
+	useEffect(() => {
+		setDrawerOpen(false);
+	}, [location.pathname]);
 
 	const activeTable = location.pathname.startsWith(DATABASE_PREFIX)
 		? decodeURIComponent(location.pathname.slice(DATABASE_PREFIX.length))
@@ -256,150 +301,179 @@ export const DatabaseLayout = (): ReactElement => {
 		);
 	};
 
+	// The list itself is the same in both homes: the rail beside the body, and
+	// the sheet a narrow shell opens it in.
+	const tableList = (
+		<>
+			<div className="db-tables__schema">
+				<span className="db-tables__schema-label">schema:</span>
+				<Select
+					value={schema}
+					onValueChange={(next: unknown) => chooseSchema(String(next))}
+				>
+					<SelectTrigger
+						className="db-tables__schema-trigger"
+						aria-label="Schema"
+					>
+						<SelectValue>{(selected: unknown) => String(selected)}</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						{(schemas.length === 0 ? [schema] : schemas).map((name) => (
+							<SelectItem key={name} value={name}>
+								{name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+
+			<div className="db-tables__head">
+				<Input
+					ref={searchRef}
+					value={needle}
+					onChange={(event) => setNeedle(event.target.value)}
+					placeholder="Search tables"
+					aria-label="Search tables"
+					className="db-tables__search"
+					spellCheck={false}
+				/>
+				<Kbd className="db-tables__kbd">/</Kbd>
+				<Popover>
+					<PopoverTrigger
+						render={
+							<Button
+								variant={scope === "all" ? "ghost" : "secondary"}
+								size="icon-sm"
+								className="db-tables__action"
+								title="Filter tables"
+								aria-label="Filter tables"
+							/>
+						}
+					>
+						<ListFilter aria-hidden="true" />
+					</PopoverTrigger>
+					<PopoverContent align="end" className="db-tables__popover">
+						<PopoverTitle>Show</PopoverTitle>
+						{SCOPES.map((item) => (
+							<Button
+								key={item.value}
+								variant={scope === item.value ? "secondary" : "ghost"}
+								size="sm"
+								className="db-tables__scope"
+								onClick={() => setScope(item.value)}
+							>
+								{item.label}
+							</Button>
+						))}
+					</PopoverContent>
+				</Popover>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					className="db-tables__action"
+					title="Refresh schema"
+					aria-label="Refresh schema"
+					disabled={snapshot.isFetching}
+					onClick={() => {
+						void snapshot.refetch();
+					}}
+				>
+					<RefreshCw aria-hidden="true" />
+				</Button>
+			</div>
+
+			<div className="db-tables__scroll">
+				{snapshot.isPending ? (
+					<ul className="db-tables__list">
+						{[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
+							<li key={row} className="db-tables__skeleton">
+								<Skeleton className="db-tables__skeleton-bar" />
+							</li>
+						))}
+					</ul>
+				) : matched === 0 ? (
+					<p className="db-tables__empty">
+						{groups.total === 0
+							? `No tables in ${schema}.`
+							: `No table matches “${needle}”.`}
+					</p>
+				) : (
+					<>
+						{groups.senly.length === 0 ? null : (
+							<section className="db-tables__group">
+								<h2 className="db-tables__group-label">Senly</h2>
+								<ul className="db-tables__list">
+									{groups.senly.map((table) => (
+										<TableRow
+											key={`${table.schema}.${table.name}`}
+											table={table}
+											active={table.name === activeTable}
+										/>
+									))}
+								</ul>
+							</section>
+						)}
+						{groups.host.length === 0 ? null : (
+							<section className="db-tables__group">
+								<h2 className="db-tables__group-label">Application</h2>
+								<ul className="db-tables__list">
+									{groups.host.map((table) => (
+										<TableRow
+											key={`${table.schema}.${table.name}`}
+											table={table}
+											active={table.name === activeTable}
+										/>
+									))}
+								</ul>
+							</section>
+						)}
+					</>
+				)}
+			</div>
+		</>
+	);
+
 	return (
 		<LeftPanelContext.Provider
-			value={{
-				collapsed,
-				toggle: () => setCollapsed((previous) => !previous),
-			}}
+			value={
+				compact
+					? {
+							collapsed: !drawerOpen,
+							toggle: () => setDrawerOpen((previous) => !previous),
+						}
+					: {
+							collapsed,
+							toggle: () => setCollapsed((previous) => !previous),
+						}
+			}
 		>
-			<div className="db-shell" ref={shellRef} data-collapsed={collapsed}>
-				<aside
-					className="db-tables"
-					aria-label="Database tables"
-					hidden={collapsed}
-				>
-					<div className="db-tables__schema">
-						<span className="db-tables__schema-label">schema:</span>
-						<Select
-							value={schema}
-							onValueChange={(next: unknown) => chooseSchema(String(next))}
+			<div
+				className="db-shell"
+				ref={shellRef}
+				data-collapsed={compact || collapsed}
+			>
+				{compact ? (
+					<Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+						<SheetContent
+							side="left"
+							className="db-tables-sheet"
+							initialFocus={searchRef}
 						>
-							<SelectTrigger
-								className="db-tables__schema-trigger"
-								aria-label="Schema"
-							>
-								<SelectValue>
-									{(selected: unknown) => String(selected)}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								{(schemas.length === 0 ? [schema] : schemas).map((name) => (
-									<SelectItem key={name} value={name}>
-										{name}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-
-					<div className="db-tables__head">
-						<Input
-							ref={searchRef}
-							value={needle}
-							onChange={(event) => setNeedle(event.target.value)}
-							placeholder="Search tables"
-							aria-label="Search tables"
-							className="db-tables__search"
-							spellCheck={false}
-						/>
-						<Kbd className="db-tables__kbd">/</Kbd>
-						<Popover>
-							<PopoverTrigger
-								render={
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										className="db-tables__action"
-										data-active={scope !== "all"}
-										title="Filter tables"
-										aria-label="Filter tables"
-									/>
-								}
-							>
-								<ListFilter size={14} aria-hidden="true" />
-							</PopoverTrigger>
-							<PopoverContent align="end" className="db-tables__popover">
-								<PopoverTitle className="db-tables__popover-title">
-									Show
-								</PopoverTitle>
-								{SCOPES.map((item) => (
-									<Button
-										key={item.value}
-										variant={scope === item.value ? "secondary" : "ghost"}
-										size="sm"
-										className="db-tables__scope"
-										onClick={() => setScope(item.value)}
-									>
-										{item.label}
-									</Button>
-								))}
-							</PopoverContent>
-						</Popover>
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							className="db-tables__action"
-							title="Refresh schema"
-							aria-label="Refresh schema"
-							disabled={snapshot.isFetching}
-							onClick={() => {
-								void snapshot.refetch();
-							}}
-						>
-							<RefreshCw size={14} aria-hidden="true" />
-						</Button>
-					</div>
-
-					<div className="db-tables__scroll">
-						{snapshot.isPending ? (
-							<ul className="db-tables__list">
-								{[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
-									<li key={row} className="db-tables__skeleton">
-										<Skeleton className="db-tables__skeleton-bar" />
-									</li>
-								))}
-							</ul>
-						) : matched === 0 ? (
-							<p className="db-tables__empty">
-								{groups.total === 0
-									? `No tables in ${schema}.`
-									: `No table matches “${needle}”.`}
-							</p>
-						) : (
-							<>
-								{groups.senly.length === 0 ? null : (
-									<section className="db-tables__group">
-										<h2 className="db-tables__group-label">Senly</h2>
-										<ul className="db-tables__list">
-											{groups.senly.map((table) => (
-												<TableRow
-													key={`${table.schema}.${table.name}`}
-													table={table}
-													active={table.name === activeTable}
-												/>
-											))}
-										</ul>
-									</section>
-								)}
-								{groups.host.length === 0 ? null : (
-									<section className="db-tables__group">
-										<h2 className="db-tables__group-label">Application</h2>
-										<ul className="db-tables__list">
-											{groups.host.map((table) => (
-												<TableRow
-													key={`${table.schema}.${table.name}`}
-													table={table}
-													active={table.name === activeTable}
-												/>
-											))}
-										</ul>
-									</section>
-								)}
-							</>
-						)}
-					</div>
-				</aside>
+							<SheetHeader>
+								<SheetTitle>Database tables</SheetTitle>
+							</SheetHeader>
+							<div className="db-tables db-tables--sheet">{tableList}</div>
+						</SheetContent>
+					</Sheet>
+				) : (
+					<aside
+						className="db-tables"
+						aria-label="Database tables"
+						hidden={collapsed}
+					>
+						{tableList}
+					</aside>
+				)}
 
 				<div className="db-shell__body">
 					{snapshot.error === null ? (

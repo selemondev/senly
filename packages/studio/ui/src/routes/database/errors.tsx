@@ -1,3 +1,4 @@
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -183,57 +184,59 @@ export const DatabaseErrorPanel = ({
 	const code = error instanceof DatabaseLaneError ? error.code : null;
 
 	return (
-		<div className="db-error" role="alert">
-			<div className="db-error__head">
-				<TriangleAlert size={16} aria-hidden="true" />
+		<Alert variant="destructive" className="db-error">
+			<TriangleAlert aria-hidden="true" />
+			<AlertTitle className="db-error__head">
 				<h2 className="db-error__title">{copy.title}</h2>
 				{code === null ? null : <code className="db-error__code">{code}</code>}
-			</div>
-			<p className="db-error__body">{copy.body}</p>
+			</AlertTitle>
+			<AlertDescription className="db-error__content">
+				<p className="db-error__body">{copy.body}</p>
 
-			{code === "no_sql_access" ? (
-				<div className="db-error__fix">
-					<p className="db-error__hint">
-						Pass the driver itself to <code>createSenly</code> and the explorer
-						reads through it — Senly keeps the object verbatim:
-					</p>
-					<ul className="db-error__drivers">
-						{READABLE_DRIVERS.map((driver) => (
-							<li key={driver}>
-								<code>{driver}</code>
-							</li>
-						))}
-					</ul>
-				</div>
-			) : null}
+				{code === "no_sql_access" ? (
+					<div className="db-error__fix">
+						<p className="db-error__hint">
+							Pass the driver itself to <code>createSenly</code> and the
+							explorer reads through it — Senly keeps the object verbatim:
+						</p>
+						<ul className="db-error__drivers">
+							{READABLE_DRIVERS.map((driver) => (
+								<li key={driver}>
+									<code>{driver}</code>
+								</li>
+							))}
+						</ul>
+					</div>
+				) : null}
 
-			{/* `write_statement`'s message is the part that names which
-		    statement, and `too_many_statements` names how many were
-		    found, so both show the lane's own sentence too. The console
-		    adds `invalid_query`: there the message is about the
-		    statement the reader just typed, and the copy above has no
-		    filters to send them back to. `schema_drift` joins for the
-		    opposite reason: the title can name only one of its two
-		    cases, and the lane's sentence is what says which — a cold
-		    lane never previewed a schema for anything to have moved. */}
-			{code === "query_failed" ||
-			code === "write_statement" ||
-			code === "schema_drift" ||
-			code === "too_many_statements" ||
-			code === null ||
-			(code === "invalid_query" && error instanceof ConsoleLaneError) ? (
-				<p className="db-error__detail">{error.message}</p>
-			) : null}
+				{/* `write_statement`'s message is the part that names which
+			    statement, and `too_many_statements` names how many were
+			    found, so both show the lane's own sentence too. The console
+			    adds `invalid_query`: there the message is about the
+			    statement the reader just typed, and the copy above has no
+			    filters to send them back to. `schema_drift` joins for the
+			    opposite reason: the title can name only one of its two
+			    cases, and the lane's sentence is what says which — a cold
+			    lane never previewed a schema for anything to have moved. */}
+				{code === "query_failed" ||
+				code === "write_statement" ||
+				code === "schema_drift" ||
+				code === "too_many_statements" ||
+				code === null ||
+				(code === "invalid_query" && error instanceof ConsoleLaneError) ? (
+					<p className="db-error__detail">{error.message}</p>
+				) : null}
 
-			{children}
+				{children}
 
-			{onRetry === undefined ? null : (
-				<div className="db-error__actions">
-					<Button variant="outline" size="sm" onClick={onRetry}>
-						Try again
-					</Button>
-				</div>
-			)}
-		</div>
+				{onRetry === undefined ? null : (
+					<div className="db-error__actions">
+						<Button variant="outline" size="sm" onClick={onRetry}>
+							Try again
+						</Button>
+					</div>
+				)}
+			</AlertDescription>
+		</Alert>
 	);
 };

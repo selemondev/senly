@@ -40,7 +40,6 @@
 	line-height: 1;
 	letter-spacing: var(--senly-tracking, 0em);
 	cursor: pointer;
-	outline: none;
 	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
@@ -59,8 +58,14 @@
 }
 
 :where(.senly-toolbar__button:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-toolbar__button:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-toolbar__button:disabled) {

@@ -1,5 +1,5 @@
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 
 import type { Theme } from "../lib/theme";
 
@@ -85,17 +85,18 @@ export const PersonalizationDialog = ({
 	onOpenChange,
 	theme,
 	onSelectTheme,
+	finalFocus,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 	theme: Theme;
 	onSelectTheme: (next: Theme) => void;
+	/** Where focus lands on close: the row that opened it is gone by then. */
+	finalFocus: RefObject<HTMLElement | null>;
 }): ReactElement => (
 	<Dialog open={open} onOpenChange={onOpenChange}>
-		<DialogContent className="studio-personalization">
-			<DialogTitle className="studio-personalization__title">
-				Personalization
-			</DialogTitle>
+		<DialogContent className="studio-personalization" finalFocus={finalFocus}>
+			<DialogTitle>Personalization</DialogTitle>
 
 			<section className="studio-personalization__section">
 				<h3 className="studio-personalization__heading">Themes</h3>

@@ -7,6 +7,7 @@
 import { Button } from "@senly/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@senly/ui/popover";
 import { Check, Copy } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -64,11 +65,31 @@ const StructuredCell = ({
 							);
 						}}
 					>
-						{copied ? (
-							<Check className="senly-cell-popover__icon" aria-hidden="true" />
-						) : (
-							<Copy className="senly-cell-popover__icon" aria-hidden="true" />
-						)}
+						{/* Contextual swap: the outgoing icon pops out of layout
+						    while the incoming one blurs and scales in, so the
+						    button never jumps and the change reads as feedback. */}
+						<AnimatePresence mode="popLayout" initial={false}>
+							<motion.span
+								key={copied ? "copied" : "copy"}
+								className="senly-cell-popover__icon-slot"
+								initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+								animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+								exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+								transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+							>
+								{copied ? (
+									<Check
+										className="senly-cell-popover__icon"
+										aria-hidden="true"
+									/>
+								) : (
+									<Copy
+										className="senly-cell-popover__icon"
+										aria-hidden="true"
+									/>
+								)}
+							</motion.span>
+						</AnimatePresence>
 						{copied ? "Copied" : "Copy"}
 					</Button>
 				</div>
