@@ -94,29 +94,23 @@ export const ExplainTree = ({
 						{view.hiddenCount} cheap nodes folded
 					</span>
 				)}
-				<div className="db-explain__spacer" />
-				<Button
-					variant="ghost"
-					size="xs"
-					onClick={() => setCollapsed({})}
-					disabled={view.hiddenCount === 0}
-				>
-					Expand all
-				</Button>
-				<Button
-					variant="ghost"
-					size="xs"
-					onClick={() => setCollapsed(collapsiblePaths(nodes))}
-				>
-					Collapse all
-				</Button>
-			</div>
-
-			<div className="db-explain__legend" aria-hidden="true">
-				<span>Node</span>
-				<span>rows planned → actual</span>
-				<span>self time</span>
-				<span>cost</span>
+				<div className="db-explain__actions">
+					<Button
+						variant="ghost"
+						size="xs"
+						onClick={() => setCollapsed({})}
+						disabled={view.hiddenCount === 0}
+					>
+						Expand all
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						onClick={() => setCollapsed(collapsiblePaths(nodes))}
+					>
+						Collapse all
+					</Button>
+				</div>
 			</div>
 
 			{/* Focus lives on the container and `aria-activedescendant` names
@@ -131,6 +125,14 @@ export const ExplainTree = ({
 				}
 				onKeyDown={onKeyDown}
 			>
+				{/* In the scroller, so a pane narrower than the columns scrolls
+				    the legend sideways with the rows it labels. */}
+				<div className="db-explain__legend" aria-hidden="true">
+					<span>Node</span>
+					<span>rows planned → actual</span>
+					<span>self time</span>
+					<span>cost</span>
+				</div>
 				{view.rows.map((row) => {
 					const misestimate = misestimateLabel(row);
 					const share = Math.round(row.selfShare * 100);
@@ -156,7 +158,7 @@ export const ExplainTree = ({
 								) : (
 									<Button
 										variant="ghost"
-										size="icon-sm"
+										size="icon-xs"
 										className="db-explain__chevron"
 										aria-label={
 											row.collapsed
@@ -184,7 +186,7 @@ export const ExplainTree = ({
 								) : null}
 								{misestimate === null ? null : (
 									<Badge
-										variant="outline"
+										variant="destructive"
 										className="db-explain__misestimate"
 										title={`The planner expected ${formatPlanRows(row.rowsPlanned)} rows here; ${formatPlanRows(row.rowsActual)} came back.`}
 									>

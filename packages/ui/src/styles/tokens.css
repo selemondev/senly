@@ -16,10 +16,18 @@
  *    body sizes and tightens only on lg titles (Clerk component measurements).
  *  - Neutrals: one cool ramp; edges are alpha borders so they sit on any surface.
  *  - Brand: `primary` is the fill (white text, AA); `brand` is the accent hue.
+ *  - Status: `destructive`, `success` and `warning` are fills with a
+ *    `-foreground` for text on them (AA); `-subtle` is an opaque tint for
+ *    badges and `-subtle-foreground` the tone's text colour, AA on `-subtle`
+ *    and on background, card and popover. Destructive sits at OKLCH hue 23,
+ *    ≥15° from the brand orange (40–43), so the two never read as one colour.
  *  - Edges: rest controls and static surfaces use a border and no shadow;
- *    primary fills use `shadow-raised`; floating surfaces use `shadow-floating`.
- *  - States: hover steps the background one level up the ramp, focus is a soft
- *    brand halo, disabled is opacity only, selected is `raised` + weight 500.
+ *    primary fills use `shadow-raised`; floating surfaces use `shadow-floating`;
+ *    `border-strong` is the opaque edge (≥3:1 on muted, card, background) for
+ *    a state indicator that has no fill of its own, e.g. the selected tab.
+ *  - States: hover steps the background one level up the ramp, focus is a 2px
+ *    `ring` outline offset 2px (≥3:1 on every surface), disabled is opacity
+ *    only, selected is `raised` + weight 500.
  *
  * Components also carry light-value fallbacks, so they still render (in light)
  * without this file — but importing it is what enables the font, theming and
@@ -52,12 +60,23 @@
 	--senly-color-accent: #f0f0f2;
 	--senly-color-accent-foreground: #131316;
 	--senly-color-raised: #e6e6ea;
-	--senly-color-destructive: #d92d20;
+	--senly-color-destructive: #d02334;
 	--senly-color-destructive-foreground: #ffffff;
-	--senly-color-destructive-hover: #b42318;
+	--senly-color-destructive-hover: #b01d2b;
+	--senly-color-destructive-subtle: #feedec;
+	--senly-color-destructive-subtle-foreground: #c12633;
+	--senly-color-success: #1d7d3e;
+	--senly-color-success-foreground: #ffffff;
+	--senly-color-success-subtle: #e6fae9;
+	--senly-color-success-subtle-foreground: #21763c;
+	--senly-color-warning: #f5a420;
+	--senly-color-warning-foreground: #131316;
+	--senly-color-warning-subtle: #fff4de;
+	--senly-color-warning-subtle-foreground: #955816;
 	--senly-color-border: rgb(19 19 22 / 8%);
 	--senly-color-input: rgb(19 19 22 / 12%);
-	--senly-color-ring: #ff5800;
+	--senly-color-border-strong: #82828a;
+	--senly-color-ring: #c94600;
 	--senly-color-disabled-foreground: #9a9aa5;
 
 	--senly-radius-small: 0.25rem;
@@ -123,11 +142,22 @@
 	--senly-color-accent: #2b2b34;
 	--senly-color-accent-foreground: #f6f6f7;
 	--senly-color-raised: #2b2b34;
-	--senly-color-destructive: #f04438;
+	--senly-color-destructive: #c7373d;
 	--senly-color-destructive-foreground: #ffffff;
-	--senly-color-destructive-hover: #f97066;
+	--senly-color-destructive-hover: #d14246;
+	--senly-color-destructive-subtle: #481b1a;
+	--senly-color-destructive-subtle-foreground: #fa8884;
+	--senly-color-success: #287c42;
+	--senly-color-success-foreground: #ffffff;
+	--senly-color-success-subtle: #17321e;
+	--senly-color-success-subtle-foreground: #6ed889;
+	--senly-color-warning: #f2a635;
+	--senly-color-warning-foreground: #131316;
+	--senly-color-warning-subtle: #3d290e;
+	--senly-color-warning-subtle-foreground: #f3b94c;
 	--senly-color-border: rgb(255 255 255 / 8%);
 	--senly-color-input: rgb(255 255 255 / 12%);
+	--senly-color-border-strong: #76767e;
 	--senly-color-ring: #ff6a1a;
 	--senly-color-disabled-foreground: #6b6b78;
 

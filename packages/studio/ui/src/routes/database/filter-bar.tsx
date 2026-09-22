@@ -1,5 +1,6 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
 	Popover,
 	PopoverContent,
@@ -67,98 +68,118 @@ export const FilterPopover = ({
 	const column = chosenColumn ?? columns[0]?.name ?? "";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
+	// Submit stays enabled: pressing it with no value is what surfaces the
+	// message saying what is missing, rather than a button that says nothing.
+	const [attempted, setAttempted] = useState(false);
 
 	const unary = UNARY_OPERATORS.includes(operator);
-	const canAdd = column !== "" && (unary || value !== "");
+	const missingValue = !unary && value === "";
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
 				render={
 					<Button
-						variant="outline"
+						variant={filters.length === 0 ? "outline" : "secondary"}
 						size="sm"
 						className="db-toolbar__button"
-						data-active={filters.length > 0}
 					/>
 				}
 			>
-				<ListFilter size={14} aria-hidden="true" />
-				Filters
+				<ListFilter aria-hidden="true" />
+				<span className="db-toolbar__label">Filters</span>
 				{filters.length === 0 ? null : (
-					<span className="db-toolbar__button-count">{filters.length}</span>
+					<Badge variant="outline">{filters.length}</Badge>
 				)}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="db-filters__popover">
-				<PopoverTitle className="db-filters__popover-title">
-					Filter rows
-				</PopoverTitle>
+				<PopoverTitle>Filter rows</PopoverTitle>
 				<form
 					className="db-filters__form"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (!canAdd) return;
+						if (missingValue) {
+							setAttempted(true);
+							return;
+						}
 						onChange([
 							...filters,
 							{ column, operator, value: unary ? undefined : value },
 						]);
 						setValue("");
+						setAttempted(false);
 						setOpen(false);
 					}}
 				>
-					<Select
-						value={column}
-						onValueChange={(next: unknown) => setChosenColumn(String(next))}
-					>
-						<SelectTrigger className="db-filters__control">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{columns.map((meta) => (
-								<SelectItem key={meta.name} value={meta.name}>
-									{meta.name}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+					<Field className="db-filters__field">
+						<FieldLabel>Column</FieldLabel>
+						<Select
+							value={column}
+							onValueChange={(next: unknown) => setChosenColumn(String(next))}
+						>
+							<SelectTrigger className="db-filters__control" translate="no">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{columns.map((meta) => (
+									<SelectItem key={meta.name} value={meta.name} translate="no">
+										{meta.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</Field>
 
-					<Select
-						value={operator}
-						onValueChange={(next: unknown) => {
-							const parsed = filterOperatorSchema.safeParse(next);
-							if (parsed.success) setOperator(parsed.data);
-						}}
-					>
-						<SelectTrigger className="db-filters__control">
-							<SelectValue>
-								{(selected: unknown) => {
-									const parsed = filterOperatorSchema.safeParse(selected);
-									return parsed.success ? OPERATOR_LABELS[parsed.data] : "";
-								}}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							{OPERATORS.map((item) => (
-								<SelectItem key={item} value={item}>
-									{OPERATOR_LABELS[item]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+					<Field className="db-filters__field">
+						<FieldLabel>Operator</FieldLabel>
+						<Select
+							value={operator}
+							onValueChange={(next: unknown) => {
+								const parsed = filterOperatorSchema.safeParse(next);
+								if (parsed.success) setOperator(parsed.data);
+							}}
+						>
+							<SelectTrigger className="db-filters__control">
+								<SelectValue>
+									{(selected: unknown) => {
+										const parsed = filterOperatorSchema.safeParse(selected);
+										return parsed.success ? OPERATOR_LABELS[parsed.data] : "";
+									}}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{OPERATORS.map((item) => (
+									<SelectItem key={item} value={item}>
+										{OPERATOR_LABELS[item]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</Field>
 
 					{unary ? null : (
-						<Input
-							value={value}
-							onChange={(event) => setValue(event.target.value)}
-							placeholder="Value"
-							aria-label="Filter value"
-							className="db-filters__control"
-							spellCheck={false}
-						/>
+						<Field
+							className="db-filters__field"
+							invalid={attempted && missingValue}
+						>
+							<FieldLabel>Value</FieldLabel>
+							<FieldControl
+								value={value}
+								onChange={(event) => setValue(event.target.value)}
+								className="db-filters__control"
+								spellCheck={false}
+							/>
+							{attempted && missingValue ? (
+								<FieldError match>
+									Enter a value to compare the column against.
+								</FieldError>
+							) : null}
+						</Field>
 					)}
 
-					<Button type="submit" size="sm" disabled={!canAdd}>
-						Apply
+					{/* Disabled only while the schema has not named a column yet. */}
+					<Button type="submit" size="sm" disabled={column === ""}>
+						Add filter
 					</Button>
 				</form>
 			</PopoverContent>
@@ -182,28 +203,50 @@ export const FilterChips = ({
 				key={`${index}:${filter.column}:${filter.operator}:${filter.value ?? ""}`}
 				className="db-filters__chip"
 			>
-				<span className="db-filters__chip-column">{filter.column}</span>
+				<span
+					className="db-filters__chip-column"
+					title={filter.column}
+					translate="no"
+				>
+					{filter.column}
+				</span>
 				<span className="db-filters__chip-operator">
 					{OPERATOR_LABELS[filter.operator]}
 				</span>
 				{UNARY_OPERATORS.includes(filter.operator) ? null : (
-					<span className="db-filters__chip-value">{filter.value}</span>
+					<span
+						className="db-filters__chip-value"
+						title={filter.value}
+						translate="no"
+					>
+						{filter.value}
+					</span>
 				)}
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="icon-xs"
 					className="db-filters__chip-remove"
 					aria-label={`Remove filter on ${filter.column}`}
 					onClick={() =>
 						onChange(filters.filter((_, position) => position !== index))
 					}
 				>
-					<X size={11} aria-hidden="true" />
-				</button>
+					<X aria-hidden="true" />
+				</Button>
 			</span>
 		))}
 
 		<Button variant="ghost" size="xs" onClick={() => onChange([])}>
-			Clear all
+			Clear filters
 		</Button>
 	</div>
 );
+
+/**
+ * One filter as the sentence a reader would say — `first_name = Amina`,
+ * `external_id is null` — for copy that has to name what matched nothing.
+ */
+export const describeFilter = (filter: RowFilter): string =>
+	UNARY_OPERATORS.includes(filter.operator)
+		? `${filter.column} ${OPERATOR_LABELS[filter.operator]}`
+		: `${filter.column} ${OPERATOR_LABELS[filter.operator]} ${filter.value ?? ""}`;

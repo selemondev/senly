@@ -4,75 +4,69 @@
  * inline as the divider moves, so a drag is a style recalculation and not a
  * React layout pass.
  *
- * Every colour is a token reference carrying its light default, so the page
+ * Every colour is a token reference, so the page
  * paints in both themes without a second rule set.
  */
 .sql-console {
+	/* The results pane's plan tree and bar size against the console's own
+	   width, not the viewport's: rails beside it take a varying share. */
+	container: sql-console / inline-size;
 	display: grid;
+	/* One track that may shrink below its content: without the `minmax`, the
+	   implicit column is `auto` and a toolbar or grid wider than the pane
+	   pushes the whole console past its cell. */
+	grid-template-columns: minmax(0, 1fr);
 	/* Overridden inline while the divider moves; this is the first paint. */
 	grid-template-rows: auto 260px auto 1fr;
 	height: 100%;
 	min-height: 0;
-	background: var(--senly-color-background, #f7f7f8);
+	background: var(--senly-color-background);
 }
 
+/* Wraps rather than overflows: a narrow pane puts the pickers and Copy link
+   on a second line, and the page measures the bar's height each resize. The
+   48px floor and 10px inset are the explorer toolbar's (`.db-toolbar`), so
+   the two database pages' top bars line up. */
 .sql-console__bar {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	align-items: center;
-	padding: 8px 12px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	box-sizing: border-box;
+	min-width: 0;
+	min-height: 48px;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--senly-color-border);
 }
 
 .sql-console__notice {
 	margin-left: auto;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
 }
 
 /*
  * The action slot holds Run or the run's Cancel, never both, and reserves
- * the wider of the two so the swap moves nothing to its right.
+ * the wider of the two so the swap moves nothing to its right. The button
+ * fills the slot, so the reservation is the button's own width rather than
+ * a hole between Run and History.
  *
- * 5.5rem is measured, not guessed: Run is 66px and Cancel 86px, close
- * enough that reserving the wider leaves no visible hole at rest. Keeping
+ * 5.5rem is measured, not guessed: Cancel with its spinner is 86px. Keeping
  * the run's elapsed time out of the button is what buys that — a ticking
- * readout inside the label made the two states 71px apart, and a slot
- * sized for the wider one then framed Run in dead space. In `rem` so the
+ * readout inside the label made the two states 71px apart. In `rem` so the
  * slot tracks the root size the button's own padding tracks.
  */
 .sql-console__action {
 	display: flex;
 	flex: none;
 	width: 5.5rem;
+	/* The one primary action stands apart from the secondary group: twice
+	   the bar's 8px gap between groups. */
+	margin-inline-end: 8px;
 }
 
-/*
- * Red at rest as a border and ink, filled only once the pointer is on it:
- * the fill is the shared `destructive` variant's rest state, and that
- * treatment belongs to confirms you cannot undo. Stopping a read is not
- * one, so the fill is what a hover or a press earns. Layered over that
- * variant rather than over `outline` to keep its destructive focus ring and
- * ink, and the variant's own rules are `:where(...)` — zero specificity, so
- * this class wins without an override fight. The tokens carry both themes
- * from `tokens.css`.
- */
-.sql-console__cancel {
-	gap: 6px;
-	background-color: transparent;
-	border: 1px solid var(--senly-color-destructive);
-	box-shadow: none;
-	color: var(--senly-color-destructive);
-}
-
-.sql-console__cancel:hover:not(:disabled),
-.sql-console__cancel:active:not(:disabled) {
-	background-color: var(--senly-color-destructive);
-	color: var(--senly-color-destructive-foreground);
-}
-
-.sql-console__cancel:active:not(:disabled) {
-	background-color: var(--senly-color-destructive-hover);
+.sql-console__action > * {
+	flex: 1 1 auto;
 }
 
 /*
@@ -105,9 +99,18 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* Under reduced motion the ring stays, and stops turning: it pulses its
+   opacity instead, beside the ticking "Running…" readout that is the static
+   cue. */
 @media (prefers-reduced-motion: reduce) {
 	.sql-console__spinner {
-		animation: none;
+		animation: sql-console-pulse 1.4s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes sql-console-pulse {
+	to {
+		opacity: 0.4;
 	}
 }
 
@@ -136,19 +139,34 @@
 
 .sql-console__editor-loading {
 	height: 100%;
-	background: var(--senly-color-card, #ffffff);
+	background: var(--senly-color-card);
 }
 
+/* 6px to see, 24px to grab: the pseudo-element extends the hit area 9px
+   into each neighbour, above both, without moving the layout. */
 .sql-console__divider {
+	position: relative;
+	z-index: 1;
 	height: 6px;
 	cursor: row-resize;
-	background: var(--senly-color-border, rgb(19 19 22 / 8%));
-	transition: background var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	background-color: var(--senly-color-border);
+	transition: background-color var(--senly-duration-control)
+		var(--senly-ease-control);
 }
 
-.sql-console__divider:hover,
+.sql-console__divider::before {
+	content: "";
+	position: absolute;
+	inset: -9px 0;
+}
+
 .sql-console__divider:focus-visible {
-	background: var(--senly-color-ring, #ff5800);
+	background-color: var(--senly-color-ring);
 	outline: none;
+}
+
+@media (hover: hover) {
+	.sql-console__divider:hover {
+		background-color: var(--senly-color-ring);
+	}
 }

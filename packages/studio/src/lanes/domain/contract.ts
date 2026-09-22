@@ -893,6 +893,12 @@ export const decodeTransactionListQuery = (
  * empty list, never an error. `objectType`/`objectId` narrow to one
  * object's history. Each is trimmed, and a whitespace-only term is a
  * caller error rather than a silent "match everything".
+ *
+ * The cursors read as on the customer list — `endingBefore` walks into
+ * older events, `startingAfter` answers the newest events above the cursor
+ * — even though the SDK's `listEvents` spells them the other way round;
+ * the lane translates (see `readEvents`), so these are the one exception to
+ * "forwarded verbatim" above.
  */
 export const eventListQuerySchema = z
 	.object({

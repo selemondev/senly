@@ -1,6 +1,12 @@
+/* The positioner is the stacking layer: its transform makes it a stacking
+ * context, so a z-index on the popup inside it is trapped. 52 sits above
+ * dialog, sheet and drawer popups (51) and below toasts (60). */
+:where(.senly-popover__positioner) {
+	z-index: 52;
+}
+
 /* Floating surface: shadow-floating is the only edge. */
 :where(.senly-popover) {
-	z-index: 50;
 	box-sizing: border-box;
 	min-width: 12rem;
 	max-width: calc(100vw - 2rem);

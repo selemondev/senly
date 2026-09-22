@@ -5,6 +5,7 @@
  * URL, and only column visibility is component-local (it changes nothing the
  * lane would have to re-run).
  */
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
 import {
@@ -20,6 +21,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import {
 	ArrowDown,
 	ArrowUp,
@@ -121,24 +123,19 @@ const SortPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant="outline"
+						variant={sort === null ? "outline" : "secondary"}
 						size="sm"
 						className="db-toolbar__button"
-						data-active={sort !== null}
 						disabled={columns.length === 0}
 					/>
 				}
 			>
-				<ArrowUpDown size={14} aria-hidden="true" />
-				Sort
-				{sort === null ? null : (
-					<span className="db-toolbar__button-count">1</span>
-				)}
+				<ArrowUpDown aria-hidden="true" />
+				<span className="db-toolbar__label">Sort</span>
+				{sort === null ? null : <Badge variant="outline">1</Badge>}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="db-toolbar__popover">
-				<PopoverTitle className="db-toolbar__popover-title">
-					Sort rows
-				</PopoverTitle>
+				<PopoverTitle>Sort rows</PopoverTitle>
 				<div className="db-toolbar__popover-body">
 					<Select
 						value={column}
@@ -168,7 +165,7 @@ const SortPopover = ({
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "asc" })}
 						>
-							<ArrowUp size={13} aria-hidden="true" />
+							<ArrowUp aria-hidden="true" />
 							Ascending
 						</Button>
 						<Button
@@ -178,7 +175,7 @@ const SortPopover = ({
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "desc" })}
 						>
-							<ArrowDown size={13} aria-hidden="true" />
+							<ArrowDown aria-hidden="true" />
 							Descending
 						</Button>
 					</div>
@@ -213,26 +210,23 @@ const ColumnsPopover = ({
 			<PopoverTrigger
 				render={
 					<Button
-						variant="outline"
+						variant={hiddenCount === 0 ? "outline" : "secondary"}
 						size="sm"
 						className="db-toolbar__button"
-						data-active={hiddenCount > 0}
 						disabled={columns.length === 0}
 					/>
 				}
 			>
-				<Columns3 size={14} aria-hidden="true" />
-				Columns
+				<Columns3 aria-hidden="true" />
+				<span className="db-toolbar__label">Columns</span>
 				{hiddenCount === 0 ? null : (
-					<span className="db-toolbar__button-count">
+					<Badge variant="outline">
 						{columns.length - hiddenCount}/{columns.length}
-					</span>
+					</Badge>
 				)}
 			</PopoverTrigger>
 			<PopoverContent align="start" className="db-toolbar__popover">
-				<PopoverTitle className="db-toolbar__popover-title">
-					Visible columns
-				</PopoverTitle>
+				<PopoverTitle>Visible columns</PopoverTitle>
 				<div className="db-toolbar__columns">
 					{columns.map((name) => {
 						const visible = hidden[name] !== true;
@@ -293,41 +287,43 @@ export const ExplorerToolbar = ({
 	const [, setView] = useQueryState("view", viewParser);
 
 	return (
-		<div className="db-toolbar">
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				className="db-toolbar__icon"
-				aria-label={panel.collapsed ? "Show table list" : "Hide table list"}
-				title={panel.collapsed ? "Show table list" : "Hide table list"}
-				onClick={panel.toggle}
-			>
-				{panel.collapsed ? (
-					<PanelLeft size={15} aria-hidden="true" />
-				) : (
-					<PanelLeftClose size={15} aria-hidden="true" />
-				)}
-			</Button>
+		<div className="db-toolbar db-toolbar--wrap">
+			<div className="db-toolbar__group">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					className="db-toolbar__icon"
+					aria-label={panel.collapsed ? "Show table list" : "Hide table list"}
+					title={panel.collapsed ? "Show table list" : "Hide table list"}
+					onClick={panel.toggle}
+				>
+					{panel.collapsed ? (
+						<PanelLeft aria-hidden="true" />
+					) : (
+						<PanelLeftClose aria-hidden="true" />
+					)}
+				</Button>
 
-			<nav className="db-tabs" aria-label="Table view">
-				{VIEWS.map((item) => (
-					<Button
-						key={item.value}
-						variant="ghost"
-						size="xs"
-						className="db-tabs__tab"
-						data-active={view === item.value}
-						onClick={() => {
-							void setView(item.value);
-						}}
-					>
-						{item.label}
-					</Button>
-				))}
-			</nav>
+				<Tabs
+					value={view}
+					onValueChange={(next: unknown) => {
+						const parsed = VIEWS.find((item) => item.value === next);
+						if (parsed !== undefined) void setView(parsed.value);
+					}}
+					className="db-toolbar__tabs"
+				>
+					<TabsList aria-label="Table view">
+						{VIEWS.map((item) => (
+							<TabsTrigger key={item.value} value={item.value}>
+								{item.label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				</Tabs>
+			</div>
 
 			{view === "data" ? (
-				<>
+				<div className="db-toolbar__group">
 					<FilterPopover
 						columns={filterColumns}
 						filters={filters}
@@ -343,103 +339,107 @@ export const ExplorerToolbar = ({
 						hidden={hidden}
 						onHiddenChange={onHiddenChange}
 					/>
-				</>
+				</div>
 			) : null}
 
-			<div className="db-toolbar__spacer" />
+			{/* The lane's own numbers ride the far edge; when the row is too
+			    narrow for every group they wrap under the controls. */}
+			<div className="db-toolbar__group db-toolbar__group--end">
+				{view === "data" ? (
+					<>
+						{tookMs === null ? null : (
+							<span className="db-toolbar__took" title="Time the lane spent">
+								{Math.round(tookMs)}ms
+							</span>
+						)}
 
-			{view === "data" ? (
-				<>
-					{tookMs === null ? null : (
-						<span className="db-toolbar__took" title="Time the lane spent">
-							{Math.round(tookMs)}ms
-						</span>
-					)}
-
-					<Select
-						value={String(limit)}
-						onValueChange={(next: unknown) => {
-							const size = Number(next);
-							if (Number.isFinite(size)) onLimitChange(size);
-						}}
-					>
-						<SelectTrigger
-							className="db-toolbar__limit"
-							aria-label="Rows per page"
+						<Select
+							value={String(limit)}
+							onValueChange={(next: unknown) => {
+								const size = Number(next);
+								if (Number.isFinite(size)) onLimitChange(size);
+							}}
 						>
-							<SelectValue>
-								{(selected: unknown) => String(selected)}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							{PAGE_SIZES.map((size) => (
-								<SelectItem key={size} value={String(size)}>
-									{size}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+							<SelectTrigger
+								className="db-toolbar__limit"
+								aria-label="Rows per page"
+							>
+								<SelectValue>
+									{(selected: unknown) => String(selected)}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{PAGE_SIZES.map((size) => (
+									<SelectItem key={size} value={String(size)}>
+										{size}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 
-					<span className="db-toolbar__range">
-						{rangeEnd === 0
-							? "No rows"
-							: `${COUNT.format(rangeStart)} - ${COUNT.format(rangeEnd)}`}
-						{total === null ? null : ` of ${COUNT.format(total)}`}
-					</span>
+						{/* A polite status: paging, resizing and counting all change
+						    this line without moving focus, so it announces itself. */}
+						<span className="db-toolbar__range" role="status">
+							{rangeEnd === 0
+								? "No rows"
+								: `${COUNT.format(rangeStart)}–${COUNT.format(rangeEnd)}`}
+							{total === null ? null : ` of ${COUNT.format(total)}`}
+						</span>
 
-					{/* An exact total is a full scan, so it stays on demand: the
-					    "of ?" affordance is the only thing that orders one. */}
-					{total === null ? (
+						{/* An exact total is a full scan, so it stays on demand: this
+						    button is the only thing that orders one. */}
+						{total === null ? (
+							<Button
+								variant="ghost"
+								size="xs"
+								className="db-toolbar__count"
+								title="Count every matching row"
+								disabled={counting}
+								onClick={onCount}
+							>
+								<Sigma aria-hidden="true" />
+								{counting ? "Counting…" : "Count"}
+							</Button>
+						) : null}
+
 						<Button
 							variant="ghost"
-							size="xs"
-							className="db-toolbar__count"
-							title="Count every matching row"
-							disabled={counting}
-							onClick={onCount}
+							size="icon-sm"
+							className="db-toolbar__icon"
+							aria-label="Previous page"
+							title="Previous page"
+							disabled={!canPrevious}
+							onClick={onPrevious}
 						>
-							<Sigma size={12} aria-hidden="true" />
-							{counting ? "counting…" : "of ?"}
+							<ChevronLeft aria-hidden="true" />
 						</Button>
-					) : null}
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							className="db-toolbar__icon"
+							aria-label="Next page"
+							title="Next page"
+							disabled={!canNext}
+							onClick={onNext}
+						>
+							<ChevronRight aria-hidden="true" />
+						</Button>
+					</>
+				) : null}
 
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						className="db-toolbar__icon"
-						aria-label="Previous page"
-						title="Previous page"
-						disabled={!canPrevious}
-						onClick={onPrevious}
-					>
-						<ChevronLeft size={15} aria-hidden="true" />
-					</Button>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						className="db-toolbar__icon"
-						aria-label="Next page"
-						title="Next page"
-						disabled={!canNext}
-						onClick={onNext}
-					>
-						<ChevronRight size={15} aria-hidden="true" />
-					</Button>
-				</>
-			) : null}
-
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				className="db-toolbar__icon"
-				aria-label="Refresh rows"
-				title="Refresh"
-				data-busy={isFetching}
-				disabled={isFetching}
-				onClick={onRefresh}
-			>
-				<RefreshCw size={15} aria-hidden="true" />
-			</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					className="db-toolbar__icon"
+					aria-label="Refresh rows"
+					title="Refresh"
+					data-busy={isFetching}
+					disabled={isFetching}
+					onClick={onRefresh}
+				>
+					<RefreshCw aria-hidden="true" />
+				</Button>
+			</div>
 		</div>
 	);
 };
