@@ -91,7 +91,6 @@
 	letter-spacing: inherit;
 	text-align: start;
 	cursor: pointer;
-	outline: none;
 }
 
 :where(.senly-date-range-picker__field + .senly-date-range-picker__field) {
@@ -100,8 +99,14 @@
 }
 
 :where(.senly-date-range-picker__field:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-date-range-picker__field:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-date-range-picker__field-label) {

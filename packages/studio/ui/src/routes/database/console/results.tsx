@@ -8,8 +8,8 @@
  * (which is a tree, not a table), and a run that has not answered yet.
  */
 import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -65,34 +65,39 @@ const StatementStrip = ({
 	selected: number;
 	onSelect: (index: number) => void;
 }): ReactElement => (
-	<nav className="db-tabs db-console__statements" aria-label="Statements">
-		{statements.map((statement, index) => {
-			// The explorer's tabs carry words ("Data", "Structure"); these
-			// carry an ordinal, which on its own tells a screen reader
-			// nothing and never says which one is showing. The label spends
-			// the statement's own first line instead, and `aria-current`
-			// says which.
-			const detail = `${statementSummary(statement.sql)} — ${rowCountLabel(statement)}, ${Math.round(statement.tookMs)}ms`;
-			return (
-				<Button
-					key={statement.index}
-					variant="ghost"
-					size="xs"
-					className="db-tabs__tab"
-					data-active={index === selected}
-					aria-current={index === selected ? "true" : undefined}
-					aria-label={`Statement ${index + 1}: ${detail}`}
-					title={detail}
-					onClick={() => onSelect(index)}
-				>
-					{index + 1}
-					<span className="db-console__tab-count">
-						{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
-					</span>
-				</Button>
-			);
-		})}
-	</nav>
+	// The strip owns its sideways scroll: ten statements' tabs are wider
+	// than a narrow pane, and the page must not scroll with them.
+	<div className="db-console__statements">
+		<Tabs
+			value={selected}
+			onValueChange={(next: unknown) => {
+				if (typeof next === "number") onSelect(next);
+			}}
+		>
+			<TabsList aria-label="Statements">
+				{statements.map((statement, index) => {
+					// The explorer's tabs carry words ("Data", "Structure");
+					// these carry an ordinal, which on its own tells a screen
+					// reader nothing. The label spends the statement's own
+					// first line instead.
+					const detail = `${statementSummary(statement.sql)} — ${rowCountLabel(statement)}, ${Math.round(statement.tookMs)}ms`;
+					return (
+						<TabsTrigger
+							key={statement.index}
+							value={index}
+							aria-label={`Statement ${index + 1}: ${detail}`}
+							title={detail}
+						>
+							{index + 1}
+							<span className="db-console__tab-count">
+								{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
+							</span>
+						</TabsTrigger>
+					);
+				})}
+			</TabsList>
+		</Tabs>
+	</div>
 );
 
 /**
@@ -108,14 +113,10 @@ const PartialStatements = ({
 }: {
 	statements: StatementResult[];
 }): ReactElement => (
-	<ul
-		className="console-confirm__statements"
-		// The results track clips rather than scrolls (`overflow: hidden`,
-		// console.css), and a document can hold up to nine answered
-		// statements before the tenth that died — the list owns its scroll
-		// so the tail stays reachable.
-		style={{ maxHeight: "288px", overflowY: "auto" }}
-	>
+	// The list owns its scroll (`confirm.css`): the results track clips
+	// rather than scrolls, and a document can hold up to nine answered
+	// statements before the tenth that died.
+	<ul className="console-confirm__statements">
 		{statements.map((statement) => (
 			<li className="console-confirm__statement" key={statement.index}>
 				<div className="console-confirm__statement-head">
@@ -131,7 +132,7 @@ const PartialStatements = ({
 						</span>
 					)}
 				</div>
-				<pre className="console-confirm__sql">
+				<pre className="console-confirm__sql" translate="no">
 					<code>{statement.sql}</code>
 				</pre>
 			</li>
@@ -200,19 +201,22 @@ const ResultsBar = ({
 const StatementPanel = ({
 	statement,
 	plan,
+	emptyBody,
+	notice,
 	columns,
 	rows,
-	sorted,
 	sort,
 	onSortChange,
 	running,
 }: {
 	statement: StatementResult;
 	plan: ExplainNode[] | null;
+	/** Why there is no result set, or `null` when the statement has one. */
+	emptyBody: string | null;
+	/** The cap notice for this statement, or `null` when it is whole. */
+	notice: string | null;
 	columns: DataGridColumn[];
 	rows: StatementResult["rows"];
-	/** Whether `rows` were reordered here, which the cap notice must say. */
-	sorted: boolean;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
 	running: boolean;
@@ -220,14 +224,11 @@ const StatementPanel = ({
 	// An empty grid would claim the statement returned a shape with nothing
 	// in it. "No result set" is a different fact, and this is it. A `rows`
 	// statement with no rows still renders the grid: its columns are real.
-	if (statement.kind === "empty" || statement.columns.length === 0) {
+	if (emptyBody !== null) {
 		return (
-			<div className="db-console__empty" role="status">
+			<div className="db-console__empty">
 				<p className="db-console__empty-title">No result set</p>
-				<p className="db-console__empty-body">
-					This statement returned no columns, so there is nothing to show. It
-					ran in {Math.round(statement.tookMs)}ms.
-				</p>
+				<p className="db-console__empty-body">{emptyBody}</p>
 			</div>
 		);
 	}
@@ -236,14 +237,10 @@ const StatementPanel = ({
 	// shows the raw cell rather than nothing at all.
 	if (plan !== null) return <ExplainTree nodes={plan} />;
 
-	const notice = truncationNotice(statement, sorted);
-
 	return (
 		<>
 			{notice === null ? null : (
-				<p className="db-console__truncated" role="status">
-					{notice}
-				</p>
+				<p className="db-console__truncated">{notice}</p>
 			)}
 			<DataGrid
 				columns={columns}
@@ -320,6 +317,29 @@ export const QueryResults = ({
 		return sortRows(source, sortedAt, sort.direction);
 	}, [statement, sort, sortedAt]);
 
+	const emptyBody =
+		statement !== null &&
+		(statement.kind === "empty" || statement.columns.length === 0)
+			? `This statement returned no columns, so there is nothing to show. It ran in ${Math.round(statement.tookMs)}ms.`
+			: null;
+	const notice =
+		statement === null || emptyBody !== null || plan !== null
+			? null
+			: truncationNotice(statement, sortedAt >= 0);
+	// One polite region, rendered in every branch at the same position so it
+	// is the same node from the first paint: a region that mounts with its
+	// text already inside is announced unreliably. It says what the panel
+	// below it says when that is news — a capped page or no result set.
+	const status = (
+		<p className="studio-visually-hidden" role="status">
+			{error !== null
+				? ""
+				: emptyBody !== null
+					? `No result set. ${emptyBody}`
+					: (notice ?? "")}
+		</p>
+	);
+
 	if (error !== null) {
 		// A run that died mid-document carries the statements that had
 		// already answered on the rejection itself, reads and writes in
@@ -329,6 +349,7 @@ export const QueryResults = ({
 			error instanceof DatabaseLaneError ? error.statements : undefined;
 		return (
 			<div className="db-console__results">
+				{status}
 				<DatabaseErrorPanel error={error}>
 					{partials === undefined || partials.length === 0 ? null : (
 						<PartialStatements statements={partials} />
@@ -341,6 +362,7 @@ export const QueryResults = ({
 	if (statement === null) {
 		return (
 			<div className="db-console__results">
+				{status}
 				{running ? (
 					<div className="db-console__skeleton" aria-busy="true">
 						{Array.from({ length: SKELETON_ROWS }, (_unused, row) => (
@@ -360,6 +382,7 @@ export const QueryResults = ({
 
 	return (
 		<div className="db-console__results">
+			{status}
 			{statements.length > 1 ? (
 				<StatementStrip
 					statements={statements}
@@ -381,9 +404,10 @@ export const QueryResults = ({
 			<StatementPanel
 				statement={statement}
 				plan={plan}
+				emptyBody={emptyBody}
+				notice={notice}
 				columns={columns}
 				rows={rows}
-				sorted={sortedAt >= 0}
 				sort={sort}
 				onSortChange={setSort}
 				running={running}

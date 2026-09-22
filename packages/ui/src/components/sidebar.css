@@ -93,7 +93,6 @@
 	text-align: left;
 	text-decoration: none;
 	cursor: pointer;
-	outline: none;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -109,9 +108,11 @@
 	font-weight: 500;
 }
 
+/* Full-width rows inside a scrolling column: the ring insets so the
+ * column's overflow edge can't clip it. */
 :where(.senly-sidebar__menu-button:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 :where(.senly-sidebar__menu-button:disabled) {
@@ -137,7 +138,6 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
-	outline: none;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -147,8 +147,15 @@
 }
 
 :where(.senly-sidebar__trigger:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-sidebar__menu-button:focus-visible),
+	:where(.senly-sidebar__trigger:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-sidebar__trigger:disabled) {

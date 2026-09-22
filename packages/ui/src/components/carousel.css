@@ -45,9 +45,8 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
-	outline: none;
 	translate: 0 -50%;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -89,8 +88,14 @@
 }
 
 :where(.senly-carousel__button:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-carousel__button:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 /* Disabled: opacity only, never a fill change. */

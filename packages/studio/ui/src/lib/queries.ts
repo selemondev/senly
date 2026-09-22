@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
 	CancelResult,
@@ -604,6 +604,7 @@ const useSystemStream = (
 					if (!cancelled) setState("open");
 				},
 				onFrame: (frame) => {
+					if (cancelled) return;
 					attempt = 0;
 					if (frame.id !== null) lastEventId = frame.id;
 					onFrame(frame);
@@ -641,6 +642,12 @@ const useSystemStream = (
  * capped buffer and `lastEventId` the resume point a reopen carries (and a
  * clear keeps, so the cleared history is not replayed back over the empty
  * buffer).
+ *
+ * The buffer belongs to one scope — a connector and a wire query. A changed
+ * filter is a new scope and starts empty, reset during render so the previous
+ * filter's rows never paint under the new one. Pausing keeps the scope: the
+ * resumed stream carries the last id seen, so the server replays only what
+ * arrived after it instead of the whole buffer again.
  */
 export const useLogStream = (
 	query: LogStreamQueryInput,
@@ -653,55 +660,90 @@ export const useLogStream = (
 	clear: () => void;
 } => {
 	const { session } = useSession();
-	const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
-	const [lastEventId, setLastEventId] = useState<string | null>(null);
+	const encodedQuery = encodeLogStreamQuery(query);
+	const clientId = session?.client.id;
+	const baseUrl = session?.client.baseUrl;
+	const token = session?.pairing.token;
+	// A new object with the same wire query/connector is still the same tail.
+	const scope = useMemo(
+		() => ({ clientId, baseUrl, token, query: encodedQuery }),
+		[clientId, baseUrl, token, encodedQuery],
+	);
+	const [buffer, setBuffer] = useState<{
+		scope: typeof scope;
+		rows: Array<Record<string, unknown>>;
+		lastEventId: string | null;
+	}>(() => ({ scope, rows: [], lastEventId: null }));
+	if (buffer.scope !== scope) {
+		setBuffer({ scope, rows: [], lastEventId: null });
+	}
+
+	// The resume point read when a stream opens. It is a ref, not a
+	// dependency of `open`, so a frame never tears the stream down; it names
+	// its scope so a new filter never resumes from the old filter's id.
+	const resume = useRef<{ scope: typeof scope; id: string } | null>(null);
 
 	// Only `log` frames carry a record; `connected` is the sentinel that
 	// opens the stream and never a row.
-	const onFrame = useCallback((frame: SseFrame): void => {
-		if (frame.event !== "log") return;
-		// SAFETY: the guard below proves `data` is a non-null object, and a
-		// JSON object's own properties are string-keyed by construction — the
-		// record shape the logs page indexes into.
-		if (typeof frame.data !== "object" || frame.data === null) return;
-		if (frame.id !== null) setLastEventId(frame.id);
-		setRows((current) =>
-			appendCapped(
-				current,
-				frame.data as Record<string, unknown>,
-				LOG_ROWS_MAX,
-			),
-		);
-	}, []);
+	const onFrame = useCallback(
+		(frame: SseFrame): void => {
+			if (frame.event !== "log") return;
+			if (typeof frame.data !== "object" || frame.data === null) return;
+			// SAFETY: the guard above proves `data` is a non-null object, and a
+			// JSON object's own properties are string-keyed by construction —
+			// the record shape the logs page indexes into.
+			const record = frame.data as Record<string, unknown>;
+			const id = frame.id;
+			if (id !== null) resume.current = { scope, id };
+			setBuffer((current) =>
+				current.scope !== scope
+					? current
+					: {
+							scope,
+							rows: appendCapped(current.rows, record, LOG_ROWS_MAX),
+							lastEventId: id ?? current.lastEventId,
+						},
+			);
+		},
+		[scope],
+	);
 
 	const open = useCallback<StreamOpen>(
 		({ lastEventId: resumeId, signal, onOpen, onFrame: forward }) => {
-			if (session === null) {
+			if (scope.baseUrl === undefined || scope.token === undefined) {
 				throw new Error("studio: the system streams require a paired session");
 			}
+			const seen =
+				resume.current !== null && resume.current.scope === scope
+					? resume.current.id
+					: null;
 			return openSystemStream({
-				baseUrl: session.client.baseUrl,
-				token: session.pairing.token,
+				baseUrl: scope.baseUrl,
+				token: scope.token,
 				path: LOGS_STREAM_PATH,
-				query: encodeLogStreamQuery(query),
-				lastEventId: resumeId ?? undefined,
+				query: scope.query,
+				lastEventId: resumeId ?? seen ?? undefined,
 				signal,
 				onOpen,
 				onFrame: forward,
 			});
 		},
-		// The query rides the dependency by identity: a new filter object is a
-		// new stream, even when it encodes to the same string.
-		[query, session],
+		[scope],
 	);
 
 	const { state, retry } = useSystemStream(enabled, open, onFrame);
 
 	const clear = useCallback((): void => {
-		setRows([]);
+		setBuffer((current) => ({ ...current, rows: [] }));
 	}, []);
 
-	return { state, rows, lastEventId, retry, clear };
+	return {
+		state,
+		rows: buffer.rows,
+		lastEventId: buffer.lastEventId,
+		retry,
+		clear,
+	};
 };
 
 /**
@@ -713,40 +755,69 @@ export const useEventTail = (
 	enabled: boolean,
 ): { state: StreamState; events: RuntimeEventFrame[]; clear: () => void } => {
 	const { session } = useSession();
-	const [events, setEvents] = useState<RuntimeEventFrame[]>([]);
+	const encodedQuery = encodeEventStreamQuery(query);
+	const clientId = session?.client.id;
+	const baseUrl = session?.client.baseUrl;
+	const token = session?.pairing.token;
+	// A new object with the same wire query/connector is still the same tail.
+	const scope = useMemo(
+		() => ({ clientId, baseUrl, token, query: encodedQuery }),
+		[clientId, baseUrl, token, encodedQuery],
+	);
+	const [buffer, setBuffer] = useState<{
+		scope: typeof scope;
+		events: RuntimeEventFrame[];
+	}>(() => ({ scope, events: [] }));
+	// Reset during render so a changed filter cannot paint the previous tail,
+	// even before effect cleanup runs. Pausing retains this scope's history.
+	if (buffer.scope !== scope) setBuffer({ scope, events: [] });
 
 	// A runtime frame that does not fit the structural schema has nothing a
 	// strip can show: it is dropped rather than rendered half-shaped.
-	const onFrame = useCallback((frame: SseFrame): void => {
-		if (frame.event !== "event") return;
-		const parsed = runtimeEventFrameSchema.safeParse(frame.data);
-		if (!parsed.success) return;
-		setEvents((current) => appendCapped(current, parsed.data, LIVE_EVENTS_MAX));
-	}, []);
+	const onFrame = useCallback(
+		(frame: SseFrame): void => {
+			if (frame.event !== "event") return;
+			const parsed = runtimeEventFrameSchema.safeParse(frame.data);
+			if (!parsed.success) return;
+			setBuffer((current) =>
+				current.scope !== scope
+					? current
+					: {
+							scope,
+							events: appendCapped(
+								current.events,
+								parsed.data,
+								LIVE_EVENTS_MAX,
+							),
+						},
+			);
+		},
+		[scope],
+	);
 
 	const open = useCallback<StreamOpen>(
 		({ signal, onOpen, onFrame: forward }) => {
-			if (session === null) {
+			if (scope.baseUrl === undefined || scope.token === undefined) {
 				throw new Error("studio: the system streams require a paired session");
 			}
 			return openSystemStream({
-				baseUrl: session.client.baseUrl,
-				token: session.pairing.token,
+				baseUrl: scope.baseUrl,
+				token: scope.token,
 				path: EVENTS_STREAM_PATH,
-				query: encodeEventStreamQuery(query),
+				query: scope.query,
 				signal,
 				onOpen,
 				onFrame: forward,
 			});
 		},
-		[query, session],
+		[scope],
 	);
 
 	const { state } = useSystemStream(enabled, open, onFrame);
 
 	const clear = useCallback((): void => {
-		setEvents([]);
+		setBuffer((current) => ({ scope: current.scope, events: [] }));
 	}, []);
 
-	return { state, events, clear };
+	return { state, events: buffer.events, clear };
 };

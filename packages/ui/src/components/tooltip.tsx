@@ -52,6 +52,7 @@ const TooltipContent = forwardRef<HTMLDivElement, TooltipContentProps>(
 		return (
 			<TooltipPrimitive.Portal>
 				<TooltipPrimitive.Positioner
+					className="senly-tooltip__positioner"
 					side={side}
 					align={align}
 					sideOffset={sideOffset}

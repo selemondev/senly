@@ -1,8 +1,8 @@
 // noinspection ES6PreferShortImport: IntelliJ IDE hint to avoid warning to use `~/contributors`, will fail on build if changed
 
 /* Texts */
-export const vitestName = "Vitest";
-export const vitestShortName = "Vitest";
+export const vitestName = "SENLY";
+export const vitestShortName = "SENLY";
 export const vitestDescription =
 	"Next generation testing framework powered by Vite";
 

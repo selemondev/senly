@@ -17,8 +17,8 @@
 .studio-picker__label {
 	max-width: 100%;
 	overflow: hidden;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -31,23 +31,30 @@
 .studio-picker__meta {
 	max-width: 100%;
 	overflow: hidden;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	/* Times and durations: digits that line up row to row. */
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 
+/* Inset 10px, the palette row's own inset, so the hint's text starts on the
+   same line as the row labels above it; the dialog's padding is the rest. */
 .studio-picker__hint {
 	margin: 0;
-	padding: 8px 16px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	padding: 8px 10px 0;
+	border-top: 1px solid var(--senly-color-border);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
 }
 
+/* The dialog's padding already frames the footer, so the buttons' right edge
+   meets the input's. */
 .studio-picker__actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 8px;
-	padding: 12px 16px;
+	margin-top: 8px;
 }
