@@ -57,7 +57,7 @@ export default () => {
 						"link",
 						{
 							rel: "icon",
-							href: "/logo-without-border.svg",
+							href: "/logo-mark.svg",
 							type: "image/svg+xml",
 						},
 					],
@@ -96,7 +96,10 @@ export default () => {
 						`<link rel="stylesheet" crossorigin="anonymous" href="${font}" />`,
 					],
 					["link", { rel: "me", href: "https://m.webtoo.ls/@vitest" }],
-					["link", { rel: "mask-icon", href: "/logo.svg", color: "#ffffff" }],
+					[
+						"link",
+						{ rel: "mask-icon", href: "/logo-mark.svg", color: "#FF5800" },
+					],
 					[
 						"link",
 						{
@@ -144,7 +147,7 @@ export default () => {
 				},
 				themeConfig: {
 					variant: "vitest",
-					logo: "/logo.svg",
+					logo: "/logo-mark.svg",
 
 					editLink: {
 						pattern:
@@ -187,7 +190,7 @@ export default () => {
 						copyright: `© ${new Date().getFullYear()} VoidZero Inc. and Vitest contributors.`,
 						nav: [
 							{
-								title: "Vitest",
+								title: "SENLY",
 								items: [
 									{ text: "Guides", link: "/guide/" },
 									{ text: "API", link: "/api/test" },
