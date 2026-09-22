@@ -35,11 +35,15 @@
 	font-variant-numeric: tabular-nums;
 	outline: none;
 	overscroll-behavior: contain;
+	/* Lets the empty state size itself to the visible width (`cqw`). */
+	container-type: inline-size;
 }
 
+/* Inset: the grid is a scroll container, so an outer ring would be clipped
+   by whatever holds it. */
 .senly-grid:focus-visible {
-	outline: 1px solid var(--senly-color-ring, #ff5800);
-	outline-offset: -1px;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 /* --- header -------------------------------------------------------------- */
@@ -92,7 +96,6 @@
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
-	user-select: none;
 }
 
 /* Holds the header's own surface even while the row is hovered, so the sticky
@@ -123,10 +126,10 @@
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
-	letter-spacing: 0.6px;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 }
 
-/* Headers are label type, not data type: sans, one notch heavier, muted. */
+/* Headers are label type, not data type: sans, one weight step up, muted. */
 .senly-grid__cell--head {
 	position: relative;
 	padding-right: 0;
@@ -140,16 +143,21 @@
 		system-ui,
 		sans-serif
 	);
-	font-weight: 550;
+	font-weight: 500;
+	letter-spacing: normal;
 }
 
-.senly-grid__cell[data-active="true"] {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+/* The cursor cell is a keyboard affordance, so its ring shows only while the
+   grid holds focus — an unfocused grid on first paint has no cursor to show. */
+.senly-grid:focus-within .senly-grid__cell[data-active="true"] {
+	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
 }
 
-.senly-grid__row:hover {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) {
+	.senly-grid__row:hover {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
 .senly-grid__row[data-active="true"] {
@@ -178,8 +186,8 @@
 }
 
 .senly-grid__head-button:focus-visible {
-	outline: 1px solid var(--senly-color-ring, #ff5800);
-	outline-offset: -1px;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 /* The name is what gives way in a narrow column: it clips, and the type badge
@@ -193,7 +201,9 @@
 }
 
 /* The physical type rides beside the name as a lighter monospace annotation
-   (`name varchar(15)`), so the column's shape is readable without a click. */
+   (`name varchar(15)`), so the column's shape is readable without a click.
+   Lighter means the regular weight against the name's 500, not a fade: the
+   muted colour is already the floor for 4.5:1. */
 .senly-grid__head-type {
 	flex: 0 0 auto;
 	max-width: 50%;
@@ -208,31 +218,11 @@
 		Consolas,
 		monospace
 	);
-	font-size: 10px;
-	font-weight: 550;
-	letter-spacing: 0.4px;
-	opacity: 0.6;
+	font-weight: 400;
 }
 
 .senly-grid__flag {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
 	flex: 0 0 auto;
-	height: 16px;
-	padding: 0 4px;
-	border-radius: var(--senly-radius-small, 0.25rem);
-	background: var(--senly-color-accent, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-family: inherit;
-	font-size: 9px;
-	font-weight: 600;
-	letter-spacing: 0.4px;
-	line-height: 16px;
-}
-
-.senly-grid__flag--fk {
-	padding: 0 2px;
 }
 
 .senly-grid__sort {
@@ -241,12 +231,10 @@
 	margin-left: auto;
 	padding-left: 4px;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	opacity: 0.45;
 }
 
 .senly-grid__sort[data-active="true"] {
 	color: var(--senly-color-foreground, #131316);
-	opacity: 1;
 }
 
 .senly-grid__icon {
@@ -273,9 +261,14 @@
 
 /* The grab area stays 6px wide; only a 2px rule lights up, so the hint reads
    as a column edge rather than a block of brand color. */
-.senly-grid__resizer:hover,
 .senly-grid__cell--head[data-resizing="true"] .senly-grid__resizer {
-	box-shadow: inset -2px 0 0 0 var(--senly-color-ring, #ff5800);
+	box-shadow: inset -2px 0 0 0 var(--senly-color-ring, #c94600);
+}
+
+@media (hover: hover) {
+	.senly-grid__resizer:hover {
+		box-shadow: inset -2px 0 0 0 var(--senly-color-ring, #c94600);
+	}
 }
 
 /* --- body ---------------------------------------------------------------- */
@@ -337,9 +330,14 @@
 	}
 }
 
+/* The body is as wide as every column together, so centring in it would
+   park the sentence off screen on a wide table. It takes the viewport's
+   width instead (the grid is its own query container) and sticks to the
+   left edge, so it stays centred under whatever part of the header shows. */
 .senly-grid__empty {
-	position: absolute;
-	inset: 0;
+	position: sticky;
+	left: 0;
+	width: 100cqw;
 	display: flex;
 	align-items: center;
 	justify-content: center;

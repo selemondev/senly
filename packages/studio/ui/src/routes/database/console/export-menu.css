@@ -1,17 +1,12 @@
 /*
- * The export affordance. Geometry only: the trigger renders a `senly-button`
- * and the surface is a `senly-menu`, both of which already resolve their own
- * palette through the `--senly-*` token layer, so nothing here re-states a
- * colour that a theme would have to override twice.
+ * The export affordance. Geometry only: the trigger is the stock `xs` ghost
+ * button — the results bar's 24px control row — and the surface is a
+ * `senly-menu`, both of which resolve their own palette through the
+ * `--senly-*` token layer.
  */
 
-/* Sized to the results bar's 24px control row rather than the button's own
-   default, which would make the bar taller than the grid header. */
 .db-export__trigger {
 	flex: none;
-	gap: 4px;
-	height: 24px;
-	padding: 0 8px;
 }
 
 /* The INSERT row explains an absence, so it reads as a sentence; capping the
@@ -28,6 +23,4 @@
    top of it would put the one row a reader needs to read below the rest. */
 .db-export__reason {
 	pointer-events: auto;
-	white-space: normal;
-	line-height: 1.35;
 }

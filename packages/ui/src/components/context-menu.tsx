@@ -33,7 +33,7 @@ const ContextMenuContent = forwardRef<
 >(function ContextMenuContent({ className, ...props }, ref) {
 	return (
 		<ContextMenuPrimitive.Portal>
-			<ContextMenuPrimitive.Positioner>
+			<ContextMenuPrimitive.Positioner className="senly-menu__positioner">
 				<ContextMenuPrimitive.Popup
 					ref={ref}
 					data-slot="context-menu-content"

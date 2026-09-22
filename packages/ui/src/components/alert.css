@@ -50,6 +50,6 @@
 
 /* Destructive: tints the edge, icon and title only; never a fill. */
 :where(.senly-alert--destructive) {
-	border-color: var(--senly-color-destructive, #d92d20);
-	color: var(--senly-color-destructive, #d92d20);
+	border-color: var(--senly-color-destructive, #d02334);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 }

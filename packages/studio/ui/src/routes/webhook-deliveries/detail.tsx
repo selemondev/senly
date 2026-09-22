@@ -21,7 +21,7 @@ import {
 } from "@senly/ui/table";
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy, RotateCw } from "lucide-react";
+import { ArrowLeft, RotateCw } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -30,14 +30,13 @@ import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
 import { useDelivery, useRetryDelivery } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { initialWebhooksSearch } from "../webhooks/search";
 
 const route = getRouteApi("/webhook-deliveries/$id");
-
-const COPIED_MS = 1600;
 
 /** The one sentence a reader must weigh before re-queueing a delivery. */
 const RETRY_WARNING =
@@ -136,17 +135,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useDelivery(client, id);
 
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
-
 	return (
 		<div className="domain-detail">
 			<div className="domain-detail__head">
@@ -175,6 +163,9 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					const headers = Object.entries(delivery.headers);
 					return (
 						<>
+							<h1 className="studio-visually-hidden">
+								Webhook delivery {delivery.id}
+							</h1>
 							<div className="domain-detail__title">
 								<Badge
 									variant="secondary"
@@ -183,19 +174,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 								>
 									{delivery.status}
 								</Badge>
-								<button
-									type="button"
-									className="domain-idchip"
-									aria-label="Copy delivery id"
-									onClick={() => copy(delivery.id)}
-								>
-									<code>{delivery.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</button>
+								<IdChip id={delivery.id} label="Copy delivery id" />
 								<div className="domain-detail__actions">
 									<RetryDeliveryButton
 										deliveryId={delivery.id}
@@ -235,7 +214,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 										{event === null ? (
 											orDash(delivery.eventId)
 										) : (
-											<Link to="/events/$id" params={{ id: event.id }}>
+											<Link
+												to="/events/$id"
+												params={{ id: event.id }}
+												className="domain-field__link"
+											>
 												{event.id}
 											</Link>
 										)}
@@ -244,7 +227,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 										{endpoint === null ? (
 											orDash(delivery.endpointId)
 										) : (
-											<Link to="/webhooks/$id" params={{ id: endpoint.id }}>
+											<Link
+												to="/webhooks/$id"
+												params={{ id: endpoint.id }}
+												className="domain-field__link"
+											>
 												{endpoint.id}
 											</Link>
 										)}
@@ -253,9 +240,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 								<Field label="Error">{orDash(delivery.error)}</Field>
 								<div className="domain-card__json">
 									<h3 className="domain-card__subtitle">Response body</h3>
-									<pre className="domain-field__value--mono">
-										{delivery.responseBody ?? "—"}
-									</pre>
+									{delivery.responseBody === null ? (
+										<span className="domain-field__value">—</span>
+									) : (
+										<JsonCode value={delivery.responseBody} />
+									)}
 								</div>
 							</Card>
 
@@ -269,11 +258,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Headers</h2>
 								{headers.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No headers were recorded for this delivery.
 									</p>
 								) : (
-									<Table className="domain-rows__table">
+									<Table className="domain-related-table">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Header</TableHead>
@@ -283,10 +272,10 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 										<TableBody>
 											{headers.map(([name, value]) => (
 												<TableRow key={name}>
-													<TableCell className="domain-cell--muted">
+													<TableCell className="domain-cell--muted webhook-delivery__header-name">
 														{name}
 													</TableCell>
-													<TableCell className="domain-field__value--mono">
+													<TableCell className="domain-field__value--mono webhook-delivery__header-value">
 														{value}
 													</TableCell>
 												</TableRow>

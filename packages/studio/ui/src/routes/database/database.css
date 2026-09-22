@@ -4,14 +4,16 @@
  * light default as a fallback so the screen survives a token rename.
  *
  * The geometry is measured off Drizzle Studio — 32px rows, a 48px toolbar,
- * 32px controls on a 6px radius, a 208px table list, 12px/16px type with
- * 0.6px tracking on monospace — but every colour resolves through a token, so
+ * a 14rem table list, 12px/16px type with caps tracking on monospace — while
+ * controls are stock @senly/ui and every colour resolves through a token, so
  * both Senly themes render the same layout in their own palette.
  */
 
 .db-shell {
 	display: grid;
-	grid-template-columns: 208px minmax(0, 1fr);
+	/* 14rem: the stock 32px search field, its `/` hint and two icon buttons
+	   fit with "Search tables" unclipped. */
+	grid-template-columns: 14rem minmax(0, 1fr);
 	/* Set by the layout from a live measurement; the fallback keeps the grid
 	   scrollable during the first paint and if the effect never runs. */
 	height: var(--db-shell-height, 70vh);
@@ -40,67 +42,47 @@
 	display: none;
 }
 
+/* 48px, the toolbar's height, so the rail's first hairline continues the
+   toolbar's bottom edge across the shell. */
 .db-tables__schema {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	flex: none;
-	height: 40px;
+	height: 48px;
 	padding: 0 8px 0 10px;
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 .db-tables__schema-label {
 	flex: none;
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-tables__schema-trigger {
-	min-width: 0;
 	flex: 1;
-	height: 26px;
-	padding: 0 6px;
-	border-radius: 6px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
+	min-width: 0;
 }
 
 .db-tables__head {
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: 4px;
 	flex: none;
-	height: 40px;
-	padding: 0 6px 0 8px;
+	padding: 8px;
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 .db-tables__search {
-	min-width: 0;
 	flex: 1;
-	height: 26px;
-	padding: 0 6px;
-	border-radius: 6px;
-	font-size: 12px;
+	min-width: 0;
 }
 
-.db-tables__kbd {
-	flex: none;
-}
-
+.db-tables__kbd,
 .db-tables__action {
 	flex: none;
-	width: 24px;
-	height: 24px;
-	border-radius: 6px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.db-tables__action[data-active="true"] {
-	color: var(--senly-color-foreground, #131316);
-	background: var(--senly-color-accent, #f0f0f2);
 }
 
 .db-tables__popover {
@@ -110,21 +92,16 @@
 	width: 200px;
 }
 
-.db-tables__popover-title {
-	margin: 0 0 4px;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
 .db-tables__scope {
 	justify-content: flex-start;
-	height: 28px;
-	border-radius: 6px;
-	font-size: 13px;
-	font-weight: 500;
+}
+
+/* In the sheet the list is the sheet's content: the rail's own edge and fill
+   would draw a second panel inside the first. */
+.db-tables--sheet {
+	flex: 1 1 auto;
+	border-right: 0;
+	background: none;
 }
 
 .db-tables__scroll {
@@ -143,10 +120,10 @@
 	align-items: center;
 	height: 24px;
 	margin: 0;
-	padding: 0 6px;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
+	padding: 0 8px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	text-transform: uppercase;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
@@ -164,19 +141,34 @@
 	width: 100%;
 	height: 32px;
 	padding: 0 8px;
-	border-radius: 6px;
-	font-size: 14px;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	font-size: var(--senly-text-base, 0.8125rem);
 	color: var(--senly-color-foreground, #131316);
 	text-decoration: none;
+	outline: none;
 }
 
-.db-tables__item:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
+@media (hover: hover) {
+	.db-tables__item:hover,
+	.db-blank__link:hover {
+		background: var(--senly-color-muted, #f0f0f2);
+	}
+}
+
+/* Inset: the list scrolls, and its edge would clip an outer ring. */
+.db-tables__item:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+.db-blank__link:focus-visible {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
 .db-tables__item[data-active="true"] {
 	background: var(--senly-color-raised, #e6e6ea);
-	font-weight: 600;
+	font-weight: 500;
 }
 
 .db-tables__icon {
@@ -198,7 +190,7 @@
 
 .db-tables__count {
 	flex: none;
-	font-size: 12px;
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
@@ -218,19 +210,23 @@
 
 .db-tables__empty {
 	margin: 12px 8px;
-	font-size: 12px;
-	line-height: 16px;
+	text-wrap: pretty;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 /* --- body ---------------------------------------------------------------- */
 
+/* A query container: the toolbar folds its labels by the width the body
+   actually has, which the app rail and the table list both take from. */
 .db-shell__body {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
+	container: db-body / inline-size;
 }
 
 .db-blank {
@@ -240,7 +236,7 @@
 	gap: 8px;
 	margin: auto;
 	max-width: 420px;
-	padding: 32px;
+	padding: 32px 24px;
 }
 
 .db-blank__icon {
@@ -249,6 +245,7 @@
 
 .db-blank__title {
 	margin: 0;
+	text-wrap: balance;
 	font-size: var(--senly-text-lg, 1rem);
 	line-height: var(--senly-leading-lg, 1.5rem);
 	letter-spacing: var(--senly-tracking-lg, -0.01em);
@@ -258,7 +255,9 @@
 .db-blank__body {
 	margin: 0;
 	font-size: var(--senly-text-base, 0.8125rem);
-	line-height: var(--senly-leading-base, 1.125rem);
+	/* Wraps to three lines at 360px: the 1.125rem token is under 1.4. */
+	line-height: 1.45;
+	text-wrap: pretty;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
@@ -272,19 +271,22 @@
 }
 
 .db-blank__link {
-	display: inline-block;
-	padding: 3px 8px;
+	display: inline-flex;
+	align-items: center;
+	height: 24px;
+	padding: 0 8px;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: 6px;
+	border-radius: var(--senly-radius-control, 0.375rem);
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	color: var(--senly-color-foreground, #131316);
 	text-decoration: none;
+	outline: none;
 }
 
-.db-blank__link:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
+.db-blank__action {
+	margin-top: 4px;
 }
 
 /* --- table page ---------------------------------------------------------- */
@@ -339,85 +341,78 @@
 	min-width: 8px;
 }
 
-/* The measured Drizzle control: 32px tall, 6px radius, icon closer to the
-   edge than the label, label at 14px/500. */
-.db-toolbar__button {
-	height: 32px;
-	gap: 6px;
-	padding: 0 12px 0 8px;
-	border-radius: 6px;
-	font-size: 14px;
-	font-weight: 500;
+/* The explorer's bar: two groups that share one 48px row when they fit, and
+   stack — controls first, the lane's numbers under them — when they do not.
+   The console's bar keeps the fixed-height base above. */
+.db-toolbar--wrap {
+	flex-wrap: wrap;
+	column-gap: 12px;
+	row-gap: 8px;
+	height: auto;
+	min-height: 48px;
+	/* 7.5 + 32 + 7.5 + the 1px hairline: exactly the 48px of the rail's
+	   schema row beside it, so the two bottom edges meet. */
+	padding-block: 7.5px;
 }
 
-.db-toolbar__button[data-active="true"] {
-	background: var(--senly-color-accent, #f0f0f2);
-	color: var(--senly-color-accent-foreground, #131316);
-}
-
-.db-toolbar__button-count {
-	display: inline-flex;
+.db-toolbar__group {
+	display: flex;
 	align-items: center;
-	justify-content: center;
-	min-width: 16px;
-	height: 16px;
-	padding: 0 4px;
-	border-radius: 4px;
-	background: var(--senly-color-raised, #e6e6ea);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 10px;
-	font-weight: 550;
-	letter-spacing: 0.6px;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
 }
 
-.db-toolbar__icon {
+/* The end group rides the far edge while it fits on one line; once it wraps
+   inside itself its rows read left to right like the controls above. */
+.db-toolbar__group--end {
+	margin-left: auto;
+}
+
+.db-toolbar__button,
+.db-toolbar__icon,
+.db-toolbar__tabs,
+.db-toolbar__count {
 	flex: none;
-	width: 28px;
-	height: 28px;
-	border-radius: 6px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.db-toolbar__icon:hover {
-	color: var(--senly-color-foreground, #131316);
+/* A body narrower than 30rem keeps the icons and gives up the words; the
+   label stays in the accessibility tree, so the button keeps its name. The
+   gaps tighten a step so each group keeps to one line. */
+@container db-body (max-width: 30rem) {
+	.db-toolbar--wrap {
+		column-gap: 8px;
+		padding-inline: 8px;
+	}
+
+	.db-toolbar__group {
+		gap: 4px;
+	}
+
+	.db-toolbar__label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
 }
 
 .db-toolbar__took,
 .db-toolbar__range {
 	flex: none;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	line-height: 16px;
-	letter-spacing: 0.6px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	font-variant-numeric: tabular-nums;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.db-toolbar__range {
-	margin-left: 4px;
-}
-
-.db-toolbar__count {
-	flex: none;
-	gap: 4px;
-	height: 24px;
-	padding: 0 6px;
-	border-radius: 6px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
 .db-toolbar__limit {
+	flex: none;
 	width: auto;
-	min-width: 56px;
-	height: 28px;
-	padding: 0 6px;
-	border-radius: 6px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
 }
 
 .db-toolbar__popover {
@@ -425,15 +420,6 @@
 	flex-direction: column;
 	gap: 8px;
 	width: 260px;
-}
-
-.db-toolbar__popover-title {
-	margin: 0;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-toolbar__popover-body {
@@ -445,11 +431,6 @@
 
 .db-toolbar__popover-control {
 	width: 100%;
-	height: 32px;
-	border-radius: 6px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
 }
 
 .db-toolbar__directions {
@@ -460,12 +441,6 @@
 
 .db-toolbar__direction {
 	flex: 1;
-	gap: 4px;
-	height: 30px;
-	padding: 0 8px;
-	border-radius: 6px;
-	font-size: 13px;
-	font-weight: 500;
 }
 
 .db-toolbar__columns {
@@ -490,44 +465,8 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	letter-spacing: 0.6px;
-}
-
-/* --- view tabs ------------------------------------------------------------ */
-
-.db-tabs {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	flex: none;
-	height: 32px;
-	padding: 2px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: 6px;
-}
-
-.db-tabs__tab {
-	display: inline-flex;
-	align-items: center;
-	height: 26px;
-	padding: 0 10px;
-	border-radius: 4px;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	text-decoration: none;
-}
-
-.db-tabs__tab:hover {
-	color: var(--senly-color-foreground, #131316);
-}
-
-.db-tabs__tab[data-active="true"] {
-	background: var(--senly-color-raised, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 }
 
 /* --- structure view ------------------------------------------------------- */
@@ -545,6 +484,8 @@
 .db-structure__section {
 	display: flex;
 	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
 }
 
 .db-structure__section-head {
@@ -552,75 +493,44 @@
 	align-items: center;
 	gap: 6px;
 	height: 24px;
-	margin-bottom: 4px;
 }
 
 .db-structure__section-title {
 	margin: 0;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	text-transform: uppercase;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-structure__section-count {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 10px;
-	font-weight: 550;
-	letter-spacing: 0.6px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	opacity: 0.6;
-}
-
-.db-structure__table {
-	display: flex;
-	flex-direction: column;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: 6px;
-	background: var(--senly-color-card, #ffffff);
-	overflow: hidden;
-}
-
-.db-structure__row {
-	display: grid;
-	align-items: center;
-	gap: 12px;
-	height: 32px;
-	padding: 0 10px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	font-size: 12px;
-	line-height: 16px;
-}
-
-.db-structure__row:last-child {
-	border-bottom: 0;
-}
-
-.db-structure__row--head {
-	background: var(--senly-color-background, #f7f7f8);
-	font-weight: 550;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-.db-structure__table[data-section="columns"] .db-structure__row {
-	grid-template-columns:
-		minmax(0, 1.4fr) minmax(0, 1.2fr) 72px minmax(0, 1.2fr)
-		minmax(0, 1fr);
+/* Below these widths the columns would squeeze into ellipses; the table's
+   own container scrolls sideways instead, never the page. */
+.db-structure__table[data-section="columns"] {
+	min-width: 44rem;
 }
 
-.db-structure__table[data-section="indexes"] .db-structure__row {
-	grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) 72px;
+.db-structure__table[data-section="indexes"] {
+	min-width: 32rem;
 }
 
-.db-structure__table[data-section="keys"] .db-structure__row {
-	grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) 96px 96px;
+.db-structure__table[data-section="keys"] {
+	min-width: 40rem;
 }
 
-.db-structure__row > span {
-	min-width: 0;
+.db-structure__name,
+.db-structure__type,
+.db-structure__default,
+.db-structure__muted {
+	display: block;
+	max-width: 20rem;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -628,14 +538,16 @@
 
 .db-structure__name {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-weight: 550;
-	letter-spacing: 0.6px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 }
 
 .db-structure__type,
 .db-structure__default {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	letter-spacing: 0.6px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
@@ -647,6 +559,7 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	min-width: 0;
 }
 
 .db-structure__arrow {
@@ -657,35 +570,15 @@
 .db-structure__flags {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 4px;
-	overflow: hidden;
-}
-
-.db-structure__flag {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	flex: none;
-	height: 16px;
-	padding: 0 5px;
-	border-radius: 4px;
-	background: var(--senly-color-muted, #f0f0f2);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 10px;
-	font-weight: 550;
-	letter-spacing: 0.6px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-.db-structure__flag[data-kind="pk"] {
-	background: var(--senly-color-accent, #f0f0f2);
-	color: var(--senly-color-accent-foreground, #131316);
 }
 
 .db-structure__empty {
 	margin: 0;
-	font-size: 12px;
-	line-height: 16px;
+	text-wrap: pretty;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
@@ -702,74 +595,66 @@
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
+/* A long value gives way inside its chip rather than widening the strip
+   past the body: the chip never outgrows the row it wraps in. */
 .db-filters__chip {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	height: 24px;
-	padding: 0 4px 0 8px;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	height: 28px;
+	padding: 0 2px 0 8px;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: 6px;
+	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-muted, #f0f0f2);
-	font-size: 12px;
-	line-height: 16px;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+.db-filters__chip-column,
+.db-filters__chip-value {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 }
 
 .db-filters__chip-column {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-weight: 550;
-	letter-spacing: 0.6px;
+	/* The value gives way first: the column is what says what is filtered. */
+	flex: 0 0 auto;
+	max-width: 160px;
+	font-weight: 500;
 }
 
 .db-filters__chip-operator {
+	flex: none;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-filters__chip-value {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	letter-spacing: 0.6px;
+	flex: 0 1 auto;
 	max-width: 200px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .db-filters__chip-remove {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 16px;
-	height: 16px;
-	padding: 0;
-	border: 0;
-	border-radius: 4px;
-	background: transparent;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	cursor: pointer;
-}
-
-.db-filters__chip-remove:hover {
-	background: var(--senly-color-secondary-hover, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
+	flex: none;
 }
 
 .db-filters__popover {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
 	width: 280px;
-}
-
-.db-filters__popover-title {
-	margin: 0 0 8px;
-	font-size: 12px;
-	font-weight: 550;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-filters__form {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	/* Fields are groups: twice the gap a label keeps to its control. */
+	gap: 12px;
 }
 
 .db-filters__control {
@@ -778,30 +663,33 @@
 
 /* --- error panels --------------------------------------------------------- */
 
+/* Layout only: the surface, edge and tint are the design system's
+   destructive alert. */
 .db-error {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
+	flex: none;
 	margin: 24px;
 	max-width: 560px;
-	padding: 16px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background: var(--senly-color-card, #ffffff);
+	min-width: 0;
+}
+
+@container db-body (max-width: 30rem) {
+	.db-error {
+		margin: 12px;
+	}
 }
 
 .db-error__head {
 	display: flex;
-	align-items: center;
-	gap: 8px;
-	color: var(--senly-color-destructive, #d92d20);
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 8px;
+	min-width: 0;
 }
 
 .db-error__title {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
-	font-weight: 600;
-	color: var(--senly-color-foreground, #131316);
+	font: inherit;
+	text-wrap: balance;
 }
 
 .db-error__code {
@@ -810,20 +698,30 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
+.db-error__content {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
 .db-error__body,
 .db-error__hint,
 .db-error__detail {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
-	line-height: var(--senly-leading-base, 1.125rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+.db-error__body,
+.db-error__hint {
+	line-height: 1.45;
+	text-wrap: pretty;
 }
 
 .db-error__detail {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: var(--senly-text-sm, 0.75rem);
 	white-space: pre-wrap;
-	word-break: break-word;
+	overflow-wrap: anywhere;
 }
 
 .db-error__fix {
@@ -839,6 +737,7 @@
 	margin: 0;
 	padding: 8px;
 	list-style: none;
+	overflow-x: auto;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-muted, #f0f0f2);
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
@@ -847,7 +746,9 @@
 
 .db-error__actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
+	margin-top: 4px;
 }
 
 /* --- row sheet ------------------------------------------------------------ */
@@ -879,14 +780,6 @@
 	align-items: center;
 	gap: 6px;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
-}
-
-.db-row-sheet__pk {
-	padding: 0 4px;
-	border-radius: var(--senly-radius-small, 0.25rem);
-	background: var(--senly-color-raised, #e6e6ea);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 }
