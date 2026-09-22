@@ -30,8 +30,10 @@ import RiveAnimation from "@components/shared/RiveAnimation.vue";
 				<h5 class="text-white">Jest Compatible</h5>
 				<p class="max-w-[28rem] text-pretty">
 					Expect, snapshot, coverage, and more - migrating from
-					<code class="mr-1 outline-none bg-nickel/50 text-zest">Jest</code> is
-					straightforward.
+					<code class="mr-1 outline-none bg-nickel/50 text-(--color-brand)"
+						>Jest</code
+					>
+					is straightforward.
 				</p>
 			</div>
 			<div class="flex-1 flex items-center justify-center p-5 sm:p-10">
@@ -83,7 +85,7 @@ import RiveAnimation from "@components/shared/RiveAnimation.vue";
 
 <style scoped>
 .card-bg {
-	background-image: url("@assets/vitest/vitest-watcher-background.jpg");
+	background-image: url("@assets/rolldown/rolldown-rollup-background.jpg");
 	background-size: cover;
 	background-position: center;
 }

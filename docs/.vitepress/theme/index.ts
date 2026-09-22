@@ -1,5 +1,10 @@
+import monoIcon from "@assets/icons/vitest-mono.svg";
+import logoDark from "@assets/logos/vitest-dark.svg";
+import logoLight from "@assets/logos/vitest-light.svg";
+// variant assets: vitest logos/icon, orange footer artwork to match the #FF5800 brand
+import footerBg from "@assets/rolldown/footer-background.jpg";
 import TwoslashFloatingVue from "@shikijs/vitepress-twoslash/client";
-import VitestTheme from "@voidzero-dev/vitepress-theme/src/vitest";
+import { themeContextKey, VoidZeroTheme } from "@voidzero-dev/vitepress-theme";
 import type { Theme } from "vitepress";
 import { inBrowser } from "vitepress";
 import { enhanceAppWithTabs } from "vitepress-plugin-tabs/client";
@@ -70,8 +75,15 @@ function getRedirectPath(url: URL) {
 }
 
 export default {
-	extends: VitestTheme as unknown as any,
+	extends: VoidZeroTheme,
 	enhanceApp({ app }) {
+		app.provide(themeContextKey, {
+			logoDark,
+			logoLight,
+			logoAlt: "Vitest",
+			footerBg,
+			monoIcon,
+		});
 		app.component("Version", Version);
 		app.component("CRoot", CRoot);
 		app.component("Experimental", Experimental);

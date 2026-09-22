@@ -51,7 +51,7 @@ export default () => {
 					},
 				},
 				head: [
-					["meta", { name: "theme-color", content: "#22FF84" }],
+					["meta", { name: "theme-color", content: "#FF5800" }],
 					["link", { rel: "icon", href: "/favicon.ico", sizes: "48x48" }],
 					[
 						"link",
