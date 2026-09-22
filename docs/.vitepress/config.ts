@@ -38,6 +38,9 @@ export default () => {
 					"**/guide/examples/*",
 					"**/guide/cli-generated.md",
 					"AGENTS.md",
+					// internal agent working documents - raw html snippets in them
+					// break the vue template compiler (see CI docs#build failures)
+					"superpowers/**",
 				],
 				locales: {
 					root: {
