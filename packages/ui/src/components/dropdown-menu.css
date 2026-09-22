@@ -1,6 +1,12 @@
+/* The positioner is the stacking layer: its transform makes it a stacking
+ * context, so a z-index on the popup inside it is trapped. 52 sits above
+ * dialog, sheet and drawer popups (51) and below toasts (60). */
+:where(.senly-menu__positioner) {
+	z-index: 52;
+}
+
 /* Floating surface: shadow-floating is the only edge. Shared by dropdown, context and menubar menus. */
 :where(.senly-menu) {
-	z-index: 50;
 	box-sizing: border-box;
 	min-width: 8rem;
 	max-width: calc(100vw - 2rem);
@@ -49,7 +55,6 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 	cursor: default;
 	user-select: none;
-	outline: none;
 	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
@@ -59,7 +64,19 @@
 }
 
 :where(.senly-menu__item[data-highlighted]) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-color-accent, #f0f0f2);
+}
+
+/* Inside the popup the ring insets so the popup edge can't clip it. */
+:where(.senly-menu__item:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-menu__item:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 /* Disabled: opacity only, never a fill change. */
@@ -70,15 +87,11 @@
 }
 
 :where(.senly-menu__item--destructive) {
-	color: var(--senly-color-destructive, #d92d20);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 }
 
 :where(.senly-menu__item--destructive[data-highlighted]) {
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive, #d92d20) 10%,
-		transparent
-	);
+	background-color: var(--senly-color-destructive-subtle, #feedec);
 }
 
 :where(.senly-menu__item svg) {

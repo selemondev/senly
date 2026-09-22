@@ -35,8 +35,7 @@
 	line-height: 1;
 	letter-spacing: inherit;
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -49,9 +48,10 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-:where(.senly-nav-menu__trigger:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+:where(.senly-nav-menu__trigger:focus-visible),
+:where(.senly-nav-menu__link:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
 :where(.senly-nav-menu__icon) {
@@ -78,8 +78,7 @@
 	font-weight: 500;
 	line-height: 1;
 	text-decoration: none;
-	outline: none;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -88,7 +87,7 @@
 }
 
 :where(.senly-nav-menu__link:hover) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
 /*
@@ -112,13 +111,23 @@
 	font-weight: 500;
 }
 
-:where(.senly-nav-menu__link:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+/* Stacked inside the flyout: the ring insets so the popup edge can't clip it. */
+:where(.senly-nav-menu__content .senly-nav-menu__link:focus-visible) {
+	outline-offset: -2px;
 }
 
+@media (forced-colors: active) {
+	:where(.senly-nav-menu__trigger:focus-visible),
+	:where(.senly-nav-menu__link:focus-visible) {
+		outline-color: Highlight;
+	}
+}
+
+/* The positioner is the stacking layer: its transform makes it a stacking
+ * context, so a z-index on the popup inside it is trapped. 52 sits above
+ * dialog, sheet and drawer popups (51) and below toasts (60). */
 :where(.senly-nav-menu__positioner) {
-	z-index: 50;
+	z-index: 52;
 }
 
 /* Floating surface: shadow-floating is the only edge. */

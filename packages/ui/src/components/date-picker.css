@@ -23,8 +23,7 @@
 	letter-spacing: var(--senly-tracking, 0em);
 	text-align: start;
 	cursor: pointer;
-	outline: none;
-	transition-property: color, border-color, box-shadow;
+	transition-property: color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -36,22 +35,24 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-:where(.senly-date-picker:focus-visible),
+/* Open: the ring border marks which trigger owns the popup. */
 :where(.senly-date-picker[data-popup-open]) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	border-color: var(--senly-color-ring, #c94600);
+}
+
+:where(.senly-date-picker:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-date-picker:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-date-picker[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-date-picker[aria-invalid="true"]:focus-visible),
-:where(.senly-date-picker[aria-invalid="true"][data-popup-open]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */

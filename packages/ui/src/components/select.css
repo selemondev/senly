@@ -21,8 +21,7 @@
 	line-height: 1;
 	letter-spacing: var(--senly-tracking, 0em);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, border-color, box-shadow;
+	transition-property: background-color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -34,20 +33,18 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-:where(.senly-select-trigger[data-popup-open]),
+/* Open: the ring border marks which trigger owns the popup. */
+:where(.senly-select-trigger[data-popup-open]) {
+	border-color: var(--senly-color-ring, #c94600);
+}
+
 :where(.senly-select-trigger:focus-visible) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
 :where(.senly-select-trigger[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-select-trigger[aria-invalid="true"]:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */
@@ -67,9 +64,15 @@
 	height: 1rem;
 }
 
+/* The positioner is the stacking layer: its transform makes it a stacking
+ * context, so a z-index on the popup inside it is trapped. 52 sits above
+ * dialog, sheet and drawer popups (51) and below toasts (60). */
+:where(.senly-select__positioner) {
+	z-index: 52;
+}
+
 /* Floating surface: edge via shadow, no border. */
 :where(.senly-select) {
-	z-index: 50;
 	box-sizing: border-box;
 	min-width: var(--anchor-width, 8rem);
 	max-height: min(24rem, var(--available-height, 24rem));
@@ -118,13 +121,25 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 	cursor: default;
 	user-select: none;
-	outline: none;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
 :where(.senly-select__item[data-highlighted]) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-color-accent, #f0f0f2);
+}
+
+/* Inside the popup the ring insets so the list's scroll edge can't clip it. */
+:where(.senly-select__item:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-select-trigger:focus-visible),
+	:where(.senly-select__item:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 /* Selected: raised background, weight 500. */

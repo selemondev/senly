@@ -9,7 +9,6 @@
 	align-items: center;
 	justify-content: center;
 	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
-	outline: none;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -19,8 +18,14 @@
 }
 
 :where(.senly-resizable__handle:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-resizable__handle:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-resizable__grip) {

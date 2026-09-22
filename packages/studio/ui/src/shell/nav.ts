@@ -206,3 +206,34 @@ export const activeNavTo = (pathname: string): string | undefined => {
 	}
 	return active;
 };
+
+/**
+ * The tab title for a path, most specific part first so a row of tabs stays
+ * tellable apart when they truncate: `cus_1a2b · Customers · Senly Studio`.
+ *
+ * The section is the nav destination that owns the path (the same match
+ * that lights the rail), and whatever path follows it — a record id, a
+ * table name — leads. A path no nav item owns falls back to its own first
+ * segment, so `/webhook-deliveries/<id>` still names what it is.
+ */
+export const pageTitle = (pathname: string): string => {
+	const parts: string[] = [];
+	const to = activeNavTo(pathname);
+	const item = routableNavItems().find((entry) => entry.to === to);
+	if (to !== undefined && item !== undefined) {
+		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
+		if (rest !== "") parts.push(rest);
+		parts.push(item.label);
+	} else {
+		const [section, ...rest] = pathname
+			.split("/")
+			.filter((part) => part !== "");
+		if (rest.length > 0) parts.push(rest.join("/"));
+		if (section !== undefined) {
+			const words = section.replaceAll("-", " ");
+			parts.push(words.charAt(0).toUpperCase() + words.slice(1));
+		}
+	}
+	parts.push("Senly Studio");
+	return parts.join(" · ");
+};

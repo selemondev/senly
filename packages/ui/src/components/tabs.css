@@ -35,8 +35,7 @@
 	letter-spacing: var(--senly-tracking, 0em);
 	white-space: nowrap;
 	cursor: pointer;
-	outline: none;
-	transition-property: color, background-color, border-color, box-shadow;
+	transition-property: color, background-color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -44,24 +43,35 @@
 	);
 }
 
-:where(.senly-tabs__trigger:hover:not(:disabled, [data-selected])) {
-	background-color: var(--senly-color-raised, #e6e6ea);
-	color: var(--senly-color-foreground, #131316);
+@media (hover: hover) {
+	:where(.senly-tabs__trigger:hover:not([data-disabled], [data-active])) {
+		background-color: var(--senly-color-raised, #e6e6ea);
+		color: var(--senly-color-foreground, #131316);
+	}
 }
 
-/* Active: card fill with a border, no shadow. */
-:where(.senly-tabs__trigger[data-selected]) {
-	border-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+/* Active (Base UI sets `data-active`): card fill, and an opaque edge so the
+ * selected segment reads at ≥3:1 against the track, not by text colour alone. */
+:where(.senly-tabs__trigger[data-active]) {
+	border-color: var(--senly-color-border-strong, #82828a);
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 }
 
-:where(.senly-tabs__trigger:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+:where(.senly-tabs__trigger:focus-visible),
+:where(.senly-tabs__panel:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
-:where(.senly-tabs__trigger:disabled) {
+@media (forced-colors: active) {
+	:where(.senly-tabs__trigger:focus-visible),
+	:where(.senly-tabs__panel:focus-visible) {
+		outline-color: Highlight;
+	}
+}
+
+:where(.senly-tabs__trigger[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -71,7 +81,6 @@
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: var(--senly-leading-base, 1.125rem);
 	letter-spacing: var(--senly-tracking, 0em);
-	outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
