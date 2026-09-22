@@ -88,7 +88,11 @@ const ObjectRef = ({
 		);
 	}
 	return (
-		<Link to="/payment-intents/$id" params={{ id: objectId }}>
+		<Link
+			to="/payment-intents/$id"
+			params={{ id: objectId }}
+			onClick={(event) => event.stopPropagation()}
+		>
 			{objectId}
 		</Link>
 	);
@@ -188,7 +192,10 @@ export const EventsListPage = (): ReactElement => {
 		event: KeyboardEvent<HTMLTableRowElement>,
 		id: string,
 	): void => {
-		if (event.key !== "Enter") return;
+		// The ObjectRef link inside a row is its own destination: Enter fired
+		// on the link must reach the link, not the row's handler. Only the
+		// row's own keydown — Enter with the row focused — opens the event.
+		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
 		event.preventDefault();
 		openEvent(id);
 	};
