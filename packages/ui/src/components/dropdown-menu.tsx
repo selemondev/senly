@@ -43,6 +43,7 @@ const DropdownMenuContent = forwardRef<
 	return (
 		<MenuPrimitive.Portal>
 			<MenuPrimitive.Positioner
+				className="senly-menu__positioner"
 				side={side}
 				align={align}
 				sideOffset={sideOffset}

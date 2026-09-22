@@ -11,14 +11,8 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ArrowLeft,
-	Check,
-	ChevronLeft,
-	ChevronRight,
-	Copy,
-} from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { useMemo } from "react";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -30,6 +24,7 @@ import {
 } from "../../lib/domain-format";
 import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
@@ -41,8 +36,6 @@ import {
 import type { EndpointDeliveriesSearch } from "./search";
 
 const route = getRouteApi("/webhooks/$id");
-
-const COPIED_MS = 1600;
 
 /** Passthrough JSON the provider owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -67,7 +60,7 @@ const DELIVERY_HEADERS = [
 	"Status",
 	"Attempts",
 	"Status code",
-	"Last attempt",
+	"Delivered at",
 	"Trigger",
 ];
 
@@ -77,17 +70,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const detail = useWebhookEndpoint(client, id);
-
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
 
 	const deliveriesQuery = useMemo(
 		() => deliveryQueryFromEndpointSearch(id, search),
@@ -155,9 +137,9 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 					return (
 						<>
 							<div className="domain-detail__title">
-								<span className="domain-detail__amount">
+								<h1 className="webhook-endpoint__host" title={endpoint.url}>
 									{hostOf(endpoint.url)}
-								</span>
+								</h1>
 								<Badge
 									variant="secondary"
 									className="domain-status"
@@ -165,19 +147,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 								>
 									{endpoint.isActive ? "Active" : "Inactive"}
 								</Badge>
-								<button
-									type="button"
-									className="domain-idchip"
-									aria-label="Copy webhook endpoint id"
-									onClick={() => copy(endpoint.id)}
-								>
-									<code>{endpoint.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</button>
+								<IdChip id={endpoint.id} label="Copy webhook endpoint id" />
 							</div>
 
 							<Card className="domain-card">
@@ -199,17 +169,21 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 								<div className="domain-card__json">
 									<h3 className="domain-card__subtitle">Enabled events</h3>
 									{endpoint.enabledEvents.length === 0 ? (
-										<p className="domain-empty__body">
+										<p className="domain-panel__empty">
 											This endpoint subscribes to every event type.
 										</p>
 									) : (
 										<div className="domain-chip-group">
 											{endpoint.enabledEvents.map((eventType) => (
-												<span key={eventType} className="domain-chip">
+												<Badge
+													key={eventType}
+													variant="outline"
+													className="domain-chip"
+												>
 													<span className="domain-chip__value">
 														{eventType}
 													</span>
-												</span>
+												</Badge>
 											))}
 										</div>
 									)}
@@ -232,10 +206,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 								) : (
 									<>
 										<div
-											className="domain-rows"
+											className="webhook-endpoint__deliveries"
 											data-busy={deliveries.isFetching}
 										>
-											<Table className="domain-rows__table">
+											<Table className="domain-related-table">
 												<TableHeader>
 													<TableRow>
 														{DELIVERY_HEADERS.map((header) => (
@@ -255,9 +229,9 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 															</TableRow>
 														))
 													) : rows.length === 0 ? (
-														<TableRow className="domain-rows__row domain-rows__row--empty">
+														<TableRow className="domain-rows__row--empty">
 															<TableCell colSpan={DELIVERY_HEADERS.length}>
-																<p className="domain-empty__body">
+																<p className="domain-panel__empty">
 																	No deliveries have been sent to this endpoint.
 																</p>
 															</TableCell>
@@ -266,7 +240,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 														rows.map((delivery) => (
 															<TableRow
 																key={delivery.id}
-																className="domain-rows__row domain-rows__row--link"
+																className="domain-rows__row--link"
 																role="link"
 																tabIndex={0}
 																aria-label={`Open delivery ${delivery.id}`}

@@ -47,7 +47,12 @@ const MenubarContent = forwardRef<
 >(function MenubarContent({ className, ...props }, ref) {
 	return (
 		<MenuPrimitive.Portal>
-			<MenuPrimitive.Positioner side="bottom" align="start" sideOffset={6}>
+			<MenuPrimitive.Positioner
+				className="senly-menu__positioner"
+				side="bottom"
+				align="start"
+				sideOffset={6}
+			>
 				<MenuPrimitive.Popup
 					ref={ref}
 					data-slot="menubar-content"

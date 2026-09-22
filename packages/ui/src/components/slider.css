@@ -34,8 +34,7 @@
 	border-radius: 999px;
 	background-color: var(--senly-color-card, #ffffff);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, border-color, box-shadow;
+	transition-property: background-color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -48,9 +47,14 @@
 }
 
 :where(.senly-slider__thumb:focus-visible) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-slider__thumb:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 /* Disabled: opacity only, never a fill change. */

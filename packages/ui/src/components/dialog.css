@@ -102,8 +102,7 @@
 	background: transparent;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, color, box-shadow;
+	transition-property: background-color, color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -117,8 +116,14 @@
 }
 
 :where(.senly-dialog__close:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-dialog__close:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-dialog__close svg) {

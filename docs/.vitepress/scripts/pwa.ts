@@ -18,7 +18,7 @@ export const pwa: PwaOptions = {
 		name: vitestName,
 		short_name: vitestShortName,
 		description: vitestDescription,
-		theme_color: "#ffffff",
+		theme_color: "#FF5800",
 		start_url: "/",
 		lang: "en-US",
 		dir: "ltr",

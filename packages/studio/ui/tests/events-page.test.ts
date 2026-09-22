@@ -4,7 +4,7 @@ import {
 	eventQueryFromSearch,
 	eventsSearchSchema,
 	initialEventsSearch,
-	objectRefHref,
+	paymentIntentIdOfObjectRef,
 } from "../src/routes/events/search";
 
 const CURSOR = "evt_40090000-0000-4000-8000-000000895440";
@@ -76,19 +76,34 @@ describe("eventsSearchSchema", () => {
 	});
 });
 
-describe("objectRefHref", () => {
-	it("links a payment_intent ref to its Layer A page", () => {
-		expect(objectRefHref("payment_intent", INTENT)).toBe(
-			`/payment-intents/${INTENT}`,
-		);
+describe("paymentIntentIdOfObjectRef", () => {
+	it("re-prefixes the bare uuid events.object_id stores into the detail route's id", () => {
+		expect(
+			paymentIntentIdOfObjectRef(
+				"payment_intent",
+				"40010000-000d-4000-8000-0000000f424d",
+			),
+		).toBe(INTENT);
+	});
+
+	it("takes an already-public intent id as is", () => {
+		expect(paymentIntentIdOfObjectRef("payment_intent", INTENT)).toBe(INTENT);
 	});
 
 	it("does not link an object type without a page in this phase", () => {
-		expect(objectRefHref("invoice", "in_40010000")).toBeNull();
+		expect(
+			paymentIntentIdOfObjectRef(
+				"invoice",
+				"40010000-000d-4000-8000-0000000f424d",
+			),
+		).toBeNull();
 	});
 
 	it("does not link a malformed payment_intent ref", () => {
-		expect(objectRefHref("payment_intent", "weird_40010000")).toBeNull();
-		expect(objectRefHref("payment_intent", null)).toBeNull();
+		expect(
+			paymentIntentIdOfObjectRef("payment_intent", "weird_40010000"),
+		).toBeNull();
+		expect(paymentIntentIdOfObjectRef("payment_intent", "pi_nope")).toBeNull();
+		expect(paymentIntentIdOfObjectRef("payment_intent", null)).toBeNull();
 	});
 });

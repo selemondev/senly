@@ -6,20 +6,6 @@
 			<div
 				class="flex flex-col gap-5 max-w-[30rem] text-center md:text-left items-center md:items-start"
 			>
-				<a
-					class="flex items-center gap-2"
-					href="https://voidzero.dev"
-					target="_blank"
-				>
-					<span class="text-grey text-xs font-mono uppercase tracking-wide"
-						>By</span
-					>
-					<img
-						src="@assets/logos/voidzero-light.svg"
-						alt="VoidZero"
-						class="h-2.5"
-					/>
-				</a>
 				<h1 class="text-white text-pretty">
 					Next Generation Testing Framework
 				</h1>
@@ -57,7 +43,7 @@
 
 <style scoped>
 .hero-background {
-	background-image: url("@assets/vitest/hero-background.jpg");
+	background-image: url("@assets/rolldown/hero-background.jpg");
 	background-size: cover;
 	background-position: center;
 }

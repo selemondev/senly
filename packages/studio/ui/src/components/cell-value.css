@@ -30,11 +30,11 @@
 	text-align: right;
 }
 
-/* Italic + muted, so a NULL can never be confused with the text "NULL". */
+/* Italic + muted, so a NULL can never be confused with the text "NULL". No
+   extra fade: muted is already the lowest step that keeps 4.5:1. */
 .senly-cell--null {
 	font-style: italic;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	opacity: 0.75;
 }
 
 .senly-cell--bytes {
@@ -55,7 +55,7 @@
 	max-width: 100%;
 	padding: 1px 6px;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: 4px;
+	border-radius: var(--senly-radius-small, 0.25rem);
 	background: var(--senly-color-accent, #f0f0f2);
 	color: var(--senly-color-accent-foreground, #131316);
 	font-family: var(
@@ -95,36 +95,34 @@
 	/* A button does not inherit type: the row's rhythm has to be restated or
 	   the preview sits a pixel off every other cell. */
 	line-height: var(--senly-leading-sm, 1rem);
-	letter-spacing: 0.6px;
+	letter-spacing: var(--senly-tracking-caps, 0.06em);
 	text-align: left;
 	text-decoration: underline dotted var(--senly-color-muted-foreground, #5f5f6f);
 	text-underline-offset: 2px;
 	cursor: pointer;
 }
 
-.senly-cell--json:hover {
-	text-decoration-style: solid;
+@media (hover: hover) {
+	.senly-cell--json:hover {
+		text-decoration-style: solid;
+	}
 }
 
+/* Inset: the cell clips anything drawn outside its box. */
 .senly-cell--json:focus-visible {
-	outline: 1px solid var(--senly-color-ring, #ff5800);
-	outline-offset: -1px;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 /* --- expanded json ------------------------------------------------------- */
 
+/* Placement only: the surface is the design system's popover. */
 .senly-cell-popover {
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
 	min-width: 260px;
 	max-width: min(520px, 90vw);
-	padding: 8px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-large, 0.5rem);
-	background: var(--senly-color-popover, #ffffff);
-	color: var(--senly-color-popover-foreground, #131316);
-	box-shadow: var(--senly-shadow-floating, 0 8px 24px rgb(19 19 22 / 12%));
 }
 
 .senly-cell-popover__bar {
@@ -138,6 +136,10 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	letter-spacing: var(--senly-tracking-caps, 0.02em);
+}
+
+.senly-cell-popover__icon-slot {
+	display: inline-flex;
 }
 
 .senly-cell-popover__icon {

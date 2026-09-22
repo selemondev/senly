@@ -20,7 +20,9 @@ export const senlyPalette: Swatch[] = [
 	{ name: "card", value: "#ffffff" },
 	{ name: "muted", value: "#f0f0f2" },
 	{ name: "raised", value: "#e6e6ea" },
-	{ name: "destructive", value: "#d92d20" },
+	{ name: "destructive", value: "#d02334" },
+	{ name: "success", value: "#1d7d3e" },
+	{ name: "warning", value: "#f5a420" },
 ];
 
 const brandingColors = (senlyBrandingProfile.colors ?? {}) as Record<

@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
 import type { ReactElement } from "react";
 
@@ -42,9 +43,9 @@ export const RowSheet = ({
 				{fields.map((field) => (
 					<div key={field.name} className="db-row-sheet__field">
 						<dt className="db-row-sheet__label">
-							{field.name}
+							<span translate="no">{field.name}</span>
 							{field.isPrimaryKey ? (
-								<span className="db-row-sheet__pk">pk</span>
+								<Badge variant="secondary">pk</Badge>
 							) : null}
 							<span className="db-row-sheet__type">{field.dataType}</span>
 						</dt>

@@ -75,55 +75,54 @@ export type SqlEditorProps = {
 };
 
 /**
- * Chrome only. Every value is a token reference carrying its light default,
- * so this object is written once and paints correctly in both themes;
- * `EditorView.theme`'s generated class is what wins the specificity fight
- * against CodeMirror's defaults.
+ * Chrome only. Every value is a token reference, so this object is written
+ * once and paints correctly in both themes; `EditorView.theme`'s generated
+ * class is what wins the specificity fight against CodeMirror's defaults.
  */
 const chrome = EditorView.theme({
 	"&": {
 		height: "100%",
 		backgroundColor: "transparent",
-		color: "var(--senly-color-foreground, #131316)",
-		fontSize: "var(--senly-text-base, 0.8125rem)",
+		color: "var(--senly-color-foreground)",
+		fontSize: "var(--senly-text-base)",
 	},
 	"&.cm-focused": { outline: "none" },
 	".cm-scroller": {
-		fontFamily: "var(--senly-font-mono, ui-monospace, monospace)",
+		fontFamily: "var(--senly-font-mono)",
 		lineHeight: "1.55",
 	},
 	".cm-content": {
 		padding: "8px 0",
-		caretColor: "var(--senly-color-foreground, #131316)",
+		caretColor: "var(--senly-color-foreground)",
 	},
 	".cm-gutters": {
 		backgroundColor: "transparent",
-		borderRight: "1px solid var(--senly-color-border, rgb(19 19 22 / 8%))",
-		color: "var(--senly-color-disabled-foreground, #9a9aa5)",
+		borderRight: "1px solid var(--senly-color-border)",
+		color: "var(--senly-color-disabled-foreground)",
 	},
-	".cm-activeLine": { backgroundColor: "var(--senly-color-muted, #f0f0f2)" },
+	".cm-activeLine": { backgroundColor: "var(--senly-color-muted)" },
 	".cm-activeLineGutter": {
 		backgroundColor: "transparent",
-		color: "var(--senly-color-muted-foreground, #5f5f6f)",
+		color: "var(--senly-color-muted-foreground)",
 	},
 	".cm-selectionBackground, &.cm-focused .cm-selectionBackground, .cm-content ::selection":
 		{ backgroundColor: "var(--senly-code-selection)" },
 	".cm-placeholder": {
-		color: "var(--senly-color-disabled-foreground, #9a9aa5)",
+		color: "var(--senly-color-disabled-foreground)",
 	},
 	".cm-tooltip": {
-		backgroundColor: "var(--senly-color-popover, #ffffff)",
-		color: "var(--senly-color-popover-foreground, #131316)",
-		border: "1px solid var(--senly-color-border, rgb(19 19 22 / 8%))",
-		borderRadius: "var(--senly-radius-control, 0.375rem)",
-		boxShadow: "var(--senly-shadow-floating, 0 8px 24px rgb(19 19 22 / 12%))",
+		backgroundColor: "var(--senly-color-popover)",
+		color: "var(--senly-color-popover-foreground)",
+		border: "1px solid var(--senly-color-border)",
+		borderRadius: "var(--senly-radius-control)",
+		boxShadow: "var(--senly-shadow-floating)",
 	},
 	".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-		backgroundColor: "var(--senly-color-accent, #f0f0f2)",
-		color: "var(--senly-color-accent-foreground, #131316)",
+		backgroundColor: "var(--senly-color-accent)",
+		color: "var(--senly-color-accent-foreground)",
 	},
 	".cm-completionDetail": {
-		color: "var(--senly-color-muted-foreground, #5f5f6f)",
+		color: "var(--senly-color-muted-foreground)",
 		fontStyle: "normal",
 	},
 });
