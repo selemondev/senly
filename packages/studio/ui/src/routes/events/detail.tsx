@@ -9,7 +9,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import {
+	getRouteApi,
+	Link,
+	useLocation,
+	useRouter,
+} from "@tanstack/react-router";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -96,6 +101,8 @@ export const EventDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const detail = useEvent(client, id);
 	const { copied, copy } = useCopy();
+	const router = useRouter();
+	const location = useLocation();
 
 	return (
 		<div className="domain-detail">
@@ -104,6 +111,21 @@ export const EventDetailPage = (): ReactElement => {
 					to="/events"
 					search={initialEventsSearch}
 					className="domain-detail__back"
+					onClick={(event) => {
+						if (
+							event.defaultPrevented ||
+							event.button !== 0 ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey ||
+							location.state.from !== "list" ||
+							!router.history.canGoBack()
+						)
+							return;
+						event.preventDefault();
+						router.history.back();
+					}}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Events
