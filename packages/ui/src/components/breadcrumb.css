@@ -27,7 +27,6 @@
 	border-radius: var(--senly-radius-small, 0.25rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	text-decoration: none;
-	outline: none;
 	transition: color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -37,8 +36,14 @@
 }
 
 :where(.senly-breadcrumb__link:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-breadcrumb__link:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-breadcrumb__page) {

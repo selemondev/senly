@@ -48,7 +48,7 @@
 }
 
 :where(.senly-badge--destructive) {
-	background-color: var(--senly-color-destructive, #d92d20);
+	background-color: var(--senly-color-destructive, #d02334);
 	color: var(--senly-color-destructive-foreground, #ffffff);
 	box-shadow: var(
 		--senly-shadow-raised,

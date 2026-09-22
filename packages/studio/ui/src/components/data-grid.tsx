@@ -9,6 +9,7 @@
  * @tanstack/react-table owns the column model (sizing plus drag resizing) and
  * the core row model; @tanstack/react-virtual owns the row window.
  */
+import { Badge } from "@senly/ui/badge";
 import {
 	columnResizingFeature,
 	columnSizingFeature,
@@ -475,7 +476,9 @@ export const DataGrid = ({
 									onClick={() => cycleSort(meta.id)}
 									title={headerTitle(meta)}
 								>
-									<span className="senly-grid__head-name">{meta.header}</span>
+									<span className="senly-grid__head-name" translate="no">
+										{meta.header}
+									</span>
 									{/* The physical type reads as part of the label, the way a
 									    schema line does: `name varchar(15)`. The tooltip above
 									    still carries the type as postgres spells it. */}
@@ -485,17 +488,22 @@ export const DataGrid = ({
 										</span>
 									)}
 									{meta.isPrimaryKey ? (
-										<span className="senly-grid__flag" title="Primary key">
+										<Badge
+											variant="secondary"
+											className="senly-grid__flag"
+											title="Primary key"
+										>
 											PK
-										</span>
+										</Badge>
 									) : null}
 									{meta.foreignKey === null ? null : (
-										<span
-											className="senly-grid__flag senly-grid__flag--fk"
+										<Badge
+											variant="secondary"
+											className="senly-grid__flag"
 											title={`References ${meta.foreignKey.table}.${meta.foreignKey.column}`}
 										>
-											<Link2 className="senly-grid__icon" aria-hidden="true" />
-										</span>
+											<Link2 aria-hidden="true" />
+										</Badge>
 									)}
 									<span
 										className="senly-grid__sort"

@@ -10,7 +10,7 @@
 .sql-editor {
 	height: 100%;
 	overflow: hidden;
-	background: var(--senly-color-card, #ffffff);
+	background: var(--senly-color-card);
 }
 
 .sql-editor[data-disabled="true"] {

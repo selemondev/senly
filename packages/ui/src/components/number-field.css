@@ -15,7 +15,7 @@
 	background-color: var(--senly-color-card, #ffffff);
 	background-clip: padding-box;
 	overflow: hidden;
-	transition-property: border-color, box-shadow;
+	transition-property: border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -23,21 +23,24 @@
 	);
 }
 
-:where(.senly-number-field__group:focus-within) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+/* The group draws the ring for its input and steppers, which drop their own
+ * outline below. `:has(:focus-visible)`, not `:focus-within`, so a pointer
+ * click on a stepper doesn't ring the group. `overflow: hidden` clips
+ * descendants, never the group's own outline. */
+:where(.senly-number-field__group:has(:focus-visible)) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-number-field__group:has(:focus-visible)) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-number-field__group[data-invalid]),
 :where(.senly-number-field__group:has([aria-invalid="true"])) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-number-field__group[data-invalid]:focus-within),
-:where(.senly-number-field__group:has([aria-invalid="true"]):focus-within) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */

@@ -14,7 +14,7 @@ export async function transformHead({
 		head.push(["link", { rel: "preconnect", href: link }]);
 	});
 
-	head.push(["link", { rel: "prefetch", href: "/logo.svg", as: "image" }]);
+	head.push(["link", { rel: "prefetch", href: "/logo-mark.svg", as: "image" }]);
 
 	return head;
 }
