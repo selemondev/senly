@@ -1098,7 +1098,19 @@ export const readTransactionDetail = async (
 	};
 };
 
-/** One page of events, filtered and cursor-walked by the SDK. */
+/**
+ * One page of events, filtered and cursor-walked by the SDK.
+ *
+ * Studio's cursors mean the same thing on every list: `endingBefore` is
+ * "rows older than this id" (the next page) and `startingAfter` is "rows
+ * newer than it". The other SDK lists compare ids that way, but
+ * `listEvents` keysets on `(created_at, id)` with the opposite, Stripe-style
+ * reading — its `starting_after` walks older and its `ending_before` newer.
+ * So the lane swaps the two here, at the one boundary that disagrees,
+ * rather than letting the events list page backwards under a caller that
+ * speaks the shared contract. Both answers come back newest first, so the
+ * window each one selects matches the customers list's exactly.
+ */
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
@@ -1114,8 +1126,10 @@ export const readEvents = async (
 
 	const page = await ctx.internalAdapter.listEvents(
 		query.limit,
-		query.startingAfter,
+		// The SDK's `starting_after`: rows older than the cursor.
 		query.endingBefore,
+		// The SDK's `ending_before`: rows newer than the cursor.
+		query.startingAfter,
 		where,
 	);
 

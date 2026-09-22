@@ -1,5 +1,5 @@
 import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Button, buttonVariants } from "@senly/ui/button";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -13,11 +13,13 @@ import {
 	PopoverTrigger,
 } from "@senly/ui/popover";
 import { Separator } from "@senly/ui/separator";
+import { Sheet, SheetContent, SheetTitle } from "@senly/ui/sheet";
 import {
 	Sidebar,
 	SidebarContent,
 	SidebarFooter,
 	SidebarGroup,
+	SidebarGroupLabel,
 	SidebarHeader,
 	SidebarInset,
 	SidebarMenu,
@@ -29,7 +31,7 @@ import {
 import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
-import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowUpRight,
 	ChevronDown,
@@ -39,8 +41,14 @@ import {
 	Settings,
 	Sun,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import {
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type { Handshake } from "../lib/connector";
 import { useHandshake } from "../lib/queries";
@@ -55,7 +63,7 @@ import {
 	ConnectorLoading,
 	NotPairedState,
 } from "./connection-states";
-import { activeNavTo, NAV_GROUPS, routableNavItems } from "./nav";
+import { activeNavTo, NAV_GROUPS, pageTitle, routableNavItems } from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
 import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
@@ -79,6 +87,20 @@ const NAV_HOTKEYS: RawHotkey[] = [
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
+
+/**
+ * Below this width the rail stops being a column beside the page and becomes
+ * a drawer over it: a 256px rail on a phone leaves the page a sliver. The
+ * value is the one `studio.css` uses for the same switch (48rem, 768px), so
+ * the markup and the layout change on the same pixel.
+ */
+const COMPACT_QUERY = "(max-width: 47.99rem)";
+
+const subscribeCompact = (onChange: () => void): (() => void) => {
+	const query = window.matchMedia(COMPACT_QUERY);
+	query.addEventListener("change", onChange);
+	return () => query.removeEventListener("change", onChange);
+};
 
 /**
  * Exactly one row is active: `activeNavTo` picks the longest destination the
@@ -122,12 +144,13 @@ const NavRow = ({
 	item,
 	externalHref,
 	pathname,
-	onNavigate,
+	onActivate,
 }: {
 	item: NavItem;
 	externalHref: string | undefined;
 	pathname: string;
-	onNavigate: (to: string) => void;
+	/** Runs after either kind of row is followed; the drawer closes on it. */
+	onActivate: () => void;
 }) => {
 	const icon = useRef<NavIconHandle>(null);
 	const Icon = item.icon;
@@ -143,10 +166,21 @@ const NavRow = ({
 		icon.current?.stopAnimation();
 	};
 
+	// Rows that go somewhere are real links — a new tab from Cmd/Ctrl or the
+	// middle button works — and a row that goes nowhere yet stays a disabled
+	// button, the one element that can say so.
+	let link: ReactElement | undefined;
+	if (externalHref !== undefined) {
+		link = <a href={externalHref} target="_blank" rel="noopener noreferrer" />;
+	} else if (to !== undefined) {
+		link = <Link to={to} />;
+	}
+
 	return (
 		<SidebarMenuItem>
 			<SidebarMenuButton
 				isActive={isNavActive(pathname, to)}
+				render={link}
 				disabled={disabled}
 				title={
 					disabled ? `${item.label} lands in phase ${item.phase}` : externalHref
@@ -155,13 +189,7 @@ const NavRow = ({
 				onMouseLeave={stop}
 				onFocus={play}
 				onBlur={stop}
-				onClick={() => {
-					if (externalHref !== undefined) {
-						window.open(externalHref, "_blank", "noopener");
-						return;
-					}
-					if (to !== undefined) onNavigate(to);
-				}}
+				onClick={onActivate}
 			>
 				<Icon
 					ref={icon}
@@ -224,7 +252,9 @@ const BareFrame = ({
 			<span className="studio-brand">Senly Studio</span>
 			<ThemeButton theme={theme} onToggle={onToggleTheme} />
 		</header>
-		<main className="studio-bare__main">{children}</main>
+		<main id="main" className="studio-bare__main">
+			{children}
+		</main>
 		<Toaster />
 	</div>
 );
@@ -321,6 +351,7 @@ const SettingLinkRow = ({
  * make it one.
  */
 const SettingsMenu = ({
+	gearRef,
 	handshake,
 	onOpenPersonalization,
 	onOpenReport,
@@ -332,72 +363,86 @@ const SettingsMenu = ({
 	onOpenReport: () => void;
 	onRefresh: () => void;
 	onUnpair: () => void;
-}) => (
-	<Popover>
-		<PopoverTrigger
-			render={
-				<Button variant="ghost" size="icon-sm" aria-label="Settings">
-					<Settings size={15} aria-hidden="true" />
-				</Button>
-			}
-		/>
-		<PopoverContent align="start" side="top" className="studio-settings">
-			<PopoverTitle className="studio-settings__title">Settings</PopoverTitle>
-
-			<SettingLinkRow
-				label="Appearance"
-				description="Switch between light and dark"
-				onOpen={onOpenPersonalization}
+	/** The dialogs this menu opens hand focus back here when they close. */
+	gearRef: RefObject<HTMLButtonElement | null>;
+}) => {
+	// A row that opens a dialog closes the menu first: left open, the menu
+	// sits over the dialog it just opened.
+	const [open, setOpen] = useState(false);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				ref={gearRef}
+				render={
+					<Button variant="ghost" size="icon-sm" aria-label="Settings">
+						<Settings size={15} aria-hidden="true" />
+					</Button>
+				}
 			/>
-			<SettingLinkRow
-				label="Report an issue"
-				description="Opens a draft on GitHub"
-				onOpen={onOpenReport}
-			/>
+			<PopoverContent align="start" side="top" className="studio-settings">
+				<PopoverTitle>Settings</PopoverTitle>
 
-			<Separator />
+				<SettingLinkRow
+					label="Appearance"
+					description="Switch between light and dark"
+					onOpen={() => {
+						setOpen(false);
+						onOpenPersonalization();
+					}}
+				/>
+				<SettingLinkRow
+					label="Report an issue"
+					description="Opens a draft on GitHub"
+					onOpen={() => {
+						setOpen(false);
+						onOpenReport();
+					}}
+				/>
 
-			{/* The instance is the sidebar's own header, the environment has a
+				<Separator />
+
+				{/* The instance is the sidebar's own header, the environment has a
 			    banner on anything but development, and the connector address
 			    and its version numbers are diagnostics — they ride on a bug
 			    report now rather than sitting here for nobody. What is left is
 			    the one version a reader quotes: the API contract they build
 			    against. */}
-			<dl className="studio-settings__facts">
-				<div>
-					<dt>API version</dt>
-					<dd>
-						{handshake.apiVersion}
-						{handshake.readOnly ? (
-							<Badge variant="secondary">read-only</Badge>
-						) : null}
-					</dd>
-				</div>
-			</dl>
+				<dl className="studio-settings__facts">
+					<div>
+						<dt>API version</dt>
+						<dd>
+							{handshake.apiVersion}
+							{handshake.readOnly ? (
+								<Badge variant="secondary">read-only</Badge>
+							) : null}
+						</dd>
+					</div>
+				</dl>
 
-			<Separator />
+				<Separator />
 
-			<SettingRow
-				label="Connection status"
-				description="Re-read the connector handshake"
-				control={
-					<Button variant="outline" size="xs" onClick={onRefresh}>
-						Refresh
-					</Button>
-				}
-			/>
-			<SettingRow
-				label="Pairing"
-				description="Drop this token and disconnect"
-				control={
-					<Button variant="outline" size="xs" onClick={onUnpair}>
-						Forget
-					</Button>
-				}
-			/>
-		</PopoverContent>
-	</Popover>
-);
+				<SettingRow
+					label="Connection status"
+					description="Re-read the connector handshake"
+					control={
+						<Button variant="outline" size="xs" onClick={onRefresh}>
+							Refresh
+						</Button>
+					}
+				/>
+				<SettingRow
+					label="Pairing"
+					description="Drop this token and disconnect"
+					control={
+						<Button variant="outline" size="xs" onClick={onUnpair}>
+							Forget
+						</Button>
+					}
+				/>
+			</PopoverContent>
+		</Popover>
+	);
+};
 
 const ConnectedShell = ({
 	session,
@@ -424,8 +469,46 @@ const ConnectedShell = ({
 	// Only sections the reader has actually clicked land here; everything
 	// else falls back to the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
+	// The rail's open state and the drawer's are separate: collapsing the
+	// docked rail on a desktop must not leave the phone drawer empty, and a
+	// drawer left open must not pop back when the window narrows again.
+	const compact = useSyncExternalStore(
+		subscribeCompact,
+		() => window.matchMedia(COMPACT_QUERY).matches,
+		() => false,
+	);
+	const [railOpen, setRailOpen] = useState(true);
+	const [drawerOpen, setDrawerOpen] = useState(false);
+	useEffect(() => {
+		if (!compact) setDrawerOpen(false);
+	}, [compact]);
 	const navigate = useNavigate();
 	const location = useLocation();
+	const mainRef = useRef<HTMLElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const gearRef = useRef<HTMLButtonElement>(null);
+	// Set when a drawer row is followed, so the closing drawer hands focus to
+	// the page it opened rather than back to the header's trigger.
+	const navigatedFromDrawer = useRef(false);
+	const firstPath = useRef(true);
+
+	// A route change names the tab and, after the first load, moves focus to
+	// the new view so a keyboard or screen reader lands on it rather than on
+	// the control that left the old one. A route that opened its own dialog
+	// (a detail sheet) keeps the focus that dialog took.
+	useEffect(() => {
+		document.title = pageTitle(location.pathname);
+		if (firstPath.current) {
+			firstPath.current = false;
+			return;
+		}
+		const frame = requestAnimationFrame(() => {
+			const active = document.activeElement;
+			if (active?.closest('[role="dialog"]:not(.studio-drawer)')) return;
+			mainRef.current?.focus({ preventScroll: true });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [location.pathname]);
 
 	// The reference is a separate app the connector hosts, so it pairs the
 	// same way the shell did: token in the fragment, which it strips on
@@ -509,132 +592,201 @@ const ConnectedShell = ({
 		);
 	}
 
+	// One set of rail parts, placed in the docked column on wide screens and
+	// in a drawer over the page on narrow ones.
+	const railParts = (
+		<>
+			<SidebarHeader className="studio-sidebar__header">
+				{/* The instance is what the reader is looking at; the product
+				    name is context for it, so it sits second and quiet. */}
+				<span className="studio-sidebar__app" title={handshake.appName}>
+					{handshake.appName}
+				</span>
+				<span className="studio-sidebar__product">Senly Studio</span>
+			</SidebarHeader>
+			<SidebarContent>
+				{NAV_GROUPS.map((group) => {
+					const rows = (
+						<SidebarMenu>
+							{group.items.map((item) => (
+								<NavRow
+									key={item.id}
+									item={item}
+									// External items live on the connector, not in this
+									// router: they need the run's pairing fragment, so
+									// the href is built here, not declared in the model.
+									externalHref={
+										item.external === true ? referenceHref : undefined
+									}
+									pathname={location.pathname}
+									onActivate={() => {
+										if (compact && item.to !== undefined) {
+											navigatedFromDrawer.current = true;
+										}
+										setDrawerOpen(false);
+									}}
+								/>
+							))}
+						</SidebarMenu>
+					);
+
+					// A group without a heading holds top-level destinations, not
+					// the contents of a section: they sit flush with the headings
+					// instead of indented under one that is not there, and there is
+					// nothing to collapse them into.
+					if (group.label === undefined) {
+						return (
+							<SidebarGroup key={group.id} className="studio-nav-group--top">
+								{rows}
+							</SidebarGroup>
+						);
+					}
+
+					return (
+						<SidebarGroup key={group.id} className="studio-nav-group">
+							<Collapsible
+								open={isSectionOpen(group, sections, location.pathname)}
+								onOpenChange={(next: boolean) => {
+									setSections((previous) => ({
+										...previous,
+										[group.id]: next,
+									}));
+								}}
+							>
+								{/* The heading is the library's group label, made the
+								    disclosure control: Base UI gives the div the button
+								    role, focus, and Enter/Space, so the keyboard keeps
+								    it. */}
+								<CollapsibleTrigger
+									nativeButton={false}
+									render={<SidebarGroupLabel />}
+									className="studio-nav__section"
+								>
+									{group.label}
+									{/* A disclosure arrow is an affordance, not decoration:
+									    it is the control, so it survives the no-icons rule
+									    the same way the reference's arrow does. */}
+									<ChevronDown
+										size={13}
+										aria-hidden="true"
+										className="studio-nav__disclosure"
+									/>
+								</CollapsibleTrigger>
+								<CollapsibleContent>{rows}</CollapsibleContent>
+							</Collapsible>
+						</SidebarGroup>
+					);
+				})}
+			</SidebarContent>
+			<SidebarFooter className="studio-sidebar__footer">
+				<SettingsMenu
+					gearRef={gearRef}
+					handshake={handshake}
+					// The drawer steps aside for the dialog: left up, it would sit
+					// undimmed above the dialog's backdrop.
+					onOpenPersonalization={() => {
+						setDrawerOpen(false);
+						setPersonalizationOpen(true);
+					}}
+					onOpenReport={() => {
+						setDrawerOpen(false);
+						setReportOpen(true);
+					}}
+					onRefresh={() => {
+						void refetch();
+					}}
+					onUnpair={onUnpair}
+				/>
+			</SidebarFooter>
+		</>
+	);
+
 	return (
 		<ConnectionContext.Provider value={{ client: session.client, handshake }}>
-			<SidebarProvider>
-				<Sidebar className="studio-sidebar">
-					<SidebarHeader className="studio-sidebar__header">
-						{/* The instance is what the reader is looking at; the product
-						    name is context for it, so it sits second and quiet. */}
-						<span className="studio-sidebar__app">{handshake.appName}</span>
-						<span className="studio-sidebar__product">Senly Studio</span>
-					</SidebarHeader>
-					<SidebarContent>
-						{NAV_GROUPS.map((group) => {
-							const rows = (
-								<SidebarMenu>
-									{group.items.map((item) => (
-										<NavRow
-											key={item.id}
-											item={item}
-											// External items live on the connector, not in this
-											// router: they need the run's pairing fragment, so
-											// the href is built here, not declared in the model.
-											externalHref={
-												item.external === true ? referenceHref : undefined
-											}
-											pathname={location.pathname}
-											onNavigate={(to) => {
-												void navigate({ to });
-											}}
-										/>
-									))}
-								</SidebarMenu>
-							);
-
-							// A group without a heading holds top-level destinations, not
-							// the contents of a section: they sit flush with the headings
-							// instead of indented under one that is not there, and there is
-							// nothing to collapse them into.
-							if (group.label === undefined) {
-								return (
-									<SidebarGroup
-										key={group.id}
-										className="studio-nav-group--top"
-									>
-										{rows}
-									</SidebarGroup>
-								);
-							}
-
-							return (
-								<SidebarGroup key={group.id} className="studio-nav-group">
-									<Collapsible
-										open={isSectionOpen(group, sections, location.pathname)}
-										onOpenChange={(next: boolean) => {
-											setSections((previous) => ({
-												...previous,
-												[group.id]: next,
-											}));
-										}}
-									>
-										{/* The trigger stays the primitive's own button: the
-										    sidebar's group label is a div, and rendering into
-										    it would cost the keyboard its control. */}
-										<CollapsibleTrigger className="studio-nav__section">
-											{group.label}
-											{/* A disclosure arrow is an affordance, not decoration:
-											    it is the control, so it survives the no-icons rule
-											    the same way the reference's arrow does. */}
-											<ChevronDown
-												size={13}
-												aria-hidden="true"
-												className="studio-nav__disclosure"
-											/>
-										</CollapsibleTrigger>
-										<CollapsibleContent>{rows}</CollapsibleContent>
-									</Collapsible>
-								</SidebarGroup>
-							);
-						})}
-					</SidebarContent>
-					<SidebarFooter className="studio-sidebar__footer">
-						<SettingsMenu
-							handshake={handshake}
-							onOpenPersonalization={() => setPersonalizationOpen(true)}
-							onOpenReport={() => setReportOpen(true)}
-							onRefresh={() => {
-								void refetch();
+			{/* The first stop for the keyboard: past the rail, straight to the
+			    page. Hidden until focused. It focuses the frame itself rather
+			    than following the fragment: the fragment is where pairing lives. */}
+			<a
+				href="#main"
+				className={buttonVariants({
+					variant: "outline",
+					className: "studio-skip-link",
+				})}
+				onClick={(event) => {
+					event.preventDefault();
+					mainRef.current?.focus();
+				}}
+			>
+				Skip to content
+			</a>
+			{/* On a narrow screen the header's trigger drives the drawer, so the
+			    provider hands it the drawer's state instead of the rail's. */}
+			<SidebarProvider
+				open={compact ? drawerOpen : railOpen}
+				onOpenChange={compact ? setDrawerOpen : setRailOpen}
+			>
+				{compact ? (
+					<Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+						<SheetContent
+							side="left"
+							className="studio-sidebar studio-drawer"
+							finalFocus={() => {
+								if (!navigatedFromDrawer.current) return true;
+								navigatedFromDrawer.current = false;
+								return mainRef.current;
 							}}
-							onUnpair={onUnpair}
-						/>
-						<PersonalizationDialog
-							open={personalizationOpen}
-							onOpenChange={setPersonalizationOpen}
-							theme={theme}
-							onSelectTheme={onSelectTheme}
-						/>
-						<ReportIssueDialog
-							open={reportOpen}
-							onOpenChange={setReportOpen}
-							handshake={handshake}
-							target={session.client.target}
-						/>
-					</SidebarFooter>
-				</Sidebar>
+						>
+							<SheetTitle className="studio-visually-hidden">
+								Navigation
+							</SheetTitle>
+							{railParts}
+						</SheetContent>
+					</Sheet>
+				) : (
+					<Sidebar className="studio-sidebar">{railParts}</Sidebar>
+				)}
 				<SidebarInset className="studio-main">
 					<EnvironmentBanner handshake={handshake} />
 					<header className="studio-header">
-						<SidebarTrigger />
-						<Button
-							variant="outline"
-							size="sm"
-							className="studio-header__palette"
-							onClick={() => setPaletteOpen(true)}
-						>
+						<SidebarTrigger
+							ref={triggerRef}
+							aria-expanded={compact ? drawerOpen : railOpen}
+						/>
+						<Button variant="outline" onClick={() => setPaletteOpen(true)}>
 							<Search size={14} aria-hidden="true" />
 							<span>Search actions</span>
 							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
 						</Button>
 						{/* Environment and versions live in Settings now; a
 						    non-development connector still gets the banner above. */}
-						<div className="studio-header__spacer" />
 					</header>
-					<main className="studio-content">
+					<main
+						id="main"
+						ref={mainRef}
+						tabIndex={-1}
+						className="studio-content"
+					>
 						<Outlet />
 					</main>
 				</SidebarInset>
 			</SidebarProvider>
+			{/* Mounted beside the shell, not inside the rail: the drawer that
+			    opens them on a phone closes as they open. Focus goes back to
+			    whichever of the gear or the header trigger is still on screen. */}
+			<PersonalizationDialog
+				open={personalizationOpen}
+				onOpenChange={setPersonalizationOpen}
+				theme={theme}
+				onSelectTheme={onSelectTheme}
+				finalFocus={compact ? triggerRef : gearRef}
+			/>
+			<ReportIssueDialog
+				open={reportOpen}
+				onOpenChange={setReportOpen}
+				handshake={handshake}
+				target={session.client.target}
+				finalFocus={compact ? triggerRef : gearRef}
+			/>
 			<CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 			<ActionHotkeys />
 			<Toaster />

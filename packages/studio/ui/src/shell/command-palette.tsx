@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
+import { Input } from "@senly/ui/input";
 import { Kbd } from "@senly/ui/kbd";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { useEffect, useId, useRef, useState } from "react";
@@ -64,9 +65,8 @@ export const CommandPalette = ({
 				<DialogTitle className="studio-visually-hidden">
 					Command palette
 				</DialogTitle>
-				<input
+				<Input
 					ref={inputRef}
-					className="studio-palette__input"
 					placeholder="Search actions…"
 					value={query}
 					// The palette owns arrow/enter so the roving highlight stays in
@@ -101,7 +101,7 @@ export const CommandPalette = ({
 				/>
 				<div className="studio-palette__list" id={listId} role="listbox">
 					{visible.length === 0 ? (
-						<p className="studio-palette__empty">No matching actions.</p>
+						<p className="studio-palette__empty">No actions match “{query}”.</p>
 					) : (
 						groupOrder(visible).map((group) => (
 							<div className="studio-palette__group" key={group}>

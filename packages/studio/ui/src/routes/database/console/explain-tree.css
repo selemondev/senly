@@ -7,47 +7,68 @@
 	min-height: 0;
 }
 
+/* Wraps rather than overflows: in a narrow pane the fold buttons drop to a
+   second line and stay right-aligned there. */
 .db-explain__head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	gap: 4px 8px;
 	flex: none;
-	height: 32px;
-	padding: 0 8px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	box-sizing: border-box;
+	min-height: 32px;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--senly-color-border);
 }
 
-.db-explain__spacer {
-	flex: 1;
-	min-width: 8px;
+.db-explain__actions {
+	display: flex;
+	gap: 8px;
+	margin-left: auto;
 }
 
 .db-explain__total,
 .db-explain__folded-count {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	line-height: 16px;
-	letter-spacing: 0.6px;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	letter-spacing: var(--senly-tracking-caps);
 	font-variant-numeric: tabular-nums;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
+/* The node column keeps a 14rem floor — room for a nested node's chevron
+   and a readable name — beside the three fixed numeric columns. A pane
+   narrower than that scrolls the tree sideways inside `.db-explain__rows`
+   rather than squeezing the names or pushing the page; `min-width` is the
+   same sum, so each row's border and fill span the columns it holds. */
 .db-explain__legend,
 .db-explain__row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 168px 132px 88px;
+	grid-template-columns: minmax(14rem, 1fr) 168px 132px 88px;
 	align-items: center;
 	column-gap: 8px;
+	min-width: calc(14rem + 168px + 132px + 88px + 3 * 8px + 2 * 8px);
 	padding: 0 8px;
 }
 
+/* Inside the scroller, so it scrolls sideways with the rows and stays put
+   vertically. */
 .db-explain__legend {
-	flex: none;
+	position: sticky;
+	top: 0;
+	z-index: 1;
 	height: 24px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	font-size: 12px;
-	line-height: 16px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	border-bottom: 1px solid var(--senly-color-border);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+/* The three numeric columns are right-aligned, so their headings are too. */
+.db-explain__legend > :not(:first-child) {
+	text-align: right;
 }
 
 .db-explain__rows {
@@ -57,66 +78,60 @@
 }
 
 .db-explain__rows:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
 }
 
 .db-explain__row {
 	min-height: 24px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	font-size: 12px;
-	line-height: 16px;
+	border-bottom: 1px solid var(--senly-color-border);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 }
 
 .db-explain__row[data-active="true"] {
-	background: var(--senly-color-muted, #f0f0f2);
+	background: var(--senly-color-muted);
 }
 
-/* A 2px rule, not a text colour: the `slowest` badge beside it carries the
-   meaning in words, and its text is the muted token (6.26:1 light,
-   7.03:1 dark against the card). */
-.db-explain__row[data-worst="true"] {
-	box-shadow: inset 2px 0 0 var(--senly-color-brand, #ff5800);
-}
-
+/* Chips wrap under the name rather than being clipped to a sliver when the
+   node column is at its floor; the row grows and its numbers stay centred. */
 .db-explain__label {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: 2px 4px;
 	min-width: 0;
 	overflow: hidden;
 }
 
+/* The chevron is the stock `icon-xs` button, 24px; the leaf spacer matches
+   it so sibling names start on one line. */
 .db-explain__leaf {
 	flex: none;
-	width: 22px;
+	width: 24px;
 }
 
 .db-explain__chevron {
 	flex: none;
-	width: 22px;
-	height: 22px;
 }
 
-/* The name outranks every chip beside it: a row whose node type has been
-   ellipsised away cannot answer "which node is costing me", so the name
-   keeps a floor and the chips give up their width first. */
+/* The name outranks every chip beside it: the label wraps, so a chip that
+   does not fit moves below the name instead of squeezing it, and the name
+   only ellipsises when it alone is wider than the node column. No floor, so
+   a short name sits right against its chips. */
 .db-explain__name {
 	flex: 0 1 auto;
-	min-width: 14ch;
+	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	letter-spacing: 0.6px;
-	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-mono);
+	letter-spacing: var(--senly-tracking-caps);
+	color: var(--senly-color-foreground);
 }
 
 .db-explain__slowest {
 	flex: none;
-	font-size: 12px;
-	line-height: 16px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 .db-explain__folded {
@@ -124,35 +139,17 @@
 	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
-	font-size: 12px;
-	line-height: 16px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
-/* The one colour that carries meaning, so it clears 4.5:1 on every surface
-   this row is ever painted on — including the active row, which is
-   `--senly-color-muted` and the state the first row starts in.
-   `--senly-color-destructive` itself does not: #d92d20 on #f0f0f2 is 4.25:1
-   and #f04438 on #212126 is 4.27:1. `--senly-color-destructive-hover` does,
-   with no new token: #b42318 measures 5.78:1 on the light active row, 6.57:1
-   on the card and 6.14:1 on the page; #f97066 measures 5.75:1 on the dark
-   active row, 6.16:1 on the card and 6.66:1 on the page. */
+/* The stock destructive badge. Shrinks to its leading factor rather than
+   vanishing; the `title` carries both counts exactly. */
 .db-explain__misestimate {
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	/* Shrinks to its leading factor rather than vanishing; the `title`
-	   carries both counts exactly. */
 	flex: 0 1 auto;
 	min-width: 9ch;
 	overflow: hidden;
-	white-space: nowrap;
-	color: var(--senly-color-destructive-hover, #b42318);
-	border-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive-hover, #b42318) 32%,
-		transparent
-	);
 }
 
 .db-explain__misestimate > svg {
@@ -161,10 +158,10 @@
 
 .db-explain__estimate,
 .db-explain__cost {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .db-explain__time {
@@ -173,31 +170,27 @@
 	align-items: center;
 	justify-content: flex-end;
 	gap: 6px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 	font-variant-numeric: tabular-nums;
 }
 
 .db-explain__bar {
 	position: absolute;
 	inset: 3px auto 3px 0;
-	border-radius: 2px;
-	background: color-mix(
-		in srgb,
-		var(--senly-color-brand, #ff5800) 22%,
-		transparent
-	);
+	border-radius: var(--senly-radius-small);
+	background: color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
 }
 
 .db-explain__ms {
 	position: relative;
-	color: var(--senly-color-foreground, #131316);
+	color: var(--senly-color-foreground);
 }
 
 .db-explain__share {
 	position: relative;
 	width: 34px;
 	text-align: right;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .db-explain__detail {
@@ -205,8 +198,8 @@
 	flex-direction: column;
 	grid-column: 1 / -1;
 	padding-bottom: 4px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	line-height: 16px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
 }
