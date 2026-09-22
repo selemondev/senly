@@ -133,6 +133,9 @@ export const EventsListPage = (): ReactElement => {
 	);
 
 	const committed = (search.type ?? "").trim();
+	const hasObjectFilter =
+		search.objectType !== undefined || search.objectId !== undefined;
+	const hasFilters = committed !== "" || hasObjectFilter;
 
 	const setSearch = (patch: Partial<EventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -162,6 +165,21 @@ export const EventsListPage = (): ReactElement => {
 
 	const clearType = (): void => {
 		resetPager();
+		void setTerm("", { limitUrlUpdates: defaultRateLimit });
+	};
+
+	const clearObjectFilter = (): void => {
+		setSearch({
+			objectType: undefined,
+			objectId: undefined,
+			starting_after: undefined,
+			ending_before: undefined,
+			trail: [],
+		});
+	};
+
+	const clearFilters = (): void => {
+		clearObjectFilter();
 		void setTerm("", { limitUrlUpdates: defaultRateLimit });
 	};
 
@@ -255,6 +273,33 @@ export const EventsListPage = (): ReactElement => {
 					</Button>
 				</div>
 			</div>
+
+			{hasObjectFilter ? (
+				<div className="domain-chip-group">
+					<span className="domain-chip">
+						<span className="domain-chip__value">
+							{[
+								search.objectType === undefined
+									? null
+									: `object type ${search.objectType}`,
+								search.objectId === undefined
+									? null
+									: `object id ${search.objectId}`,
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="Clear object filter"
+							onClick={clearObjectFilter}
+						>
+							<X size={13} aria-hidden="true" />
+						</Button>
+					</span>
+				</div>
+			) : null}
 
 			<Card className="domain-card">
 				<div
@@ -350,9 +395,9 @@ export const EventsListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{committed === "" ? null : (
-						<Button variant="outline" size="sm" onClick={clearType}>
-							Clear filter
+					{!hasFilters ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
 						</Button>
 					)}
 				</DomainErrorPanel>
@@ -383,22 +428,22 @@ export const EventsListPage = (): ReactElement => {
 										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
 												<p className="domain-empty__title">
-													{committed === ""
-														? "No events yet"
-														: `No events of type ${committed}`}
+													{hasFilters
+														? "No events match these filters"
+														: "No events yet"}
 												</p>
 												<p className="domain-empty__body">
-													{committed === ""
-														? "Events appear here as your app emits them."
-														: "No event of that type is on record."}
+													{hasFilters
+														? "No events matching the active filters are on record."
+														: "Events appear here as your app emits them."}
 												</p>
-												{committed === "" ? null : (
+												{!hasFilters ? null : (
 													<Button
 														variant="outline"
 														size="sm"
-														onClick={clearType}
+														onClick={clearFilters}
 													>
-														Clear filter
+														Clear filters
 													</Button>
 												)}
 											</div>
