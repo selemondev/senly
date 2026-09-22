@@ -1,5 +1,7 @@
+// senly variant assets: mark+wordmark headers, brand mark icon, orange footer artwork
+import footerBg from "@assets/rolldown/footer-background.jpg";
 import TwoslashFloatingVue from "@shikijs/vitepress-twoslash/client";
-import VitestTheme from "@voidzero-dev/vitepress-theme/src/vitest";
+import { themeContextKey, VoidZeroTheme } from "@voidzero-dev/vitepress-theme";
 import type { Theme } from "vitepress";
 import { inBrowser } from "vitepress";
 import { enhanceAppWithTabs } from "vitepress-plugin-tabs/client";
@@ -10,6 +12,9 @@ import CRoot from "../components/CRoot.vue";
 import Deprecated from "../components/Deprecated.vue";
 import Experimental from "../components/Experimental.vue";
 import Version from "../components/Version.vue";
+import headerDark from "./assets/senly-header-dark.svg";
+import headerLight from "./assets/senly-header-light.svg";
+import mark from "./assets/senly-mark.svg";
 
 import "./styles.css";
 import "@shikijs/vitepress-twoslash/style.css";
@@ -70,8 +75,15 @@ function getRedirectPath(url: URL) {
 }
 
 export default {
-	extends: VitestTheme as unknown as any,
+	extends: VoidZeroTheme,
 	enhanceApp({ app }) {
+		app.provide(themeContextKey, {
+			logoDark: headerDark,
+			logoLight: headerLight,
+			logoAlt: "SENLY",
+			footerBg,
+			monoIcon: mark,
+		});
 		app.component("Version", Version);
 		app.component("CRoot", CRoot);
 		app.component("Experimental", Experimental);

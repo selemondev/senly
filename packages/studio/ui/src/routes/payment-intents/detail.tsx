@@ -10,8 +10,7 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -24,7 +23,9 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { usePaymentIntent } from "../../lib/queries";
+import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
@@ -32,40 +33,36 @@ import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
 
-const COPIED_MS = 1600;
-
-/** A one-off id copy button; the domain detail's only interactive chrome. */
-const useCopy = (): {
-	copied: boolean;
-	copy: (value: string) => void;
-} => {
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
-	return { copied, copy };
-};
-
 /** Passthrough JSON the provider owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
 
-/** A labelled field in the Details card; `—` when the value is absent. */
+/**
+ * A labelled field in the Details card; `—` when the value is absent. An
+ * `id` field is an identifier: mono, one line, cut with an ellipsis and
+ * whole in its title.
+ */
 const Field = ({
 	label,
+	id,
 	children,
 }: {
 	label: string;
+	id?: string | null;
 	children: ReactNode;
 }): ReactElement => (
 	<div className="domain-field">
 		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
+		<span
+			className={
+				typeof id === "string" && id !== ""
+					? "domain-field__value domain-field__value--mono domain-field__value--truncate"
+					: "domain-field__value"
+			}
+			title={id ?? undefined}
+			translate={typeof id === "string" ? "no" : undefined}
+		>
+			{children}
+		</span>
 	</div>
 );
 
@@ -73,15 +70,16 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = usePaymentIntent(client, id);
-	const { copied, copy } = useCopy();
+	const backToList = useBackToList();
 
 	return (
-		<div className="domain-detail">
+		<div className="domain-detail" aria-busy={detail.isPending}>
 			<div className="domain-detail__head">
 				<Link
 					to="/payment-intents"
 					search={initialPaymentIntentsSearch}
 					className="domain-detail__back"
+					onClick={backToList}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Payment intents
@@ -103,9 +101,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					return (
 						<>
 							<div className="domain-detail__title">
-								<span className="domain-detail__amount">
+								<h1 className="domain-detail__amount">
 									{formatMoney(intent.amount, intent.currency)}
-								</span>
+								</h1>
 								<Badge
 									variant="secondary"
 									className="domain-status"
@@ -113,30 +111,19 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 								>
 									{intent.status}
 								</Badge>
-								<button
-									type="button"
-									className="domain-idchip"
-									aria-label="Copy payment intent id"
-									onClick={() => copy(intent.id)}
-								>
-									<code>{intent.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</button>
+								<IdChip id={intent.id} label="Copy payment intent id" />
 							</div>
 
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
 									<Field label="Provider">{intent.provider}</Field>
-									<Field label="Customer">
+									<Field label="Customer" id={intent.customerId}>
 										{intent.customerId === null ? (
 											"—"
 										) : (
 											<Link
+												className="domain-field__link"
 												to="/customers/$id"
 												params={{ id: intent.customerId }}
 											>
@@ -148,10 +135,13 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									<Field label="Description">
 										{orDash(intent.description)}
 									</Field>
-									<Field label="Idempotency key">
+									<Field label="Idempotency key" id={intent.idempotencyKey}>
 										{orDash(intent.idempotencyKey)}
 									</Field>
-									<Field label="Provider transaction id">
+									<Field
+										label="Provider transaction id"
+										id={intent.providerTransactionId}
+									>
 										{orDash(intent.providerTransactionId)}
 									</Field>
 									<Field label="Completed at">
@@ -184,11 +174,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									<Badge variant="secondary">{events.length}</Badge>
 								</h2>
 								{events.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No events reference this intent yet.
 									</p>
 								) : (
-									<Table className="domain-rows__table">
+									<Table className="domain-related-table">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Event</TableHead>
@@ -200,9 +190,16 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										<TableBody>
 											{events.map((event) => (
 												<TableRow key={event.id}>
-													<TableCell title={event.id}>
-														<Link to="/events/$id" params={{ id: event.id }}>
-															{shortId(event.id)}
+													<TableCell>
+														<Link
+															to="/events/$id"
+															params={{ id: event.id }}
+															className="domain-row-link"
+															title={`Open ${event.id}`}
+														>
+															<span className="domain-row-link__id">
+																{shortId(event.id)}
+															</span>
 														</Link>
 													</TableCell>
 													<TableCell className="domain-cell--muted">
@@ -227,11 +224,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									<Badge variant="secondary">{transactions.length}</Badge>
 								</h2>
 								{transactions.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No transactions settled this intent.
 									</p>
 								) : (
-									<Table className="domain-rows__table">
+									<Table className="domain-related-table">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Transaction</TableHead>
@@ -246,12 +243,16 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										<TableBody>
 											{transactions.map((txn) => (
 												<TableRow key={txn.id}>
-													<TableCell title={txn.id}>
+													<TableCell>
 														<Link
 															to="/transactions/$id"
 															params={{ id: txn.id }}
+															className="domain-row-link"
+															title={`Open ${txn.id}`}
 														>
-															{shortId(txn.id)}
+															<span className="domain-row-link__id">
+																{shortId(txn.id)}
+															</span>
 														</Link>
 													</TableCell>
 													<TableCell className="domain-cell--muted">
@@ -285,11 +286,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									<Badge variant="secondary">{refunds.length}</Badge>
 								</h2>
 								{refunds.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No refunds against this intent.
 									</p>
 								) : (
-									<Table className="domain-rows__table">
+									<Table className="domain-related-table">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Refund</TableHead>

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { transformerNotationWordHighlight } from "@shikijs/transformers";
 import { withPwa } from "@vite-pwa/vitepress";
 import { extendConfig } from "@voidzero-dev/vitepress-theme/config";
@@ -38,6 +40,9 @@ export default () => {
 					"**/guide/examples/*",
 					"**/guide/cli-generated.md",
 					"AGENTS.md",
+					// internal agent working documents - raw html snippets in them
+					// break the vue template compiler (see CI docs#build failures)
+					"superpowers/**",
 				],
 				locales: {
 					root: {
@@ -51,13 +56,13 @@ export default () => {
 					},
 				},
 				head: [
-					["meta", { name: "theme-color", content: "#22FF84" }],
+					["meta", { name: "theme-color", content: "#FF5800" }],
 					["link", { rel: "icon", href: "/favicon.ico", sizes: "48x48" }],
 					[
 						"link",
 						{
 							rel: "icon",
-							href: "/logo-without-border.svg",
+							href: "/logo-mark.svg",
 							type: "image/svg+xml",
 						},
 					],
@@ -96,7 +101,10 @@ export default () => {
 						`<link rel="stylesheet" crossorigin="anonymous" href="${font}" />`,
 					],
 					["link", { rel: "me", href: "https://m.webtoo.ls/@vitest" }],
-					["link", { rel: "mask-icon", href: "/logo.svg", color: "#ffffff" }],
+					[
+						"link",
+						{ rel: "mask-icon", href: "/logo-mark.svg", color: "#FF5800" },
+					],
 					[
 						"link",
 						{
@@ -108,6 +116,19 @@ export default () => {
 				],
 				lastUpdated: true,
 				vite: {
+					// LAN_HTTPS=1 vitepress dev -> serves https on all interfaces
+					// (self-signed cert in .vitepress/https-dev, gitignored)
+					...(process.env.LAN_HTTPS
+						? {
+								server: {
+									host: true,
+									https: {
+										key: readFileSync(".vitepress/https-dev/key.pem"),
+										cert: readFileSync(".vitepress/https-dev/cert.pem"),
+									},
+								},
+							}
+						: {}),
 					plugins: [
 						groupIconVitePlugin({
 							customIcon: {
@@ -144,7 +165,7 @@ export default () => {
 				},
 				themeConfig: {
 					variant: "vitest",
-					logo: "/logo.svg",
+					logo: "/logo-mark.svg",
 
 					editLink: {
 						pattern:
@@ -187,7 +208,7 @@ export default () => {
 						copyright: `© ${new Date().getFullYear()} VoidZero Inc. and Vitest contributors.`,
 						nav: [
 							{
-								title: "Vitest",
+								title: "SENLY",
 								items: [
 									{ text: "Guides", link: "/guide/" },
 									{ text: "API", link: "/api/test" },
