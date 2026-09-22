@@ -89,7 +89,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 	const to = page * search.limit + rows.length;
 
 	const openIntent = (id: string): void => {
-		void navigate({ to: "/payment-intents/$id", params: { id } });
+		// Return to this exact filtered page from the detail.
+		void navigate({
+			to: "/payment-intents/$id",
+			params: { id },
+			state: { from: "list" },
+		});
 	};
 
 	const onRowKeyDown = (

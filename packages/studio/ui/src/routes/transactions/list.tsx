@@ -94,7 +94,12 @@ export const TransactionsListPage = (): ReactElement => {
 	const to = page * search.limit + rows.length;
 
 	const openTransaction = (id: string): void => {
-		void navigate({ to: "/transactions/$id", params: { id } });
+		// Return to this exact filtered page from the detail.
+		void navigate({
+			to: "/transactions/$id",
+			params: { id },
+			state: { from: "list" },
+		});
 	};
 
 	const onRowKeyDown = (
