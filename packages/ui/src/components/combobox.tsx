@@ -53,7 +53,10 @@ const ComboboxContent = forwardRef<HTMLDivElement, ComboboxContentProps>(
 	) {
 		return (
 			<ComboboxPrimitive.Portal>
-				<ComboboxPrimitive.Positioner sideOffset={sideOffset}>
+				<ComboboxPrimitive.Positioner
+					className="senly-select__positioner"
+					sideOffset={sideOffset}
+				>
 					<ComboboxPrimitive.Popup
 						ref={ref}
 						data-slot="combobox-content"

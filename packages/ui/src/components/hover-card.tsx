@@ -43,6 +43,7 @@ const HoverCardContent = forwardRef<HTMLDivElement, HoverCardContentProps>(
 		return (
 			<PreviewCardPrimitive.Portal>
 				<PreviewCardPrimitive.Positioner
+					className="senly-popover__positioner"
 					side={side}
 					align={align}
 					sideOffset={sideOffset}

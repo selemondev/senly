@@ -1,4 +1,5 @@
 import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import {
@@ -9,12 +10,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
-import {
-	getRouteApi,
-	Link,
-	useLocation,
-	useRouter,
-} from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -27,6 +23,7 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { useTransaction } from "../../lib/queries";
+import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -65,17 +62,32 @@ const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
 /** The last eight characters of a group id: enough to tell groups apart. */
 const shortId = (id: string): string => id.slice(-8);
 
-/** A labelled field in the Details card; `—` when the value is absent. */
+/**
+ * A labelled field in the Details card; `—` when the value is absent. An
+ * `id` field is an identifier: mono, one line, cut with an ellipsis and
+ * whole in its title.
+ */
 const Field = ({
 	label,
+	id,
 	children,
 }: {
 	label: string;
+	id?: string | null;
 	children: ReactNode;
 }): ReactElement => (
 	<div className="domain-field">
 		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
+		<span
+			className={
+				typeof id === "string" && id !== ""
+					? "domain-field__value domain-field__value--mono domain-field__value--truncate"
+					: "domain-field__value"
+			}
+			title={id ?? undefined}
+		>
+			{children}
+		</span>
 	</div>
 );
 
@@ -84,8 +96,7 @@ export const TransactionDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const detail = useTransaction(client, id);
 	const { copied, copy } = useCopy();
-	const router = useRouter();
-	const location = useLocation();
+	const backToList = useBackToList();
 
 	return (
 		<div className="domain-detail">
@@ -94,21 +105,7 @@ export const TransactionDetailPage = (): ReactElement => {
 					to="/transactions"
 					search={initialTransactionsSearch}
 					className="domain-detail__back"
-					onClick={(event) => {
-						if (
-							event.defaultPrevented ||
-							event.button !== 0 ||
-							event.metaKey ||
-							event.ctrlKey ||
-							event.shiftKey ||
-							event.altKey ||
-							location.state.from !== "list" ||
-							!router.history.canGoBack()
-						)
-							return;
-						event.preventDefault();
-						router.history.back();
-					}}
+					onClick={backToList}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Transactions
@@ -131,9 +128,9 @@ export const TransactionDetailPage = (): ReactElement => {
 					return (
 						<>
 							<div className="domain-detail__title">
-								<span className="domain-detail__amount">
+								<h1 className="domain-detail__amount">
 									{formatMoney(transaction.amount, transaction.currency)}
-								</span>
+								</h1>
 								<Badge variant="secondary" className="domain-status">
 									{transaction.type}
 								</Badge>
@@ -144,30 +141,33 @@ export const TransactionDetailPage = (): ReactElement => {
 								>
 									{transaction.status}
 								</Badge>
-								<button
-									type="button"
+								<Button
+									variant="secondary"
+									size="xs"
 									className="domain-idchip"
+									title={transaction.id}
 									aria-label="Copy transaction id"
 									onClick={() => copy(transaction.id)}
 								>
-									<code>{transaction.id}</code>
+									<code className="domain-idchip__value">{transaction.id}</code>
 									{copied ? (
 										<Check size={12} aria-hidden="true" />
 									) : (
 										<Copy size={12} aria-hidden="true" />
 									)}
-								</button>
+								</Button>
 							</div>
 
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
 									<Field label="Provider">{transaction.provider}</Field>
-									<Field label="Customer">
+									<Field label="Customer" id={transaction.customerId}>
 										{transaction.customerId === null ? (
 											"—"
 										) : (
 											<Link
+												className="domain-field__link"
 												to="/customers/$id"
 												params={{ id: transaction.customerId }}
 											>
@@ -175,15 +175,22 @@ export const TransactionDetailPage = (): ReactElement => {
 											</Link>
 										)}
 									</Field>
-									<Field label="Payment intent">
+									<Field
+										label="Payment intent"
+										id={transaction.paymentIntentId}
+									>
 										<Link
+											className="domain-field__link"
 											to="/payment-intents/$id"
 											params={{ id: transaction.paymentIntentId }}
 										>
 											{transaction.paymentIntentId}
 										</Link>
 									</Field>
-									<Field label="Provider reference">
+									<Field
+										label="Provider reference"
+										id={transaction.providerReference}
+									>
 										{orDash(transaction.providerReference)}
 									</Field>
 									<Field label="Description">
@@ -212,7 +219,7 @@ export const TransactionDetailPage = (): ReactElement => {
 									<Badge variant="secondary">{ledger.length}</Badge>
 								</h2>
 								{groups.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No ledger entries recorded for this transaction.
 									</p>
 								) : (
@@ -240,7 +247,7 @@ export const TransactionDetailPage = (): ReactElement => {
 													{group.balanced ? "balanced" : "unbalanced"}
 												</Badge>
 											</div>
-											<Table className="domain-rows__table">
+											<Table className="domain-related-table">
 												<TableHeader>
 													<TableRow>
 														<TableHead>Account</TableHead>

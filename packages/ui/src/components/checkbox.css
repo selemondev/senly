@@ -14,8 +14,7 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-primary-foreground, #ffffff);
 	cursor: pointer;
-	outline: none;
-	transition-property: background-color, border-color, box-shadow;
+	transition-property: background-color, border-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -37,18 +36,18 @@
 }
 
 :where(.senly-checkbox:focus-visible) {
-	border-color: var(--senly-color-ring, #ff5800);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(.senly-checkbox:focus-visible) {
+		outline-color: Highlight;
+	}
 }
 
 :where(.senly-checkbox[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
-}
-
-:where(.senly-checkbox[aria-invalid="true"]:focus-visible) {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+	border-color: var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */

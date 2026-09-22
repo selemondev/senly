@@ -9,14 +9,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
-import {
-	getRouteApi,
-	Link,
-	useLocation,
-	useRouter,
-} from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -27,33 +21,15 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { useEvent } from "../../lib/queries";
+import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { initialEventsSearch, objectRefHref } from "./search";
+import { initialEventsSearch, paymentIntentIdOfObjectRef } from "./search";
 
 const route = getRouteApi("/events/$id");
-
-const COPIED_MS = 1600;
-
-/** A one-off id copy button; the domain detail's only interactive chrome. */
-const useCopy = (): {
-	copied: boolean;
-	copy: (value: string) => void;
-} => {
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
-	return { copied, copy };
-};
 
 /** Passthrough JSON the SDK owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -81,8 +57,8 @@ const ObjectRef = ({
 	objectId: string | null;
 }): ReactElement => {
 	if (objectType === null || objectId === null) return <>—</>;
-	const href = objectRefHref(objectType, objectId);
-	if (href === null) {
+	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
+	if (intentId === null) {
 		return (
 			<>
 				{objectType} {objectId}
@@ -90,7 +66,11 @@ const ObjectRef = ({
 		);
 	}
 	return (
-		<Link to="/payment-intents/$id" params={{ id: objectId }}>
+		<Link
+			to="/payment-intents/$id"
+			params={{ id: intentId }}
+			className="domain-field__link"
+		>
 			{objectType} {objectId}
 		</Link>
 	);
@@ -100,9 +80,7 @@ export const EventDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = useEvent(client, id);
-	const { copied, copy } = useCopy();
-	const router = useRouter();
-	const location = useLocation();
+	const backToList = useBackToList();
 
 	return (
 		<div className="domain-detail">
@@ -111,21 +89,7 @@ export const EventDetailPage = (): ReactElement => {
 					to="/events"
 					search={initialEventsSearch}
 					className="domain-detail__back"
-					onClick={(event) => {
-						if (
-							event.defaultPrevented ||
-							event.button !== 0 ||
-							event.metaKey ||
-							event.ctrlKey ||
-							event.shiftKey ||
-							event.altKey ||
-							location.state.from !== "list" ||
-							!router.history.canGoBack()
-						)
-							return;
-						event.preventDefault();
-						router.history.back();
-					}}
+					onClick={backToList}
 				>
 					<ArrowLeft size={14} aria-hidden="true" />
 					Events
@@ -147,20 +111,8 @@ export const EventDetailPage = (): ReactElement => {
 					return (
 						<>
 							<div className="domain-detail__title">
-								<span>{event.type}</span>
-								<button
-									type="button"
-									className="domain-idchip"
-									aria-label="Copy event id"
-									onClick={() => copy(event.id)}
-								>
-									<code>{event.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</button>
+								<h1 className="events-detail__type">{event.type}</h1>
+								<IdChip id={event.id} label="Copy event id" />
 							</div>
 
 							<Card className="domain-card">
@@ -218,11 +170,11 @@ export const EventDetailPage = (): ReactElement => {
 									</Field>
 								</div>
 								{deliveries.length === 0 ? (
-									<p className="domain-empty__body">
+									<p className="domain-panel__empty">
 										No webhook was subscribed to this event.
 									</p>
 								) : (
-									<Table className="domain-rows__table">
+									<Table className="domain-related-table">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Delivery</TableHead>
@@ -236,26 +188,28 @@ export const EventDetailPage = (): ReactElement => {
 										<TableBody>
 											{deliveries.map((delivery) => (
 												<TableRow key={delivery.id}>
-													<TableCell
-														className="domain-rows__id"
-														title={delivery.id}
-													>
+													<TableCell>
 														<Link
 															to="/webhook-deliveries/$id"
 															params={{ id: delivery.id }}
+															className="domain-row-link"
+															title={delivery.id}
 														>
-															{shortId(delivery.id)}
+															<span className="domain-row-link__id">
+																{shortId(delivery.id)}
+															</span>
 														</Link>
 													</TableCell>
-													<TableCell
-														className="domain-rows__id"
-														title={delivery.endpointId}
-													>
+													<TableCell>
 														<Link
 															to="/webhooks/$id"
 															params={{ id: delivery.endpointId }}
+															className="domain-row-link"
+															title={delivery.endpointId}
 														>
-															{shortId(delivery.endpointId)}
+															<span className="domain-row-link__id">
+																{shortId(delivery.endpointId)}
+															</span>
 														</Link>
 													</TableCell>
 													<TableCell>

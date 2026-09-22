@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	DOMAIN_LIST_LIMIT_MAX,
+	paymentIntentIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { EventListQueryInput } from "../../../../src/lanes/domain/contract";
 
@@ -14,10 +15,10 @@ import type { EventListQueryInput } from "../../../../src/lanes/domain/contract"
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
  * the newest page rather than an error boundary. The paging model is the
- * customers list's exactly — the lane forwards the SDK's cursors verbatim and
- * pages id-descending, so `ending_before` walks forward into older events
- * while the way back is the trail of cursors already used, not a reverse
- * cursor. See `routes/customers/search.ts` for the full rationale.
+ * customers list's exactly — newest first, `ending_before` walks forward into
+ * older events (the lane translates the SDK's reversed events cursors to that
+ * shared reading), and the way back is the trail of cursors already used, not
+ * a reverse cursor. See `routes/customers/search.ts` for the full rationale.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -78,17 +79,24 @@ export const eventQueryFromSearch = (
 };
 
 /**
- * Where a runtime event's object ref points, when it points anywhere this
- * studio can show. Only payment intents have a Layer A page in this phase, so
- * a `payment_intent` id with the SDK's own `pi_` prefix links there and every
- * other object ref stays plain text. The prefix guard keeps a malformed ref
- * from composing a link to a page that would only 404.
+ * The payment intent an event's object ref names, as the id the
+ * `/payment-intents/$id` route accepts — or null when the ref points nowhere
+ * this studio can show. Only payment intents have a Layer A page in this
+ * phase, so every other object type stays plain text.
+ *
+ * Senly stores `events.object_id` as the bare uuid (the write path strips
+ * the public prefix) and hands it back that way on every read — the list,
+ * the detail and the runtime frames alike — while the detail route takes
+ * the public `pi_<uuid>`. So the ref is re-prefixed here; one that already
+ * carries `pi_` is taken as is, and anything that does not come out as a
+ * well-formed intent id is refused rather than linked to a page that would
+ * only 404.
  */
-export const objectRefHref = (
+export const paymentIntentIdOfObjectRef = (
 	objectType: string,
 	objectId: string | null,
 ): string | null => {
 	if (objectType !== "payment_intent" || objectId === null) return null;
-	if (!objectId.startsWith("pi_")) return null;
-	return `/payment-intents/${objectId}`;
+	const id = objectId.startsWith("pi_") ? objectId : `pi_${objectId}`;
+	return paymentIntentIdSchema.safeParse(id).success ? id : null;
 };

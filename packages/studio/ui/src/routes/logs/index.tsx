@@ -21,13 +21,25 @@ import type { StreamState } from "../../lib/queries";
 
 import "../domain.css";
 import "./logs.css";
-import { levelTone, LOG_LEVELS, logRowFrom, logsSearchSchema } from "./view";
-import type { LogsSearch } from "./view";
+import {
+	activeFilters,
+	levelTone,
+	LOG_LEVELS,
+	logRowFrom,
+	logsSearchSchema,
+} from "./view";
+import type { LogRow, LogsSearch } from "./view";
 
 const route = getRouteApi("/logs");
 
 /** The level filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
+
+/** What the level trigger shows for each value; the raw value is not a label. */
+const LEVEL_ITEMS = {
+	[ALL]: "All levels",
+	...Object.fromEntries(LOG_LEVELS.map((level) => [level, level])),
+} satisfies Record<string, string>;
 
 /** The debounce a filter box waits out before it re-cuts the stream. */
 const FILTER_DEBOUNCE_MS = 250;
@@ -35,12 +47,18 @@ const FILTER_DEBOUNCE_MS = 250;
 /** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
 
-/** The chip's word and tone for each connection state. */
-const CHIP: Record<StreamState, { label: string; tone: string }> = {
-	connecting: { label: "Connecting", tone: "connecting" },
-	open: { label: "Live", tone: "open" },
-	reconnecting: { label: "Reconnecting", tone: "reconnecting" },
+/** The state's word beside the live dot for each connection state. */
+const STATE_LABEL: Record<StreamState, string> = {
+	connecting: "Connecting",
+	open: "Live",
+	reconnecting: "Reconnecting",
 };
+
+/** The action and its outcome as one cell, or `null` when the record has neither. */
+const actionText = (row: LogRow): string | null =>
+	[row.action, row.outcome]
+		.filter((part): part is string => part !== null)
+		.join(" · ") || null;
 
 /**
  * A filter box whose keystrokes stay local and responsive while the URL write
@@ -80,6 +98,8 @@ const FilterInput = ({
 			value={text}
 			placeholder={label}
 			aria-label={label}
+			spellCheck={false}
+			autoComplete="off"
 			onChange={(event) => setText(event.target.value)}
 		/>
 	);
@@ -93,17 +113,13 @@ export const LogsPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// The query rides `useLogStream` by identity: a new object is a new stream,
-	// so only the three server-side facets belong in it — `live` toggles the
-	// stream on and off, it does not re-cut it.
-	const query = useMemo<LogStreamQueryInput>(
-		() => ({
-			level: search.level,
-			domain: search.domain,
-			outcome: search.outcome,
-		}),
-		[search.level, search.domain, search.outcome],
-	);
+	// Only the three server-side facets cut the stream: a changed facet is a
+	// new tail, while `live` switches this one off and on without re-cutting it.
+	const query: LogStreamQueryInput = {
+		level: search.level,
+		domain: search.domain,
+		outcome: search.outcome,
+	};
 
 	const { state, rows, retry } = useLogStream(query, search.live);
 	const view = useMemo(() => rows.map(logRowFrom), [rows]);
@@ -133,7 +149,11 @@ export const LogsPage = (): ReactElement => {
 		setPinned(true);
 	};
 
-	const chip = CHIP[state];
+	const stateLabel = search.live ? STATE_LABEL[state] : "Paused";
+	const filters = activeFilters(search);
+	const clearFilters = (): void => {
+		setSearch({ level: undefined, domain: undefined, outcome: undefined });
+	};
 
 	return (
 		<div className="domain-list log">
@@ -141,17 +161,14 @@ export const LogsPage = (): ReactElement => {
 				<h1 className="domain-list__title">Logs</h1>
 
 				<div className="log__status">
-					{search.live ? (
-						<span className="log-chip" data-tone={chip.tone} role="status">
-							<span className="log-chip__dot" aria-hidden="true" />
-							{chip.label}
-						</span>
-					) : (
-						<span className="log-chip" data-tone="paused" role="status">
-							<span className="log-chip__dot" aria-hidden="true" />
-							Paused
-						</span>
-					)}
+					<span
+						className="domain-live log__state"
+						data-state={search.live ? state : undefined}
+						role="status"
+					>
+						<span className="domain-live__dot" aria-hidden="true" />
+						{stateLabel}
+					</span>
 					{search.live && state === "reconnecting" ? (
 						<Button variant="outline" size="sm" onClick={() => retry()}>
 							<RotateCw size={13} aria-hidden="true" />
@@ -163,6 +180,7 @@ export const LogsPage = (): ReactElement => {
 
 			<div className="log__filters">
 				<Select
+					items={LEVEL_ITEMS}
 					value={search.level ?? ALL}
 					onValueChange={(next: unknown) => {
 						const value = String(next);
@@ -203,7 +221,6 @@ export const LogsPage = (): ReactElement => {
 
 				<Button
 					variant={search.live ? "default" : "outline"}
-					size="sm"
 					className="log__live"
 					aria-pressed={search.live}
 					onClick={() => setSearch({ live: !search.live })}
@@ -221,12 +238,25 @@ export const LogsPage = (): ReactElement => {
 				<div className="log__scroll" ref={scrollRef} onScroll={onScroll}>
 					{view.length === 0 ? (
 						<div className="domain-empty">
-							<p className="domain-empty__title">No log lines yet</p>
-							<p className="domain-empty__body">
-								{search.live
-									? "Lines appear here as your app logs them."
-									: "The tail is paused. Turn Live on to stream lines."}
+							<p className="domain-empty__title">
+								{filters === null
+									? "No log lines yet"
+									: "No log lines match these filters"}
 							</p>
+							<p className="domain-empty__body">
+								{filters === null
+									? search.live
+										? "Lines appear here as your app logs them."
+										: "The tail is paused. Turn Live on to stream lines."
+									: search.live
+										? `Filtered to ${filters}.`
+										: `Filtered to ${filters}. The tail is paused.`}
+							</p>
+							{filters === null ? null : (
+								<Button variant="outline" size="sm" onClick={clearFilters}>
+									Clear filters
+								</Button>
+							)}
 						</div>
 					) : (
 						view.map((row, index) => (
@@ -248,13 +278,26 @@ export const LogsPage = (): ReactElement => {
 									>
 										{row.level}
 									</Badge>
-									<span className="log-row__domain">{orDash(row.domain)}</span>
-									<span className="log-row__action">
-										{[row.action, row.outcome]
-											.filter((part): part is string => part !== null)
-											.join(" · ") || "—"}
+									<span className="log-row__facets">
+										<span
+											className="log-row__domain"
+											title={row.domain ?? undefined}
+											translate="no"
+										>
+											{orDash(row.domain)}
+										</span>
+										<span
+											className="log-row__action"
+											title={actionText(row) ?? undefined}
+											translate="no"
+										>
+											{orDash(actionText(row))}
+										</span>
 									</span>
-									<span className="log-row__message">
+									<span
+										className="log-row__message"
+										title={row.message ?? undefined}
+									>
 										{orDash(row.message)}
 									</span>
 								</summary>
