@@ -15,7 +15,7 @@ defineProps<{
 
 <style scoped>
 .course-link {
-	background-color: rgb(34 197 94 / 0.1);
+	background-color: var(--vp-c-brand-soft);
 	padding: 0.75rem 1rem;
 	border-radius: 0.25rem;
 	display: flex;
