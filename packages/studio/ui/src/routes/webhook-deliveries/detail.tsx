@@ -270,7 +270,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 								<h2 className="domain-card__title">Headers</h2>
 								{headers.length === 0 ? (
 									<p className="domain-empty__body">
-										This request carried no headers.
+										No headers were recorded for this delivery.
 									</p>
 								) : (
 									<Table className="domain-rows__table">
