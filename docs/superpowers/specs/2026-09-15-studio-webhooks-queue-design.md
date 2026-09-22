@@ -27,10 +27,13 @@ What actually shipped, verified against the code:
   `useDeliveryList(client, { limit: DOMAIN_LIST_LIMIT_MAX })` with no
   `endpointId` — and cuts to the last 24h client-side via `cutToWindow`.
 - Refetch is debounced 800ms (`TAIL_DEBOUNCE_MS`) off `useEventTail`; the
-  live tail is gated on the tab being on screen.
-- Row columns are Code / Status / Event / Endpoint / Attempts / Sent:
+  live tail is gated on the tab being on screen and on the header's Live
+  toggle (on by default; off pauses the tail and reads "Paused").
+- Row columns are Code / Status / Event / Endpoint / Attempts / Delivered:
   response-code and status badges, event type via `orDash`, host via
   `hostOf`; each row links to `/webhook-deliveries/$id`.
+- Delivered is the success timestamp (`deliveredAt`, stamped only on a 2xx),
+  so it reads `—` until the delivery lands.
 - Empty copy is a split title "No webhook deliveries in the last 24 hours."
   - body "Deliveries appear here as your app emits events."
 - The capped note reads "Showing the most recent 100 deliveries."

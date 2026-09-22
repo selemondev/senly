@@ -42,6 +42,7 @@ describe("customerName", () => {
 describe("statusTone", () => {
 	it("separates settled money from failed money", () => {
 		expect(statusTone("SUCCEEDED")).toBe("positive");
+		expect(statusTone("COMPLETED")).toBe("positive");
 		expect(statusTone("ACTIVE")).toBe("positive");
 		expect(statusTone("PAID")).toBe("positive");
 		expect(statusTone("FAILED")).toBe("negative");

@@ -1,5 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
+import { Input } from "@senly/ui/input";
+import { Label } from "@senly/ui/label";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -115,9 +117,9 @@ const PickerDialog = ({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="studio-palette" showClose={false}>
 				<DialogTitle className="studio-visually-hidden">{title}</DialogTitle>
-				<input
+				<Input
+					spellCheck={false}
 					ref={inputRef}
-					className="studio-palette__input"
 					placeholder={placeholder}
 					value={needle}
 					aria-label={placeholder}
@@ -175,7 +177,9 @@ const PickerDialog = ({
 									onChoose(row);
 								}}
 							>
-								<span className="studio-picker__label">{row.label}</span>
+								<span className="studio-picker__label" translate="no">
+									{row.label}
+								</span>
 								<span className="studio-picker__meta">{row.meta}</span>
 							</button>
 						))
@@ -215,6 +219,8 @@ const SaveDialog = ({
 	// after every keystroke and eats what the reader types (measured: typing
 	// "Nine hundred rows" into that version leaves the field holding "s").
 	const [input, setInput] = useState<HTMLInputElement | null>(null);
+	const fieldId = useId();
+	const hintId = useId();
 
 	// The seed is read through a ref so only *opening* the dialog can set the
 	// field. `suggestion` is derived from the editor's document, which the
@@ -260,24 +266,23 @@ const SaveDialog = ({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="studio-palette" showClose={false}>
-				<DialogTitle className="studio-visually-hidden">
-					Save this query
-				</DialogTitle>
-				<input
+				<DialogTitle>Save this query</DialogTitle>
+				<Label htmlFor={fieldId}>Name</Label>
+				<Input
 					ref={setInput}
-					className="studio-palette__input"
-					placeholder="Name this query"
-					aria-label="Name this query"
+					id={fieldId}
 					maxLength={SAVED_NAME_MAX_CHARS}
 					value={name}
+					aria-describedby={hintId}
+					aria-invalid={note === null ? undefined : true}
 					onChange={(event) => setName(event.target.value)}
 					onKeyDown={(event) => {
 						if (event.key !== "Enter") return;
 						event.preventDefault();
-						if (name.trim() !== "") onSave(name);
+						onSave(name);
 					}}
 				/>
-				<p className="studio-picker__hint">
+				<p className="studio-picker__hint" id={hintId}>
 					{note ?? "A name already in use updates that query."}
 				</p>
 				<div className="studio-picker__actions">
@@ -288,11 +293,10 @@ const SaveDialog = ({
 					>
 						Cancel
 					</Button>
-					<Button
-						size="sm"
-						disabled={name.trim() === ""}
-						onClick={() => onSave(name)}
-					>
+					{/* Never disabled for an empty name: the store refuses it
+					    and the hint above says why, which a greyed button
+					    cannot. */}
+					<Button size="sm" onClick={() => onSave(name)}>
 						Save query
 					</Button>
 				</div>
