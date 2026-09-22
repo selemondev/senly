@@ -604,6 +604,7 @@ const useSystemStream = (
 					if (!cancelled) setState("open");
 				},
 				onFrame: (frame) => {
+					if (cancelled) return;
 					attempt = 0;
 					if (frame.id !== null) lastEventId = frame.id;
 					onFrame(frame);
