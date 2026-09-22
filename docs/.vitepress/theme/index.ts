@@ -1,7 +1,4 @@
-import monoIcon from "@assets/icons/vitest-mono.svg";
-import logoDark from "@assets/logos/vitest-dark.svg";
-import logoLight from "@assets/logos/vitest-light.svg";
-// variant assets: vitest logos/icon, orange footer artwork to match the #FF5800 brand
+// senly variant assets: mark+wordmark headers, brand mark icon, orange footer artwork
 import footerBg from "@assets/rolldown/footer-background.jpg";
 import TwoslashFloatingVue from "@shikijs/vitepress-twoslash/client";
 import { themeContextKey, VoidZeroTheme } from "@voidzero-dev/vitepress-theme";
@@ -15,6 +12,9 @@ import CRoot from "../components/CRoot.vue";
 import Deprecated from "../components/Deprecated.vue";
 import Experimental from "../components/Experimental.vue";
 import Version from "../components/Version.vue";
+import headerDark from "./assets/senly-header-dark.svg";
+import headerLight from "./assets/senly-header-light.svg";
+import mark from "./assets/senly-mark.svg";
 
 import "./styles.css";
 import "@shikijs/vitepress-twoslash/style.css";
@@ -78,11 +78,11 @@ export default {
 	extends: VoidZeroTheme,
 	enhanceApp({ app }) {
 		app.provide(themeContextKey, {
-			logoDark,
-			logoLight,
-			logoAlt: "Vitest",
+			logoDark: headerDark,
+			logoLight: headerLight,
+			logoAlt: "SENLY",
 			footerBg,
-			monoIcon,
+			monoIcon: mark,
 		});
 		app.component("Version", Version);
 		app.component("CRoot", CRoot);
