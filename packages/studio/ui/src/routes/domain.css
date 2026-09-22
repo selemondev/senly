@@ -397,7 +397,13 @@
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background: var(--senly-color-card, #ffffff);
-	font-size: var(--senly-text-sm, 0.75rem);
+	/* The buttons beside this link set 13px text on line-height 1; matching
+	   their metrics keeps every control's glyphs on one rendered baseline —
+	   a 12px/18px box centers a fraction off and shows as a 1px wobble at
+	   fractional zoom, which reads as a misaligned row. The quieter color
+	   still separates the cross-lane link from the in-lane actions. */
+	font-size: var(--senly-text-base, 0.8125rem);
+	line-height: 1;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	text-decoration: none;
 	white-space: nowrap;
