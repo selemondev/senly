@@ -96,7 +96,8 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		event: KeyboardEvent<HTMLTableRowElement>,
 		id: string,
 	): void => {
-		if (event.key !== "Enter") return;
+		// Nested controls own their Enter key.
+		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
 		event.preventDefault();
 		openIntent(id);
 	};
