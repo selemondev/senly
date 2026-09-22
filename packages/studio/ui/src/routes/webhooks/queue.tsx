@@ -105,9 +105,9 @@ const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
 		</span>
 		<span
 			className="webhook-queue__cell webhook-queue__cell--sent"
-			title={row.createdAt}
+			title={row.deliveredAt ?? undefined}
 		>
-			{formatDateTime(row.createdAt)}
+			{formatDateTime(row.deliveredAt)}
 		</span>
 	</Link>
 );
