@@ -2,9 +2,9 @@
 
 @source "./**/*.vue";
 
-/* Vitest */
+/* Senly brand (keeps the vitest variant layout, swaps its green for #FF5800) */
 :root[data-variant="vitest"] {
-	--color-brand: #008039;
+	--color-brand: #ff5800;
 	/* TODO: home page wcag-aa color contrast (remove this once fixed at void0 theme):
    * - why vitest section and texts
    * - vitest, resources, versions and social
@@ -15,14 +15,19 @@
 
 :root.dark:not([data-theme])[data-variant="vitest"],
 :root[data-theme="dark"][data-variant="vitest"] {
-	--color-brand: var(--color-zest);
+	--color-brand: #ff5800;
 }
 
 :root[data-variant="vitest"]:not(.dark):not([data-theme="light"]),
 :root[data-theme="light"][data-variant="vitest"] {
-	--color-brand: #008039;
-	/* TODO: code block (remove this once fixed at void0 theme) */
-	--vp-code-color: #007d38;
+	--color-brand: #ff5800;
+	/* inline code text: darker shade of the brand for WCAG-AA on white (#ff5800 is 3.2:1) */
+	--vp-code-color: #c24300;
+}
+
+/* the variant's primary button artwork is green; use the theme's orange set */
+:root[data-variant="vitest"] .button--primary::before {
+	background-image: url("@assets/rolldown/primary-button-background.jpg");
 }
 
 .highlighted-word {
