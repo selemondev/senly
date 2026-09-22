@@ -185,7 +185,15 @@ export const EventsListPage = (): ReactElement => {
 	const to = page * search.limit + rows.length;
 
 	const openEvent = (id: string): void => {
-		void navigate({ to: "/events/$id", params: { id } });
+		// `state.from` marks this as a list view's navigation, so the detail's
+		// back control can return through history — restoring the exact
+		// filters and page the reader left — instead of the newest default
+		// page a fresh link produces.
+		void navigate({
+			to: "/events/$id",
+			params: { id },
+			state: { from: "list" },
+		});
 	};
 
 	const onRowKeyDown = (
