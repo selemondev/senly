@@ -30,6 +30,12 @@
 	background-image: url("@assets/rolldown/primary-button-background.jpg");
 }
 
+/* the voidzero theme hardcodes a "Brought to you by VoidZero" banner in its
+ * Sponsors component with no prop to disable it - hide it from our side */
+a:has(> img[alt="Brought to you by VoidZero"]) {
+	display: none;
+}
+
 .highlighted-word {
 	background-color: var(--vp-code-line-highlight-color);
 	transition: background-color 0.5s;
