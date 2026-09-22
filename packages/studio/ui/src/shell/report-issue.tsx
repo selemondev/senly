@@ -1,10 +1,10 @@
 import { Button } from "@senly/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Field, FieldLabel } from "@senly/ui/field";
+import { Field, FieldError, FieldLabel } from "@senly/ui/field";
 import { Input } from "@senly/ui/input";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 import { useState } from "react";
 
 import type { Handshake } from "../lib/connector";
@@ -42,22 +42,30 @@ export const ReportIssueDialog = ({
 	onOpenChange,
 	handshake,
 	target,
+	finalFocus,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 	handshake: Handshake;
 	target: string;
+	/** Where focus lands on close: the row that opened it is gone by then. */
+	finalFocus: RefObject<HTMLElement | null>;
 }): ReactElement => {
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
+	// Raised by a submit without a title, cleared by typing one: the button
+	// stays live so pressing it says what is missing instead of doing nothing.
+	const [titleMissing, setTitleMissing] = useState(false);
 
 	const report = diagnostics(handshake, target);
-	// The title is the one field a maintainer cannot reconstruct, so it is
-	// the only one that gates the button.
-	const ready = title.trim().length > 0;
 
 	const submit = () => {
-		if (!ready) return;
+		// The title is the one field a maintainer cannot reconstruct, so it is
+		// the only one a draft needs.
+		if (title.trim().length === 0) {
+			setTitleMissing(true);
+			return;
+		}
 		const body = `${description.trim()}\n\n---\n\n**Diagnostics**\n\n${report}\n`;
 		window.open(issueUrl(title.trim(), body), "_blank", "noopener");
 		onOpenChange(false);
@@ -68,25 +76,33 @@ export const ReportIssueDialog = ({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="studio-report">
-				<DialogTitle className="studio-report__title">
-					Report an issue
-				</DialogTitle>
+			<DialogContent className="studio-report" finalFocus={finalFocus}>
+				<DialogTitle>Report an issue</DialogTitle>
 
-				<Field className="studio-report__field">
+				<Field className="studio-report__field" invalid={titleMissing}>
 					<FieldLabel htmlFor="report-title">Title</FieldLabel>
 					<Input
 						id="report-title"
 						value={title}
 						autoFocus
 						placeholder="Search returns no rows"
-						onChange={(event) => setTitle(event.target.value)}
+						aria-invalid={titleMissing || undefined}
+						aria-describedby={titleMissing ? "report-title-error" : undefined}
+						onChange={(event) => {
+							setTitle(event.target.value);
+							if (event.target.value.trim().length > 0) setTitleMissing(false);
+						}}
 						// Enter submits from a single-line field, the way every
 						// other one-line form on the web behaves.
 						onKeyDown={(event) => {
 							if (event.key === "Enter") submit();
 						}}
 					/>
+					{titleMissing ? (
+						<FieldError id="report-title-error" match>
+							Add a title to open the draft.
+						</FieldError>
+					) : null}
 				</Field>
 
 				<Field className="studio-report__field">
@@ -109,7 +125,7 @@ export const ReportIssueDialog = ({
 
 				<details className="studio-report__diagnostics">
 					<summary>Diagnostics</summary>
-					<pre>{report}</pre>
+					<pre translate="no">{report}</pre>
 				</details>
 
 				<footer className="studio-report__actions">
@@ -122,7 +138,7 @@ export const ReportIssueDialog = ({
 						>
 							Cancel
 						</Button>
-						<Button size="sm" disabled={!ready} onClick={submit}>
+						<Button size="sm" onClick={submit}>
 							Open on GitHub
 						</Button>
 					</span>

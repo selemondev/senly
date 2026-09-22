@@ -16,16 +16,15 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
 import {
 	formatDate,
 	formatMoney,
-	orDash,
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
@@ -58,6 +57,19 @@ const HEADERS = [
 
 /** The status filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
+
+/** What each filter value reads as in the trigger; the raw value is not a label. */
+const STATUS_ITEMS: Record<string, string> = {
+	[ALL]: "All statuses",
+	...Object.fromEntries(
+		paymentIntentStatusSchema.options.map((status) => [status, status]),
+	),
+};
+
+/** The page-size trigger shows the item's label, not the bare number. */
+const PAGE_SIZE_ITEMS = Object.fromEntries(
+	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
+);
 
 export const PaymentIntentsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -97,15 +109,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		});
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		// Nested controls own their Enter key.
-		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
-		event.preventDefault();
-		openIntent(id);
-	};
+	// What the view is narrowed by, named in the empty state that it explains.
+	const filters: string[] = [];
+	if (search.status !== undefined) filters.push(`status ${search.status}`);
+	if (search.customer !== undefined) {
+		filters.push(`customer ${search.customer}`);
+	}
 
 	return (
 		<div className="domain-list">
@@ -114,6 +123,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 				<div className="domain-list__tools">
 					<Select
+						items={STATUS_ITEMS}
 						value={search.status ?? ALL}
 						onValueChange={(next: unknown) => {
 							const value = String(next);
@@ -143,7 +153,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					</Select>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
 						className="domain-list__refresh"
 						aria-label="Refresh"
 						data-busy={list.isFetching}
@@ -157,20 +167,24 @@ export const PaymentIntentsListPage = (): ReactElement => {
 			</div>
 
 			{search.customer === undefined ? null : (
-				<div className="domain-chip-group">
-					<span className="domain-chip">
-						<span className="domain-chip__value">
+				<div className="domain-chip-group domain-chip-group--filter">
+					<Badge
+						variant="outline"
+						className="domain-chip"
+						title={search.customer}
+					>
+						<span className="domain-chip__value" translate="no">
 							customer {search.customer}
 						</span>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Clear customer filter"
-							onClick={() => setSearch({ customer: undefined, ...resetPager })}
-						>
-							<X size={13} aria-hidden="true" />
-						</Button>
-					</span>
+					</Badge>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Clear customer filter"
+						onClick={() => setSearch({ customer: undefined, ...resetPager })}
+					>
+						<X size={13} aria-hidden="true" />
+					</Button>
 				</div>
 			)}
 
@@ -183,7 +197,11 @@ export const PaymentIntentsListPage = (): ReactElement => {
 				/>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
+					<div
+						className="domain-rows"
+						data-busy={list.isFetching}
+						aria-busy={list.isFetching}
+					>
 						<Table className="domain-rows__table">
 							<TableHeader>
 								<TableRow>
@@ -215,11 +233,30 @@ export const PaymentIntentsListPage = (): ReactElement => {
 										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
 												<p className="domain-empty__title">
-													No payment intents match this view
+													{filters.length === 0
+														? "No payment intents yet"
+														: "No payment intents match these filters"}
 												</p>
 												<p className="domain-empty__body">
-													Payment intents appear here as your app creates them.
+													{filters.length === 0
+														? "Payment intents appear here as your app creates them."
+														: `Filtered by ${filters.join(" and ")}.`}
 												</p>
+												{filters.length === 0 ? null : (
+													<Button
+														variant="outline"
+														size="sm"
+														onClick={() =>
+															setSearch({
+																status: undefined,
+																customer: undefined,
+																...resetPager,
+															})
+														}
+													>
+														Clear filters
+													</Button>
+												)}
 											</div>
 										</TableCell>
 									</TableRow>
@@ -228,14 +265,32 @@ export const PaymentIntentsListPage = (): ReactElement => {
 										<TableRow
 											key={intent.id}
 											className="domain-rows__row domain-rows__row--link"
-											role="link"
-											tabIndex={0}
-											aria-label={`Open payment intent ${intent.id}`}
-											onClick={() => openIntent(intent.id)}
-											onKeyDown={(event) => onRowKeyDown(event, intent.id)}
+											// The whole row opens the intent for the pointer; the id
+											// is the real link, so Tab, Enter and Cmd/Ctrl- or
+											// middle-click all behave as they do on any link.
+											onClick={(event) => {
+												if (
+													event.target instanceof Element &&
+													event.target.closest("a") !== null
+												)
+													return;
+												openIntent(intent.id);
+											}}
 										>
-											<TableCell className="domain-rows__id" title={intent.id}>
-												{shortId(intent.id)}
+											<TableCell
+												className="domain-rows__id"
+												title={intent.id}
+												translate="no"
+											>
+												<Link
+													to="/payment-intents/$id"
+													params={{ id: intent.id }}
+													state={{ from: "list" }}
+													className="domain-rows__link"
+													aria-label={`Open payment intent ${intent.id}`}
+												>
+													{shortId(intent.id)}
+												</Link>
 											</TableCell>
 											<TableCell>
 												<Badge
@@ -247,10 +302,13 @@ export const PaymentIntentsListPage = (): ReactElement => {
 												</Badge>
 											</TableCell>
 											<TableCell
-												className="domain-cell--muted"
+												className="domain-rows__id"
 												title={intent.customerId ?? undefined}
+												translate="no"
 											>
-												{orDash(intent.customerId)}
+												{intent.customerId === null
+													? "—"
+													: shortId(intent.customerId)}
 											</TableCell>
 											<TableCell className="domain-cell--amount">
 												{formatMoney(intent.amount, intent.currency)}
@@ -275,11 +333,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
 							<Select
+								items={PAGE_SIZE_ITEMS}
 								value={String(search.limit)}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
@@ -306,7 +365,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
 								onClick={() =>
@@ -321,7 +380,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 							</Button>
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
 								onClick={() =>

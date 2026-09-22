@@ -3,8 +3,8 @@ import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useMemo } from "react";
-import type { ReactElement } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
 import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
@@ -15,6 +15,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { LIVE_STATE_LABEL } from "../events/live-state";
 import { hostOf } from "./search";
 
 /** The queue is a rolling 24h window over every endpoint's deliveries. */
@@ -31,8 +32,19 @@ const SKELETON_ROWS = 8;
 /** The runtime bus carries the whole instance's events; the queue wants all. */
 const ALL_EVENTS = {} as const;
 
-/** The row's columns, in the order a reader scans a delivery. */
-const HEADERS = ["Code", "Status", "Event", "Endpoint", "Attempts", "Sent"];
+/**
+ * The row's columns, in the order a reader scans a delivery. The last is the
+ * success timestamp: the worker stamps `deliveredAt` only on a 2xx, so a
+ * pending, retrying, or failed row honestly reads `—` there.
+ */
+const HEADERS = [
+	"Code",
+	"Status",
+	"Event",
+	"Endpoint",
+	"Attempts",
+	"Delivered",
+];
 
 /**
  * The response code's tone: a 2xx is the delivery landing, a 4xx/5xx is the
@@ -104,7 +116,7 @@ const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
 			{row.attempts}
 		</span>
 		<span
-			className="webhook-queue__cell webhook-queue__cell--sent"
+			className="webhook-queue__cell webhook-queue__cell--delivered"
 			title={row.deliveredAt ?? undefined}
 		>
 			{formatDateTime(row.deliveredAt)}
@@ -117,16 +129,22 @@ const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
  * endpoint, cut to the last 24 hours and refreshed off the runtime-events
  * bus. It reads no endpoint filter — this is the whole instance's feed — and
  * debounce-refetches whenever the bus signals new activity rather than
- * polling. `active` is the tab being on screen; it gates the live tail.
+ * polling. `active` is the tab being on screen; it gates the live tail, and
+ * the reader can pause it too — a feed that moves on its own needs a stop.
+ * `head` is the page's title and tabs, laid out in one row with the tools.
  */
 export const WebhookQueue = ({
 	active = true,
+	head,
 }: {
 	active?: boolean;
+	head: ReactNode;
 }): ReactElement => {
 	const client = useDomainClient();
 	const list = useDeliveryList(client, { limit: DOMAIN_LIST_LIMIT_MAX });
-	const tail = useEventTail(ALL_EVENTS, active);
+	const [paused, setPaused] = useState(false);
+	const live = active && !paused;
+	const tail = useEventTail(ALL_EVENTS, live);
 
 	// The window shifts with each fetch, so it is recomputed from the data
 	// rather than on a wall-clock interval: a refetch is the only thing that
@@ -141,35 +159,49 @@ export const WebhookQueue = ({
 	const latestFrame = tail.events[tail.events.length - 1];
 	const refetch = list.refetch;
 	useEffect(() => {
-		if (!active || latestFrame === undefined) return;
+		if (!live || latestFrame === undefined) return;
 		const timer = window.setTimeout(() => {
 			void refetch();
 		}, TAIL_DEBOUNCE_MS);
 		return () => window.clearTimeout(timer);
-	}, [latestFrame, active, refetch]);
+	}, [latestFrame, live, refetch]);
 
 	return (
 		<>
-			<div className="domain-list__tools">
-				<span
-					className="domain-live"
-					data-state={active ? tail.state : undefined}
-				>
-					<span className="domain-live__dot" aria-hidden="true" />
-					Live
-				</span>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					className="domain-list__refresh"
-					aria-label="Refresh"
-					data-busy={list.isFetching}
-					onClick={() => {
-						void refetch();
-					}}
-				>
-					<RefreshCw size={14} aria-hidden="true" />
-				</Button>
+			<div className="domain-list__head">
+				{head}
+				<div className="domain-list__tools">
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-pressed={!paused}
+						aria-label="Live queue"
+						onClick={() => setPaused((on) => !on)}
+					>
+						<span
+							className="domain-live"
+							data-state={live ? tail.state : undefined}
+						>
+							<span className="domain-live__dot" aria-hidden="true" />
+							Live
+						</span>
+					</Button>
+					<span className="domain-detail__stamp" role="status">
+						{live ? LIVE_STATE_LABEL[tail.state] : "Paused"}
+					</span>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="domain-list__refresh"
+						aria-label="Refresh"
+						data-busy={list.isFetching}
+						onClick={() => {
+							void refetch();
+						}}
+					>
+						<RefreshCw size={14} aria-hidden="true" />
+					</Button>
+				</div>
 			</div>
 
 			{list.error !== null ? (
