@@ -1,5 +1,7 @@
 "use client";
 
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 import { createContext, forwardRef, useContext, useState } from "react";
 
@@ -173,23 +175,30 @@ const SidebarMenuItem = forwardRef<
 
 type SidebarMenuButtonProps = ComponentPropsWithoutRef<"button"> & {
 	isActive?: boolean;
+	/**
+	 * Replaces the `<button>` with another element, Base UI style — e.g.
+	 * `render={<Link to="/customers" />}` for a nav row that is a real link.
+	 */
+	render?: useRender.RenderProp;
 };
 
-const SidebarMenuButton = forwardRef<HTMLButtonElement, SidebarMenuButtonProps>(
-	function SidebarMenuButton(
-		{ className, isActive, type = "button", ...props },
-		ref,
-	) {
-		return (
-			<button
-				ref={ref}
-				type={type}
-				data-slot="sidebar-menu-button"
-				data-active={isActive ? "true" : undefined}
-				className={cn("senly-sidebar__menu-button", className)}
-				{...props}
-			/>
-		);
+const SidebarMenuButton = forwardRef<HTMLElement, SidebarMenuButtonProps>(
+	function SidebarMenuButton({ className, isActive, render, ...props }, ref) {
+		return useRender({
+			defaultTagName: "button",
+			render,
+			ref,
+			props: mergeProps(
+				{
+					// `type` belongs to the default button only, not to a rendered link.
+					type: render ? undefined : "button",
+					className: cn("senly-sidebar__menu-button", className),
+					"data-slot": "sidebar-menu-button",
+					"data-active": isActive ? "true" : undefined,
+				},
+				props,
+			),
+		});
 	},
 );
 

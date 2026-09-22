@@ -4,7 +4,9 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { ConnectorError } from "../lib/connector";
 
 const CommandHint = ({ command }: { command: string }) => (
-	<pre className="studio-state__command">{command}</pre>
+	<pre className="studio-state__command" translate="no">
+		{command}
+	</pre>
 );
 
 export const ConnectorLoading = () => (

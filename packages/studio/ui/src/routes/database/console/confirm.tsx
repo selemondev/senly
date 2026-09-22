@@ -77,7 +77,7 @@ export const WritePreviewList = ({
 						{statement.tables.join(", ")}
 					</span>
 				</div>
-				<pre className="console-confirm__sql">
+				<pre className="console-confirm__sql" translate="no">
 					<code>{statement.sql}</code>
 				</pre>
 			</li>
@@ -107,10 +107,8 @@ export const WriteConfirmSheet = ({
 			}}
 		>
 			<DialogContent className="console-confirm" showClose={false}>
-				<DialogTitle className="senly-dialog__title">
-					Confirm {scope}
-				</DialogTitle>
-				<DialogDescription className="senly-dialog__description">
+				<DialogTitle>Confirm {scope}</DialogTitle>
+				<DialogDescription>
 					Each statement below runs exactly as written, one at a time, with no
 					transaction around it and no undo. This confirmation lasts five
 					minutes.

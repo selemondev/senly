@@ -1,7 +1,7 @@
 /*
  * The confirm sheet: the save dialog's shell (`.senly-dialog` from
  * @senly/ui) with a statement list the save dialog never has. Every colour
- * is a token reference carrying its light default, so the sheet paints in
+ * is a token reference, so the sheet paints in
  * both themes without a second rule set.
  */
 
@@ -10,18 +10,26 @@
 	max-width: 36rem;
 }
 
+/* The list scrolls and the action row under it does not: a long document
+   never pushes Cancel or the confirm off the sheet. 18rem is the cap the
+   error panel's copy of this list already had; the `dvh` term keeps the
+   sheet inside a short window. */
 .console-confirm__statements {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	max-height: min(18rem, calc(100dvh - 18rem));
 	margin: 12px 0 0;
 	padding: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	list-style: none;
 }
 
 .console-confirm__statement {
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-control, 0.375rem);
+	flex: none;
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-control);
 	overflow: hidden;
 }
 
@@ -30,7 +38,7 @@
 	align-items: baseline;
 	gap: 8px;
 	padding: 6px 10px;
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-color-muted);
 }
 
 /*
@@ -39,15 +47,15 @@
  * has in the editor, on a quiet chip.
  */
 .console-confirm__kind {
-	color: var(--senly-code-keyword, #a626a4);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-code-keyword);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 	font-weight: 500;
 }
 
 .console-confirm__tables {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
 	overflow-wrap: anywhere;
 }
 
@@ -60,8 +68,8 @@
 	margin: 0;
 	padding: 8px 10px;
 	overflow-x: auto;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
 .console-confirm__actions {
