@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type {
 	CancelResult,
@@ -714,40 +714,69 @@ export const useEventTail = (
 	enabled: boolean,
 ): { state: StreamState; events: RuntimeEventFrame[]; clear: () => void } => {
 	const { session } = useSession();
-	const [events, setEvents] = useState<RuntimeEventFrame[]>([]);
+	const encodedQuery = encodeEventStreamQuery(query);
+	const clientId = session?.client.id;
+	const baseUrl = session?.client.baseUrl;
+	const token = session?.pairing.token;
+	// A new object with the same wire query/connector is still the same tail.
+	const scope = useMemo(
+		() => ({ clientId, baseUrl, token, query: encodedQuery }),
+		[clientId, baseUrl, token, encodedQuery],
+	);
+	const [buffer, setBuffer] = useState<{
+		scope: typeof scope;
+		events: RuntimeEventFrame[];
+	}>(() => ({ scope, events: [] }));
+	// Reset during render so a changed filter cannot paint the previous tail,
+	// even before effect cleanup runs. Pausing retains this scope's history.
+	if (buffer.scope !== scope) setBuffer({ scope, events: [] });
 
 	// A runtime frame that does not fit the structural schema has nothing a
 	// strip can show: it is dropped rather than rendered half-shaped.
-	const onFrame = useCallback((frame: SseFrame): void => {
-		if (frame.event !== "event") return;
-		const parsed = runtimeEventFrameSchema.safeParse(frame.data);
-		if (!parsed.success) return;
-		setEvents((current) => appendCapped(current, parsed.data, LIVE_EVENTS_MAX));
-	}, []);
+	const onFrame = useCallback(
+		(frame: SseFrame): void => {
+			if (frame.event !== "event") return;
+			const parsed = runtimeEventFrameSchema.safeParse(frame.data);
+			if (!parsed.success) return;
+			setBuffer((current) =>
+				current.scope !== scope
+					? current
+					: {
+							scope,
+							events: appendCapped(
+								current.events,
+								parsed.data,
+								LIVE_EVENTS_MAX,
+							),
+						},
+			);
+		},
+		[scope],
+	);
 
 	const open = useCallback<StreamOpen>(
 		({ signal, onOpen, onFrame: forward }) => {
-			if (session === null) {
+			if (scope.baseUrl === undefined || scope.token === undefined) {
 				throw new Error("studio: the system streams require a paired session");
 			}
 			return openSystemStream({
-				baseUrl: session.client.baseUrl,
-				token: session.pairing.token,
+				baseUrl: scope.baseUrl,
+				token: scope.token,
 				path: EVENTS_STREAM_PATH,
-				query: encodeEventStreamQuery(query),
+				query: scope.query,
 				signal,
 				onOpen,
 				onFrame: forward,
 			});
 		},
-		[query, session],
+		[scope],
 	);
 
 	const { state } = useSystemStream(enabled, open, onFrame);
 
 	const clear = useCallback((): void => {
-		setEvents([]);
+		setBuffer((current) => ({ scope: current.scope, events: [] }));
 	}, []);
 
-	return { state, events, clear };
+	return { state, events: buffer.events, clear };
 };
