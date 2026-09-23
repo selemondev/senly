@@ -89,10 +89,13 @@ export const WriteConfirmSheet = ({
 	confirming,
 	onConfirm,
 	onDismiss,
+	returnFocus,
 }: {
 	confirming: ConfirmingWrite | null;
 	onConfirm: () => void;
 	onDismiss: () => void;
+	/** The element focus returns to on close; the opener is gone by then. */
+	returnFocus: () => HTMLElement | null;
 }): ReactElement => {
 	const count = confirming?.preview.statements.length ?? 0;
 	const scope = count === 1 ? "this write" : `these ${count} writes`;
@@ -106,7 +109,11 @@ export const WriteConfirmSheet = ({
 				if (!open) onDismiss();
 			}}
 		>
-			<DialogContent className="console-confirm" showClose={false}>
+			<DialogContent
+				className="console-confirm"
+				showClose={false}
+				finalFocus={returnFocus}
+			>
 				<DialogTitle>Confirm {scope}</DialogTitle>
 				<DialogDescription>
 					Each statement below runs exactly as written, one at a time, with no

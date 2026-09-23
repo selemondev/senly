@@ -95,20 +95,14 @@ export const levelTone = (
 
 /**
  * The active facet filters as the empty state names them, or `null` when
- * the tail is unfiltered. `level` is a minimum severity, so it reads as a
- * floor — except `error`, which has nothing above it.
+ * the tail is unfiltered. The lane matches `level` exactly (matchesLogFilters
+ * in src/lanes/system/index.ts), so it reads as one level, not a floor.
  */
 export const activeFilters = (
 	search: Pick<LogsSearch, "level" | "domain" | "outcome">,
 ): string | null => {
 	const parts: string[] = [];
-	if (search.level !== undefined) {
-		parts.push(
-			search.level === "error"
-				? "level error"
-				: `level ${search.level} and above`,
-		);
-	}
+	if (search.level !== undefined) parts.push(`level ${search.level}`);
 	if (search.domain !== undefined) parts.push(`domain “${search.domain}”`);
 	if (search.outcome !== undefined) parts.push(`outcome “${search.outcome}”`);
 	return parts.length === 0 ? null : parts.join(", ");
