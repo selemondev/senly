@@ -41,6 +41,7 @@ import { UsersIcon } from "../icons/users";
 import { WalletIcon } from "../icons/wallet";
 import { WebhookIcon } from "../icons/webhook";
 import { ZapIcon } from "../icons/zap";
+import { shortId } from "../lib/domain-format";
 
 /** What every lucide-animated component exposes so a parent can drive it. */
 export type NavIconHandle = {
@@ -86,7 +87,7 @@ export const NAV_GROUPS: NavGroup[] = [
 			{ id: "discounts", label: "Discounts", icon: BadgePercentIcon, phase: 4 },
 			{
 				id: "payment-intents",
-				label: "Payment Intents",
+				label: "Payment intents",
 				icon: CreditCardIcon,
 				to: "/payment-intents",
 			},
@@ -108,7 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
 			},
 			{
 				id: "payment-methods",
-				label: "Payment Methods",
+				label: "Payment methods",
 				icon: WalletIcon,
 				to: "/database/payment_methods",
 			},
@@ -209,12 +210,14 @@ export const activeNavTo = (pathname: string): string | undefined => {
 
 /**
  * The tab title for a path, most specific part first so a row of tabs stays
- * tellable apart when they truncate: `cus_1a2b · Customers · Senly Studio`.
+ * tellable apart when they truncate: `cus_1a2b…9f0c · Customers · Senly Studio`.
  *
  * The section is the nav destination that owns the path (the same match
- * that lights the rail), and whatever path follows it — a record id, a
- * table name — leads. A path no nav item owns falls back to its own first
- * segment, so `/webhook-deliveries/<id>` still names what it is.
+ * that lights the rail), and whatever path follows it leads. Under a domain
+ * section that is a record id, shortened the way the tables show it so the
+ * section name survives the tab's truncation; under the database explorer it
+ * is a table name, kept whole. A path no nav item owns falls back to its own
+ * first segment, so `/webhook-deliveries/<id>` still names what it is.
  */
 export const pageTitle = (pathname: string): string => {
 	const parts: string[] = [];
@@ -222,13 +225,13 @@ export const pageTitle = (pathname: string): string => {
 	const item = routableNavItems().find((entry) => entry.to === to);
 	if (to !== undefined && item !== undefined) {
 		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
-		if (rest !== "") parts.push(rest);
+		if (rest !== "") parts.push(to === "/database" ? rest : shortId(rest));
 		parts.push(item.label);
 	} else {
 		const [section, ...rest] = pathname
 			.split("/")
 			.filter((part) => part !== "");
-		if (rest.length > 0) parts.push(rest.join("/"));
+		if (rest.length > 0) parts.push(shortId(rest.join("/")));
 		if (section !== undefined) {
 			const words = section.replaceAll("-", " ");
 			parts.push(words.charAt(0).toUpperCase() + words.slice(1));

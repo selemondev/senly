@@ -62,7 +62,7 @@ Set Senly custom properties on any ancestor. The values apply only to Senly comp
 }
 ```
 
-The brand accent is `#FF5800`; primary fills use the one-step-deeper `#E04E00` so white text meets WCAG AA. Importing `@senly/ui/tokens.css` also loads Inter Variable (via `@fontsource-variable/inter`).
+The brand accent is `#FF5800`; primary fills use `#D14800`, the lightest step of the brand hue where white text meets WCAG AA 4.5:1, in both themes (hover goes one step deeper to `#BC4100`). Importing `@senly/ui/tokens.css` also loads Inter Variable (via `@fontsource-variable/inter`).
 
 ## Override one component
 

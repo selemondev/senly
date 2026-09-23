@@ -174,11 +174,16 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* A track under the digits, not a fill behind them: a node that spends the
+   whole run put the share in muted ink on a 22% brand wash, 3.28:1 in the
+   light theme. Below the text box, in the row's own padding, no text ever
+   sits on it and the bar can take the solid brand colour. */
 .db-explain__bar {
 	position: absolute;
-	inset: 3px auto 3px 0;
+	inset: auto auto -3px 0;
+	height: 2px;
 	border-radius: var(--senly-radius-small);
-	background: color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
+	background: var(--senly-color-brand);
 }
 
 .db-explain__ms {

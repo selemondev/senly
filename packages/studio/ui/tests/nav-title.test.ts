@@ -7,9 +7,12 @@ describe("pageTitle", () => {
 		expect(pageTitle("/customers")).toBe("Customers · Senly Studio");
 	});
 
-	it("leads with the record a detail path points at", () => {
+	it("leads with the record a detail path points at, shortened like the tables", () => {
 		expect(pageTitle("/customers/cus_1a2b")).toBe(
 			"cus_1a2b · Customers · Senly Studio",
+		);
+		expect(pageTitle("/events/evt_40081b2c-9d3e-4f5a-8b6c-7d8e9f0a0045")).toBe(
+			"evt_4008…0045 · Events · Senly Studio",
 		);
 	});
 
@@ -21,11 +24,14 @@ describe("pageTitle", () => {
 		expect(pageTitle("/database/customers")).toBe(
 			"customers · Tables · Senly Studio",
 		);
+		expect(pageTitle("/database/webhook_endpoint_deliveries")).toBe(
+			"webhook_endpoint_deliveries · Tables · Senly Studio",
+		);
 	});
 
 	it("falls back to the path's own section when no nav item owns it", () => {
-		expect(pageTitle("/webhook-deliveries/whd_9")).toBe(
-			"whd_9 · Webhook deliveries · Senly Studio",
+		expect(pageTitle("/webhook-deliveries/whd_9c1d2e3f4a5b6c7d")).toBe(
+			"whd_9c1d…6c7d · Webhook deliveries · Senly Studio",
 		);
 	});
 });
