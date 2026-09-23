@@ -66,11 +66,19 @@ export const useCopy = (): [boolean, (value: string) => void] => {
  * incoming one blurs and scales in, so the button never jumps and the change
  * reads as feedback rather than a flicker.
  */
-export const CopyIcon = ({ copied }: { copied: boolean }): ReactElement => (
+export const CopyIcon = ({
+	copied,
+	placement,
+}: {
+	copied: boolean;
+	/** Which edge of its button the icon sits on, for optical padding. */
+	placement?: "inline-start" | "inline-end";
+}): ReactElement => (
 	<AnimatePresence mode="popLayout" initial={false}>
 		<motion.span
 			key={copied ? "copied" : "copy"}
 			className="domain-copy-icon"
+			data-icon={placement}
 			initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 			animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
 			exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
@@ -114,7 +122,7 @@ export const IdChip = ({
 				<code className="domain-idchip__value" translate="no">
 					{id}
 				</code>
-				<CopyIcon copied={copied} />
+				<CopyIcon copied={copied} placement="inline-end" />
 			</Button>
 			<span className="studio-visually-hidden" role="status">
 				{copied ? "Copied" : ""}
