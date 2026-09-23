@@ -15,8 +15,12 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { getRecentLogs, subscribeToLogs } from "@senly/logger/stream";
-import * as z from "zod";
+import {
+	getRecentLogs,
+	normalizeLogRecord,
+	subscribeToLogs,
+} from "@senly/logger/stream";
+import type * as z from "zod";
 
 import {
 	decodeEventStreamQuery,
@@ -77,7 +81,7 @@ export type SystemContext = {
 /**
  * The logger's default stream, reached structurally: `recent` replays the
  * record buffer and `subscribe` follows live. The lane filters itself, on the
- * normalized record ({@link logRecordFrom}), so the source is asked for
+ * normalized record ({@link normalizeLogRecord}), so the source is asked for
  * everything. Typed through the alias so tests inject fakes while the real
  * `@senly/logger/stream` stays the default.
  */
@@ -278,70 +282,6 @@ const lastEventIdFrom = (
 		: query.lastEventId;
 };
 
-/** A text field that reads as absent when it is missing or the wrong shape. */
-const optionalText = z.string().optional().catch(undefined);
-
-/**
- * Where a runtime-event record — the SDK's `emitEvent` — keeps its summary:
- * `domain`, `action` and `outcome` in `event.data`, the message in
- * `requestLogs`. Every part is optional and a wrong shape reads as absent, so
- * any other record parses to nothing to lift instead of failing.
- */
-const nestedSummarySchema = z.object({
-	event: z
-		.object({
-			type: optionalText,
-			data: z
-				.object({
-					domain: optionalText,
-					action: optionalText,
-					outcome: optionalText,
-				})
-				.optional()
-				.catch(undefined),
-		})
-		.optional()
-		.catch(undefined),
-	requestLogs: z
-		.array(z.object({ message: optionalText }).catch({}))
-		.optional()
-		.catch(undefined),
-});
-
-/** The facets a runtime-event record keeps in its event payload. */
-const PAYLOAD_FACETS = ["domain", "action", "outcome"] as const;
-
-/**
- * One log record in the shape the tail renders and the filters match: the
- * summary facets at the top level. A runtime-event record keeps them nested
- * ({@link nestedSummarySchema}), so they are lifted here, once, for display
- * and filter alike. A field the record already carries at the top level wins,
- * the nested originals stay where they are, and a record with nothing to lift
- * is returned as is.
- */
-const logRecordFrom = (
-	record: Record<string, unknown>,
-): Record<string, unknown> => {
-	const nested = nestedSummarySchema.parse(record);
-	const lifted: Record<string, string> = {};
-	let lifts = false;
-	for (const key of PAYLOAD_FACETS) {
-		const value = nested.event?.data?.[key];
-		if (record[key] === undefined && value !== undefined) {
-			lifted[key] = value;
-			lifts = true;
-		}
-	}
-	if (record.message === undefined) {
-		const message = nested.requestLogs?.at(-1)?.message ?? nested.event?.type;
-		if (message !== undefined) {
-			lifted.message = message;
-			lifts = true;
-		}
-	}
-	return lifts ? { ...record, ...lifted } : record;
-};
-
 /** The logs filter, read off the normalized record's top-level facets. */
 const matchesLogFilters = (
 	record: Record<string, unknown>,
@@ -447,13 +387,13 @@ export const createSystemLane = (input: {
 				const replay = replayAfter(
 					source
 						.recent()
-						.map(logRecordFrom)
+						.map(normalizeLogRecord)
 						.filter((record) => matchesLogFilters(record, query)),
 					lastEventIdFrom(request, query),
 				);
 				for (const record of replay) sendRecord(record);
 				return source.subscribe((event) => {
-					const record = logRecordFrom(event);
+					const record = normalizeLogRecord(event);
 					if (matchesLogFilters(record, query)) sendRecord(record);
 				});
 			});
