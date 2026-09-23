@@ -75,7 +75,7 @@ Pass a class through `className`:
 ```css
 .checkout-button {
 	min-height: 2.75rem;
-	padding-inline: 1.25rem;
+	--senly-button-padding-inline: 1.25rem;
 }
 ```
 
@@ -102,6 +102,17 @@ Available variants are `default`, `secondary`, `outline`, `ghost`, `destructive`
 Available sizes are `xs`, `sm`, `default`, `lg`, `icon-xs`, `icon-sm`, `icon`, and `icon-lg`.
 
 Pass `type="submit"` when the button submits a form. Native button properties, events, disabled state, children, and refs pass to the primitive.
+
+Icons inside a button size to it: 12px at `xs`, 14px at `sm`, 16px otherwise. When a button has an icon and a label, mark the icon with the side it sits on, `data-icon="inline-start"` or `data-icon="inline-end"`. That side gets 2px less padding, so the pair looks centred instead of the icon looking pushed away from the edge:
+
+```tsx
+<Button>
+	<Plus aria-hidden="true" data-icon="inline-start" />
+	New project
+</Button>
+```
+
+To change a button's padding, set `--senly-button-padding-inline` rather than `padding-inline`, so a marked icon side follows it.
 
 ## Add a shadcn component
 
