@@ -305,7 +305,7 @@ export const DatabaseTablePage = (): ReactElement => {
 				onOpenChange={(next) => {
 					if (!next) setActiveRow(null);
 				}}
-				table={table}
+				title={table}
 				rowIndex={(page?.offset ?? query.offset) + (activeRow ?? 0)}
 				fields={fields}
 			/>
