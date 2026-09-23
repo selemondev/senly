@@ -75,6 +75,10 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 			// B8 replaces: `/products` is not a registered route until B8, and
 			// the typed Link refuses an unregistered `to`.
 			return null;
+		case "unknown_price":
+			// C9 replaces: `/prices` is not a registered route until C9, and
+			// the typed Link refuses an unregistered `to`.
+			return null;
 		default:
 			return null;
 	}
