@@ -22,7 +22,7 @@ const PaymentMethodIdSchema = publicIdSchema("pm");
 
 const PhoneNumberSchema = z
 	.string()
-	.regex(/^\+254\d{9}$/, "Must be a valid Kenyan phone number");
+	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
 
 const ExternalIdSchema = z
 	.string()
