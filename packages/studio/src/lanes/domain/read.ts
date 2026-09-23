@@ -25,6 +25,7 @@ import {
 	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
 	paymentIntentIdSchema,
+	productIdSchema,
 	transactionIdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
@@ -51,6 +52,11 @@ import type {
 	PaymentIntentList,
 	PaymentIntentListQuery,
 	PaymentIntentSummary,
+	PriceSummary,
+	ProductDetail,
+	ProductList,
+	ProductListQuery,
+	ProductSummary,
 	RefundSummary,
 	TransactionDetail,
 	TransactionList,
@@ -68,6 +74,7 @@ import { StudioDomainError } from "./errors";
 export type CountableModel =
 	| "customers"
 	| "products"
+	| "prices"
 	| "subscriptions"
 	| "invoices"
 	| "payment_intents"
@@ -226,6 +233,51 @@ export type SdkWebhookDeliveryFull = {
 	updated_at: number | null;
 };
 
+/**
+ * A price as the SDK returns it. Timestamps are unix seconds; `type`,
+ * `pricing_model` and `billing_interval` are the Postgres enum labels as
+ * plain strings.
+ */
+export type SdkPrice = {
+	id: string;
+	product_id: string;
+	unit_amount: number | null;
+	currency: string;
+	type: string;
+	pricing_model: string;
+	billing_interval: string | null;
+	billing_interval_count: number | null;
+	active: boolean;
+	archived_at: number | null;
+	created_at: number;
+};
+
+/**
+ * A product as the SDK returns it. Timestamps are unix seconds. The payload
+ * has no `tax`: the SDK's product response omits the column.
+ */
+export type SdkProduct = {
+	id: string;
+	name: string;
+	description: string | null;
+	type: string | null;
+	images: string[];
+	active: boolean;
+	metadata: unknown;
+	marketing_features: Array<{ name: string }> | null;
+	package_dimensions: {
+		height: number;
+		length: number;
+		weight: number;
+		width: number;
+	} | null;
+	shippable: boolean;
+	url: string | null;
+	default_price: SdkPrice | null;
+	created_at: number;
+	updated_at: number | null;
+};
+
 type SdkPaymentIntent = {
 	id: string;
 	status: string;
@@ -300,6 +352,56 @@ export type LedgerEntryRow = {
 	created_at: Date;
 };
 
+/**
+ * A `products` row as the columns hold it: bare uuids and real `Date`s.
+ * Only the columns the search and the detail's `tax` read answer with.
+ *
+ * The adapter cannot supply this type. Senly's generated row types come from
+ * drizzle's `InferSelectModel` over the generated schema, which collapses to
+ * a bare string index signature over untyped columns, so `findMany` is
+ * declared below as returning untyped rows and the lane names what it reads.
+ */
+type ProductRow = {
+	id: string;
+	name: string;
+	description: string | null;
+	type: string | null;
+	images: string[];
+	active: boolean;
+	metadata: unknown;
+	marketing_features: Array<{ name: string }> | null;
+	package_dimensions: SdkProduct["package_dimensions"];
+	shippable: boolean;
+	url: string | null;
+	default_price_id: string | null;
+	tax: number;
+	created_at: Date;
+	updated_at: Date;
+};
+
+/**
+ * A `prices` row as the columns hold it: bare uuids and real `Date`s. Only
+ * the columns the archived-prices read answers with.
+ *
+ * The adapter cannot supply this type. Senly's generated row types come from
+ * drizzle's `InferSelectModel` over the generated schema, which collapses to
+ * a bare string index signature over untyped columns, so `findMany` is
+ * declared below as returning untyped rows and the lane names what it reads.
+ */
+type PriceRow = {
+	id: string;
+	product_id: string;
+	unit_amount: number;
+	currency: string;
+	type: string;
+	model: string;
+	billing_interval: string | null;
+	billing_interval_count: number | null;
+	active: boolean;
+	archived_at: Date | null;
+	created_at: Date;
+};
+
 /** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
@@ -326,6 +428,18 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<LedgerEntryRow>>>;
+		findMany(data: {
+			model: "products";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<ProductRow>>>;
+		findMany(data: {
+			model: "prices";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<PriceRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -405,6 +519,15 @@ export type DomainContext = {
 		findWebhookDeliveriesByEvent(
 			eventId: string,
 		): Promise<SdkWebhookDeliveryFull[]>;
+		listProducts(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { active?: boolean },
+		): Promise<SdkList<SdkProduct>>;
+		findProductById(productId: string): Promise<SdkProduct | null>;
+		findPricesByProduct(productId: string): Promise<SdkPrice[]>;
+		findPricesByIds(priceIds: string[]): Promise<SdkPrice[]>;
 	};
 };
 
@@ -609,6 +732,51 @@ export const toLedgerEntry = (row: LedgerEntryRow): LedgerEntry => ({
 	// directly must not carry finer precision than the same fact read
 	// through the SDK.
 	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
+});
+
+/**
+ * The catalog mappers. Enum-typed columns arrive as plain strings that ARE
+ * the Postgres enum labels, so the casts only re-attach the wire's union.
+ */
+export const toPriceSummary = (
+	price: SdkPrice,
+	defaultPriceId: string | null,
+): PriceSummary => ({
+	id: price.id,
+	productId: price.product_id,
+	// The tiered models keep their amounts in tiers; the column's `0` there
+	// is a storage default, not a price, so it must not reach the wire as one.
+	unitAmount:
+		price.pricing_model === "TIERED" || price.pricing_model === "VOLUME"
+			? null
+			: price.unit_amount,
+	currency: price.currency,
+	// SAFETY: a `price_type` enum label; the column constrains membership.
+	type: price.type as PriceSummary["type"],
+	// SAFETY: a `model_type` enum label; the column constrains membership.
+	model: price.pricing_model as PriceSummary["model"],
+	// SAFETY: a `billing_interval_type` label or null, column-constrained.
+	billingInterval: price.billing_interval as PriceSummary["billingInterval"],
+	billingIntervalCount: price.billing_interval_count,
+	active: price.active,
+	archivedAt:
+		price.archived_at === null ? null : isoFromUnix(price.archived_at),
+	isDefault: price.id === defaultPriceId,
+	createdAt: isoFromUnix(price.created_at),
+});
+
+export const toProductSummary = (product: SdkProduct): ProductSummary => ({
+	id: product.id,
+	name: product.name,
+	description: product.description,
+	// SAFETY: a `product_type` enum label or null; the column constrains it.
+	type: product.type as ProductSummary["type"],
+	active: product.active,
+	defaultPrice:
+		product.default_price === null
+			? null
+			: toPriceSummary(product.default_price, product.default_price.id),
+	createdAt: isoFromUnix(product.created_at),
 });
 
 /**
@@ -1309,5 +1477,264 @@ export const readWebhookDeliveryDetail = async (
 		},
 		event: event === null ? null : toEventSummary(event),
 		endpoint: endpoint === null ? null : toEndpointSummary(endpoint),
+	};
+};
+
+// ---------------------------------------------------------------------------
+// The catalog reads. The unsearched list forwards to the SDK like every list
+// above; the searched list and the archived prices are the two reads no
+// typed method serves, so they go through the model-typed adapter and
+// rebuild the SDK's shape from the columns.
+// ---------------------------------------------------------------------------
+
+/** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+export const PRODUCT_ID_PREFIX = "prod_";
+export const PRICE_ID_PREFIX = "price_";
+
+/**
+ * How many archived prices the product detail carries. The count rides
+ * beside them, so the toggle can state the whole history without the body
+ * growing with it.
+ */
+const ARCHIVED_PRICES_LIMIT = 25;
+
+/**
+ * A `Date` column to unix seconds, truncated as the SDK truncates its own
+ * payloads: one fact must not carry a different timestamp depending on
+ * which path read it.
+ */
+const unixFromDate = (date: Date): number => Math.floor(date.getTime() / 1000);
+
+/** A `products` row in the shape `listProducts` answers. */
+const productFromRow = (
+	row: ProductRow,
+	defaultPrice: SdkPrice | null,
+): SdkProduct => ({
+	id: `${PRODUCT_ID_PREFIX}${row.id}`,
+	name: row.name,
+	description: row.description,
+	type: row.type,
+	images: row.images,
+	active: row.active,
+	metadata: row.metadata,
+	marketing_features: row.marketing_features,
+	package_dimensions: row.package_dimensions,
+	shippable: row.shippable,
+	url: row.url,
+	default_price: defaultPrice,
+	created_at: unixFromDate(row.created_at),
+	updated_at: unixFromDate(row.updated_at),
+});
+
+/** A `prices` row in the shape the SDK's price finders answer. */
+const priceFromRow = (row: PriceRow): SdkPrice => ({
+	id: `${PRICE_ID_PREFIX}${row.id}`,
+	product_id: `${PRODUCT_ID_PREFIX}${row.product_id}`,
+	unit_amount: row.unit_amount,
+	currency: row.currency,
+	type: row.type,
+	pricing_model: row.model,
+	billing_interval: row.billing_interval,
+	billing_interval_count: row.billing_interval_count,
+	active: row.active,
+	archived_at: row.archived_at === null ? null : unixFromDate(row.archived_at),
+	created_at: unixFromDate(row.created_at),
+});
+
+/**
+ * One page of products whose name contains a search term.
+ *
+ * `listProducts` filters on equality only, so this reproduces its contract
+ * the way {@link searchCustomers} reproduces `listCustomers`': soft-deleted
+ * rows excluded, `active` honoured, cursors compared on `id`, `id`
+ * descending, and `hasMore` decided by one match beyond the page. The
+ * default-price join is `listProducts`' own: one price read for the page.
+ */
+const searchProducts = async (
+	ctx: DomainContext,
+	query: ProductListQuery,
+	term: string,
+): Promise<ProductList> => {
+	const lowered = term.toLowerCase();
+	const after =
+		query.startingAfter === undefined
+			? null
+			: query.startingAfter.slice(PRODUCT_ID_PREFIX.length);
+	// Walks down the window as the scan consumes it, in the page's own order.
+	let before =
+		query.endingBefore === undefined
+			? null
+			: query.endingBefore.slice(PRODUCT_ID_PREFIX.length);
+
+	const matched: ProductRow[] = [];
+	for (;;) {
+		const where: DomainWhere[] = [
+			{ field: "deleted", value: false },
+			{ field: "name", value: caseFoldedPattern(term), operator: "contains" },
+		];
+		if (query.active !== undefined) {
+			where.push({ field: "active", value: query.active });
+		}
+		if (after !== null)
+			where.push({ field: "id", value: after, operator: "gt" });
+		if (before !== null) {
+			where.push({ field: "id", value: before, operator: "lt" });
+		}
+
+		const page = await ctx.adapter.findMany({
+			model: "products",
+			where,
+			limit: SEARCH_SCAN_BATCH,
+			sortBy: { field: "id", direction: "desc" },
+		});
+		// SAFETY: these are `products` columns as the Senly schema declares
+		// them — the jsonb columns parsed, the timestamptz columns Dates. The
+		// narrowing is needed only because the SDK's generated row types
+		// erase to untyped columns (see {@link ProductRow}).
+		const rows = page as ProductRow[];
+		for (const row of rows) {
+			if (includesTerm(row.name, lowered)) matched.push(row);
+		}
+
+		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
+		before = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const pageRows = matched.slice(0, query.limit);
+	const defaultIds = pageRows.flatMap((row) =>
+		row.default_price_id === null ? [] : [row.default_price_id],
+	);
+	const defaults =
+		defaultIds.length === 0
+			? []
+			: await ctx.internalAdapter.findPricesByIds(defaultIds);
+	const defaultById = new Map(defaults.map((price) => [price.id, price]));
+
+	return {
+		data: pageRows.map((row) =>
+			toProductSummary(
+				productFromRow(
+					row,
+					row.default_price_id === null
+						? null
+						: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
+								null),
+				),
+			),
+		),
+		hasMore: matched.length > query.limit,
+	};
+};
+
+/**
+ * One page of products. Unsearched, the SDK filters and cursor-walks it;
+ * {@link searchProducts} serves the one read `listProducts` cannot.
+ */
+export const readProducts = async (
+	ctx: DomainContext,
+	query: ProductListQuery,
+): Promise<ProductList> => {
+	if (query.search !== undefined) {
+		return searchProducts(ctx, query, query.search);
+	}
+
+	const where = query.active === undefined ? {} : { active: query.active };
+
+	const page = await ctx.internalAdapter.listProducts(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map(toProductSummary),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One product with its prices and timeline.
+ *
+ * `findPricesByProduct` leaves archived prices out, so they come from the
+ * model-typed adapter: `archived_at` after the epoch is true for every
+ * archived stamp and false for null, which needs no new operator.
+ */
+export const readProductDetail = async (
+	ctx: DomainContext,
+	productId: string,
+): Promise<ProductDetail> => {
+	if (!productIdSchema.safeParse(productId).success) {
+		throw new StudioDomainError(
+			"unknown_product",
+			`"${productId}" is not a product id.`,
+		);
+	}
+
+	const physicalId = productId.slice(PRODUCT_ID_PREFIX.length);
+	const product = await ctx.internalAdapter.findProductById(physicalId);
+	if (product === null) {
+		throw new StudioDomainError(
+			"unknown_product",
+			`no product "${productId}" on this instance.`,
+		);
+	}
+
+	const archivedWhere: DomainWhere[] = [
+		{ field: "product_id", value: physicalId },
+		{ field: "archived_at", value: new Date(0), operator: "gt" },
+	];
+	const [prices, archivedRows, archivedPriceCount, events, productRows] =
+		await Promise.all([
+			ctx.internalAdapter.findPricesByProduct(physicalId),
+			ctx.adapter.findMany({
+				model: "prices",
+				where: archivedWhere,
+				limit: ARCHIVED_PRICES_LIMIT,
+				sortBy: { field: "id", direction: "desc" },
+			}),
+			ctx.adapter.count({ model: "prices", where: archivedWhere }),
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{ object_type: "product", object_id: physicalId },
+			),
+			// The SDK's product response omits `tax`, so the product's own row
+			// is the only place the details card can read it from.
+			ctx.adapter.findMany({
+				model: "products",
+				where: [{ field: "id", value: physicalId }],
+				limit: 1,
+			}),
+		]);
+
+	const defaultPriceId = product.default_price?.id ?? null;
+	return {
+		product: {
+			...toProductSummary(product),
+			images: product.images,
+			url: product.url,
+			shippable: product.shippable,
+			packageDimensions: product.package_dimensions,
+			tax: productRows[0]?.tax ?? null,
+			marketingFeatures: product.marketing_features ?? [],
+			metadata: product.metadata,
+			updatedAt:
+				product.updated_at === null ? null : isoFromUnix(product.updated_at),
+		},
+		// The unpaged finder returns storage order; newest first, as the
+		// archived read and every related list here is served.
+		prices: [...prices]
+			.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+			.map((price) => toPriceSummary(price, defaultPriceId)),
+		// SAFETY: `prices` columns as the Senly schema declares them; the
+		// narrowing only re-attaches what the generated row types erase (see
+		// {@link PriceRow}).
+		archivedPrices: (archivedRows as PriceRow[]).map((row) =>
+			toPriceSummary(priceFromRow(row), defaultPriceId),
+		),
+		archivedPriceCount,
+		events: events.data.map(toEventSummary),
 	};
 };
