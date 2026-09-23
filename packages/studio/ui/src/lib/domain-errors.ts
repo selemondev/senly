@@ -35,6 +35,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such webhook delivery",
 		body: "This instance has no webhook delivery with that id; it may have been deleted, or belong to another environment. Check the id, or find the delivery in the webhooks list.",
 	},
+	unknown_product: {
+		title: "No such product",
+		body: "This instance has no product with that id; it may have been deleted, or belong to another environment. Check the id, or find the product in the list.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
