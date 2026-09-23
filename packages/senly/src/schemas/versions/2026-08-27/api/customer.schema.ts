@@ -44,7 +44,7 @@ export const customerCreateSchema = z.object({
 	phone_number: PhoneNumberSchema.optional(),
 	first_name: z.string().min(1, "First name is required").max(50),
 	last_name: z.string().min(1).max(50).optional(),
-	email: z.email("Must be valid email"),
+	email: z.email("Enter a valid email address"),
 	external_id: ExternalIdSchema.optional(),
 	metadata: MetadataSchema.optional(),
 });
@@ -64,7 +64,7 @@ export const customerUpdateSchema = z
 	.object({
 		first_name: z.string().min(1).max(50).optional(),
 		last_name: z.string().min(1).max(50).optional(),
-		email: z.email().optional(),
+		email: z.email("Enter a valid email address").optional(),
 		phone_number: PhoneNumberSchema.optional(),
 		default_payment_method: PaymentMethodIdSchema.optional(),
 		external_id: ExternalIdSchema.nullable().optional(),
@@ -89,7 +89,7 @@ export const customerListSchema = z
 		limit: z.coerce.number().int().positive().max(100).optional(),
 		starting_after: CustomerIdSchema.optional(),
 		ending_before: CustomerIdSchema.optional(),
-		email: z.email().optional(),
+		email: z.email("Enter a valid email address").optional(),
 		phone_number: PhoneNumberSchema.optional(),
 		external_id: ExternalIdSchema.optional(),
 	})
