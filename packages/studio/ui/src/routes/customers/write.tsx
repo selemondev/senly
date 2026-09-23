@@ -10,6 +10,12 @@ import {
 import { Button } from "@senly/ui/button";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+	InputGroupText,
+} from "@senly/ui/input-group";
+import {
 	Sheet,
 	SheetClose,
 	SheetContent,
@@ -305,9 +311,9 @@ const PhoneField = ({
 			invalid={error !== undefined}
 		>
 			<FieldLabel>Phone</FieldLabel>
-			<div className="customer-sheet__phone">
-				<span className="customer-sheet__phone-prefix">{PHONE_PREFIX}</span>
+			<InputGroup>
 				<FieldControl
+					render={<InputGroupInput />}
 					type="tel"
 					inputMode="numeric"
 					value={digits}
@@ -319,7 +325,10 @@ const PhoneField = ({
 						onChange("phone_number", phoneValue(event.target.value))
 					}
 				/>
-			</div>
+				<InputGroupAddon>
+					<InputGroupText>{PHONE_PREFIX}</InputGroupText>
+				</InputGroupAddon>
+			</InputGroup>
 			<FieldError match={error !== undefined}>{error}</FieldError>
 		</Field>
 	);
