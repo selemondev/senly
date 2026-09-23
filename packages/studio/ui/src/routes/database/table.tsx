@@ -259,9 +259,8 @@ export const DatabaseTablePage = (): ReactElement => {
 							onRetry={() => {
 								void rows.refetch();
 							}}
-						>
-							{query.filters.length === 0 ? null : (
-								<div className="db-error__actions">
+							actions={
+								query.filters.length === 0 ? undefined : (
 									<Button
 										variant="outline"
 										size="sm"
@@ -269,9 +268,9 @@ export const DatabaseTablePage = (): ReactElement => {
 									>
 										Clear filters
 									</Button>
-								</div>
-							)}
-						</DatabaseErrorPanel>
+								)
+							}
+						/>
 					) : rows.isPending || !fresh ? (
 						<div className="db-table__skeleton" aria-busy="true">
 							{Array.from({ length: SKELETON_ROWS }, (_, row) => (

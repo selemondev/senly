@@ -78,11 +78,6 @@ const STATUS_ITEMS: Record<string, string> = {
 	),
 };
 
-/** The page-size trigger shows the item's label, not the bare number. */
-const PAGE_SIZE_ITEMS = Object.fromEntries(
-	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
-);
-
 export const TransactionsListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
@@ -397,7 +392,6 @@ export const TransactionsListPage = (): ReactElement => {
 
 						<div className="domain-pager__controls">
 							<Select
-								items={PAGE_SIZE_ITEMS}
 								value={String(search.limit)}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
@@ -411,7 +405,9 @@ export const TransactionsListPage = (): ReactElement => {
 									className="domain-pager__size"
 									aria-label="Transactions per page"
 								>
-									<SelectValue />
+									<SelectValue>
+										{(selected: unknown) => `${String(selected)} per page`}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{PAGE_SIZES.map((size) => (
@@ -427,6 +423,7 @@ export const TransactionsListPage = (): ReactElement => {
 								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: search.trail[search.trail.length - 1],
@@ -442,6 +439,7 @@ export const TransactionsListPage = (): ReactElement => {
 								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: last?.id,
