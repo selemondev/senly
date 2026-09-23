@@ -916,6 +916,17 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no delivery retry under test here");
 				},
 			},
+			products: {
+				create: async () => {
+					throw new Error("no product write under test here");
+				},
+				update: async () => {
+					throw new Error("no product write under test here");
+				},
+				delete: async () => {
+					throw new Error("no product write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
