@@ -7,7 +7,7 @@
 
 .senly-json {
 	display: block;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }

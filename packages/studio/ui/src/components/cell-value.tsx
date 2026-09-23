@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@senly/ui/popover";
 import { Check, Copy } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import type { ReactElement } from "react";
+import type { MouseEvent, ReactElement } from "react";
 
 import type { CellValue } from "../../../src/lanes/database/contract";
 import {
@@ -23,15 +23,30 @@ import { JsonCode } from "./json-code";
 
 import "./cell-value.css";
 
-/** Longer text keeps its full value in `title`, since the cell clips it. */
-const TITLE_THRESHOLD = 40;
+/**
+ * A clipped value keeps its full text in `title`; one that fits gets none, so
+ * a short cell never pops a tooltip. Measured on hover rather than at render
+ * because the clip depends on the column's width, which the user can drag.
+ */
+const titleWhenClipped = (event: MouseEvent<HTMLElement>): void => {
+	const element = event.currentTarget;
+	if (element.scrollWidth > element.clientWidth) {
+		element.title = element.textContent ?? "";
+	} else {
+		element.removeAttribute("title");
+	}
+};
+
 /** A json preview never needs more than one row's worth of characters. */
 const PREVIEW_LIMIT = 200;
 
 const StructuredCell = ({
 	value,
+	blockClass,
 }: {
 	value: CellValue[] | { [key: string]: CellValue };
+	/** `" senly-cell--block"` in a detail view, empty in the grid. */
+	blockClass: string;
 }): ReactElement => {
 	const [copied, setCopied] = useState(false);
 	const compact = JSON.stringify(value);
@@ -47,7 +62,10 @@ const StructuredCell = ({
 				if (!open) setCopied(false);
 			}}
 		>
-			<PopoverTrigger className="senly-cell senly-cell--json" title={compact}>
+			<PopoverTrigger
+				className={`senly-cell senly-cell--json${blockClass}`}
+				title={compact}
+			>
 				{preview}
 			</PopoverTrigger>
 			<PopoverContent className="senly-cell-popover" align="start">
@@ -109,25 +127,43 @@ const StructuredCell = ({
  */
 export type CellValueVariant = "plain" | "reference";
 
+/**
+ * Where the value lives. `cell` clips to one line for the grid's 32px rhythm;
+ * `block` is for a detail view (the row sheet), where the whole value is read,
+ * so it wraps and every form reads from the leading edge.
+ */
+export type CellValueLayout = "cell" | "block";
+
 /** Class list for one scalar cell, in the order the stylesheet expects. */
-const cellClass = (modifiers: string, variant: CellValueVariant): string =>
+const cellClass = (
+	modifiers: string,
+	variant: CellValueVariant,
+	layout: string,
+): string =>
 	variant === "reference"
-		? `senly-cell${modifiers} senly-cell--reference`
-		: `senly-cell${modifiers}`;
+		? `senly-cell${modifiers} senly-cell--reference${layout}`
+		: `senly-cell${modifiers}${layout}`;
 
 export const CellValueView = ({
 	value,
 	dataType,
 	variant = "plain",
+	layout = "cell",
 }: {
 	value: CellValue;
 	/** `null` where the surface has no type for the column; see `DataGridColumn`. */
 	dataType: string | null;
 	variant?: CellValueVariant;
+	layout?: CellValueLayout;
 }): ReactElement => {
+	const block = layout === "block" ? " senly-cell--block" : "";
+
 	if (value === null) {
 		return (
-			<span className="senly-cell senly-cell--null" title="NULL (no value)">
+			<span
+				className={`senly-cell senly-cell--null${block}`}
+				title="NULL (no value)"
+			>
 				NULL
 			</span>
 		);
@@ -135,7 +171,10 @@ export const CellValueView = ({
 
 	if (typeof value === "boolean") {
 		return (
-			<span className={cellClass(" senly-cell--mono", variant)}>
+			<span
+				className={cellClass(" senly-cell--mono", variant, block)}
+				onMouseEnter={titleWhenClipped}
+			>
 				{value ? "true" : "false"}
 			</span>
 		);
@@ -144,7 +183,12 @@ export const CellValueView = ({
 	if (typeof value === "number") {
 		return (
 			<span
-				className={cellClass(" senly-cell--mono senly-cell--numeric", variant)}
+				className={cellClass(
+					" senly-cell--mono senly-cell--numeric",
+					variant,
+					block,
+				)}
+				onMouseEnter={titleWhenClipped}
 			>
 				{String(value)}
 			</span>
@@ -154,7 +198,7 @@ export const CellValueView = ({
 	if (isCellBytes(value)) {
 		return (
 			<span
-				className="senly-cell senly-cell--mono senly-cell--bytes"
+				className={`senly-cell senly-cell--mono senly-cell--bytes${block}`}
 				title={`${value.length} bytes, base64: ${value.$bytes}`}
 			>
 				{`<${value.length} bytes>`}
@@ -162,13 +206,18 @@ export const CellValueView = ({
 		);
 	}
 
-	if (isStructuredCell(value)) return <StructuredCell value={value} />;
+	if (isStructuredCell(value)) {
+		return <StructuredCell value={value} blockClass={block} />;
+	}
 
 	if (dataType !== null && isTimestampType(dataType)) {
 		const formatted = formatTimestamp(value);
 		if (formatted !== null) {
 			return (
-				<span className={cellClass(" senly-cell--mono", variant)} title={value}>
+				<span
+					className={cellClass(" senly-cell--mono", variant, block)}
+					title={value}
+				>
 					{formatted}
 				</span>
 			);
@@ -183,8 +232,9 @@ export const CellValueView = ({
 			className={cellClass(
 				numeric ? " senly-cell--mono senly-cell--numeric" : "",
 				variant,
+				block,
 			)}
-			title={value.length > TITLE_THRESHOLD ? value : undefined}
+			onMouseEnter={titleWhenClipped}
 		>
 			{value}
 		</span>

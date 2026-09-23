@@ -26,8 +26,8 @@
 	--senly-code-keyword: #a626a4;
 	--senly-code-type: #916301;
 	--senly-code-function: #1f60f0;
-	--senly-code-comment: var(--senly-color-muted-foreground, #5f5f6f);
-	--senly-code-punctuation: var(--senly-color-muted-foreground, #5f5f6f);
+	--senly-code-comment: var(--senly-color-muted-foreground);
+	--senly-code-punctuation: var(--senly-color-muted-foreground);
 	--senly-code-selection: rgb(19 19 22 / 14%);
 }
 

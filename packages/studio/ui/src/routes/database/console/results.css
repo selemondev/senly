@@ -20,8 +20,12 @@
 }
 
 /* The stock segmented tabs, inset like the bar below them; a document with
-   more statements than the pane is wide scrolls the strip, not the page. */
+   more statements than the pane is wide scrolls the strip, not the page.
+   Positioned so the tabs' visually hidden name text (absolute, 1px) is
+   contained, and clipped, by this scroller — otherwise it lands on the
+   page past the pane's edge and scrolls the whole document sideways. */
 .db-console__statements {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;

@@ -361,6 +361,7 @@ export const ExplorerToolbar = ({
 							}}
 						>
 							<SelectTrigger
+								size="sm"
 								className="db-toolbar__limit"
 								aria-label="Rows per page"
 							>
@@ -409,6 +410,7 @@ export const ExplorerToolbar = ({
 							aria-label="Previous page"
 							title="Previous page"
 							disabled={!canPrevious}
+							focusableWhenDisabled
 							onClick={onPrevious}
 						>
 							<ChevronLeft aria-hidden="true" />
@@ -420,6 +422,7 @@ export const ExplorerToolbar = ({
 							aria-label="Next page"
 							title="Next page"
 							disabled={!canNext}
+							focusableWhenDisabled
 							onClick={onNext}
 						>
 							<ChevronRight aria-hidden="true" />
@@ -431,8 +434,8 @@ export const ExplorerToolbar = ({
 					variant="ghost"
 					size="icon-sm"
 					className="db-toolbar__icon"
-					aria-label="Refresh rows"
-					title="Refresh"
+					aria-label={view === "data" ? "Refresh rows" : "Refresh structure"}
+					title={view === "data" ? "Refresh rows" : "Refresh structure"}
 					data-busy={isFetching}
 					disabled={isFetching}
 					onClick={onRefresh}
