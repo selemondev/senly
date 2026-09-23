@@ -15,7 +15,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { LIVE_STATE_LABEL } from "../events/live-state";
+import { LiveControl } from "../live-control";
 import { hostOf } from "./search";
 
 /** The queue is a rolling 24h window over every endpoint's deliveries. */
@@ -171,24 +171,12 @@ export const WebhookQueue = ({
 			<div className="domain-list__head">
 				{head}
 				<div className="domain-list__tools">
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-pressed={!paused}
-						aria-label="Live queue"
-						onClick={() => setPaused((on) => !on)}
-					>
-						<span
-							className="domain-live"
-							data-state={live ? tail.state : undefined}
-						>
-							<span className="domain-live__dot" aria-hidden="true" />
-							Live
-						</span>
-					</Button>
-					<span className="domain-detail__stamp" role="status">
-						{live ? LIVE_STATE_LABEL[tail.state] : "Paused"}
-					</span>
+					<LiveControl
+						live={live}
+						state={tail.state}
+						subject="queue"
+						onToggle={() => setPaused((on) => !on)}
+					/>
 					<Button
 						variant="ghost"
 						size="icon-sm"
@@ -222,7 +210,14 @@ export const WebhookQueue = ({
 					<div className="webhook-queue__rows" data-busy={list.isFetching}>
 						<div className="webhook-queue__row webhook-queue__row--head">
 							{HEADERS.map((header) => (
-								<span key={header} className="webhook-queue__cell">
+								<span
+									key={header}
+									className={
+										header === "Attempts"
+											? "webhook-queue__cell webhook-queue__cell--num"
+											: "webhook-queue__cell"
+									}
+								>
 									{header}
 								</span>
 							))}

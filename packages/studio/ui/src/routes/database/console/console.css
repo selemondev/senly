@@ -45,6 +45,12 @@
 	font-size: var(--senly-text-sm);
 }
 
+/* An empty notice is not a flex item: a zero-width slot still wraps to a
+   line of its own when the row is full, and the bar grows by a row gap. */
+.sql-console__notice:empty {
+	display: none;
+}
+
 /*
  * The action slot holds Run or the run's Cancel, never both, and reserves
  * the wider of the two so the swap moves nothing to its right. The button

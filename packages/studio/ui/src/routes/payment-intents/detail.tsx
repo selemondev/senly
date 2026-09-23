@@ -183,7 +183,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 											<TableRow>
 												<TableHead>Event</TableHead>
 												<TableHead>Type</TableHead>
-												<TableHead>Deliveries</TableHead>
+												<TableHead className="domain-cell--amount">
+													Attempts
+												</TableHead>
 												<TableHead>Created</TableHead>
 											</TableRow>
 										</TableHeader>
@@ -205,8 +207,12 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													<TableCell className="domain-cell--muted">
 														{event.type}
 													</TableCell>
-													<TableCell>
-														{event.successfulDeliveries}/{event.deliveryCount}
+													<TableCell
+														className="domain-cell--amount"
+														title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
+													>
+														{event.successfulDeliveries} /{" "}
+														{event.failedDeliveries}
 													</TableCell>
 													<TableCell title={event.createdAt}>
 														{formatDateTime(event.createdAt)}
