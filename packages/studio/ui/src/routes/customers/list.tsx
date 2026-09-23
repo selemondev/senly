@@ -49,11 +49,6 @@ const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
 
-/** The page-size trigger shows the item's label, not the bare number. */
-const PAGE_SIZE_ITEMS = Object.fromEntries(
-	PAGE_SIZES.map((size) => [String(size), `${size} per page`]),
-);
-
 /**
  * The columns are the customer object's own fields, in the order a reader
  * scans them: who they are, how to reach them, what the API calls them, and
@@ -164,7 +159,12 @@ export const CustomersListPage = (): ReactElement => {
 	const to = page * search.limit + rows.length;
 
 	const openCustomer = (id: string): void => {
-		void navigate({ to: "/customers/$id", params: { id } });
+		// Return to this exact filtered page from the detail.
+		void navigate({
+			to: "/customers/$id",
+			params: { id },
+			state: { from: "list" },
+		});
 	};
 
 	return (
@@ -336,6 +336,7 @@ export const CustomersListPage = (): ReactElement => {
 												<Link
 													to="/customers/$id"
 													params={{ id: customer.id }}
+													state={{ from: "list" }}
 													className="domain-rows__link"
 												>
 													{customerName(customer)}
@@ -382,7 +383,6 @@ export const CustomersListPage = (): ReactElement => {
 						<div className="domain-pager__controls">
 							<Select
 								value={String(search.limit)}
-								items={PAGE_SIZE_ITEMS}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
 									// A different page size re-cuts the pages, so the trail of
@@ -399,7 +399,9 @@ export const CustomersListPage = (): ReactElement => {
 									className="domain-pager__size"
 									aria-label="Customers per page"
 								>
-									<SelectValue />
+									<SelectValue>
+										{(selected: unknown) => `${String(selected)} per page`}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{PAGE_SIZES.map((size) => (
@@ -415,6 +417,7 @@ export const CustomersListPage = (): ReactElement => {
 								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										// Pop the hop that led here: the last trail entry is the
@@ -433,6 +436,7 @@ export const CustomersListPage = (): ReactElement => {
 								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: last?.id,

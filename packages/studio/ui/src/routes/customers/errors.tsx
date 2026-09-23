@@ -1,10 +1,80 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { Button } from "@senly/ui/button";
+import { Button, buttonVariants } from "@senly/ui/button";
+import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
+import type { DomainErrorCode } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
+import { initialEventsSearch } from "../events/search";
+import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { initialTransactionsSearch } from "../transactions/search";
+import { initialWebhooksSearch } from "../webhooks/search";
+import { initialCustomersSearch } from "./search";
+
+const LINK_CLASS = buttonVariants({ variant: "outline", size: "sm" });
+
+/**
+ * A record that does not exist will not exist on a second read either, so a
+ * not-found answer offers the list the record would live in instead of a
+ * retry. `null` for every other code: those can pass on their own, and keep
+ * "Try again". A concrete `to` per branch because TanStack derives each
+ * route's search shape from the literal.
+ */
+const backToList = (code: DomainErrorCode | null): ReactNode => {
+	switch (code) {
+		case "unknown_customer":
+			return (
+				<Link
+					to="/customers"
+					search={initialCustomersSearch}
+					className={LINK_CLASS}
+				>
+					Back to customers
+				</Link>
+			);
+		case "unknown_payment_intent":
+			return (
+				<Link
+					to="/payment-intents"
+					search={initialPaymentIntentsSearch}
+					className={LINK_CLASS}
+				>
+					Back to payment intents
+				</Link>
+			);
+		case "unknown_transaction":
+			return (
+				<Link
+					to="/transactions"
+					search={initialTransactionsSearch}
+					className={LINK_CLASS}
+				>
+					Back to transactions
+				</Link>
+			);
+		case "unknown_event":
+			return (
+				<Link to="/events" search={initialEventsSearch} className={LINK_CLASS}>
+					Back to events
+				</Link>
+			);
+		case "unknown_webhook_endpoint":
+		case "unknown_webhook_delivery":
+			return (
+				<Link
+					to="/webhooks"
+					search={initialWebhooksSearch}
+					className={LINK_CLASS}
+				>
+					Back to webhooks
+				</Link>
+			);
+		default:
+			return null;
+	}
+};
 
 export const DomainErrorPanel = ({
 	error,
@@ -17,6 +87,8 @@ export const DomainErrorPanel = ({
 }): ReactElement => {
 	const copy = explainDomainError(error);
 	const code = error instanceof DomainLaneError ? error.code : null;
+	const back = backToList(code);
+	const retry = back === null ? onRetry : undefined;
 
 	return (
 		<Alert variant="destructive" className="domain-error">
@@ -36,12 +108,16 @@ export const DomainErrorPanel = ({
 					<p className="domain-error__detail">{error.message}</p>
 				) : null}
 
-				{onRetry === undefined && children === undefined ? null : (
-					// One row for every way out of this screen: a retry and whatever
-					// the page adds (clearing a search that found nothing to read).
+				{retry === undefined &&
+				back === null &&
+				children === undefined ? null : (
+					// One row for every way out of this screen: a retry (or, for a
+					// record that does not exist, its list) and whatever the page
+					// adds (clearing a search that found nothing to read).
 					<div className="domain-error__actions">
-						{onRetry === undefined ? null : (
-							<Button variant="outline" size="sm" onClick={onRetry}>
+						{back}
+						{retry === undefined ? null : (
+							<Button variant="outline" size="sm" onClick={retry}>
 								Try again
 							</Button>
 						)}
