@@ -122,6 +122,12 @@
 	padding-inline: 0;
 }
 
+/* The sheet's list is its scrollport; reaching its end must not scroll the
+   explorer behind the sheet. */
+.db-tables--sheet .db-tables__scroll {
+	overscroll-behavior: contain;
+}
+
 .db-tables__group + .db-tables__group {
 	margin-top: 10px;
 }
@@ -466,6 +472,7 @@
 	flex-direction: column;
 	max-height: 288px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 .db-toolbar__column {
