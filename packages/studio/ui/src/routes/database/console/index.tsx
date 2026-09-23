@@ -411,7 +411,11 @@ export const SqlConsolePage = (): ReactElement => {
 							aria-busy="true"
 							title="Stop this run on the connector · Esc"
 						>
-							<span className="sql-console__spinner" aria-hidden="true" />
+							<span
+								className="sql-console__spinner"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
 							Cancel
 						</Button>
 					) : (
@@ -429,7 +433,7 @@ export const SqlConsolePage = (): ReactElement => {
 							// pages onto this button.
 							disabled={sql.trim() === ""}
 						>
-							<Play size={14} aria-hidden="true" />
+							<Play size={14} aria-hidden="true" data-icon="inline-start" />
 							Run
 						</Button>
 					)}
@@ -441,7 +445,7 @@ export const SqlConsolePage = (): ReactElement => {
 					onClick={share}
 					disabled={sql.trim() === ""}
 				>
-					<Link2 size={14} aria-hidden="true" />
+					<Link2 size={14} aria-hidden="true" data-icon="inline-start" />
 					Copy link
 				</Button>
 				{/* The run's age lives here rather than inside Cancel: a label
