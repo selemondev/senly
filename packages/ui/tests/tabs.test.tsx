@@ -22,4 +22,22 @@ describe("Tabs", () => {
 		expect(markup).toContain("consumer-class");
 		expect(markup).toContain("Account");
 	});
+
+	// tabs.css paints the selected segment from `[data-active]`; if Base UI
+	// renames the attribute again the selected style silently goes dead.
+	it("marks only the active trigger with the attribute tabs.css targets", () => {
+		const markup = renderToStaticMarkup(
+			<Tabs defaultValue="billing">
+				<TabsList>
+					<TabsTrigger value="account">Account</TabsTrigger>
+					<TabsTrigger value="billing">Billing</TabsTrigger>
+				</TabsList>
+			</Tabs>,
+		);
+		const triggers = markup.match(/<button[^>]*>/g) ?? [];
+
+		expect(triggers).toHaveLength(2);
+		expect(triggers[0]).not.toMatch(/\sdata-active(=|\s|>)/);
+		expect(triggers[1]).toMatch(/\sdata-active(=|\s|>)/);
+	});
 });
