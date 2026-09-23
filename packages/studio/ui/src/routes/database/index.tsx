@@ -38,7 +38,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 							snapshot.data === undefined
 								? ""
 								: ` (${snapshot.data.dialect}${snapshot.data.readOnly ? ", read-only" : ""})`
-						}. Choose one on the left, or press `}
+						}. Choose one from the table list, or press `}
 				{snapshot.isPending ? null : <Kbd>/</Kbd>}
 				{snapshot.isPending ? null : " to filter them."}
 			</p>

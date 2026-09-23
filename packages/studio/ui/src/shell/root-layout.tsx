@@ -237,6 +237,27 @@ export const RootLayout = () => {
 	);
 };
 
+/**
+ * The first stop for the keyboard: past the chrome, straight to the page.
+ * Hidden until focused. It focuses the frame itself rather than following
+ * the fragment: the fragment is where pairing lives.
+ */
+const SkipLink = () => (
+	<a
+		href="#main"
+		className={buttonVariants({
+			variant: "outline",
+			className: "studio-skip-link",
+		})}
+		onClick={(event) => {
+			event.preventDefault();
+			document.getElementById("main")?.focus();
+		}}
+	>
+		Skip to content
+	</a>
+);
+
 /** Chrome for the states where there is no connector identity to show yet. */
 const BareFrame = ({
 	children,
@@ -248,11 +269,12 @@ const BareFrame = ({
 	onToggleTheme: () => void;
 }) => (
 	<div className="studio-bare">
+		<SkipLink />
 		<header className="studio-bare__header">
 			<span className="studio-brand">Senly Studio</span>
 			<ThemeButton theme={theme} onToggle={onToggleTheme} />
 		</header>
-		<main id="main" className="studio-bare__main">
+		<main id="main" tabIndex={-1} className="studio-bare__main">
 			{children}
 		</main>
 		<Toaster />
@@ -487,9 +509,11 @@ const ConnectedShell = ({
 	const mainRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const gearRef = useRef<HTMLButtonElement>(null);
-	// Set when a drawer row is followed, so the closing drawer hands focus to
-	// the page it opened rather than back to the header's trigger.
-	const navigatedFromDrawer = useRef(false);
+	// Where the closing drawer sends focus when it is not simply dismissed:
+	// `main` after a row is followed, so focus lands on the page it opened;
+	// `dialog` when a settings row opens a dialog, which takes focus itself —
+	// handing it back to the header's trigger would pull it out of that dialog.
+	const drawerExit = useRef<"main" | "dialog" | null>(null);
 	const firstPath = useRef(true);
 
 	// A route change names the tab and, after the first load, moves focus to
@@ -621,7 +645,7 @@ const ConnectedShell = ({
 									pathname={location.pathname}
 									onActivate={() => {
 										if (compact && item.to !== undefined) {
-											navigatedFromDrawer.current = true;
+											drawerExit.current = "main";
 										}
 										setDrawerOpen(false);
 									}}
@@ -685,10 +709,12 @@ const ConnectedShell = ({
 					// The drawer steps aside for the dialog: left up, it would sit
 					// undimmed above the dialog's backdrop.
 					onOpenPersonalization={() => {
+						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
 						setPersonalizationOpen(true);
 					}}
 					onOpenReport={() => {
+						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
 						setReportOpen(true);
 					}}
@@ -703,22 +729,7 @@ const ConnectedShell = ({
 
 	return (
 		<ConnectionContext.Provider value={{ client: session.client, handshake }}>
-			{/* The first stop for the keyboard: past the rail, straight to the
-			    page. Hidden until focused. It focuses the frame itself rather
-			    than following the fragment: the fragment is where pairing lives. */}
-			<a
-				href="#main"
-				className={buttonVariants({
-					variant: "outline",
-					className: "studio-skip-link",
-				})}
-				onClick={(event) => {
-					event.preventDefault();
-					mainRef.current?.focus();
-				}}
-			>
-				Skip to content
-			</a>
+			<SkipLink />
 			{/* On a narrow screen the header's trigger drives the drawer, so the
 			    provider hands it the drawer's state instead of the rail's. */}
 			<SidebarProvider
@@ -731,9 +742,15 @@ const ConnectedShell = ({
 							side="left"
 							className="studio-sidebar studio-drawer"
 							finalFocus={() => {
-								if (!navigatedFromDrawer.current) return true;
-								navigatedFromDrawer.current = false;
-								return mainRef.current;
+								const exit = drawerExit.current;
+								drawerExit.current = null;
+								if (exit === null) return true;
+								// Handing Base UI the frame makes it focus the frame's
+								// first tabbable (a page's search box), not the frame.
+								// Focus it here and tell the sheet to leave focus alone.
+								if (exit === "main")
+									mainRef.current?.focus({ preventScroll: true });
+								return false;
 							}}
 						>
 							<SheetTitle className="studio-visually-hidden">

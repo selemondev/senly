@@ -27,6 +27,7 @@ import {
 import { useCustomer } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { encodeFilter, initialTableSearch } from "../database/search";
+import { useBackToList } from "./back-to-list";
 import { useDomainClient } from "./client";
 import { CopyIcon, IdChip, useCopy } from "./copy";
 
@@ -169,6 +170,8 @@ const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 					>
 						{expanded ? "Collapse" : "Expand"}
 					</Button>
+					{/* Same confirmation as IdChip: a stable name, the icon swap as
+					    the visible cue, and an always-mounted status for readers. */}
 					<Button
 						variant="ghost"
 						size="xs"
@@ -176,8 +179,11 @@ const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 						onClick={() => copy(json)}
 					>
 						<CopyIcon copied={copied} />
-						{copied ? "Copied" : "Copy"}
+						Copy
 					</Button>
+					<span className="studio-visually-hidden" role="status">
+						{copied ? "Copied metadata" : ""}
+					</span>
 				</div>
 			</div>
 			<pre className="domain-metadata__json" data-expanded={expanded}>
@@ -255,12 +261,14 @@ export const CustomerDetailPage = (): ReactElement => {
 	const detail = useCustomer(client, id, !deleted);
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
+	const backToList = useBackToList();
 
 	const back = (
 		<Link
 			to="/customers"
 			search={initialCustomersSearch}
 			className="domain-detail__back"
+			onClick={backToList}
 		>
 			<ArrowLeft size={14} aria-hidden="true" />
 			Customers
@@ -355,11 +363,7 @@ export const CustomerDetailPage = (): ReactElement => {
 								}),
 							],
 						}}
-						className={buttonVariants({
-							variant: "outline",
-							size: "sm",
-							className: "domain-detail__database",
-						})}
+						className={buttonVariants({ variant: "outline", size: "sm" })}
 					>
 						Open in database
 						<ExternalLink size={12} aria-hidden="true" />
