@@ -11,7 +11,7 @@ import type {
 import {
 	assembleMetadata,
 	blankToUndefined,
-	canonicalJson,
+	metadataPatch,
 	metadataRows,
 	metadataTrace,
 	NO_SEEDED_KEYS,
@@ -345,10 +345,13 @@ export const productUpdatePatch = (
 			const dimensions = draftDimensions(values.packageDimensions);
 			if (dimensions.state === "empty") {
 				patch.package_dimensions = null;
-			} else if (hasKeys(dimensions.errors)) {
-				errors.packageDimensions = dimensions.errors;
 			} else {
+				// Sent even with a box missing, so the schema's verdict on the
+				// boxes that are filled arrives in the same round as that one.
 				patch.package_dimensions = dimensions.value;
+				if (hasKeys(dimensions.errors)) {
+					errors.packageDimensions = dimensions.errors;
+				}
 			}
 		}
 	}
@@ -361,18 +364,9 @@ export const productUpdatePatch = (
 		patch.marketing_features = features.map((feature) => ({ name: feature }));
 	}
 
-	const seeded: Record<string, string> = Object.fromEntries(
-		shown.metadata.map((row): [string, string] => [row.id, row.key]),
-	);
-	const metadata = assembleMetadata(values.metadata, seeded);
-	if (hasKeys(metadata.rows)) {
-		errors.metadataRows = metadata.rows;
-	} else if (
-		canonicalJson(metadata.map) !==
-		canonicalJson(assembleMetadata(shown.metadata, seeded).map)
-	) {
-		patch.metadata = metadata.map;
-	}
+	const metadata = metadataPatch(shown.metadata, values.metadata);
+	if (metadata.state === "invalid") errors.metadataRows = metadata.rows;
+	else if (metadata.state === "changed") patch.metadata = metadata.map;
 
 	if (defaultChanged(defaultPriceId, chosenDefault)) {
 		patch.default_price = chosenDefault;
