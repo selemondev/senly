@@ -147,7 +147,10 @@ describe("domain client writes", () => {
 	it("keeps a rejected body distinct from a read-only connector", async () => {
 		stubFetch(
 			answer(
-				{ code: "invalid_input", message: "email: Must be valid email" },
+				{
+					code: "invalid_input",
+					message: "email: Enter a valid email address",
+				},
 				400,
 			),
 		);
@@ -172,9 +175,13 @@ describe("explainDomainError", () => {
 		// sentence when it did — which is how a duplicate email arrives.
 		expect(
 			explainDomainError(
-				new DomainLaneError("invalid_input", "email: Must be valid email", 400),
+				new DomainLaneError(
+					"invalid_input",
+					"email: Enter a valid email address",
+					400,
+				),
 			).body,
-		).toBe("email: Must be valid email");
+		).toBe("email: Enter a valid email address");
 		expect(
 			explainDomainError(
 				new DomainLaneError(
