@@ -44,7 +44,7 @@
 	}
 }
 
-:where(.senly-button:active:not(:disabled, [aria-haspopup])) {
+:where(.senly-button:active:not(:disabled, [data-disabled], [aria-haspopup])) {
 	translate: 0 1px;
 }
 
@@ -64,8 +64,8 @@
 
 /* Primary fill: brand fill, white ink, raised. */
 :where(.senly-button--default) {
-	border-color: var(--senly-color-primary-border, #c94600);
-	background-color: var(--senly-color-primary, #e04e00);
+	border-color: var(--senly-color-primary-border, #bc4100);
+	background-color: var(--senly-color-primary, #d14800);
 	color: var(--senly-color-primary-foreground, #ffffff);
 	box-shadow: var(
 		--senly-shadow-raised,
@@ -74,8 +74,8 @@
 	);
 }
 
-:where(.senly-button--default:hover:not(:disabled)) {
-	background-color: var(--senly-color-primary-hover, #c94600);
+:where(.senly-button--default:hover:not(:disabled, [data-disabled])) {
+	background-color: var(--senly-color-primary-hover, #bc4100);
 }
 
 /* Rest control: border, no shadow. */
@@ -86,7 +86,7 @@
 }
 
 :where(
-	.senly-button--outline:hover:not(:disabled),
+	.senly-button--outline:hover:not(:disabled, [data-disabled]),
 	.senly-button--outline[aria-expanded="true"]
 ) {
 	background-color: var(--senly-color-muted, #f0f0f2);
@@ -97,7 +97,7 @@
 	color: var(--senly-color-secondary-foreground, #131316);
 }
 
-:where(.senly-button--secondary:hover:not(:disabled)) {
+:where(.senly-button--secondary:hover:not(:disabled, [data-disabled])) {
 	background-color: var(--senly-color-secondary-hover, #e6e6ea);
 }
 
@@ -106,7 +106,7 @@
 }
 
 :where(
-	.senly-button--ghost:hover:not(:disabled),
+	.senly-button--ghost:hover:not(:disabled, [data-disabled]),
 	.senly-button--ghost[aria-expanded="true"]
 ) {
 	background-color: var(--senly-color-muted, #f0f0f2);
@@ -122,7 +122,7 @@
 	);
 }
 
-:where(.senly-button--destructive:hover:not(:disabled)) {
+:where(.senly-button--destructive:hover:not(:disabled, [data-disabled])) {
 	background-color: var(--senly-color-destructive-hover, #b01d2b);
 }
 
@@ -131,7 +131,7 @@
 	text-underline-offset: 0.25rem;
 }
 
-:where(.senly-button--link:hover:not(:disabled)) {
+:where(.senly-button--link:hover:not(:disabled, [data-disabled])) {
 	text-decoration: underline;
 }
 
@@ -183,11 +183,23 @@
 	padding: 0;
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-button:disabled) {
+/* Disabled: opacity only, never a fill change. `[data-disabled]` covers
+ * `focusableWhenDisabled` buttons, which keep focus and so carry
+ * `aria-disabled` instead of the native `disabled` attribute. */
+:where(.senly-button:disabled, .senly-button[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 	pointer-events: none;
+}
+
+/* A focused disabled button would halve its own ring (2.45:1 on dark), so it
+ * dims its contents instead and keeps the ring at full strength. */
+:where(.senly-button[data-disabled]:focus-visible) {
+	opacity: 1;
+}
+
+:where(.senly-button[data-disabled]:focus-visible > *) {
+	opacity: 0.5;
 }
 
 @media (prefers-reduced-motion: reduce) {
