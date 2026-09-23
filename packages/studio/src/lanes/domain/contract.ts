@@ -19,6 +19,8 @@
 import {
 	customerCreateSchema,
 	customerUpdateSchema,
+	productCreateRequestSchema,
+	productUpdateRequestSchema,
 } from "@senly/core/schemas";
 import * as z from "zod";
 
@@ -61,9 +63,9 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
  * - `unknown_<resource>`: no such payment intent, transaction, event,
- *   webhook endpoint or webhook delivery. A malformed id is the same
- *   verdict — a bad id is not that resource — so neither is distinguished
- *   from a row that is merely missing.
+ *   webhook endpoint, webhook delivery or product. A malformed id is the
+ *   same verdict — a bad id is not that resource — so neither is
+ *   distinguished from a row that is merely missing.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -83,6 +85,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_event",
 	"unknown_webhook_endpoint",
 	"unknown_webhook_delivery",
+	"unknown_product",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1093,6 +1096,217 @@ export const decodeDeliveryListQuery = (
 	});
 };
 
+// ---------------------------------------------------------------------------
+// The catalog: products and the prices they own. Same two wire conventions
+// as everything above; only the resources are new.
+// ---------------------------------------------------------------------------
+
+/**
+ * The catalog's public ids, each {@link customerIdSchema}'s verdict for its
+ * own prefix.
+ */
+export const productIdSchema = z
+	.string()
+	.regex(
+		/^prod_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a product id of the form prod_<uuid>",
+	);
+
+export const priceIdSchema = z
+	.string()
+	.regex(
+		/^price_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a price id of the form price_<uuid>",
+	);
+
+/**
+ * The price enums. Each mirrors a `@senly/shared` enum by value, restated
+ * because studio does not depend on `@senly/shared`.
+ */
+
+/** `Price` in `@senly/shared`: how a price bills. */
+export const priceTypeSchema = z.enum(["ONE_TIME", "RECURRING", "METERED"]);
+export type PriceType = z.infer<typeof priceTypeSchema>;
+
+/** `Model` in `@senly/shared`: how quantity becomes an amount. */
+export const pricingModelSchema = z.enum([
+	"FLAT",
+	"PER_UNIT",
+	"TIERED",
+	"VOLUME",
+	"PACKAGE",
+]);
+export type PricingModel = z.infer<typeof pricingModelSchema>;
+
+/** `BillingInterval` in `@senly/shared`: a recurring price's period. */
+export const billingIntervalSchema = z.enum(["DAY", "WEEK", "MONTH", "YEAR"]);
+export type BillingInterval = z.infer<typeof billingIntervalSchema>;
+
+/**
+ * A price as every price row shows it. `unitAmount` is null for the tiered
+ * models, whose amounts live in their tiers; `billingInterval` and its count
+ * are null for a price that does not recur.
+ */
+export const priceSummarySchema = z.object({
+	id: z.string(),
+	productId: z.string(),
+	unitAmount: z.number().int().nullable(),
+	currency: z.string(),
+	type: priceTypeSchema,
+	model: pricingModelSchema,
+	billingInterval: billingIntervalSchema.nullable(),
+	billingIntervalCount: z.number().int().nullable(),
+	active: z.boolean(),
+	archivedAt: z.string().nullable(),
+	isDefault: z.boolean(),
+	createdAt: z.string(),
+});
+export type PriceSummary = z.infer<typeof priceSummarySchema>;
+
+/**
+ * A product as the list shows it, with its default price inline so the row
+ * can state what the product costs without a second read.
+ */
+export const productSummarySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	description: z.string().nullable(),
+	type: z.enum(["service", "good"]).nullable(),
+	active: z.boolean(),
+	defaultPrice: priceSummarySchema.nullable(),
+	createdAt: z.string(),
+});
+export type ProductSummary = z.infer<typeof productSummarySchema>;
+
+/**
+ * What `GET …/products` answers. `hasMore` is the SDK's own over-fetch-by-one
+ * verdict, as on every list in this module.
+ */
+export const productListSchema = z.object({
+	data: z.array(productSummarySchema),
+	hasMore: z.boolean(),
+});
+export type ProductList = z.infer<typeof productListSchema>;
+
+/**
+ * A product as the detail route answers it: the summary plus every field the
+ * details card shows, metadata as passthrough JSON.
+ */
+export const productFullSchema = productSummarySchema.extend({
+	images: z.array(z.string()),
+	url: z.string().nullable(),
+	shippable: z.boolean().nullable(),
+	packageDimensions: z
+		.object({
+			height: z.number(),
+			length: z.number(),
+			weight: z.number(),
+			width: z.number(),
+		})
+		.nullable(),
+	tax: z.number().nullable(),
+	marketingFeatures: z.array(z.object({ name: z.string() })),
+	metadata: z.unknown(),
+	updatedAt: z.string().nullable(),
+});
+export type ProductFull = z.infer<typeof productFullSchema>;
+
+/**
+ * What `GET …/products/<id>` answers: the product, every price that is not
+ * archived, the newest archived prices with their total beside them (the
+ * "Show archived (N)" toggle needs the count, not the whole history), and
+ * the timeline capped at {@link DETAIL_RELATED_LIMIT}.
+ */
+export const productDetailSchema = z.object({
+	product: productFullSchema,
+	prices: z.array(priceSummarySchema),
+	archivedPrices: z.array(priceSummarySchema),
+	archivedPriceCount: z.number().int(),
+	events: z.array(eventSummarySchema),
+});
+export type ProductDetail = z.infer<typeof productDetailSchema>;
+
+/**
+ * The products list's query — the customer pair plus `active`. `search`
+ * matches the name case-insensitively; its cap keeps a pasted paragraph
+ * from becoming a scan pattern.
+ */
+export const productListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: productIdSchema.optional(),
+		endingBefore: productIdSchema.optional(),
+		active: z.boolean().optional(),
+		search: z.string().trim().min(1).max(100).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type ProductListQuery = z.infer<typeof productListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type ProductListQueryInput = z.input<typeof productListQuerySchema>;
+
+/** Serialize a products list query into the query string it accepts. */
+export const encodeProductListQuery = (
+	query: ProductListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.active !== undefined) params.set("active", String(query.active));
+	if (query.search !== undefined) params.set("search", query.search);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeProductListQuery}. */
+export const decodeProductListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ProductListQuery> => {
+	const limit = params.get("limit");
+	const active = params.get("active");
+	return productListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		active: active === null ? undefined : activeParam(active),
+		search: params.get("search") ?? undefined,
+	});
+};
+
+/**
+ * What a product form may send: the SDK's own request schemas, aliased
+ * rather than narrowed, for {@link customerUpdateInputSchema}'s reason —
+ * the callable parses these very schemas, so a copy could only drift.
+ */
+export const productCreateInputSchema = productCreateRequestSchema;
+export type ProductCreateInput = z.infer<typeof productCreateInputSchema>;
+
+export const productUpdateInputSchema = productUpdateRequestSchema;
+export type ProductUpdateInput = z.infer<typeof productUpdateInputSchema>;
+
+/** What a product delete answers, trimmed as {@link customerDeletedSchema}. */
+export const productDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type ProductDeleted = z.infer<typeof productDeletedSchema>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -1116,5 +1330,11 @@ export const domainOpSchema = z.enum([
 	"webhook_deliveries.list",
 	"webhook_deliveries.get",
 	"webhook_deliveries.retry",
+	"products.list",
+	"products.get",
+	"products.create",
+	"products.update",
+	"products.archive",
+	"products.delete",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;
