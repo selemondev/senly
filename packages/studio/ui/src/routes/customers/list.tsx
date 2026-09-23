@@ -236,7 +236,7 @@ export const CustomersListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<UserPlus size={14} aria-hidden="true" />
+						<UserPlus size={14} aria-hidden="true" data-icon="inline-start" />
 						Create customer
 					</Button>
 				</div>

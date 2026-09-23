@@ -53,7 +53,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 					className="db-blank__action"
 					onClick={panel.toggle}
 				>
-					<PanelLeft aria-hidden="true" />
+					<PanelLeft aria-hidden="true" data-icon="inline-start" />
 					Show table list
 				</Button>
 			) : null}
