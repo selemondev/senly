@@ -71,6 +71,10 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					Back to webhooks
 				</Link>
 			);
+		case "unknown_product":
+			// B5 replaces: `/products` is not a registered route until B5, and
+			// the typed Link refuses an unregistered `to`.
+			return null;
 		default:
 			return null;
 	}
