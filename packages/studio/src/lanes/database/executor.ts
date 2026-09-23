@@ -35,11 +35,15 @@ export type SqlExecutor = {
 	close?(): Promise<void>;
 };
 
-/** What a statement on a pinned connection answers. */
+/**
+ * What a statement on a pinned connection answers, positionally: a row is an
+ * array aligned with `fields`, never an object keyed by name, so two output
+ * columns that share a name keep both values.
+ */
 export type SqlStatementResult = {
-	/** One object per row, keyed by output column name. */
-	rows: Record<string, unknown>[];
-	/** Column names in output order; empty when the driver reports none. */
+	/** One array per row, in `fields` order. */
+	rows: unknown[][];
+	/** Every output column in order, duplicate names included. */
 	fields: readonly { name: string }[];
 	/**
 	 * The command tag's affected-row count for a DML statement, or null when
@@ -122,10 +126,15 @@ export const inheritedTransaction = (): StudioDatabaseError =>
 		"this connection arrived inside a transaction the lane did not open: running here would put the read inside the app's transaction, and ending it would commit or discard work that is not the lane's. Nothing was sent.",
 	);
 
-/** Runs one statement on an already-acquired connection. */
+/**
+ * Runs one statement on an already-acquired connection. `"array"` asks for
+ * positional rows, which only `pg` can build; the default is rows keyed by
+ * output column name, as every driver answers.
+ */
 type RunStatement = (
 	text: string,
 	params: readonly unknown[],
+	rowMode?: "array",
 ) => Promise<QueryRows>;
 
 /** Acquires one connection, runs the callback, always releases. */
@@ -133,8 +142,15 @@ type WithConnection = <T>(
 	run: (statement: RunStatement) => Promise<T>,
 ) => Promise<T>;
 
+/** The config form of `pg`'s `query`: the only one that carries `rowMode`. */
+type PgQuery = {
+	text: string;
+	values: readonly unknown[];
+	rowMode?: "array";
+};
+
 type PgClientLike = {
-	query(text: string, params?: readonly unknown[]): Promise<QueryRows>;
+	query(query: PgQuery): Promise<QueryRows>;
 	release(): void;
 };
 type PgPoolLike = { connect(): Promise<PgClientLike> };
@@ -263,17 +279,36 @@ const readOnly = (
 	};
 };
 
+/**
+ * Rows as arrays, however the driver built them. `pg` in array mode already
+ * answers that way, with `fields` naming every column. Kysely's connection
+ * cannot ask for that mode: it answers rows keyed by name and no `fields`, so
+ * the first row's keys are the columns — and two output columns sharing a
+ * name have already become one key by the time they arrive here.
+ */
+const positional = (
+	result: QueryRows,
+): Pick<SqlStatementResult, "rows" | "fields"> => {
+	const rows = result.rows ?? [];
+	if (rows.length === 0 || Array.isArray(rows[0])) {
+		// SAFETY: array mode builds every row of a result as an array.
+		return { rows: rows as unknown[][], fields: result.fields ?? [] };
+	}
+	// SAFETY: a driver row outside array mode is an object keyed by output
+	// column name — the same view `readRows` takes with `query<Record<…>>`.
+	const keyed = rows as Record<string, unknown>[];
+	const names = Object.keys(keyed[0] ?? {});
+	return {
+		rows: keyed.map((row) => names.map((name) => row[name])),
+		fields: names.map((name) => ({ name })),
+	};
+};
+
 const asStatement =
 	(run: RunStatement): SqlStatement =>
 	async (text, params) => {
-		const result = await run(text, params);
-		return {
-			// SAFETY: a driver row is an object keyed by output column name — the
-			// same view `readRows` takes with `query<Record<string, unknown>>`.
-			rows: (result.rows ?? []) as Record<string, unknown>[],
-			fields: result.fields ?? [],
-			affectedCount: result.rowCount ?? null,
-		};
+		const result = await run(text, params, "array");
+		return { ...positional(result), affectedCount: result.rowCount ?? null };
 	};
 
 /**
@@ -314,7 +349,13 @@ const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 	executorOver(async (run) => {
 		const client = await pool.connect();
 		try {
-			return await run((text, params) => client.query(text, params));
+			return await run((text, params, rowMode) =>
+				client.query(
+					rowMode === undefined
+						? { text, values: params }
+						: { text, values: params, rowMode },
+				),
+			);
 		} finally {
 			client.release();
 		}

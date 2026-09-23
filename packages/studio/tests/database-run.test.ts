@@ -480,8 +480,11 @@ const fakeExecutor = (
 				sent.push(text);
 				const answer = reply(text);
 				if (answer instanceof Error) throw answer;
+				// Positional, the way the session hands rows to the run.
 				return {
-					rows: answer.rows,
+					rows: answer.rows.map((row) =>
+						answer.fields.map((name) => row[name]),
+					),
 					fields: answer.fields.map((name) => ({ name })),
 					affectedCount: answer.affectedCount ?? null,
 				};
