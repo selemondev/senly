@@ -29,6 +29,7 @@
 	width: 100vw;
 	max-height: calc(100dvh - 3rem);
 	overflow: auto;
+	overscroll-behavior: contain;
 	border: none;
 	border-top-left-radius: var(--senly-radius-surface, 0.75rem);
 	border-top-right-radius: var(--senly-radius-surface, 0.75rem);
