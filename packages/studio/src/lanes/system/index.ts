@@ -16,7 +16,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { getRecentLogs, subscribeToLogs } from "@senly/logger/stream";
-import type { ZodError } from "zod";
+import * as z from "zod";
 
 import {
 	decodeEventStreamQuery,
@@ -76,18 +76,14 @@ export type SystemContext = {
 
 /**
  * The logger's default stream, reached structurally: `recent` replays the
- * record buffer, `subscribe` follows live, and the subscribe-time filter is
- * applied server-side by the source itself. Typed through the alias so tests
- * inject fakes while the real `@senly/logger/stream` stays the default.
+ * record buffer and `subscribe` follows live. The lane filters itself, on the
+ * normalized record ({@link logRecordFrom}), so the source is asked for
+ * everything. Typed through the alias so tests inject fakes while the real
+ * `@senly/logger/stream` stays the default.
  */
 export type LogStreamSource = {
-	recent(
-		filter?: (event: Record<string, unknown>) => boolean,
-	): Array<Record<string, unknown>>;
-	subscribe(
-		listener: (event: Record<string, unknown>) => void,
-		options?: { filter?: (event: Record<string, unknown>) => boolean },
-	): () => void;
+	recent(): Array<Record<string, unknown>>;
+	subscribe(listener: (event: Record<string, unknown>) => void): () => void;
 };
 
 /** One entry of the table the connector mounts. */
@@ -157,7 +153,7 @@ const answerJson = (
 };
 
 /** One issue is what a caller can act on; the rest repeat the same mistake. */
-const queryMessage = (error: ZodError): string => {
+const queryMessage = (error: z.ZodError): string => {
 	const issue = error.issues[0];
 	return issue === undefined
 		? "the stream query could not be parsed."
@@ -282,26 +278,78 @@ const lastEventIdFrom = (
 		: query.lastEventId;
 };
 
+/** A text field that reads as absent when it is missing or the wrong shape. */
+const optionalText = z.string().optional().catch(undefined);
+
 /**
- * The logs filter, built only when a filter was asked for: the source treats
- * a missing filter and an always-true one differently in cost, not in
- * behavior.
+ * Where a runtime-event record — the SDK's `emitEvent` — keeps its summary:
+ * `domain`, `action` and `outcome` in `event.data`, the message in
+ * `requestLogs`. Every part is optional and a wrong shape reads as absent, so
+ * any other record parses to nothing to lift instead of failing.
  */
-const logFilterFor = (
-	query: LogStreamQuery,
-): ((event: Record<string, unknown>) => boolean) | undefined => {
-	if (
-		query.level === undefined &&
-		query.domain === undefined &&
-		query.outcome === undefined
-	) {
-		return undefined;
+const nestedSummarySchema = z.object({
+	event: z
+		.object({
+			type: optionalText,
+			data: z
+				.object({
+					domain: optionalText,
+					action: optionalText,
+					outcome: optionalText,
+				})
+				.optional()
+				.catch(undefined),
+		})
+		.optional()
+		.catch(undefined),
+	requestLogs: z
+		.array(z.object({ message: optionalText }).catch({}))
+		.optional()
+		.catch(undefined),
+});
+
+/** The facets a runtime-event record keeps in its event payload. */
+const PAYLOAD_FACETS = ["domain", "action", "outcome"] as const;
+
+/**
+ * One log record in the shape the tail renders and the filters match: the
+ * summary facets at the top level. A runtime-event record keeps them nested
+ * ({@link nestedSummarySchema}), so they are lifted here, once, for display
+ * and filter alike. A field the record already carries at the top level wins,
+ * the nested originals stay where they are, and a record with nothing to lift
+ * is returned as is.
+ */
+const logRecordFrom = (
+	record: Record<string, unknown>,
+): Record<string, unknown> => {
+	const nested = nestedSummarySchema.parse(record);
+	const lifted: Record<string, string> = {};
+	let lifts = false;
+	for (const key of PAYLOAD_FACETS) {
+		const value = nested.event?.data?.[key];
+		if (record[key] === undefined && value !== undefined) {
+			lifted[key] = value;
+			lifts = true;
+		}
 	}
-	return (event) =>
-		(query.level === undefined || event.level === query.level) &&
-		(query.domain === undefined || event.domain === query.domain) &&
-		(query.outcome === undefined || event.outcome === query.outcome);
+	if (record.message === undefined) {
+		const message = nested.requestLogs?.at(-1)?.message ?? nested.event?.type;
+		if (message !== undefined) {
+			lifted.message = message;
+			lifts = true;
+		}
+	}
+	return lifts ? { ...record, ...lifted } : record;
 };
+
+/** The logs filter, read off the normalized record's top-level facets. */
+const matchesLogFilters = (
+	record: Record<string, unknown>,
+	query: LogStreamQuery,
+): boolean =>
+	(query.level === undefined || record.level === query.level) &&
+	(query.domain === undefined || record.domain === query.domain) &&
+	(query.outcome === undefined || record.outcome === query.outcome);
 
 /**
  * The buffer half of resumption, on the SDK route's exact rule: slice after
@@ -369,8 +417,8 @@ export const createSystemLane = (input: {
 	);
 
 	const source: LogStreamSource = input.logStream ?? {
-		recent: (filter) => getRecentLogs(filter),
-		subscribe: (listener, options) => subscribeToLogs(listener, options),
+		recent: () => getRecentLogs(),
+		subscribe: (listener) => subscribeToLogs(listener),
 	};
 
 	const logsRoute: SystemRoute = {
@@ -388,22 +436,26 @@ export const createSystemLane = (input: {
 				);
 				return;
 			}
-			const filter = logFilterFor(parsed.data);
+			const query = parsed.data;
 			serveStream(response, corsOrigin, settle, (send) => {
+				const sendRecord = (record: Record<string, unknown>): void =>
+					send({ id: recordId(record), event: "log", data: record });
 				// Replay the buffer, then subscribe — the SDK route's own
 				// ordering, with the same one-record miss a reader between the
-				// two halves accepts there.
+				// two halves accepts there. The last-seen id is looked up among
+				// the matching records, as the SDK route does.
 				const replay = replayAfter(
-					source.recent(filter),
-					lastEventIdFrom(request, parsed.data),
+					source
+						.recent()
+						.map(logRecordFrom)
+						.filter((record) => matchesLogFilters(record, query)),
+					lastEventIdFrom(request, query),
 				);
-				for (const entry of replay) {
-					send({ id: recordId(entry), event: "log", data: entry });
-				}
-				return source.subscribe(
-					(event) => send({ id: recordId(event), event: "log", data: event }),
-					{ filter },
-				);
+				for (const record of replay) sendRecord(record);
+				return source.subscribe((event) => {
+					const record = logRecordFrom(event);
+					if (matchesLogFilters(record, query)) sendRecord(record);
+				});
 			});
 		},
 	};

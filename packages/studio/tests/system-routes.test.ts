@@ -102,30 +102,19 @@ const record = (
 
 /** Fakes @senly/logger's default stream; `push` is its live half. */
 const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const subscriptions: Array<{
-		listener: (event: Record<string, unknown>) => void;
-		options?: { filter?: (event: Record<string, unknown>) => boolean };
-	}> = [];
+	const listeners: Array<(event: Record<string, unknown>) => void> = [];
 	const source: LogStreamSource = {
-		recent: (filter) =>
-			filter === undefined ? [...records] : records.filter(filter),
-		subscribe: (listener, options) => {
-			subscriptions.push({ listener, options });
+		recent: () => [...records],
+		subscribe: (listener) => {
+			listeners.push(listener);
 			return () => {
-				const at = subscriptions.findIndex(
-					(subscription) => subscription.listener === listener,
-				);
-				if (at >= 0) subscriptions.splice(at, 1);
+				const at = listeners.indexOf(listener);
+				if (at >= 0) listeners.splice(at, 1);
 			};
 		},
 	};
 	const push = (entry: Record<string, unknown>): void => {
-		for (const subscription of [...subscriptions]) {
-			if (subscription.options?.filter && !subscription.options.filter(entry)) {
-				continue;
-			}
-			subscription.listener(entry);
-		}
+		for (const listener of [...listeners]) listener(entry);
 	};
 	return { source, push };
 };
