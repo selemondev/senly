@@ -327,6 +327,7 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 						return replay(context);
 					},
 				},
+				products: { create: refuse, update: refuse, delete: refuse },
 			},
 			contexts,
 		};
