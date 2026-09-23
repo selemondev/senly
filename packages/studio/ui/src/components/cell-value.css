@@ -1,7 +1,7 @@
 /*
  * Cell rendering. Every value form fills its grid cell exactly once, clips
  * with an ellipsis rather than reflowing the 32px row, and reads its colors
- * from the `--senly-color-*` token layer (light values kept as fallbacks).
+ * from the `--senly-color-*` token layer, with no literal fallbacks.
  */
 
 .senly-cell {
@@ -14,16 +14,9 @@
 }
 
 .senly-cell--mono {
-	font-family: var(
-		--senly-font-mono,
-		ui-monospace,
-		"SFMono-Regular",
-		Menlo,
-		Consolas,
-		monospace
-	);
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 }
 
 .senly-cell--numeric {
@@ -34,11 +27,11 @@
    extra fade: muted is already the lowest step that keeps 4.5:1. */
 .senly-cell--null {
 	font-style: italic;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .senly-cell--bytes {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 /*
@@ -54,20 +47,13 @@
 	width: auto;
 	max-width: 100%;
 	padding: 1px 6px;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-small, 0.25rem);
-	background: var(--senly-color-accent, #f0f0f2);
-	color: var(--senly-color-accent-foreground, #131316);
-	font-family: var(
-		--senly-font-mono,
-		ui-monospace,
-		"SFMono-Regular",
-		Menlo,
-		Consolas,
-		monospace
-	);
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-small);
+	background: var(--senly-color-accent);
+	color: var(--senly-color-accent-foreground);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 }
 
 /* A right-aligned column keeps its edge: the pill shrank, so the alignment
@@ -82,22 +68,15 @@
 	padding: 0;
 	border: 0;
 	background: none;
-	color: var(--senly-color-foreground, #131316);
-	font-family: var(
-		--senly-font-mono,
-		ui-monospace,
-		"SFMono-Regular",
-		Menlo,
-		Consolas,
-		monospace
-	);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-foreground);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 	/* A button does not inherit type: the row's rhythm has to be restated or
 	   the preview sits a pixel off every other cell. */
-	line-height: var(--senly-leading-sm, 1rem);
-	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	line-height: var(--senly-leading-sm);
+	letter-spacing: var(--senly-tracking-caps);
 	text-align: left;
-	text-decoration: underline dotted var(--senly-color-muted-foreground, #5f5f6f);
+	text-decoration: underline dotted var(--senly-color-muted-foreground);
 	text-underline-offset: 2px;
 	cursor: pointer;
 }
@@ -110,8 +89,23 @@
 
 /* Inset: the cell clips anything drawn outside its box. */
 .senly-cell--json:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
+}
+
+/* --- block layout -------------------------------------------------------- */
+
+/* A detail view (the row sheet) is where the whole value is read, so it
+   wraps instead of clipping, and a number reads from the leading edge like
+   every other value in the list. Declared after every value form so it wins
+   over their one-line metrics at equal specificity. The 1rem leading is set
+   for one line; wrapped text needs >=1.4. */
+.senly-cell--block {
+	overflow: visible;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	text-align: start;
+	line-height: 1.45;
 }
 
 /* --- expanded json ------------------------------------------------------- */
@@ -133,9 +127,8 @@
 }
 
 .senly-cell-popover__kind {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	letter-spacing: var(--senly-tracking-caps, 0.02em);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
 }
 
 .senly-cell-popover__icon-slot {
@@ -156,8 +149,8 @@
 	margin: 0;
 	overflow: auto;
 	padding: 8px;
-	border-radius: var(--senly-radius-small, 0.25rem);
-	background: var(--senly-color-muted, #f0f0f2);
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
+	border-radius: var(--senly-radius-small);
+	background: var(--senly-color-muted);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 }

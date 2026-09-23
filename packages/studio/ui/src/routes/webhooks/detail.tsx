@@ -13,7 +13,7 @@ import {
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
-import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
 import {
@@ -98,15 +98,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			to: "/webhook-deliveries/$id",
 			params: { id: deliveryId },
 		});
-	};
-
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		deliveryId: string,
-	): void => {
-		if (event.key !== "Enter") return;
-		event.preventDefault();
-		openDelivery(deliveryId);
 	};
 
 	return (
@@ -241,19 +232,30 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 															<TableRow
 																key={delivery.id}
 																className="domain-rows__row--link"
-																role="link"
-																tabIndex={0}
-																aria-label={`Open delivery ${delivery.id}`}
-																onClick={() => openDelivery(delivery.id)}
-																onKeyDown={(event) =>
-																	onRowKeyDown(event, delivery.id)
-																}
+																// The row opens the delivery for the pointer; the
+																// id is the real link for keyboard and new-tab use.
+																onClick={(event) => {
+																	if (
+																		event.target instanceof Element &&
+																		event.target.closest("a") !== null
+																	)
+																		return;
+																	openDelivery(delivery.id);
+																}}
 															>
 																<TableCell
 																	className="domain-rows__id"
 																	title={delivery.id}
+																	translate="no"
 																>
-																	{shortId(delivery.id)}
+																	<Link
+																		to="/webhook-deliveries/$id"
+																		params={{ id: delivery.id }}
+																		className="domain-rows__link"
+																		aria-label={`Open delivery ${delivery.id}`}
+																	>
+																		{shortId(delivery.id)}
+																	</Link>
 																</TableCell>
 																<TableCell>
 																	<Badge
@@ -293,9 +295,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											<div className="domain-pager__controls">
 												<Button
 													variant="outline"
-													size="icon-sm"
+													size="icon"
 													aria-label="Newer deliveries"
 													disabled={!canNewer || first === undefined}
+													focusableWhenDisabled
 													onClick={() =>
 														setDeliveriesSearch({
 															deliveriesCursor: first?.id,
@@ -307,9 +310,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 												</Button>
 												<Button
 													variant="outline"
-													size="icon-sm"
+													size="icon"
 													aria-label="Older deliveries"
 													disabled={!canOlder || last === undefined}
+													focusableWhenDisabled
 													onClick={() =>
 														setDeliveriesSearch({
 															deliveriesCursor: last?.id,

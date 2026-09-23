@@ -10,7 +10,7 @@
 import { Badge } from "@senly/ui/badge";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -64,41 +64,73 @@ const StatementStrip = ({
 	statements: StatementResult[];
 	selected: number;
 	onSelect: (index: number) => void;
-}): ReactElement => (
-	// The strip owns its sideways scroll: ten statements' tabs are wider
-	// than a narrow pane, and the page must not scroll with them.
-	<div className="db-console__statements">
-		<Tabs
-			value={selected}
-			onValueChange={(next: unknown) => {
-				if (typeof next === "number") onSelect(next);
-			}}
-		>
-			<TabsList aria-label="Statements">
-				{statements.map((statement, index) => {
-					// The explorer's tabs carry words ("Data", "Structure");
-					// these carry an ordinal, which on its own tells a screen
-					// reader nothing. The label spends the statement's own
-					// first line instead.
-					const detail = `${statementSummary(statement.sql)} — ${rowCountLabel(statement)}, ${Math.round(statement.tookMs)}ms`;
-					return (
-						<TabsTrigger
-							key={statement.index}
-							value={index}
-							aria-label={`Statement ${index + 1}: ${detail}`}
-							title={detail}
-						>
-							{index + 1}
-							<span className="db-console__tab-count">
-								{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
-							</span>
-						</TabsTrigger>
-					);
-				})}
-			</TabsList>
-		</Tabs>
-	</div>
-);
+}): ReactElement => {
+	// A new run resets the selection to the first statement, but the strip
+	// stays mounted with whatever sideways scroll the last run left — the
+	// selected tab would sit off the pane's edge. Bring it back by moving
+	// the strip's own scroll, never `scrollIntoView`, which would also move
+	// the results track that clips (and can be scrolled) above it.
+	const stripRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const strip = stripRef.current;
+		const tab = strip?.querySelector('[role="tab"][aria-selected="true"]');
+		if (
+			strip === null ||
+			strip === undefined ||
+			tab === null ||
+			tab === undefined
+		)
+			return;
+		const inset = Number.parseFloat(getComputedStyle(strip).paddingInlineStart);
+		const pane = strip.getBoundingClientRect();
+		const box = tab.getBoundingClientRect();
+		if (box.left < pane.left + inset) {
+			strip.scrollLeft -= pane.left + inset - box.left;
+		} else if (box.right > pane.right - inset) {
+			strip.scrollLeft += box.right - (pane.right - inset);
+		}
+	}, [selected, statements]);
+
+	return (
+		// The strip owns its sideways scroll: ten statements' tabs are wider
+		// than a narrow pane, and the page must not scroll with them.
+		<div className="db-console__statements" ref={stripRef}>
+			<Tabs
+				value={selected}
+				onValueChange={(next: unknown) => {
+					if (typeof next === "number") onSelect(next);
+				}}
+			>
+				<TabsList aria-label="Statements">
+					{statements.map((statement, index) => {
+						// The explorer's tabs carry words ("Data", "Structure");
+						// these carry an ordinal, which on its own tells a screen
+						// reader nothing. The name is the visible text first —
+						// what a voice-control user says to press it — then the
+						// statement's own first line and time, for ears only.
+						const took = `${Math.round(statement.tookMs)}ms`;
+						const summary = statementSummary(statement.sql);
+						return (
+							<TabsTrigger
+								key={statement.index}
+								value={index}
+								title={`${summary} — ${rowCountLabel(statement)}, ${took}`}
+							>
+								{index + 1}{" "}
+								<span className="db-console__tab-count">
+									{statement.kind === "empty" ? "—" : rowCountLabel(statement)}
+								</span>
+								<span className="studio-visually-hidden">
+									— statement {index + 1}: {summary}, {took}
+								</span>
+							</TabsTrigger>
+						);
+					})}
+				</TabsList>
+			</Tabs>
+		</div>
+	);
+};
 
 /**
  * The statements that had already answered when the run died mid-document —
@@ -266,12 +298,19 @@ export type QueryResultsProps = {
 	 */
 	error: Error | null;
 	running: boolean;
+	/**
+	 * The page's own news (a copied link, a refused clipboard). It rides this
+	 * panel's status region rather than a second one, so the console has one
+	 * live region and two messages never race for the reader's ear.
+	 */
+	announcement?: string;
 };
 
 export const QueryResults = ({
 	result,
 	error,
 	running,
+	announcement = "",
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
@@ -326,17 +365,23 @@ export const QueryResults = ({
 		statement === null || emptyBody !== null || plan !== null
 			? null
 			: truncationNotice(statement, sortedAt >= 0);
-	// One polite region, rendered in every branch at the same position so it
-	// is the same node from the first paint: a region that mounts with its
-	// text already inside is announced unreliably. It says what the panel
-	// below it says when that is news — a capped page or no result set.
+	// The console's one polite region, rendered in every branch at the same
+	// position so it is the same node from the first paint: a region that
+	// mounts with its text already inside is announced unreliably. The
+	// page's notice wins while it is up; otherwise it says what the panel
+	// below says when that is news — a capped page, no result set, or how
+	// much came back. An error is the alert's to announce, not this one's.
 	const status = (
 		<p className="studio-visually-hidden" role="status">
-			{error !== null
-				? ""
-				: emptyBody !== null
-					? `No result set. ${emptyBody}`
-					: (notice ?? "")}
+			{announcement !== ""
+				? announcement
+				: error !== null || statement === null
+					? ""
+					: emptyBody !== null
+						? `No result set. ${emptyBody}`
+						: plan !== null
+							? "Query plan ready."
+							: (notice ?? `${rowCountLabel(statement)}.`)}
 		</p>
 	);
 
