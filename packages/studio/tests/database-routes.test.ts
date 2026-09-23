@@ -478,7 +478,7 @@ describe("the schema hash the write handshake binds to", () => {
 	const introspectingPool = (
 		tables: Array<{ table_schema: string; table_name: string }>,
 	) => {
-		const query = async (text: string) => {
+		const query = async ({ text }: { text: string }) => {
 			if (text.includes("transaction_timestamp")) {
 				return { rows: [{ own: true }] };
 			}
