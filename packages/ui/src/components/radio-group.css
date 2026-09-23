@@ -33,8 +33,8 @@
 
 /* Checked: primary fill, white indicator. */
 :where(.senly-radio[data-checked]) {
-	border-color: var(--senly-color-primary-border, #c94600);
-	background-color: var(--senly-color-primary, #e04e00);
+	border-color: var(--senly-color-primary-border, #bc4100);
+	background-color: var(--senly-color-primary, #d14800);
 }
 
 :where(.senly-radio:focus-visible) {

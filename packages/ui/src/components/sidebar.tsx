@@ -88,6 +88,7 @@ const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(
 			data-side={side}
 			data-state={open ? "expanded" : "collapsed"}
 			className={cn("senly-sidebar", className)}
+			inert={!open}
 			{...props}
 		/>
 	);
