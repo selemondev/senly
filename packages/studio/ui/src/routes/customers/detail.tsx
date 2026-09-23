@@ -178,7 +178,7 @@ const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 						aria-label="Copy metadata"
 						onClick={() => copy(json)}
 					>
-						<CopyIcon copied={copied} />
+						<CopyIcon copied={copied} placement="inline-start" />
 						Copy
 					</Button>
 					<span className="studio-visually-hidden" role="status">
@@ -338,64 +338,68 @@ export const CustomerDetailPage = (): ReactElement => {
 		<div className="domain-detail">
 			{back}
 
-			<div className="domain-detail__head">
-				<div className="domain-detail__heading">
+			<div className="domain-detail__heading">
+				<div className="domain-detail__head">
 					<h1 className="domain-detail__title">{customerName(customer)}</h1>
-					<div className="domain-detail__meta">
-						<IdChip id={customer.id} label="Copy customer id" />
-						<span
-							className="domain-detail__stamp"
-							title={customer.createdAt}
-						>{`Customer since ${formatDate(customer.createdAt)}`}</span>
+					<div className="domain-detail__actions">
+						<Link
+							to="/database/$table"
+							params={{ table: "customers" }}
+							search={{
+								...initialTableSearch("public"),
+								filter: [
+									encodeFilter({
+										column: "id",
+										operator: "eq",
+										value: physicalId(customer.id),
+									}),
+								],
+							}}
+							className={buttonVariants({ variant: "outline", size: "sm" })}
+						>
+							Open in database
+							<ExternalLink
+								size={12}
+								aria-hidden="true"
+								data-icon="inline-end"
+							/>
+						</Link>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={handshake.readOnly}
+							aria-label={
+								handshake.readOnly
+									? "Edit — unavailable, this connector is read-only"
+									: "Edit"
+							}
+							onClick={() => setEditing(true)}
+						>
+							<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+							Edit
+						</Button>
+						<Button
+							variant="destructive"
+							size="sm"
+							disabled={handshake.readOnly}
+							aria-label={
+								handshake.readOnly
+									? "Delete — unavailable, this connector is read-only"
+									: "Delete"
+							}
+							onClick={() => setRemoving(true)}
+						>
+							<Trash2 size={13} aria-hidden="true" data-icon="inline-start" />
+							Delete
+						</Button>
 					</div>
 				</div>
-				<div className="domain-detail__actions">
-					<Link
-						to="/database/$table"
-						params={{ table: "customers" }}
-						search={{
-							...initialTableSearch("public"),
-							filter: [
-								encodeFilter({
-									column: "id",
-									operator: "eq",
-									value: physicalId(customer.id),
-								}),
-							],
-						}}
-						className={buttonVariants({ variant: "outline", size: "sm" })}
-					>
-						Open in database
-						<ExternalLink size={12} aria-hidden="true" />
-					</Link>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={handshake.readOnly}
-						aria-label={
-							handshake.readOnly
-								? "Edit — unavailable, this connector is read-only"
-								: "Edit"
-						}
-						onClick={() => setEditing(true)}
-					>
-						<Pencil size={13} aria-hidden="true" />
-						Edit
-					</Button>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={handshake.readOnly}
-						aria-label={
-							handshake.readOnly
-								? "Delete — unavailable, this connector is read-only"
-								: "Delete"
-						}
-						onClick={() => setRemoving(true)}
-					>
-						<Trash2 size={13} aria-hidden="true" />
-						Delete
-					</Button>
+				<div className="domain-detail__meta">
+					<IdChip id={customer.id} label="Copy customer id" />
+					<span
+						className="domain-detail__stamp"
+						title={customer.createdAt}
+					>{`Customer since ${formatDate(customer.createdAt)}`}</span>
 				</div>
 			</div>
 
