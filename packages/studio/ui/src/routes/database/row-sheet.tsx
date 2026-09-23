@@ -7,7 +7,8 @@ import { CellValueView } from "../../components/cell-value";
 
 export type RowField = {
 	name: string;
-	dataType: string;
+	/** The column's declared type, or `null` when the source has none (a query result). */
+	dataType: string | null;
 	isPrimaryKey: boolean;
 	value: CellValue;
 };
@@ -20,14 +21,15 @@ export type RowField = {
 export const RowSheet = ({
 	open,
 	onOpenChange,
-	table,
+	title,
 	rowIndex,
 	fields,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	table: string;
-	/** Absolute index in the table's current ordering, for orientation. */
+	/** What the row belongs to: a table name, or the statement that returned it. */
+	title: string;
+	/** Absolute index in the rows' current ordering, for orientation. */
 	rowIndex: number;
 	fields: RowField[];
 }): ReactElement => (
@@ -35,7 +37,7 @@ export const RowSheet = ({
 		<SheetContent side="right" className="db-row-sheet">
 			<SheetHeader>
 				<SheetTitle>
-					{table}
+					{title}
 					<span className="db-row-sheet__index">row {rowIndex + 1}</span>
 				</SheetTitle>
 			</SheetHeader>
@@ -47,7 +49,9 @@ export const RowSheet = ({
 							{field.isPrimaryKey ? (
 								<Badge variant="secondary">pk</Badge>
 							) : null}
-							<span className="db-row-sheet__type">{field.dataType}</span>
+							{field.dataType === null ? null : (
+								<span className="db-row-sheet__type">{field.dataType}</span>
+							)}
 						</dt>
 						<dd className="db-row-sheet__value">
 							<CellValueView

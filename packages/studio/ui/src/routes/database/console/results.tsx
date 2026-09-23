@@ -25,6 +25,8 @@ import type {
 } from "../../../components/data-grid";
 import { DatabaseLaneError } from "../../../lib/database-client";
 import { DatabaseErrorPanel } from "../errors";
+import { RowSheet } from "../row-sheet";
+import type { RowField } from "../row-sheet";
 import { ExplainTree } from "./explain-tree";
 import { explainNodes } from "./explain-view";
 import { ConsoleExportMenu } from "./export-menu";
@@ -239,6 +241,7 @@ const StatementPanel = ({
 	rows,
 	sort,
 	onSortChange,
+	onRowActivate,
 	running,
 }: {
 	statement: StatementResult;
@@ -251,6 +254,7 @@ const StatementPanel = ({
 	rows: StatementResult["rows"];
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
+	onRowActivate: (row: number) => void;
 	running: boolean;
 }): ReactElement => {
 	// An empty grid would claim the statement returned a shape with nothing
@@ -280,6 +284,7 @@ const StatementPanel = ({
 				rowOffset={0}
 				sort={sort}
 				onSortChange={onSortChange}
+				onRowActivate={onRowActivate}
 				isFetching={running}
 				emptyMessage={gridEmptyMessage(statement)}
 			/>
@@ -314,6 +319,9 @@ export const QueryResults = ({
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
+	// An index into `rows` as displayed, client sort included, so the sheet
+	// opens on the row the reader pressed Enter on.
+	const [activeRow, setActiveRow] = useState<number | null>(null);
 
 	const statements = result === null ? [] : result.statements;
 	// A run can come back shorter than the last one; clamping at render keeps
@@ -325,13 +333,15 @@ export const QueryResults = ({
 
 	// A new run is a new set of statements, and a new statement is a new set
 	// of columns: a sort naming a column this result does not have would
-	// silently do nothing.
+	// silently do nothing, and an open row would belong to another result.
 	useEffect(() => {
 		setSelected(0);
 		setSort(null);
+		setActiveRow(null);
 	}, [result]);
 	useEffect(() => {
 		setSort(null);
+		setActiveRow(null);
 	}, [index]);
 
 	const plan = useMemo(
@@ -355,6 +365,18 @@ export const QueryResults = ({
 		if (sort === null || sortedAt < 0) return source;
 		return sortRows(source, sortedAt, sort.direction);
 	}, [statement, sort, sortedAt]);
+	// The grid clips a long value to its column; the sheet is where the
+	// whole of it is readable. A query result has no declared types or keys.
+	const activeValues = activeRow === null ? undefined : rows[activeRow];
+	const fields: RowField[] =
+		activeValues === undefined
+			? []
+			: columns.map((column, at) => ({
+					name: column.id,
+					dataType: null,
+					isPrimaryKey: false,
+					value: activeValues[at] ?? null,
+				}));
 
 	const emptyBody =
 		statement !== null &&
@@ -455,7 +477,19 @@ export const QueryResults = ({
 				rows={rows}
 				sort={sort}
 				onSortChange={setSort}
+				onRowActivate={setActiveRow}
 				running={running}
+			/>
+			<RowSheet
+				open={activeValues !== undefined}
+				onOpenChange={(next) => {
+					if (!next) setActiveRow(null);
+				}}
+				// The strip names statements by ordinal only when there is more
+				// than one; a lone statement is simply the result.
+				title={statements.length > 1 ? `Statement ${index + 1}` : "Result"}
+				rowIndex={activeRow ?? 0}
+				fields={fields}
 			/>
 		</div>
 	);
