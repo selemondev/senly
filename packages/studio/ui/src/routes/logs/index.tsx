@@ -162,7 +162,7 @@ export const LogsPage = (): ReactElement => {
 					/>
 					{search.live && state === "reconnecting" ? (
 						<Button variant="outline" size="sm" onClick={() => retry()}>
-							<RotateCw size={13} aria-hidden="true" />
+							<RotateCw size={13} aria-hidden="true" data-icon="inline-start" />
 							Reconnect
 						</Button>
 					) : null}
@@ -294,7 +294,7 @@ export const LogsPage = (): ReactElement => {
 						className="log__jump"
 						onClick={jumpToLatest}
 					>
-						<ArrowDown size={13} aria-hidden="true" />
+						<ArrowDown size={13} aria-hidden="true" data-icon="inline-start" />
 						Jump to latest
 					</Button>
 				)}
