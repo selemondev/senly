@@ -183,6 +183,19 @@ describe("catalog product writes without an instance", () => {
 		expect(error.message).toBe(sentence);
 	});
 
+	it("reports a missing meter on create as the payload's fault", async () => {
+		// The production path: the adapter's meter check throws a plain Error,
+		// no status, which the lane's not-found fallback catches.
+		const { api } = recorder(async () => {
+			throw new Error("Meter mtr_x not found");
+		});
+
+		const error = await rejection(createProduct(api, { name: "Pro plan" }));
+
+		expect(error.code).toBe("invalid_input");
+		expect(error.message).toBe("Meter mtr_x not found");
+	});
+
 	it("refuses to put an answer that is not a product on the wire", async () => {
 		const { api } = recorder(async () => ({ object: "list", data: [] }));
 
@@ -280,7 +293,7 @@ describe.skipIf(writeSkip !== null)(
 				`select "action" from "audit_logs" where "object_id" = $1`,
 				[rowId(created.id)],
 			);
-			expect(audit.rows).toHaveLength(1);
+			expect(audit.rows.map((row) => row.action)).toEqual(["CREATE"]);
 		});
 
 		it("archiving a product deactivates every price on it", async () => {
