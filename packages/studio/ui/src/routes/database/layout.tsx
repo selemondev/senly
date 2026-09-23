@@ -306,7 +306,7 @@ export const DatabaseLayout = (): ReactElement => {
 	const tableList = (
 		<>
 			<div className="db-tables__schema">
-				<span className="db-tables__schema-label">schema:</span>
+				<span className="db-tables__schema-label">Schema</span>
 				<Select
 					value={schema}
 					onValueChange={(next: unknown) => chooseSchema(String(next))}

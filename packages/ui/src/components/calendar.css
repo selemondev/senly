@@ -11,7 +11,7 @@
 		var(--senly-color-card, #ffffff)
 	);
 
-	--rdp-accent-color: var(--senly-color-primary, #e04e00);
+	--rdp-accent-color: var(--senly-color-primary, #d14800);
 	--rdp-accent-background-color: var(--senly-calendar-band);
 	--rdp-today-color: var(--senly-color-foreground, #131316);
 	--rdp-selected-border: 0;
@@ -168,7 +168,7 @@
 /* Selected: primary fill, white ink, lifted off the surface. The 2px card
  * halo doubles as the focus ring's offset gap. */
 .senly-calendar .rdp-selected .rdp-day_button {
-	background-color: var(--senly-color-primary, #e04e00);
+	background-color: var(--senly-color-primary, #d14800);
 	color: var(--senly-color-primary-foreground, #ffffff);
 	font-weight: 500;
 	box-shadow:
@@ -181,7 +181,7 @@
 }
 
 .senly-calendar .rdp-selected .rdp-day_button:hover:not(:disabled) {
-	background-color: var(--senly-color-primary-hover, #c94600);
+	background-color: var(--senly-color-primary-hover, #bc4100);
 }
 
 /* Range band: tint across the row, rounded at the row edges. */

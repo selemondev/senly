@@ -15,7 +15,6 @@
 	line-height: var(--senly-leading-sm, 1rem);
 	letter-spacing: var(--senly-tracking, 0em);
 	white-space: nowrap;
-	user-select: none;
 }
 
 :where(.senly-badge > svg) {
@@ -26,8 +25,8 @@
 
 /* Primary fill: brand fill, white ink, raised. */
 :where(.senly-badge--default) {
-	border-color: var(--senly-color-primary-border, #c94600);
-	background-color: var(--senly-color-primary, #e04e00);
+	border-color: var(--senly-color-primary-border, #bc4100);
+	background-color: var(--senly-color-primary, #d14800);
 	color: var(--senly-color-primary-foreground, #ffffff);
 	box-shadow: var(
 		--senly-shadow-raised,

@@ -1,5 +1,4 @@
 import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import {
@@ -11,8 +10,7 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -25,36 +23,13 @@ import {
 import { useTransaction } from "../../lib/queries";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
-
-const COPIED_MS = 1600;
-
-/**
- * A one-off id copy button; the domain detail's only interactive chrome.
- * Duplicated locally from `customers/detail.tsx` — importing across route
- * dirs would couple this task to Task 13's shared-helper extraction.
- */
-const useCopy = (): {
-	copied: boolean;
-	copy: (value: string) => void;
-} => {
-	const [copied, setCopied] = useState(false);
-	const copy = (value: string): void => {
-		void navigator.clipboard
-			?.writeText(value)
-			.then(() => {
-				setCopied(true);
-				setTimeout(() => setCopied(false), COPIED_MS);
-			})
-			.catch(() => undefined);
-	};
-	return { copied, copy };
-};
 
 /** Passthrough JSON the provider owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -85,6 +60,7 @@ const Field = ({
 					: "domain-field__value"
 			}
 			title={id ?? undefined}
+			translate={typeof id === "string" ? "no" : undefined}
 		>
 			{children}
 		</span>
@@ -95,11 +71,10 @@ export const TransactionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = useTransaction(client, id);
-	const { copied, copy } = useCopy();
 	const backToList = useBackToList();
 
 	return (
-		<div className="domain-detail">
+		<div className="domain-detail" aria-busy={detail.isPending}>
 			<div className="domain-detail__head">
 				<Link
 					to="/transactions"
@@ -141,21 +116,7 @@ export const TransactionDetailPage = (): ReactElement => {
 								>
 									{transaction.status}
 								</Badge>
-								<Button
-									variant="secondary"
-									size="xs"
-									className="domain-idchip"
-									title={transaction.id}
-									aria-label="Copy transaction id"
-									onClick={() => copy(transaction.id)}
-								>
-									<code className="domain-idchip__value">{transaction.id}</code>
-									{copied ? (
-										<Check size={12} aria-hidden="true" />
-									) : (
-										<Copy size={12} aria-hidden="true" />
-									)}
-								</Button>
+								<IdChip id={transaction.id} label="Copy transaction id" />
 							</div>
 
 							<Card className="domain-card">

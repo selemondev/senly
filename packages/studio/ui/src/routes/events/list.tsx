@@ -23,7 +23,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
@@ -31,7 +31,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { LIVE_STATE_LABEL } from "./live-state";
+import { LiveControl } from "../live-control";
 import {
 	eventQueryFromSearch,
 	PAGE_SIZES,
@@ -46,10 +46,11 @@ const COUNT = new Intl.NumberFormat();
 
 /**
  * The columns are the event's own fields in the order a reader scans them:
- * which event, what kind, what it happened to, how its webhooks landed, and
- * when.
+ * which event, what kind, what it happened to, how its webhook attempts
+ * landed, and when. The counters count attempts, not delivery rows: one
+ * delivery retried five times is five attempts.
  */
-const HEADERS = ["Event", "Type", "Object", "Deliveries", "Created"];
+const HEADERS = ["Event", "Type", "Object", "Attempts", "Created"];
 
 /** The object ref a runtime frame carries, read defensively from its payload. */
 const objectRefOf = (
@@ -68,7 +69,11 @@ const objectRefOf = (
 const frameTime = (timestamp: number): string =>
 	new Date(timestamp).toLocaleTimeString();
 
-/** The object cell's body: the id linked where it has a page, plain when not. */
+/**
+ * The object cell's body: the type, then the id shortened for a dense row
+ * (whole in the title). A payment intent's id is its public `pi_…` handle and
+ * a real link to its page; every other object stays plain text.
+ */
 const ObjectRef = ({
 	objectType,
 	objectId,
@@ -80,9 +85,12 @@ const ObjectRef = ({
 	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
 	if (intentId === null) {
 		return (
-			<>
-				{objectType} {objectId}
-			</>
+			<span className="events-object" title={`${objectType} ${objectId}`}>
+				{objectType}{" "}
+				<span className="events-object__id" translate="no">
+					{shortId(objectId)}
+				</span>
+			</span>
 		);
 	}
 	return (
@@ -90,10 +98,12 @@ const ObjectRef = ({
 			to="/payment-intents/$id"
 			params={{ id: intentId }}
 			className="domain-row-link"
-			title={objectId}
-			onClick={(event) => event.stopPropagation()}
+			title={intentId}
+			aria-label={`Open payment intent ${intentId}`}
 		>
-			<span className="domain-row-link__id">{objectId}</span>
+			<span className="domain-row-link__id" translate="no">
+				{shortId(intentId)}
+			</span>
 		</Link>
 	);
 };
@@ -137,22 +147,16 @@ export const EventsListPage = (): ReactElement => {
 		search.objectType !== undefined || search.objectId !== undefined;
 	const hasFilters = committed !== "" || hasObjectFilter;
 
-	// The filter chip and the empty state both name what is being filtered;
-	// each empty title is its own full sentence rather than stitched fragments.
-	const objectFilterChip = [
-		search.objectType === undefined ? null : `object type ${search.objectType}`,
-		search.objectId === undefined ? null : `object id ${search.objectId}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	// The filter chip and the empty state both name what is being filtered —
+	// the object ref itself, type then id, so a narrow chip cuts the id's tail
+	// rather than prose; each empty title is its own full sentence rather than
+	// stitched fragments.
 	const objectFilterLabel =
 		search.objectType !== undefined && search.objectId !== undefined
 			? `${search.objectType} ${search.objectId}`
 			: search.objectType !== undefined
 				? `any ${search.objectType}`
-				: search.objectId !== undefined
-					? `object ${search.objectId}`
-					: null;
+				: (search.objectId ?? null);
 	const emptyTitle =
 		committed !== "" && objectFilterLabel !== null
 			? `No ${committed} events for ${objectFilterLabel}`
@@ -239,18 +243,6 @@ export const EventsListPage = (): ReactElement => {
 		});
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		// The ObjectRef link inside a row is its own destination: Enter fired
-		// on the link must reach the link, not the row's handler. Only the
-		// row's own keydown — Enter with the row focused — opens the event.
-		if (event.key !== "Enter" || event.target !== event.currentTarget) return;
-		event.preventDefault();
-		openEvent(id);
-	};
-
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
@@ -286,7 +278,7 @@ export const EventsListPage = (): ReactElement => {
 					</div>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
 						className="domain-list__refresh"
 						aria-label="Refresh"
 						data-busy={list.isFetching}
@@ -299,14 +291,16 @@ export const EventsListPage = (): ReactElement => {
 				</div>
 			</div>
 
-			{hasObjectFilter ? (
+			{objectFilterLabel === null ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
 					<Badge
 						variant="outline"
 						className="domain-chip"
-						title={objectFilterChip}
+						title={`Filtered to ${objectFilterLabel}`}
 					>
-						<span className="domain-chip__value">{objectFilterChip}</span>
+						<span className="domain-chip__value" translate="no">
+							{objectFilterLabel}
+						</span>
 					</Badge>
 					<Button
 						variant="ghost"
@@ -317,28 +311,16 @@ export const EventsListPage = (): ReactElement => {
 						<X size={13} aria-hidden="true" />
 					</Button>
 				</div>
-			) : null}
+			)}
 
 			<Card className="domain-card">
 				<div className="events-live__bar">
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-pressed={live}
-						aria-label="Live events"
-						onClick={() => setLive((on) => !on)}
-					>
-						<span
-							className="domain-live"
-							data-state={live ? tail.state : undefined}
-						>
-							<span className="domain-live__dot" aria-hidden="true" />
-							Live
-						</span>
-					</Button>
-					<span className="domain-detail__stamp" role="status">
-						{live ? LIVE_STATE_LABEL[tail.state] : "Paused"}
-					</span>
+					<LiveControl
+						live={live}
+						state={tail.state}
+						subject="events"
+						onToggle={() => setLive((on) => !on)}
+					/>
 					{tail.events.length === 0 ? null : (
 						<div className="events-live__actions">
 							<Button variant="outline" size="sm" onClick={refreshList}>
@@ -354,7 +336,7 @@ export const EventsListPage = (): ReactElement => {
 					<p className="domain-panel__empty">
 						{live
 							? "Watching for new events as they happen."
-							: "Turn on Live to watch events arrive."}
+							: "Watch live events to see new ones arrive without refreshing."}
 					</p>
 				) : (
 					<ul className="events-live__feed">
@@ -398,7 +380,16 @@ export const EventsListPage = (): ReactElement => {
 							<TableHeader>
 								<TableRow>
 									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
+										<TableHead
+											key={header}
+											className={
+												header === "Attempts"
+													? "domain-cell--amount"
+													: undefined
+											}
+										>
+											{header}
+										</TableHead>
 									))}
 								</TableRow>
 							</TableHeader>
@@ -440,28 +431,47 @@ export const EventsListPage = (): ReactElement => {
 										<TableRow
 											key={event.id}
 											className="domain-rows__row domain-rows__row--link"
-											role="link"
-											tabIndex={0}
-											aria-label={`Open event ${event.id}`}
-											onClick={() => openEvent(event.id)}
-											onKeyDown={(keyEvent) => onRowKeyDown(keyEvent, event.id)}
+											// The whole row opens the event for the pointer; the id
+											// is the real link, so Tab, Enter and Cmd/Ctrl- or
+											// middle-click all behave as they do on any link. A
+											// click on a link inside the row belongs to that link.
+											onClick={(clickEvent) => {
+												if (
+													clickEvent.target instanceof Element &&
+													clickEvent.target.closest("a") !== null
+												)
+													return;
+												openEvent(event.id);
+											}}
 										>
-											<TableCell className="domain-rows__id" title={event.id}>
-												{shortId(event.id)}
+											<TableCell
+												className="domain-rows__id"
+												title={event.id}
+												translate="no"
+											>
+												<Link
+													to="/events/$id"
+													params={{ id: event.id }}
+													state={{ from: "list" }}
+													className="domain-rows__link"
+													aria-label={`Open event ${event.id}`}
+												>
+													{shortId(event.id)}
+												</Link>
 											</TableCell>
-											<TableCell className="domain-cell--muted">
+											<TableCell className="domain-cell--muted events-rows__type">
 												{event.type}
 											</TableCell>
-											<TableCell
-												className="domain-cell--muted"
-												title={event.objectId ?? undefined}
-											>
+											<TableCell className="domain-cell--muted events-rows__object">
 												<ObjectRef
 													objectType={event.objectType}
 													objectId={event.objectId}
 												/>
 											</TableCell>
-											<TableCell>
+											<TableCell
+												className="domain-cell--amount events-rows__deliveries"
+												title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
+											>
 												<span>{event.successfulDeliveries}</span>
 												{" / "}
 												{event.failedDeliveries > 0 ? (
@@ -493,7 +503,7 @@ export const EventsListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -513,7 +523,9 @@ export const EventsListPage = (): ReactElement => {
 									className="domain-pager__size"
 									aria-label="Events per page"
 								>
-									<SelectValue />
+									<SelectValue>
+										{(selected: unknown) => `${String(selected)} per page`}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{PAGE_SIZES.map((size) => (
@@ -526,9 +538,10 @@ export const EventsListPage = (): ReactElement => {
 
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: search.trail[search.trail.length - 1],
@@ -541,9 +554,10 @@ export const EventsListPage = (): ReactElement => {
 							</Button>
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: last?.id,

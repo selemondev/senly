@@ -12,8 +12,8 @@ export interface Swatch {
  */
 export const senlyPalette: Swatch[] = [
 	{ name: "brand (accent)", value: "#ff5800" },
-	{ name: "primary (fill)", value: "#e04e00" },
-	{ name: "primary hover", value: "#c94600" },
+	{ name: "primary (fill)", value: "#d14800" },
+	{ name: "primary hover", value: "#bc4100" },
 	{ name: "foreground", value: "#131316" },
 	{ name: "muted foreground", value: "#5f5f6f" },
 	{ name: "background", value: "#f7f7f8" },

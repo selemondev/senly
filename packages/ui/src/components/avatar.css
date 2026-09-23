@@ -10,7 +10,6 @@
 	overflow: hidden;
 	background-color: var(--senly-color-muted, #f0f0f2);
 	vertical-align: middle;
-	user-select: none;
 }
 
 :where(.senly-avatar__image) {

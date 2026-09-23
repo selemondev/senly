@@ -50,7 +50,11 @@ export const RowSheet = ({
 							<span className="db-row-sheet__type">{field.dataType}</span>
 						</dt>
 						<dd className="db-row-sheet__value">
-							<CellValueView value={field.value} dataType={field.dataType} />
+							<CellValueView
+								value={field.value}
+								dataType={field.dataType}
+								layout="block"
+							/>
 						</dd>
 					</div>
 				))}
