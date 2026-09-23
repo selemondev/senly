@@ -85,6 +85,7 @@
 	min-width: var(--anchor-width, 8rem);
 	max-height: min(24rem, var(--available-height, 24rem));
 	overflow: auto;
+	overscroll-behavior: contain;
 	border: none;
 	border-radius: var(--senly-radius-large, 0.5rem);
 	background-color: var(--senly-color-popover, #ffffff);
