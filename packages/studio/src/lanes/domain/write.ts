@@ -18,6 +18,8 @@ import type * as z from "zod";
 import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
+	productCreateInputSchema,
+	productUpdateInputSchema,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -25,10 +27,17 @@ import type {
 	DeliveryStatus,
 	DeliverySummary,
 	DeliveryTrigger,
+	DomainErrorCode,
+	ProductDeleted,
+	ProductSummary,
 } from "./contract";
 import { StudioDomainError, toDomainError } from "./errors";
-import { eventTypeFromPayload, toCustomerSummary } from "./read";
-import type { SdkCustomer } from "./read";
+import {
+	eventTypeFromPayload,
+	toCustomerSummary,
+	toProductSummary,
+} from "./read";
+import type { SdkCustomer, SdkProduct } from "./read";
 
 /**
  * One callable as studio invokes it: better-call's `UserInputContext` narrowed
@@ -50,6 +59,11 @@ export type DomainWriteCallables = {
 	webhookDeliveries: {
 		replay: DomainWriteCallable;
 	};
+	products: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		delete: DomainWriteCallable;
+	};
 };
 
 /**
@@ -61,7 +75,7 @@ const invalidInput = (error: z.ZodError): StudioDomainError => {
 	return new StudioDomainError(
 		"invalid_input",
 		issue === undefined
-			? "the customer payload could not be parsed."
+			? "the payload could not be parsed."
 			: `${issue.path.join(".") || "body"}: ${issue.message}`,
 	);
 };
@@ -92,15 +106,34 @@ const customerFrom = (value: unknown): SdkCustomer => {
 	return customer;
 };
 
-const deletedFrom = (value: unknown): CustomerDeleted => {
+/** A delete's answer, trimmed to the wire's `{ id, deleted }`. */
+const deletedFrom = (
+	value: unknown,
+	resource: string,
+): { id: string; deleted: true } => {
 	if (!hasId(value)) {
 		throw new StudioDomainError(
 			"write_failed",
-			"the instance answered a customer delete without an id.",
+			`the instance answered a ${resource} delete without an id.`,
 		);
 	}
 	return { id: value.id, deleted: true };
 };
+
+/**
+ * `toDomainError` codes every not-found verdict `unknown_customer` —
+ * customers were the whole lane when that mapping was written. A write
+ * addressed to another resource re-codes it for the resource the caller
+ * named; the api's own sentence, which is all the caller can act on,
+ * crosses unchanged.
+ */
+export const recodeNotFound = (
+	error: StudioDomainError,
+	code: DomainErrorCode,
+): StudioDomainError =>
+	error.code === "unknown_customer"
+		? new StudioDomainError(code, error.message)
+		: error;
 
 /**
  * Create a customer. Answers the list row rather than the detail: a customer
@@ -158,6 +191,7 @@ export const deleteCustomer = async (
 	try {
 		return deletedFrom(
 			await api.customers.delete({ params: { id: customerId } }),
+			"customer",
 		);
 	} catch (error) {
 		throw toDomainError(error, "write_failed");
@@ -268,15 +302,128 @@ export const retryWebhookDelivery = async (
 			await api.webhookDeliveries.replay({ params: { id: deliveryId } }),
 		);
 	} catch (error) {
-		const failure = toDomainError(error, "write_failed");
-		// `toDomainError` codes every not-found verdict `unknown_customer` —
-		// customers were the whole lane when that mapping was written. This
-		// write's missing row is a delivery, so the verdict is re-coded for
-		// the resource the caller named; the api's own sentence, which is
-		// all the caller can act on, crosses unchanged.
-		if (failure.code === "unknown_customer") {
-			throw new StudioDomainError("unknown_webhook_delivery", failure.message);
-		}
-		throw failure;
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_webhook_delivery",
+		);
+	}
+};
+
+/**
+ * The callable answers the value its route already validated against
+ * `productResponseSchema`; the guard is for a route answering something
+ * that is not a product at all, which must not reach the wire as a
+ * half-filled row.
+ */
+const productFrom = (value: unknown): SdkProduct => {
+	if (!hasId(value) || !("name" in value) || typeof value.name !== "string") {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a product write with something that is not a product.",
+		);
+	}
+	// SAFETY: validated by the route against the version's product response
+	// schema before it was returned; `id` and `name` are checked above.
+	return value as unknown as SdkProduct;
+};
+
+/**
+ * Create a product, with its first price when the payload carries
+ * `default_price_data`. A 404 here is not this product missing — nothing
+ * addresses it yet — but a row the payload references (a meter), so it is
+ * the payload's fault and says so in the api's words.
+ */
+export const createProduct = async (
+	api: DomainWriteCallables,
+	input: unknown,
+): Promise<ProductSummary> => {
+	const parsed = productCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toProductSummary(
+			productFrom(await api.products.create({ body: parsed.data })),
+		);
+	} catch (error) {
+		throw recodeNotFound(toDomainError(error, "write_failed"), "invalid_input");
+	}
+};
+
+/**
+ * Update a product. The id is not pre-validated, for `updateCustomer`'s
+ * reason: the route's 404 is the one verdict.
+ */
+export const updateProduct = async (
+	api: DomainWriteCallables,
+	productId: string,
+	patch: unknown,
+): Promise<ProductSummary> => {
+	const parsed = productUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toProductSummary(
+			productFrom(
+				await api.products.update({
+					params: { id: productId },
+					body: parsed.data,
+				}),
+			),
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_product",
+		);
+	}
+};
+
+/**
+ * Archive or unarchive a product. The same call as {@link updateProduct};
+ * a separate export because the journal names it `products.archive`.
+ * Archiving also deactivates every price on the product — the SDK cascades
+ * it — while unarchiving reactivates none of them.
+ */
+export const setProductActive = async (
+	api: DomainWriteCallables,
+	productId: string,
+	active: boolean,
+): Promise<ProductSummary> => {
+	try {
+		return toProductSummary(
+			productFrom(
+				await api.products.update({
+					params: { id: productId },
+					body: { active },
+				}),
+			),
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_product",
+		);
+	}
+};
+
+/**
+ * Soft-delete a product. The route refuses one with an active price (409
+ * `PRODUCT_HAS_ACTIVE_PRICES`), which reaches the caller as `invalid_input`
+ * in the api's words.
+ */
+export const deleteProduct = async (
+	api: DomainWriteCallables,
+	productId: string,
+): Promise<ProductDeleted> => {
+	try {
+		return deletedFrom(
+			await api.products.delete({ params: { id: productId } }),
+			"product",
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_product",
+		);
 	}
 };
