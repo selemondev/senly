@@ -78,6 +78,8 @@ const MIN_COLUMN_WIDTH = 64;
  * still has to reach the right edge of a 1440px window.
  */
 const MAX_COLUMN_WIDTH = 1440;
+/** One arrow press on a resize handle; the SQL console's divider steps the same. */
+const RESIZE_STEP = 24;
 
 /**
  * The gutter is sized to the widest number it will actually show: monospace
@@ -329,10 +331,10 @@ export const DataGrid = ({
 		[onSortChange, sort],
 	);
 
-	// Double clicking the handle drops the column back into the layout;
-	// removing the entry (rather than writing a width) keeps the state a record
-	// of what the user actually resized, so the column takes its share of the
-	// container's slack again.
+	// Double clicking the handle (or Enter on it) drops the column back into
+	// the layout; removing the entry (rather than writing a width) keeps the
+	// state a record of what the user actually resized, so the column takes
+	// its share of the container's slack again.
 	const resetColumnSize = useCallback((columnId: string) => {
 		setPinnedSizing((current) => {
 			const next: ColumnSizingState = {};
@@ -343,9 +345,37 @@ export const DataGrid = ({
 		});
 	}, []);
 
+	// The keyboard's drag: a width written through the same sizing path the
+	// pointer uses, so it is pinned exactly as a dragged one is. The keys it
+	// answers stop here: an arrow that resized a column is not also a scroll
+	// or a shortcut for anything above the grid.
+	const handleResizeKey = (
+		event: ReactKeyboardEvent<HTMLSpanElement>,
+		columnId: string,
+		width: number,
+	): void => {
+		let next: number;
+		if (event.key === "ArrowLeft") next = width - RESIZE_STEP;
+		else if (event.key === "ArrowRight") next = width + RESIZE_STEP;
+		else if (event.key === "Enter") {
+			event.preventDefault();
+			event.stopPropagation();
+			resetColumnSize(columnId);
+			return;
+		} else return;
+		event.preventDefault();
+		event.stopPropagation();
+		const clamped = Math.min(
+			Math.max(Math.round(next), MIN_COLUMN_WIDTH),
+			MAX_COLUMN_WIDTH,
+		);
+		table.setColumnSizing((current) => ({ ...current, [columnId]: clamped }));
+	};
+
 	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-		// A popover trigger or the resize handle inside a cell owns its own
-		// keys; the grid only answers for keys aimed at the grid itself.
+		// The header's sort buttons and resize handles are tab stops of their
+		// own and answer their own keys; the grid only answers for keys aimed
+		// at the grid itself.
 		if (event.target !== event.currentTarget) return;
 		if (rows.length === 0 || columns.length === 0) return;
 
@@ -527,14 +557,23 @@ export const DataGrid = ({
 										)}
 									</span>
 								</button>
+								{/* A vertical rule between two columns, moved along the
+								    row: Left narrows the column, Right widens it. */}
 								<span
 									className="senly-grid__resizer"
 									role="separator"
 									aria-orientation="vertical"
 									aria-label={`Resize ${meta.header}`}
+									aria-valuenow={Math.round(header.getSize())}
+									aria-valuemin={MIN_COLUMN_WIDTH}
+									aria-valuemax={MAX_COLUMN_WIDTH}
+									tabIndex={0}
 									onMouseDown={header.getResizeHandler()}
 									onTouchStart={header.getResizeHandler()}
 									onDoubleClick={() => resetColumnSize(meta.id)}
+									onKeyDown={(event) =>
+										handleResizeKey(event, meta.id, header.getSize())
+									}
 								/>
 							</div>
 						);
