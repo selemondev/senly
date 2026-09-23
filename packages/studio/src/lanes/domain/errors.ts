@@ -26,6 +26,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_event: 404,
 	unknown_webhook_endpoint: 404,
 	unknown_webhook_delivery: 404,
+	unknown_product: 404,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
