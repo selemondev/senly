@@ -64,10 +64,8 @@ import ListItem from "./ListItem.vue";
 			for DOM mocking</ListItem
 		>
 		<ListItem
-			><a href="https://vitest.dev/guide/browser/" rel="noopener noreferrer"
-				>Browser Mode</a
-			>
-			for running component tests in the browser</ListItem
+			><a href="/guide/browser/" rel="noopener noreferrer">Browser Mode</a> for
+			running component tests in the browser</ListItem
 		>
 		<ListItem
 			>Code coverage via

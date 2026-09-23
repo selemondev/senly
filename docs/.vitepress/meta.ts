@@ -12,17 +12,13 @@ export const gstatic = "https://fonts.gstatic.com";
 export const font = `${googleapis}/css2?family=Readex+Pro:wght@200;400;600&display=swap`;
 
 /* vitepress head */
-export const ogUrl = "https://vitest.dev/";
-export const ogImage = `${ogUrl}og.jpg`;
+export const ogUrl = "https://docs.senly.app/";
+export const ogImage = "/og.jpg";
 
-/* GitHub and social links */
-export const github = "https://github.com/vitest-dev/vitest";
-export const releases = "https://github.com/vitest-dev/vitest/releases";
-export const contributing =
-	"https://github.com/vitest-dev/vitest/blob/main/CONTRIBUTING.md";
-export const discord = "https://chat.vitest.dev";
-export const bluesky = "https://bsky.app/profile/vitest.dev";
-export const mastodon = "https://elk.zone/m.webtoo.ls/@vitest";
+/* GitHub links */
+export const github = "https://github.com/selemondev/senly";
+export const releases = "https://github.com/selemondev/senly/releases";
+export const contributing = "https://github.com/selemondev/senly";
 
 /* Avatar/Image/Sponsors servers */
 export const preconnectLinks = [googleapis, gstatic];
