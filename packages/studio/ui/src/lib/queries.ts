@@ -34,6 +34,13 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	ProductCreateInput,
+	ProductDeleted,
+	ProductDetail,
+	ProductList,
+	ProductListQueryInput,
+	ProductSummary,
+	ProductUpdateInput,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -164,6 +171,18 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"delivery",
+			id,
+		],
+		products: (clientId: string, query: ProductListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"products",
+			query,
+		],
+		product: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"product",
 			id,
 		],
 	},
@@ -531,6 +550,107 @@ export const useRetryDelivery = (
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (id: string) => client.retryWebhookDelivery(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+// ---------------------------------------------------------------------------
+// The catalog's products: the customers pair's hooks, plus archive and
+// unarchive. Every write drops the lane root for `useCreateCustomer`'s
+// reasons — an archive also deactivates the product's prices, which show on
+// the prices list and on every price detail, so no narrower key is honest.
+// ---------------------------------------------------------------------------
+
+export const useProductList = (
+	client: DomainClient,
+	query: ProductListQueryInput,
+): UseQueryResult<ProductList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.products(client.id, query),
+		queryFn: ({ signal }) => client.listProducts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useProduct = (
+	client: DomainClient,
+	id: string,
+	/** Off once the page has deleted this product — see `useDeleteCustomer`. */
+	enabled = true,
+): UseQueryResult<ProductDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.product(client.id, id),
+		queryFn: ({ signal }) => client.getProduct(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateProduct = (
+	client: DomainClient,
+): UseMutationResult<ProductSummary, Error, ProductCreateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: ProductCreateInput) => client.createProduct(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUpdateProduct = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<ProductSummary, Error, ProductUpdateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (patch: ProductUpdateInput) => client.updateProduct(id, patch),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useArchiveProduct = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<ProductSummary, Error, void> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => client.archiveProduct(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUnarchiveProduct = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<ProductSummary, Error, void> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => client.unarchiveProduct(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useDeleteProduct = (
+	client: DomainClient,
+): UseMutationResult<ProductDeleted, Error, string> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => client.deleteProduct(id),
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
