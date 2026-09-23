@@ -268,6 +268,15 @@
       "import": "./dist/input.js",
       "default": "./dist/input.js"
     },
+    "./input-group": {
+      "dev-source": {
+        "types": "./src/components/input-group.tsx",
+        "default": "./src/input-group.ts"
+      },
+      "types": "./dist/components/input-group.d.ts",
+      "import": "./dist/input-group.js",
+      "default": "./dist/input-group.js"
+    },
     "./input-otp": {
       "dev-source": {
         "types": "./src/components/input-otp.tsx",
