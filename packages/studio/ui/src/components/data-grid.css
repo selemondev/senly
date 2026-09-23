@@ -109,10 +109,15 @@
 	letter-spacing: var(--senly-tracking-caps);
 }
 
-/* Headers are label type, not data type: sans, one weight step up, muted. */
+/* Headers are label type, not data type: sans, one weight step up, muted.
+   The cell does not clip — its resize handle reaches into the next column —
+   so the button inside does the clipping instead. The 15px right padding
+   (inside the 1px border) is the handle's inward grab area, so the button
+   ends exactly where the handle begins. */
 .senly-grid__cell--head {
 	position: relative;
-	padding-right: 0;
+	padding-right: 15px;
+	overflow: visible;
 	background-color: var(--senly-color-card);
 	color: var(--senly-color-muted-foreground);
 	font-family: var(--senly-font-sans);
@@ -148,7 +153,8 @@
 	min-width: 0;
 	height: 100%;
 	margin: 0;
-	padding: 0 6px 0 0;
+	padding: 0;
+	overflow: hidden;
 	appearance: none;
 	border: 0;
 	background: none;
@@ -210,8 +216,12 @@
 
 /* --- resize handle ------------------------------------------------------- */
 
-/* Pinned inside its own header cell: a handle that overhung the edge would be
-   painted under the next cell and never receive the pointer. */
+/* A 6px bar pinned to the inside of its header cell's right border; the
+   `::before` widens the grab area to 24px, 15px back over the cell's own
+   right padding and 9px on into the next column (its 1px border and 8px left
+   padding), so it ends where the next header button starts and overlaps no
+   other control. `z-index: 1` lifts it over the next cell within the sticky
+   header's stacking context, still under the header gutter's `z-index: 3`. */
 .senly-grid__resizer {
 	position: absolute;
 	top: 0;
@@ -225,8 +235,25 @@
 	user-select: none;
 }
 
-/* The grab area stays 6px wide; only a 2px rule lights up, so the hint reads
-   as a column edge rather than a block of brand color. */
+.senly-grid__resizer::before {
+	content: "";
+	position: absolute;
+	inset: 0 -9px;
+}
+
+/* The last column has no neighbour to reach into, and bleeding past it would
+   add horizontal scroll to a grid that exactly fills its viewport: the whole
+   24px sits inward instead, over a matching right padding. */
+.senly-grid__cell--head:last-child {
+	padding-right: 24px;
+}
+
+.senly-grid__cell--head:last-child .senly-grid__resizer::before {
+	inset: 0 0 0 -18px;
+}
+
+/* Only a 2px rule lights up, not the grab area, so the hint reads as a
+   column edge rather than a block of brand color. */
 .senly-grid__cell--head[data-resizing="true"] .senly-grid__resizer {
 	box-shadow: inset -2px 0 0 0 var(--senly-color-ring);
 }
