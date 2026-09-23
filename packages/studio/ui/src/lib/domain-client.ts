@@ -14,12 +14,17 @@ import {
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
+	encodeProductListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	eventDetailSchema,
 	eventListSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
+	productDeletedSchema,
+	productDetailSchema,
+	productListSchema,
+	productSummarySchema,
 	transactionDetailSchema,
 	transactionListSchema,
 	webhookDeliveryDetailSchema,
@@ -45,6 +50,13 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	ProductCreateInput,
+	ProductDeleted,
+	ProductDetail,
+	ProductList,
+	ProductListQueryInput,
+	ProductSummary,
+	ProductUpdateInput,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -142,6 +154,25 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<DeliverySummary>;
+	listProducts(
+		query: ProductListQueryInput,
+		signal?: AbortSignal,
+	): Promise<ProductList>;
+	getProduct(id: string, signal?: AbortSignal): Promise<ProductDetail>;
+	createProduct(
+		input: ProductCreateInput,
+		signal?: AbortSignal,
+	): Promise<ProductSummary>;
+	updateProduct(
+		id: string,
+		patch: ProductUpdateInput,
+		signal?: AbortSignal,
+	): Promise<ProductSummary>;
+	/** Also deactivates every price on the product: the SDK cascades it. */
+	archiveProduct(id: string, signal?: AbortSignal): Promise<ProductSummary>;
+	/** Reactivates the product alone; its prices stay as they are. */
+	unarchiveProduct(id: string, signal?: AbortSignal): Promise<ProductSummary>;
+	deleteProduct(id: string, signal?: AbortSignal): Promise<ProductDeleted>;
 };
 
 export const createDomainClient = (
@@ -361,6 +392,55 @@ export const createDomainClient = (
 				deliverySummarySchema,
 				signal,
 				{ method: "POST" },
+			),
+		listProducts: (query, signal) => {
+			const encoded = encodeProductListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/products${encoded === "" ? "" : `?${encoded}`}`,
+				productListSchema,
+				signal,
+			);
+		},
+		getProduct: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}`,
+				productDetailSchema,
+				signal,
+			),
+		createProduct: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/products`, productSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateProduct: (id, patch, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}`,
+				productSummarySchema,
+				signal,
+				{ method: "PUT", body: patch },
+			),
+		// Action paths rather than a PUT of `active`: the lane journals each
+		// under the op the user meant, and neither carries a body.
+		archiveProduct: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}/archive`,
+				productSummarySchema,
+				signal,
+				{ method: "POST" },
+			),
+		unarchiveProduct: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}/unarchive`,
+				productSummarySchema,
+				signal,
+				{ method: "POST" },
+			),
+		deleteProduct: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}`,
+				productDeletedSchema,
+				signal,
+				{ method: "DELETE" },
 			),
 	};
 };
