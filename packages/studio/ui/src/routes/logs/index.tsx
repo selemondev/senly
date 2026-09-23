@@ -17,9 +17,10 @@ import type { LogStreamQueryInput } from "../../../../src/lanes/system/contract"
 import { JsonCode } from "../../components/json-code";
 import { formatDateTime, orDash } from "../../lib/domain-format";
 import { LOG_ROWS_MAX, useLogStream } from "../../lib/queries";
-import type { StreamState } from "../../lib/queries";
 
 import "../domain.css";
+import { LiveControl } from "../live-control";
+
 import "./logs.css";
 import {
 	activeFilters,
@@ -46,13 +47,6 @@ const FILTER_DEBOUNCE_MS = 250;
 
 /** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
-
-/** The state's word beside the live dot for each connection state. */
-const STATE_LABEL: Record<StreamState, string> = {
-	connecting: "Connecting",
-	open: "Live",
-	reconnecting: "Reconnecting",
-};
 
 /** The action and its outcome as one cell, or `null` when the record has neither. */
 const actionText = (row: LogRow): string | null =>
@@ -149,7 +143,6 @@ export const LogsPage = (): ReactElement => {
 		setPinned(true);
 	};
 
-	const stateLabel = search.live ? STATE_LABEL[state] : "Paused";
 	const filters = activeFilters(search);
 	const clearFilters = (): void => {
 		setSearch({ level: undefined, domain: undefined, outcome: undefined });
@@ -160,15 +153,13 @@ export const LogsPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<h1 className="domain-list__title">Logs</h1>
 
-				<div className="log__status">
-					<span
-						className="domain-live log__state"
-						data-state={search.live ? state : undefined}
-						role="status"
-					>
-						<span className="domain-live__dot" aria-hidden="true" />
-						{stateLabel}
-					</span>
+				<div className="domain-list__tools">
+					<LiveControl
+						live={search.live}
+						state={state}
+						subject="logs"
+						onToggle={() => setSearch({ live: !search.live })}
+					/>
 					{search.live && state === "reconnecting" ? (
 						<Button variant="outline" size="sm" onClick={() => retry()}>
 							<RotateCw size={13} aria-hidden="true" />
@@ -209,29 +200,15 @@ export const LogsPage = (): ReactElement => {
 				</Select>
 
 				<FilterInput
-					label="Domain"
+					label="Filter by domain"
 					value={search.domain ?? ""}
 					onCommit={(next) => setSearch({ domain: next })}
 				/>
 				<FilterInput
-					label="Outcome"
+					label="Filter by outcome"
 					value={search.outcome ?? ""}
 					onCommit={(next) => setSearch({ outcome: next })}
 				/>
-
-				<Button
-					variant={search.live ? "default" : "outline"}
-					className="log__live"
-					aria-pressed={search.live}
-					onClick={() => setSearch({ live: !search.live })}
-				>
-					<span
-						className="log__live-dot"
-						data-live={search.live && state === "open"}
-						aria-hidden="true"
-					/>
-					Live
-				</Button>
 			</div>
 
 			<div className="log__tail">
@@ -247,7 +224,7 @@ export const LogsPage = (): ReactElement => {
 								{filters === null
 									? search.live
 										? "Lines appear here as your app logs them."
-										: "The tail is paused. Turn Live on to stream lines."
+										: "The tail is paused. Watch live logs to stream lines."
 									: search.live
 										? `Filtered to ${filters}.`
 										: `Filtered to ${filters}. The tail is paused.`}

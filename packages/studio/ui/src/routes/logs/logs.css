@@ -1,34 +1,16 @@
 /*
- * System -> Logs. The tail is the page: a filter bar and a connection state
- * above one scrolling column of rows that fills the shell and follows its own
- * bottom. Everything here is layout plus reads of the `--senly-*` token layer;
- * component styling stays in @senly/ui, the live dot is the shared
- * `.domain-live` indicator, and the level tones read the status tokens' subtle
- * pairs — the one sanctioned colour layer until @senly/ui ships status badges.
+ * System -> Logs. The tail is the page: the shared live control in the head,
+ * a filter bar, and one scrolling column of rows that fills the shell and
+ * follows its own bottom. Everything here is layout plus reads of the
+ * `--senly-*` token layer; component styling stays in @senly/ui, the live
+ * control is the shared `LiveControl`, and the level tones read the status
+ * tokens' subtle pairs — the one sanctioned colour layer until @senly/ui
+ * ships status badges.
  */
-
-/* --- connection state ----------------------------------------------------- */
-
-.log__status {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin-left: auto;
-}
-
-/* The words beside the shared live dot: context, so they read muted. */
-.log__state {
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-	white-space: nowrap;
-}
 
 /* --- filter bar ----------------------------------------------------------- */
 
-/*
- * The filters keep their size and the row wraps when they no longer fit;
- * Live keeps the far end of whichever line it lands on.
- */
+/* The filters keep their size and the row wraps when they no longer fit. */
 .log__filters {
 	display: flex;
 	flex-wrap: wrap;
@@ -44,24 +26,6 @@
 .log-filter {
 	flex: none;
 	width: 11rem;
-}
-
-/* Live sits at the far end: the switch that owns the whole tail. */
-.log__live {
-	margin-left: auto;
-}
-
-.log__live-dot {
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: currentColor;
-	opacity: 0.5;
-}
-
-.log__live-dot[data-live="true"] {
-	opacity: 1;
-	animation: senly-pulse 1.6s ease-in-out infinite;
 }
 
 /* --- the tail ------------------------------------------------------------- */
@@ -253,10 +217,4 @@
 	margin: 0;
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.log__live-dot[data-live="true"] {
-		animation: none;
-	}
 }

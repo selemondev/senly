@@ -17,10 +17,10 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
-import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { formatDate, orDash } from "../../lib/domain-format";
 import { useWebhookEndpointList } from "../../lib/queries";
@@ -50,11 +50,15 @@ const ALL = "__all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
 
-/** The filter's labels, so the trigger names the choice instead of its value. */
+/**
+ * The filter's labels, so the trigger names both the field and the choice —
+ * "Active endpoints", not a bare "Active" — as a toolbar filter with no
+ * visible label must (§7).
+ */
 const FILTER_LABELS = {
 	[ALL]: "All endpoints",
-	[ACTIVE]: "Active",
-	[INACTIVE]: "Inactive",
+	[ACTIVE]: "Active endpoints",
+	[INACTIVE]: "Inactive endpoints",
 };
 
 const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
@@ -93,14 +97,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 		void navigate({ to: "/webhooks/$id", params: { id } });
 	};
 
-	const onRowKeyDown = (
-		event: KeyboardEvent<HTMLTableRowElement>,
-		id: string,
-	): void => {
-		if (event.key !== "Enter") return;
-		event.preventDefault();
-		openEndpoint(id);
-	};
+	const filtered = search.active !== undefined;
 
 	return (
 		<>
@@ -125,7 +122,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by active"
+							aria-label="Filter endpoints by status"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -139,7 +136,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					</Select>
 					<Button
 						variant="ghost"
-						size="icon-sm"
+						size="icon"
 						className="domain-list__refresh"
 						aria-label="Refresh"
 						data-busy={list.isFetching}
@@ -186,11 +183,26 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 										<TableCell colSpan={HEADERS.length}>
 											<div className="domain-empty">
 												<p className="domain-empty__title">
-													No webhook endpoints match this view
+													{filtered
+														? "No webhook endpoints match this filter"
+														: "No webhook endpoints yet"}
 												</p>
 												<p className="domain-empty__body">
-													Endpoints appear here as your app registers them.
+													{filtered
+														? `Filtered by ${FILTER_LABELS[filterValue].toLowerCase()}.`
+														: "Endpoints appear here as your app registers them."}
 												</p>
+												{filtered ? (
+													<Button
+														variant="outline"
+														size="sm"
+														onClick={() =>
+															setSearch({ active: undefined, ...resetPager })
+														}
+													>
+														Clear filters
+													</Button>
+												) : null}
 											</div>
 										</TableCell>
 									</TableRow>
@@ -199,17 +211,30 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 										<TableRow
 											key={endpoint.id}
 											className="domain-rows__row domain-rows__row--link"
-											role="link"
-											tabIndex={0}
-											aria-label={`Open webhook endpoint ${endpoint.id}`}
-											onClick={() => openEndpoint(endpoint.id)}
-											onKeyDown={(event) => onRowKeyDown(event, endpoint.id)}
+											// The whole row opens the endpoint for the pointer; the
+											// host is the real link, so Tab, Enter and Cmd/Ctrl- or
+											// middle-click all behave as they do on any link.
+											onClick={(event) => {
+												if (
+													event.target instanceof Element &&
+													event.target.closest("a") !== null
+												)
+													return;
+												openEndpoint(endpoint.id);
+											}}
 										>
 											<TableCell
 												className="domain-rows__id"
 												title={endpoint.url}
+												translate="no"
 											>
-												{hostOf(endpoint.url)}
+												<Link
+													to="/webhooks/$id"
+													params={{ id: endpoint.id }}
+													className="domain-rows__link"
+												>
+													{hostOf(endpoint.url)}
+												</Link>
 											</TableCell>
 											<TableCell
 												className="domain-cell--muted"
@@ -246,7 +271,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}-${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -264,7 +289,9 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 									className="domain-pager__size"
 									aria-label="Endpoints per page"
 								>
-									<SelectValue />
+									<SelectValue>
+										{(selected: unknown) => `${String(selected)} per page`}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									{PAGE_SIZES.map((size) => (
@@ -277,9 +304,10 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Previous page"
 								disabled={!canNewer}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: search.trail[search.trail.length - 1],
@@ -292,9 +320,10 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 							</Button>
 							<Button
 								variant="outline"
-								size="icon-sm"
+								size="icon"
 								aria-label="Next page"
 								disabled={!canOlder || last === undefined}
+								focusableWhenDisabled
 								onClick={() =>
 									setSearch({
 										ending_before: last?.id,

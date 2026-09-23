@@ -93,6 +93,9 @@ export const CommandPalette = ({
 							runActive();
 						}
 					}}
+					role="combobox"
+					aria-expanded={visible.length > 0}
+					aria-autocomplete="list"
 					aria-controls={listId}
 					aria-activedescendant={
 						active === undefined ? undefined : `${listId}-${active.id}`

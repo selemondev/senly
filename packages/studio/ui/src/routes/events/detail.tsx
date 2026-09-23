@@ -34,19 +34,43 @@ const route = getRouteApi("/events/$id");
 /** Passthrough JSON the SDK owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
 
-/** A labelled field in the Details card; `—` when the value is absent. */
+/**
+ * A labelled field in the Details card; `—` when the value is absent. A raw
+ * identifier (`mono`) is set in the code face and kept out of translation. A
+ * value that carries an `id` stays on one line, cut with an ellipsis and
+ * whole in its title.
+ */
 const Field = ({
 	label,
+	mono = false,
+	id,
 	children,
 }: {
 	label: string;
+	mono?: boolean;
+	id?: string | null;
 	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
+}): ReactElement => {
+	const truncate = (id ?? "") !== "";
+	return (
+		<div className="domain-field">
+			<span className="domain-field__label">{label}</span>
+			<span
+				className={[
+					"domain-field__value",
+					mono ? "domain-field__value--mono" : null,
+					truncate ? "domain-field__value--truncate" : null,
+				]
+					.filter((name) => name !== null)
+					.join(" ")}
+				title={truncate ? (id ?? undefined) : undefined}
+				translate={mono ? "no" : undefined}
+			>
+				{children}
+			</span>
+		</div>
+	);
+};
 
 /** The object an event happened to, linked where that object has a page. */
 const ObjectRef = ({
@@ -61,7 +85,10 @@ const ObjectRef = ({
 	if (intentId === null) {
 		return (
 			<>
-				{objectType} {objectId}
+				{objectType}{" "}
+				<span className="events-object__id" translate="no">
+					{objectId}
+				</span>
 			</>
 		);
 	}
@@ -71,7 +98,10 @@ const ObjectRef = ({
 			params={{ id: intentId }}
 			className="domain-field__link"
 		>
-			{objectType} {objectId}
+			{objectType}{" "}
+			<span className="events-object__id" translate="no">
+				{intentId}
+			</span>
 		</Link>
 	);
 };
@@ -118,17 +148,32 @@ export const EventDetailPage = (): ReactElement => {
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
-									<Field label="Object">
+									<Field
+										label="Object"
+										id={
+											event.objectType === null
+												? null
+												: (paymentIntentIdOfObjectRef(
+														event.objectType,
+														event.objectId,
+													) ?? event.objectId)
+										}
+									>
 										<ObjectRef
 											objectType={event.objectType}
 											objectId={event.objectId}
 										/>
 									</Field>
 									<Field label="API version">{event.apiVersion}</Field>
-									<Field label="Idempotency key">
+									<Field
+										label="Idempotency key"
+										mono={event.idempotencyKey !== null}
+									>
 										{orDash(event.idempotencyKey)}
 									</Field>
-									<Field label="Request id">{orDash(event.requestId)}</Field>
+									<Field label="Request id" mono={event.requestId !== null}>
+										{orDash(event.requestId)}
+									</Field>
 									<Field label="Created">
 										{formatDateTime(event.createdAt)}
 									</Field>
@@ -145,9 +190,10 @@ export const EventDetailPage = (): ReactElement => {
 							<Card className="domain-card">
 								<h2 className="domain-card__title">
 									Deliveries
-									<Badge variant="secondary">{event.deliveryCount}</Badge>
+									<Badge variant="secondary">{deliveries.length}</Badge>
 								</h2>
 								<div className="domain-fields">
+									<Field label="Attempts">{event.deliveryCount}</Field>
 									<Field label="Last status">
 										{event.lastDeliveryStatus === null ? (
 											"—"
@@ -163,15 +209,21 @@ export const EventDetailPage = (): ReactElement => {
 									</Field>
 									<Field label="Succeeded">{event.successfulDeliveries}</Field>
 									<Field label="Failed">{event.failedDeliveries}</Field>
-									<Field label="Last delivered at">
+									<Field label="Last attempt">
 										{event.lastDeliveredAt === null
 											? "—"
 											: formatDateTime(event.lastDeliveredAt)}
 									</Field>
 								</div>
 								{deliveries.length === 0 ? (
+									// The attempt counters above are the event row's own; the
+									// rows below are read separately. When the counters say an
+									// attempt happened but no row came back, saying nobody
+									// subscribed would contradict the card.
 									<p className="domain-panel__empty">
-										No webhook was subscribed to this event.
+										{event.deliveryCount === 0
+											? "No webhook was subscribed to this event."
+											: "No delivery records were found for this event."}
 									</p>
 								) : (
 									<Table className="domain-related-table">
@@ -180,7 +232,9 @@ export const EventDetailPage = (): ReactElement => {
 												<TableHead>Delivery</TableHead>
 												<TableHead>Endpoint</TableHead>
 												<TableHead>Status</TableHead>
-												<TableHead>Attempts</TableHead>
+												<TableHead className="domain-cell--amount">
+													Attempts
+												</TableHead>
 												<TableHead>Status code</TableHead>
 												<TableHead>Delivered at</TableHead>
 											</TableRow>
@@ -221,7 +275,9 @@ export const EventDetailPage = (): ReactElement => {
 															{delivery.status}
 														</Badge>
 													</TableCell>
-													<TableCell>{delivery.attempts}</TableCell>
+													<TableCell className="domain-cell--amount">
+														{delivery.attempts}
+													</TableCell>
 													<TableCell className="domain-cell--muted">
 														{delivery.statusCode === null
 															? "—"
