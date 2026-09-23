@@ -30,6 +30,7 @@ import type {
 	DomainErrorCode,
 	ProductDeleted,
 	ProductSummary,
+	ProductUpdateInput,
 } from "./contract";
 import { StudioDomainError, toDomainError } from "./errors";
 import {
@@ -350,24 +351,19 @@ export const createProduct = async (
 };
 
 /**
- * Update a product. The id is not pre-validated, for `updateCustomer`'s
+ * The one product update call: an edit and an archive differ only in the
+ * body they send. The id is not pre-validated, for `updateCustomer`'s
  * reason: the route's 404 is the one verdict.
  */
-export const updateProduct = async (
+const patchProduct = async (
 	api: DomainWriteCallables,
 	productId: string,
-	patch: unknown,
+	body: ProductUpdateInput,
 ): Promise<ProductSummary> => {
-	const parsed = productUpdateInputSchema.safeParse(patch);
-	if (!parsed.success) throw invalidInput(parsed.error);
-
 	try {
 		return toProductSummary(
 			productFrom(
-				await api.products.update({
-					params: { id: productId },
-					body: parsed.data,
-				}),
+				await api.products.update({ params: { id: productId }, body }),
 			),
 		);
 	} catch (error) {
@@ -376,6 +372,17 @@ export const updateProduct = async (
 			"unknown_product",
 		);
 	}
+};
+
+/** Update a product's fields, parsed against the SDK's own schema. */
+export const updateProduct = async (
+	api: DomainWriteCallables,
+	productId: string,
+	patch: unknown,
+): Promise<ProductSummary> => {
+	const parsed = productUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	return patchProduct(api, productId, parsed.data);
 };
 
 /**
@@ -384,27 +391,11 @@ export const updateProduct = async (
  * Archiving also deactivates every price on the product — the SDK cascades
  * it — while unarchiving reactivates none of them.
  */
-export const setProductActive = async (
+export const setProductActive = (
 	api: DomainWriteCallables,
 	productId: string,
 	active: boolean,
-): Promise<ProductSummary> => {
-	try {
-		return toProductSummary(
-			productFrom(
-				await api.products.update({
-					params: { id: productId },
-					body: { active },
-				}),
-			),
-		);
-	} catch (error) {
-		throw recodeNotFound(
-			toDomainError(error, "write_failed"),
-			"unknown_product",
-		);
-	}
-};
+): Promise<ProductSummary> => patchProduct(api, productId, { active });
 
 /**
  * Soft-delete a product. The route refuses one with an active price (409
