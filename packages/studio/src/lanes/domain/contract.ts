@@ -19,6 +19,9 @@
 import {
 	customerCreateSchema,
 	customerUpdateSchema,
+	priceCreateSchema,
+	priceTierCreateRequestSchema,
+	priceUpdateSchema,
 	productCreateRequestSchema,
 	productUpdateRequestSchema,
 } from "@senly/core/schemas";
@@ -63,8 +66,8 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
  * - `unknown_<resource>`: no such payment intent, transaction, event,
- *   webhook endpoint, webhook delivery or product. A malformed id is the
- *   same verdict — a bad id is not that resource — so neither is
+ *   webhook endpoint, webhook delivery, product or price. A malformed id is
+ *   the same verdict — a bad id is not that resource — so neither is
  *   distinguished from a row that is merely missing.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
@@ -86,6 +89,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_webhook_endpoint",
 	"unknown_webhook_delivery",
 	"unknown_product",
+	"unknown_price",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1307,6 +1311,223 @@ export const productDeletedSchema = z.object({
 });
 export type ProductDeleted = z.infer<typeof productDeletedSchema>;
 
+/** A meter's public id, {@link customerIdSchema}'s verdict for `mtr_`. */
+export const meterIdSchema = z
+	.string()
+	.regex(
+		/^mtr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a meter id of the form mtr_<uuid>",
+	);
+
+/**
+ * A meter as the usage-based price form picks it and the price detail names
+ * it. `aggregation` stays a plain string: studio displays it, nothing
+ * branches on it.
+ */
+export const meterSummarySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	slug: z.string(),
+	eventName: z.string(),
+	aggregation: z.string(),
+});
+export type MeterSummary = z.infer<typeof meterSummarySchema>;
+
+/**
+ * What `GET …/meters` answers: every active meter at once, unpaged — a
+ * picker needs the whole set, and an instance's meters are few.
+ */
+export const meterListSchema = z.object({
+	data: z.array(meterSummarySchema),
+});
+export type MeterList = z.infer<typeof meterListSchema>;
+
+/**
+ * One row of a graduated or volume price's tier table. `upTo` is null on the
+ * last tier, which runs unbounded.
+ */
+export const priceTierSchema = z.object({
+	upTo: z.number().int().nullable(),
+	unitAmount: z.number().int(),
+	flatAmount: z.number().int(),
+});
+export type PriceTier = z.infer<typeof priceTierSchema>;
+
+/**
+ * A price as the detail route answers it: the summary plus the usage-based
+ * settings and trial, metadata as passthrough JSON. `transformQuantity`
+ * is always present, its halves null when the price does not transform.
+ */
+export const priceFullSchema = priceSummarySchema.extend({
+	meterId: z.string().nullable(),
+	trialPeriodDays: z.number().int().nullable(),
+	usageAggregation: z.string().nullable(),
+	transformQuantity: z.object({
+		divideBy: z.number().nullable(),
+		round: z.string().nullable(),
+	}),
+	metadata: z.unknown(),
+	updatedAt: z.string().nullable(),
+});
+export type PriceFull = z.infer<typeof priceFullSchema>;
+
+/**
+ * What `GET …/prices/<id>` answers: the price, its tier table (empty for
+ * the models that have none), the product that owns it, the meter a
+ * metered price reads, and the timeline capped at
+ * {@link DETAIL_RELATED_LIMIT}.
+ */
+export const priceDetailSchema = z.object({
+	price: priceFullSchema,
+	tiers: z.array(priceTierSchema),
+	product: productSummarySchema,
+	meter: meterSummarySchema.nullable(),
+	events: z.array(eventSummarySchema),
+});
+export type PriceDetail = z.infer<typeof priceDetailSchema>;
+
+/**
+ * A price's state as the list filters it. Archived is its own state, not a
+ * flavour of inactive: an archived price can never be reactivated, an
+ * inactive one can.
+ */
+export const priceStatusSchema = z.enum(["active", "inactive", "archived"]);
+export type PriceStatus = z.infer<typeof priceStatusSchema>;
+
+/**
+ * What `GET …/prices` answers. `hasMore` is the SDK's own over-fetch-by-one
+ * verdict, as on every list in this module.
+ */
+export const priceListSchema = z.object({
+	data: z.array(priceSummarySchema),
+	hasMore: z.boolean(),
+});
+export type PriceList = z.infer<typeof priceListSchema>;
+
+/** The prices list's query — the customer pair plus the four filters. */
+export const priceListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: priceIdSchema.optional(),
+		endingBefore: priceIdSchema.optional(),
+		product: productIdSchema.optional(),
+		status: priceStatusSchema.optional(),
+		type: priceTypeSchema.optional(),
+		model: pricingModelSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type PriceListQuery = z.infer<typeof priceListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type PriceListQueryInput = z.input<typeof priceListQuerySchema>;
+
+/** Serialize a prices list query into the query string it accepts. */
+export const encodePriceListQuery = (query: PriceListQueryInput): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.product !== undefined) params.set("product", query.product);
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.type !== undefined) params.set("type", query.type);
+	if (query.model !== undefined) params.set("model", query.model);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodePriceListQuery}. */
+export const decodePriceListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<PriceListQuery> => {
+	const limit = params.get("limit");
+	return priceListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		product: params.get("product") ?? undefined,
+		status: params.get("status") ?? undefined,
+		type: params.get("type") ?? undefined,
+		model: params.get("model") ?? undefined,
+	});
+};
+
+/**
+ * What the price form sends: the SDK's create schema, its own refinements
+ * intact, plus the two things the SDK takes as separate calls — the tier
+ * table and "make this the default". The lane sequences those calls; the
+ * refine below is the one rule that spans them. Tier ordering stays the
+ * tiers route's to enforce, so its sentence is the one a violation shows.
+ */
+export const priceCreateInputSchema = priceCreateSchema
+	.extend({
+		tiers: z.array(priceTierCreateRequestSchema).min(1).max(50).optional(),
+		makeDefault: z.boolean().optional(),
+	})
+	.refine(
+		(input) =>
+			(input.pricing_model === "TIERED" || input.pricing_model === "VOLUME") ===
+			(input.tiers !== undefined),
+		{
+			message:
+				"Graduated and volume prices need a tier table; other models take none.",
+			path: ["tiers"],
+		},
+	);
+/** The parsed create the lane runs: the SDK's defaults filled in. */
+export type PriceCreateInput = z.infer<typeof priceCreateInputSchema>;
+/** What a form supplies: the defaulted fields optional. */
+export type PriceCreateInputDraft = z.input<typeof priceCreateInputSchema>;
+
+/**
+ * What a price form may change once the price exists: the SDK's own update
+ * schema, aliased for {@link customerUpdateInputSchema}'s reason.
+ */
+export const priceUpdateInputSchema = priceUpdateSchema;
+export type PriceUpdateInput = z.infer<typeof priceUpdateInputSchema>;
+
+/**
+ * What a price archive answers. Archiving is the SDK's delete for a price,
+ * and it is final, so the verdict is named for what actually happened.
+ */
+export const priceArchivedSchema = z.object({
+	id: z.string(),
+	archived: z.literal(true),
+});
+export type PriceArchived = z.infer<typeof priceArchivedSchema>;
+
+/**
+ * What a price create answers. The create is a sequence of SDK calls, and
+ * the steps after the first can fail with the price already made: `partial`
+ * names the price that exists and the step that did not happen, so the UI
+ * can say so instead of offering a retry that would duplicate it.
+ */
+export const priceCreateResultSchema = z.union([
+	z.object({ price: priceSummarySchema }),
+	z.object({
+		partial: z.object({
+			priceId: z.string(),
+			failedStep: z.enum(["activate", "make_default"]),
+			message: z.string(),
+		}),
+	}),
+]);
+export type PriceCreateResult = z.infer<typeof priceCreateResultSchema>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -1336,5 +1557,11 @@ export const domainOpSchema = z.enum([
 	"products.update",
 	"products.archive",
 	"products.delete",
+	"prices.list",
+	"prices.get",
+	"prices.create",
+	"prices.update",
+	"prices.archive",
+	"meters.list",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;
