@@ -99,29 +99,15 @@
 	min-width: 0;
 }
 
+/*
+ * Placement only: the group draws itself (`@senly/ui/input-group`). The
+ * toolbar wraps on the search's basis rather than its content, so the clear
+ * button arriving with the first keystroke never re-wraps the row.
+ */
 .domain-search {
-	position: relative;
-	display: flex;
 	flex: 0 1 288px;
-	align-items: center;
-	min-width: 0;
-}
-
-.domain-search__icon {
-	position: absolute;
-	left: 10px;
-	color: var(--senly-color-muted-foreground);
-	pointer-events: none;
-}
-
-.domain-search__input {
-	padding-left: 30px;
-	padding-right: 30px;
-}
-
-.domain-search__clear {
-	position: absolute;
-	right: 4px;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 288px;
 }
 
 /*
@@ -143,6 +129,7 @@
 @media (max-width: 40rem) {
 	.domain-search {
 		flex: 1 1 12rem;
+		contain-intrinsic-inline-size: 12rem;
 	}
 
 	.domain-filter {
@@ -965,71 +952,6 @@
 }
 
 /*
- * Every phone number in the system is +254, so the prefix is chrome rather
- * than input. The wrapper carries the border, radius and focus ring an input
- * would draw for itself (`input.css`), and the input inside gives all three
- * up: the reader focuses one control, not a label beside a box.
- */
-.customer-sheet__phone {
-	box-sizing: border-box;
-	display: flex;
-	align-items: stretch;
-	width: 100%;
-	min-width: 0;
-	height: 2rem;
-	border: 1px solid var(--senly-color-input);
-	border-radius: var(--senly-radius-control);
-	background: var(--senly-color-card);
-	overflow: hidden;
-	transition-property: border-color, box-shadow;
-	transition-duration: var(--senly-duration-control);
-	transition-timing-function: var(--senly-ease-control);
-}
-
-.customer-sheet__phone:focus-within {
-	border-color: var(--senly-color-ring);
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring) 24%, transparent);
-}
-
-.senly-field[data-invalid] .customer-sheet__phone,
-.customer-sheet__phone:has(.senly-input[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive);
-}
-
-.senly-field[data-invalid] .customer-sheet__phone:focus-within,
-.customer-sheet__phone:has(.senly-input[aria-invalid="true"]):focus-within {
-	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive) 24%, transparent);
-}
-
-.customer-sheet__phone .senly-input {
-	height: 100%;
-	border: 0;
-	border-radius: 0;
-	background: transparent;
-	padding-left: 0.5rem;
-}
-
-.customer-sheet__phone .senly-input:focus-visible {
-	border-color: transparent;
-	box-shadow: none;
-}
-
-.customer-sheet__phone-prefix {
-	display: inline-flex;
-	align-items: center;
-	padding: 0 0.5rem 0 0.625rem;
-	border-right: 1px solid var(--senly-color-border);
-	background: var(--senly-color-muted);
-	color: var(--senly-color-muted-foreground);
-	font-size: var(--senly-text-base);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	pointer-events: none;
-}
-
-/*
  * Metadata is a list the reader builds, so the row is the unit: key, value
  * and its remove, under one pair of column labels.
  */
@@ -1074,12 +996,6 @@
 @keyframes domain-spin {
 	to {
 		rotate: 360deg;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.customer-sheet__phone {
-		transition-duration: 0.01ms;
 	}
 }
 
