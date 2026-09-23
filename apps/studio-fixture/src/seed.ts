@@ -970,6 +970,46 @@ const EVENT_OBJECTS = {
 
 const EVENT_COUNT = 80;
 
+const DELIVERY_STATUSES = [
+	"SUCCEEDED",
+	"SUCCEEDED",
+	"FAILED",
+	"PENDING",
+	"RETRYING",
+	"PROCESSING",
+];
+
+/** Events `0..DELIVERY_COUNT-1` each have one delivery; the rest have none. */
+const DELIVERY_COUNT = 50;
+
+/**
+ * Delivery `i`, aimed at event `i`. The seeded event counters derive from it
+ * the way the SDK's webhook worker writes them: each attempt bumps
+ * `delivery_count` and one of `successful_deliveries` / `failed_deliveries`,
+ * and stamps `last_delivered_at` / `last_delivery_status` whatever the
+ * outcome. A PENDING or PROCESSING delivery has not been attempted yet.
+ */
+const deliveryPlan = (i: number) => {
+	const status = DELIVERY_STATUSES[i % DELIVERY_STATUSES.length];
+	const succeeded = status === "SUCCEEDED";
+	const createdAt = EPOCH - (DELIVERY_COUNT - i) * 5 * HOUR_MS;
+	return {
+		status,
+		succeeded,
+		failed: status === "FAILED",
+		attempts: succeeded
+			? 1
+			: status === "RETRYING"
+				? 3
+				: status === "FAILED"
+					? 5
+					: 0,
+		createdAt,
+		/** The latest attempt; also `delivered_at` when it succeeded. */
+		attemptedAt: createdAt + 1_200,
+	};
+};
+
 const seedEvents = async () => {
 	const columns = [
 		"id",
@@ -993,7 +1033,9 @@ const seedEvents = async () => {
 		const objectType = EVENT_OBJECTS[type];
 		const objectId = uuidFor(PAYMENT_INTENT, i % INTENT_COUNT);
 		const createdAt = EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
-		const delivered = i % 7 !== 6;
+		const delivery = i < DELIVERY_COUNT ? deliveryPlan(i) : null;
+		const attempts = delivery?.attempts ?? 0;
+		const successes = delivery?.succeeded === true ? 1 : 0;
 		rows.push([
 			uuidFor(EVENT, i),
 			type,
@@ -1012,11 +1054,11 @@ const seedEvents = async () => {
 			objectId,
 			API_VERSION,
 			`evt_idem_${i.toString().padStart(4, "0")}`,
-			delivered ? 1 + (i % 3) : 0,
-			delivered ? iso(createdAt + 4_000) : null,
-			delivered ? (i % 5 === 4 ? "failed" : "succeeded") : null,
-			delivered && i % 5 !== 4 ? 1 : 0,
-			delivered && i % 5 === 4 ? 1 + (i % 3) : 0,
+			attempts,
+			attempts > 0 && delivery !== null ? iso(delivery.attemptedAt) : null,
+			attempts > 0 ? (successes === 1 ? "SUCCEEDED" : "FAILED") : null,
+			successes,
+			attempts - successes,
 			`req_${(900_000 + i * 17).toString(36)}`,
 			iso(createdAt),
 		]);
@@ -1097,17 +1139,6 @@ const seedWebhookEndpoints = async () => {
 	await insertRows("webhook_endpoints", columns, rows);
 };
 
-const DELIVERY_STATUSES = [
-	"SUCCEEDED",
-	"SUCCEEDED",
-	"FAILED",
-	"PENDING",
-	"RETRYING",
-	"PROCESSING",
-];
-
-const DELIVERY_COUNT = 50;
-
 const seedWebhookDeliveries = async () => {
 	const columns = [
 		"id",
@@ -1131,11 +1162,8 @@ const seedWebhookDeliveries = async () => {
 	const rows: unknown[][] = [];
 	for (let i = 0; i < DELIVERY_COUNT; i += 1) {
 		const endpoint = i % WEBHOOK_ENDPOINTS.length;
-		const status = DELIVERY_STATUSES[i % DELIVERY_STATUSES.length];
-		const type = EVENT_TYPES[i % EVENT_TYPES.length];
-		const createdAt = EPOCH - (DELIVERY_COUNT - i) * 5 * HOUR_MS;
-		const succeeded = status === "SUCCEEDED";
-		const failed = status === "FAILED";
+		const { status, succeeded, failed, attempts, createdAt, attemptedAt } =
+			deliveryPlan(i);
 		rows.push([
 			uuidFor(WEBHOOK_DELIVERY, i),
 			uuidFor(WEBHOOK_ENDPOINT, endpoint),
@@ -1143,7 +1171,7 @@ const seedWebhookDeliveries = async () => {
 			`https://hooks.acme.test/senly/${WEBHOOK_ENDPOINTS[endpoint].path}`,
 			JSON.stringify({
 				id: uuidFor(EVENT, i),
-				type,
+				type: EVENT_TYPES[i % EVENT_TYPES.length],
 				apiVersion: API_VERSION,
 				data: {
 					object: {
@@ -1163,9 +1191,9 @@ const seedWebhookDeliveries = async () => {
 			succeeded ? 90 + (i % 60) : failed ? 30_000 : null,
 			failed ? "upstream returned 502 after 30s" : null,
 			status,
-			succeeded ? 1 : status === "RETRYING" ? 3 : failed ? 5 : 0,
+			attempts,
 			status === "RETRYING" ? iso(createdAt + 15 * 60_000) : null,
-			succeeded ? iso(createdAt + 1_200) : null,
+			succeeded ? iso(attemptedAt) : null,
 			status === "RETRYING" ? "RETRY" : i % 17 === 0 ? "MANUAL" : "SYSTEM",
 			iso(createdAt),
 			iso(createdAt + 2_000),
