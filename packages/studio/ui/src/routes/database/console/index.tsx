@@ -127,6 +127,16 @@ export const SqlConsolePage = (): ReactElement => {
 	const shellRef = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLElement>(null);
 	const dividerRef = useRef<HTMLDivElement>(null);
+	const editorRef = useRef<HTMLElement>(null);
+	// Where focus lands when the write sheet closes. Neither thing that
+	// opened it can take it back: Run was swapped for Cancel while the
+	// preview ran, and the editor was disabled — so without this, focus
+	// falls to <body>. The editor is where the reader acts next.
+	const editorFocusTarget = useCallback(
+		(): HTMLElement | null =>
+			editorRef.current?.querySelector<HTMLElement>(".cm-content") ?? null,
+		[],
+	);
 
 	// The editor's ceiling is the space there actually is, not a constant.
 	// At 1280x900 the shell is 811px, and a 720px editor plus the bar and
@@ -438,9 +448,10 @@ export const SqlConsolePage = (): ReactElement => {
 				  that grows by a digit is a button that changes width, and a
 				  name that changed ten times a second would be announced as ten
 				  different controls. `aria-busy` on Cancel carries "still going"
-				  to a screen reader; these digits are for eyes, so the region
-				  stays a status line and the number is hidden from it. */}
-				<span className="sql-console__notice" role="status">
+				  to a screen reader; these digits are for eyes. The notice is
+				  announced by the results panel's status region — the console's
+				  one live region — so this line is only what the eye reads. */}
+				<span className="sql-console__notice">
 					{showPending ? (
 						<span className="sql-console__elapsed" aria-hidden="true">
 							Running… {elapsedLabel(elapsedMs)}
@@ -451,7 +462,7 @@ export const SqlConsolePage = (): ReactElement => {
 				</span>
 			</header>
 
-			<section className="sql-console__editor">
+			<section className="sql-console__editor" ref={editorRef}>
 				<Suspense
 					fallback={
 						<div className="sql-console__editor-loading" aria-hidden="true" />
@@ -495,6 +506,7 @@ export const SqlConsolePage = (): ReactElement => {
 					result={runner.data ?? null}
 					error={error}
 					running={showPending}
+					announcement={notice}
 				/>
 			</section>
 
@@ -504,6 +516,7 @@ export const SqlConsolePage = (): ReactElement => {
 				confirming={confirming}
 				onConfirm={confirmWrite}
 				onDismiss={dismissWrite}
+				returnFocus={editorFocusTarget}
 			/>
 		</div>
 	);

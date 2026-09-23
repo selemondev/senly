@@ -1,8 +1,8 @@
 /*
  * Domain screens: the customers list and one customer's detail. Component
  * styling lives in @senly/ui; everything here is layout plus reads of the
- * `--senly-*` token layer, each with its light default as a fallback so the
- * screen survives a token rename.
+ * `--senly-*` token layer, with no literal fallbacks: a light literal would be
+ * wrong in dark, and tests/tokens-defined.test.ts catches a renamed token.
  *
  * These are Layer A: a customer is a person, not a row. So the rhythm is
  * deliberately not the explorer's — 44px rows instead of 32px, sentence-case
@@ -77,10 +77,10 @@
 
 .domain-list__title {
 	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	letter-spacing: var(--senly-tracking-lg);
 	text-wrap: balance;
 }
 
@@ -110,7 +110,7 @@
 .domain-search__icon {
 	position: absolute;
 	left: 10px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 	pointer-events: none;
 }
 
@@ -135,12 +135,14 @@
 }
 
 /*
- * Phone width: the search takes the whole toolbar row and the filters share
- * one, so the controls stay full-size touch targets instead of a ragged wrap.
+ * Phone width: the search grows to fill its row and keeps the icon buttons
+ * that act on it (refresh) beside it, so no control is left alone on a line;
+ * only what cannot fit (a labelled primary action) wraps below, still at the
+ * trailing edge. The filters share one row as full-size touch targets.
  */
 @media (max-width: 40rem) {
 	.domain-search {
-		flex-basis: 100%;
+		flex: 1 1 12rem;
 	}
 
 	.domain-filter {
@@ -160,8 +162,7 @@
 	flex-direction: column;
 	flex: 1;
 	min-height: 0;
-	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
 }
 
 .domain-rows[data-busy="true"] {
@@ -189,14 +190,15 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
+	container-type: inline-size;
 }
 
 .domain-rows__table th {
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	background: var(--senly-color-card, #ffffff);
-	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	background: var(--senly-color-card);
+	box-shadow: inset 0 -1px 0 var(--senly-color-border);
 }
 
 .domain-rows__row td {
@@ -226,13 +228,26 @@
 }
 
 .domain-rows__link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-rows__row--empty td {
 	height: auto;
+}
+
+/*
+ * When the columns are wider than the scroller, the empty state spans the
+ * scroller's visible width (less the cell's inline padding) and stays put
+ * while the header scrolls, instead of centring on — and clipping at — the
+ * table's full width.
+ */
+.domain-rows__row--empty .domain-empty {
+	box-sizing: border-box;
+	position: sticky;
+	left: 0.75rem;
+	width: calc(100cqi - 1.5rem);
 }
 
 .domain-rows__name {
@@ -265,21 +280,21 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-rows__external {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	white-space: nowrap;
 }
 
 .domain-rows__created {
 	white-space: nowrap;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-empty {
@@ -301,8 +316,8 @@
 .domain-empty__body {
 	margin: 0 0 4px;
 	max-width: 44ch;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-wrap: pretty;
 }
 
@@ -312,11 +327,11 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-sm);
 }
 
 .domain-pager__range {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -346,21 +361,21 @@
 	gap: 4px;
 	align-self: flex-start;
 	min-height: 24px;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-decoration: none;
 }
 
 @media (hover: hover) {
 	.domain-detail__back:hover {
-		color: var(--senly-color-foreground, #131316);
+		color: var(--senly-color-foreground);
 	}
 }
 
 .domain-detail__back:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-detail__head {
@@ -389,10 +404,10 @@
 	flex-wrap: wrap;
 	min-width: 0;
 	margin: 0;
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg, -0.01em);
+	letter-spacing: var(--senly-tracking-lg);
 	text-wrap: balance;
 }
 
@@ -420,13 +435,9 @@
 }
 
 .domain-detail__stamp {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-}
-
-/* The cross-lane link wears the stock outline button; this only places it. */
-.domain-detail__database {
-	margin-left: auto;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
 }
 
 /*
@@ -463,18 +474,13 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-family: var(--senly-font-mono);
 }
 
 /* The copy → check swap's slot: one icon wide, so the chip never jumps. */
 .domain-copy-icon {
 	display: inline-flex;
 	flex: none;
-}
-
-.domain-chip__flash {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 /*
@@ -499,15 +505,15 @@
 .domain-panel__title,
 .domain-card__title {
 	margin: 0;
-	font-size: var(--senly-text-base, 0.8125rem);
+	font-size: var(--senly-text-base);
 	font-weight: 600;
 	text-wrap: balance;
 }
 
 .domain-panel__empty {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 	text-wrap: pretty;
 }
 
@@ -519,9 +525,9 @@
 
 .domain-card__subtitle {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-sm);
 	font-weight: 600;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 /*
@@ -540,9 +546,9 @@
 	padding: 10px 12px;
 	max-height: 320px;
 	overflow: auto;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-background, #f7f7f8);
-	font-size: var(--senly-text-sm, 0.75rem);
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
 	line-height: 1.45;
 	tab-size: 2;
 }
@@ -560,7 +566,7 @@
 
 .domain-ledger-group + .domain-ledger-group {
 	padding-top: 14px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-top: 1px solid var(--senly-color-border);
 }
 
 .domain-ledger-group__head {
@@ -571,14 +577,14 @@
 }
 
 .domain-ledger-group__id {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-foreground, #131316);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-foreground);
 }
 
 .domain-ledger-group__count {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-fields {
@@ -595,17 +601,18 @@
 }
 
 .domain-field__label {
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-field__value {
 	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
 }
 
 .domain-field__value--mono {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
 /* A long identifier: one line, cut with an ellipsis, whole in its title. */
@@ -616,18 +623,28 @@
 }
 
 .domain-field__value--empty {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 /*
- * Field links are text, not buttons, so they keep the value's line; the
- * inline padding grows the hit area to 24px without moving the line box.
+ * Field links are text, not buttons, so they keep the value's line: as a box
+ * (inline-block, or a flex item when it is the field's value itself) the 3px
+ * padding grows the hit area to 24px, and the matching negative margin hands
+ * those 6px back so the line box does not move.
  */
 .domain-field__link {
+	display: inline-block;
+	max-width: 100%;
 	padding-block: 3px;
+	margin-block: -3px;
 	color: inherit;
 	text-decoration: none;
 	overflow-wrap: anywhere;
+}
+
+/* As the field's own value it would stretch the column; it hugs the text. */
+.domain-field > .domain-field__link {
+	align-self: flex-start;
 }
 
 @media (hover: hover) {
@@ -637,9 +654,27 @@
 }
 
 .domain-field__link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
+}
+
+/*
+ * A truncated identifier that is a link: the link does its own cutting, so
+ * the value stops clipping and the link's focus ring and hit area stay whole.
+ * A block, not an inline-block: a clipped inline-block sits on its bottom
+ * edge and would push the line down.
+ */
+.domain-field__value--truncate:has(> .domain-field__link) {
+	overflow: visible;
+}
+
+.domain-field__value--truncate > .domain-field__link {
+	display: block;
+	width: fit-content;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	overflow-wrap: normal;
 }
 
 /*
@@ -652,7 +687,7 @@
 	flex-direction: column;
 	gap: 6px;
 	padding-top: 12px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-top: 1px solid var(--senly-color-border);
 }
 
 .domain-metadata__head {
@@ -674,9 +709,9 @@
 	padding: 10px 12px;
 	max-height: 168px;
 	overflow: auto;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-background, #f7f7f8);
-	font-size: var(--senly-text-sm, 0.75rem);
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
 	line-height: 1.45;
 	tab-size: 2;
 }
@@ -710,7 +745,7 @@
 }
 
 .domain-cell--muted {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-cell__stack {
@@ -725,8 +760,8 @@
 
 .domain-note {
 	margin-left: 6px;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-row-link {
@@ -734,26 +769,26 @@
 	align-items: center;
 	gap: 4px;
 	min-height: 24px;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 	text-decoration: none;
 }
 
 @media (hover: hover) {
 	.domain-row-link:hover {
-		color: var(--senly-color-foreground, #131316);
+		color: var(--senly-color-foreground);
 		text-decoration: underline;
 	}
 }
 
 .domain-row-link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
-	border-radius: var(--senly-radius-small, 0.25rem);
+	border-radius: var(--senly-radius-small);
 }
 
 .domain-row-link__id {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
 /* --- error panel ---------------------------------------------------------- */
@@ -779,9 +814,9 @@
 }
 
 .domain-error__code {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .domain-error__body,
@@ -792,8 +827,8 @@
 
 .domain-error__detail {
 	margin-top: 4px;
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -838,6 +873,14 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+}
+
+/*
+ * Beside the heading, the actions sit at the trailing edge (rules §2: in a
+ * row, identity leads and actions trail); wrapped under it, they stay there.
+ */
+.domain-detail__head > .domain-detail__actions {
+	margin-left: auto;
 }
 
 .domain-write {
@@ -893,17 +936,17 @@
 
 .customer-sheet__section + .customer-sheet__section {
 	padding-top: 18px;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-top: 1px solid var(--senly-color-border);
 }
 
 .customer-sheet__section-title {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-caps, 0.06em);
+	letter-spacing: var(--senly-tracking-caps);
 	text-transform: uppercase;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 /*
@@ -934,33 +977,30 @@
 	width: 100%;
 	min-width: 0;
 	height: 2rem;
-	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: var(--senly-color-card, #ffffff);
+	border: 1px solid var(--senly-color-input);
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-card);
 	overflow: hidden;
 	transition-property: border-color, box-shadow;
-	transition-duration: var(--senly-duration-control, 150ms);
-	transition-timing-function: var(
-		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
-	);
+	transition-duration: var(--senly-duration-control);
+	transition-timing-function: var(--senly-ease-control);
 }
 
 .customer-sheet__phone:focus-within {
-	border-color: var(--senly-color-ring, #ff5800);
+	border-color: var(--senly-color-ring);
 	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-ring, #ff5800) 24%, transparent);
+		color-mix(in srgb, var(--senly-color-ring) 24%, transparent);
 }
 
 .senly-field[data-invalid] .customer-sheet__phone,
 .customer-sheet__phone:has(.senly-input[aria-invalid="true"]) {
-	border-color: var(--senly-color-destructive, #d92d20);
+	border-color: var(--senly-color-destructive);
 }
 
 .senly-field[data-invalid] .customer-sheet__phone:focus-within,
 .customer-sheet__phone:has(.senly-input[aria-invalid="true"]):focus-within {
 	box-shadow: 0 0 0 3px
-		color-mix(in srgb, var(--senly-color-destructive, #d92d20) 24%, transparent);
+		color-mix(in srgb, var(--senly-color-destructive) 24%, transparent);
 }
 
 .customer-sheet__phone .senly-input {
@@ -980,10 +1020,10 @@
 	display: inline-flex;
 	align-items: center;
 	padding: 0 0.5rem 0 0.625rem;
-	border-right: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	background: var(--senly-color-muted, #f0f0f2);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-base, 0.8125rem);
+	border-right: 1px solid var(--senly-color-border);
+	background: var(--senly-color-muted);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-base);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	pointer-events: none;
@@ -1008,9 +1048,9 @@
 
 /* The column labels the key and value boxes sit under. */
 .customer-sheet__meta-head {
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-size: var(--senly-text-sm);
 	font-weight: 500;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 /* Narrow: key and value split the row evenly rather than favouring value. */
@@ -1043,13 +1083,29 @@
 	}
 }
 
-/* The live-tail indicator shared by the events strip and the logs tail: a
-   dot that pulses while a stream is open. Its keyframe is named for the
-   design system so a second live surface reuses it rather than redefining. */
+/* The toggle and its status as one unit: one centre line and one gap,
+   whatever row hosts it. */
+.domain-live-control {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+/* The live-tail indicator every live surface shares through `LiveControl`
+   (events strip, webhooks queue, logs tail): a dot that pulses while a
+   stream is open. Its keyframe is named for the design system so a second
+   live surface reuses it rather than redefining. */
 .domain-live {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.4rem;
+}
+
+/* The state's word beside the dot: context, so it reads muted and small. */
+.domain-live--status {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
 }
 
 .domain-live__dot {
@@ -1060,12 +1116,12 @@
 }
 
 .domain-live[data-state="open"] .domain-live__dot {
-	background: var(--senly-color-success, #16a34a);
+	background: var(--senly-color-success);
 	animation: senly-pulse 1.6s ease-in-out infinite;
 }
 
 .domain-live[data-state="reconnecting"] .domain-live__dot {
-	background: var(--senly-color-warning, #d97706);
+	background: var(--senly-color-warning);
 }
 
 @keyframes senly-pulse {
@@ -1093,8 +1149,8 @@
    while the feed scrolls. */
 .webhook-queue__capped {
 	margin: 0;
-	font-size: var(--senly-text-sm, 0.75rem);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .webhook-queue__rows {
@@ -1107,10 +1163,10 @@
 	min-height: 0;
 	overflow: auto;
 	container-type: inline-size;
-	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-large, 0.5rem);
-	background: var(--senly-color-card, #ffffff);
-	transition: opacity var(--senly-duration-control, 150ms) ease;
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	background: var(--senly-color-card);
+	transition: opacity var(--senly-duration-control) ease;
 }
 
 .webhook-queue__rows[data-busy="true"] {
@@ -1123,7 +1179,7 @@
 	grid-template-columns: subgrid;
 	align-items: center;
 	padding: 10px 12px;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	border-bottom: 1px solid var(--senly-color-border);
 }
 
 /* The empty state spans the grid but pins to the visible box, so its copy
@@ -1144,30 +1200,30 @@
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	background: var(--senly-color-card, #ffffff);
-	font-size: var(--senly-text-sm, 0.75rem);
+	background: var(--senly-color-card);
+	font-size: var(--senly-text-sm);
 	font-weight: 500;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: var(--senly-color-muted-foreground);
 }
 
 .webhook-queue__row--link {
 	color: inherit;
 	text-decoration: none;
 	cursor: pointer;
-	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	transition: background-color var(--senly-duration-control)
+		var(--senly-ease-control);
 }
 
 @media (hover: hover) {
 	.webhook-queue__row--link:hover {
-		background: var(--senly-color-muted, #f0f0f2);
+		background: var(--senly-color-muted);
 	}
 }
 
 .webhook-queue__row--link:focus-visible {
-	outline: 2px solid var(--senly-color-ring, #ff5800);
+	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
-	background: var(--senly-color-muted, #f0f0f2);
+	background: var(--senly-color-muted);
 }
 
 .webhook-queue__cell {
@@ -1179,17 +1235,19 @@
 
 .webhook-queue__cell--type,
 .webhook-queue__cell--host {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: var(--senly-text-sm, 0.75rem);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
+/* Attempts is a count: it aligns to the trailing edge, head and rows alike. */
 .webhook-queue__cell--num {
+	text-align: end;
 	font-variant-numeric: tabular-nums;
 }
 
 .webhook-queue__cell--delivered {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -1210,8 +1268,7 @@
    tables do, rather than blanking to a skeleton. */
 .webhook-endpoint__deliveries {
 	min-width: 0;
-	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
 }
 
 .webhook-endpoint__deliveries[data-busy="true"] {
@@ -1228,10 +1285,10 @@
 	overflow-wrap: anywhere;
 }
 
-/* The events list's live-tail strip: the toggle and its state on one line,
-   the refresh/clear pair pushed to the end, wrapping under them when the
-   column is narrow. Each frame wraps its type · object · time instead of
-   running past the card on a long object id. */
+/* The events list's live-tail strip: the pause/watch control and its state
+   on one line, the refresh/clear pair pushed to the end, wrapping under them
+   when the column is narrow. Each frame wraps its type · object · time
+   instead of running past the card on a long object id. */
 .events-live__bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -1262,4 +1319,19 @@
 	column-gap: 0.4rem;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+/* An events row stays one line: the type, the object (type plus a shortened
+   id, whole in its title) and the delivery counts never wrap, so a narrow
+   column scrolls the table sideways inside its card instead of stacking a
+   uuid into a five-line cell. */
+.events-rows__type,
+.events-rows__object,
+.events-rows__deliveries {
+	white-space: nowrap;
+}
+
+.events-object__id {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }

@@ -29,6 +29,14 @@
 	);
 }
 
+/* Matches `button--size-sm`: 28px, its tighter gap and inline padding
+ * (right stays one step in for the chevron). */
+:where(.senly-select-trigger--size-sm) {
+	height: 1.75rem;
+	gap: 0.25rem;
+	padding: 0 0.5rem 0 0.625rem;
+}
+
 :where(.senly-select-trigger:hover:not([data-disabled])) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }

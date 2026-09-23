@@ -76,7 +76,11 @@ export const CopyIcon = ({ copied }: { copied: boolean }): ReactElement => (
 			exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 			transition={{ type: "spring", duration: 0.3, bounce: 0 }}
 		>
-			{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+			{copied ? (
+				<Check size={12} aria-hidden="true" />
+			) : (
+				<Copy size={12} aria-hidden="true" />
+			)}
 		</motion.span>
 	</AnimatePresence>
 );
@@ -84,8 +88,9 @@ export const CopyIcon = ({ copied }: { copied: boolean }): ReactElement => (
 /**
  * A detail page's own id: monospace, one click from the clipboard, cut with
  * an ellipsis when the column is narrower than the id (whole in the title).
- * The confirmation is announced from a region that is always mounted, so a
- * screen reader hears "Copied" rather than nothing.
+ * The check is the visible confirmation; the always-mounted status region
+ * is for screen readers only, so it never takes a flex line of its own when
+ * the chip already fills the row.
  */
 export const IdChip = ({
 	id,
@@ -111,7 +116,7 @@ export const IdChip = ({
 				</code>
 				<CopyIcon copied={copied} />
 			</Button>
-			<span className="domain-chip__flash" role="status">
+			<span className="studio-visually-hidden" role="status">
 				{copied ? "Copied" : ""}
 			</span>
 		</span>

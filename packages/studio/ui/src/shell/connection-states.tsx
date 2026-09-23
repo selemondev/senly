@@ -88,9 +88,9 @@ export const ConnectorErrorState = ({
 					127.0.0.1. Allow it and retry.
 				</p>
 				<div className="studio-state__actions">
-					<Button onClick={onRetry}>Retry</Button>
+					<Button onClick={onRetry}>Retry connection</Button>
 					<Button variant="outline" onClick={onUnpair}>
-						Re-pair
+						Forget this pairing
 					</Button>
 				</div>
 			</div>
@@ -102,9 +102,9 @@ export const ConnectorErrorState = ({
 			<h1 className="studio-state__title">Unexpected connector response</h1>
 			<p className="studio-state__body">{error.message}</p>
 			<div className="studio-state__actions">
-				<Button onClick={onRetry}>Retry</Button>
+				<Button onClick={onRetry}>Retry connection</Button>
 				<Button variant="outline" onClick={onUnpair}>
-					Re-pair
+					Forget this pairing
 				</Button>
 			</div>
 		</div>

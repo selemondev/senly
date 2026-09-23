@@ -18,13 +18,19 @@
 	background-color: var(--senly-color-card, #ffffff);
 	color: var(--senly-color-foreground, #131316);
 	overflow: hidden;
-	transition: width var(--senly-duration-surface, 200ms)
-		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+	transition:
+		width var(--senly-duration-surface, 200ms)
+			var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1)),
+		visibility 0s;
 }
 
+/* Collapsed: hidden once the width transition ends, so nothing inside stays
+ * focusable or announced (the component also sets `inert` at once). */
 :where(.senly-sidebar[data-state="collapsed"]) {
 	width: 0;
 	border-right-color: transparent;
+	visibility: hidden;
+	transition-delay: 0s, var(--senly-duration-surface, 200ms);
 }
 
 :where(.senly-sidebar[data-side="right"]) {
