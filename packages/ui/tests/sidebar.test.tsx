@@ -36,4 +36,19 @@ describe("Sidebar", () => {
 		expect(markup).toContain("consumer-class");
 		expect(markup).toContain("Dashboard");
 	});
+
+	it.each([
+		[false, true],
+		[true, false],
+	])("with open=%s renders the aside inert=%s", (open, inert) => {
+		const aside =
+			renderToStaticMarkup(
+				<SidebarProvider open={open}>
+					<Sidebar>
+						<a href="/customers">Customers</a>
+					</Sidebar>
+				</SidebarProvider>,
+			).match(/<aside[^>]*>/)?.[0] ?? "";
+		expect(/\sinert[\s=>]/.test(aside)).toBe(inert);
+	});
 });
