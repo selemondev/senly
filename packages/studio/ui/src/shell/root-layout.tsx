@@ -770,7 +770,7 @@ const ConnectedShell = ({
 							aria-expanded={compact ? drawerOpen : railOpen}
 						/>
 						<Button variant="outline" onClick={() => setPaletteOpen(true)}>
-							<Search size={14} aria-hidden="true" />
+							<Search size={14} aria-hidden="true" data-icon="inline-start" />
 							<span>Search actions</span>
 							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
 						</Button>
