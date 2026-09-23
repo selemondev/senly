@@ -148,6 +148,7 @@
 	max-height: 320px;
 	margin: 0;
 	overflow: auto;
+	overscroll-behavior: contain;
 	padding: 8px;
 	border-radius: var(--senly-radius-small);
 	background: var(--senly-color-muted);

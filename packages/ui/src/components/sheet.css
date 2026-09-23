@@ -25,6 +25,7 @@
 	gap: 1rem;
 	box-sizing: border-box;
 	overflow: auto;
+	overscroll-behavior: contain;
 	border: none;
 	background-color: var(--senly-color-card, #ffffff);
 	padding: 1.5rem;
