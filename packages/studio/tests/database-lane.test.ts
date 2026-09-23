@@ -497,6 +497,9 @@ type DriverRows = {
 	fields: { name: string }[];
 };
 
+/** The config form of `pg`'s `query`, which is the one the lane sends. */
+type PgQuery = { text: string; values: readonly unknown[]; rowMode?: "array" };
+
 /**
  * What the console's own statements answer. The probe carries both facts the
  * run reads back before it opens anything — its backend, and proof that no
@@ -556,7 +559,7 @@ const consolePool = (hold: string) => {
 		release: only.release,
 		pool: {
 			connect: async () => ({
-				query: async (text: string): Promise<DriverRows> => {
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
 					if (text.startsWith(hold)) {
 						only.reached();
 						await only.held;
@@ -588,7 +591,7 @@ const stagedPool = (holds: readonly string[]) => {
 				const hold = holds[taken];
 				taken += 1;
 				return {
-					query: async (text: string): Promise<DriverRows> => {
+					query: async ({ text }: PgQuery): Promise<DriverRows> => {
 						if (mine !== undefined && hold !== undefined) {
 							if (text.startsWith(hold)) {
 								mine.reached();
@@ -631,7 +634,7 @@ const soloPool = (hold: string) => {
 				if (busy) await new Promise<void>((go) => waiting.push(go));
 				busy = true;
 				return {
-					query: async (text: string): Promise<DriverRows> => {
+					query: async ({ text }: PgQuery): Promise<DriverRows> => {
 						sent.push(text);
 						if (text.startsWith(hold)) {
 							only.reached();
@@ -816,7 +819,7 @@ describe("studio sql console run ownership", () => {
 		const sent: string[] = [];
 		const leaked = {
 			connect: async () => ({
-				query: async (text: string): Promise<DriverRows> => {
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
 					sent.push(text);
 					// What postgres answers on a connection whose transaction was
 					// open before this statement: the statement did not start
@@ -866,7 +869,7 @@ const nestedPlan = (depth: number): Record<string, unknown> => {
 /** A driver that answers every EXPLAIN with the plan cell it was given. */
 const explainPool = (plan: unknown) => ({
 	connect: async () => ({
-		query: async (text: string): Promise<DriverRows> =>
+		query: async ({ text }: PgQuery): Promise<DriverRows> =>
 			text.startsWith("explain")
 				? { rows: [{ "QUERY PLAN": plan }], fields: [{ name: "QUERY PLAN" }] }
 				: answer(text),
@@ -966,6 +969,17 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		// The budget left with the transaction: the next checkout is clean.
 		const after = await kit.pool.query("show statement_timeout");
 		expect(after.rows[0]?.statement_timeout).toBe("0");
+	});
+
+	it("keeps both values of two output columns that share a name", async () => {
+		const result = await run({ sql: "select 1 as id, 2 as id, 'a' as name" });
+
+		// Positional, not keyed by name: a row object would hold one `id`, and
+		// both grid columns would show the second one's value.
+		expect(result.statements[0]).toMatchObject({
+			columns: ["id", "id", "name"],
+			rows: [[1, 2, "a"]],
+		});
 	});
 
 	it("caps rows at the requested limit and marks the page truncated", async () => {
@@ -1252,8 +1266,8 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 			const leaked = resolveSqlExecutor({
 				connect: async () => ({
-					query: (text: string, params?: readonly unknown[]) =>
-						client.query(text, params === undefined ? [] : [...params]),
+					query: (query: PgQuery) =>
+						client.query({ ...query, values: [...query.values] }),
 					release: (): void => {},
 				}),
 			});
@@ -1319,8 +1333,8 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 
 			const leaked = resolveSqlExecutor({
 				connect: async () => ({
-					query: (text: string, params?: readonly unknown[]) =>
-						client.query(text, params === undefined ? [] : [...params]),
+					query: (query: PgQuery) =>
+						client.query({ ...query, values: [...query.values] }),
 					release: (): void => {},
 				}),
 			});
