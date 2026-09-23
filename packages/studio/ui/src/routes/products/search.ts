@@ -19,6 +19,9 @@ export const PAGE_SIZES = [25, 50, 100] as const;
 const isPageSize = (value: number): boolean =>
 	PAGE_SIZES.some((size) => size === value);
 
+/** `productListQuerySchema`'s own cap on `search`, measured after trimming. */
+const SEARCH_TERM_MAX = 100;
+
 /** Repeated `trail` params arrive as an array; a single one as a string. */
 const toCursorTrail = (value: unknown): string[] => {
 	const raw = Array.isArray(value) ? value : [value];
@@ -45,8 +48,16 @@ export const productsSearchSchema = z.object({
 	starting_after: z.string().min(1).optional().catch(undefined),
 	/** "archived" is the SDK's inactive product; "all" sends no filter. */
 	status: z.enum(["active", "archived", "all"]).default("all").catch("all"),
-	/** Name search, as typed; trimmed only on its way to the lane. */
-	q: z.string().default("").catch(""),
+	/**
+	 * Name search, as typed; trimmed only on its way to the lane. Held to the
+	 * lane's cap on the trimmed term, so an over-long hand-edited term heals
+	 * to no search instead of an invalid_query.
+	 */
+	q: z
+		.string()
+		.refine((term) => term.trim().length <= SEARCH_TERM_MAX)
+		.default("")
+		.catch(""),
 });
 
 export type ProductsSearch = z.infer<typeof productsSearchSchema>;

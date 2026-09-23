@@ -86,6 +86,14 @@ describe("productsSearchSchema", () => {
 			q: "kit",
 		});
 	});
+
+	it("heals a search term the lane would refuse as too long", () => {
+		// The lane caps search at 100 characters after trimming; past that the
+		// list would answer invalid_query instead of a page.
+		expect(productsSearchSchema.parse({ q: "k".repeat(101) }).q).toBe("");
+		const padded = ` ${"k".repeat(100)} `;
+		expect(productsSearchSchema.parse({ q: padded }).q).toBe(padded);
+	});
 });
 
 describe("productQueryFromSearch", () => {
