@@ -361,6 +361,32 @@ describe("productUpdatePatch", () => {
 		});
 	});
 
+	it("reports an empty dimension and a non-numeric one together", () => {
+		expect(
+			productUpdatePatch(
+				shown,
+				{
+					...shown,
+					packageDimensions: {
+						...shown.packageDimensions,
+						height: "",
+						width: "wide",
+					},
+				},
+				null,
+				null,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: {
+				packageDimensions: {
+					height: "Enter a height, or clear the other dimensions",
+					width: "Enter a width above 0",
+				},
+			},
+		});
+	});
+
 	it("sends no shipping fields once a good becomes a service", () => {
 		expect(
 			productUpdatePatch(
@@ -377,6 +403,40 @@ describe("productUpdatePatch", () => {
 		).toEqual({ state: "ready", input: { type: "service" } });
 	});
 
+	it("sends the shipping fields once a service becomes a good", () => {
+		const service = productFormFrom({
+			...PRODUCT,
+			type: "service",
+			shippable: false,
+			packageDimensions: null,
+		});
+		expect(
+			productUpdatePatch(
+				service,
+				{
+					...service,
+					type: "good",
+					shippable: true,
+					packageDimensions: FULL_DIMENSIONS,
+				},
+				null,
+				null,
+			),
+		).toEqual({
+			state: "ready",
+			input: {
+				type: "good",
+				shippable: true,
+				package_dimensions: {
+					height: 4,
+					length: 30,
+					weight: 450,
+					width: 20.5,
+				},
+			},
+		});
+	});
+
 	it("never sends tax, which the update api does not take", () => {
 		expect(
 			productUpdatePatch(shown, { ...shown, tax: "8" }, null, null),
@@ -391,6 +451,14 @@ describe("productUpdatePatch", () => {
 		expect(productUpdatePatch(shown, shown, null, PRICE_ID)).toEqual({
 			state: "ready",
 			input: { default_price: PRICE_ID },
+		});
+	});
+
+	it("sends no default price when none was chosen", () => {
+		// `default_price` is not nullable, so an empty choice cannot unset the
+		// product's default and must not read as an edit.
+		expect(productUpdatePatch(shown, shown, PRICE_ID, null)).toEqual({
+			state: "unchanged",
 		});
 	});
 

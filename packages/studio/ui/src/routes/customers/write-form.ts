@@ -307,7 +307,7 @@ export const NO_SEEDED_KEYS: Record<string, string> = {};
  * of an object's identity, so a reordered bag is not a changed bag and must
  * not provoke a write.
  */
-export const canonicalJson = (value: unknown): string => {
+const canonicalJson = (value: unknown): string => {
 	if (value === null || typeof value !== "object") {
 		return JSON.stringify(value) ?? "null";
 	}
@@ -317,6 +317,40 @@ export const canonicalJson = (value: unknown): string => {
 		.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
 		.sort()
 		.join(",")}}`;
+};
+
+/** What an edit sheet's metadata rows ask of the column. */
+export type MetadataPatch =
+	| { state: "invalid"; rows: Record<string, string> }
+	| { state: "unchanged" }
+	| { state: "changed"; map: MetadataMap };
+
+/**
+ * The metadata half of an update patch, shared by every edit sheet whose
+ * adapter assigns the column rather than merging into it: a partial bag is a
+ * deletion of everything it omits, so the bag is sent whole or not at all.
+ *
+ * `seeded` is the key text the sheet opened each row with, so a row the
+ * reader never typed in keeps the key the column gave it rather than being
+ * judged against rules that only apply to a key someone typed. Both sides of
+ * the comparison get the same exemption: an untouched entry stays out of the
+ * diff, and removing its row still rewrites the whole bag without it.
+ */
+export const metadataPatch = (
+	shownRows: readonly MetadataRow[],
+	rows: readonly MetadataRow[],
+): MetadataPatch => {
+	const seeded: Record<string, string> = Object.fromEntries(
+		shownRows.map((row): [string, string] => [row.id, row.key]),
+	);
+	const metadata = assembleMetadata(rows, seeded);
+	if (Object.keys(metadata.rows).length > 0) {
+		return { state: "invalid", rows: metadata.rows };
+	}
+	return canonicalJson(metadata.map) ===
+		canonicalJson(assembleMetadata(shownRows, seeded).map)
+		? { state: "unchanged" }
+		: { state: "changed", map: metadata.map };
 };
 
 /**
@@ -401,23 +435,9 @@ export const customerUpdatePatch = (
 		patch.external_id = externalId === "" ? null : externalId;
 	}
 
-	// The key text the sheet opened each row with, so a row the reader never
-	// typed in keeps the key the column gave it rather than being judged
-	// against rules that only apply to a key someone typed. Both sides of the
-	// comparison get the same exemption: an untouched entry stays out of the
-	// diff, and removing its row still rewrites the whole bag without it.
-	const seeded: Record<string, string> = Object.fromEntries(
-		before.metadata.map((row): [string, string] => [row.id, row.key]),
-	);
-	const metadata = assembleMetadata(values.metadata, seeded);
-	if (Object.keys(metadata.rows).length > 0) {
-		errors.metadataRows = metadata.rows;
-	} else if (
-		canonicalJson(metadata.map) !==
-		canonicalJson(assembleMetadata(before.metadata, seeded).map)
-	) {
-		patch.metadata = metadata.map;
-	}
+	const metadata = metadataPatch(before.metadata, values.metadata);
+	if (metadata.state === "invalid") errors.metadataRows = metadata.rows;
+	else if (metadata.state === "changed") patch.metadata = metadata.map;
 
 	if (Object.keys(errors).length > 0) return { state: "invalid", errors };
 	if (Object.keys(patch).length === 0) return { state: "unchanged" };
