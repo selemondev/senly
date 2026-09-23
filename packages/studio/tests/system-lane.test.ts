@@ -107,37 +107,25 @@ const settleRecorder = (): {
 };
 
 /**
- * Fakes @senly/logger's default stream, filter semantics included: `recent`
- * takes a filter, `subscribe` applies its own options filter, exactly as the
- * real module does.
+ * Fakes @senly/logger's default stream: `recent` hands back the buffer and
+ * `subscribe` follows pushes. Filtering is the lane's own job.
  */
 const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const subscriptions: Array<{
-		listener: (event: Record<string, unknown>) => void;
-		options?: { filter?: (event: Record<string, unknown>) => boolean };
-	}> = [];
+	const listeners: Array<(event: Record<string, unknown>) => void> = [];
 	const source: LogStreamSource = {
-		recent: (filter) =>
-			filter === undefined ? [...records] : records.filter(filter),
-		subscribe: (listener, options) => {
-			subscriptions.push({ listener, options });
+		recent: () => [...records],
+		subscribe: (listener) => {
+			listeners.push(listener);
 			return () => {
-				const at = subscriptions.findIndex(
-					(subscription) => subscription.listener === listener,
-				);
-				if (at >= 0) subscriptions.splice(at, 1);
+				const at = listeners.indexOf(listener);
+				if (at >= 0) listeners.splice(at, 1);
 			};
 		},
 	};
 	const push = (entry: Record<string, unknown>): void => {
-		for (const subscription of [...subscriptions]) {
-			if (subscription.options?.filter && !subscription.options.filter(entry)) {
-				continue;
-			}
-			subscription.listener(entry);
-		}
+		for (const listener of [...listeners]) listener(entry);
 	};
-	return { source, subscriptions, push };
+	return { source, listeners, push };
 };
 
 const fakeContext = () => {
@@ -303,7 +291,6 @@ describe("system lane streams", () => {
 		logs.push(record("log-5", "error", "fifth"));
 		expect(countFrames(harness.written, "log")).toBe(3);
 
-		expect(logs.subscriptions[0]?.options?.filter).toBeTypeOf("function");
 		harness.emit("close");
 	});
 
@@ -338,6 +325,81 @@ describe("system lane streams", () => {
 
 		logs.push(record("log-9", "error", "ninth"));
 		expect(countFrames(harness.written, "log")).toBe(3);
+	});
+
+	it("lifts a runtime-event record's domain, action, outcome and message to the fields the filters and the tail read", async () => {
+		// The shape the SDK's emitEvent logs: the facets live in the event's
+		// payload and the message in the request log, never at the top level.
+		const runtimeEvent = (id: string, type: string, domain: string) => ({
+			id,
+			level: "info",
+			method: "EVENT",
+			path: `/runtime/events/${type}`,
+			event: {
+				id: `evt-${id}`,
+				type,
+				data: { domain, action: "updated", outcome: "succeeded" },
+			},
+			requestLogs: [{ level: "info", message: type }],
+		});
+		const logs = fakeLogSource([
+			runtimeEvent("log-1", "customer.updated", "customer"),
+			record("log-2", "info", "second"),
+		]);
+		const route = routeFor(
+			laneRoutes(logs.source, fakeContext().ctx),
+			"logs.stream",
+		);
+		const { settle } = settleRecorder();
+		const logData = (written: string[]): Array<Record<string, unknown>> =>
+			written.flatMap((chunk) =>
+				chunk.includes("event: log\n")
+					? // SAFETY: the lane serializes every log frame's data as a json object.
+						[
+							JSON.parse(chunk.split("data: ")[1] ?? "") as Record<
+								string,
+								unknown
+							>,
+						]
+					: [],
+			);
+
+		const customer = fakeResponse();
+		await route.handle(
+			fakeRequest(),
+			customer.response,
+			local(LOGS_STREAM_PATH, "?domain=customer&outcome=succeeded"),
+			null,
+			settle,
+		);
+		logs.push(runtimeEvent("log-3", "customer.deleted", "customer"));
+		logs.push(runtimeEvent("log-4", "invoice.paid", "invoice"));
+		expect(logData(customer.written)).toMatchObject([
+			{
+				id: "log-1",
+				domain: "customer",
+				action: "updated",
+				outcome: "succeeded",
+				message: "customer.updated",
+			},
+			{ id: "log-3", domain: "customer", message: "customer.deleted" },
+		]);
+
+		const billing = fakeResponse();
+		await route.handle(
+			fakeRequest(),
+			billing.response,
+			local(LOGS_STREAM_PATH, "?domain=billing"),
+			null,
+			settle,
+		);
+		logs.push(runtimeEvent("log-5", "customer.updated", "customer"));
+		expect(logData(billing.written).map((entry) => entry.id)).toEqual([
+			"log-2",
+		]);
+
+		customer.emit("close");
+		billing.emit("close");
 	});
 
 	it("comments a keepalive on the heartbeat cadence, uncounted", async () => {
@@ -541,7 +603,7 @@ describe("system lane streams", () => {
 
 		// No listener leaked onto the process-lifetime source, and the stream
 		// settled exactly once.
-		expect(logs.subscriptions).toHaveLength(0);
+		expect(logs.listeners).toHaveLength(0);
 		expect(settlements).toHaveLength(1);
 	});
 

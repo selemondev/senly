@@ -19,8 +19,8 @@ The full standard, with the rules every component follows, lives in
 | Token                                      | Light                            | Notes                                           |
 | ------------------------------------------ | -------------------------------- | ----------------------------------------------- |
 | `--senly-color-brand`                      | `#ff5800`                        | accent hue: links, ring, badges, charts         |
-| `--senly-color-primary`                    | `#e04e00`                        | brand **fill**; white text meets AA             |
-| `--senly-color-primary-hover`              | `#c94600`                        | hovered fill                                    |
+| `--senly-color-primary`                    | `#d14800`                        | brand **fill**; white text 4.5:1 (AA)           |
+| `--senly-color-primary-hover`              | `#bc4100`                        | hovered fill; white text 5.4:1                  |
 | `--senly-color-foreground`                 | `#131316`                        | ink                                             |
 | `--senly-color-muted-foreground`           | `#5f5f6f`                        | secondary text                                  |
 | `--senly-color-background`                 | `#f7f7f8`                        | app canvas                                      |

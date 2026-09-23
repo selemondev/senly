@@ -623,3 +623,42 @@ describe("the client's cancelled round trip", () => {
 		}
 	});
 });
+
+describe("the console's one live region", () => {
+	const regions = (markup: string): string[] =>
+		Array.from(
+			markup.matchAll(/<p[^>]*role="status"[^>]*>([^<]*)<\/p>/g),
+			(match) => match[1] ?? "",
+		);
+	const statement: StatementResult = {
+		index: 0,
+		startLine: 1,
+		endLine: 1,
+		sql: "select body from console_notes",
+		kind: "rows",
+		columns: ["body"],
+		rows: cells(41),
+		rowCount: 41,
+		truncated: false,
+		tookMs: 3.5,
+	};
+	const render = (announcement?: string): string[] =>
+		regions(
+			renderToStaticMarkup(
+				<QueryResults
+					result={{ statements: [statement], totalMs: 4 }}
+					error={null}
+					running={false}
+					announcement={announcement}
+				/>,
+			),
+		);
+
+	it("says how much came back when the page has nothing to say", () => {
+		expect(render()).toEqual(["41 rows."]);
+	});
+
+	it("carries the page's notice in the same region, ahead of the result", () => {
+		expect(render("Link copied.")).toEqual(["Link copied."]);
+	});
+});

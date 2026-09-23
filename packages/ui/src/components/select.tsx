@@ -49,24 +49,38 @@ const SelectValue = forwardRef<
 	);
 });
 
-const SelectTrigger = forwardRef<
-	HTMLButtonElement,
-	ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(function SelectTrigger({ className, children, ...props }, ref) {
-	return (
-		<SelectPrimitive.Trigger
-			ref={ref}
-			data-slot="select-trigger"
-			className={cn("senly-select-trigger", className)}
-			{...props}
-		>
-			{children}
-			<SelectPrimitive.Icon className="senly-select-trigger__icon">
-				<ChevronIcon />
-			</SelectPrimitive.Icon>
-		</SelectPrimitive.Trigger>
-	);
-});
+type SelectTriggerProps = ComponentPropsWithoutRef<
+	typeof SelectPrimitive.Trigger
+> & {
+	/** `sm` is 28px, flush with `sm` and `icon-sm` buttons. */
+	size?: "default" | "sm";
+};
+
+const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
+	function SelectTrigger(
+		{ className, children, size = "default", ...props },
+		ref,
+	) {
+		return (
+			<SelectPrimitive.Trigger
+				ref={ref}
+				data-slot="select-trigger"
+				data-size={size}
+				className={cn(
+					"senly-select-trigger",
+					size === "sm" && "senly-select-trigger--size-sm",
+					className,
+				)}
+				{...props}
+			>
+				{children}
+				<SelectPrimitive.Icon className="senly-select-trigger__icon">
+					<ChevronIcon />
+				</SelectPrimitive.Icon>
+			</SelectPrimitive.Trigger>
+		);
+	},
+);
 
 type SelectContentProps = ComponentPropsWithoutRef<
 	typeof SelectPrimitive.Popup
@@ -158,7 +172,7 @@ const SelectSeparator = forwardRef<
 	);
 });
 
-export type { SelectContentProps, SelectProps };
+export type { SelectContentProps, SelectProps, SelectTriggerProps };
 export {
 	Select,
 	SelectContent,

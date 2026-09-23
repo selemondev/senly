@@ -174,10 +174,13 @@ const explain = (error: Error): LaneCopy => {
 export const DatabaseErrorPanel = ({
 	error,
 	onRetry,
+	actions,
 	children,
 }: {
 	error: Error;
 	onRetry?: () => void;
+	/** Buttons that fix the cause; they share one row with "Try again". */
+	actions?: ReactNode;
 	children?: ReactNode;
 }): ReactElement => {
 	const copy = explain(error);
@@ -229,11 +232,14 @@ export const DatabaseErrorPanel = ({
 
 				{children}
 
-				{onRetry === undefined ? null : (
+				{onRetry === undefined && actions === undefined ? null : (
 					<div className="db-error__actions">
-						<Button variant="outline" size="sm" onClick={onRetry}>
-							Try again
-						</Button>
+						{actions}
+						{onRetry === undefined ? null : (
+							<Button variant="outline" size="sm" onClick={onRetry}>
+								Try again
+							</Button>
+						)}
 					</div>
 				)}
 			</AlertDescription>
