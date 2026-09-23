@@ -72,3 +72,52 @@ export const subscribeToLogs = (
 
 export const getRecentLogs = (filter?: LogStreamFilter): WideEvent[] =>
 	defaultStream.recent(filter);
+
+/** The facets a runtime-event record keeps in its event payload. */
+const PAYLOAD_FACETS = ["domain", "action", "outcome"] as const;
+
+const objectOf = (value: unknown): Record<string, unknown> | undefined =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+
+const textOf = (value: unknown): string | undefined =>
+	typeof value === "string" ? value : undefined;
+
+/**
+ * One log record with its summary facets at the top level, where readers
+ * filter and render them. A runtime-event record keeps them nested: `domain`,
+ * `action` and `outcome` in `event.data`, the message in the last
+ * `requestLogs` entry (else `event.type`). Those are lifted here; a field the
+ * record already carries at the top level wins, the nested originals stay
+ * where they are, anything that is not a string reads as absent, and a record
+ * with nothing to lift is returned as is.
+ */
+export const normalizeLogRecord = (
+	record: Record<string, unknown>,
+): Record<string, unknown> => {
+	const event = objectOf(record.event);
+	const data = objectOf(event?.data);
+	let lifted: Record<string, unknown> | undefined;
+	if (data !== undefined) {
+		for (const key of PAYLOAD_FACETS) {
+			const value = textOf(data[key]);
+			if (value !== undefined && record[key] === undefined) {
+				lifted ??= { ...record };
+				lifted[key] = value;
+			}
+		}
+	}
+	if (record.message === undefined) {
+		const requestLogs = record.requestLogs;
+		const message =
+			(Array.isArray(requestLogs)
+				? textOf(objectOf(requestLogs.at(-1))?.message)
+				: undefined) ?? textOf(event?.type);
+		if (message !== undefined) {
+			lifted ??= { ...record };
+			lifted.message = message;
+		}
+	}
+	return lifted ?? record;
+};
