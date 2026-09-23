@@ -264,6 +264,20 @@
 	}
 }
 
+/* Keyboard focus rings the whole 6px bar rather than lighting the 2px rule,
+   so focus reads apart from a hover and holds without a pointer. Inset
+   because the header row clips at the grid's edges. */
+.senly-grid__resizer:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+	.senly-grid__resizer:focus-visible {
+		outline-color: Highlight;
+	}
+}
+
 /* --- body ---------------------------------------------------------------- */
 
 .senly-grid__body {
