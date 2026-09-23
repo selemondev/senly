@@ -39,6 +39,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such product",
 		body: "This instance has no product with that id; it may have been deleted, or belong to another environment. Check the id, or find the product in the list.",
 	},
+	unknown_price: {
+		title: "No such price",
+		body: "This instance has no price with that id; it may have been deleted, or belong to another environment. Check the id, or find the price in the list.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
