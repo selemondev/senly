@@ -1,4 +1,8 @@
-import { getRecentLogs, subscribeToLogs } from "@senly/logger/stream";
+import {
+	getRecentLogs,
+	normalizeLogRecord,
+	subscribeToLogs,
+} from "@senly/logger/stream";
 import type { WideEvent } from "evlog";
 import * as z from "zod";
 
@@ -79,7 +83,7 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 							required: false,
 							schema: { type: "string" },
 							description:
-								"Only stream records with this outcome (for example success, failed, duplicate).",
+								"Only stream records with this outcome (for example success, failed, duplicate for logger records; succeeded, started, failed, info for runtime events).",
 						},
 						{
 							name: "last_event_id",
@@ -112,10 +116,13 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const filters = ctx.query;
 
+			// Runtime events keep their facets under `event.data`; match on the
+			// lifted view but send the record as logged.
 			const matchesFilters = (event: WideEvent) => {
-				if (filters.level && event.level !== filters.level) return false;
-				if (filters.domain && event.domain !== filters.domain) return false;
-				if (filters.outcome && event.outcome !== filters.outcome) return false;
+				const record = normalizeLogRecord(event);
+				if (filters.level && record.level !== filters.level) return false;
+				if (filters.domain && record.domain !== filters.domain) return false;
+				if (filters.outcome && record.outcome !== filters.outcome) return false;
 				return true;
 			};
 
