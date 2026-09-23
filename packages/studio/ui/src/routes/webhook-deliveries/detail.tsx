@@ -120,7 +120,7 @@ const RetryDeliveryButton = ({
 				}
 				onClick={() => setOpen(true)}
 			>
-				<RotateCw size={14} aria-hidden="true" />
+				<RotateCw size={14} aria-hidden="true" data-icon="inline-start" />
 				Retry delivery
 			</Button>
 			<AlertDialog open={open} onOpenChange={setOpen}>
