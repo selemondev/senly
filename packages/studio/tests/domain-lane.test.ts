@@ -784,7 +784,7 @@ describe("domain lane write failures", () => {
 		// A body better-call refused before the handler arrives unwrapped.
 		expect(
 			toDomainError(
-				apiError(400, "[body.email] Must be valid email"),
+				apiError(400, "[body.email] Enter a valid email address"),
 				"write_failed",
 			).code,
 		).toBe("invalid_input");
