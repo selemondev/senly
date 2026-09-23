@@ -68,14 +68,21 @@ so explorer screenshots and tests stay stable. It prints a per-table summary:
 seeded rows
   customers                40
   products                  8
-  prices                   12
+  meters                    1
+  prices                   15
+  price_tiers               5
+  discounts                 6
+  discount_products         2
   subscriptions            10
   payment_intents          60
   invoices                 20
+  discount_redemptions    100
   transactions             60
+  refunds                   6
   events                   80
   webhook_endpoints         4
   webhook_deliveries       50
+  ledger_entries           54
 ```
 
 Amounts are integer minor units. Several tables carry populated `jsonb`
