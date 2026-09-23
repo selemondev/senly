@@ -53,7 +53,7 @@ export const pwa: PwaOptions = {
 		screenshots: [
 			{
 				src: "og.jpg",
-				sizes: "2258x1185",
+				sizes: "1200x630",
 				type: "image/jpeg",
 				label: `Screenshot of ${vitestName}`,
 			},

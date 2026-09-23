@@ -17,8 +17,7 @@
 						<span>Get Started</span>
 					</a>
 					<a
-						href="https://github.com/vitest-dev/vitest"
-						target="_blank"
+						href="https://github.com/selemondev/senly"
 						rel="noopener noreferrer"
 						class="button inline-block w-fit"
 					>
@@ -32,9 +31,9 @@
 				class="relative pl-6 sm:pl-16 h-full flex flex-col justify-center overflow-clip py-8 sm:py-16 hero-background"
 			>
 				<img
-					src="@assets/vitest/hero-terminal.png"
-					alt="Vitest terminal"
-					class="w-full h-full object-contain"
+					src="./assets/senly-header-light.svg"
+					alt="SENLY"
+					class="w-full h-full object-contain p-16"
 				/>
 			</div>
 		</div>
