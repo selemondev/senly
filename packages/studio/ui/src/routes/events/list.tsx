@@ -1,7 +1,12 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Input } from "@senly/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/input-group";
 import {
 	Select,
 	SelectContent,
@@ -22,7 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { formatDate, shortId } from "../../lib/domain-format";
@@ -141,6 +146,7 @@ export const EventsListPage = (): ReactElement => {
 			clearOnDefault: true,
 		}),
 	);
+	const typeInput = useRef<HTMLInputElement>(null);
 
 	const committed = (search.type ?? "").trim();
 	const hasObjectFilter =
@@ -249,14 +255,9 @@ export const EventsListPage = (): ReactElement => {
 				<h1 className="domain-list__title">Events</h1>
 
 				<div className="domain-list__tools">
-					<div className="domain-search">
-						<Search
-							size={14}
-							className="domain-search__icon"
-							aria-hidden="true"
-						/>
-						<Input
-							className="domain-search__input"
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={typeInput}
 							value={term}
 							placeholder="Filter by event type"
 							aria-label="Filter events by type"
@@ -264,18 +265,25 @@ export const EventsListPage = (): ReactElement => {
 							spellCheck={false}
 							onChange={(event) => changeType(event.target.value)}
 						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
 						{term === "" ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								className="domain-search__clear"
-								aria-label="Clear type filter"
-								onClick={clearType}
-							>
-								<X size={13} aria-hidden="true" />
-							</Button>
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear type filter"
+									onClick={() => {
+										clearType();
+										// The button leaves with the term; the reader keeps typing.
+										typeInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
 						)}
-					</div>
+					</InputGroup>
 					<Button
 						variant="ghost"
 						size="icon"

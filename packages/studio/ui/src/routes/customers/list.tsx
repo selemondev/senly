@@ -1,6 +1,11 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/input-group";
 import {
 	Select,
 	SelectContent,
@@ -27,7 +32,7 @@ import {
 	X,
 } from "lucide-react";
 import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { formatDate, orDash, shortId } from "../../lib/domain-format";
@@ -91,6 +96,7 @@ export const CustomersListPage = (): ReactElement => {
 			clearOnDefault: true,
 		}),
 	);
+	const searchInput = useRef<HTMLInputElement>(null);
 
 	// What the rows on screen were actually fetched with, which the box's own
 	// state runs ahead of by the debounce: the empty state has to name the
@@ -176,14 +182,9 @@ export const CustomersListPage = (): ReactElement => {
 				)}
 
 				<div className="domain-list__tools">
-					<div className="domain-search">
-						<Search
-							size={14}
-							className="domain-search__icon"
-							aria-hidden="true"
-						/>
-						<Input
-							className="domain-search__input"
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={searchInput}
 							value={term}
 							placeholder="Search name, email or phone"
 							aria-label="Search customers by name, email or phone"
@@ -191,18 +192,25 @@ export const CustomersListPage = (): ReactElement => {
 							spellCheck={false}
 							onChange={(event) => changeSearch(event.target.value)}
 						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
 						{term === "" ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								className="domain-search__clear"
-								aria-label="Clear search"
-								onClick={clearSearch}
-							>
-								<X size={13} aria-hidden="true" />
-							</Button>
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										clearSearch();
+										// The button leaves with the term; the reader keeps typing.
+										searchInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
 						)}
-					</div>
+					</InputGroup>
 					<Button
 						variant="ghost"
 						size="icon"
