@@ -219,7 +219,7 @@ export type CustomerUpdateVerdict =
 	| { state: "invalid"; errors: CustomerFormErrors }
 	| { state: "ready"; input: CustomerUpdateInput };
 
-const blankToUndefined = (value: string): string | undefined => {
+export const blankToUndefined = (value: string): string | undefined => {
 	const text = value.trim();
 	return text === "" ? undefined : text;
 };
@@ -274,7 +274,7 @@ type MetadataDraft = { map: MetadataMap; rows: Record<string, string> };
  * assigned to a literal sets its prototype instead of a property, and
  * `Object.fromEntries` defines an own property for every key.
  */
-const assembleMetadata = (
+export const assembleMetadata = (
 	rows: readonly MetadataRow[],
 	seeded: Record<string, string>,
 ): MetadataDraft => {
@@ -300,14 +300,14 @@ const assembleMetadata = (
 };
 
 /** A create has no storage behind it: every key in it is the reader's own. */
-const NO_SEEDED_KEYS: Record<string, string> = {};
+export const NO_SEEDED_KEYS: Record<string, string> = {};
 
 /**
  * A JSON value as text that equal values always share: key order is not part
  * of an object's identity, so a reordered bag is not a changed bag and must
  * not provoke a write.
  */
-const canonicalJson = (value: unknown): string => {
+export const canonicalJson = (value: unknown): string => {
 	if (value === null || typeof value !== "object") {
 		return JSON.stringify(value) ?? "null";
 	}
@@ -434,7 +434,7 @@ export const customerUpdatePatch = (
  * Unlike the patch's map this keeps row order, because a reader who shuffled
  * their rows did do something and should be asked before it is thrown away.
  */
-const metadataTrace = (rows: readonly MetadataRow[]): string =>
+export const metadataTrace = (rows: readonly MetadataRow[]): string =>
 	JSON.stringify(
 		rows.flatMap((row) => {
 			const key = row.key.trim();
