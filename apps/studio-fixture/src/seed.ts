@@ -170,6 +170,10 @@ const EMAIL_DOMAINS = [
 	"jamiipay.test",
 ];
 
+/** Shared so a customer's later activity never predates the customer. */
+const customerCreatedAt = (index: number) =>
+	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
+
 const seedCustomers = async () => {
 	const columns = [
 		"id",
@@ -189,7 +193,7 @@ const seedCustomers = async () => {
 	for (let i = 0; i < 40; i += 1) {
 		const first = FIRST_NAMES[i % FIRST_NAMES.length];
 		const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
-		const createdAt = EPOCH - (39 - i) * 3 * DAY_MS - i * 7 * HOUR_MS;
+		const createdAt = customerCreatedAt(i);
 		const deleted = i % 13 === 12;
 		rows.push([
 			uuidFor(CUSTOMER, i),
@@ -518,6 +522,9 @@ const PRICE_TIER_SPECS = [
 /** Shared so a price's tiers are stamped with the price's own creation. */
 const priceCreatedAt = (index: number) => EPOCH - (280 - index * 9) * DAY_MS;
 
+/** When the archived price was archived; its `price.deleted` event says so. */
+const PRICE_ARCHIVED_AT = priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS;
+
 const seedPrices = async () => {
 	const columns = [
 		"id",
@@ -557,7 +564,7 @@ const seedPrices = async () => {
 			spec.divideBy ?? null,
 			spec.round ?? null,
 			!archived,
-			archived ? iso(createdAt + 60 * DAY_MS) : null,
+			archived ? iso(PRICE_ARCHIVED_AT) : null,
 			JSON.stringify({
 				ledgerCode: `REV-${200 + i}`,
 				taxInclusive: i % 2 === 0,
@@ -739,7 +746,8 @@ const seedDiscounts = async () => {
 			spec.startsAt === null ? null : iso(spec.startsAt),
 			spec.expiresAt === null ? null : iso(spec.expiresAt),
 			spec.allProducts,
-			true,
+			// A product-scoped discount reaches only its products' prices.
+			spec.allProducts,
 			true,
 			false,
 			true,
@@ -804,7 +812,8 @@ const seedDiscounts = async () => {
 /**
  * The SDK derives `times_redeemed` by counting `discount_redemptions`, so
  * LAUNCH100 reads as used up only with one row per use. They are spread over
- * live customers (never a soft-deleted one) within its per-customer limit.
+ * live customers (never a soft-deleted one) within its per-customer limit,
+ * each dated after both the discount and the customer existed.
  */
 const seedDiscountRedemptions = async () => {
 	const launch = DISCOUNT_SPECS.findIndex((spec) => spec.code === "LAUNCH100");
@@ -815,18 +824,20 @@ const seedDiscountRedemptions = async () => {
 			customers.push(i);
 		}
 	}
-	const createdAt = discountCreatedAt(launch);
+	const discountAt = discountCreatedAt(launch);
 	const rows: unknown[][] = [];
 	for (let i = 0; i < (maxUses ?? 0); i += 1) {
+		const customer = customers[i % customers.length];
+		const since = Math.max(discountAt, customerCreatedAt(customer));
 		rows.push([
 			uuidFor(DISCOUNT_REDEMPTION, i),
 			uuidFor(DISCOUNT, launch),
-			uuidFor(CUSTOMER, customers[i % customers.length]),
+			uuidFor(CUSTOMER, customer),
 			null,
 			null,
 			value,
 			"KES",
-			iso(createdAt + DAY_MS + i * 12 * HOUR_MS),
+			iso(since + (i + 1) * HOUR_MS),
 		]);
 	}
 	await insertRows(
@@ -1357,9 +1368,8 @@ const EVENT_OBJECTS = {
 } satisfies Record<EventType, string>;
 
 /**
- * The seeded row a catalog event is about, keyed by how often the type cycle
- * has come round so each timeline spans several rows. A price is deleted only
- * by archiving it, so `price.deleted` always names the archived one.
+ * The seeded row a product or discount event is about, keyed by how often
+ * the type cycle has come round so each timeline spans several rows.
  */
 const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
 	{
@@ -1367,25 +1377,74 @@ const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
 			uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
 		"product.updated": (round) =>
 			uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
-		"price.created": (round) =>
-			uuidFor(PRICE, (round * 2) % PRICE_SPECS.length),
-		"price.deleted": () => uuidFor(PRICE, ARCHIVED_PRICE),
 		"discount.created": (round) =>
 			uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
 	};
 
-/** What event `i` is about; its delivery's payload names the same object. */
-const eventSubject = (i: number) => {
-	const type = EVENT_TYPES[i % EVENT_TYPES.length];
-	const catalog = CATALOG_SUBJECTS[type];
+/**
+ * Prices the `price.created` events announce, newest first so the tiered
+ * prices lead. The archived price is left out: its one event is its deletion.
+ */
+const ANNOUNCED_PRICES: number[] = [];
+for (let index = PRICE_SPECS.length - 1; index >= 0; index -= 1) {
+	if (index !== ARCHIVED_PRICE) {
+		ANNOUNCED_PRICES.push(index);
+	}
+}
+
+type EventSubject = {
+	type: EventType;
+	objectType: string;
+	catalog: boolean;
+	objectId: string;
+	/** Set when the fixed event cadence would misdate the event. */
+	at: number | null;
+};
+
+/**
+ * What event `i` is about; its delivery's payload names the same object.
+ *
+ * The `price.created` and `price.deleted` slots form one sequence of price
+ * events. A price is deleted only by archiving it, so exactly one of them —
+ * the first `price.deleted` slot — records that archive, dated when it
+ * happened; every other slot announces a different live price.
+ */
+const eventSubject = (i: number): EventSubject => {
+	const slot = EVENT_TYPES[i % EVENT_TYPES.length];
+	const round = Math.floor(i / EVENT_TYPES.length);
+	if (slot === "price.created" || slot === "price.deleted") {
+		const ordinal = 2 * round + (slot === "price.deleted" ? 1 : 0);
+		if (ordinal === 1) {
+			return {
+				type: "price.deleted",
+				objectType: "price",
+				catalog: true,
+				objectId: uuidFor(PRICE, ARCHIVED_PRICE),
+				at: PRICE_ARCHIVED_AT,
+			};
+		}
+		const announced = ordinal === 0 ? 0 : ordinal - 1;
+		return {
+			type: "price.created",
+			objectType: "price",
+			catalog: true,
+			objectId: uuidFor(
+				PRICE,
+				ANNOUNCED_PRICES[announced % ANNOUNCED_PRICES.length],
+			),
+			at: null,
+		};
+	}
+	const catalog = CATALOG_SUBJECTS[slot];
 	return {
-		type,
-		objectType: EVENT_OBJECTS[type],
+		type: slot,
+		objectType: EVENT_OBJECTS[slot],
 		catalog: catalog !== undefined,
 		objectId:
 			catalog === undefined
 				? uuidFor(PAYMENT_INTENT, i % INTENT_COUNT)
-				: catalog(Math.floor(i / EVENT_TYPES.length)),
+				: catalog(round),
+		at: null,
 	};
 };
 
@@ -1450,8 +1509,8 @@ const seedEvents = async () => {
 	];
 	const rows: unknown[][] = [];
 	for (let i = 0; i < EVENT_COUNT; i += 1) {
-		const { type, objectType, objectId, catalog } = eventSubject(i);
-		const createdAt = EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
+		const { type, objectType, objectId, catalog, at } = eventSubject(i);
+		const createdAt = at ?? EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
 		const delivery = i < DELIVERY_COUNT ? deliveryPlan(i) : null;
 		const attempts = delivery?.attempts ?? 0;
 		const successes = delivery?.succeeded === true ? 1 : 0;
