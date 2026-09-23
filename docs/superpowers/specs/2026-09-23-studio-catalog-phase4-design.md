@@ -97,13 +97,13 @@ discount is Stripe's coupon and promotion code in one resource.
    name.
 7. **Archived prices read through the model-typed adapter.**
    `findPricesByProduct` and `listPrices` exclude archived rows. The lane
-   reads them with `adapter.findMany({ model: "prices", where: [product_id
-eq, archived_at gt epoch] })` for the product detail's archived toggle
-   and the Prices list's `archived` status, reproducing `listPrices`'
-   ordering and
-   cursor contract exactly as `searchCustomers` does for customers. No new
-   adapter operator is introduced: `gt` against the Unix epoch is true for
-   every archived timestamp and false for null.
+   reads them with `adapter.findMany({ model: "prices", where })`, where
+   the clauses are `product_id` equal to the product and `archived_at`
+   greater than the Unix epoch. That read serves the product detail's
+   archived prices and the Prices list's `archived` status, reproducing
+   `listPrices`' ordering and cursor contract exactly as `searchCustomers`
+   does for customers. No new adapter operator is introduced: `gt` against
+   the epoch is true for every archived timestamp and false for null.
 8. **Discount targeting uses searchable pickers.** Create offers "applies
    to all" switches plus pickers for products (search by name), prices
    (pick a product, then check its prices) and customers (the existing
@@ -160,9 +160,9 @@ max 100, mutually exclusive cursors. Filters:
 **Details:**
 
 - `ProductDetail` = product + prices (`findPricesByProduct`, all
-  non-archived) + archived price count (`adapter.count`, the Ruling 7
-  clause) + timeline events (capped 10,
-  `object_type: "product"`).
+  non-archived) + archived prices (the Ruling 7 read, newest 25) and their
+  total (`adapter.count` with the same clauses) + timeline events (capped
+  10, `object_type: "product"`).
 - `PriceDetail` = price + tiers (`findPriceTiersByPrice`) + product
   summary + meter summary when metered + timeline events (capped 10).
 - `DiscountDetail` = discount + target ids resolved to summaries
