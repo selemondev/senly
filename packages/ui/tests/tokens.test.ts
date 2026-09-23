@@ -7,15 +7,85 @@ const tokens = readFileSync(
 	"utf8",
 );
 
+function themeBlock(selector: string): Record<string, string> {
+	const start = tokens.indexOf(selector);
+	if (start === -1) throw new Error(`tokens.css has no ${selector} block`);
+	const body = tokens.slice(
+		tokens.indexOf("{", start) + 1,
+		tokens.indexOf("}", start),
+	);
+	return Object.fromEntries(
+		[...body.matchAll(/--senly-color-([a-z-]+):\s*(#[0-9a-f]{6});/g)].map(
+			(match) => [match[1] ?? "", match[2] ?? ""],
+		),
+	);
+}
+
+function luminance(hex: string): number {
+	const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
+		const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+		return channel <= 0.04045
+			? channel / 12.92
+			: ((channel + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+	const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+const themes = {
+	light: themeBlock(':root,\n[data-senly-theme="light"]'),
+	dark: themeBlock('.dark,\n[data-senly-theme="dark"]'),
+};
+
 describe("tokens.css", () => {
 	it("delivers the typeface instead of relying on the OS", () => {
 		expect(tokens).toContain('@import "@fontsource-variable/inter"');
 		expect(tokens).toMatch(/--senly-font-sans:\s*"Inter Variable"/);
 	});
 
-	it("keeps white text on the primary fill at AA contrast", () => {
-		// #e04e00 vs #ffffff is 4.6:1; the #ff5800 accent would only reach 3.0:1.
-		expect(tokens).toMatch(/--senly-color-primary: #e04e00/);
-		expect(tokens).toMatch(/--senly-color-primary-foreground: #ffffff/);
-	});
+	it.each(Object.entries(themes))(
+		"keeps %s white text on the primary fill at AA, at rest and hovered",
+		(_theme, color) => {
+			for (const fill of ["primary", "primary-hover"]) {
+				expect(
+					contrast(color["primary-foreground"] ?? "", color[fill] ?? ""),
+					`primary-foreground on ${fill}`,
+				).toBeGreaterThanOrEqual(4.5);
+			}
+		},
+	);
+
+	it.each(Object.entries(themes))(
+		"keeps every %s status text pair at AA and the ring at 3:1",
+		(_theme, color) => {
+			const surfaces = ["background", "card", "popover", "muted"];
+			const ratios: Record<string, number> = {};
+			for (const tone of ["success", "warning", "destructive"]) {
+				const text = color[`${tone}-subtle-foreground`] ?? "";
+				for (const surface of [`${tone}-subtle`, ...surfaces]) {
+					ratios[`${tone}-subtle-foreground on ${surface}`] = contrast(
+						text,
+						color[surface] ?? "",
+					);
+				}
+				ratios[`${tone}-foreground on ${tone}`] = contrast(
+					color[`${tone}-foreground`] ?? "",
+					color[tone] ?? "",
+				);
+			}
+			for (const [pair, ratio] of Object.entries(ratios)) {
+				expect(ratio, pair).toBeGreaterThanOrEqual(4.5);
+			}
+			for (const surface of [...surfaces, "raised"]) {
+				expect(
+					contrast(color.ring ?? "", color[surface] ?? ""),
+					`ring on ${surface}`,
+				).toBeGreaterThanOrEqual(3);
+			}
+		},
+	);
 });
