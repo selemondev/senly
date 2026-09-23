@@ -614,6 +614,24 @@
 	color: var(--senly-color-muted-foreground);
 }
 
+/* A field holding several values (a product's features, its images): one
+   per line, and long enough to wrap, so it gets reading line-height. */
+.domain-field__list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+/* A card's show/hide control sits under its table at the leading edge. */
+.domain-card__toggle {
+	align-self: flex-start;
+}
+
 /*
  * Field links are text, not buttons, so they keep the value's line: as a box
  * (inline-block, or a flex item when it is the field's value itself) the 3px
@@ -985,6 +1003,23 @@
 
 .customer-sheet__meta-add {
 	align-self: flex-start;
+}
+
+/* A product feature: its box and its remove, the metadata row minus a column. */
+.product-sheet__feature-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 2rem;
+	align-items: start;
+	gap: 8px;
+}
+
+/* A checkbox and its label as one hit area on one centre line. */
+.product-sheet__check {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	justify-self: start;
+	font-size: var(--senly-text-base);
 }
 
 /* A pending write's spinner, beside the label it does not replace. */
