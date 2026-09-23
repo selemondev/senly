@@ -130,7 +130,7 @@ const SortPopover = ({
 					/>
 				}
 			>
-				<ArrowUpDown aria-hidden="true" />
+				<ArrowUpDown aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Sort</span>
 				{sort === null ? null : <Badge variant="outline">1</Badge>}
 			</PopoverTrigger>
@@ -165,7 +165,7 @@ const SortPopover = ({
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "asc" })}
 						>
-							<ArrowUp aria-hidden="true" />
+							<ArrowUp aria-hidden="true" data-icon="inline-start" />
 							Ascending
 						</Button>
 						<Button
@@ -175,7 +175,7 @@ const SortPopover = ({
 							disabled={column === ""}
 							onClick={() => onSortChange({ column, direction: "desc" })}
 						>
-							<ArrowDown aria-hidden="true" />
+							<ArrowDown aria-hidden="true" data-icon="inline-start" />
 							Descending
 						</Button>
 					</div>
@@ -217,7 +217,7 @@ const ColumnsPopover = ({
 					/>
 				}
 			>
-				<Columns3 aria-hidden="true" />
+				<Columns3 aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Columns</span>
 				{hiddenCount === 0 ? null : (
 					<Badge variant="outline">
@@ -398,7 +398,7 @@ export const ExplorerToolbar = ({
 								disabled={counting}
 								onClick={onCount}
 							>
-								<Sigma aria-hidden="true" />
+								<Sigma aria-hidden="true" data-icon="inline-start" />
 								{counting ? "Counting…" : "Count"}
 							</Button>
 						) : null}

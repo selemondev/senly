@@ -86,7 +86,7 @@ export const FilterPopover = ({
 					/>
 				}
 			>
-				<ListFilter aria-hidden="true" />
+				<ListFilter aria-hidden="true" data-icon="inline-start" />
 				<span className="db-toolbar__label">Filters</span>
 				{filters.length === 0 ? null : (
 					<Badge variant="outline">{filters.length}</Badge>
