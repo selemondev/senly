@@ -695,9 +695,20 @@ const SESSION_PROBE = `select pg_backend_pid() as pid, ${OWN_TRANSACTION_COLUMN}
 
 const backendPidSchema = z.object({ pid: z.number().int() });
 
+/**
+ * The probe's one row, keyed by its own column names — which it chose, so
+ * they are distinct and the facts it carries read by name.
+ */
+const probeRow = (result: SqlStatementResult): Record<string, unknown> => {
+	const row = result.rows[0] ?? [];
+	return Object.fromEntries(
+		result.fields.map((field, index) => [field.name, row[index]]),
+	);
+};
+
 /** The run's own backend, or null when the driver answered something else. */
-const backendPid = (result: SqlStatementResult): number | null => {
-	const parsed = backendPidSchema.safeParse(result.rows[0]);
+const backendPid = (row: Record<string, unknown>): number | null => {
+	const parsed = backendPidSchema.safeParse(row);
 	return parsed.success ? parsed.data.pid : null;
 };
 
@@ -723,25 +734,12 @@ const byteLedger = (budget: number): ByteLedger => {
 	};
 };
 
-/**
- * Column names in output order. `pg` reports them on `fields`; kysely's
- * connection returns rows only, so the first row's keys are the fallback.
- *
- * Known limitation: `pg` builds row objects, so two output columns with the
- * same name collapse to one key and the second repeats the first's value.
- * `fields` still reports both, so the column count is right. Fixing it needs
- * `rowMode: "array"`, which the shared executor shape cannot express.
- */
-const columnsOf = (result: SqlStatementResult): string[] => {
-	if (result.fields.length > 0) return result.fields.map((field) => field.name);
-	const first = result.rows[0];
-	return first === undefined ? [] : Object.keys(first);
-};
+/** Column names in output order, duplicates included. */
+const columnsOf = (result: SqlStatementResult): string[] =>
+	result.fields.map((field) => field.name);
 
-const encodeRow = (
-	row: Record<string, unknown>,
-	columns: readonly string[],
-): CellValue[] => columns.map((column) => encodeCell(row[column]));
+const encodeRow = (row: readonly unknown[]): CellValue[] =>
+	row.map((value) => encodeCell(value));
 
 const locate = (split: SplitStatement, index: number): StatementLocation => ({
 	index,
@@ -766,8 +764,7 @@ type EncodedPage = {
  * existed, which is dropped and never counted.
  */
 const encodePage = (
-	rows: readonly Record<string, unknown>[],
-	columns: readonly string[],
+	rows: readonly (readonly unknown[])[],
 	ledger: ByteLedger,
 	limit: number,
 ): EncodedPage => {
@@ -779,9 +776,9 @@ const encodePage = (
 		if (row === undefined) break;
 		// `[…]` plus a separator per cell: the accounting `cellCost` does.
 		let cost = 2;
-		for (const column of columns) cost += cellCost(row[column]) + 1;
+		for (const value of row) cost += cellCost(value) + 1;
 		if (!ledger.take(cost)) return { rows: kept, truncatedBy: "bytes" };
-		kept.push(encodeRow(row, columns));
+		kept.push(encodeRow(row));
 	}
 	return { rows: kept, truncatedBy: capped ? "rows" : undefined };
 };
@@ -820,12 +817,7 @@ const rowsResult = async (input: {
 			[],
 		);
 		const columns = columnsOf(page);
-		const encoded = encodePage(
-			page.rows,
-			columns,
-			input.ledger,
-			input.rowLimit,
-		);
+		const encoded = encodePage(page.rows, input.ledger, input.rowLimit);
 		return {
 			...locate(input.split, input.index),
 			sql: input.split.sql,
@@ -862,10 +854,9 @@ const explainResult = async (input: {
 }): Promise<StatementResult> => {
 	const result = await input.statement(input.split.sql, []);
 	const columns = columnsOf(result);
-	const column = columns[0];
 	const payload =
-		result.rows.length === 1 && column !== undefined
-			? result.rows[0]?.[column]
+		result.rows.length === 1 && columns.length > 0
+			? result.rows[0]?.[0]
 			: undefined;
 	const at = locate(input.split, input.index);
 	// Priced before it is parsed, like every other value the run carries:
@@ -910,12 +901,7 @@ const explainResult = async (input: {
 		//
 		// The run's byte budget still applies, because that one bounds memory
 		// rather than length, and no format is exempt from it.
-		const encoded = encodePage(
-			result.rows,
-			columns,
-			input.ledger,
-			result.rows.length,
-		);
+		const encoded = encodePage(result.rows, input.ledger, result.rows.length);
 		return {
 			...at,
 			sql: input.split.sql,
@@ -1469,8 +1455,9 @@ export const runQuery = async (input: {
 			// nothing sent to it but this one read, no `begin`, and no
 			// `rollback` of work that is not the run's to discard.
 			const probe = await statement(SESSION_PROBE, []);
-			if (!isOwnSession(probe.rows[0])) return false;
-			const pid = backendPid(probe);
+			const fence = probeRow(probe);
+			if (!isOwnSession(fence)) return false;
+			const pid = backendPid(fence);
 			await statement("begin read only", []);
 
 			try {
@@ -1609,8 +1596,9 @@ export const runQuery = async (input: {
 			// app's commit-or-rollback is exactly what the probe exists to
 			// rule out.
 			const probe = await statement(SESSION_PROBE, []);
-			if (!isOwnSession(probe.rows[0])) return false;
-			const pid = backendPid(probe);
+			const fence = probeRow(probe);
+			if (!isOwnSession(fence)) return false;
+			const pid = backendPid(fence);
 
 			let live = true;
 			const onAbort = (): void => {
@@ -1638,7 +1626,7 @@ export const runQuery = async (input: {
 					const tag = result.affectedCount;
 					const applied = typeof tag === "number" ? tag : 0;
 					const columns = columnsOf(result);
-					const encoded = encodePage(result.rows, columns, ledger, rowLimit);
+					const encoded = encodePage(result.rows, ledger, rowLimit);
 					results.push({
 						...at,
 						sql: split.sql,
