@@ -16,7 +16,9 @@ const CustomerIdSchema = publicIdSchema("cus");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const InvoiceIdSchema = publicIdSchema("in");
-const PhoneNumberSchema = z.string().regex(/^\+254\d{9}$/);
+const PhoneNumberSchema = z
+	.string()
+	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
 
