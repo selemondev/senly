@@ -272,7 +272,7 @@ const MetadataEditor = ({
 				disabled={disabled}
 				onClick={() => onMetadata(addMetadataRow(rows))}
 			>
-				<Plus size={13} aria-hidden="true" />
+				<Plus size={13} aria-hidden="true" data-icon="inline-start" />
 				Add metadata
 			</Button>
 		</div>
@@ -556,7 +556,11 @@ export const CustomerCreateDialog = ({
 						onClick={submit}
 					>
 						{create.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
+							<LoaderCircle
+								className="domain-spin"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
 						) : null}
 						Create customer
 					</Button>
@@ -679,7 +683,11 @@ export const CustomerEditDialog = ({
 						onClick={submit}
 					>
 						{update.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
+							<LoaderCircle
+								className="domain-spin"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
 						) : null}
 						Save changes
 					</Button>
@@ -764,7 +772,11 @@ export const CustomerDeleteDialog = ({
 						onClick={submit}
 					>
 						{remove.isPending ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
+							<LoaderCircle
+								className="domain-spin"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
 						) : null}
 						Delete customer
 					</Button>

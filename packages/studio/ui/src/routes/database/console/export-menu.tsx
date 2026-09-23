@@ -91,7 +91,7 @@ export const ConsoleExportMenu = ({
 				disabled={disabled}
 				title={`Export these ${resultUnit(statement)} (⌘E)`}
 			>
-				<Download size={12} aria-hidden="true" />
+				<Download size={12} aria-hidden="true" data-icon="inline-start" />
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
