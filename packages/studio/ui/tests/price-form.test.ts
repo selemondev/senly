@@ -1,0 +1,469 @@
+import { describe, expect, it } from "vitest";
+
+import type { PriceDetail } from "../../src/lanes/domain/contract";
+import {
+	addMetadataRow,
+	editMetadataRow,
+} from "../src/routes/customers/write-form";
+import {
+	addTier,
+	duplicatePriceForm,
+	editTier,
+	emptyPriceForm,
+	PRICING_MODELS,
+	removeTier,
+	tierRangeLabel,
+	toMinorUnits,
+	validatePriceCreate,
+	visibleFields,
+} from "../src/routes/prices/price-form";
+import type {
+	PriceField,
+	PriceFormValues,
+	PriceTierRow,
+} from "../src/routes/prices/price-form";
+
+const PRODUCT_ID = "prod_40010000-000d-4000-8000-00000000b001";
+const METER_ID = "mtr_40010000-000d-4000-8000-00000000c001";
+
+const form = (patch: Partial<PriceFormValues>): PriceFormValues => ({
+	...emptyPriceForm(),
+	...patch,
+});
+
+const tier = (
+	upTo: string,
+	unitAmount: string,
+	flatAmount = "",
+): PriceTierRow => ({
+	upTo,
+	unitAmount,
+	flatAmount,
+});
+
+const GRADUATED_TIERS = [tier("100", "5"), tier("1,000", "3"), tier("", "1")];
+
+/** The fixture's Graduated price, as the detail route answers it. */
+const GRADUATED: PriceDetail = {
+	price: {
+		id: "price_40010000-000d-4000-8000-00000000a001",
+		productId: PRODUCT_ID,
+		unitAmount: null,
+		currency: "KES",
+		type: "RECURRING",
+		model: "TIERED",
+		billingInterval: "MONTH",
+		billingIntervalCount: 1,
+		active: true,
+		archivedAt: null,
+		isDefault: true,
+		createdAt: "2026-09-01T09:00:00.000Z",
+		meterId: null,
+		trialPeriodDays: 14,
+		usageAggregation: "MAX",
+		transformQuantity: { divideBy: null, round: null },
+		metadata: { plan: "usage" },
+		updatedAt: null,
+	},
+	tiers: [
+		{ upTo: 100, unitAmount: 500, flatAmount: 0 },
+		{ upTo: 1000, unitAmount: 300, flatAmount: 2500 },
+		{ upTo: null, unitAmount: 150, flatAmount: 0 },
+	],
+	product: {
+		id: PRODUCT_ID,
+		name: "Usage Credits",
+		description: null,
+		type: "service",
+		active: true,
+		defaultPrice: null,
+		createdAt: "2026-09-01T09:00:00.000Z",
+	},
+	meter: null,
+	events: [],
+};
+
+describe("PRICING_MODELS", () => {
+	it("names each SDK model the way Stripe does, in picker order", () => {
+		expect(PRICING_MODELS.map(({ model, label }) => [model, label])).toEqual([
+			["FLAT", "Standard"],
+			["PER_UNIT", "Per unit"],
+			["PACKAGE", "Package"],
+			["TIERED", "Graduated"],
+			["VOLUME", "Volume"],
+		]);
+	});
+});
+
+describe("visibleFields", () => {
+	const fields = (patch: Partial<PriceFormValues>): PriceField[] =>
+		[...visibleFields(form(patch))].sort();
+
+	it.each([
+		["FLAT", ["amount"]],
+		["PER_UNIT", ["aggregation", "amount"]],
+		["PACKAGE", ["amount", "packageSize", "rounding"]],
+		["TIERED", ["aggregation", "tiers"]],
+		["VOLUME", ["aggregation", "tiers"]],
+	] as const)("a one-time %s price shows %j", (model, expected) => {
+		expect(fields({ model, billing: "ONE_TIME" })).toEqual(expected);
+	});
+
+	it("a recurring price adds its interval, count and trial", () => {
+		expect(fields({ model: "FLAT", billing: "RECURRING" })).toEqual([
+			"amount",
+			"interval",
+			"intervalCount",
+			"trialDays",
+		]);
+	});
+
+	it("a usage-based price adds its meter and the interval it bills on", () => {
+		expect(fields({ model: "TIERED", billing: "METERED" })).toEqual([
+			"aggregation",
+			"interval",
+			"intervalCount",
+			"meterId",
+			"tiers",
+		]);
+	});
+});
+
+describe("toMinorUnits", () => {
+	it.each([
+		["1,500.50", 150050],
+		["1500", 150000],
+		["1500.5", 150050],
+		["0.05", 5],
+		["0", 0],
+		[" 20 ", 2000],
+		["1,000,000", 100000000],
+	] as const)("reads %j as %i", (text, minor) => {
+		expect(toMinorUnits(text)).toBe(minor);
+	});
+
+	it.each([
+		"",
+		"  ",
+		"12.345",
+		"-5",
+		"1,50",
+		"15,00.00",
+		"1.",
+		".5",
+		"KES 5",
+		"1e3",
+		"99999999999999999999",
+	])("refuses %j", (text) => {
+		expect(toMinorUnits(text)).toBeNull();
+	});
+});
+
+describe("tier table", () => {
+	it("starts with the one row that runs to infinity", () => {
+		expect(emptyPriceForm().tiers).toEqual([tier("", "")]);
+	});
+
+	it("adds a row above the final one, which keeps its amounts", () => {
+		const tiers = addTier([tier("", "1", "2")]);
+		expect(tiers).toEqual([tier("", ""), tier("", "1", "2")]);
+	});
+
+	it("never removes the only row", () => {
+		const only = [tier("", "1")];
+		expect(removeTier(only, 0)).toEqual(only);
+	});
+
+	it("removing the final row makes the one above it unbounded", () => {
+		expect(removeTier(GRADUATED_TIERS, 2)).toEqual([
+			tier("100", "5"),
+			tier("", "3"),
+		]);
+	});
+
+	it("removing a middle row leaves the bounds around it alone", () => {
+		expect(removeTier(GRADUATED_TIERS, 1)).toEqual([
+			tier("100", "5"),
+			tier("", "1"),
+		]);
+	});
+
+	it("keeps the final row's bound empty whatever is typed into it", () => {
+		expect(editTier(GRADUATED_TIERS, 2, { upTo: "5000" })[2]).toEqual(
+			tier("", "1"),
+		);
+		expect(editTier(GRADUATED_TIERS, 1, { upTo: "900" })[1]).toEqual(
+			tier("900", "3"),
+		);
+	});
+
+	it("labels each row with the units it covers", () => {
+		expect(
+			GRADUATED_TIERS.map((_, index) => tierRangeLabel(GRADUATED_TIERS, index)),
+		).toEqual(["1–100", "101–1,000", "1,001 and above"]);
+	});
+
+	it("labels a lone row as covering every unit", () => {
+		expect(tierRangeLabel([tier("", "1")], 0)).toBe("1 and above");
+	});
+});
+
+describe("validatePriceCreate", () => {
+	it("sends a standard one-time price as the amount alone", () => {
+		expect(
+			validatePriceCreate(form({ amount: "1,500.50" }), PRODUCT_ID),
+		).toEqual({
+			state: "ready",
+			input: {
+				product_id: PRODUCT_ID,
+				currency: "KES",
+				type: "ONE_TIME",
+				pricing_model: "FLAT",
+				unit_amount: 150050,
+				active: true,
+				makeDefault: false,
+			},
+		});
+	});
+
+	it("asks for the amount a single-amount model charges", () => {
+		const verdict = validatePriceCreate(form({ model: "PACKAGE" }), PRODUCT_ID);
+		expect(verdict.state).toBe("invalid");
+		if (verdict.state !== "invalid") return;
+		expect(verdict.errors.amount).toBe("Enter an amount");
+		expect(verdict.errors.packageSize).toBe(
+			"Enter how many units make one package",
+		);
+	});
+
+	it("refuses an amount with more than two decimals", () => {
+		const verdict = validatePriceCreate(form({ amount: "1.005" }), PRODUCT_ID);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: {
+				amount: "Enter an amount with at most two decimals, like 1,500.50",
+			},
+		});
+	});
+
+	it("sends only the fields the chosen model and billing show", () => {
+		// Leftovers from a Graduated recurring draft the reader switched away from.
+		const values = form({
+			billing: "ONE_TIME",
+			model: "PACKAGE",
+			amount: "500",
+			packageSize: "10",
+			rounding: "DOWN",
+			trialDays: "7",
+			meterId: METER_ID,
+			tiers: GRADUATED_TIERS,
+		});
+		const verdict = validatePriceCreate(values, PRODUCT_ID);
+		expect(verdict).toEqual({
+			state: "ready",
+			input: {
+				product_id: PRODUCT_ID,
+				currency: "KES",
+				type: "ONE_TIME",
+				pricing_model: "PACKAGE",
+				unit_amount: 50000,
+				transform_quantity: { divide_by: 10, round: "DOWN" },
+				active: true,
+				makeDefault: false,
+			},
+		});
+	});
+
+	it("sends a graduated table in minor units, the final bound as null", () => {
+		const verdict = validatePriceCreate(
+			form({
+				billing: "RECURRING",
+				model: "TIERED",
+				amount: "99",
+				tiers: [tier("100", "5"), tier("1,000", "3", "25"), tier("", "1.5")],
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict.state).toBe("ready");
+		if (verdict.state !== "ready") return;
+		expect(verdict.input.unit_amount).toBeUndefined();
+		expect(verdict.input.usage_aggregation).toBe("SUM");
+		expect(verdict.input.tiers).toEqual([
+			{ up_to: 100, unit_amount: 500, flat_amount: 0 },
+			{ up_to: 1000, unit_amount: 300, flat_amount: 2500 },
+			{ up_to: null, unit_amount: 150, flat_amount: 0 },
+		]);
+	});
+
+	it("requires each bound to exceed the one before it", () => {
+		const verdict = validatePriceCreate(
+			form({
+				model: "VOLUME",
+				tiers: [
+					tier("100", "5"),
+					tier("100", "4"),
+					tier("50", "3"),
+					tier("", "1"),
+				],
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict.state).toBe("invalid");
+		if (verdict.state !== "invalid") return;
+		expect(verdict.errors.tierRows).toEqual({
+			1: { upTo: "Must be more than 100" },
+			2: { upTo: "Must be more than 100" },
+		});
+	});
+
+	it("names the row whose bound or amount is missing", () => {
+		const verdict = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [tier("", "5"), tier("0", ""), tier("", "1", "x")],
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict.state).toBe("invalid");
+		if (verdict.state !== "invalid") return;
+		expect(verdict.errors.tierRows).toEqual({
+			0: { upTo: "Enter the last unit this tier covers" },
+			1: { upTo: "Must be more than 0", unitAmount: "Enter an amount" },
+			2: {
+				flatAmount: "Enter an amount with at most two decimals, like 1,500.50",
+			},
+		});
+	});
+
+	it("asks for a meter on a usage-based price", () => {
+		const verdict = validatePriceCreate(
+			form({ billing: "METERED", model: "PER_UNIT", amount: "5" }),
+			PRODUCT_ID,
+		);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: { meterId: "Choose a meter" },
+		});
+	});
+
+	it("sends a usage-based price with its meter and interval", () => {
+		const verdict = validatePriceCreate(
+			form({
+				billing: "METERED",
+				model: "PER_UNIT",
+				amount: "5",
+				meterId: METER_ID,
+				interval: "WEEK",
+				intervalCount: "2",
+				aggregation: "COUNT",
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict.state).toBe("ready");
+		if (verdict.state !== "ready") return;
+		expect(verdict.input).toMatchObject({
+			type: "METERED",
+			meter_id: METER_ID,
+			billing_interval: "WEEK",
+			billing_interval_count: 2,
+			usage_aggregation: "COUNT",
+			unit_amount: 500,
+		});
+		expect(verdict.input.trial_period_days).toBeUndefined();
+	});
+
+	it("asks for a repeat count and a whole number of trial days", () => {
+		const verdict = validatePriceCreate(
+			form({
+				billing: "RECURRING",
+				amount: "10",
+				intervalCount: "",
+				trialDays: "1.5",
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: {
+				intervalCount: "Enter a whole number of 1 or more",
+				trialDays: "Enter a whole number of days, or leave it empty",
+			},
+		});
+	});
+
+	it("names the metadata row that has no key", () => {
+		const rows = addMetadataRow([]);
+		const values = form({
+			amount: "1",
+			metadata: editMetadataRow(rows, rows[0]!.id, { value: "orphan" }),
+		});
+		expect(validatePriceCreate(values, PRODUCT_ID)).toEqual({
+			state: "invalid",
+			errors: {
+				metadataRows: { [rows[0]!.id]: "Give this value a key, or clear it." },
+			},
+		});
+	});
+});
+
+describe("duplicatePriceForm", () => {
+	it("reproduces a graduated price's billing and tiers", () => {
+		const values = duplicatePriceForm(GRADUATED);
+		expect(values).toMatchObject({
+			billing: "RECURRING",
+			model: "TIERED",
+			interval: "MONTH",
+			intervalCount: "1",
+			trialDays: "14",
+			aggregation: "MAX",
+			active: true,
+			makeDefault: true,
+		});
+		expect(values.tiers).toEqual([
+			tier("100", "5"),
+			tier("1000", "3", "25"),
+			tier("", "1.50"),
+		]);
+
+		const verdict = validatePriceCreate(values, PRODUCT_ID);
+		expect(verdict.state).toBe("ready");
+		if (verdict.state !== "ready") return;
+		expect(verdict.input).toMatchObject({
+			type: "RECURRING",
+			pricing_model: "TIERED",
+			billing_interval: "MONTH",
+			billing_interval_count: 1,
+			trial_period_days: 14,
+			usage_aggregation: "MAX",
+			metadata: { plan: "usage" },
+			makeDefault: true,
+		});
+		expect(verdict.input.tiers).toEqual(
+			GRADUATED.tiers.map((row) => ({
+				up_to: row.upTo,
+				unit_amount: row.unitAmount,
+				flat_amount: row.flatAmount,
+			})),
+		);
+	});
+
+	it("reproduces a package price's amount and grouping", () => {
+		const values = duplicatePriceForm({
+			...GRADUATED,
+			price: {
+				...GRADUATED.price,
+				model: "PACKAGE",
+				unitAmount: 50000,
+				usageAggregation: null,
+				transformQuantity: { divideBy: 10, round: "NEAREST" },
+			},
+			tiers: [],
+		});
+		expect(values).toMatchObject({
+			amount: "500",
+			packageSize: "10",
+			rounding: "NEAREST",
+		});
+		expect(values.tiers).toEqual([tier("", "")]);
+	});
+});
