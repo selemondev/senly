@@ -52,10 +52,9 @@ const CSV_QUOTED = /[",\r\n]/;
 
 /**
  * base64 to postgres' hex literal. `Buffer` is banned in shipped package
- * source (oxlint.config.ts:91-109), and `atob` is in every browser and in
- * node since 16, so the decode is by hand. A payload `atob` refuses comes
- * back as the base64 it arrived as: one unreadable cell must not cost the
- * reader every other row.
+ * source, and `atob` is in every browser and in node since 16, so the
+ * decode is by hand. A payload `atob` refuses comes back as the base64 it
+ * arrived as: one unreadable cell must not cost the reader every other row.
  */
 export const bytesToHexLiteral = (base64: string): string => {
 	let binary = "";

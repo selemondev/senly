@@ -1,5 +1,3 @@
-/* The plan tree, co-located with `explain-tree.tsx` and imported by it. */
-
 .db-explain {
 	display: flex;
 	flex-direction: column;
@@ -66,7 +64,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The three numeric columns are right-aligned, so their headings are too. */
 .db-explain__legend > :not(:first-child) {
 	text-align: right;
 }
