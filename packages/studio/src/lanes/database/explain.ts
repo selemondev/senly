@@ -5,16 +5,11 @@
  * The key names are postgres' own, read from data-peek's adapter
  * (apps/desktop/src/main/adapters/postgres-adapter.ts:853-864, MIT, Copyright
  * (c) 2024 Rohith Gilla), which runs `EXPLAIN (ANALYZE, COSTS, VERBOSE,
- * BUFFERS, FORMAT JSON)` and reads `rows[0]['QUERY PLAN']`. This lane never
- * rewrites the user's SQL: the payload is simply whatever the driver put in
- * that first cell — parsed json for a `json`-typed column, a plain string for
- * text output, anything at all from a future postgres. That makes it an I/O
- * boundary, so it is decoded with zod rather than asserted.
+ * BUFFERS, FORMAT JSON)` and reads `rows[0]['QUERY PLAN']`.
  *
- * Every exit is a `StudioDatabaseError`. The caller's whole contract is that
- * `kind: "explain"` means a validated tree, which it upholds by downgrading
- * the statement to `kind: "rows"` when this module rejects — it can only do
- * that for the lane's own error type, so nothing foreign may escape.
+ * Every exit is a `StudioDatabaseError`: the caller can only downgrade the
+ * statement to `kind: "rows"` for the lane's own error type, so nothing
+ * foreign may escape.
  */
 import * as z from "zod";
 
@@ -129,10 +124,8 @@ const planChildrenSchema = z.object({
 });
 
 /**
- * Deeper than any plan a server produces — postgres' own join collapse limits
- * keep real trees to tens of levels — and far below both the depth at which the
- * recursive decoder runs out of stack and the depth at which the tree view's
- * own recursion would.
+ * Deeper than any plan a server produces, and far below the depth at which
+ * the recursive decoder or the tree view's own recursion runs out of stack.
  */
 const EXPLAIN_MAX_DEPTH = 256;
 
@@ -145,11 +138,9 @@ const UNREADABLE =
 	"this EXPLAIN plan could not be read; run the statement without `format json` to see the plan as text.";
 
 /**
- * The payload was not a plan at all — text-format output, an empty array, a
- * future reshape. It carries no data beyond the base error, and exists only so
- * `run.ts` can tell it apart: this one downgrades the statement to the driver's
- * own rows, and every other parse failure — the depth refusal above all — has
- * to reach the reader as the error it is, not as a JSON blob in the grid.
+ * The payload was not a plan at all: text-format output, an empty array, a
+ * future reshape. `run.ts` downgrades only this one to the driver's own rows;
+ * every other parse failure reaches the reader as an error.
  */
 export class ExplainNotAPlanError extends StudioDatabaseError {
 	constructor() {
@@ -339,11 +330,8 @@ export const parseExplainJson = (payload: unknown): ExplainNode[] => {
 		return payloads.data.map(explainEntryNode);
 	} catch (cause) {
 		if (cause instanceof StudioDatabaseError) throw cause;
-		// Nothing foreign may leave: a decoder's own stack overflow must not
-		// reach the wire. It leaves as a failure rather than as a downgrade,
-		// because only a payload proven not to be a plan may be handed back as
-		// rows — anything else would put a blob in the grid where the reader
-		// needs a sentence.
+		// A decoder's own stack overflow must not reach the wire, and only a
+		// payload proven not to be a plan may be downgraded to rows.
 		throw new StudioDatabaseError("query_failed", UNREADABLE);
 	}
 };
