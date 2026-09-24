@@ -10,31 +10,19 @@ import type {
 	LedgerEntry,
 	TransactionListQueryInput,
 } from "../../../../src/lanes/domain/contract";
+import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
  * The transactions list keeps its whole state in the URL — page size, the
- * cursor on screen, the trail of cursors behind it, and the three filters
- * (type, status, and a customer this list was narrowed to). A shared link
- * reproduces the exact page; a reload does not throw the reader to page one.
+ * cursor on screen, which page that is, and the three filters (type, status,
+ * and a customer this list was narrowed to). A shared link reproduces the
+ * exact page; a reload does not throw the reader to page one.
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary. The paging model is the
- * customers list's exactly — the lane forwards the SDK's cursors verbatim and
- * pages id-descending, so `ending_before` walks forward into older
- * transactions while the way back is the trail of cursors already used, not a
- * reverse cursor. See `routes/customers/search.ts` for the full rationale.
+ * the newest page rather than an error boundary. The paging model is every
+ * list's: see `lib/cursor-pager.ts`.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
-
-/** Repeated `trail` params arrive as an array; a single one as a string. */
-const toCursorTrail = (value: unknown): string[] => {
-	const raw = Array.isArray(value) ? value : [value];
-	const trail: string[] = [];
-	for (const item of raw) {
-		if (typeof item === "string" && item !== "") trail.push(item);
-	}
-	return trail;
-};
 
 export const transactionsSearchSchema = z.object({
 	limit: z.coerce
@@ -43,12 +31,7 @@ export const transactionsSearchSchema = z.object({
 		.min(1)
 		.max(DOMAIN_LIST_LIMIT_MAX)
 		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
-	/** Cursor of the page on screen: rows older than this id. */
-	ending_before: z.string().min(1).optional().catch(undefined),
-	/** Cursors of the pages behind this one, oldest hop first. */
-	trail: z.preprocess(toCursorTrail, z.array(z.string())).catch([]),
-	/** Forwarded, never produced by the pager: "rows newer than this id". */
-	starting_after: z.string().min(1).optional().catch(undefined),
+	...cursorSearchFields,
 	/** Direction filter; an unknown value self-heals to no filter. */
 	type: transactionTypeSchema.optional().catch(undefined),
 	/** Lifecycle filter; an unknown value self-heals to no filter. */
@@ -62,7 +45,6 @@ export type TransactionsSearch = z.infer<typeof transactionsSearchSchema>;
 /** The search a transactions link starts from: newest page, no filter. */
 export const initialTransactionsSearch: TransactionsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
-	trail: [],
 };
 
 /** Turn the validated search into the wire query the lane's list route reads. */
