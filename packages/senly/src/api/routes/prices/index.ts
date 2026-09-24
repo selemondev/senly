@@ -10,7 +10,11 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -1049,12 +1053,14 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
+							description: endingBeforeDescription,
 						},
 						{
 							name: "product_id",
