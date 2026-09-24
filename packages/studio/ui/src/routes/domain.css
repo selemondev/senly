@@ -1,17 +1,11 @@
 /*
- * Domain screens: the customers list and one customer's detail. Component
- * styling lives in @senly/ui; everything here is layout plus reads of the
- * `--senly-*` token layer, with no literal fallbacks: a light literal would be
- * wrong in dark, and tests/tokens-defined.test.ts catches a renamed token.
- *
- * These are Layer A: a customer is a person, not a row. So the rhythm is
- * deliberately not the explorer's — 44px rows instead of 32px, sentence-case
- * headers instead of column names, and monospace reserved for the things that
- * really are identifiers (ids, external keys) rather than applied to every
- * value on screen.
+ * Domain screens. Component styling lives in @senly/ui; everything here is
+ * layout plus reads of the `--senly-*` token layer, with no literal fallbacks:
+ * a light literal would be wrong in dark, and tests/tokens-defined.test.ts
+ * catches a renamed token. A record is a person, not a row, so the rhythm is
+ * not the explorer's: 44px rows, sentence-case headers, and monospace only for
+ * real identifiers.
  */
-
-/* --- skeleton lines (list rows, detail fields) ---------------------------- */
 
 .domain-line {
 	height: 12px;
@@ -51,8 +45,6 @@
 	width: 100%;
 	height: 24px;
 }
-
-/* --- customers list ------------------------------------------------------- */
 
 /*
  * The page fills the shell's content column so the search box and the pager
@@ -352,8 +344,6 @@
 	width: auto;
 }
 
-/* --- customer detail ------------------------------------------------------ */
-
 .domain-detail {
 	display: flex;
 	flex-direction: column;
@@ -429,7 +419,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The detail's whole body while it loads, before its cards take shape. */
 .domain-detail__skeleton {
 	height: 320px;
 }
@@ -828,8 +817,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* --- error panel ---------------------------------------------------------- */
-
 /*
  * The error panel is a stock destructive Alert; this only bounds its width,
  * lays the title row out and spaces the ways out of the screen.
@@ -913,8 +900,8 @@
 }
 
 /*
- * Beside the heading, the actions sit at the trailing edge (rules §2: in a
- * row, identity leads and actions trail); wrapped under it, they stay there.
+ * Beside the heading, the actions sit at the trailing edge; wrapped under it,
+ * they stay there.
  */
 .domain-detail__head > .domain-detail__actions {
 	margin-left: auto;
@@ -927,17 +914,11 @@
 	width: min(30rem, calc(100vw - 32px));
 }
 
-/* --- customer write sheet ------------------------------------------------- */
-
 /*
- * The write surface is a right-side sheet rather than a centre dialog: a
- * customer form is a column of paired fields plus an open-ended metadata
- * list, which grows downwards, and a panel anchored to one edge can grow
- * with it without the page jumping around underneath.
- *
- * The sheet primitive owns position, padding, animation and z-index; this
- * sets its width and makes the body the one scrollport between the stock
- * header and footer, so the primary action never scrolls out of reach.
+ * A right-side sheet, because the form grows downwards. The sheet primitive
+ * owns position, padding, animation and z-index; this sets its width and
+ * makes the body the one scrollport between the stock header and footer, so
+ * the primary action never scrolls out of reach.
  */
 .customer-sheet {
 	width: min(27rem, calc(100vw - 3rem));
@@ -1018,7 +999,6 @@
 	gap: 8px;
 }
 
-/* The column labels the key and value boxes sit under. */
 .customer-sheet__meta-head {
 	font-size: var(--senly-text-sm);
 	font-weight: 500;
@@ -1127,13 +1107,10 @@
 	}
 }
 
-/* The live delivery queue's rows: a six-column grid — response code, status,
-   event type, endpoint host, attempts, delivered — that a whole row links
-   from. The columns live on the scroller and every row is a subgrid of them,
-   so a narrow content column scrolls the whole table sideways inside its own
-   box (rows, borders, hover and the sticky head all span the full width)
-   instead of pushing the page. The head row sticks so the columns stay named
-   while the feed scrolls. */
+/* The live delivery queue: the columns live on the scroller and every row is
+   a subgrid of them, so a narrow column scrolls the whole table sideways
+   inside its own box instead of pushing the page. The head row sticks so the
+   columns stay named while the feed scrolls. */
 .webhook-queue__capped {
 	margin: 0;
 	font-size: var(--senly-text-sm);
@@ -1322,8 +1299,6 @@
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
 }
-
-/* --- prices: list filter, price sheet, partial alert --------------------- */
 
 /* The product filter and its clear button as one toolbar item. */
 .price-filter {
@@ -1628,9 +1603,8 @@
 }
 
 /*
- * A card title with an action beside it, laid out as the detail head is:
- * the title leads, the action trails (rules §2), and on a narrow card the
- * action wraps under the title and still trails.
+ * A card title with an action beside it, laid out as the detail head is: on a
+ * narrow card the action wraps under the title and still trails.
  */
 .domain-card__head {
 	display: flex;
