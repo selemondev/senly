@@ -927,6 +927,22 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no product write under test here");
 				},
 			},
+			prices: {
+				create: async () => {
+					throw new Error("no price write under test here");
+				},
+				update: async () => {
+					throw new Error("no price write under test here");
+				},
+				archive: async () => {
+					throw new Error("no price write under test here");
+				},
+				tiers: {
+					create: async () => {
+						throw new Error("no price write under test here");
+					},
+				},
+			},
 		};
 		return { api, calls };
 	};
