@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: discount_products
- *
- * Source of truth for `discountProductSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, unique } from "@senly/schema";
 
 export const discountProductSchema = defineTable(

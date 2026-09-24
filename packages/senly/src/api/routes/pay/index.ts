@@ -1,14 +1,8 @@
 /**
- * Public, token-authenticated payment endpoints backing the hosted
- * `/pay/:token` page for arrears (SEND_INVOICE) invoices collected over email.
- *
- * These routes are deliberately unauthenticated: the `payment_token` minted at
- * finalize IS the bearer capability (mirroring the public checkout-session
- * token routes). They expose only a customer-safe invoice summary and let the
- * payer kick off an M-PESA STK push by supplying a phone number at pay time.
- * The phone is used solely for this payment intent and is never promoted to the
- * customer profile. Settlement (OPEN -> PAID) is automatic on the Daraja
- * callback, so these handlers only create + initiate the payment intent.
+ * Public, token-authenticated endpoints backing the hosted `/pay/:token` page
+ * for SEND_INVOICE invoices. The `payment_token` minted at finalize is the
+ * bearer capability. The phone supplied at pay time is used only for this
+ * payment intent and never saved to the customer.
  */
 
 import { ApiError } from "@senly/errors";

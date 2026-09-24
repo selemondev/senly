@@ -1,8 +1,4 @@
-/**
- * Version snapshot: 2026-08-27 — complete table set at this release.
- * Aggregates every per-table snapshot into a single map whose keys match
- * `senlyTables` in db/schema/definition.ts.
- */
+/** Every table at 2026-08-27, keyed like `senlyTables` in db/schema/definition.ts. */
 
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
