@@ -331,17 +331,14 @@ export const parseTransactionStatusResultBody = (
 		result_parameters: resultParameters,
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
-		// Normalized to internal minor units at the boundary, consistent with the
-		// STK/C2B parsers, so any future reconciliation consumer can compare it
-		// against an internal amount without a hidden 100x scale trap.
+		// Normalized to internal minor units at the boundary, like the STK/C2B
+		// parsers, so comparing it with an internal amount has no 100x scale trap.
 		amount:
 			resultParameters.Amount === undefined
 				? undefined
 				: shillingsToMinorUnits(Number(resultParameters.Amount)),
 	};
 };
-
-// ─── Pull Transactions ───
 
 export const pullRegisterUrlsRequestSchema = z.object({
 	short_code: z.union([z.string(), z.undefined()]).optional(),

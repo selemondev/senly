@@ -7,26 +7,10 @@ import type { MpesaEnvironment } from "./certificates";
 import { getMpesaCertificate } from "./certificates";
 
 /**
- * Daraja `SecurityCredential` generation.
- *
- * M-Pesa Core authenticates money-out operations (Reversal, B2C/B2B,
- * Transaction Status, Account Balance) by decrypting a `SecurityCredential`
- * with its private key. The credential is produced by encrypting the plaintext
- * initiator password with M-Pesa's public X509 certificate:
- *
- *   1. Take the unencrypted initiator password as bytes.
- *   2. RSA-encrypt those bytes with the environment's public certificate using
- *      PKCS #1 v1.5 padding (NOT OAEP).
- *   3. Base64-encode the ciphertext.
- *
- * PKCS #1 v1.5 padding embeds fresh random bytes on every call, so the output
- * differs each time even for the same password — this is expected and correct;
- * M-Pesa decrypts each credential independently.
- *
- * The certificate MUST match the target environment (sandbox vs production);
- * selection is derived from `NODE_ENV` by default (see
- * `certificates/resolveMpesaEnvironment`), kept in lockstep with the API
- * base-URL choice, and can be overridden per call.
+ * M-Pesa authenticates money-out operations by decrypting a `SecurityCredential`:
+ * the initiator password RSA-encrypted with the environment's certificate using
+ * PKCS #1 v1.5 padding (NOT OAEP), base64-encoded. The padding is random, so
+ * the output differs on every call; that is expected.
  */
 
 export interface GenerateSecurityCredentialOptions {
@@ -64,17 +48,9 @@ export const generateSecurityCredential = (
 };
 
 /**
- * Resolve the `SecurityCredential` to send with a money-out request.
- *
- * Precedence:
- *   1. An explicit, already-encrypted credential (`explicit` arg, then
- *      `DARAJA_SECURITY_CREDENTIAL`) is used verbatim — an escape hatch for
- *      operators who pre-compute the credential out of band.
- *   2. Otherwise it is generated on demand from `DARAJA_INITIATOR_PASSWORD`
- *      against the environment's certificate.
- *
- * Returns `undefined` when neither a credential nor an initiator password is
- * configured (the caller reports the misconfiguration).
+ * Prefers a pre-computed credential (`explicit`, then
+ * `DARAJA_SECURITY_CREDENTIAL`) used verbatim, else generates one from
+ * `DARAJA_INITIATOR_PASSWORD`. Returns `undefined` when neither is configured.
  */
 export const resolveSecurityCredential = (
 	explicit?: string,

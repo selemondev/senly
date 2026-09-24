@@ -268,12 +268,10 @@ export const processTransactionStatusResult = async (
 		return { received: true as const, matched: false, result };
 	}
 
-	// Idempotency: this `Result` envelope is unauthenticated (the shared callback
-	// route gates it on the Safaricom IP allowlist only — it carries no token or
-	// signature), so it can be redelivered or replayed. Dedup on a stable
-	// fingerprint of (transaction, reported status) via the provider-event record
-	// so a repeat delivery never re-applies the status write. A distinct forged
-	// status is a distinct event, which the IP allowlist — not this dedup — governs.
+	// This `Result` envelope is gated only by the IP allowlist (no token or
+	// signature), so it can be redelivered or replayed. Dedup on (transaction,
+	// reported status) so a repeat never re-applies the status write; a forged
+	// distinct status is the allowlist's job, not this dedup's.
 	const eventId = hashProviderPayload({
 		provider: PaymentProviders.DARAJA,
 		kind: "transaction.status.result",
@@ -336,12 +334,10 @@ export const processTransactionStatusResult = async (
 };
 
 /**
- * A Daraja Reversal result arrives at the same `Result`-shaped callback as a
- * transaction-status result. We disambiguate by correlating the result's
- * OriginatorConversationID against the value persisted on the refund's
- * `provider_reference` at initiation time. A matched result is handed to the
- * refund result worker (guarded by provider-event dedup); an unmatched one is
- * left for the transaction-status path to handle.
+ * Reversal results share the `Result` callback with transaction-status results,
+ * so they are told apart by matching OriginatorConversationID against the
+ * refund's `provider_reference`. Unmatched results fall through to the
+ * transaction-status path.
  */
 // STRUCTURAL: entered from the shared callback route with the raw posted body —
 // the `Result` envelope it decodes is indistinguishable from a transaction-status
@@ -553,10 +549,6 @@ export const processDarajaCallback = async (
 	};
 };
 
-/* ------------------------------------------------------------------ */
-/* Pull Transactions recovery                                         */
-/* ------------------------------------------------------------------ */
-
 const formatDarajaTimestamp = (epochMs: number): string => {
 	const date = new Date(epochMs);
 	const pad = (value: number) => String(value).padStart(2, "0");
@@ -567,12 +559,9 @@ const formatDarajaTimestamp = (epochMs: number): string => {
 };
 
 /**
- * Reconstruct a C2B confirmation body from a Pull Transactions row so a
- * callback that Safaricom discarded (503) can be recovered through the SAME
- * ingestion path as a live callback. The internal minor-unit amount is mapped
- * back to the whole-shilling `TransAmount` M-PESA reports, so parsing it re-
- * derives the identical minor-unit value (round-trips exactly for whole-
- * shilling amounts).
+ * Rebuild a C2B confirmation from a Pull row so a callback Safaricom discarded
+ * (503) is recovered through the same ingestion path as a live one. Amounts
+ * round-trip exactly for whole-shilling values.
  */
 export const buildC2BConfirmationFromPull = (
 	pull: ParsedPullTransaction,
@@ -598,13 +587,9 @@ export const buildC2BConfirmationFromPull = (
 });
 
 /**
- * Match a pulled C2B transaction through `processC2BConfirmation` — the same
- * dedup-checked path a live callback takes. The receipt dedup on `TransID`
- * guarantees convergence: whether the first ingestion is a Pull recovery or the
- * live callback, the second sees the existing receipt (`duplicate: true`) and
- * never double-posts. The caller settles a matched, non-duplicate result via the
- * route's `confirmMatchedDarajaC2BPayment`, exactly as the live confirmation
- * route does.
+ * Match a pulled transaction through the live confirmation path. The receipt
+ * dedup on `TransID` makes Pull recovery and the live callback converge: the
+ * second ingestion sees `duplicate: true` and never double-posts.
  */
 export const matchPulledTransaction = async (
 	context: DarajaProcessingContext,

@@ -229,8 +229,6 @@ export interface ReversalResponse {
 	ResponseDescription: string;
 }
 
-// ─── Pull Transactions (inbound-C2B recovery for discarded callbacks) ───
-
 export interface PullRegisterUrlsRequest {
 	short_code?: string;
 	/** Safaricom MSISDN on the shortcode KYC (Org portal). */
