@@ -328,8 +328,9 @@ const issueErrors = (
 /**
  * The body is built key by key so an omitted field is absent, not present as
  * `undefined`. Months go only with a repeating duration and ids only with a
- * scoped list: the boxes keep what was typed while hidden, so switching back
- * restores it, but a hidden box is never sent.
+ * scoped list. The months box keeps what was typed while hidden, so switching
+ * back restores it, but a hidden box is never sent; target picks are dropped
+ * when "All …" is ticked, so they are never sent either.
  */
 export const validateDiscountCreate = (
 	values: DiscountFormValues,
@@ -496,10 +497,10 @@ export const editFormDirty = (
 ): boolean => editTrace(values) !== editTrace(shown);
 
 /**
- * The SDK's discount carries no currency: a fixed amount is KES minor units,
+ * The SDK's discount carries no currency: its amounts are KES minor units,
  * KES being the one currency it accepts.
  */
-const DISCOUNT_CURRENCY = "KES";
+export const DISCOUNT_CURRENCY = "KES";
 
 /** "20%", or a fixed amount formatted in its currency. */
 export const discountValueLabel = (
