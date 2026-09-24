@@ -15,6 +15,7 @@ import {
 	tierRangeLabel,
 	toMinorUnits,
 	validatePriceCreate,
+	validatePriceDraft,
 	visibleFields,
 } from "../src/routes/prices/price-form";
 import type {
@@ -442,6 +443,29 @@ describe("validatePriceCreate", () => {
 				metadataRows: { [rows[0]!.id]: "Give this value a key, or clear it." },
 			},
 		});
+	});
+});
+
+describe("validatePriceDraft", () => {
+	it("is the create's body with no product in it", () => {
+		const values = form({ billing: "RECURRING", amount: "10", trialDays: "7" });
+		const created = validatePriceCreate(values, PRODUCT_ID);
+		if (created.state !== "ready") throw new Error("expected a ready create");
+		const { product_id: _, ...body } = created.input;
+		expect(validatePriceDraft(values)).toEqual({ state: "ready", price: body });
+	});
+
+	it("rejects what the create rejects, in the same words", () => {
+		const values = form({
+			billing: "RECURRING",
+			amount: "10",
+			intervalCount: "0",
+			trialDays: "1.5",
+		});
+		expect(validatePriceDraft(values)).toEqual(
+			validatePriceCreate(values, PRODUCT_ID),
+		);
+		expect(validatePriceDraft(values).state).toBe("invalid");
 	});
 });
 

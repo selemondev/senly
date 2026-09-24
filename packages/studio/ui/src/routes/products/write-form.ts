@@ -8,6 +8,7 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
 import {
 	assembleMetadata,
 	blankToUndefined,
@@ -17,6 +18,12 @@ import {
 	NO_SEEDED_KEYS,
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
+import { validatePriceDraft } from "../prices/price-form";
+import type {
+	PriceDraft,
+	PriceFormErrors,
+	PriceFormValues,
+} from "../prices/price-form";
 
 /**
  * The whole of the product form. Unlike the customer form the boxes are named
@@ -101,10 +108,6 @@ export type ProductFormErrors = {
 	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
 };
-
-export type ProductCreateVerdict =
-	| { state: "invalid"; errors: ProductFormErrors }
-	| { state: "ready"; input: ProductCreateInput };
 
 export type ProductUpdateVerdict =
 	| { state: "unchanged" }
@@ -232,9 +235,9 @@ const featureList = (features: readonly string[]): { name: string }[] =>
  * the type is Service, so switching back restores it, but a service has
  * nothing to ship and its body must not say otherwise.
  */
-export const validateProductCreate = (
+const productCreateDraft = (
 	values: ProductFormValues,
-): ProductCreateVerdict => {
+): { body: Record<string, unknown>; errors: ProductFormErrors } => {
 	const errors: ProductFormErrors = {};
 	const body: Record<string, unknown> = {
 		name: values.name.trim(),
@@ -268,17 +271,89 @@ export const validateProductCreate = (
 	} else if (hasKeys(metadata.map)) {
 		body.metadata = metadata.map;
 	}
+	return { body, errors };
+};
+
+/**
+ * What a product create sends. Without a price, or with a single-call model,
+ * it is one atomic `products.create`. A tier table is a second call the SDK
+ * cannot fold into `default_price_data`, so Graduated and Volume create the
+ * product first and then the price, asked to become the default (spec
+ * Ruling 5).
+ */
+export type ProductCreatePlan =
+	| {
+			kind: "invalid";
+			errors: ProductFormErrors;
+			priceErrors: PriceFormErrors;
+	  }
+	| { kind: "single"; input: ProductCreateInput }
+	| {
+			kind: "two-step";
+			product: ProductCreateInput;
+			price: PriceDraft & { active: true; makeDefault: true };
+	  };
+
+/**
+ * The product and its optional first price are validated together, so an
+ * invalid price never leaves a product behind. The first price is always
+ * live and the default, which is why the sheet hides those two switches:
+ * `default_price_data` has no `active` of its own (the price follows the
+ * product's), and a two-step create asks for both explicitly.
+ */
+export const productCreatePlan = (
+	values: ProductFormValues,
+	price?: PriceFormValues,
+): ProductCreatePlan => {
+	const { body, errors } = productCreateDraft(values);
+	const draft = price === undefined ? undefined : validatePriceDraft(price);
+	const priceErrors = draft?.state === "invalid" ? draft.errors : {};
+	if (draft?.state === "ready" && draft.price.tiers === undefined) {
+		const {
+			active: _followsProduct,
+			makeDefault: _alwaysDefault,
+			tiers: _none,
+			...defaultPrice
+		} = draft.price;
+		body.default_price_data = defaultPrice;
+	}
 
 	const parsed = productCreateInputSchema.safeParse(body);
-	if (parsed.success && !hasKeys(errors)) {
-		return { state: "ready", input: parsed.data };
+	if (!parsed.success) {
+		issueErrors(parsed.error.issues, values, errors);
+		// The draft passed the stricter price schema, so this is not expected;
+		// if it happens, the price section still has to say why.
+		const rejected = parsed.error.issues.find(
+			(issue) => issue.path[0] === "default_price_data",
+		);
+		if (rejected !== undefined) priceErrors.form ??= rejected.message;
 	}
-	return {
-		state: "invalid",
-		errors: parsed.success
-			? errors
-			: issueErrors(parsed.error.issues, values, errors),
-	};
+	if (!parsed.success || hasKeys(errors) || draft?.state === "invalid") {
+		return { kind: "invalid", errors, priceErrors };
+	}
+	if (draft?.state === "ready" && draft.price.tiers !== undefined) {
+		return {
+			kind: "two-step",
+			product: parsed.data,
+			price: { ...draft.price, active: true, makeDefault: true },
+		};
+	}
+	return { kind: "single", input: parsed.data };
+};
+
+/**
+ * Why a product create's first price failed, for the alert that already
+ * says the product exists. A rejected body carries the API's own sentence;
+ * anything else is said of the price alone, never the generic write copy's
+ * "nothing was saved", which the product's own page would contradict.
+ */
+export const firstPriceFailure = (error: Error): string => {
+	if (!(error instanceof DomainLaneError)) {
+		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
+	}
+	return error.code === "invalid_input"
+		? error.message
+		: "The instance refused the price. The connector's output has the reason.";
 };
 
 const dimensionTrace = (
