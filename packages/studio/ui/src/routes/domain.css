@@ -648,6 +648,18 @@
 }
 
 /*
+ * What a card's toggle controls, rendered whatever it holds so the toggle's
+ * `aria-controls` always names an element; its contents space as the card's
+ * own children do.
+ */
+.domain-card__region {
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
+	min-width: 0;
+}
+
+/*
  * Field links are text, not buttons, so they keep the value's line: as a box
  * (inline-block, or a flex item when it is the field's value itself) the 3px
  * padding grows the hit area to 24px, and the matching negative margin hands
