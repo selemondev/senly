@@ -14,10 +14,10 @@ describe("paymentIntentQueryFromSearch", () => {
 		expect(
 			paymentIntentQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("forwards the status and customer filters when set", () => {
@@ -38,21 +38,21 @@ describe("paymentIntentQueryFromSearch", () => {
 });
 
 describe("paymentIntentsSearchSchema", () => {
-	it("keeps the cursor, trail and filters a shared link carries", () => {
+	it("keeps the cursor, page and filters a shared link carries", () => {
 		expect(
 			paymentIntentsSearchSchema.parse({
 				limit: "50",
 				status: "SUCCEEDED",
 				customer: CUSTOMER,
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
 			status: "SUCCEEDED",
 			customer: CUSTOMER,
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 		});
 	});
 
@@ -61,8 +61,8 @@ describe("paymentIntentsSearchSchema", () => {
 			paymentIntentsSearchSchema.parse({
 				limit: "abc",
 				status: "WEIRD",
-				trail: 7,
+				page: "x",
 			}),
-		).toEqual({ limit: 25, trail: [] });
+		).toEqual({ limit: 25 });
 	});
 });
