@@ -439,6 +439,25 @@ describe.skipIf(skip !== null)(
 			expect(missing.code).toBe("unknown_product");
 		});
 
+		it("matches LIKE metacharacters in a search term literally", async () => {
+			const created = await Promise.all(
+				["50% off", "500 off", "Back\\slash", "Backslash"].map(
+					async (name) =>
+						(await senly.$api.products.create({ body: { name } })).id,
+				),
+			);
+			try {
+				const percent = await list({ search: "50%", limit: 100 });
+				expect(percent.data.map((p) => p.name)).toEqual(["50% off"]);
+				const backslash = await list({ search: "k\\s", limit: 100 });
+				expect(backslash.data.map((p) => p.name)).toEqual(["Back\\slash"]);
+			} finally {
+				for (const id of created) {
+					await senly.$api.products.delete({ params: { id } });
+				}
+			}
+		});
+
 		it("details a product with every price, the archived apart", async () => {
 			const starter = ids["Starter kit"] ?? "";
 			const detail = await readProductDetail(ctx, starter);

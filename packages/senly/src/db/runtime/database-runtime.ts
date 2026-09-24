@@ -28,7 +28,8 @@ export type DrizzleTable = Record<string, Column>;
  */
 export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	from(table: DrizzleTable): DrizzleQueryBuilder;
-	where(...clauses: unknown[]): DrizzleQueryBuilder;
+	/** One condition, as Drizzle takes it; `undefined` means no filter. */
+	where(clause: unknown): DrizzleQueryBuilder;
 	limit(value: number): DrizzleQueryBuilder;
 	offset(value: number): DrizzleQueryBuilder;
 	orderBy(...columns: unknown[]): DrizzleQueryBuilder;
