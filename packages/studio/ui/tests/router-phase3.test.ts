@@ -96,3 +96,24 @@ describe("phase 4 prices wiring", () => {
 		});
 	});
 });
+
+describe("phase 4 discounts wiring", () => {
+	it("makes the Discounts item a live link", () => {
+		const discounts = itemById("discounts");
+		expect(discounts.to).toBe("/discounts");
+		expect(discounts.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(discounts);
+	});
+
+	it("lights the Discounts row while a discount is open", () => {
+		expect(activeNavTo("/discounts")).toBe("/discounts");
+		expect(activeNavTo("/discounts/di_40010000")).toBe("/discounts");
+	});
+
+	// Discounts close the catalog phase, so no Phase 4 chip may survive it.
+	it("leaves no phase-4 chip behind", () => {
+		for (const item of NAV_ITEMS) {
+			expect(item.phase).not.toBe(4);
+		}
+	});
+});
