@@ -55,13 +55,8 @@ const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
 
-/**
- * What a reader scans a catalog for: which product, whether it still sells,
- * what it costs by default, and when it arrived.
- */
 const HEADERS = ["Name", "Status", "Default price", "Created"];
 
-/** What each filter value reads as in the trigger; the raw value is not a label. */
 const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
 	all: "All statuses",
 	active: "Active",

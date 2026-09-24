@@ -56,9 +56,7 @@ const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
 /**
- * The columns are the customer object's own fields, in the order a reader
- * scans them: who they are, how to reach them, what the API calls them, and
- * when they arrived. Nothing derived or decorative — the id is here because
+ * The customer object's own fields, nothing derived: the id is here because
  * it is the handle every API call and log line uses.
  */
 const HEADERS = ["Name", "Email", "Phone", "ID", "External ID", "Created"];

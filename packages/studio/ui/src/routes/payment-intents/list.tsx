@@ -42,11 +42,6 @@ const route = getRouteApi("/payment-intents/");
 const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The columns are the payment intent's own fields in the order a reader
- * scans them: what it is, where it stands, whose it is, how much, through
- * whom, and when.
- */
 const HEADERS = [
 	"Payment intent",
 	"Status",
@@ -59,7 +54,6 @@ const HEADERS = [
 /** The status filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
-/** What each filter value reads as in the trigger; the raw value is not a label. */
 const STATUS_ITEMS: Record<string, string> = {
 	[ALL]: "All statuses",
 	...Object.fromEntries(
