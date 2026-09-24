@@ -137,7 +137,7 @@ const TIER_PARTS = ["upTo", "unitAmount", "flatAmount"] as const;
  * Tier boxes are named by path, so the walk finds `errors.tierRows[1].upTo`
  * the way it finds `errors.amount`.
  */
-const fieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
+export const priceFieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
 	"amount",
 	...tiers.flatMap((_, index) =>
 		TIER_PARTS.map((part) => `tierRows.${index}.${part}`),
@@ -357,19 +357,23 @@ const TierEditor = ({
  * and back loses nothing, and are never sent.
  *
  * `lifecycle` shows Active and "make default". The product create's first
- * price is always both, so it passes false.
+ * price is always both, so it passes false. It passes `metadata` false too:
+ * its sheet already has the product's metadata editor, and a second one
+ * would repeat every box's name; the price's metadata is an Edit away.
  */
 export const PriceFormFields = ({
 	values,
 	errors,
 	disabled,
 	lifecycle = true,
+	metadata = true,
 	onChange,
 }: {
 	values: PriceFormValues;
 	errors: PriceFormErrors;
 	disabled: boolean;
 	lifecycle?: boolean;
+	metadata?: boolean;
 	onChange: Patch;
 }): ReactElement => {
 	const billingLabel = useId();
@@ -660,15 +664,17 @@ export const PriceFormFields = ({
 				</div>
 			) : null}
 
-			<div className="customer-sheet__section">
-				<h3 className="customer-sheet__section-title">Metadata</h3>
-				<MetadataEditor
-					rows={values.metadata}
-					errors={errors}
-					disabled={disabled}
-					onMetadata={(metadata) => onChange({ metadata })}
-				/>
-			</div>
+			{metadata ? (
+				<div className="customer-sheet__section">
+					<h3 className="customer-sheet__section-title">Metadata</h3>
+					<MetadataEditor
+						rows={values.metadata}
+						errors={errors}
+						disabled={disabled}
+						onMetadata={(rows) => onChange({ metadata: rows })}
+					/>
+				</div>
+			) : null}
 
 			{errors.form === undefined ? null : (
 				<Field name="form" invalid>
@@ -737,7 +743,9 @@ export const PriceCreateSheet = ({
 	const [errors, setErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
-	const [body, focusInvalid] = useInvalidFocus(fieldOrder(form.values.tiers));
+	const [body, focusInvalid] = useInvalidFocus(
+		priceFieldOrder(form.values.tiers),
+	);
 
 	// Each opening starts from what this opening was asked for: a Duplicate
 	// of another price must not inherit the last one's leftovers.
