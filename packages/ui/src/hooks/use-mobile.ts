@@ -3,10 +3,8 @@ import * as React from "react";
 const MOBILE_BREAKPOINT = 768;
 
 /**
- * Tracks whether the viewport is below the md breakpoint. Returns false on
- * the server and during the first client render (no window), then syncs via
- * matchMedia — the sidebar uses it to swap between the fixed rail and the
- * mobile sheet.
+ * Whether the viewport is below the md breakpoint; false on the server and the
+ * first client render, then synced via matchMedia.
  */
 export const useIsMobile = () => {
 	const [isMobile, setIsMobile] = React.useState<boolean | undefined>(

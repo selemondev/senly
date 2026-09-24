@@ -355,13 +355,10 @@ const validateColumnDefinition = (
 	}
 	if (column.type === "enum") {
 		const values = column.enumValues ?? [];
-		// PostgreSQL enum labels are bounded by NAMEDATALEN: "at most
-		// 63 bytes" (https://www.postgresql.org/docs/current/datatype-enum.html).
-		// MySQL's ENUM members are far longer, so an over-long label produced DDL
-		// that MySQL accepted and PostgreSQL rejected on `CREATE TYPE` — the FIRST
-		// statement it emits, so the whole artifact died. The existing length check
-		// below cannot catch it: `column.enum` DERIVES `length` from the values
-		// themselves, so it is satisfied by construction.
+		// PostgreSQL enum labels are at most 63 bytes (NAMEDATALEN,
+		// https://www.postgresql.org/docs/current/datatype-enum.html), while MySQL
+		// accepts longer members. The length check below cannot catch this:
+		// `column.enum` derives `length` from the values themselves.
 		for (const value of values) {
 			const size = utf8ByteLength(String(value));
 			if (size <= 63) continue;
@@ -1924,7 +1921,7 @@ const validateEnumTypeConsistency = (
 };
 
 /**
- * The newer shared PostgreSQL/MySQL ceiling is enforced separately by
+ * The shared PostgreSQL/MySQL ceiling is enforced separately by
  * `unportable_btree_index_width`.
  */
 const validatePrimaryKeyPortability = (

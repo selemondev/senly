@@ -47,10 +47,8 @@ export interface PublicLogger {
 	info(message: string, fields?: LogFieldInput): void;
 	warn(message: string, fields?: LogFieldInput): void;
 	/**
-	 * Warn on both channels at once: the operator console (always visible,
-	 * even when structured output is silent in production) and the structured
-	 * stream/drains. Use for bootstrap- and correctness-critical warnings an
-	 * operator must see; routine warnings belong on `warn`.
+	 * Warns on the operator console (visible even when structured output is
+	 * silent) and on the structured stream; for warnings an operator must see.
 	 */
 	logWarning(message: string, fields?: LogFieldInput): void;
 	error(error: Error | string, fields?: LogFieldInput): void;

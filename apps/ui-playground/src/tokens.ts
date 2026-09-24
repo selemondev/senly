@@ -30,11 +30,6 @@ const brandingColors = (senlyBrandingProfile.colors ?? {}) as Record<
 	string
 >;
 
-/**
- * The Senly branding profile stored in
- * `packages/ui/branding/senly-branding.json`. Surfaced here so the design
- * language can be inspected and built upon.
- */
 export const senlyBranding = {
 	overallConfidence: senlyBrandingProfile.confidence?.overall ?? 0,
 	swatches: Object.entries(brandingColors).map(([name, value]) => ({

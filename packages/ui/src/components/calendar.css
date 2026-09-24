@@ -38,7 +38,6 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Caption: month at title weight, year quiet beside it. */
 .senly-calendar .rdp-month_caption {
 	align-items: center;
 	color: var(--senly-color-foreground, #131316);
@@ -117,7 +116,6 @@
 	height: 1rem;
 }
 
-/* Days: circular buttons centered in a square cell. */
 .senly-calendar .rdp-day_button {
 	margin: 0 auto;
 	border-radius: 9999px;
@@ -165,8 +163,7 @@
 	transform: translateX(-50%);
 }
 
-/* Selected: primary fill, white ink, lifted off the surface. The 2px card
- * halo doubles as the focus ring's offset gap. */
+/* The 2px card halo doubles as the focus ring's offset gap. */
 .senly-calendar .rdp-selected .rdp-day_button {
 	background-color: var(--senly-color-primary, #d14800);
 	color: var(--senly-color-primary-foreground, #ffffff);

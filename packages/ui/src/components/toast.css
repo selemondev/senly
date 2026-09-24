@@ -73,7 +73,6 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 }
 
-/* Ghost close control. */
 :where(.senly-toast__close) {
 	position: absolute;
 	top: 0.75rem;

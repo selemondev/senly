@@ -107,7 +107,6 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-/* Active: raised, weight 500. */
 :where(.senly-sidebar__menu-button[data-active="true"]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 	color: var(--senly-color-foreground, #131316);

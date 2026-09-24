@@ -21,7 +21,6 @@
 	gap: 0.25rem;
 }
 
-/* Ghost control. */
 :where(.senly-toolbar__button) {
 	display: inline-flex;
 	align-items: center;
@@ -52,7 +51,6 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-/* Pressed: raised, weight 500. */
 :where(.senly-toolbar__button[data-pressed]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 }
