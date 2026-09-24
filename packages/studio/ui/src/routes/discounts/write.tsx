@@ -27,7 +27,6 @@ import { Switch } from "@senly/ui/switch";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
@@ -55,6 +54,7 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
+import { SubmitButton } from "../prices/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -542,28 +542,6 @@ const CreateFields = ({
 		</>
 	);
 };
-
-/** The submit button's pending state: a spinner beside the label it keeps. */
-const SubmitButton = ({
-	pending,
-	onClick,
-	children,
-}: {
-	pending: boolean;
-	onClick: () => void;
-	children: string;
-}): ReactElement => (
-	<Button size="sm" disabled={pending} aria-busy={pending} onClick={onClick}>
-		{pending ? (
-			<LoaderCircle
-				className="domain-spin"
-				aria-hidden="true"
-				data-icon="inline-start"
-			/>
-		) : null}
-		{children}
-	</Button>
-);
 
 /**
  * A failed write leaves the sheet open with the typed values intact — the
