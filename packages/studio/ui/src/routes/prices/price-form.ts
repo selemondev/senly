@@ -231,6 +231,19 @@ const countFrom = (text: string): number | undefined => {
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
+/**
+ * Every number a price stores is a Postgres `integer`: the amounts (in minor
+ * units), the tier bounds, the package size, the interval count and the trial
+ * days. The SDK checks none against the column, so a larger one reaches the
+ * insert and fails there as a 500.
+ */
+const INTEGER_MAX = 2_147_483_647;
+const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
+const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
+	"en-US",
+	{ minimumFractionDigits: 2 },
+).format(INTEGER_MAX / 100)}`;
+
 /** Sorted so the unbounded tier is last, the one place the editor puts it. */
 const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
 	if (tiers.length === 0) return [emptyTier()];
@@ -403,6 +416,7 @@ type Money =
 	| { state: "empty" }
 	| { state: "negative" }
 	| { state: "invalid" }
+	| { state: "too_large" }
 	| { state: "ok"; minor: number };
 
 /**
@@ -413,7 +427,11 @@ const moneyFrom = (text: string): Money => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
 	const minor = toMinorUnits(trimmed);
-	if (minor !== null) return { state: "ok", minor };
+	if (minor !== null) {
+		return minor > INTEGER_MAX
+			? { state: "too_large" }
+			: { state: "ok", minor };
+	}
 	return trimmed.startsWith("-") && toMinorUnits(trimmed.slice(1)) !== null
 		? { state: "negative" }
 		: { state: "invalid" };
@@ -423,6 +441,7 @@ const MONEY_ERRORS: Record<Exclude<Money["state"], "ok">, string> = {
 	empty: AMOUNT_REQUIRED,
 	negative: "Enter an amount of 0 or more",
 	invalid: AMOUNT_FORMAT,
+	too_large: AMOUNT_TOO_LARGE,
 };
 
 const tierError = (
@@ -456,6 +475,8 @@ const draftTiers = (
 				tierError(errors, index, "upTo", BOUND_REQUIRED);
 			} else if (!Number.isInteger(count)) {
 				tierError(errors, index, "upTo", BOUND_FORMAT);
+			} else if (count > INTEGER_MAX) {
+				tierError(errors, index, "upTo", COUNT_TOO_LARGE);
 			} else if (count <= floor) {
 				tierError(
 					errors,
@@ -593,6 +614,8 @@ export const validatePriceCreate = (
 		// positive-number check lets 1.5 through to a failed insert.
 		else if (!Number.isInteger(size) || size < 1) {
 			errors.packageSize = PACKAGE_SIZE;
+		} else if (size > INTEGER_MAX) {
+			errors.packageSize = COUNT_TOO_LARGE;
 		} else {
 			body.transform_quantity = { divide_by: size, round: values.rounding };
 		}
@@ -601,11 +624,14 @@ export const validatePriceCreate = (
 	if (visible.has("intervalCount")) {
 		const count = countFrom(values.intervalCount);
 		if (count === undefined) errors.intervalCount = INTERVAL_COUNT;
+		else if (count > INTEGER_MAX) errors.intervalCount = COUNT_TOO_LARGE;
 		else body.billing_interval_count = count;
 	}
 	if (visible.has("trialDays")) {
 		const days = countFrom(values.trialDays);
-		if (days !== undefined) body.trial_period_days = days;
+		if (days !== undefined && days > INTEGER_MAX) {
+			errors.trialDays = COUNT_TOO_LARGE;
+		} else if (days !== undefined) body.trial_period_days = days;
 	}
 	if (visible.has("meterId")) {
 		if (values.meterId === null) errors.meterId = "Choose a meter";
