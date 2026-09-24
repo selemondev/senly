@@ -30,13 +30,13 @@ import {
 	Search,
 	X,
 } from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate } from "../../lib/domain-format";
 import { useDiscountList } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -89,50 +89,24 @@ export const DiscountsListPage = (): ReactElement => {
 	const query = useMemo(() => discountQueryFromSearch(search), [search]);
 	const list = useDiscountList(client, query);
 
-	// The products list's search box, exactly: nuqs holds the typed code and
-	// debounces its URL write, so one pause is one request. See
-	// `routes/customers/list.tsx` for the reasoning behind every option.
-	const [term, setTerm] = useQueryState(
-		"code",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
-	);
-	const searchInput = useRef<HTMLInputElement>(null);
-
-	// The code the rows on screen were fetched with, which the box runs ahead
-	// of by the debounce: the empty state names what the lane answered.
-	const committed = search.code.trim();
-
 	const setSearch = (patch: Partial<DiscountsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A no-op on the first page, which keeps typing from replacing the URL on
-	// every keystroke; it runs before the `setTerm` it accompanies, so nuqs
-	// composes its write from the cleared pager.
-	const leaveFirstPage = (): void => {
-		if (onFirstPage(search)) return;
-		setSearch(firstPage);
-	};
+	// As on the customers list: the URL takes the settled code untrimmed, and
+	// a new code lands on the first page.
+	const box = useSearchTerm(search.code, (term) =>
+		setSearch({ code: term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
 
-	const changeSearch = (value: string): void => {
-		leaveFirstPage();
-		void setTerm(value);
-	};
-
-	const clearSearch = (): void => {
-		leaveFirstPage();
-		// Clearing is a decision rather than typing, so the list comes back on
-		// the click instead of after the debounce.
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
+	// The code the rows on screen were fetched with, which the box runs ahead
+	// of while the reader types: the empty state names what the lane answered.
+	const committed = search.code.trim();
 
 	const clearFilters = (): void => {
-		setSearch({ active: "all", ...firstPage });
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
+		box.clear();
+		setSearch({ active: "all" });
 	};
 
 	const rows = list.data?.data ?? [];
@@ -203,25 +177,28 @@ export const DiscountsListPage = (): ReactElement => {
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
-							value={term}
+							value={box.term}
 							placeholder="Search by code"
 							aria-label="Search discounts by code"
 							autoComplete="off"
 							spellCheck={false}
 							translate="no"
 							maxLength={CODE_MAX_LENGTH}
-							onChange={(event) => changeSearch(event.target.value)}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
 						<InputGroupAddon>
 							<Search aria-hidden="true" />
 						</InputGroupAddon>
-						{term === "" ? null : (
+						{box.term === "" ? null : (
 							<InputGroupAddon align="inline-end">
 								<InputGroupButton
 									size="icon-xs"
 									aria-label="Clear search"
 									onClick={() => {
-										clearSearch();
+										box.clear();
 										// The button leaves with the term; the reader keeps typing.
 										searchInput.current?.focus();
 									}}
