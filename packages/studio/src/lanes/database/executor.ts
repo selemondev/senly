@@ -70,40 +70,18 @@ type QueryRows = {
 };
 
 /**
- * Whether this statement is the first of its own transaction — which is to say
- * whether the connection arrived without one already open.
+ * Whether this statement is the first of its own transaction, i.e. whether the
+ * connection arrived without one already open: node-postgres does not reset a
+ * connection on release, so an app can leak its transaction to the next
+ * borrower.
  *
- * node-postgres does not reset a connection on release, so an app that returns
- * one without committing leaves the next borrower inside its transaction. Two
- * checks that look like they would catch that do not:
+ * `transaction_timestamp()` equals `statement_timestamp()` exactly when this
+ * statement opened its own transaction. Checking `transaction_read_only` after
+ * `begin read only` would not catch it (postgres applies the options to the
+ * open transaction), nor would an assigned xid (a read-only transaction has
+ * none).
  *
- * - Asserting `current_setting('transaction_read_only')` after `begin read
- *   only` passes in exactly the case it is meant to fail. Postgres warns
- *   "there is already a transaction in progress" and then applies the
- *   statement's options to the transaction that IS open, so the setting reads
- *   `on` while the transaction is still the app's. Measured on 16.
- * - An assigned backend xid only exists once that transaction has WRITTEN. An
- *   app that opened one and only read has none, and the read path's `commit`
- *   would still end the app's transaction under it.
- *
- * `transaction_timestamp()` is fixed when a transaction starts and
- *  `statement_timestamp()` when the current statement does; postgres sets them
- * from the same instant for the statement that opens its own transaction, and
- * only for that one. So they are equal exactly when nothing was open before
- * this statement — written or not, `begin`-and-nothing-else included.
- * Reading the WARNING postgres emits for a nested `begin` would be exact too,
- * but `pg` reports it on the client's `notice` event, and only the pool
- * executor below ever holds a client: the kysely and dialect paths would have
- * been left unguarded, and a fence that covers one driver of three is worse
- * than none, because the next reader trusts it.
- *
- * Read BEFORE `begin`, so a connection that fails it is never written to at
- * all — not even the `begin` whose read-only option would otherwise land on
- * the app's own transaction.
- *
- * The residual is a missed detection, never a false refusal: it needs the
- * app's `begin` and this probe to land on the same microsecond across two
- * round trips. Not impossible in principle; not reachable in practice.
+ * Read before `begin`, so a connection that fails it is never written to.
  */
 export const OWN_TRANSACTION_COLUMN =
 	"(transaction_timestamp() = statement_timestamp()) as own";
@@ -247,14 +225,9 @@ const readOnly = (
 	return async <T>(text: string, params: readonly unknown[]) => {
 		try {
 			return await withConnection(async (statement) => {
-				// Before the `begin`, and before the `try` that rolls back,
-				// because this path ends in `commit`: on a connection the app
-				// leaked an open transaction onto, this read would run inside
-				// that transaction and the `commit` would commit the APP's
-				// uncommitted work — and the `rollback` in the catch would
-				// discard it, which is no more the lane's to do. Refusing here
-				// leaves the connection exactly as it was found: the only thing
-				// sent to it is this one read.
+				// Before `begin`, because this path ends in `commit`: on a
+				// connection with a leaked transaction, the commit would commit
+				// the app's uncommitted work.
 				const probe = await statement(`select ${OWN_TRANSACTION_COLUMN}`, []);
 				if (!isOwnSession(probe.rows?.[0])) throw inheritedTransaction();
 				await statement("begin read only", []);
@@ -328,13 +301,10 @@ const executorOver = (
 				try {
 					return await run(asStatement(statement));
 				} catch (error) {
-					// A callback that failed may have left its transaction open, or
-					// aborted, and this connection goes back to a pool the APP
-					// owns: the next checkout would meet "current transaction is
-					// aborted". So the session ends the transaction it did not
-					// open. The happy path sends nothing, which keeps the app's
-					// log free of "there is no transaction in progress"; a failing
-					// caller that already rolled back pays that one warning.
+					// A failed callback may leave its transaction open or aborted on
+					// a connection the app's pool reuses, so the session ends it. The
+					// happy path sends nothing, keeping the app's log free of "there
+					// is no transaction in progress".
 					await statement("rollback", []).catch(() => undefined);
 					throw error;
 				}
@@ -397,9 +367,8 @@ const dialectExecutor = (
 				await driver.releaseConnection(connection);
 			}
 		}, timeoutMs),
-		// The driver belongs to the lane, so the lane tears it down. Call this
-		// at connector shutdown: a dialect built over a pool the app also uses
-		// shares that pool, and kysely's driver ends it on destroy.
+		// A dialect built over a pool the app also uses shares that pool, and
+		// kysely's driver ends it on destroy.
 		close: async () => {
 			if (started !== null) await driver.destroy?.();
 		},
