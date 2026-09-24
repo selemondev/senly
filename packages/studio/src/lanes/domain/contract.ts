@@ -288,20 +288,20 @@ export const customerIdSchema = z
 /**
  * The customer list's query.
  *
- * The cursors are the SDK's, and so are their semantics: the underlying
- * `listCustomers` sorts by id DESCENDING over time-ordered (uuidv7) ids, so
- * the newest customer comes first and `endingBefore: <last id on this page>`
- * is what walks FORWARD into older rows.
+ * The cursors are the SDK's, and so are their semantics, which are Stripe's:
+ * the underlying `listCustomers` sorts by id DESCENDING over time-ordered
+ * (uuidv7) ids, so the newest customer comes first.
  *
- * `startingAfter` selects rows newer than the cursor, but under that same
- * descending sort it returns the NEWEST such rows — which is the first page,
- * not the page immediately before the current one. A "previous page" button
- * should therefore replay the `endingBefore` cursor it used to reach the
- * earlier page (a cursor stack), not derive one from `startingAfter`. Studio
- * forwards the SDK's window verbatim instead of running a second, disagreeing
- * pagination model over the same ids.
+ * - `startingAfter: <last id on this page>` is the next page: the `limit`
+ *   rows older than the cursor, newest first. `hasMore` says older rows
+ *   remain beyond them.
+ * - `endingBefore: <first id on this page>` is the previous page: the
+ *   `limit` rows newer than the cursor that sit immediately before it,
+ *   still newest first. `hasMore` says newer rows remain beyond them.
  *
- * The two cursors are mutually exclusive.
+ * The two cursors are mutually exclusive. Studio forwards the SDK's window
+ * verbatim instead of running a second, disagreeing pagination model over
+ * the same ids.
  *
  * `search` is one term matched as a case-insensitive substring of the email,
  * phone number, first name or last name — the four things a reader has in
@@ -904,11 +904,8 @@ export const decodeTransactionListQuery = (
  * object's history. Each is trimmed, and a whitespace-only term is a
  * caller error rather than a silent "match everything".
  *
- * The cursors read as on the customer list — `endingBefore` walks into
- * older events, `startingAfter` answers the newest events above the cursor
- * — even though the SDK's `listEvents` spells them the other way round;
- * the lane translates (see `readEvents`), so these are the one exception to
- * "forwarded verbatim" above.
+ * The cursors read as on every other list: see
+ * {@link customerListQuerySchema}.
  */
 export const eventListQuerySchema = z
 	.object({

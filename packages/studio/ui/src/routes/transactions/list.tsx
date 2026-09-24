@@ -25,6 +25,7 @@ import {
 	transactionStatusSchema,
 	transactionTypeSchema,
 } from "../../../../src/lanes/domain/contract";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
 	formatDate,
 	formatMoney,
@@ -90,22 +91,8 @@ export const TransactionsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A changed filter re-cuts the result set, so the cursor and its trail no
-	// longer describe anything — reset the pager alongside the filter.
-	const resetPager = {
-		starting_after: undefined,
-		ending_before: undefined,
-		trail: [] as string[],
-	};
-
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const pager = cursorPager(search, search.limit, list.data);
 
 	const openTransaction = (id: string): void => {
 		// Return to this exact filtered page from the detail.
@@ -140,7 +127,7 @@ export const TransactionsListPage = (): ReactElement => {
 									value === ALL
 										? undefined
 										: transactionTypeSchema.parse(value),
-								...resetPager,
+								...firstPage,
 							});
 						}}
 					>
@@ -169,7 +156,7 @@ export const TransactionsListPage = (): ReactElement => {
 									value === ALL
 										? undefined
 										: transactionStatusSchema.parse(value),
-								...resetPager,
+								...firstPage,
 							});
 						}}
 					>
@@ -218,7 +205,7 @@ export const TransactionsListPage = (): ReactElement => {
 						variant="ghost"
 						size="icon-xs"
 						aria-label="Clear customer filter"
-						onClick={() => setSearch({ customer: undefined, ...resetPager })}
+						onClick={() => setSearch({ customer: undefined, ...firstPage })}
 					>
 						<X size={13} aria-hidden="true" />
 					</Button>
@@ -288,7 +275,7 @@ export const TransactionsListPage = (): ReactElement => {
 																type: undefined,
 																status: undefined,
 																customer: undefined,
-																...resetPager,
+																...firstPage,
 															})
 														}
 													>
@@ -387,7 +374,7 @@ export const TransactionsListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -397,7 +384,7 @@ export const TransactionsListPage = (): ReactElement => {
 									const size = Number(next);
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
-										...resetPager,
+										...firstPage,
 									});
 								}}
 							>
@@ -422,15 +409,11 @@ export const TransactionsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Previous page"
-								disabled={!canNewer}
+								disabled={pager.previous === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.previous !== null) setSearch(pager.previous);
+								}}
 							>
 								<ChevronLeft size={14} aria-hidden="true" />
 							</Button>
@@ -438,18 +421,11 @@ export const TransactionsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
+								disabled={pager.next === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.next !== null) setSearch(pager.next);
+								}}
 							>
 								<ChevronRight size={14} aria-hidden="true" />
 							</Button>
