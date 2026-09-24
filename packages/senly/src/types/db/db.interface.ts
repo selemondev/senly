@@ -113,41 +113,17 @@ export interface CustomAdapter {
 
 export type AdapterFactoryCustomizeAdapterCreator = (config: {
 	options: SenlyOptions;
-	/**
-	 * The schema of the Senly instance.
-	 */
 	schema: SenlyDBSchema;
-	/**
-	 * Get the model name.
-	 */
 	getModelName: (model: string) => string;
-	/**
-	 * Get the field name.
-	 */
 	getFieldName: ({ model, field }: { model: string; field: string }) => string;
 	/**
-	 * This function helps us get the default model name from the schema defined by devs.
-	 * Often times, the user will be using the `modelName` which could had been customized by the users.
-	 * This function helps us get the actual model name useful to match against the schema. (eg: schema[model])
-	 *
-	 * If it's still unclear what this does:
-	 *
-	 * 1. User can define a custom modelName.
-	 * 2. When using a custom modelName, doing something like `schema[model]` will not work.
-	 * 3. Using this function helps us get the actual model name based on the user's defined custom modelName.
-	 * 4. Thus allowing us to use `schema[model]`.
+	 * Resolve a possibly customized `modelName` back to the schema's model key, so
+	 * `schema[model]` works.
 	 */
 	getDefaultModelName: (model: string) => string;
 	/**
-	 * This function helps us get the default field name from the schema defined by devs.
-	 * Often times, the user will be using the `fieldName` which could had been customized by the users.
-	 * This function helps us get the actual field name useful to match against the schema. (eg: schema[model].fields[field])
-	 *
-	 * If it's still unclear what this does:
-	 *
-	 * 1. User can define a custom fieldName.
-	 * 2. When using a custom fieldName, doing something like `schema[model].fields[field]` will not work.
-	 *
+	 * Resolve a possibly customized `fieldName` back to the schema's field key, so
+	 * `schema[model].fields[field]` works.
 	 */
 	getDefaultFieldName: ({
 		model,
@@ -156,11 +132,7 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => string;
-	/**
-	 * Get the field attributes for a given model and field.
-	 *
-	 * Note: any model name or field name is allowed, whether default to schema or not.
-	 */
+	/** Field attributes for a model and field; default and custom names are both accepted. */
 	getFieldAttributes: ({
 		model,
 		field,
@@ -220,18 +192,14 @@ export type DBFieldAttributeConfig = {
 	input?: boolean | undefined;
 
 	/**
-	 * Default value for the field
-	 *
-	 * Note: This will not create a default value on the database level. It will only
-	 * be used when creating a new record.
+	 * Default value applied when creating a record. It does not create a
+	 * database-level default.
 	 */
 	defaultValue?: (DBPrimitive | (() => DBPrimitive)) | undefined;
 
 	/**
-	 * Update value for the field
-	 *
-	 * Note: This will create an onUpdate trigger on the database level for supported adapters.
-	 * It will be called when updating a record.
+	 * Update value for the field. Creates a database-level onUpdate trigger on
+	 * supported adapters.
 	 */
 	onUpdate?: (() => DBPrimitive) | undefined;
 
@@ -301,10 +269,8 @@ export type DBFieldAttributeConfig = {
 	fieldName?: string | undefined;
 
 	/**
-	 * If the field should be sortable.
-	 *
-	 * applicable only for `text` type.
-	 * It's useful to mark fields varchar instead of text.
+	 * If the field should be sortable. Only applies to `text` fields, which become
+	 * varchar instead of text.
 	 */
 	sortable?: boolean | undefined;
 
