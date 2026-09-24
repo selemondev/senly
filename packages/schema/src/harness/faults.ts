@@ -104,7 +104,6 @@ export const sweepCompilationFaults = (
 	spec: SchemaSpec,
 	mode: FaultMode = "once",
 ): FaultSweep => {
-	// The reference: what a run with no faults produces.
 	const reference = materialize(spec);
 	const referenceArtifacts = JSON.stringify(artifacts(spec));
 	const referenceViolations = stableViolations(checkSchema(reference));

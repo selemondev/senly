@@ -804,15 +804,9 @@ export type InferInsert<TTable extends TableIR> = {
 };
 
 /**
- * A row as an **adapter** returns it: keyed by physical column name.
- *
- * `InferSelect` keys by the property names in the table definition, which is
- * what an author writing the definition thinks in. Storage does not know those
- * names — it knows `phone_number`, not `phoneNumber` — so an adapter that is
- * not an ORM (raw SQL, a document store, an HTTP backend) has only the physical
- * name to return. Keying the row contract that way is what keeps it portable:
- * it is the one naming an adapter can always honour without adopting someone
- * else's mapping conventions.
+ * A row as an **adapter** returns it: keyed by physical column name, the one
+ * naming an adapter that is not an ORM (raw SQL, a document store, an HTTP
+ * backend) can always honour. `InferSelect` keys by property name instead.
  */
 type InferPhysicalSelectColumns<TColumns extends Record<string, ColumnIR>> = {
 	[

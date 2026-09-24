@@ -437,21 +437,13 @@ describe.skipIf(skip !== undefined)(
 		/**
 		 * The enum domain, attacked from a session that has turned strict mode OFF.
 		 *
-		 * Every other case in this file runs at the server's default `sql_mode`,
-		 * which means each is a proof "under strict mode" and none of them said so.
-		 * That was a real blind spot: measured on mysql:9.7 (9.7.2), a native ENUM
-		 * under `set session sql_mode=''` silently coerces an out-of-list value to
-		 * `''` instead of rejecting it. `sql_mode` is a SESSION variable, so this
-		 * is not a server misconfiguration an operator can be told to avoid — any
-		 * application connection can do it to itself at any time, long after the
-		 * migration ran.
+		 * Under `set session sql_mode=''` a native MySQL ENUM silently coerces an
+		 * out-of-list value to `''` (measured on mysql 9.7.2), and any application
+		 * connection can do that to itself long after the migration ran. The generated
+		 * `senly_enum_*` CHECK is not sql_mode-dependent; this test proves it holds.
+		 * MySQL-only because PostgreSQL has no equivalent switch.
 		 *
-		 * The generated schema now carries a `senly_enum_*` CHECK alongside the
-		 * ENUM for exactly this. CHECK is not sql_mode-dependent. This test is the
-		 * proof, and it is MySQL-only because PostgreSQL has no equivalent switch.
-		 *
-		 * If this fails, the CHECK was lost — do not relax it to green. The whole
-		 * point is that the domain must hold against a hostile session.
+		 * If this fails, the CHECK was lost. Do not relax it to green.
 		 */
 		it("MySQL: the enum domain holds even under a relaxed sql_mode", async () => {
 			const relaxed = await run("mysql", "set session sql_mode=''");
@@ -475,12 +467,10 @@ describe.skipIf(skip !== undefined)(
 						"  the CHECK is missing from the generated DDL.",
 					].join("\n"),
 				).toBe(false);
-				// Proven by the CHECK specifically, not by a coercion warning or by
-				// some other constraint on the same row. `runMysql` surfaces only
-				// `sqlState` and `message` — MySQL's 3819 is an errno, not a SQLSTATE,
-				// and is not exposed — so the assertion is on the SQLSTATE plus the
-				// constraint NAME in the message. That is stronger than matching 3819
-				// would have been: it proves which constraint fired.
+				// Proven by the CHECK specifically, not by a coercion warning or another
+				// constraint on the row. `runMysql` surfaces only `sqlState` and `message`
+				// (3819 is an errno, not a SQLSTATE), so the assertion is on the SQLSTATE
+				// plus the constraint NAME, which also proves which constraint fired.
 				expect(
 					attack.sqlstate,
 					`refused, but not as a CHECK violation: ${attack.sqlstate} ${attack.message}`,
