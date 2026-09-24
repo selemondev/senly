@@ -84,13 +84,10 @@ export const DatabaseTablePage = (): ReactElement => {
 		) ?? null;
 
 	/**
-	 * Everything except `view` still writes through the router, and stays that
-	 * way. Sorting, resizing the page and changing a filter each reset `offset`
-	 * in the same action, so `offset` has exactly one owner only while those
-	 * updates are one write; splitting them across nuqs keys would race, and
-	 * would cost a history entry and a refetch each. `filter` cannot move at
-	 * all: the contract's `encodeRowsQuery` appends repeated `filter` params
-	 * and `decodeRowsQuery` reads them with `getAll`, which is what makes a URL
+	 * Sorting, resizing the page and changing a filter each reset `offset` in
+	 * the same write, so `offset` has exactly one owner. `filter` is a repeated
+	 * param: the contract's `encodeRowsQuery` appends one per filter and
+	 * `decodeRowsQuery` reads them with `getAll`, which is what makes a URL
 	 * from the address bar the same string the connector's rows route parses.
 	 */
 	const setSearch = (patch: Partial<TableSearch>): void => {
@@ -191,6 +188,7 @@ export const DatabaseTablePage = (): ReactElement => {
 		<div className="db-table">
 			<ExplorerToolbar
 				view={search.view}
+				onViewChange={(view) => setSearch({ view })}
 				columns={columnNames}
 				filterColumns={meta?.columns ?? []}
 				filters={query.filters}
