@@ -41,6 +41,12 @@ const uuidFor = (family: number, index: number) =>
 		.toString(16)
 		.padStart(12, "0")}`;
 
+/**
+ * Stable ids for the `bigint`-keyed tables, the same `family`/`index` number
+ * `uuidFor` embeds in its last group, so the two schemes never disagree.
+ */
+const serialFor = (family: number, index: number) => family * 1_000_000 + index;
+
 const CUSTOMER = 1;
 const PRODUCT = 2;
 const PRICE = 3;
@@ -53,6 +59,11 @@ const WEBHOOK_ENDPOINT = 9;
 const WEBHOOK_DELIVERY = 10;
 const LEDGER = 11;
 const REFUND = 12;
+const METER = 13;
+const PRICE_TIER = 14;
+const DISCOUNT = 15;
+const DISCOUNT_REDEMPTION = 16;
+const DISCOUNT_PRODUCT = 17;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -60,10 +71,15 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const SEEDED_TABLES = [
 	"customers",
 	"products",
+	"meters",
 	"prices",
+	"price_tiers",
+	"discounts",
+	"discount_products",
 	"subscriptions",
 	"payment_intents",
 	"invoices",
+	"discount_redemptions",
 	"transactions",
 	"refunds",
 	"events",
@@ -154,6 +170,10 @@ const EMAIL_DOMAINS = [
 	"jamiipay.test",
 ];
 
+/** Shared so a customer's later activity never predates the customer. */
+const customerCreatedAt = (index: number) =>
+	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
+
 const seedCustomers = async () => {
 	const columns = [
 		"id",
@@ -173,7 +193,7 @@ const seedCustomers = async () => {
 	for (let i = 0; i < 40; i += 1) {
 		const first = FIRST_NAMES[i % FIRST_NAMES.length];
 		const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
-		const createdAt = EPOCH - (39 - i) * 3 * DAY_MS - i * 7 * HOUR_MS;
+		const createdAt = customerCreatedAt(i);
 		const deleted = i % 13 === 12;
 		rows.push([
 			uuidFor(CUSTOMER, i),
@@ -279,6 +299,45 @@ const seedProducts = async () => {
 		]);
 	}
 	await insertRows("products", columns, rows);
+};
+
+/**
+ * The one meter: `SUM` needs an `aggregation_property`
+ * (`meters_aggregation_property_check`), so it sums each event's `quantity`.
+ */
+const seedMeters = async () => {
+	const createdAt = EPOCH - 290 * DAY_MS;
+	await insertRows(
+		"meters",
+		[
+			"id",
+			"name",
+			"slug",
+			"event_name",
+			"filter",
+			"aggregation",
+			"aggregation_property",
+			"active",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				uuidFor(METER, 0),
+				"API calls",
+				"api-calls",
+				"api.call",
+				null,
+				"SUM",
+				"quantity",
+				true,
+				JSON.stringify({ team: "platform" }),
+				iso(createdAt),
+				iso(createdAt + 2 * DAY_MS),
+			],
+		],
+	);
 };
 
 /**
@@ -408,7 +467,63 @@ const PRICE_SPECS = [
 		trial: null,
 		aggregation: null,
 	},
+	// Graduated and Volume price through `price_tiers`; `unit_amount` is NOT
+	// NULL, so they carry 0, as the SDK's `createPrice` writes for no amount.
+	{
+		product: 5,
+		amount: 0,
+		type: "RECURRING",
+		model: "TIERED",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "SUM",
+	},
+	{
+		product: 5,
+		amount: 0,
+		type: "RECURRING",
+		model: "VOLUME",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "SUM",
+	},
+	{
+		product: 5,
+		amount: 50_000,
+		type: "RECURRING",
+		model: "PACKAGE",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: null,
+		divideBy: 10,
+		round: "UP",
+	},
 ];
+
+/** The only archived price; a price is deleted by archiving it. */
+const ARCHIVED_PRICE = 8;
+const GRADUATED_PRICE = PRICE_SPECS.findIndex(
+	(spec) => spec.model === "TIERED",
+);
+const VOLUME_PRICE = PRICE_SPECS.findIndex((spec) => spec.model === "VOLUME");
+
+/** Each price's last tier is open-ended (`up_to` null). */
+const PRICE_TIER_SPECS = [
+	{ price: GRADUATED_PRICE, upTo: 100, unit: 500 },
+	{ price: GRADUATED_PRICE, upTo: 1_000, unit: 300 },
+	{ price: GRADUATED_PRICE, upTo: null, unit: 100 },
+	{ price: VOLUME_PRICE, upTo: 50, unit: 1_000 },
+	{ price: VOLUME_PRICE, upTo: null, unit: 700 },
+];
+
+/** Shared so a price's tiers are stamped with the price's own creation. */
+const priceCreatedAt = (index: number) => EPOCH - (280 - index * 9) * DAY_MS;
+
+/** When the archived price was archived; its `price.deleted` event says so. */
+const PRICE_ARCHIVED_AT = priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS;
 
 const seedPrices = async () => {
 	const columns = [
@@ -422,6 +537,8 @@ const seedPrices = async () => {
 		"billing_interval_count",
 		"trial_period_days",
 		"usage_aggregation",
+		"transform_quantity_divide_by",
+		"transform_quantity_round",
 		"active",
 		"archived_at",
 		"metadata",
@@ -431,8 +548,8 @@ const seedPrices = async () => {
 	const rows: unknown[][] = [];
 	for (let i = 0; i < PRICE_SPECS.length; i += 1) {
 		const spec = PRICE_SPECS[i];
-		const createdAt = EPOCH - (280 - i * 9) * DAY_MS;
-		const archived = i === 8;
+		const createdAt = priceCreatedAt(i);
+		const archived = i === ARCHIVED_PRICE;
 		rows.push([
 			uuidFor(PRICE, i),
 			uuidFor(PRODUCT, spec.product),
@@ -444,8 +561,10 @@ const seedPrices = async () => {
 			spec.count,
 			spec.trial,
 			spec.aggregation,
+			spec.divideBy ?? null,
+			spec.round ?? null,
 			!archived,
-			archived ? iso(createdAt + 60 * DAY_MS) : null,
+			archived ? iso(PRICE_ARCHIVED_AT) : null,
 			JSON.stringify({
 				ledgerCode: `REV-${200 + i}`,
 				taxInclusive: i % 2 === 0,
@@ -470,6 +589,271 @@ const seedPrices = async () => {
 			[uuidFor(PRICE, priceIndex), uuidFor(PRODUCT, product)],
 		);
 	}
+};
+
+const seedPriceTiers = async () => {
+	const rows: unknown[][] = [];
+	for (let i = 0; i < PRICE_TIER_SPECS.length; i += 1) {
+		const tier = PRICE_TIER_SPECS[i];
+		rows.push([
+			serialFor(PRICE_TIER, i),
+			uuidFor(PRICE, tier.price),
+			tier.upTo,
+			tier.unit,
+			0,
+			"KES",
+			iso(priceCreatedAt(tier.price)),
+		]);
+	}
+	await insertRows(
+		"price_tiers",
+		[
+			"id",
+			"price_id",
+			"up_to",
+			"unit_amount",
+			"flat_amount",
+			"currency",
+			"created_at",
+		],
+		rows,
+	);
+};
+
+/**
+ * One discount per state the Discounts surface distinguishes. A `0`
+ * `maximum_discount_amount` is the SDK's "no cap", and `starts_at` /
+ * `expires_at` sit on the fixed clock so SUMMER stays expired every run.
+ */
+const DISCOUNT_SPECS = [
+	{
+		code: "WELCOME20",
+		name: "Welcome offer",
+		type: "PERCENTAGE",
+		value: 20,
+		minimum: 0,
+		duration: "ONCE",
+		months: null,
+		allProducts: true,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: null,
+		expiresAt: null,
+		deleted: false,
+	},
+	{
+		code: "KES500OFF",
+		name: "KES 500 off",
+		type: "FIXED_AMOUNT",
+		value: 50_000,
+		minimum: 200_000,
+		duration: "FOREVER",
+		months: null,
+		allProducts: true,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: null,
+		expiresAt: null,
+		deleted: false,
+	},
+	{
+		code: "WORKSHOP10",
+		name: "Workshop bundle",
+		type: "PERCENTAGE",
+		value: 10,
+		minimum: 0,
+		duration: "REPEATING",
+		months: 3,
+		allProducts: false,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: null,
+		expiresAt: null,
+		deleted: false,
+	},
+	{
+		code: "SUMMER",
+		name: "Summer sale",
+		type: "PERCENTAGE",
+		value: 15,
+		minimum: 0,
+		duration: "ONCE",
+		months: null,
+		allProducts: true,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: EPOCH - 60 * DAY_MS,
+		expiresAt: EPOCH - 30 * DAY_MS,
+		deleted: false,
+	},
+	{
+		code: "LAUNCH100",
+		name: "First hundred customers",
+		type: "FIXED_AMOUNT",
+		value: 10_000,
+		minimum: 0,
+		duration: "ONCE",
+		months: null,
+		allProducts: true,
+		maxUses: 100,
+		perCustomer: 3,
+		startsAt: null,
+		expiresAt: null,
+		deleted: false,
+	},
+	{
+		code: "RETIRED",
+		name: "Retired promotion",
+		type: "PERCENTAGE",
+		value: 5,
+		minimum: 0,
+		duration: "ONCE",
+		months: null,
+		allProducts: true,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: null,
+		expiresAt: null,
+		deleted: true,
+	},
+];
+
+/** WORKSHOP10 is scoped to these products instead of the whole catalog. */
+const WORKSHOP_PRODUCTS = [0, 3];
+
+const discountCreatedAt = (index: number) =>
+	EPOCH - (120 - index * 10) * DAY_MS;
+
+const seedDiscounts = async () => {
+	const rows: unknown[][] = [];
+	for (let i = 0; i < DISCOUNT_SPECS.length; i += 1) {
+		const spec = DISCOUNT_SPECS[i];
+		const createdAt = discountCreatedAt(i);
+		rows.push([
+			uuidFor(DISCOUNT, i),
+			spec.code,
+			spec.code.trim().toUpperCase(),
+			spec.name,
+			`${spec.name} for Acme merchants.`,
+			spec.type,
+			spec.value,
+			spec.minimum,
+			0,
+			spec.maxUses,
+			spec.perCustomer,
+			spec.duration,
+			spec.months,
+			spec.startsAt === null ? null : iso(spec.startsAt),
+			spec.expiresAt === null ? null : iso(spec.expiresAt),
+			spec.allProducts,
+			// A product-scoped discount reaches only its products' prices.
+			spec.allProducts,
+			true,
+			false,
+			true,
+			JSON.stringify({ campaign: spec.code.toLowerCase() }),
+			spec.deleted,
+			spec.deleted ? iso(createdAt + 20 * DAY_MS) : null,
+			iso(createdAt),
+			iso(createdAt + (spec.deleted ? 20 : 1) * DAY_MS),
+		]);
+	}
+	await insertRows(
+		"discounts",
+		[
+			"id",
+			"code",
+			"normalized_code",
+			"name",
+			"description",
+			"type",
+			"value",
+			"minimum_amount",
+			"maximum_discount_amount",
+			"max_uses",
+			"max_uses_per_customer",
+			"duration",
+			"duration_in_months",
+			"starts_at",
+			"expires_at",
+			"applies_to_all_products",
+			"applies_to_all_prices",
+			"applies_to_all_customers",
+			"first_time_customer_only",
+			"active",
+			"metadata",
+			"deleted",
+			"deleted_at",
+			"created_at",
+			"updated_at",
+		],
+		rows,
+	);
+
+	const workshop = DISCOUNT_SPECS.findIndex(
+		(spec) => spec.code === "WORKSHOP10",
+	);
+	const scoped: unknown[][] = [];
+	for (let i = 0; i < WORKSHOP_PRODUCTS.length; i += 1) {
+		scoped.push([
+			serialFor(DISCOUNT_PRODUCT, i),
+			uuidFor(DISCOUNT, workshop),
+			uuidFor(PRODUCT, WORKSHOP_PRODUCTS[i]),
+			iso(discountCreatedAt(workshop)),
+		]);
+	}
+	await insertRows(
+		"discount_products",
+		["id", "discount_id", "product_id", "created_at"],
+		scoped,
+	);
+};
+
+/**
+ * The SDK derives `times_redeemed` by counting `discount_redemptions`, so
+ * LAUNCH100 reads as used up only with one row per use. They are spread over
+ * live customers (never a soft-deleted one) within its per-customer limit,
+ * each dated after both the discount and the customer existed.
+ */
+const seedDiscountRedemptions = async () => {
+	const launch = DISCOUNT_SPECS.findIndex((spec) => spec.code === "LAUNCH100");
+	const { value, maxUses } = DISCOUNT_SPECS[launch];
+	const customers: number[] = [];
+	for (let i = 0; i < 40; i += 1) {
+		if (i % 13 !== 12) {
+			customers.push(i);
+		}
+	}
+	const discountAt = discountCreatedAt(launch);
+	const rows: unknown[][] = [];
+	for (let i = 0; i < (maxUses ?? 0); i += 1) {
+		const customer = customers[i % customers.length];
+		const since = Math.max(discountAt, customerCreatedAt(customer));
+		rows.push([
+			uuidFor(DISCOUNT_REDEMPTION, i),
+			uuidFor(DISCOUNT, launch),
+			uuidFor(CUSTOMER, customer),
+			null,
+			null,
+			value,
+			"KES",
+			iso(since + (i + 1) * HOUR_MS),
+		]);
+	}
+	await insertRows(
+		"discount_redemptions",
+		[
+			"id",
+			"discount_id",
+			"customer_id",
+			"invoice_id",
+			"subscription_id",
+			"discount_amount",
+			"currency",
+			"created_at",
+		],
+		rows,
+	);
 };
 
 const SUBSCRIPTION_STATUSES = [
@@ -943,7 +1327,12 @@ type EventType =
 	| "customer.created"
 	| "subscription.updated"
 	| "transaction.completed"
-	| "webhook_endpoint.updated";
+	| "webhook_endpoint.updated"
+	| "product.created"
+	| "product.updated"
+	| "price.created"
+	| "price.deleted"
+	| "discount.created";
 
 const EVENT_TYPES: EventType[] = [
 	"payment_intent.succeeded",
@@ -954,6 +1343,11 @@ const EVENT_TYPES: EventType[] = [
 	"subscription.updated",
 	"transaction.completed",
 	"webhook_endpoint.updated",
+	"product.created",
+	"product.updated",
+	"price.created",
+	"price.deleted",
+	"discount.created",
 ];
 
 /** Exhaustive event-type → `object_type` projection. */
@@ -966,7 +1360,93 @@ const EVENT_OBJECTS = {
 	"subscription.updated": "subscription",
 	"transaction.completed": "transaction",
 	"webhook_endpoint.updated": "webhook_endpoint",
+	"product.created": "product",
+	"product.updated": "product",
+	"price.created": "price",
+	"price.deleted": "price",
+	"discount.created": "discount",
 } satisfies Record<EventType, string>;
+
+/**
+ * The seeded row a product or discount event is about, keyed by how often
+ * the type cycle has come round so each timeline spans several rows.
+ */
+const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
+	{
+		"product.created": (round) =>
+			uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
+		"product.updated": (round) =>
+			uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
+		"discount.created": (round) =>
+			uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
+	};
+
+/**
+ * Prices the `price.created` events announce, newest first so the tiered
+ * prices lead. The archived price is left out: its one event is its deletion.
+ */
+const ANNOUNCED_PRICES: number[] = [];
+for (let index = PRICE_SPECS.length - 1; index >= 0; index -= 1) {
+	if (index !== ARCHIVED_PRICE) {
+		ANNOUNCED_PRICES.push(index);
+	}
+}
+
+type EventSubject = {
+	type: EventType;
+	objectType: string;
+	catalog: boolean;
+	objectId: string;
+	/** Set when the fixed event cadence would misdate the event. */
+	at: number | null;
+};
+
+/**
+ * What event `i` is about; its delivery's payload names the same object.
+ *
+ * The `price.created` and `price.deleted` slots form one sequence of price
+ * events. A price is deleted only by archiving it, so exactly one of them —
+ * the first `price.deleted` slot — records that archive, dated when it
+ * happened; every other slot announces a different live price.
+ */
+const eventSubject = (i: number): EventSubject => {
+	const slot = EVENT_TYPES[i % EVENT_TYPES.length];
+	const round = Math.floor(i / EVENT_TYPES.length);
+	if (slot === "price.created" || slot === "price.deleted") {
+		const ordinal = 2 * round + (slot === "price.deleted" ? 1 : 0);
+		if (ordinal === 1) {
+			return {
+				type: "price.deleted",
+				objectType: "price",
+				catalog: true,
+				objectId: uuidFor(PRICE, ARCHIVED_PRICE),
+				at: PRICE_ARCHIVED_AT,
+			};
+		}
+		const announced = ordinal === 0 ? 0 : ordinal - 1;
+		return {
+			type: "price.created",
+			objectType: "price",
+			catalog: true,
+			objectId: uuidFor(
+				PRICE,
+				ANNOUNCED_PRICES[announced % ANNOUNCED_PRICES.length],
+			),
+			at: null,
+		};
+	}
+	const catalog = CATALOG_SUBJECTS[slot];
+	return {
+		type: slot,
+		objectType: EVENT_OBJECTS[slot],
+		catalog: catalog !== undefined,
+		objectId:
+			catalog === undefined
+				? uuidFor(PAYMENT_INTENT, i % INTENT_COUNT)
+				: catalog(round),
+		at: null,
+	};
+};
 
 const EVENT_COUNT = 80;
 
@@ -1029,10 +1509,8 @@ const seedEvents = async () => {
 	];
 	const rows: unknown[][] = [];
 	for (let i = 0; i < EVENT_COUNT; i += 1) {
-		const type = EVENT_TYPES[i % EVENT_TYPES.length];
-		const objectType = EVENT_OBJECTS[type];
-		const objectId = uuidFor(PAYMENT_INTENT, i % INTENT_COUNT);
-		const createdAt = EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
+		const { type, objectType, objectId, catalog, at } = eventSubject(i);
+		const createdAt = at ?? EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
 		const delivery = i < DELIVERY_COUNT ? deliveryPlan(i) : null;
 		const attempts = delivery?.attempts ?? 0;
 		const successes = delivery?.succeeded === true ? 1 : 0;
@@ -1040,14 +1518,21 @@ const seedEvents = async () => {
 			uuidFor(EVENT, i),
 			type,
 			JSON.stringify({
-				object: {
-					id: objectId,
-					type: objectType,
-					amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
-					currency: "KES",
-					customer: { id: uuidFor(CUSTOMER, i % 40), country: "KE" },
-				},
-				previousAttributes: i % 4 === 0 ? { status: "PROCESSING" } : null,
+				object: catalog
+					? { id: objectId, type: objectType }
+					: {
+							id: objectId,
+							type: objectType,
+							amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
+							currency: "KES",
+							customer: { id: uuidFor(CUSTOMER, i % 40), country: "KE" },
+						},
+				previousAttributes:
+					type === "product.updated"
+						? { description: null }
+						: !catalog && i % 4 === 0
+							? { status: "PROCESSING" }
+							: null,
 				livemode: false,
 			}),
 			objectType,
@@ -1164,6 +1649,7 @@ const seedWebhookDeliveries = async () => {
 		const endpoint = i % WEBHOOK_ENDPOINTS.length;
 		const { status, succeeded, failed, attempts, createdAt, attemptedAt } =
 			deliveryPlan(i);
+		const subject = eventSubject(i);
 		rows.push([
 			uuidFor(WEBHOOK_DELIVERY, i),
 			uuidFor(WEBHOOK_ENDPOINT, endpoint),
@@ -1171,14 +1657,16 @@ const seedWebhookDeliveries = async () => {
 			`https://hooks.acme.test/senly/${WEBHOOK_ENDPOINTS[endpoint].path}`,
 			JSON.stringify({
 				id: uuidFor(EVENT, i),
-				type: EVENT_TYPES[i % EVENT_TYPES.length],
+				type: subject.type,
 				apiVersion: API_VERSION,
 				data: {
-					object: {
-						id: uuidFor(PAYMENT_INTENT, i),
-						amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
-						currency: "KES",
-					},
+					object: subject.catalog
+						? { id: subject.objectId, type: subject.objectType }
+						: {
+								id: subject.objectId,
+								amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
+								currency: "KES",
+							},
 				},
 			}),
 			JSON.stringify({
@@ -1218,10 +1706,14 @@ const main = async () => {
 
 	await seedCustomers();
 	await seedProducts();
+	await seedMeters();
 	await seedPrices();
+	await seedPriceTiers();
+	await seedDiscounts();
 	await seedSubscriptions();
 	await seedPaymentIntents();
 	await seedInvoices();
+	await seedDiscountRedemptions();
 	await seedTransactions();
 	await seedRefunds();
 	await seedEvents();
