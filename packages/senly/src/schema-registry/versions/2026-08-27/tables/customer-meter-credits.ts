@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: customer_meter_credits
- *
- * Source of truth for `customerMeterCreditSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

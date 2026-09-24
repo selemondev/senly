@@ -4,8 +4,6 @@
  * Proves the two audited invariants against the actual database:
  *  1. a stale owner cannot complete/fail after a legitimate takeover, and
  *  2. a stale completion inside a transaction rolls the whole transaction back.
- *
- *   node --import tsx --test src/core/idempotency/idempotency-fencing.integration.test.ts
  */
 
 import assert from "node:assert/strict";

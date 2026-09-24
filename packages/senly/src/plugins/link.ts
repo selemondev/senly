@@ -460,11 +460,8 @@ const buildPluginContext = <Options extends SenlyOptions>(
 };
 
 /**
- * Link phase: build one context per plugin, evaluate the contribution
- * factories (endpoints, jobs), collision-check the full endpoint set
- * against core and each other, then register everything into frozen
- * registries and start plugin job workers. No plugin `init` runs here —
- * that is the run phase.
+ * Link phase: build per-plugin contexts, evaluate contribution factories,
+ * collision-check endpoints and fill frozen registries. No plugin `init` runs here.
  */
 export const linkPlugins = <Options extends SenlyOptions>(
 	ctx: PaymentContext<Options>,

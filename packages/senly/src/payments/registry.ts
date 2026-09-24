@@ -8,12 +8,7 @@ export {
 	ProviderRegistry,
 } from "./provider-registry";
 
-/**
- * The process-wide payment provider registry. Providers register here once, at
- * module load; the engine routes through `paymentRegistry.resolve(...)` instead
- * of branching on provider names. Adding a provider is a `.register(...)` call,
- * not an edit to the dispatch path.
- */
+/** The process-wide provider registry; providers register once, at module load. */
 export const paymentRegistry = new ProviderRegistry().register(
 	createDarajaProvider(),
 );

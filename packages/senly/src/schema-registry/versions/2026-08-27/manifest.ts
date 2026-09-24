@@ -1,19 +1,6 @@
 /**
- * Version manifest: 2026-08-27 — the base (and current) release.
- *
- * A single complete layer: nothing has shipped yet, so there is no history to
- * preserve and every table is declared under `added`. This pin compiles under
- * CURRENT portability rules — the baseline repairs it carries (identifier
- * lengths, partial-index predicates, arithmetic-free invoice checks) are part
- * of that contract, not grandfathered exceptions.
- *
- * Billing-correctness fixes included here:
- * - prices: price_recurring_fields_check gains its METERED branch (the
- *   previous definition made METERED prices uninsertable).
- * - refunds: terminal freeze on SUCCEEDED, matching payment_intents.
- * - customer_meter_credits: immutable() — granted credits are never revised.
- * - payment_intents / transactions / subscriptions / payment_receipts:
- *   updatedAt is runtime-maintained like the rest of the schema.
+ * Version manifest: 2026-08-27, the base release. Every table is declared
+ * under `added`, and this pin compiles under current portability rules.
  */
 import { defineTableVersionManifest } from "../../versioning.js";
 

@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_seats
- *
- * Source of truth for `subscriptionSeatSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

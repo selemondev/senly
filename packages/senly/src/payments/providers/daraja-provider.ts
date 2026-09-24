@@ -21,15 +21,6 @@ export const mapReversalResultCode = (
 	resultCode: number,
 ): "SUCCEEDED" | "FAILED" => (resultCode === 0 ? "SUCCEEDED" : "FAILED");
 
-/**
- * Map an M-Pesa STK Query result to a normalized terminal state.
- *
- * STK Query is synchronous, which makes it the right primitive for recovering a
- * lost STK callback. We only commit to a terminal state on codes M-Pesa treats
- * as definitive; anything ambiguous (still processing, query itself failed)
- * maps to `null` so the sweeper leaves the intent for a later attempt rather
- * than wrongly marking it failed.
- */
 const DARAJA_STK_FAILURE_CODES = new Set([
 	"1", // insufficient balance
 	"1019", // transaction expired
@@ -38,6 +29,10 @@ const DARAJA_STK_FAILURE_CODES = new Set([
 	"1037", // user could not be reached / DS timeout
 ]);
 
+/**
+ * Map an M-Pesa STK Query result to a terminal state. Only codes M-Pesa treats as
+ * definitive commit; anything ambiguous maps to `null` so the sweeper retries later.
+ */
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
 ): TransactionStatus | null => {
@@ -51,13 +46,7 @@ export const mapStkQueryResult = (
 	return null;
 };
 
-/**
- * Daraja (M-Pesa) as the first registered provider. This wraps the existing
- * Daraja client/callback pipeline rather than replacing it: `initiate` enqueues
- * exactly the payment-initiation job the engine enqueued before the registry
- * existed, so behavior is unchanged. Reverse/pull capabilities are advertised
- * only once their integrations land.
- */
+/** Daraja (M-Pesa) provider: `initiate` enqueues the payment-initiation job. */
 export const createDarajaProvider = (): PaymentProvider => {
 	const capabilities: readonly ProviderCapability[] = [
 		ProviderCapability.INITIATE_PUSH,

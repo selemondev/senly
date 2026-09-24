@@ -1,20 +1,7 @@
 /**
- * Disposable MySQL harness for integration tests.
- *
- * Spins up a throwaway MySQL container (Docker) for live-dialect parity
- * checks — primarily the product-schema smoke test, which applies the DDL the
- * app's engine generates for MySQL and compares the resulting table set
- * against the registry.
- *
- * Unlike `pg-harness.ts`, this harness deliberately exposes only a raw
- * `mysql2` connection and a couple of DDL helpers: the Senly query-layer stack
- * is wired for Postgres (`drizzleAdapter` → `createInternalAdapter`), and there
- * is no MySQL business-stack twin. What MySQL contributes to parity is that its
- * dialect actually accepts and materialises the generated DDL — which is
- * exactly what this harness exists to prove.
- *
- * The image pin (mysql:9.7, the LTS track) matches every other pin site in the
- * repo; see `packages/schema/src/harness/oracle/docker.ts` for the reasoning.
+ * Disposable MySQL harness for live-dialect parity checks. Exposes only a raw
+ * `mysql2` connection and DDL helpers: the Senly query-layer stack is Postgres-only,
+ * so MySQL's part is proving it accepts the generated DDL.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";

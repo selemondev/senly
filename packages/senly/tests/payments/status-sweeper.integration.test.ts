@@ -1,11 +1,7 @@
 /**
- * Integration tests for lost-callback recovery against a real PostgreSQL
- * database. Proves the status sweep converges a stuck intent idempotently via
- * compare-and-set, and never writes money state for a confirmed payment.
- *
- *   node --import tsx --test src/core/payments/status-sweeper.integration.test.ts
- *
- * Skips automatically when Docker is unavailable.
+ * Lost-callback recovery against real PostgreSQL: the status sweep converges a stuck
+ * intent idempotently via CAS and never writes money state for a confirmed payment.
+ * Skips when Docker is unavailable.
  */
 
 import assert from "node:assert/strict";
@@ -28,8 +24,7 @@ import {
 
 const skip = integrationUnavailableReason();
 
-// A real M-Pesa CheckoutRequestID — contains underscores and must be stored and
-// read back verbatim (regression guard for the id-prefix fix).
+// A real M-Pesa CheckoutRequestID: its underscores must survive storage verbatim.
 const CHECKOUT_REQUEST_ID = "ws_CO_191220191020363925";
 
 const fakeProvider = (status: TransactionStatus | null): PaymentProvider => ({

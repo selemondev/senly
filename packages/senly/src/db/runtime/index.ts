@@ -1,7 +1,5 @@
-// Runtime Layer — the abstraction between Senly and a concrete database
-// connection. It owns provider detection, dialect information, the compiled
-// Portable Schema, and transaction handling, and exposes the connection the
-// Query Layer executes against. It implements no CRUD logic.
+// Runtime Layer: provider detection, dialect information, the compiled schema,
+// and transactions for a concrete connection. It implements no CRUD logic.
 
 export type {
 	CompiledDrizzleSchema,

@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: price_tiers
- *
- * Source of truth for `priceTierSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

@@ -1,18 +1,14 @@
 import type { SenlyOptions } from "@/core/types/init";
 
 /**
- * Integer tax allocation for the merchant ledger (merchant-ledger.md §3e).
- *
- * VAT is a fixed legal amount stamped on the invoice; when a whole-shilling
- * rail payment is split into revenue + tax legs, or a refund un-books tax in
- * proportion, the parts must be exact non-negative integers that sum to the
- * whole — no float, no rounding drift. Largest-remainder allocation guarantees
- * that. Pure functions, no I/O — trivially testable.
+ * Integer tax allocation: revenue/tax splits and proportional refund un-booking
+ * must be exact non-negative integers summing to the whole, which largest-remainder
+ * allocation guarantees.
  */
 
 export type VatBasis = "cash" | "accrual";
 
-/** The configured VAT recognition basis; cash-basis is the default (§8). */
+/** The configured VAT recognition basis; cash basis by default. */
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
 
@@ -51,13 +47,9 @@ export const largestRemainderSplit = (
 };
 
 /**
- * The VAT portion of a captured gross amount, for the capture posting's
- * VAT_PAYABLE leg. The VAT leg is credited the invoice's exact legal `tax`
- * when the payment covers the invoice in full (the common case — the rail
- * amount is the whole-shilling-quantized full amount due, so `gross` is always
- * >= the invoice total and the <=99-senti rail residual stays in REVENUE, a
- * known separate concern per §3d). Only a genuine partial payment allocates a
- * proportional slice of the VAT.
+ * VAT portion of a captured gross amount for the VAT_PAYABLE leg: the invoice's
+ * exact `tax` on full payment (the sub-shilling rail residual stays in REVENUE),
+ * a proportional slice only for a genuine partial payment.
  */
 export const captureTaxPortion = ({
 	gross,

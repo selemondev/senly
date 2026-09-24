@@ -1,17 +1,8 @@
 /**
- * Merchant-facing file management for FILE_DOWNLOADS benefits (authenticated,
- * like the rest of the merchant benefit routes).
- *
- * Files are the pre-existing artifact for a FILE_DOWNLOADS benefit: the merchant
- * uploads them here, Senly streams the bytes to the injected StorageAdapter
- * (their own bucket) and records only the object key + metadata in
- * `benefit_files`. The bytes never become downloadable through these endpoints —
- * customer downloads are entitlement-gated and served as short-lived signed URLs
- * from the tokenized portal (`benefits-portal`).
- *
- * Secure-by-default: if no StorageAdapter was configured at `createSenly` time,
- * every endpoint here fails loud with a 501 rather than silently accepting an
- * upload that could never be served.
+ * Merchant-facing file management for FILE_DOWNLOADS benefits. Bytes go to the
+ * injected StorageAdapter and are only ever downloaded through the portal's
+ * short-lived signed URLs. Every endpoint returns 501 when no StorageAdapter is
+ * configured, rather than accepting an upload that could never be served.
  */
 
 import { ApiError } from "@senly/errors";
@@ -39,10 +30,8 @@ type FileRouteContext = {
 	request?: Request;
 };
 
-// Upload ceiling. The current multipart path buffers the whole body in memory
-// (`request.formData()`), so this bounds worst-case memory per upload. Multi-GB
-// files would need streaming multipart parsing (follow-up); until then this cap
-// keeps a normally-provisioned process safe.
+// `request.formData()` buffers the whole body in memory, so this caps
+// worst-case memory per upload.
 const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024; // 500 MB
 
 // Reduce an uploaded filename to a safe key segment: strip any directory parts
@@ -165,8 +154,6 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			// pre-parse signal is Content-Length, so we REQUIRE it — a chunked upload
 			// with no length could otherwise slip past this check and OOM at parse
 			// time. Clients uploading a file always know its size.
-			// NOTE: true multi-GB uploads require incremental (streaming) multipart
-			// parsing — a follow-up; today this cap keeps memory bounded.
 			const rawLength = request.headers.get("content-length");
 			const declaredLength =
 				rawLength === null ? Number.NaN : Number(rawLength);
@@ -215,12 +202,8 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Keep the ORIGINAL filename for what the customer sees (portal listing +
-			// download Content-Disposition); only the storage-KEY segment is sanitized,
-			// so a name like "Q3 Report (final).pdf" is displayed intact but can never
-			// inject path segments into the object key (matters for filesystem-backed
-			// adapters). The download path url-encodes the name into the signed URL, so
-			// storing the raw name is safe.
+			// Keep the original filename for display; only the storage-key segment is
+			// sanitized. The download path URL-encodes the name into the signed URL.
 			const displayName = (file.name || "download").slice(0, 255);
 			const keySegment = sanitizeFilename(file.name);
 			const contentType = file.type || undefined;

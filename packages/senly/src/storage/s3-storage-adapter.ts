@@ -45,12 +45,8 @@ export interface S3StorageConfig {
 }
 
 /**
- * S3-compatible StorageAdapter (AWS S3, Cloudflare R2, MinIO, Backblaze B2).
- *
- * Uploads objects to the merchant's bucket and serves downloads as short-lived
- * PRESIGNED GET URLs, so the (up to ~10GB) file streams directly from the
- * bucket to the customer and never transits Senly. Presigning is a local signing
- * operation — no round-trip to the provider — so `getSignedUrl` is cheap.
+ * S3-compatible StorageAdapter (AWS S3, Cloudflare R2, MinIO, Backblaze B2). Downloads
+ * are short-lived presigned GET URLs, so files stream straight from the bucket.
  */
 export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 	if (!config.bucket) {

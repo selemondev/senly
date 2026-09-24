@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscriptions
- *
- * Source of truth for `subscriptionSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,

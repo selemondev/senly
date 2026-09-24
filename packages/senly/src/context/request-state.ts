@@ -44,7 +44,7 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// A unique reference used as a key to identify this state within the request's WeakMap. Useful for debugging purposes.
+	// Unique key into the request's WeakMap, useful for debugging.
 	readonly ref: Readonly<object>;
 }
 
