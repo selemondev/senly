@@ -382,20 +382,35 @@ const AMOUNT_FORMAT =
 const INTERVAL_COUNT = "Enter a whole number of 1 or more";
 const TRIAL_DAYS = "Enter a whole number of days, or leave it empty";
 const PACKAGE_SIZE_REQUIRED = "Enter how many units make one package";
-const PACKAGE_SIZE = "Enter a package size above 0";
+const PACKAGE_SIZE = "Enter a whole number of units, 1 or more";
 const BOUND_REQUIRED = "Enter the last unit this tier covers";
 const BOUND_FORMAT = "Enter a whole number of units";
 const MAX_TIERS = "Use 50 tiers or fewer";
 
 type Money =
 	| { state: "empty" }
+	| { state: "negative" }
 	| { state: "invalid" }
 	| { state: "ok"; minor: number };
 
+/**
+ * A minus sign is told apart from a malformed amount, because "at most two
+ * decimals" is no instruction to someone who typed `-5`.
+ */
 const moneyFrom = (text: string): Money => {
-	if (text.trim() === "") return { state: "empty" };
-	const minor = toMinorUnits(text);
-	return minor === null ? { state: "invalid" } : { state: "ok", minor };
+	const trimmed = text.trim();
+	if (trimmed === "") return { state: "empty" };
+	const minor = toMinorUnits(trimmed);
+	if (minor !== null) return { state: "ok", minor };
+	return trimmed.startsWith("-") && toMinorUnits(trimmed.slice(1)) !== null
+		? { state: "negative" }
+		: { state: "invalid" };
+};
+
+const MONEY_ERRORS: Record<Exclude<Money["state"], "ok">, string> = {
+	empty: AMOUNT_REQUIRED,
+	negative: "Enter an amount of 0 or more",
+	invalid: AMOUNT_FORMAT,
 };
 
 const tierError = (
@@ -443,12 +458,7 @@ const draftTiers = (
 
 		const unit = moneyFrom(tier.unitAmount);
 		if (unit.state !== "ok") {
-			tierError(
-				errors,
-				index,
-				"unitAmount",
-				unit.state === "empty" ? AMOUNT_REQUIRED : AMOUNT_FORMAT,
-			);
+			tierError(errors, index, "unitAmount", MONEY_ERRORS[unit.state]);
 		}
 		const row: NonNullable<PriceCreateInputDraft["tiers"]>[number] = {
 			up_to: upTo,
@@ -456,10 +466,10 @@ const draftTiers = (
 		};
 
 		const flat = moneyFrom(tier.flatAmount);
-		if (flat.state === "invalid") {
-			tierError(errors, index, "flatAmount", AMOUNT_FORMAT);
-		} else if (flat.state === "ok") {
+		if (flat.state === "ok") {
 			row.flat_amount = flat.minor;
+		} else if (flat.state !== "empty") {
+			tierError(errors, index, "flatAmount", MONEY_ERRORS[flat.state]);
 		}
 		return row;
 	});
@@ -559,8 +569,7 @@ export const validatePriceCreate = (
 		const amount = moneyFrom(values.amount);
 		if (amount.state === "ok") body.unit_amount = amount.minor;
 		else {
-			errors.amount =
-				amount.state === "empty" ? AMOUNT_REQUIRED : AMOUNT_FORMAT;
+			errors.amount = MONEY_ERRORS[amount.state];
 		}
 	}
 	if (visible.has("tiers")) body.tiers = draftTiers(values.tiers, errors);
@@ -568,7 +577,13 @@ export const validatePriceCreate = (
 	if (visible.has("packageSize")) {
 		const size = countFrom(values.packageSize);
 		if (size === undefined) errors.packageSize = PACKAGE_SIZE_REQUIRED;
-		else body.transform_quantity = { divide_by: size, round: values.rounding };
+		// `transform_quantity_divide_by` is an integer column: the SDK's
+		// positive-number check lets 1.5 through to a failed insert.
+		else if (!Number.isInteger(size) || size < 1) {
+			errors.packageSize = PACKAGE_SIZE;
+		} else {
+			body.transform_quantity = { divide_by: size, round: values.rounding };
+		}
 	}
 	if (visible.has("interval")) body.billing_interval = values.interval;
 	if (visible.has("intervalCount")) {
