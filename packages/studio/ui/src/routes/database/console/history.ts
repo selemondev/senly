@@ -1,9 +1,8 @@
 /**
  * The console's run trail: what was executed, when, and how it went.
  *
- * localStorage, no backend — the spec's choice, and the right one: a trail
- * through someone else's database is the reader's, and a dev tool has no
- * business writing it to the app's disk.
+ * localStorage, no backend: a trail through someone else's database is the
+ * reader's, and a dev tool has no business writing it to the app's disk.
  *
  * Everything here is pure except `createHistoryStore`, which is the only
  * function that touches `Storage`. That split is what lets the cases that
@@ -97,8 +96,7 @@ export const historyEntrySchema = z.object({
 	 * trail's answer to "what did I change", which a RETURNING row count
 	 * never was. Carried by a confirmed run and by the writes that had
 	 * already applied when a run died mid-document; absent when the run
-	 * wrote nothing, so entries from before the field stay as small as
-	 * they were.
+	 * wrote nothing.
 	 */
 	writes: z.array(historyWriteSchema).optional(),
 	/**
@@ -180,8 +178,7 @@ export type RunOutcome = {
 	result: QueryResult | null;
 	/**
 	 * The rejection itself rather than a code a caller classified: a run that
-	 * failed at the connector has no lane code, and a callsite that had to
-	 * remember that recorded it as though it had succeeded.
+	 * failed at the connector has no lane code and must still read as failed.
 	 */
 	error: Error | null;
 };

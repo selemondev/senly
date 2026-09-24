@@ -8,10 +8,10 @@
  * saved queries) and each of them runs somewhere an exception is fatal: a
  * render, or a debounced timer with no caller left to catch it.
  *
- * So the rule for all four is the same one the stores already followed: a
- * refusal is a value, not a throw. Callers that have somewhere to say it —
- * `historyStore.persisted()`, `SaveRefusal` — report it; callers that do
- * not, like the draft, keep the reader's text in memory and carry on.
+ * So for all four a refusal is a value, not a throw. Callers that have
+ * somewhere to say it — `historyStore.persisted()`, `SaveRefusal` — report
+ * it; callers that do not, like the draft, keep the reader's text in memory
+ * and carry on.
  */
 
 /** Absent and refused answer alike: there is no value to be had either way. */
