@@ -129,9 +129,6 @@ describe("plugin composition — the paths that must succeed", () => {
 });
 
 describe("validation branches no input can reach", () => {
-	// Discovered by trying to write a rejection case for every issue code. These
-	// are reported, not fixed: the finding is that a coverage report showing them
-	// uncovered is telling the truth, and no test can change that.
 	it.each(UNREACHABLE_VALIDATIONS.map((entry) => [entry.code, entry] as const))(
 		"%s is unreachable through buildSchema",
 		(_code, entry) => {
