@@ -34,8 +34,6 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { UseMutationResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { HistoryState } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
@@ -43,15 +41,12 @@ import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import type {
-	PriceCreateInputDraft,
-	PriceCreateResult,
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
-import type { DomainClient } from "../../lib/domain-client";
 import {
-	studioQueryKeys,
 	useArchiveProduct,
+	useCreatePrice,
 	useCreateProduct,
 	useDeleteProduct,
 	useUpdateProduct,
@@ -65,7 +60,11 @@ import {
 } from "../customers/write";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
-import { PriceFormFields, priceFieldOrder } from "../prices/write";
+import {
+	PriceFormFields,
+	priceFieldOrder,
+	SubmitButton,
+} from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import {
 	createFormDirty,
@@ -415,49 +414,6 @@ const ProductSheetBody = ({
 	);
 };
 
-/** The submit button's pending state: a spinner beside the label it keeps. */
-const SubmitButton = ({
-	pending,
-	onClick,
-	children,
-}: {
-	pending: boolean;
-	onClick: () => void;
-	children: string;
-}): ReactElement => (
-	<Button size="sm" disabled={pending} aria-busy={pending} onClick={onClick}>
-		{pending ? (
-			<LoaderCircle
-				className="domain-spin"
-				aria-hidden="true"
-				data-icon="inline-start"
-			/>
-		) : null}
-		{children}
-	</Button>
-);
-
-/**
- * A product create's first price, when it is a second call. It opts out of
- * the shared failure toast: the product exists by then, so its page opens
- * with an alert saying the price did not, and a toast would say it twice
- * and less precisely. Settled either way, the lane changed: the product's
- * list row and detail must be read again.
- */
-const useCreateFirstPrice = (
-	client: DomainClient,
-): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: PriceCreateInputDraft) => client.createPrice(input),
-		meta: { surface: "inline" },
-		onSettled: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
-
 const EMPTY_PRICE = JSON.stringify(emptyPriceForm());
 
 /**
@@ -477,7 +433,7 @@ export const ProductCreateDialog = ({
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const create = useCreateProduct(client);
-	const createPrice = useCreateFirstPrice(client);
+	const createPrice = useCreatePrice(client);
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
 	const [price, setPrice] = useState<PriceFormValues | null>(null);
 	const [errors, setErrors] = useState<ProductFormErrors>({});

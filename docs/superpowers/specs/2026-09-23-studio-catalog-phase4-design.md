@@ -328,6 +328,150 @@ One PR per unit, each merged to `dev` after green CI, in order:
 Each PR updates this spec's As-built block and the parent spec's roadmap
 note for what it shipped.
 
+## As built (products)
+
+Shipped as designed — the Products list and detail, the create and edit
+sheets, archive, unarchive and delete, with the detail's prices card
+read-only as PR 2 scoped it — with these deviations, the code winning over
+the plan:
+
+- **Form verdicts discriminate on `state`, not `status`.** The plan wrote
+  `{ status: "invalid" | "ready" }`; the customer form already answers
+  `{ state: … }`, so the product form matches it, `"unchanged"` included
+  (`packages/studio/ui/src/routes/products/write-form.ts`).
+- **Tax is create-only.** The SDK's update request takes no `tax` and its
+  product response omits it, so the detail reads it from the product's own
+  row (`readProductDetail` in `packages/studio/src/lanes/domain/read.ts`)
+  and the edit sheet shows it read-only, described by "Tax is set when the
+  product is created." (`packages/studio/ui/src/routes/products/write.tsx`).
+- **A malformed `package_dimensions` reads as null.** The column is jsonb
+  and takes whatever a migration, seed or raw SQL writes; a value that is
+  not the SDK's four numbers answers `null` ("—") instead of failing the
+  whole detail as a protocol error (`packageDimensionsFrom` in
+  `packages/studio/src/lanes/domain/read.ts`, `packageDimensionsSchema` in
+  `packages/studio/src/lanes/domain/contract.ts`). The fixture seeds the
+  SDK's shape (`apps/studio-fixture/src/seed.ts`).
+- **Search sorts `created_at` descending with `id` cursors.** That is
+  `listProducts`' own order and cursor comparison, so a searched page lists
+  rows as the unsearched list does; the scan steps by offset and keeps each
+  id once across batches (`searchProducts` in
+  `packages/studio/src/lanes/domain/read.ts`).
+- **A toolbar with a filter and a search sizes them apart at phone
+  width.** Products is the first list with both; below `40rem` the filter
+  keeps its label's width and the search takes the rest on an `8rem` basis.
+  The rule matches only a `.domain-list__tools` holding both, so
+  filter-only and search-only toolbars are unchanged
+  (`packages/studio/ui/src/routes/domain.css`).
+- **The customer page helpers are shared, not copied.** `MetadataEditor`,
+  `DiscardGuard` and `useInvalidFocus` are exported from
+  `packages/studio/ui/src/routes/customers/write.tsx`, and the metadata
+  form helpers from `packages/studio/ui/src/routes/customers/write-form.ts`.
+  `useInvalidFocus` walks dotted field names into the errors object, so the
+  four dimension boxes (`packageDimensions.height`, …) are focused like a
+  flat field.
+- **Archived prices come from the Ruling 7 read, capped at 25.** The detail
+  carries the newest 25 archived prices and their total from
+  `adapter.count` with the same clauses (`ARCHIVED_PRICES_LIMIT` in
+  `packages/studio/src/lanes/domain/read.ts`); past the cap the card says
+  "Showing the newest N of M archived prices."
+  (`packages/studio/ui/src/routes/products/detail.tsx`).
+
+## As built (prices)
+
+Shipped as designed — the Prices list and detail, the price form in the
+Add price and Duplicate sheets, the edit sheet, archive and the meter
+picker, with the product detail's Add price, Duplicate and Archive and
+product create's Pricing section wired — with these deviations, the code
+winning over the plan:
+
+- **Two SDK bugs were fixed at their cause on the way (#30).** The link
+  tables `price_tiers`, `discount_products`, `discount_prices`,
+  `discount_customers` and `product_benefits` had a `bigint` primary key
+  with no default, so every tier insert failed with Postgres 23502; the
+  registry now declares them `.autoIncrement()` (`bigserial`)
+  (`packages/senly/src/schema-registry/versions/2026-08-27/tables/`). And
+  the native `pg` pool binding read bigint columns as `BigInt`, which
+  `JSON.stringify` refuses, so `prices.tiers.list` failed; the runtime
+  compiler now reads them in `number` mode
+  (`packages/senly/src/db/runtime/compiler.ts`). Both are pinned by
+  `packages/senly/tests/schemas/link-table-ids.integration.test.ts`.
+- **SDK lists page on the key they sort by (#33).** Lists sorted by
+  `created_at` but paged on `id`, so a prices page could repeat rows when
+  id order and creation order disagree (seeded ids beside runtime uuidv7
+  ones). Every id-cursor list now sorts `id` descending through one pager
+  (`packages/senly/src/db/adapters/internal/pagination.ts`); the cursor
+  semantics are unchanged.
+- **No re-read after the price sequence.** `createPrice` answers from the
+  last price callable that succeeded — the activating update's answer, or
+  the create's when nothing followed it — and `isDefault` is true only when
+  make-default succeeded; no retrieve callable was added
+  (`packages/studio/src/lanes/domain/write.ts`).
+- **`updatePrice` takes the default price id from a context read.**
+  `updatePrice(api, id, patch, defaultPriceId)` keeps `write.ts` read-free;
+  the lane parses the patch with `priceUpdateInputSchema` first, then
+  `readDefaultPriceId` reads the price and its product's default
+  (`packages/studio/src/lanes/domain/index.ts`). A bad patch answers
+  `invalid_input` before any read, a missing price `unknown_price`.
+- **`PriceDetail.product` is nullable.** A product can be soft-deleted
+  while its inactive prices remain; `priceDetailSchema.product` is
+  `productSummarySchema.nullable()`
+  (`packages/studio/src/lanes/domain/contract.ts`), and the detail's
+  product card and the list's product cell read "Deleted product"
+  (`packages/studio/ui/src/routes/prices/detail.tsx`, `list.tsx`).
+- **Price list rows carry `productName`.** The spec's product link names
+  the product, so `priceListRowSchema` is `priceSummarySchema` plus
+  `productName`, filled from the `findProductsByIds` batch `readPrices`
+  already makes for `isDefault` (`contract.ts`, `readPrices` in
+  `packages/studio/src/lanes/domain/read.ts`).
+- **List rows show the model without the first tier.** A Graduated or
+  Volume row's price cell reads "Tiered" or "Volume", beside the Model
+  column's "Graduated" or "Volume", not the first tier § Prices asks for:
+  the tiers live in `price_tiers`, and a per-page tier read is one the
+  adapter cannot batch (it has no `IN` operator), so it would be one read
+  per row (`formatPriceAmount` in
+  `packages/studio/ui/src/routes/products/detail.tsx`). The detail's Tiers
+  card shows every tier.
+- **The archived path sorts `id` descending.** `readArchivedPrices` is one
+  `limit + 1` read with every filter applied by the database, paging with
+  `id` cursors in `id` order — the order #33 gives `listPrices`, so the two
+  status paths list alike (`packages/studio/src/lanes/domain/read.ts`).
+- **A Usage-based price's aggregation is taken from its meter.** The SDK
+  refuses a metered price whose aggregation differs from its meter's, so
+  `MeterPicker` hands back the whole meter and `priceAggregation` sends the
+  meter's aggregation; the form shows it read-only, described by "A
+  usage-based price adds up units the way its meter does."
+  (`packages/studio/ui/src/components/meter-picker.tsx`,
+  `packages/studio/ui/src/routes/prices/price-form.ts`).
+- **Integer caps on tier and count fields.** The amount, tier bounds and
+  tier amounts, package size, interval count and trial days are `integer`
+  columns the SDK's schema leaves unbounded, so the form caps them at
+  2,147,483,647: "Enter an amount up to 21,474,836.47" and "Enter a number
+  up to 2,147,483,647" (`price-form.ts`).
+- **A tier failure says the price was archived, inline.** When the tiers
+  call fails and the archive succeeds, the lane keeps the code and appends
+  "The new price was archived, so nothing is live." (`write.ts`). The Add
+  price and Duplicate sheet shows an `invalid_input` or `write_failed`
+  refusal as a destructive alert in the sheet (`priceCreateFailure` in
+  `price-form.ts`, `packages/studio/ui/src/routes/prices/write.tsx`);
+  `useCreatePrice` sets `meta.surface: "inline"` and invalidates when it
+  settles (`packages/studio/ui/src/lib/queries.ts`).
+- **`@senly/ui` gained a warning `Alert` variant.** shadcn ships only
+  default and destructive; the partial-write alerts need warning
+  (`packages/ui/src/components/alert.tsx`, `alert.css`).
+- **Product create's first price is single-call or two-step.** A Standard,
+  Per unit or Package first price folds into `default_price_data` on the
+  one `products.create`; a Graduated or Volume one creates the product,
+  then runs the price sequence with `active` and `makeDefault` set
+  (`productCreatePlan` in
+  `packages/studio/ui/src/routes/products/write-form.ts`). A failed second
+  step lands on the product with "Product created. Its price wasn't: …"
+  and Add price (`firstPriceFailure` in `write-form.ts`,
+  `packages/studio/ui/src/routes/products/detail.tsx`).
+- **The CI job timeout was raised (#32).** The Docker-backed catalog and
+  link-table suites pushed the test step past the 10-minute limit, which
+  cancelled passing runs; it is 20 minutes now
+  (`.github/workflows/ci.yml`).
+
 ## Out of phase (recorded, deliberately)
 
 - Meter pages and meter creation (Phase 5 usage).

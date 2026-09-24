@@ -7,6 +7,7 @@ import type {
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
 import {
 	assembleMetadata,
 	metadataRows,
@@ -99,6 +100,11 @@ export type PriceFormValues = {
 	packageSize: string;
 	rounding: QuantityRounding;
 	meterId: string | null;
+	/**
+	 * The chosen meter's own aggregation, as the meter list names it. A
+	 * usage-based price is sent with this, never with `aggregation`.
+	 */
+	meterAggregation: string | null;
 	tiers: PriceTierRow[];
 	active: boolean;
 	makeDefault: boolean;
@@ -142,6 +148,7 @@ export const emptyPriceForm = (): PriceFormValues => ({
 	packageSize: "",
 	rounding: "UP",
 	meterId: null,
+	meterAggregation: null,
 	tiers: [emptyTier()],
 	active: true,
 	makeDefault: false,
@@ -230,6 +237,19 @@ const countFrom = (text: string): number | undefined => {
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
+/**
+ * Every number a price stores is a Postgres `integer`: the amounts (in minor
+ * units), the tier bounds, the package size, the interval count and the trial
+ * days. The SDK checks none against the column, so a larger one reaches the
+ * insert and fails there as a 500.
+ */
+const INTEGER_MAX = 2_147_483_647;
+const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
+const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
+	"en-US",
+	{ minimumFractionDigits: 2 },
+).format(INTEGER_MAX / 100)}`;
+
 /** Sorted so the unbounded tier is last, the one place the editor puts it. */
 const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
 	if (tiers.length === 0) return [emptyTier()];
@@ -285,6 +305,7 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 			? price.transformQuantity.round
 			: empty.rounding,
 		meterId: price.meterId,
+		meterAggregation: detail.meter?.aggregation ?? null,
 		tiers: tierRowsFrom(detail.tiers),
 		active: true,
 		makeDefault: price.isDefault,
@@ -397,11 +418,13 @@ const PACKAGE_SIZE = "Enter a whole number of units, 1 or more";
 const BOUND_REQUIRED = "Enter the last unit this tier covers";
 const BOUND_FORMAT = "Enter a whole number of units";
 const MAX_TIERS = "Use 50 tiers or fewer";
+const METER_UNLISTED = "Choose a meter from the list";
 
 type Money =
 	| { state: "empty" }
 	| { state: "negative" }
 	| { state: "invalid" }
+	| { state: "too_large" }
 	| { state: "ok"; minor: number };
 
 /**
@@ -412,7 +435,11 @@ const moneyFrom = (text: string): Money => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
 	const minor = toMinorUnits(trimmed);
-	if (minor !== null) return { state: "ok", minor };
+	if (minor !== null) {
+		return minor > INTEGER_MAX
+			? { state: "too_large" }
+			: { state: "ok", minor };
+	}
 	return trimmed.startsWith("-") && toMinorUnits(trimmed.slice(1)) !== null
 		? { state: "negative" }
 		: { state: "invalid" };
@@ -422,6 +449,7 @@ const MONEY_ERRORS: Record<Exclude<Money["state"], "ok">, string> = {
 	empty: AMOUNT_REQUIRED,
 	negative: "Enter an amount of 0 or more",
 	invalid: AMOUNT_FORMAT,
+	too_large: AMOUNT_TOO_LARGE,
 };
 
 const tierError = (
@@ -455,6 +483,8 @@ const draftTiers = (
 				tierError(errors, index, "upTo", BOUND_REQUIRED);
 			} else if (!Number.isInteger(count)) {
 				tierError(errors, index, "upTo", BOUND_FORMAT);
+			} else if (count > INTEGER_MAX) {
+				tierError(errors, index, "upTo", COUNT_TOO_LARGE);
 			} else if (count <= floor) {
 				tierError(
 					errors,
@@ -557,6 +587,21 @@ const issueErrors = (
 };
 
 /**
+ * The aggregation a price is sent with. A usage-based price bills what its
+ * meter adds up, and the SDK refuses one whose aggregation differs from the
+ * meter's, so it takes the meter's own: null until a meter is chosen. Every
+ * other price takes the reader's pick.
+ */
+export const priceAggregation = (
+	values: Pick<PriceFormValues, "billing" | "aggregation" | "meterAggregation">,
+): UsageAggregation | null => {
+	if (values.billing !== "METERED") return values.aggregation;
+	return isAggregation(values.meterAggregation)
+		? values.meterAggregation
+		: null;
+};
+
+/**
  * The body is built key by key from the visible fields alone, so a box left
  * over from another model is never sent: the SDK and the `prices` check
  * constraints refuse, for instance, an aggregation on a Standard price.
@@ -584,7 +629,13 @@ export const validatePriceCreate = (
 		}
 	}
 	if (visible.has("tiers")) body.tiers = draftTiers(values.tiers, errors);
-	if (visible.has("aggregation")) body.usage_aggregation = values.aggregation;
+	if (visible.has("aggregation")) {
+		const aggregation = priceAggregation(values);
+		if (aggregation !== null) body.usage_aggregation = aggregation;
+		// A duplicate names its source's meter by id alone once that meter is
+		// gone from the list, so there is no aggregation to send.
+		else if (values.meterId !== null) errors.meterId = METER_UNLISTED;
+	}
 	if (visible.has("packageSize")) {
 		const size = countFrom(values.packageSize);
 		if (size === undefined) errors.packageSize = PACKAGE_SIZE_REQUIRED;
@@ -592,6 +643,8 @@ export const validatePriceCreate = (
 		// positive-number check lets 1.5 through to a failed insert.
 		else if (!Number.isInteger(size) || size < 1) {
 			errors.packageSize = PACKAGE_SIZE;
+		} else if (size > INTEGER_MAX) {
+			errors.packageSize = COUNT_TOO_LARGE;
 		} else {
 			body.transform_quantity = { divide_by: size, round: values.rounding };
 		}
@@ -600,11 +653,14 @@ export const validatePriceCreate = (
 	if (visible.has("intervalCount")) {
 		const count = countFrom(values.intervalCount);
 		if (count === undefined) errors.intervalCount = INTERVAL_COUNT;
+		else if (count > INTEGER_MAX) errors.intervalCount = COUNT_TOO_LARGE;
 		else body.billing_interval_count = count;
 	}
 	if (visible.has("trialDays")) {
 		const days = countFrom(values.trialDays);
-		if (days !== undefined) body.trial_period_days = days;
+		if (days !== undefined && days > INTEGER_MAX) {
+			errors.trialDays = COUNT_TOO_LARGE;
+		} else if (days !== undefined) body.trial_period_days = days;
 	}
 	if (visible.has("meterId")) {
 		if (values.meterId === null) errors.meterId = "Choose a meter";
@@ -649,4 +705,21 @@ export const validatePriceDraft = (
 	if (verdict.state === "invalid") return verdict;
 	const { product_id: _unsaved, ...price } = verdict.input;
 	return { state: "ready", price };
+};
+
+/**
+ * What the Add price or Duplicate sheet says when the lane refuses a price,
+ * or null for a failure that is no verdict on this price (a stale pairing,
+ * a read-only connector), which the shared toast explains. The lane's own
+ * sentence is the one that knows what was left behind: a tier table the
+ * instance refused leaves the price archived, which the generic write
+ * copy's "nothing was saved" would deny.
+ */
+export const priceCreateFailure = (error: Error): string | null => {
+	if (!(error instanceof DomainLaneError)) return null;
+	if (error.code !== "invalid_input" && error.code !== "write_failed") {
+		return null;
+	}
+	// The lane's own sentences start in lower case, for embedding.
+	return `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`;
 };

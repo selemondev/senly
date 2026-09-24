@@ -457,7 +457,7 @@ describe("catalog price writes without an instance", () => {
 		});
 	});
 
-	it("archives the new price when its tiers are refused, and answers the tier error", async () => {
+	it("archives the new price when its tiers are refused, and says so with the tier error", async () => {
 		const sentence =
 			"The last tier must have up_to as null to represent the final/infinity tier";
 		const { api, calls, ops } = sequence({
@@ -481,7 +481,10 @@ describe("catalog price writes without an instance", () => {
 		]);
 		expect(calls[2]?.context).toEqual({ params: { id: PRICE_ID } });
 		expect(error.code).toBe("invalid_input");
-		expect(error.message).toBe(sentence);
+		// The price exists, archived: "nothing was saved" would be untrue.
+		expect(error.message).toBe(
+			"The last tier must have up_to as null to represent the final/infinity tier. The new price was archived, so nothing is live.",
+		);
 	});
 
 	it("names the half-created price when the archive after a tier failure fails too", async () => {

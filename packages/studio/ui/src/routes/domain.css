@@ -124,7 +124,7 @@
  * Phone width: the search grows to fill its row and keeps the icon buttons
  * that act on it (refresh) beside it, so no control is left alone on a line;
  * only what cannot fit (a labelled primary action) wraps below, still at the
- * trailing edge. The filters share one row as full-size touch targets.
+ * trailing edge.
  */
 @media (max-width: 40rem) {
 	.domain-search {
@@ -132,16 +132,20 @@
 		contain-intrinsic-inline-size: 12rem;
 	}
 
+	/*
+	 * A filter never shrinks below its label's width: squeezed, the label
+	 * wraps and spills out of the trigger and its chevron falls out. Filters
+	 * grow to share a row as full-size touch targets, and one that no longer
+	 * fits wraps to the next row instead.
+	 */
 	.domain-filter {
-		flex: 1 1 0;
+		flex: 1 0 auto;
 		min-width: 0;
 	}
 
 	/*
-	 * A toolbar with a search beside its filter cannot split the row evenly:
-	 * the search's basis would squeeze the filter until its label wraps and
-	 * its chevron falls out. There the filter keeps its label's width, and the
-	 * search takes the rest on a basis that still fits beside it at 320px.
+	 * Beside a search the filter stays at its label's width and the search
+	 * takes the rest, on a basis that still fits beside it at 320px.
 	 */
 	.domain-list__tools:has(> .domain-search) > .domain-filter {
 		flex: none;
@@ -1425,12 +1429,14 @@
 /*
  * The tier table: the row's first unit, its bound, its two amounts and its
  * remove, under one row of column heads. Each row is its own grid, so every
- * track is a fixed or fractional size and the columns line up.
+ * track is a fixed or fractional size and the columns line up. The table
+ * needs 24rem for its heads to read in full; narrower, it stacks.
  */
 .price-sheet__tiers {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	container: price-tiers / inline-size;
 }
 
 .price-sheet__tier-row {
@@ -1440,13 +1446,30 @@
 	gap: 8px;
 }
 
-.price-sheet__tier-head {
+.price-sheet__tier-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.price-sheet__tier-head,
+.price-sheet__tier-label {
 	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
 	font-weight: 500;
 	color: var(--senly-color-muted-foreground);
+}
+
+.price-sheet__tier-head {
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+/* The table's heads label its columns; a cell's own label is for stacking. */
+.price-sheet__tier-label {
+	display: none;
 }
 
 /* Centred on the boxes beside it, which are one control tall. */
@@ -1469,10 +1492,54 @@
 	min-height: 0;
 }
 
-/* Narrow: the boxes get the room; the first unit keeps a slimmer column. */
-@media (max-width: 30rem) {
+/*
+ * Narrow: each tier stacks into two rows of labelled fields, its range over
+ * its amounts, with the remove beside the range. Tiers sit twice as far
+ * apart as the fields inside one (the list's 8px gap plus this margin), so
+ * each reads as a group. A container query cannot style its container, so
+ * the extra space is the rows' own.
+ */
+@container price-tiers not (min-width: 24rem) {
+	.price-sheet__tier-row:not(.price-sheet__tier-heads)
+		+ .price-sheet__tier-row {
+		margin-top: 8px;
+	}
+
+	.price-sheet__tier-heads {
+		display: none;
+	}
+
 	.price-sheet__tier-row {
-		grid-template-columns: 3rem repeat(3, minmax(0, 1fr)) 2rem;
+		grid-template-columns: repeat(2, minmax(0, 1fr)) 2rem;
+		grid-template-areas:
+			"from up-to remove"
+			"unit flat .";
+	}
+
+	.price-sheet__tier-label {
+		display: block;
+	}
+
+	.price-sheet__tier-cell[data-cell="from"] {
+		grid-area: from;
+	}
+
+	.price-sheet__tier-cell[data-cell="up-to"] {
+		grid-area: up-to;
+	}
+
+	.price-sheet__tier-cell[data-cell="unit"] {
+		grid-area: unit;
+	}
+
+	.price-sheet__tier-cell[data-cell="flat"] {
+		grid-area: flat;
+	}
+
+	/* Level with the boxes, below their one-line labels and the cell's gap. */
+	.price-sheet__tier-remove {
+		grid-area: remove;
+		margin-top: calc(var(--senly-leading-sm) + 4px);
 	}
 }
 
