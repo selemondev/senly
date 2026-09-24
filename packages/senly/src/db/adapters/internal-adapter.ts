@@ -8217,6 +8217,10 @@ export const createInternalAdapter = (
 				delivery_count: event.delivery_count ?? 0,
 				successful_deliveries: event.successful_deliveries ?? 0,
 				failed_deliveries: event.failed_deliveries ?? 0,
+				// Written here, not by the column default: the database's clock
+				// keeps microseconds, a JS Date keeps milliseconds, and the events
+				// list pages on this value read back from the cursor row.
+				created_at: new Date(),
 			});
 			const response = eventResponse(result) as EventResponse<T>;
 			const endpoints = await findMany("webhook_endpoints", [
