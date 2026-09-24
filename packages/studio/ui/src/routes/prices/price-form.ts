@@ -380,6 +380,13 @@ export type PriceCreateVerdict =
 	| { state: "invalid"; errors: PriceFormErrors }
 	| { state: "ready"; input: PriceCreateInput };
 
+/** A price before the product it belongs to exists: the create, less its product. */
+export type PriceDraft = Omit<PriceCreateInput, "product_id">;
+
+export type PriceDraftVerdict =
+	| { state: "invalid"; errors: PriceFormErrors }
+	| { state: "ready"; price: PriceDraft };
+
 const AMOUNT_REQUIRED = "Enter an amount";
 const AMOUNT_FORMAT =
 	"Enter an amount with at most two decimals, like 1,500.50";
@@ -621,4 +628,25 @@ export const validatePriceCreate = (
 			? errors
 			: issueErrors(parsed.error.issues, values, errors),
 	};
+};
+
+/**
+ * A well-formed id for the product a draft does not have yet. The schema
+ * cannot drop `product_id` (zod refuses `.omit` on a refined object), and it
+ * skips every refinement while a key is missing, so a draft is parsed with
+ * this in its place; it never leaves {@link validatePriceDraft}.
+ */
+const UNSAVED_PRODUCT = "prod_0";
+
+/**
+ * The product create's first price, checked before the product exists,
+ * through the very path {@link validatePriceCreate} runs.
+ */
+export const validatePriceDraft = (
+	values: PriceFormValues,
+): PriceDraftVerdict => {
+	const verdict = validatePriceCreate(values, UNSAVED_PRODUCT);
+	if (verdict.state === "invalid") return verdict;
+	const { product_id: _unsaved, ...price } = verdict.input;
+	return { state: "ready", price };
 };
