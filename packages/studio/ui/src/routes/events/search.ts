@@ -9,14 +9,10 @@ import type { EventListQueryInput } from "../../../../src/lanes/domain/contract"
 import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
- * The events list keeps its whole state in the URL — page size, the cursor on
- * screen, which page that is, and the filters (event `type`, and an object
- * this list was narrowed to). A shared link reproduces the exact page; a
- * reload does not throw the reader to page one.
- *
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary. The paging model is every
- * list's: see `lib/cursor-pager.ts`.
+ * The events list keeps its whole state in the URL, so a shared link or a
+ * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
+ * so a hand-edited URL degrades to the newest page; the paging model is
+ * `lib/cursor-pager.ts`'s.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -42,7 +38,6 @@ export const initialEventsSearch: EventsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
 
-/** Turn the validated search into the wire query the lane's list route reads. */
 export const eventQueryFromSearch = (
 	search: EventsSearch,
 ): EventListQueryInput => {
@@ -62,17 +57,10 @@ export const eventQueryFromSearch = (
 
 /**
  * The payment intent an event's object ref names, as the id the
- * `/payment-intents/$id` route accepts — or null when the ref points nowhere
- * this studio can show. Only payment intents have a Layer A page in this
- * phase, so every other object type stays plain text.
- *
- * Senly stores `events.object_id` as the bare uuid (the write path strips
- * the public prefix) and hands it back that way on every read — the list,
- * the detail and the runtime frames alike — while the detail route takes
- * the public `pi_<uuid>`. So the ref is re-prefixed here; one that already
- * carries `pi_` is taken as is, and anything that does not come out as a
- * well-formed intent id is refused rather than linked to a page that would
- * only 404.
+ * `/payment-intents/$id` route accepts, or null when it names anything else.
+ * `events.object_id` is stored and read back as the bare uuid while the route
+ * takes `pi_<uuid>`, so the ref is re-prefixed here; anything that does not
+ * come out well-formed is refused rather than linked to a 404.
  */
 export const paymentIntentIdOfObjectRef = (
 	objectType: string,

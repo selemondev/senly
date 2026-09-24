@@ -1,13 +1,8 @@
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 
 /**
- * What to call this customer on screen.
- *
- * A seeded instance is full of customers who never gave a name, and an email
- * address is how their owner thinks of them — so the address's local part
- * stands in for the name rather than leaving the identity column half empty.
- * The id is the last resort: a customer with nothing else is still someone
- * who has to be recognisable in a list.
+ * What to call this customer on screen. Seeded customers often have no name,
+ * so the email's local part stands in, and the id is the last resort.
  */
 export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]

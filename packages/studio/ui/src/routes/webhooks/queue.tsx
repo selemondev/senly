@@ -37,9 +37,8 @@ const SKELETON_ROWS = 8;
 const ALL_EVENTS = {} as const;
 
 /**
- * The row's columns, in the order a reader scans a delivery. The last is the
- * success timestamp: the worker stamps `deliveredAt` only on a 2xx, so a
- * pending, retrying, or failed row honestly reads `—` there.
+ * The last column is the success timestamp: the worker stamps `deliveredAt`
+ * only on a 2xx, so a pending, retrying, or failed row reads `—` there.
  */
 const HEADERS = [
 	"Code",
@@ -81,7 +80,6 @@ export const cutToWindow = (
 	return { rows: kept, capped };
 };
 
-/** One delivery, linking to its own detail. */
 const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
 	<Link
 		to="/webhook-deliveries/$id"
@@ -130,11 +128,9 @@ const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
 
 /**
  * The live delivery queue: one bounded page of recent deliveries across every
- * endpoint, cut to the last 24 hours and refreshed off the runtime-events
- * bus. It reads no endpoint filter — this is the whole instance's feed — and
- * refetches, throttled, whenever the bus signals new activity rather than
- * polling. `active` is the tab being on screen; it gates the live tail, and
- * the reader can pause it too — a feed that moves on its own needs a stop.
+ * endpoint, cut to the last 24 hours and refetched, throttled, whenever the
+ * runtime-events bus signals activity rather than polling. `active` (the tab
+ * being on screen) gates the live tail, and the reader can pause it too.
  * `head` is the page's title and tabs, laid out in one row with the tools.
  */
 export const WebhookQueue = ({

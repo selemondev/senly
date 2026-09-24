@@ -67,9 +67,8 @@ import type {
 type EditableCustomer = CustomerSummary & { metadata?: unknown };
 
 /**
- * The one country code the schema accepts: `/^\+254\d{9}$/`. It is furniture
- * rather than a box, so there is nothing about it for a reader to mistype and
- * nothing for the form to validate.
+ * The one country code the schema accepts (`/^\+254\d{9}$/`), painted beside
+ * the box rather than typed.
  */
 const PHONE_PREFIX = "+254";
 
@@ -146,11 +145,9 @@ const firstInvalidName = (
 };
 
 /**
- * An invalid submit has to put the reader in the box that needs them: the
- * sheet body scrolls, and an error four sections above the footer is an error
- * they never see. Controls are found by the `name` the field primitive puts
- * on them, which keeps this free of one ref per input. `order` is the sheet's
- * reading order, which is also the order an invalid submit walks it in.
+ * Focuses the first invalid control on submit: the sheet body scrolls, so an
+ * error sections above the footer would go unseen. Controls are found by the
+ * `name` the field primitive sets, avoiding one ref per input.
  */
 export const useInvalidFocus = (
 	order: readonly string[],
@@ -210,10 +207,8 @@ const TextField = ({
 );
 
 /**
- * Metadata is the one part of a customer with no fixed shape, so it is the
- * one part that needs an editor rather than a box. Rows are keyed by their
- * id: keyed by index, removing a row would re-key every row below it and take
- * the reader's focus with it.
+ * Rows are keyed by id: keyed by index, removing a row would re-key every row
+ * below it and take the reader's focus with it.
  */
 export const MetadataEditor = ({
 	rows,
@@ -726,11 +721,9 @@ export const CustomerEditDialog = ({
 };
 
 /**
- * The delete dialog every domain page shares. Delete has no undo, so it is an
- * `AlertDialog` gated on transcription: the reader types `target` before the
- * delete becomes pressable. Trimmed and case-folded — deliberate, not fussy.
- * The box and the button share a form, so Enter in the box deletes once the
- * transcription matches, and does nothing before.
+ * The delete dialog every domain page shares. Delete has no undo, so the
+ * reader types `target` before it becomes pressable; Enter in the box deletes
+ * once the transcription matches.
  */
 export const ConfirmDeleteDialog = ({
 	open,
