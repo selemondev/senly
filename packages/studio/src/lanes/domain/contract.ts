@@ -1188,6 +1188,14 @@ export const productListSchema = z.object({
 });
 export type ProductList = z.infer<typeof productListSchema>;
 
+/** A good's package: the SDK's four flat numbers. */
+export const packageDimensionsSchema = z.object({
+	height: z.number(),
+	length: z.number(),
+	weight: z.number(),
+	width: z.number(),
+});
+
 /**
  * A product as the detail route answers it: the summary plus every field the
  * details card shows, metadata as passthrough JSON.
@@ -1196,14 +1204,7 @@ export const productFullSchema = productSummarySchema.extend({
 	images: z.array(z.string()),
 	url: z.string().nullable(),
 	shippable: z.boolean().nullable(),
-	packageDimensions: z
-		.object({
-			height: z.number(),
-			length: z.number(),
-			weight: z.number(),
-			width: z.number(),
-		})
-		.nullable(),
+	packageDimensions: packageDimensionsSchema.nullable(),
 	tax: z.number().nullable(),
 	marketingFeatures: z.array(z.object({ name: z.string() })),
 	metadata: z.unknown(),
