@@ -330,56 +330,57 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 	});
 
-	it("pages forward with ending_before, and keeps starting_after's window", async () => {
-		const first = await lane.listCustomers(
-			customerListQuerySchema.parse({ limit: 2 }),
-		);
-		const second = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: first.data[1]?.id,
-			}),
-		);
-		const third = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: second.data[1]?.id,
-			}),
-		);
-		const fourth = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				endingBefore: third.data[1]?.id,
-			}),
+	/**
+	 * Walk a list forward with `starting_after` until it runs out, then back
+	 * again with `ending_before`, one page at a time — the two steps a pager's
+	 * Next and Previous buttons send.
+	 */
+	const walk = async (
+		read: (
+			page: Partial<CustomerListQueryInput>,
+		) => Promise<{ data: Array<{ id: string }>; hasMore: boolean }>,
+	) => {
+		const forward = [await read({ limit: 2 })];
+		for (let step = 0; step < 10; step += 1) {
+			const current = forward[forward.length - 1];
+			if (current === undefined || !current.hasMore) break;
+			forward.push(
+				await read({ limit: 2, startingAfter: current.data.at(-1)?.id }),
+			);
+		}
+		const backward = [];
+		let cursor = forward[forward.length - 1]?.data[0]?.id;
+		for (let step = 0; step < forward.length - 1; step += 1) {
+			const page = await read({ limit: 2, endingBefore: cursor });
+			backward.push(page);
+			cursor = page.data[0]?.id;
+		}
+		return { forward, backward };
+	};
+
+	const ids = (page: { data: Array<{ id: string }> }): string[] =>
+		page.data.map((row) => row.id);
+
+	it("pages forward with starting_after and back with ending_before", async () => {
+		const { forward, backward } = await walk((page) =>
+			lane.listCustomers(customerListQuerySchema.parse(page)),
 		);
 
 		// Seven live customers walked in pages of two: no gaps, no repeats.
-		expect(
-			[...first.data, ...second.data, ...third.data, ...fourth.data].map(
-				(c) => c.id,
-			),
-		).toEqual(newestFirst);
-		expect(third.hasMore).toBe(true);
-		// The last page is partial, and the over-fetch says so.
-		expect(fourth.data).toHaveLength(1);
-		expect(fourth.hasMore).toBe(false);
+		expect(forward.flatMap(ids)).toEqual(newestFirst);
+		expect(forward.map((page) => page.hasMore)).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		expect(forward[3]?.data).toHaveLength(1);
 
-		// starting_after selects rows NEWER than the cursor — but under the
-		// SDK's descending sort that window is the newest rows above it, not
-		// the page immediately before it. Pinned deliberately: studio forwards
-		// `listCustomers`' own cursor semantics rather than inventing a second
-		// pagination model for the same ids. From the last page, "one page
-		// back" therefore lands on the first page.
-		const back = await lane.listCustomers(
-			customerListQuerySchema.parse({
-				limit: 2,
-				startingAfter: newestFirst[6],
-			}),
-		);
-		expect(back.data.map((customer) => customer.id)).toEqual(
-			newestFirst.slice(0, 2),
-		);
-		expect(back.hasMore).toBe(true);
+		// ending_before is the ADJACENT newer page, newest first: each step
+		// back lands on exactly the page the walk forward saw before it, and
+		// hasMore says whether newer rows remain above it.
+		expect(backward.map(ids)).toEqual(forward.slice(0, -1).reverse().map(ids));
+		expect(backward.map((page) => page.hasMore)).toEqual([true, true, false]);
 	});
 
 	it("reports hasMore exactly at the page boundary", async () => {
@@ -468,36 +469,20 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		// Every live customer's email is at example.com, so this term selects
 		// the same seven rows the unsearched list walks — which is what makes
 		// the two pagers directly comparable.
-		const term = "example.com";
-		const pages = [];
-		let cursor: string | undefined;
-		for (let step = 0; step < 4; step += 1) {
-			const page = await search(term, { limit: 2, endingBefore: cursor });
-			pages.push(page);
-			cursor = page.data[page.data.length - 1]?.id;
-		}
-
-		expect(pages.flatMap((page) => page.data).map((c) => c.id)).toEqual(
-			newestFirst,
+		const { forward, backward } = await walk((page) =>
+			search("example.com", page),
 		);
-		expect(pages.map((page) => page.hasMore)).toEqual([
+
+		expect(forward.flatMap(ids)).toEqual(newestFirst);
+		expect(forward.map((page) => page.hasMore)).toEqual([
 			true,
 			true,
 			true,
 			false,
 		]);
-		expect(pages[3]?.data).toHaveLength(1);
-
-		// And starting_after keeps the SDK's window: newer than the cursor,
-		// newest first — the first page, not the previous one.
-		const back = await search(term, {
-			limit: 2,
-			startingAfter: newestFirst[6],
-		});
-		expect(back.data.map((customer) => customer.id)).toEqual(
-			newestFirst.slice(0, 2),
-		);
-		expect(back.hasMore).toBe(true);
+		expect(forward[3]?.data).toHaveLength(1);
+		expect(backward.map(ids)).toEqual(forward.slice(0, -1).reverse().map(ids));
+		expect(backward.map((page) => page.hasMore)).toEqual([true, true, false]);
 	});
 
 	it("reads a customer with its subscriptions, intents and invoices", async () => {

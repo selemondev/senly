@@ -107,7 +107,7 @@ describe.skipIf(skip !== null)(
 			const pages: ProductList[] = [];
 			let cursor: string | undefined;
 			for (let step = 0; step < 10; step += 1) {
-				const page = await list({ ...input, endingBefore: cursor });
+				const page = await list({ ...input, startingAfter: cursor });
 				pages.push(page);
 				if (!page.hasMore) break;
 				cursor = page.data[page.data.length - 1]?.id;
@@ -126,7 +126,7 @@ describe.skipIf(skip !== null)(
 			const pages: PriceList[] = [];
 			let cursor: string | undefined;
 			for (let step = 0; step < 10; step += 1) {
-				const page = await priceList({ ...input, endingBefore: cursor });
+				const page = await priceList({ ...input, startingAfter: cursor });
 				pages.push(page);
 				if (!page.hasMore) break;
 				cursor = page.data[page.data.length - 1]?.id;
@@ -388,6 +388,15 @@ describe.skipIf(skip !== null)(
 			expect(
 				pages.flatMap((page) => page.data.map((product) => product.name)),
 			).toEqual(["Kitchen scale", "Travel Kit", "Starter kit"]);
+
+			// Back from the last page: the adjacent newer page, newest first.
+			const back = await list({
+				search: "kit",
+				limit: 1,
+				endingBefore: pages[1]?.data[0]?.id,
+			});
+			expect(back.data.map((product) => product.name)).toEqual(["Travel Kit"]);
+			expect(back.hasMore).toBe(true);
 		});
 
 		it("orders a search as the list does, by id rather than created_at", async () => {
@@ -568,15 +577,14 @@ describe.skipIf(skip !== null)(
 				prices.archivedOne,
 				prices.archived,
 			]);
-			// `startingAfter` is the SDK's: the rows newer than the cursor.
+			// `endingBefore` is the adjacent newer page, not the newest one.
 			const newer = await priceList({
 				status: "archived",
-				startingAfter: prices.archived,
+				limit: 1,
+				endingBefore: prices.archived,
 			});
-			expect(priceIds(newer)).toEqual([
-				prices.archivedRecurring,
-				prices.archivedOne,
-			]);
+			expect(priceIds(newer)).toEqual([prices.archivedOne]);
+			expect(newer.hasMore).toBe(true);
 		});
 
 		it("details a graduated price with its tiers in order", async () => {

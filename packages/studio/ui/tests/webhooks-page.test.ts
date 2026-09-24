@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DeliverySummary } from "../../src/lanes/domain/contract";
 import { cutToWindow, responseCodeTone } from "../src/routes/webhooks/queue";
 import {
+	deliveryQueryFromEndpointSearch,
 	endpointDeliveriesSearchSchema,
 	hostOf,
 	initialWebhooksSearch,
@@ -18,11 +19,11 @@ describe("webhookEndpointQueryFromSearch", () => {
 		expect(
 			webhookEndpointQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 				view: "endpoints",
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("forwards the active filter for both toggle states", () => {
@@ -48,19 +49,19 @@ describe("webhookEndpointQueryFromSearch", () => {
 });
 
 describe("webhooksSearchSchema", () => {
-	it("keeps the cursor, trail and active filter a shared link carries", () => {
+	it("keeps the cursor, page and active filter a shared link carries", () => {
 		expect(
 			webhooksSearchSchema.parse({
 				limit: "50",
 				active: "true",
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
 			active: true,
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 			view: "endpoints",
 		});
 	});
@@ -70,9 +71,9 @@ describe("webhooksSearchSchema", () => {
 			webhooksSearchSchema.parse({
 				limit: "abc",
 				active: "weird",
-				trail: 7,
+				page: "x",
 			}),
-		).toEqual({ limit: 25, trail: [], view: "endpoints" });
+		).toEqual({ limit: 25, view: "endpoints" });
 	});
 
 	it("keeps a real view and heals an unknown one to the endpoints tab", () => {
@@ -99,6 +100,25 @@ describe("endpointDeliveriesSearchSchema", () => {
 			endpointDeliveriesSearchSchema.parse({ deliveriesCursor: "whd_bogus" })
 				.deliveriesCursor,
 		).toBeUndefined();
+	});
+});
+
+describe("deliveryQueryFromEndpointSearch", () => {
+	const ENDPOINT = "we_40060000-0000-4000-8000-0000000493e0";
+
+	it("steps older past the last row and newer before the first", () => {
+		expect(
+			deliveryQueryFromEndpointSearch(ENDPOINT, {
+				deliveriesCursor: DELIVERY,
+				deliveriesDirection: "older",
+			}),
+		).toEqual({ endpointId: ENDPOINT, limit: 25, startingAfter: DELIVERY });
+		expect(
+			deliveryQueryFromEndpointSearch(ENDPOINT, {
+				deliveriesCursor: DELIVERY,
+				deliveriesDirection: "newer",
+			}),
+		).toEqual({ endpointId: ENDPOINT, limit: 25, endingBefore: DELIVERY });
 	});
 });
 

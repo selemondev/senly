@@ -1073,6 +1073,73 @@ const CUSTOMER_ID_PREFIX = "cus_";
 const SEARCH_SCAN_BATCH = 200;
 
 /**
+ * Where a cursor page sits in a newest-first (`id` descending) list, read the
+ * way Stripe reads its two cursors — the reading every SDK list method keeps,
+ * which the lane's own `adapter.findMany` emulations reproduce through this.
+ *
+ * No cursor is the newest page. `startingAfter` is the page of rows older than
+ * the cursor, walked down from it. `endingBefore` is the page of rows newer
+ * than the cursor that sits immediately before it — the adjacent previous
+ * page, not the newest one — so it is walked UP from the cursor (`id`
+ * ascending) and turned back to newest first once it is cut
+ * ({@link cursorPage}). The two are mutually exclusive, which the query
+ * schemas enforce before a read runs.
+ */
+type CursorWindow = {
+	/** The scan order: `asc` walks up from an `endingBefore` cursor. */
+	direction: "asc" | "desc";
+	/** The bare column value the scan starts past, or null from the top. */
+	bound: string | null;
+};
+
+const cursorWindow = (
+	query: {
+		startingAfter?: string | undefined;
+		endingBefore?: string | undefined;
+	},
+	prefix: string,
+): CursorWindow => {
+	if (query.endingBefore !== undefined) {
+		return { direction: "asc", bound: query.endingBefore.slice(prefix.length) };
+	}
+	return {
+		direction: "desc",
+		bound:
+			query.startingAfter === undefined
+				? null
+				: query.startingAfter.slice(prefix.length),
+	};
+};
+
+/** The clause that keeps a scan strictly past `bound`, in its own order. */
+const pastBound = (
+	direction: CursorWindow["direction"],
+	bound: string,
+): DomainWhere => ({
+	field: "id",
+	value: bound,
+	operator: direction === "asc" ? "gt" : "lt",
+});
+
+/** A page cut from a scan: its rows newest first, and the over-fetch verdict. */
+type CursorPage<T> = { rows: T[]; hasMore: boolean };
+
+/**
+ * Cut a page from rows collected in the window's scan order: the `limit`
+ * nearest the cursor, newest first, with `hasMore` true when a row beyond
+ * them was found in that same direction.
+ */
+const cursorPage = <T>(
+	rows: T[],
+	limit: number,
+	direction: CursorWindow["direction"],
+): CursorPage<T> => {
+	const page = rows.slice(0, limit);
+	if (direction === "asc") page.reverse();
+	return { rows: page, hasMore: rows.length > limit };
+};
+
+/**
  * `contains` compiles to SQL `LIKE`, which is case-SENSITIVE on Postgres, and
  * neither shipped adapter exposes `ilike` or any way to wrap a column in
  * `lower(...)`. What `LIKE` does offer is `_`, the any-single-character
@@ -1118,9 +1185,9 @@ const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
  * `listCustomers` cannot express this read — its filters are equality on a
  * single column — so the lane runs it through the model-typed adapter and
  * reproduces `listCustomers`' contract exactly: `id` descending over
- * time-ordered uuids, the cursors compared as `id > startingAfter` /
- * `id < endingBefore`, soft-deleted rows excluded, and `hasMore` decided by
- * finding one row beyond the page rather than by counting the table.
+ * time-ordered uuids, the cursors read as {@link cursorWindow} reads them,
+ * soft-deleted rows excluded, and `hasMore` decided by finding one row beyond
+ * the page rather than by counting the table.
  *
  * The soft-delete and cursor clauses are AND-connected and the four column
  * matches OR-connected; both shipped adapters compose those two groups as
@@ -1148,33 +1215,21 @@ const searchCustomers = async (
 		connector: "OR" as const,
 	}));
 
-	const after =
-		query.startingAfter === undefined
-			? null
-			: query.startingAfter.slice(CUSTOMER_ID_PREFIX.length);
-	// Walks down the window as the scan consumes it: each step resumes below
-	// the last row the previous step read, which is the same descending order
-	// the page is served in.
-	let before =
-		query.endingBefore === undefined
-			? null
-			: query.endingBefore.slice(CUSTOMER_ID_PREFIX.length);
+	const { direction, bound: start } = cursorWindow(query, CUSTOMER_ID_PREFIX);
+	// Moves along the window as the scan consumes it: each step resumes past
+	// the last row the previous step read, in the window's own order.
+	let bound = start;
 
 	const matched: CustomerRow[] = [];
 	for (;;) {
 		const and: DomainWhere[] = [{ field: "deleted", value: false }];
-		if (after !== null) {
-			and.push({ field: "id", value: after, operator: "gt" });
-		}
-		if (before !== null) {
-			and.push({ field: "id", value: before, operator: "lt" });
-		}
+		if (bound !== null) and.push(pastBound(direction, bound));
 
 		const page = await ctx.adapter.findMany({
 			model: "customers",
 			where: [...and, ...or],
 			limit: SEARCH_SCAN_BATCH,
-			sortBy: { field: "id", direction: "desc" },
+			sortBy: { field: "id", direction },
 		});
 		// SAFETY: these are `customers` columns as the Senly schema declares
 		// them — `id`, `first_name` and `email` NOT NULL, the rest nullable
@@ -1199,12 +1254,13 @@ const searchCustomers = async (
 		// One row past the page is all `hasMore` needs, and a short batch means
 		// the window is exhausted.
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
-		before = rows[rows.length - 1]?.id ?? null;
+		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
+	const cut = cursorPage(matched, query.limit, direction);
 	return {
-		data: matched.slice(0, query.limit).map(rowToCustomerSummary),
-		hasMore: matched.length > query.limit,
+		data: cut.rows.map(rowToCustomerSummary),
+		hasMore: cut.hasMore,
 	};
 };
 
@@ -1212,8 +1268,8 @@ const searchCustomers = async (
  * One page of customers.
  *
  * Unsearched, the cursor and `has_more` semantics are the SDK's:
- * `listCustomers` over-fetches by one row to decide `has_more`, and its
- * cursors compare ids under a descending id sort. The lane forwards both
+ * `listCustomers` over-fetches by one row to decide `has_more`, and reads its
+ * cursors the way {@link cursorWindow} describes. The lane forwards both
  * verbatim rather than re-deriving them, so the explorer pages exactly like
  * the public API does — and {@link searchCustomers} reproduces that same
  * contract for the one read `listCustomers` cannot serve.
@@ -1489,19 +1545,7 @@ export const readTransactionDetail = async (
 	};
 };
 
-/**
- * One page of events, filtered and cursor-walked by the SDK.
- *
- * Studio's cursors mean the same thing on every list: `endingBefore` is
- * "rows older than this id" (the next page) and `startingAfter` is "rows
- * newer than it". The other SDK lists compare ids that way, but
- * `listEvents` keysets on `(created_at, id)` with the opposite, Stripe-style
- * reading — its `starting_after` walks older and its `ending_before` newer.
- * So the lane swaps the two here, at the one boundary that disagrees,
- * rather than letting the events list page backwards under a caller that
- * speaks the shared contract. Both answers come back newest first, so the
- * window each one selects matches the customers list's exactly.
- */
+/** One page of events, filtered and cursor-walked by the SDK. */
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
@@ -1517,10 +1561,8 @@ export const readEvents = async (
 
 	const page = await ctx.internalAdapter.listEvents(
 		query.limit,
-		// The SDK's `starting_after`: rows older than the cursor.
-		query.endingBefore,
-		// The SDK's `ending_before`: rows newer than the cursor.
 		query.startingAfter,
+		query.endingBefore,
 		where,
 	);
 
@@ -1791,9 +1833,10 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
  * the way {@link searchCustomers} reproduces `listCustomers`': soft-deleted
  * rows excluded, `active` honoured, and `hasMore` decided by one match
  * beyond the page. The order is `listProducts`' own — `id` descending — and
- * the cursors are compared on that same `id`, so a searched page lists its
- * rows in the order the unsearched list does. The default-price join is
- * `listProducts`' own too: one price read for the page.
+ * the cursors are read on that same `id` the way {@link cursorWindow} reads
+ * them, so a searched page lists its rows in the order the unsearched list
+ * does. The default-price join is `listProducts`' own too: one price read
+ * for the page.
  */
 const searchProducts = async (
 	ctx: DomainContext,
@@ -1801,17 +1844,10 @@ const searchProducts = async (
 	term: string,
 ): Promise<ProductList> => {
 	const lowered = term.toLowerCase();
-	const after =
-		query.startingAfter === undefined
-			? null
-			: query.startingAfter.slice(PRODUCT_ID_PREFIX.length);
-	// Walks down the window as the scan consumes it: each step resumes below
-	// the last row the previous step read, which is the same descending order
-	// the page is served in.
-	let before =
-		query.endingBefore === undefined
-			? null
-			: query.endingBefore.slice(PRODUCT_ID_PREFIX.length);
+	const { direction, bound: start } = cursorWindow(query, PRODUCT_ID_PREFIX);
+	// Moves along the window as the scan consumes it: each step resumes past
+	// the last row the previous step read, in the window's own order.
+	let bound = start;
 
 	const filters: DomainWhere[] = [
 		{ field: "deleted", value: false },
@@ -1820,21 +1856,16 @@ const searchProducts = async (
 	if (query.active !== undefined) {
 		filters.push({ field: "active", value: query.active });
 	}
-	if (after !== null) {
-		filters.push({ field: "id", value: after, operator: "gt" });
-	}
 
 	const matched: ProductRow[] = [];
 	for (;;) {
 		const where =
-			before === null
-				? filters
-				: [...filters, { field: "id", value: before, operator: "lt" as const }];
+			bound === null ? filters : [...filters, pastBound(direction, bound)];
 		const page = await ctx.adapter.findMany({
 			model: "products",
 			where,
 			limit: SEARCH_SCAN_BATCH,
-			sortBy: { field: "id", direction: "desc" },
+			sortBy: { field: "id", direction },
 		});
 		// SAFETY: these are `products` columns as the Senly schema declares
 		// them — the jsonb columns parsed, the timestamptz columns Dates. The
@@ -1846,10 +1877,14 @@ const searchProducts = async (
 		}
 
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
-		before = rows[rows.length - 1]?.id ?? null;
+		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const pageRows = matched.slice(0, query.limit);
+	const { rows: pageRows, hasMore } = cursorPage(
+		matched,
+		query.limit,
+		direction,
+	);
 	const defaultIds = pageRows.flatMap((row) =>
 		row.default_price_id === null ? [] : [row.default_price_id],
 	);
@@ -1871,7 +1906,7 @@ const searchProducts = async (
 				),
 			),
 		),
-		hasMore: matched.length > query.limit,
+		hasMore,
 	};
 };
 
@@ -2004,10 +2039,10 @@ export const readProductDetail = async (
 
 /**
  * One page of archived prices, in `listPrices`' own contract: equality
- * filters, cursors compared on `id` (`startingAfter` as `id >`,
- * `endingBefore` as `id <`), `id` descending, and `hasMore` decided by one
- * row beyond the page. Every clause is one the database decides, so a single
- * over-fetch by one is the whole scan.
+ * filters, `id` descending, the cursors read on `id` the way
+ * {@link cursorWindow} reads them, and `hasMore` decided by one row beyond
+ * the page. Every clause is one the database decides, so a single over-fetch
+ * by one is the whole scan.
  */
 const readArchivedPrices = async (
 	ctx: DomainContext,
@@ -2026,35 +2061,23 @@ const readArchivedPrices = async (
 	if (query.model !== undefined) {
 		where.push({ field: "model", value: query.model });
 	}
-	if (query.startingAfter !== undefined) {
-		where.push({
-			field: "id",
-			value: query.startingAfter.slice(PRICE_ID_PREFIX.length),
-			operator: "gt",
-		});
-	}
-	if (query.endingBefore !== undefined) {
-		where.push({
-			field: "id",
-			value: query.endingBefore.slice(PRICE_ID_PREFIX.length),
-			operator: "lt",
-		});
-	}
+	const { direction, bound } = cursorWindow(query, PRICE_ID_PREFIX);
+	if (bound !== null) where.push(pastBound(direction, bound));
 
-	const page = await ctx.adapter.findMany({
+	const found = await ctx.adapter.findMany({
 		model: "prices",
 		where,
 		limit: query.limit + 1,
-		sortBy: { field: "id", direction: "desc" },
+		sortBy: { field: "id", direction },
 	});
 	// SAFETY: `prices` columns as the Senly schema declares them; the
 	// narrowing only re-attaches what the generated row types erase (see
 	// {@link PriceRow}).
-	const rows = page as PriceRow[];
+	const page = cursorPage(found as PriceRow[], query.limit, direction);
 
 	return {
-		data: rows.slice(0, query.limit).map(priceFromRow),
-		has_more: rows.length > query.limit,
+		data: page.rows.map(priceFromRow),
+		has_more: page.hasMore,
 	};
 };
 
