@@ -415,6 +415,79 @@ describe("validatePriceCreate", () => {
 		expect(verdict.input.trial_period_days).toBeUndefined();
 	});
 
+	it("caps tier bounds and amounts at the integer column's range", () => {
+		const at = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [
+					tier("2,147,483,647", "21,474,836.47", "21,474,836.47"),
+					tier("", "1"),
+				],
+			}),
+			PRODUCT_ID,
+		);
+		expect(at.state).toBe("ready");
+
+		const past = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [
+					tier("2,147,483,648", "21,474,836.48", "30,000,000"),
+					tier("", "1"),
+				],
+			}),
+			PRODUCT_ID,
+		);
+		expect(past).toEqual({
+			state: "invalid",
+			errors: {
+				tierRows: {
+					0: {
+						upTo: "Enter a number up to 2,147,483,647",
+						unitAmount: "Enter an amount up to 21,474,836.47",
+						flatAmount: "Enter an amount up to 21,474,836.47",
+					},
+				},
+			},
+		});
+		expect(
+			validatePriceCreate(form({ amount: "21,474,836.48" }), PRODUCT_ID),
+		).toEqual({
+			state: "invalid",
+			errors: { amount: "Enter an amount up to 21,474,836.47" },
+		});
+	});
+
+	it("caps the package size, repeat count and trial days at the same range", () => {
+		const tooMany = "3,000,000,000";
+		expect(
+			validatePriceCreate(
+				form({ model: "PACKAGE", amount: "5", packageSize: tooMany }),
+				PRODUCT_ID,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: { packageSize: "Enter a number up to 2,147,483,647" },
+		});
+		expect(
+			validatePriceCreate(
+				form({
+					billing: "RECURRING",
+					amount: "5",
+					intervalCount: tooMany,
+					trialDays: tooMany,
+				}),
+				PRODUCT_ID,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: {
+				intervalCount: "Enter a number up to 2,147,483,647",
+				trialDays: "Enter a number up to 2,147,483,647",
+			},
+		});
+	});
+
 	it("asks for a repeat count and a whole number of trial days", () => {
 		const verdict = validatePriceCreate(
 			form({
