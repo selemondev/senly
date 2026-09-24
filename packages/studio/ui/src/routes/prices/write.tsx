@@ -248,6 +248,11 @@ const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
  * it: from, up to, per unit, flat fee. The final row prices every unit above
  * the last bound, so its "up to" is not a box but the words that say so;
  * adding a row inserts above it, removing one reopens the new last row.
+ *
+ * Too narrow for four columns, each row stacks into labelled fields: every
+ * cell carries its own visible label, which the table layout hides under
+ * the one row of column heads. Both are hidden from a screen reader, since
+ * every box names its own row and column.
  */
 const TierEditor = ({
 	tiers,
@@ -261,8 +266,10 @@ const TierEditor = ({
 	onTiers: (tiers: PriceTierRow[]) => void;
 }): ReactElement => (
 	<div className="price-sheet__tiers">
-		{/* Visible column heads; every box also names its own column. */}
-		<div className="price-sheet__tier-row" aria-hidden="true">
+		<div
+			className="price-sheet__tier-row price-sheet__tier-heads"
+			aria-hidden="true"
+		>
 			<span className="price-sheet__tier-head price-sheet__tier-from">
 				From
 			</span>
@@ -278,45 +285,66 @@ const TierEditor = ({
 			return (
 				// Tiers have no identity beyond their place in the table.
 				<div key={index} className="price-sheet__tier-row">
-					<span className="price-sheet__tier-from">
-						{tierFrom(tiers, index)}
-					</span>
-					{last ? (
-						<span className="price-sheet__tier-open">and above</span>
-					) : (
+					<div className="price-sheet__tier-cell" data-cell="from">
+						<span className="price-sheet__tier-label" aria-hidden="true">
+							From
+						</span>
+						<span className="price-sheet__tier-from">
+							{tierFrom(tiers, index)}
+						</span>
+					</div>
+					<div className="price-sheet__tier-cell" data-cell="up-to">
+						<span className="price-sheet__tier-label" aria-hidden="true">
+							Up to
+						</span>
+						{last ? (
+							<span className="price-sheet__tier-open">and above</span>
+						) : (
+							<TierBox
+								name={`tierRows.${index}.upTo`}
+								label={`Up to, ${named}`}
+								value={tier.upTo}
+								error={rowErrors?.upTo}
+								disabled={disabled}
+								onChange={(upTo) => onTiers(editTier(tiers, index, { upTo }))}
+							/>
+						)}
+					</div>
+					<div className="price-sheet__tier-cell" data-cell="unit">
+						<span className="price-sheet__tier-label" aria-hidden="true">
+							Per unit (KES)
+						</span>
 						<TierBox
-							name={`tierRows.${index}.upTo`}
-							label={`Up to, ${named}`}
-							value={tier.upTo}
-							error={rowErrors?.upTo}
+							name={`tierRows.${index}.unitAmount`}
+							label={`Per unit amount, ${named}`}
+							value={tier.unitAmount}
+							error={rowErrors?.unitAmount}
 							disabled={disabled}
-							onChange={(upTo) => onTiers(editTier(tiers, index, { upTo }))}
+							onChange={(unitAmount) =>
+								onTiers(editTier(tiers, index, { unitAmount }))
+							}
 						/>
-					)}
-					<TierBox
-						name={`tierRows.${index}.unitAmount`}
-						label={`Per unit amount, ${named}`}
-						value={tier.unitAmount}
-						error={rowErrors?.unitAmount}
-						disabled={disabled}
-						onChange={(unitAmount) =>
-							onTiers(editTier(tiers, index, { unitAmount }))
-						}
-					/>
-					<TierBox
-						name={`tierRows.${index}.flatAmount`}
-						label={`Flat fee, ${named}`}
-						value={tier.flatAmount}
-						error={rowErrors?.flatAmount}
-						disabled={disabled}
-						placeholder="None"
-						onChange={(flatAmount) =>
-							onTiers(editTier(tiers, index, { flatAmount }))
-						}
-					/>
+					</div>
+					<div className="price-sheet__tier-cell" data-cell="flat">
+						<span className="price-sheet__tier-label" aria-hidden="true">
+							Flat fee (KES)
+						</span>
+						<TierBox
+							name={`tierRows.${index}.flatAmount`}
+							label={`Flat fee, ${named}`}
+							value={tier.flatAmount}
+							error={rowErrors?.flatAmount}
+							disabled={disabled}
+							placeholder="None"
+							onChange={(flatAmount) =>
+								onTiers(editTier(tiers, index, { flatAmount }))
+							}
+						/>
+					</div>
 					<Button
 						variant="ghost"
 						size="icon"
+						className="price-sheet__tier-remove"
 						aria-label={
 							tiers.length === 1
 								? "Remove tier — a table needs at least one"
