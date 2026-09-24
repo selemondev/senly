@@ -4,7 +4,7 @@
  * uniform random generation rarely reaches.
  *
  * `WELL_FORMED` disables every hazard. `ALL_HAZARDS` enables them for search
- * runs. Retired axes represent shapes the compiler now rejects; malformed cases
+ * runs. Retired axes represent shapes the compiler rejects; malformed cases
  * cover those refusals, and property tests prevent them from leaking into valid
  * samples.
  */
@@ -45,7 +45,7 @@ export type Hazard =
 	| "loose-auto-increment"
 	/** Bigint literal defaults. */
 	| "bigint-defaults"
-	/** RETIRED (EXP-013: `enumName` is always derived now): enum columns without `enumName`. */
+	/** RETIRED (EXP-013, `enumName` is always derived): enum columns without `enumName`. */
 	| "unnamed-enums"
 	/** RETIRED (EXP-010, refused by `invalid_enum_value_length`): enum labels over 63 bytes. */
 	| "long-enum-labels"
@@ -391,10 +391,9 @@ const generateChecks = (
  * Drop checks that would compile to the same expression.
  *
  * `validateTables` rejects two checks on one table whose `stable(expression)`
- * matches (`validators/schema.ts:461-471`). That rejection is real and has its
- * own case; hitting it at random only burns samples. The key mirrors what the
- * helpers actually build, so two spellings that produce one expression collapse
- * here the same way they would there.
+ * matches. That rejection has its own case; hitting it at random only burns
+ * samples. The key mirrors what the helpers build, so two spellings that
+ * produce one expression collapse here the same way they would there.
  */
 const dedupeChecks = (checks: readonly CheckSpec[]): CheckSpec[] => {
 	const seen = new Set<string>();
@@ -455,7 +454,7 @@ export const generateSpec = (
 				: undefined;
 		const key = sibling ?? names.next("t", maximal ? 55 : undefined);
 		// A guard derives `senly_guard_<table>_truncate` — 21 characters on top of
-		// the table name — and the compiler now refuses a derived name over 63
+		// the table name — and the compiler refuses a derived name over 63
 		// (`derived_identifier_too_long`). Long names and guards are both wanted as
 		// hazards, but only one of them can apply to a given table, so the guard is
 		// withheld from tables whose name leaves no budget. The refusal itself is
@@ -636,7 +635,7 @@ export const generateSpec = (
 		};
 		table.foreignKeys.push(fk);
 
-		// A CHECK on a native writing self-reference is now a deliberate refusal.
+		// A CHECK on a native writing self-reference is a deliberate refusal.
 		// Keep it in malformed.ts rather than consuming a well-formed sample.
 		if (wantsCheckOnFk && !writingSelfReference) {
 			table.checks.push({

@@ -41,7 +41,6 @@ export type Outcome = "accept" | "reject";
 export interface WriteSequence {
 	/** Stable within a schema; used by the corpus and the shrinker. */
 	id: string;
-	/** What this attacks. */
 	target: {
 		table: string;
 		object: string;
@@ -318,8 +317,7 @@ const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
 
 /**
  * `literal` (falsifies `col < L`) or `literal + 1` (falsifies `col <= L`),
- * for numeric literals only. The fixed-variant witness it replaces ignored
- * the literal's magnitude entirely.
+ * for numeric literals only.
  */
 const oneOrMore = (
 	column: ColumnIR,

@@ -66,8 +66,7 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 		detection: {
 			kind: "query",
 			// A live database where an FK column's width differs from its referent's.
-			// The paired unnest covers EVERY key position — `conkey[1]`/`confkey[1]`
-			// missed width mismatches past the first column of a composite FK.
+			// The paired unnest covers every key position of a composite FK.
 			postgres: `
         select con.conname as foreign_key
           from pg_constraint con
