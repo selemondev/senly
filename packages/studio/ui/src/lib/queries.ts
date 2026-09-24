@@ -89,7 +89,7 @@ import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
 /**
  * Invalidation roots live beside the leaf keys so a mutation can drop every
- * variant of a resource at once; later phases add their resources here.
+ * variant of a resource at once.
  */
 export const studioQueryKeys = {
 	// Keyed by pairing: a new connector run must not read a previous run's
@@ -134,9 +134,8 @@ export const studioQueryKeys = {
 			"customer",
 			id,
 		],
-		// The Phase 3 resources keep the same discipline: the query object is
-		// part of the key so a filtered page and an unfiltered one never share
-		// an entry, and each detail owns its id leaf.
+		// Every list keys on its whole query object, so a filtered page and an
+		// unfiltered one never share an entry, and each detail owns its id leaf.
 		paymentIntents: (
 			clientId: string,
 			query: PaymentIntentListQueryInput,
@@ -391,23 +390,11 @@ export const useCustomer = (
 	});
 
 /**
- * Every write drops the whole lane root rather than a leaf key.
- *
- * A created customer moves the overview's counter and belongs on the first
- * page of the list; a renamed one changes the row behind whichever page the
- * reader came from as well as their own detail entry; a deleted one leaves a
- * hole in pages the reader can step back to. The root drops all of it in one
- * call, which is what its doc comment above promises, and the only cost is an
- * aggregate read the dashboard already polls for.
- *
- * Nothing is written through into the cache. A write answers with a
- * `CustomerSummary`, while the detail entry holds a `CustomerDetail` — the
- * summary plus `metadata` and three related lists. Merging one into the other
- * would have to invent the parts the response does not carry, and `metadata`
- * is a field an update can change, so the merge would show a stale value.
- *
- * Failures are not handled here: the client throws `DomainLaneError`, and
- * `app.tsx`'s `MutationCache` turns it into the one toast every write shares.
+ * Every write drops the whole lane root rather than a leaf key: a customer
+ * write moves the overview's counter, list pages and its own detail entry at
+ * once. Nothing is written through into the cache, because a write answers a
+ * `CustomerSummary` while the detail entry holds a richer `CustomerDetail`.
+ * Failures become the shared toast in `app.tsx`'s `MutationCache`.
  */
 export const useCreateCustomer = (
 	client: DomainClient,
@@ -458,12 +445,6 @@ export const useDeleteCustomer = (
 			}),
 	});
 };
-
-// ---------------------------------------------------------------------------
-// The Phase 3 resources: the same read hooks the customers pair has, over
-// the same client, with the same paging discipline — only the resources are
-// new. The one write is the delivery retry.
-// ---------------------------------------------------------------------------
 
 export const usePaymentIntentList = (
 	client: DomainClient,
@@ -598,12 +579,9 @@ export const useRetryDelivery = (
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The catalog's products: the customers pair's hooks, plus archive and
-// unarchive. Every write drops the lane root for `useCreateCustomer`'s
-// reasons — an archive also deactivates the product's prices, which show on
-// the prices list and on every price detail, so no narrower key is honest.
-// ---------------------------------------------------------------------------
+// Every product write drops the lane root for `useCreateCustomer`'s reasons:
+// an archive also deactivates the product's prices, which show on the prices
+// list and on every price detail, so no narrower key is honest.
 
 export const useProductList = (
 	client: DomainClient,
@@ -699,13 +677,10 @@ export const useDeleteProduct = (
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The catalog's prices, and the meters a usage-based price reads. Every write
-// drops the lane root for the products' reason: a price shows inline on its
-// product (as the default) and on the prices list, and a create may also move
-// the product's default, so no narrower key is honest. A `partial` create is
-// still a success — the price exists — so it invalidates too.
-// ---------------------------------------------------------------------------
+// Every price write drops the lane root: a price shows inline on its product
+// (as the default) and on the prices list, and a create may also move the
+// product's default. A `partial` create is still a success, so it
+// invalidates too.
 
 export const usePriceList = (
 	client: DomainClient,
@@ -796,12 +771,8 @@ export const useArchivePrice = (
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The catalog's discounts: the customers pair's hooks. Every write drops the
-// lane root for the products' reason: a discount lists its products, prices
-// and customers, and a delete takes it off every one of their pages, so no
-// narrower key is honest.
-// ---------------------------------------------------------------------------
+// Every discount write drops the lane root: a discount lists its products,
+// prices and customers, and a delete takes it off every one of their pages.
 
 export const useDiscountList = (
 	client: DomainClient,
@@ -871,11 +842,9 @@ export const useDeleteDiscount = (
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The system lane's two live tails. Both are streams, not queries: no cache
-// and no invalidation, just a buffer capped in place and a connection state
-// the page's chip renders.
-// ---------------------------------------------------------------------------
+// The system lane's live tails are streams, not queries: no cache and no
+// invalidation, just a buffer capped in place and a connection state the
+// page's chip renders.
 
 export type StreamState = "connecting" | "open" | "reconnecting";
 

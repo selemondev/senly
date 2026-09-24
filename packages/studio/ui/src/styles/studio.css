@@ -50,8 +50,6 @@ body {
 	letter-spacing: var(--senly-tracking-lg);
 }
 
-/* --- frame without a connector identity ---------------------------------- */
-
 .studio-bare {
 	display: flex;
 	flex-direction: column;
@@ -131,8 +129,6 @@ body {
 .studio-state__skeleton--short {
 	width: 180px;
 }
-
-/* --- connected shell ----------------------------------------------------- */
 
 /*
  * The library's sidebar provider grows with its content (`min-height: 100%`),
@@ -284,12 +280,10 @@ body {
  * rail against a hairline rather than trailing the database section, where
  * the same gap would read as a section it had lost its heading to.
  *
- * It draws that hairline as a ruled element rather than taking the
- * `border-top` every other section gets, and drops the inherited border so
- * only one line lands. Two reasons for the swap: `margin-top: auto` beats
- * the sibling margin and collapses to nothing once the rail fills, which
- * put the border flush under the Database heading for its hover fill to
- * paint over; and a rule with its own margins keeps that gap at any height.
+ * The hairline is a ruled `::before` rather than the `border-top` every other
+ * section gets: `margin-top: auto` collapses to nothing once the rail fills,
+ * which would leave a border flush under the Database heading, while a rule
+ * with its own margins keeps the gap at any height.
  */
 .studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
 	margin-top: auto;
@@ -304,8 +298,6 @@ body {
 	margin: 8px 0;
 	border-top: 1px solid var(--senly-color-border);
 }
-
-/* --- identity and footer -------------------------------------------------- */
 
 .studio-sidebar__header {
 	display: flex;
@@ -454,8 +446,6 @@ body {
 	overflow-wrap: anywhere;
 }
 
-/* --- report an issue ------------------------------------------------------ */
-
 /*
  * Same 498px surface as personalization, so the two dialogs the gear opens
  * are the same object at the same size.
@@ -526,12 +516,10 @@ body {
 	margin-left: auto;
 }
 
-/* --- personalization ------------------------------------------------------ */
-
 /*
- * Their dialog is 498px with a 18/600 title and 14/500 section heading; the
- * cards are 217x122 at radius 8, and the chosen one takes a 3px ring rather
- * than a tint, so the selection survives both themes.
+ * Modelled on Drizzle Studio's 498px dialog: the cards are 217x122 at
+ * radius 8, and the chosen one takes a 3px ring rather than a tint, so the
+ * selection survives both themes.
  */
 .studio-personalization {
 	/* The shared dialog caps at 28rem; two 217px cards plus their gutter and
@@ -718,8 +706,6 @@ body {
 	}
 }
 
-/* --- navigation drawer (below 48rem) -------------------------------------- */
-
 /*
  * Under 48rem the rail is a left sheet over the page, not a column beside
  * it. The sheet's close control sits in its top corner, so the instance name
@@ -728,8 +714,6 @@ body {
 .studio-drawer .studio-sidebar__header {
 	padding-right: 2.5rem;
 }
-
-/* --- command palette ----------------------------------------------------- */
 
 /*
  * The library's dialog and input, with the list under them. Rows, group
