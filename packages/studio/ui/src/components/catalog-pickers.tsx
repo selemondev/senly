@@ -417,8 +417,10 @@ const PriceChecklist = ({
 		status: "active",
 		limit: DOMAIN_LIST_LIMIT_MAX,
 	});
-	const rows = prices.data?.data;
-	const hasMore = prices.data?.hasMore ?? false;
+	// Placeholder data is another product's prices: shown under this product's
+	// name, a check on one would label it with the wrong product.
+	const rows = prices.isPlaceholderData ? undefined : prices.data?.data;
+	const hasMore = rows === undefined ? false : (prices.data?.hasMore ?? false);
 	const settled = !prices.isFetching && rows !== undefined;
 	const count = rows?.length ?? 0;
 
@@ -516,7 +518,11 @@ export const PricePicker = ({
 			return;
 		}
 		if (value.includes(price.id)) return;
-		const productName = product?.name ?? shortId(price.productId);
+		// The price says whose it is; the chosen product only lends its name.
+		const productName =
+			product !== null && product.id === price.productId
+				? product.name
+				: shortId(price.productId);
 		setLabels((known) => ({
 			...known,
 			[price.id]: `${productName} · ${priceLabel(price)}`,
@@ -591,6 +597,7 @@ export const PricePicker = ({
 			</Combobox>
 			{product === null ? null : (
 				<PriceChecklist
+					key={product.id}
 					product={product}
 					value={value}
 					disabled={disabled}
