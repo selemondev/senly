@@ -943,6 +943,17 @@ describe("domain lane writes without an instance", () => {
 					},
 				},
 			},
+			discounts: {
+				create: async () => {
+					throw new Error("no discount write under test here");
+				},
+				update: async () => {
+					throw new Error("no discount write under test here");
+				},
+				delete: async () => {
+					throw new Error("no discount write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
