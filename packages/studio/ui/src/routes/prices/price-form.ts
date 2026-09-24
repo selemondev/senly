@@ -100,6 +100,11 @@ export type PriceFormValues = {
 	packageSize: string;
 	rounding: QuantityRounding;
 	meterId: string | null;
+	/**
+	 * The chosen meter's own aggregation, as the meter list names it. A
+	 * usage-based price is sent with this, never with `aggregation`.
+	 */
+	meterAggregation: string | null;
 	tiers: PriceTierRow[];
 	active: boolean;
 	makeDefault: boolean;
@@ -143,6 +148,7 @@ export const emptyPriceForm = (): PriceFormValues => ({
 	packageSize: "",
 	rounding: "UP",
 	meterId: null,
+	meterAggregation: null,
 	tiers: [emptyTier()],
 	active: true,
 	makeDefault: false,
@@ -299,6 +305,7 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 			? price.transformQuantity.round
 			: empty.rounding,
 		meterId: price.meterId,
+		meterAggregation: detail.meter?.aggregation ?? null,
 		tiers: tierRowsFrom(detail.tiers),
 		active: true,
 		makeDefault: price.isDefault,
@@ -411,6 +418,7 @@ const PACKAGE_SIZE = "Enter a whole number of units, 1 or more";
 const BOUND_REQUIRED = "Enter the last unit this tier covers";
 const BOUND_FORMAT = "Enter a whole number of units";
 const MAX_TIERS = "Use 50 tiers or fewer";
+const METER_UNLISTED = "Choose a meter from the list";
 
 type Money =
 	| { state: "empty" }
@@ -579,6 +587,21 @@ const issueErrors = (
 };
 
 /**
+ * The aggregation a price is sent with. A usage-based price bills what its
+ * meter adds up, and the SDK refuses one whose aggregation differs from the
+ * meter's, so it takes the meter's own: null until a meter is chosen. Every
+ * other price takes the reader's pick.
+ */
+export const priceAggregation = (
+	values: Pick<PriceFormValues, "billing" | "aggregation" | "meterAggregation">,
+): UsageAggregation | null => {
+	if (values.billing !== "METERED") return values.aggregation;
+	return isAggregation(values.meterAggregation)
+		? values.meterAggregation
+		: null;
+};
+
+/**
  * The body is built key by key from the visible fields alone, so a box left
  * over from another model is never sent: the SDK and the `prices` check
  * constraints refuse, for instance, an aggregation on a Standard price.
@@ -606,7 +629,13 @@ export const validatePriceCreate = (
 		}
 	}
 	if (visible.has("tiers")) body.tiers = draftTiers(values.tiers, errors);
-	if (visible.has("aggregation")) body.usage_aggregation = values.aggregation;
+	if (visible.has("aggregation")) {
+		const aggregation = priceAggregation(values);
+		if (aggregation !== null) body.usage_aggregation = aggregation;
+		// A duplicate names its source's meter by id alone once that meter is
+		// gone from the list, so there is no aggregation to send.
+		else if (values.meterId !== null) errors.meterId = METER_UNLISTED;
+	}
 	if (visible.has("packageSize")) {
 		const size = countFrom(values.packageSize);
 		if (size === undefined) errors.packageSize = PACKAGE_SIZE_REQUIRED;
