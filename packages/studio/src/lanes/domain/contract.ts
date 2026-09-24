@@ -19,6 +19,8 @@
 import {
 	customerCreateSchema,
 	customerUpdateSchema,
+	discountCreateRequestSchema,
+	discountUpdateRequestSchema,
 	priceCreateSchema,
 	priceTierCreateRequestSchema,
 	priceUpdateSchema,
@@ -66,9 +68,9 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
  * - `unknown_<resource>`: no such payment intent, transaction, event,
- *   webhook endpoint, webhook delivery, product or price. A malformed id is
- *   the same verdict — a bad id is not that resource — so neither is
- *   distinguished from a row that is merely missing.
+ *   webhook endpoint, webhook delivery, product, price or discount. A
+ *   malformed id is the same verdict — a bad id is not that resource — so
+ *   neither is distinguished from a row that is merely missing.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -90,6 +92,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_webhook_delivery",
 	"unknown_product",
 	"unknown_price",
+	"unknown_discount",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1540,6 +1543,241 @@ export const priceCreateResultSchema = z.union([
 ]);
 export type PriceCreateResult = z.infer<typeof priceCreateResultSchema>;
 
+// ---------------------------------------------------------------------------
+// Discounts: the SDK's coupon and promotion code in one resource.
+// ---------------------------------------------------------------------------
+
+/** A discount's public id, {@link customerIdSchema}'s verdict for `di_`. */
+export const discountIdSchema = z
+	.string()
+	.regex(
+		/^di_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a discount id of the form di_<uuid>",
+	);
+
+/** `Discount` in `@senly/shared`: what `value` counts. */
+export const discountTypeSchema = z.enum(["PERCENTAGE", "FIXED_AMOUNT"]);
+export type DiscountType = z.infer<typeof discountTypeSchema>;
+
+/** `DiscountDuration` in `@senly/shared`: how many periods it applies to. */
+export const discountDurationSchema = z.enum(["ONCE", "FOREVER", "REPEATING"]);
+export type DiscountDuration = z.infer<typeof discountDurationSchema>;
+
+/**
+ * Whether a code would be accepted right now, and if not the first reason
+ * why. The SDK's own `valid` is one boolean; the list badge has to say
+ * which of these a dead code is, so studio decides it in
+ * {@link discountStateFrom}.
+ */
+export const discountStateSchema = z.enum([
+	"valid",
+	"scheduled",
+	"expired",
+	"used_up",
+	"inactive",
+]);
+export type DiscountState = z.infer<typeof discountStateSchema>;
+
+/**
+ * A discount as every discount row shows it. A fixed amount is KES minor
+ * units: the SDK's discount carries no currency, and KES is its only one.
+ */
+export const discountSummarySchema = z.object({
+	id: z.string(),
+	code: z.string(),
+	name: z.string().nullable(),
+	type: discountTypeSchema,
+	value: z.number().int(),
+	duration: discountDurationSchema,
+	durationInMonths: z.number().int().nullable(),
+	maxUses: z.number().int().nullable(),
+	timesRedeemed: z.number().int(),
+	state: discountStateSchema,
+	active: z.boolean(),
+	startsAt: z.string().nullable(),
+	expiresAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type DiscountSummary = z.infer<typeof discountSummarySchema>;
+
+/**
+ * A discount's state from the fields that decide it, first reason wins: a
+ * switched-off code is inactive whatever else holds, and a spent one is used
+ * up even inside its window. A window edge equal to `now` counts as reached.
+ */
+export const discountStateFrom = (
+	row: Pick<
+		DiscountSummary,
+		"active" | "maxUses" | "timesRedeemed" | "startsAt" | "expiresAt"
+	>,
+	now: Date,
+): DiscountState => {
+	if (!row.active) return "inactive";
+	if (row.maxUses !== null && row.timesRedeemed >= row.maxUses) {
+		return "used_up";
+	}
+	const at = now.getTime();
+	if (row.startsAt !== null && Date.parse(row.startsAt) > at) {
+		return "scheduled";
+	}
+	if (row.expiresAt !== null && Date.parse(row.expiresAt) <= at) {
+		return "expired";
+	}
+	return "valid";
+};
+
+/**
+ * What `GET …/discounts` answers. `hasMore` is the SDK's own over-fetch-by-one
+ * verdict, as on every list in this module.
+ */
+export const discountListSchema = z.object({
+	data: z.array(discountSummarySchema),
+	hasMore: z.boolean(),
+});
+export type DiscountList = z.infer<typeof discountListSchema>;
+
+/**
+ * A discount as the detail route answers it: the summary plus the terms and
+ * targeting flags, metadata as passthrough JSON.
+ */
+export const discountFullSchema = discountSummarySchema.extend({
+	description: z.string().nullable(),
+	minimumAmount: z.number().int(),
+	maximumDiscountAmount: z.number().int(),
+	maxUsesPerCustomer: z.number().int(),
+	firstTimeCustomerOnly: z.boolean(),
+	appliesToAllProducts: z.boolean(),
+	appliesToAllPrices: z.boolean(),
+	appliesToAllCustomers: z.boolean(),
+	metadata: z.unknown(),
+	updatedAt: z.string().nullable(),
+});
+export type DiscountFull = z.infer<typeof discountFullSchema>;
+
+/**
+ * What a discount is scoped to, each list resolved to summaries and capped
+ * at {@link DOMAIN_LIST_LIMIT_DEFAULT} with the full count beside it. A list
+ * is empty when its `appliesToAll…` flag is set.
+ */
+export const discountTargetsSchema = z.object({
+	products: z.array(productSummarySchema),
+	productCount: z.number().int(),
+	prices: z.array(priceSummarySchema),
+	priceCount: z.number().int(),
+	customers: z.array(customerSummarySchema),
+	customerCount: z.number().int(),
+});
+export type DiscountTargets = z.infer<typeof discountTargetsSchema>;
+
+/**
+ * One use of a discount, read-only: checkout and invoicing make these.
+ * `discountAmount` is what it took off, in the discount's minor units.
+ */
+export const discountRedemptionSchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	discountAmount: z.number().int(),
+	createdAt: z.string(),
+});
+export type DiscountRedemption = z.infer<typeof discountRedemptionSchema>;
+
+/**
+ * What `GET …/discounts/<id>` answers: the discount, its targets, the newest
+ * redemptions and the timeline, both capped at {@link DETAIL_RELATED_LIMIT}.
+ */
+export const discountDetailSchema = z.object({
+	discount: discountFullSchema,
+	targets: discountTargetsSchema,
+	redemptions: z.array(discountRedemptionSchema),
+	events: z.array(eventSummarySchema),
+});
+export type DiscountDetail = z.infer<typeof discountDetailSchema>;
+
+/**
+ * The discounts list's query — the customer pair plus the SDK list's own
+ * two filters. `code` is capped at the SDK's own code length.
+ */
+export const discountListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: discountIdSchema.optional(),
+		endingBefore: discountIdSchema.optional(),
+		code: z.string().trim().min(1).max(50).optional(),
+		active: z.boolean().optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type DiscountListQuery = z.infer<typeof discountListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type DiscountListQueryInput = z.input<typeof discountListQuerySchema>;
+
+/** Serialize a discounts list query into the query string it accepts. */
+export const encodeDiscountListQuery = (
+	query: DiscountListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.code !== undefined) params.set("code", query.code);
+	if (query.active !== undefined) params.set("active", String(query.active));
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeDiscountListQuery}. */
+export const decodeDiscountListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<DiscountListQuery> => {
+	const limit = params.get("limit");
+	const active = params.get("active");
+	return discountListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		code: params.get("code") ?? undefined,
+		active: active === null ? undefined : activeParam(active),
+	});
+};
+
+/**
+ * What a discount form may send: the SDK's own request schemas, aliased for
+ * {@link customerUpdateInputSchema}'s reason. The update schema has no code,
+ * type, value or duration: those are fixed once a code can be redeemed.
+ */
+export const discountCreateInputSchema = discountCreateRequestSchema;
+/** The parsed create the lane runs: the SDK's defaults filled in. */
+export type DiscountCreateInput = z.infer<typeof discountCreateInputSchema>;
+/** What a form supplies: the defaulted fields optional. */
+export type DiscountCreateInputDraft = z.input<
+	typeof discountCreateInputSchema
+>;
+
+export const discountUpdateInputSchema = discountUpdateRequestSchema;
+export type DiscountUpdateInput = z.infer<typeof discountUpdateInputSchema>;
+
+/** What a discount delete answers, trimmed as {@link customerDeletedSchema}. */
+export const discountDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type DiscountDeleted = z.infer<typeof discountDeletedSchema>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -1575,5 +1813,10 @@ export const domainOpSchema = z.enum([
 	"prices.update",
 	"prices.archive",
 	"meters.list",
+	"discounts.list",
+	"discounts.get",
+	"discounts.create",
+	"discounts.update",
+	"discounts.delete",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;
