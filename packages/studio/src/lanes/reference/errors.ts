@@ -19,7 +19,6 @@ export class StudioReferenceError extends Error {
 	}
 }
 
-/** HTTP status per lane error code. */
 export const REFERENCE_ERROR_STATUS: Record<ReferenceErrorCode, number> = {
 	invalid_version: 400,
 	method_not_allowed: 405,
