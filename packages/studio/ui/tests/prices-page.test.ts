@@ -78,12 +78,12 @@ describe("pricesSearchSchema", () => {
 		).toEqual(initialPricesSearch);
 	});
 
-	it("keeps the page size, cursor, trail and filters a shared link carries", () => {
+	it("keeps the page size, cursor, page and filters a shared link carries", () => {
 		expect(
 			pricesSearchSchema.parse({
 				limit: "50",
 				ending_before: ID,
-				trail: ID,
+				page: "3",
 				product: PRODUCT_ID,
 				status: "archived",
 				type: "RECURRING",
@@ -92,7 +92,7 @@ describe("pricesSearchSchema", () => {
 		).toEqual({
 			limit: 50,
 			ending_before: ID,
-			trail: [ID],
+			page: 3,
 			product: PRODUCT_ID,
 			status: "archived",
 			type: "RECURRING",
