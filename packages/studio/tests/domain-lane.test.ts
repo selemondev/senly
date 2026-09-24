@@ -916,6 +916,17 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no delivery retry under test here");
 				},
 			},
+			products: {
+				create: async () => {
+					throw new Error("no product write under test here");
+				},
+				update: async () => {
+					throw new Error("no product write under test here");
+				},
+				delete: async () => {
+					throw new Error("no product write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1003,6 +1014,13 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries webhook_deliveries.list`,
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries/:id webhook_deliveries.get`,
 			`POST ${DOMAIN_LANE_BASE}/webhook-deliveries/:id/retry webhook_deliveries.retry`,
+			`GET ${DOMAIN_LANE_BASE}/products products.list`,
+			`GET ${DOMAIN_LANE_BASE}/products/:id products.get`,
+			`POST ${DOMAIN_LANE_BASE}/products products.create`,
+			`PUT ${DOMAIN_LANE_BASE}/products/:id products.update`,
+			`POST ${DOMAIN_LANE_BASE}/products/:id/archive products.archive`,
+			`POST ${DOMAIN_LANE_BASE}/products/:id/unarchive products.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/products/:id products.delete`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a

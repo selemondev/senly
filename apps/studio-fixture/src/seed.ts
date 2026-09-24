@@ -278,12 +278,10 @@ const seedProducts = async () => {
 				{ name: "M-Pesa STK push" },
 				{ name: i % 2 === 0 ? "Automated reconciliation" : "Webhook retries" },
 			]),
+			// The SDK's own shape: four flat numbers, as `PackageDimensionsSchema`
+			// validates them on write and the product response returns them.
 			physical
-				? JSON.stringify({
-						unit: "cm",
-						box: { height: 4.5, width: 8, length: 14 },
-						weight: { value: 220, unit: "g" },
-					})
+				? JSON.stringify({ height: 4.5, length: 14, weight: 220, width: 8 })
 				: null,
 			physical,
 			`https://acme.test/products/${slug}`,
