@@ -1,19 +1,11 @@
 /**
- * Discord benefit plugin.
+ * Discord benefit plugin: grants guild membership (plus optional role) for a
+ * `DISCORD` benefit. The Discord API is flaky, so delivery runs in its own
+ * BullMQ jobs, never inside a DB transaction.
  *
- * Delivers a Discord guild membership (plus optional role) when a `DISCORD`
- * benefit is granted. The Discord API is flaky, so the side-effect runs in its
- * own BullMQ jobs — never inside a DB transaction — where it can be retried
- * without touching billing correctness.
- *
- * Identity goes through the shared OAuth primitives: the customer opens
- * `/discord/connect?token=<portal token>`, approves on Discord with an
- * HMAC-signed `state`, and the callback seals both tokens (AES-256-GCM) before
- * storing the `benefit_oauth_link`. `guilds.join` runs with the *user's* token,
- * so we must be able to read it back at delivery time — sealed, never plaintext.
- *
- * SECURITY (owner directive): tokens are sealed before any write; only
- * `identify guilds.join` is requested; no token or bot secret is ever logged.
+ * SECURITY: `guilds.join` needs the user's token back at delivery time, so both
+ * OAuth tokens are sealed (AES-256-GCM) before any write. No token or bot
+ * secret is ever logged.
  */
 
 import { ApiError } from "@senly/errors";
@@ -148,11 +140,6 @@ export const discord = (options: DiscordPluginOptions) => {
 				},
 			),
 
-			/**
-			 * OAuth landing: verify the state, exchange the code, seal the tokens,
-			 * store the link, re-drive pending deliveries, then send the browser
-			 * back to the portal.
-			 */
 			oauthCallback: createSenlyEndpoint(
 				"/discord/oauth/callback",
 				{
@@ -420,12 +407,10 @@ export const discord = (options: DiscordPluginOptions) => {
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs. The callback and the sweep BOTH re-enqueue
-					// `deliver` with the same stable jobId, and BullMQ dedupes a
-					// re-add against any retained job of that id — a completed
-					// pre-connect run would otherwise swallow every later re-drive.
-					// Double-delivery is prevented by the fulfillment-status CAS, so
-					// dropping is safe.
+					// Drop terminal jobs: the callback and the sweep re-enqueue `deliver`
+					// with the same stable jobId and BullMQ dedupes against retained jobs,
+					// so a completed pre-connect run would swallow every later re-drive.
+					// The fulfillment-status CAS prevents double-delivery.
 					removeOnComplete: true,
 					removeOnFail: true,
 				},

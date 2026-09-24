@@ -1,11 +1,6 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/**
- * Slack plugin error contract. Mirrors `discord/errors.ts`: each entry becomes a
- * typed factory producing a plugin-scoped `SenlyPluginError` that the API layer
- * normalizes into a `plugin_error` response. Messages never carry the bot token
- * or customer PII.
- */
+/** Slack plugin error contract. Messages never carry the bot token or customer PII. */
 export const slackErrors = defineSenlyErrors("slack", {
 	inviteFailed: {
 		code: "SLACK_INVITE_FAILED",

@@ -92,13 +92,8 @@ const serializeSession = (session: BetterAuthSession) => ({
 });
 
 /**
- * `better-auth` bridge plugin.
- *
- * Bridges an existing Better Auth instance to Senly: reads the auth session
- * from request headers, links the auth subject to a Senly customer through
- * the plugin-owned `customer_auth_links` table (auto-creating the customer
- * by default), and emits webhook-visible events when links are created or
- * removed. Auth flows (sign in/up, providers, MFA) stay in Better Auth.
+ * Bridges an existing Better Auth instance to Senly by linking the auth subject
+ * to a Senly customer. Auth flows (sign in/up, providers, MFA) stay in Better Auth.
  */
 export const betterAuth = (options: BetterAuthPluginOptions) => {
 	const provider = options.provider ?? DEFAULT_PROVIDER;
@@ -114,12 +109,9 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 	};
 
 	/**
-	 * Drift remediation: Better Auth is the source of truth for identity, so
-	 * whenever the auth profile and the linked customer disagree on
-	 * email/name, the customer is corrected immediately and
-	 * `better_auth.customer_synced` is emitted. Historical billing records
-	 * (issued invoices, event payloads) are unaffected — they keep their own
-	 * copies by design.
+	 * Better Auth is the source of truth for identity, so email/name drift is
+	 * corrected on the customer immediately. Historical billing records keep
+	 * their own copies by design.
 	 */
 	const syncCustomerProfile = async (
 		ctx: SenlyPluginContext,
@@ -232,10 +224,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		events: betterAuthEvents,
 
 		endpoints: (ctx) => ({
-			/**
-			 * rpc — `billing.betterAuth.getSession({ headers })` and
-			 * `GET /better-auth/session`.
-			 */
 			getSession: createSenlyEndpoint(
 				"/better-auth/session",
 				{
