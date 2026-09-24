@@ -15,7 +15,6 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Ghost trigger. */
 :where(.senly-menubar__trigger) {
 	box-sizing: border-box;
 	display: inline-flex;

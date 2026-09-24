@@ -56,7 +56,6 @@
 	}
 }
 
-/* Selected: raised background, weight 500. */
 :where(.senly-pagination__link--active) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 }

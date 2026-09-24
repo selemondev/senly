@@ -28,7 +28,6 @@
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-/* Checked: primary fill, white indicator. */
 :where(.senly-checkbox[data-checked]),
 :where(.senly-checkbox[data-indeterminate]) {
 	border-color: var(--senly-color-primary-border, #bc4100);
