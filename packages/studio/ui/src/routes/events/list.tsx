@@ -26,13 +26,13 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -135,17 +135,14 @@ export const EventsListPage = (): ReactElement => {
 	);
 	const tail = useEventTail(streamQuery, live);
 
-	// nuqs owns the type box: the state updates on every keystroke while the
-	// URL write — and the request behind it — waits for a pause. Clearing is a
-	// decision, not typing, so it skips the debounce. See `customers/list.tsx`
-	// for the full rationale.
-	const [term, setTerm] = useQueryState(
-		"type",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
+	const setSearch = (patch: Partial<EventsSearch>): void => {
+		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+	};
+
+	// A new type re-cuts the pages, so the cursor no longer describes
+	// anything: the settled type lands on the first page.
+	const box = useSearchTerm(search.type ?? "", (term) =>
+		setSearch({ type: term === "" ? undefined : term, ...firstPage }),
 	);
 	const typeInput = useRef<HTMLInputElement>(null);
 
@@ -173,27 +170,6 @@ export const EventsListPage = (): ReactElement => {
 					? `No events for ${objectFilterLabel}`
 					: "No events yet";
 
-	const setSearch = (patch: Partial<EventsSearch>): void => {
-		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-	};
-
-	// A new filter re-cuts the pages, so the cursor no longer describes
-	// anything — reset the pager alongside the term.
-	const resetPager = (): void => {
-		if (onFirstPage(search)) return;
-		setSearch(firstPage);
-	};
-
-	const changeType = (value: string): void => {
-		resetPager();
-		void setTerm(value);
-	};
-
-	const clearType = (): void => {
-		resetPager();
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
-
 	const clearObjectFilter = (): void => {
 		setSearch({
 			objectType: undefined,
@@ -203,8 +179,8 @@ export const EventsListPage = (): ReactElement => {
 	};
 
 	const clearFilters = (): void => {
+		box.clear();
 		clearObjectFilter();
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
 	};
 
 	// The live strip is a nudge that the list is stale, not a feed to read
@@ -241,23 +217,26 @@ export const EventsListPage = (): ReactElement => {
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={typeInput}
-							value={term}
+							value={box.term}
 							placeholder="Filter by event type"
 							aria-label="Filter events by type"
 							autoComplete="off"
 							spellCheck={false}
-							onChange={(event) => changeType(event.target.value)}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
 						<InputGroupAddon>
 							<Search aria-hidden="true" />
 						</InputGroupAddon>
-						{term === "" ? null : (
+						{box.term === "" ? null : (
 							<InputGroupAddon align="inline-end">
 								<InputGroupButton
 									size="icon-xs"
 									aria-label="Clear type filter"
 									onClick={() => {
-										clearType();
+										box.clear();
 										// The button leaves with the term; the reader keeps typing.
 										typeInput.current?.focus();
 									}}

@@ -31,13 +31,13 @@ import {
 	Search,
 	X,
 } from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate } from "../../lib/domain-format";
 import { useDomainOverview, useProductList } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -86,50 +86,24 @@ export const ProductsListPage = (): ReactElement => {
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.products;
 
-	// The customers list's search box, exactly: nuqs holds the typed term and
-	// debounces its URL write, so one pause is one request. See
-	// `routes/customers/list.tsx` for the reasoning behind every option.
-	const [term, setTerm] = useQueryState(
-		"q",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
-	);
-	const searchInput = useRef<HTMLInputElement>(null);
-
-	// The term the rows on screen were fetched with, which the box runs ahead
-	// of by the debounce: the empty state names what the lane answered.
-	const committed = search.q.trim();
-
 	const setSearch = (patch: Partial<ProductsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A no-op on the first page, which keeps typing from replacing the URL on
-	// every keystroke; it runs before the `setTerm` it accompanies, as on the
-	// customers list, so nuqs composes its write from the cleared pager.
-	const leaveFirstPage = (): void => {
-		if (onFirstPage(search)) return;
-		setSearch(firstPage);
-	};
+	// As on the customers list: the URL takes the settled term untrimmed, and
+	// a new term lands on the first page.
+	const box = useSearchTerm(search.q, (term) =>
+		setSearch({ q: term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
 
-	const changeSearch = (value: string): void => {
-		leaveFirstPage();
-		void setTerm(value);
-	};
-
-	const clearSearch = (): void => {
-		leaveFirstPage();
-		// Clearing is a decision rather than typing, so the list comes back on
-		// the click instead of after the debounce.
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
+	// The term the rows on screen were fetched with, which the box runs ahead
+	// of while the reader types: the empty state names what the lane answered.
+	const committed = search.q.trim();
 
 	const clearFilters = (): void => {
-		setSearch({ status: "all", ...firstPage });
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
+		box.clear();
+		setSearch({ status: "all" });
 	};
 
 	const rows = list.data?.data ?? [];
@@ -199,24 +173,27 @@ export const ProductsListPage = (): ReactElement => {
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
-							value={term}
+							value={box.term}
 							placeholder="Search by name"
 							aria-label="Search products by name"
 							autoComplete="off"
 							spellCheck={false}
 							maxLength={SEARCH_MAX_LENGTH}
-							onChange={(event) => changeSearch(event.target.value)}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
 						<InputGroupAddon>
 							<Search aria-hidden="true" />
 						</InputGroupAddon>
-						{term === "" ? null : (
+						{box.term === "" ? null : (
 							<InputGroupAddon align="inline-end">
 								<InputGroupButton
 									size="icon-xs"
 									aria-label="Clear search"
 									onClick={() => {
-										clearSearch();
+										box.clear();
 										// The button leaves with the term; the reader keeps typing.
 										searchInput.current?.focus();
 									}}
