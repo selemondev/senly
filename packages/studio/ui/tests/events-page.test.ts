@@ -15,10 +15,10 @@ describe("eventQueryFromSearch", () => {
 		expect(
 			eventQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("forwards the type and object filters when set", () => {
@@ -46,7 +46,7 @@ describe("eventQueryFromSearch", () => {
 });
 
 describe("eventsSearchSchema", () => {
-	it("keeps the cursor, trail and filters a shared link carries", () => {
+	it("keeps the cursor, page and filters a shared link carries", () => {
 		expect(
 			eventsSearchSchema.parse({
 				limit: "50",
@@ -54,7 +54,7 @@ describe("eventsSearchSchema", () => {
 				objectType: "payment_intent",
 				objectId: INTENT,
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
@@ -62,7 +62,7 @@ describe("eventsSearchSchema", () => {
 			objectType: "payment_intent",
 			objectId: INTENT,
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 		});
 	});
 
@@ -70,9 +70,9 @@ describe("eventsSearchSchema", () => {
 		expect(
 			eventsSearchSchema.parse({
 				limit: "abc",
-				trail: 7,
+				page: "x",
 			}),
-		).toEqual({ limit: 25, trail: [] });
+		).toEqual({ limit: 25 });
 	});
 });
 
