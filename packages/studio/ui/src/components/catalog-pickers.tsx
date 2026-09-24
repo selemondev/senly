@@ -23,7 +23,7 @@ import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
 import { formatBilling, formatPriceAmount } from "../routes/products/detail";
 
-/** How many matches a search offers; typing narrows it (spec Ruling 9). */
+/** How many matches a search offers; typing narrows it. */
 const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
@@ -476,10 +476,10 @@ const PriceChecklist = ({
 };
 
 /**
- * Prices a discount applies to, in two steps (spec Ruling 8): search for a
- * product, then check its active prices. Picks from several products
- * accumulate as chips, each naming its product, so moving to another product
- * never hides what was already chosen.
+ * Prices a discount applies to, in two steps: search for a product, then
+ * check its active prices. Picks from several products accumulate as chips,
+ * each naming its product, so moving to another product never hides what
+ * was already chosen.
  */
 export const PricePicker = ({
 	name,
