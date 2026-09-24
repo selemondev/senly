@@ -927,6 +927,22 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no product write under test here");
 				},
 			},
+			prices: {
+				create: async () => {
+					throw new Error("no price write under test here");
+				},
+				update: async () => {
+					throw new Error("no price write under test here");
+				},
+				archive: async () => {
+					throw new Error("no price write under test here");
+				},
+				tiers: {
+					create: async () => {
+						throw new Error("no price write under test here");
+					},
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1021,6 +1037,12 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/products/:id/archive products.archive`,
 			`POST ${DOMAIN_LANE_BASE}/products/:id/unarchive products.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/products/:id products.delete`,
+			`GET ${DOMAIN_LANE_BASE}/prices prices.list`,
+			`GET ${DOMAIN_LANE_BASE}/prices/:id prices.get`,
+			`POST ${DOMAIN_LANE_BASE}/prices prices.create`,
+			`PUT ${DOMAIN_LANE_BASE}/prices/:id prices.update`,
+			`POST ${DOMAIN_LANE_BASE}/prices/:id/archive prices.archive`,
+			`GET ${DOMAIN_LANE_BASE}/meters meters.list`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a

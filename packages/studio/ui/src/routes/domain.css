@@ -124,7 +124,7 @@
  * Phone width: the search grows to fill its row and keeps the icon buttons
  * that act on it (refresh) beside it, so no control is left alone on a line;
  * only what cannot fit (a labelled primary action) wraps below, still at the
- * trailing edge. The filters share one row as full-size touch targets.
+ * trailing edge.
  */
 @media (max-width: 40rem) {
 	.domain-search {
@@ -132,16 +132,20 @@
 		contain-intrinsic-inline-size: 12rem;
 	}
 
+	/*
+	 * A filter never shrinks below its label's width: squeezed, the label
+	 * wraps and spills out of the trigger and its chevron falls out. Filters
+	 * grow to share a row as full-size touch targets, and one that no longer
+	 * fits wraps to the next row instead.
+	 */
 	.domain-filter {
-		flex: 1 1 0;
+		flex: 1 0 auto;
 		min-width: 0;
 	}
 
 	/*
-	 * A toolbar with a search beside its filter cannot split the row evenly:
-	 * the search's basis would squeeze the filter until its label wraps and
-	 * its chevron falls out. There the filter keeps its label's width, and the
-	 * search takes the rest on a basis that still fits beside it at 320px.
+	 * Beside a search the filter stays at its label's width and the search
+	 * takes the rest, on a basis that still fits beside it at 320px.
 	 */
 	.domain-list__tools:has(> .domain-search) > .domain-filter {
 		flex: none;
@@ -1317,4 +1321,276 @@
 .events-object__id {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
+}
+
+/* --- prices: list filter, price sheet, partial alert --------------------- */
+
+/* The product filter and its clear button as one toolbar item. */
+.price-filter {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 1 200px;
+	min-width: 0;
+}
+
+.price-filter__input {
+	width: 100%;
+	min-width: 0;
+}
+
+/*
+ * Phone width: the search takes a row of its own, so the three filter
+ * selects and refresh share the next one at a readable width instead of
+ * all five squeezing onto one line.
+ */
+@media (max-width: 40rem) {
+	.price-filter {
+		flex: 1 1 100%;
+	}
+}
+
+/* The billing segmented control spans the column, its segments equal. */
+.price-sheet__segments {
+	display: flex;
+	width: 100%;
+}
+
+.price-sheet__segment {
+	flex: 1 1 0;
+	min-width: 0;
+	white-space: nowrap;
+}
+
+/* A select option or meter with its one-line explanation beneath. */
+.price-sheet__option {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	white-space: normal;
+}
+
+.price-sheet__option-hint {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+/* A group of boxes under one label, for a control that is not one box. */
+.price-sheet__block {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.price-sheet__label {
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+}
+
+/* "Bill every" and its period read as one phrase, so they share a row. */
+.price-sheet__pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+/* What stands in for the meter picker when there is nothing to pick. */
+.price-sheet__notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+/*
+ * A checkbox or switch and its label as one hit area, at least 24px tall so
+ * the row, not just the 16px box, takes the press.
+ */
+.price-sheet__check {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	justify-self: start;
+	min-height: 24px;
+	font-size: var(--senly-text-base);
+}
+
+/*
+ * The tier table: the row's first unit, its bound, its two amounts and its
+ * remove, under one row of column heads. Each row is its own grid, so every
+ * track is a fixed or fractional size and the columns line up. The table
+ * needs 24rem for its heads to read in full; narrower, it stacks.
+ */
+.price-sheet__tiers {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	container: price-tiers / inline-size;
+}
+
+.price-sheet__tier-row {
+	display: grid;
+	grid-template-columns: 4rem repeat(3, minmax(0, 1fr)) 2rem;
+	align-items: start;
+	gap: 8px;
+}
+
+.price-sheet__tier-cell {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.price-sheet__tier-head,
+.price-sheet__tier-label {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+
+.price-sheet__tier-head {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The table's heads label its columns; a cell's own label is for stacking. */
+.price-sheet__tier-label {
+	display: none;
+}
+
+/* Centred on the boxes beside it, which are one control tall. */
+.price-sheet__tier-from,
+.price-sheet__tier-open {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+	min-width: 0;
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.price-sheet__tier-open {
+	color: var(--senly-color-muted-foreground);
+}
+
+.price-sheet__tier-head.price-sheet__tier-from {
+	min-height: 0;
+}
+
+/*
+ * Narrow: each tier stacks into two rows of labelled fields, its range over
+ * its amounts, with the remove beside the range. Tiers sit twice as far
+ * apart as the fields inside one (the list's 8px gap plus this margin), so
+ * each reads as a group. A container query cannot style its container, so
+ * the extra space is the rows' own.
+ */
+@container price-tiers not (min-width: 24rem) {
+	.price-sheet__tier-row:not(.price-sheet__tier-heads)
+		+ .price-sheet__tier-row {
+		margin-top: 8px;
+	}
+
+	.price-sheet__tier-heads {
+		display: none;
+	}
+
+	.price-sheet__tier-row {
+		grid-template-columns: repeat(2, minmax(0, 1fr)) 2rem;
+		grid-template-areas:
+			"from up-to remove"
+			"unit flat .";
+	}
+
+	.price-sheet__tier-label {
+		display: block;
+	}
+
+	.price-sheet__tier-cell[data-cell="from"] {
+		grid-area: from;
+	}
+
+	.price-sheet__tier-cell[data-cell="up-to"] {
+		grid-area: up-to;
+	}
+
+	.price-sheet__tier-cell[data-cell="unit"] {
+		grid-area: unit;
+	}
+
+	.price-sheet__tier-cell[data-cell="flat"] {
+		grid-area: flat;
+	}
+
+	/* Level with the boxes, below their one-line labels and the cell's gap. */
+	.price-sheet__tier-remove {
+		grid-area: remove;
+		margin-top: calc(var(--senly-leading-sm) + 4px);
+	}
+}
+
+/* The partial-create alert: the lane's sentence, then what finishes it. */
+.price-partial__body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.price-partial__message {
+	margin: 0;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+.price-partial__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+
+/*
+ * A card title with an action beside it, laid out as the detail head is:
+ * the title leads, the action trails (rules §2), and on a narrow card the
+ * action wraps under the title and still trails.
+ */
+.domain-card__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	flex-wrap: wrap;
+}
+
+.domain-card__head > :last-child {
+	margin-left: auto;
+}
+
+/*
+ * A row's own actions: the trailing column, on the table's trailing inset
+ * like an amount, on one line. Each button's own box is its hit area.
+ */
+.domain-cell--actions {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.domain-cell__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 }
