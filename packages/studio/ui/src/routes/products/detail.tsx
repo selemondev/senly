@@ -468,35 +468,39 @@ export const ProductDetailPage = (): ReactElement => {
 					Prices
 					<Badge variant="secondary">{prices.length}</Badge>
 				</h2>
-				{rows.length === 0 ? (
-					<p className="domain-panel__empty">
-						{archivedPriceCount === 0
-							? "No prices on this product yet."
-							: "Every price on this product is archived."}
-					</p>
-				) : (
-					<Table className="domain-related-table" id="product-prices">
-						<TableHeader>
-							<TableRow>
-								<TableHead>Price</TableHead>
-								<TableHead>Model</TableHead>
-								<TableHead>Billing</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead>Created</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{rows.map((price) => (
-								<PriceRow key={price.id} price={price} />
-							))}
-						</TableBody>
-					</Table>
-				)}
-				{showArchived && archivedPriceCount > archivedPrices.length ? (
-					<p className="domain-panel__empty">
-						{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
-					</p>
-				) : null}
+				{/* Always rendered, so the toggle's aria-controls names a real
+				    element even when every price is archived and hidden. */}
+				<div className="domain-card__region" id="product-prices">
+					{rows.length === 0 ? (
+						<p className="domain-panel__empty">
+							{archivedPriceCount === 0
+								? "No prices on this product yet."
+								: "Every price on this product is archived."}
+						</p>
+					) : (
+						<Table className="domain-related-table">
+							<TableHeader>
+								<TableRow>
+									<TableHead>Price</TableHead>
+									<TableHead>Model</TableHead>
+									<TableHead>Billing</TableHead>
+									<TableHead>Status</TableHead>
+									<TableHead>Created</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{rows.map((price) => (
+									<PriceRow key={price.id} price={price} />
+								))}
+							</TableBody>
+						</Table>
+					)}
+					{showArchived && archivedPriceCount > archivedPrices.length ? (
+						<p className="domain-panel__empty">
+							{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
+						</p>
+					) : null}
+				</div>
 				{archivedPriceCount === 0 ? null : (
 					<Button
 						variant="ghost"
