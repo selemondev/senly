@@ -18,15 +18,11 @@ const queryClient = new QueryClient({
 	// A failed write has nowhere on the page to live — the dialog that raised
 	// it is closing, and the row it belonged to may be gone — so its one
 	// surface is a toast, declared here rather than copied into every hook.
-	// Reads keep their in-page `DomainErrorPanel`, which is a different
-	// situation: a read that failed still owns the screen. The toast manager
-	// is a module singleton, so this reaches the `<Toaster />` the shell
-	// already mounts.
+	// The toast manager is a module singleton, so this reaches the
+	// `<Toaster />` the shell already mounts.
 	//
-	// `meta.surface: "inline"` opts a mutation out: the SQL console's run is
-	// a mutation only in TanStack's sense, its failure is the screen's main
-	// content, and `explainDomainError` would describe it in the wrong
-	// lane's words.
+	// `meta.surface: "inline"` opts a mutation out: the SQL console's run
+	// failure is the screen's main content.
 	mutationCache: new MutationCache({
 		onError: (error, _variables, _context, mutation) => {
 			if (mutation.meta?.surface === "inline") return;

@@ -112,10 +112,9 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: TrendingUpDownIcon,
 				to: "/transactions",
 			},
-			// Receipts and payment methods have no Layer A page this phase, so
-			// they open the explorer on their table — a real destination now,
-			// not a dead phase chip. The table route's search self-heals, so a
-			// bare path lands on the table's first page.
+			// Receipts and payment methods have no page of their own, so they
+			// open the explorer on their table. The table route's search
+			// self-heals, so a bare path lands on the table's first page.
 			{
 				id: "receipts",
 				label: "Receipts",

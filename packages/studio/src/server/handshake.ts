@@ -12,14 +12,9 @@ export type HandshakeInfo = {
 export const PROTOCOL_VERSION = "1.0" as const;
 
 /**
- * Classify NODE_ENV. Anything unrecognised — `staging`, a typo, a label some
- * CI injected — resolves to "unknown", NOT to development: the read-only
- * default keys off this value, and a misspelled environment must never be
- * the thing that unlocks writes. Fail closed.
- *
- * An absent or blank NODE_ENV is development: that is node's own convention,
- * and it is the case a developer running `senly-studio ./src/app.ts` in their
- * own app is actually in.
+ * Classify NODE_ENV. Anything unrecognised resolves to "unknown", NOT to
+ * development, so a misspelled environment can never unlock writes. An
+ * absent or blank NODE_ENV is development, per node's own convention.
  */
 export const resolveEnvironment = (
 	nodeEnv: string | undefined,
@@ -44,11 +39,9 @@ export const buildHandshake = (input: {
 		protocolVersion: PROTOCOL_VERSION,
 		apiVersion: input.apiVersion,
 		appName: input.appName,
-		// The wire enum has no "unknown" member and the shell's zod schema
-		// pins it (ui/src/lib/connector.ts:13-15), so an environment we
-		// cannot classify is reported as the strictest one we have rather
-		// than the friendliest one — consistent with the read-only value
-		// resolved beside it.
+		// The wire enum has no "unknown" member, so an environment we cannot
+		// classify is reported as the strictest one we have, consistent with
+		// the read-only value resolved beside it.
 		environment: resolved === "unknown" ? "production" : resolved,
 		readOnly: input.readOnly,
 	};
