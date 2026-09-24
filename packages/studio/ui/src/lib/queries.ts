@@ -27,6 +27,13 @@ import type {
 	DeliveryList,
 	DeliveryListQueryInput,
 	DeliverySummary,
+	DiscountCreateInputDraft,
+	DiscountDeleted,
+	DiscountDetail,
+	DiscountList,
+	DiscountListQueryInput,
+	DiscountSummary,
+	DiscountUpdateInput,
 	DomainOverview,
 	EventDetail,
 	EventList,
@@ -207,6 +214,18 @@ export const studioQueryKeys = {
 			id,
 		],
 		meters: (clientId: string): unknown[] => ["domain", clientId, "meters"],
+		discounts: (clientId: string, query: DiscountListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"discounts",
+			query,
+		],
+		discount: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"discount",
+			id,
+		],
 	},
 };
 
@@ -770,6 +789,81 @@ export const useArchivePrice = (
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: () => client.archivePrice(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+// ---------------------------------------------------------------------------
+// The catalog's discounts: the customers pair's hooks. Every write drops the
+// lane root for the products' reason: a discount lists its products, prices
+// and customers, and a delete takes it off every one of their pages, so no
+// narrower key is honest.
+// ---------------------------------------------------------------------------
+
+export const useDiscountList = (
+	client: DomainClient,
+	query: DiscountListQueryInput,
+): UseQueryResult<DiscountList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.discounts(client.id, query),
+		queryFn: ({ signal }) => client.listDiscounts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useDiscount = (
+	client: DomainClient,
+	id: string,
+	/** Off once the page has deleted this discount — see `useDeleteCustomer`. */
+	enabled = true,
+): UseQueryResult<DiscountDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.discount(client.id, id),
+		queryFn: ({ signal }) => client.getDiscount(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateDiscount = (
+	client: DomainClient,
+): UseMutationResult<DiscountSummary, Error, DiscountCreateInputDraft> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: DiscountCreateInputDraft) =>
+			client.createDiscount(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUpdateDiscount = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<DiscountSummary, Error, DiscountUpdateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (patch: DiscountUpdateInput) =>
+			client.updateDiscount(id, patch),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useDeleteDiscount = (
+	client: DomainClient,
+): UseMutationResult<DiscountDeleted, Error, string> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => client.deleteDiscount(id),
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
