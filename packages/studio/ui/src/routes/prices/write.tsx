@@ -740,8 +740,11 @@ export const PriceFormFields = ({
 	);
 };
 
-/** The submit button's pending state: a spinner beside the label it keeps. */
-const SubmitButton = ({
+/**
+ * The submit button's pending state: a spinner beside the label it keeps.
+ * Shared by the price and product sheets.
+ */
+export const SubmitButton = ({
 	pending,
 	onClick,
 	children,
