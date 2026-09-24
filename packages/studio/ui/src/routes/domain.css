@@ -136,6 +136,21 @@
 		flex: 1 1 0;
 		min-width: 0;
 	}
+
+	/*
+	 * A toolbar with a search beside its filter cannot split the row evenly:
+	 * the search's basis would squeeze the filter until its label wraps and
+	 * its chevron falls out. There the filter keeps its label's width, and the
+	 * search takes the rest on a basis that still fits beside it at 320px.
+	 */
+	.domain-list__tools:has(> .domain-search) > .domain-filter {
+		flex: none;
+	}
+
+	.domain-list__tools:has(> .domain-filter) > .domain-search {
+		flex-basis: 8rem;
+		contain-intrinsic-inline-size: 8rem;
+	}
 }
 
 /*
@@ -633,6 +648,18 @@
 }
 
 /*
+ * What a card's toggle controls, rendered whatever it holds so the toggle's
+ * `aria-controls` always names an element; its contents space as the card's
+ * own children do.
+ */
+.domain-card__region {
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
+	min-width: 0;
+}
+
+/*
  * Field links are text, not buttons, so they keep the value's line: as a box
  * (inline-block, or a flex item when it is the field's value itself) the 3px
  * padding grows the hit area to 24px, and the matching negative margin hands
@@ -1013,10 +1040,14 @@
 	gap: 8px;
 }
 
-/* A checkbox and its label as one hit area on one centre line. */
+/*
+ * A checkbox and its label as one hit area on one centre line, at least
+ * 24px tall so the 16px box is not the whole target.
+ */
 .product-sheet__check {
 	display: inline-flex;
 	align-items: center;
+	min-height: 24px;
 	gap: 8px;
 	justify-self: start;
 	font-size: var(--senly-text-base);
