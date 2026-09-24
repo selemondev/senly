@@ -1,22 +1,12 @@
 /**
- * The domain lane's reads.
+ * The domain lane's reads, through the booted instance's adapters and never
+ * raw SQL. A typed `internalAdapter` method is preferred wherever one exists,
+ * since it is the path the public API serves; plain counts fall back to
+ * `adapter.count({ model, where })`. Writes skip the adapter entirely: see
+ * `write.ts`.
  *
- * Two rules shape this file:
- *
- * 1. Reads go through the booted instance's adapters, never through raw SQL.
- *    A typed `internalAdapter` method is preferred wherever one exists — it is
- *    the same code path the public API serves, so studio cannot disagree with
- *    the SDK about what a customer is. Plain counts have no typed method, so
- *    they fall back to the model-typed `adapter.count({ model, where })`.
- * 2. Writes do not go through the adapter either, and for a stronger reason:
- *    a mutation has to fire validation, the event, the audit row and the
- *    webhook fan-out, and only the SDK's own endpoint does all four. They live
- *    in `write.ts`, which invokes `senly.$api.customers.*` — the same endpoint
- *    the http router serves — and never touches the members declared here.
- *
- * The context is described structurally — only the members the lane actually
- * calls — so studio never re-declares the shape of a `PaymentContext` and an
- * app on a different `@senly/core` release still type-checks.
+ * The context is described structurally, only the members the lane calls, so
+ * an app on a different `@senly/core` release still type-checks.
  */
 import {
 	CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -140,10 +130,8 @@ type SdkSubscription = {
 };
 
 /**
- * The Phase 3 resources as the SDK returns them. Timestamps are unix
- * seconds. The response schemas mark `updated_at` nullable defensively;
- * every one of these tables declares it NOT NULL (schema.pg.sql), so the
- * mappers below read it as always set.
+ * The response schemas mark `updated_at` nullable defensively; every table
+ * below declares it NOT NULL, so the mappers read it as always set.
  */
 
 /** A payment intent as the SDK returns it. Timestamps are unix seconds. */
@@ -414,10 +402,8 @@ export type PriceFilter = {
  * the SDK hands out) and a real `Date`. Only the columns the search reads or
  * answers with.
  *
- * The adapter cannot supply this type. Senly's generated row types come from
- * drizzle's `InferSelectModel` over the generated schema, which collapses to
- * a bare string index signature over untyped columns, so `findMany` is
- * declared below as returning untyped rows and the lane names what it reads.
+ * The adapter cannot supply this type: Senly's generated row types collapse
+ * to a bare string index signature, so the lane names what it reads.
  */
 type CustomerRow = {
 	id: string;
@@ -430,14 +416,9 @@ type CustomerRow = {
 };
 
 /**
- * A `ledger_entries` row as the columns hold it, for the one Phase 3 read no
- * typed SDK method serves (the ledger is internal bookkeeping, never served
- * by the api). Only the columns the transaction detail reads or answers with.
- *
- * The adapter cannot supply this type. Senly's generated row types come from
- * drizzle's `InferSelectModel` over the generated schema, which collapses to
- * a bare string index signature over untyped columns, so `findMany` is
- * declared below as returning untyped rows and the lane names what it reads.
+ * A `ledger_entries` row as the columns hold it, for the one read no typed SDK
+ * method serves (the ledger is internal bookkeeping, never served by the api).
+ * Only the columns the transaction detail reads or answers with.
  */
 export type LedgerEntryRow = {
 	id: string;
@@ -456,11 +437,6 @@ export type LedgerEntryRow = {
 /**
  * A `products` row as the columns hold it: bare uuids and real `Date`s.
  * Only the columns the search and the detail's `tax` read answer with.
- *
- * The adapter cannot supply this type. Senly's generated row types come from
- * drizzle's `InferSelectModel` over the generated schema, which collapses to
- * a bare string index signature over untyped columns, so `findMany` is
- * declared below as returning untyped rows and the lane names what it reads.
  */
 type ProductRow = {
 	id: string;
@@ -483,11 +459,6 @@ type ProductRow = {
 /**
  * A `prices` row as the columns hold it: bare uuids and real `Date`s. Only
  * the columns the archived-prices read answers with.
- *
- * The adapter cannot supply this type. Senly's generated row types come from
- * drizzle's `InferSelectModel` over the generated schema, which collapses to
- * a bare string index signature over untyped columns, so `findMany` is
- * declared below as returning untyped rows and the lane names what it reads.
  */
 type PriceRow = {
 	id: string;
@@ -732,20 +703,15 @@ const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
 });
 
 /**
- * The transactions table's `currency` is a `currency_type` enum with exactly
- * one member, so the SDK's transaction payload omits the field — it cannot
- * differ today. The wire contract carries a currency beside every amount, so
- * the lane states the column's only possible value here; the day the enum
- * grows a member, the SDK's response will start carrying the field and this
- * constant becomes the mapper's input instead.
+ * The transactions `currency` column is a one-member enum, so the SDK's
+ * payload omits it; the wire carries a currency beside every amount, so the
+ * lane states the column's only possible value.
  */
 const TRANSACTION_CURRENCY = "KES";
 
 /**
- * The Phase 3 mappers. Status, type and trigger arrive as plain strings that
- * ARE the Postgres enum labels — the column's own constraint, not studio,
- * guarantees membership — so the casts below only re-attach the literal union
- * the wire schema words.
+ * Status, type and trigger arrive as the Postgres enum labels, which the
+ * column constrains, so the casts below only re-attach the wire's union.
  */
 export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
@@ -872,10 +838,6 @@ export const toLedgerEntry = (row: LedgerEntryRow): LedgerEntry => ({
 	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
 });
 
-/**
- * The catalog mappers. Enum-typed columns arrive as plain strings that ARE
- * the Postgres enum labels, so the casts only re-attach the wire's union.
- */
 export const toPriceSummary = (
 	price: SdkPrice,
 	defaultPriceId: string | null,
@@ -1003,13 +965,9 @@ const toDiscountRedemption = (
 });
 
 /**
- * Read the overview counters.
- *
- * Every number is a real count over a real filter — nothing here is estimated
- * or hardcoded. `customers` and `products` exclude soft-deleted rows so they
- * agree with what the SDK's list endpoints return; the `…24h` pair compares
- * `created_at` against `since`, which is the one clock the whole overview
- * shares so the six numbers describe a single instant.
+ * Read the overview counters. `customers` and `products` exclude soft-deleted
+ * rows to agree with the SDK's lists; the `…24h` pair shares one `since`, so
+ * the six numbers describe a single instant.
  */
 export const readCounters = async (
 	ctx: DomainContext,
@@ -1073,17 +1031,14 @@ const CUSTOMER_ID_PREFIX = "cus_";
 const SEARCH_SCAN_BATCH = 200;
 
 /**
- * Where a cursor page sits in a newest-first (`id` descending) list, read the
- * way Stripe reads its two cursors — the reading every SDK list method keeps,
- * which the lane's own `adapter.findMany` emulations reproduce through this.
+ * Where a cursor page sits in a newest-first (`id` descending) list, read as
+ * Stripe reads its two cursors, which every SDK list method keeps.
  *
  * No cursor is the newest page. `startingAfter` is the page of rows older than
- * the cursor, walked down from it. `endingBefore` is the page of rows newer
- * than the cursor that sits immediately before it — the adjacent previous
- * page, not the newest one — so it is walked UP from the cursor (`id`
+ * the cursor, walked down from it. `endingBefore` is the adjacent previous
+ * page, not the newest one, so it is walked UP from the cursor (`id`
  * ascending) and turned back to newest first once it is cut
- * ({@link cursorPage}). The two are mutually exclusive, which the query
- * schemas enforce before a read runs.
+ * ({@link cursorPage}).
  */
 type CursorWindow = {
 	/** The scan order: `asc` walks up from an `endingBefore` cursor. */
@@ -1141,21 +1096,14 @@ const cursorPage = <T>(
 
 /**
  * `contains` compiles to SQL `LIKE`, which is case-SENSITIVE on Postgres, and
- * neither shipped adapter exposes `ilike` or any way to wrap a column in
- * `lower(...)`. What `LIKE` does offer is `_`, the any-single-character
- * wildcard: replacing every character whose upper- and lower-case forms
- * differ with `_` yields a pattern that matches a strict SUPERSET of the
- * case-insensitive hits — widening a position can never drop a row. So the
- * database narrows the scan on the characters that carry no case (digits,
- * `+`, `@`, `.`, `-`), and {@link includesTerm} makes the actual decision.
+ * neither shipped adapter exposes `ilike` or `lower(...)`. Replacing every
+ * character whose cases differ with `_` yields a pattern matching a strict
+ * SUPERSET of the case-insensitive hits, so the database narrows the scan and
+ * {@link includesTerm} makes the actual decision.
  *
- * Characters without case pass through, so `LIKE`'s own metacharacters in
- * the term are escaped with its default escape character, `\`: otherwise a
- * `%` or `_` would widen the scan and a `\` would escape the character after
- * it, making the pattern miss rows the term matches literally.
- *
- * Iterating by code point keeps one `_` per character, which is what `LIKE`
- * counts.
+ * `LIKE`'s own metacharacters are escaped with `\` so the term matches them
+ * literally. Iterating by code point keeps one `_` per character, which is
+ * what `LIKE` counts.
  */
 const caseFoldedPattern = (term: string): string => {
 	let pattern = "";
@@ -1178,26 +1126,19 @@ const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
 	firstName: row.first_name,
 	lastName: row.last_name,
 	externalId: row.external_id,
-	// The SDK's own customer payload truncates `created_at` to whole seconds
-	// before studio ever sees it, so the searched path truncates too: the same
-	// customer must not carry a different timestamp depending on how it was
-	// found.
+	// The SDK truncates `created_at` to whole seconds, so the searched path
+	// does too: a customer's timestamp must not depend on how it was found.
 	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
 });
 
 /**
- * One page of customers matching a search term.
+ * One page of customers matching a search term. `listCustomers` filters only
+ * by single-column equality, so this runs through the model-typed adapter and
+ * reproduces its contract: `id` descending, {@link cursorWindow}'s cursors,
+ * soft-deleted rows excluded, and `hasMore` by over-fetching one row.
  *
- * `listCustomers` cannot express this read — its filters are equality on a
- * single column — so the lane runs it through the model-typed adapter and
- * reproduces `listCustomers`' contract exactly: `id` descending over
- * time-ordered uuids, the cursors read as {@link cursorWindow} reads them,
- * soft-deleted rows excluded, and `hasMore` decided by finding one row beyond
- * the page rather than by counting the table.
- *
- * The soft-delete and cursor clauses are AND-connected and the four column
- * matches OR-connected; both shipped adapters compose those two groups as
- * `(AND…) AND (OR…)`, so the disjunction cannot resurrect a deleted customer.
+ * Both shipped adapters compose the AND and OR groups as `(AND…) AND (OR…)`,
+ * so the column disjunction cannot resurrect a deleted customer.
  */
 const searchCustomers = async (
 	ctx: DomainContext,
@@ -1271,14 +1212,9 @@ const searchCustomers = async (
 };
 
 /**
- * One page of customers.
- *
- * Unsearched, the cursor and `has_more` semantics are the SDK's:
- * `listCustomers` over-fetches by one row to decide `has_more`, and reads its
- * cursors the way {@link cursorWindow} describes. The lane forwards both
- * verbatim rather than re-deriving them, so the explorer pages exactly like
- * the public API does — and {@link searchCustomers} reproduces that same
- * contract for the one read `listCustomers` cannot serve.
+ * One page of customers. Unsearched, it forwards to `listCustomers` verbatim,
+ * so the explorer pages exactly like the public API; {@link searchCustomers}
+ * reproduces that contract for the one read `listCustomers` cannot serve.
  */
 export const readCustomers = async (
 	ctx: DomainContext,
@@ -1369,14 +1305,6 @@ export const readCustomerDetail = async (
 		transactions: transactions.data.map(toCustomerTransaction),
 	};
 };
-
-// ---------------------------------------------------------------------------
-// The Phase 3 reads: five resources, the same two rules as everything above.
-// Lists forward the parsed query to the SDK's own list method verbatim — the
-// cursors and the over-fetch verdict stay the api's — and each detail
-// validates its id before anything touches a uuid comparison, mirroring
-// {@link readCustomerDetail}'s two branches exactly.
-// ---------------------------------------------------------------------------
 
 /** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const INTENT_ID_PREFIX = "pi_";
@@ -1502,9 +1430,8 @@ export const readTransactions = async (
 /**
  * One transaction with every ledger entry its double entry owns — all of
  * them, not a page, because a transaction's legs are few and only whole is
- * the balance readable. The ledger is the one Phase 3 read no typed SDK
- * method serves, so it goes through the model-typed adapter with the bare
- * uuid the column holds.
+ * the balance readable. No typed SDK method serves the ledger, so it goes
+ * through the model-typed adapter with the bare uuid the column holds.
  */
 export const readTransactionDetail = async (
 	ctx: DomainContext,
@@ -1704,11 +1631,9 @@ export const readWebhookDeliveries = async (
 
 /**
  * One delivery flanked by the event it carries and the endpoint it was sent
- * to — both already prefixed in the SDK's response, so the finders take them
- * as-is. Either flank may be missing: the event row can be gone and
- * endpoints are soft-deleted while their deliveries stay, and a deleted
- * endpoint must not 404 its own deliveries, so a missing flank serializes as
- * null rather than failing the page.
+ * to, whose ids the SDK already prefixes. Either flank may be null: the event
+ * row can be gone, and a soft-deleted endpoint must not 404 its own
+ * deliveries.
  */
 export const readWebhookDeliveryDetail = async (
 	ctx: DomainContext,
@@ -1750,13 +1675,6 @@ export const readWebhookDeliveryDetail = async (
 		endpoint: endpoint === null ? null : toEndpointSummary(endpoint),
 	};
 };
-
-// ---------------------------------------------------------------------------
-// The catalog reads. The unsearched list forwards to the SDK like every list
-// above; the searched list and the archived prices are the two reads no
-// typed method serves, so they go through the model-typed adapter and
-// rebuild the SDK's shape from the columns.
-// ---------------------------------------------------------------------------
 
 /** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 export const PRODUCT_ID_PREFIX = "prod_";
@@ -1833,16 +1751,11 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
 });
 
 /**
- * One page of products whose name contains a search term.
- *
- * `listProducts` filters on equality only, so this reproduces its contract
- * the way {@link searchCustomers} reproduces `listCustomers`': soft-deleted
- * rows excluded, `active` honoured, and `hasMore` decided by one match
- * beyond the page. The order is `listProducts`' own — `id` descending — and
- * the cursors are read on that same `id` the way {@link cursorWindow} reads
- * them, so a searched page lists its rows in the order the unsearched list
- * does. The default-price join is `listProducts`' own too: one price read
- * for the page.
+ * One page of products whose name contains a search term. `listProducts`
+ * filters on equality only, so this reproduces its contract as
+ * {@link searchCustomers} does `listCustomers`': soft-deleted rows excluded,
+ * `active` honoured, `id` descending with {@link cursorWindow}'s cursors, and
+ * one price read for the page's default prices.
  */
 const searchProducts = async (
 	ctx: DomainContext,
@@ -1944,14 +1857,11 @@ export const readProducts = async (
 };
 
 /**
- * The product's package dimensions, or null when the column holds another
- * shape. The SDK validates the four numbers on write, but the column is
- * jsonb and takes whatever a migration, a seed or raw SQL puts in it; one
- * details-card field must not fail the whole page — and with it the prices
- * and timeline read beside it — as a "version mismatch" the reader cannot
- * act on. Null shows as "—", and the edit form then sends dimensions only
- * when the reader fills them, so the stored value is never overwritten
- * unasked.
+ * The product's package dimensions, or null when the jsonb column holds
+ * another shape (a migration, seed or raw SQL can put anything there): one
+ * details-card field must not fail the whole page. The edit form sends
+ * dimensions only when the reader fills them, so a null never overwrites the
+ * stored value.
  */
 const packageDimensionsFrom = (
 	value: unknown,
