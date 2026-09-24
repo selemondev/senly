@@ -1040,10 +1040,14 @@
 	gap: 8px;
 }
 
-/* A checkbox and its label as one hit area on one centre line. */
+/*
+ * A checkbox and its label as one hit area on one centre line, at least
+ * 24px tall so the 16px box is not the whole target.
+ */
 .product-sheet__check {
 	display: inline-flex;
 	align-items: center;
+	min-height: 24px;
 	gap: 8px;
 	justify-self: start;
 	font-size: var(--senly-text-base);
