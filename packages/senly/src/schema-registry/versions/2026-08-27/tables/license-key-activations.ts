@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: license_key_activations
- *
- * Source of truth for `licenseKeyActivationSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const licenseKeyActivationSchema = defineTable(

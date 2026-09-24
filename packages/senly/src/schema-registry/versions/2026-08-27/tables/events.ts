@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: events
- *
- * Source of truth for `eventSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, index, undeletable, unique } from "@senly/schema";
 
 export const eventSchema = defineTable(

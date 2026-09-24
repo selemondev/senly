@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: ledger_entries
- *
- * Source of truth for `ledgerEntrySchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

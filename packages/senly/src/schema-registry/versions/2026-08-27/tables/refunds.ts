@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: refunds
- *
- * Source of truth for `refundSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,
@@ -113,9 +107,7 @@ export const refundSchema = defineTable(
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
-		// A settled refund is money history: nothing legitimately mutates it
-		// afterwards. Same terminal-state backstop payment_intents has always
-		// had (domain.md: "terminal states are strict").
+		// A settled refund is money history: nothing legitimately mutates it afterwards.
 		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
 	}),
 );

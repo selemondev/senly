@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_items
- *
- * Source of truth for `subscriptionItemSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

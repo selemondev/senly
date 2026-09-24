@@ -1,4 +1,3 @@
-// types/db.ts
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 // Drizzle row inference needs the generated Drizzle tables (not the DSL

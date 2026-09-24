@@ -1,7 +1,3 @@
-/**
- * Public Drizzle integration for schema compilation, runtime detection, and database queries.
- */
-
 export { DrizzleAdapterError } from "@senly/errors";
 export type { DrizzleAdapterErrorCode } from "@senly/errors/types";
 export type {

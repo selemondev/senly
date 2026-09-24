@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_identities
- *
- * Source of truth for `agentIdentitySchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, index, unique } from "@senly/schema";
 
 export const agentIdentitySchema = defineTable(

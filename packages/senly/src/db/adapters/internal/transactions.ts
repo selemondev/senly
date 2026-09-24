@@ -1,11 +1,5 @@
 /**
  * Transaction (provider-movement) methods of the internal adapter.
- *
- * Extracted from the `internal-adapter.ts` composition root as the first slice
- * of its domain decomposition (§18). Behavior is unchanged: the method bodies
- * are verbatim, the shared query operations and response/timestamp helpers are
- * injected, and the return is typed as a `Pick` of `InternalAdapter` so each
- * method keeps the exact contractual signature it had inline.
  */
 
 import type { AdapterOperations } from "@/core/db/hooks";

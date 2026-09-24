@@ -1,12 +1,7 @@
 /**
- * Ledger conservation reconciliation — real-Postgres integration test.
- *
- * Proves the read side (R4/F3): the aggregate check passes on a ledger the writer built,
- * and — crucially — CATCHES a conservation breach injected by RAW SQL that bypasses
- * `postLedgerGroup`'s write-time guard. That injection models the exact scenarios the
- * write-time guard cannot cover: a future code bug, a manual DB edit, or a partial write.
- *
- *   node --import tsx --test src/core/ledger/ledger-reconciliation.integration.test.ts
+ * Ledger conservation reconciliation on real Postgres: the aggregate check passes on
+ * a writer-built ledger and CATCHES a breach injected by raw SQL that bypasses
+ * `postLedgerGroup`'s write-time guard.
  */
 
 import assert from "node:assert/strict";

@@ -1,4 +1,3 @@
-// Agent Commerce
 export {
 	type AgentAuthorizationPolicyCreateRequest,
 	type AgentAuthorizationPolicyListRequest,
@@ -51,7 +50,6 @@ export {
 	agentQuoteResponseSchema,
 } from "./agent-commerce.schema";
 
-// Audit Logs
 export {
 	type AuditLogListRequest,
 	type AuditLogListResponse,
@@ -62,7 +60,6 @@ export {
 	auditLogResponseSchema,
 	auditLogRetrieveRequestSchema,
 } from "./audit-log.schema";
-// Benefit
 export {
 	type BenefitCreateRequest,
 	type BenefitGrantResponse,
@@ -94,7 +91,6 @@ export {
 	productBenefitResponseSchema,
 	slackConnectBenefitPropertiesSchema,
 } from "./benefit.schema";
-// Benefit Fulfillment / Files / OAuth Links
 export {
 	type BenefitFileResponse,
 	type BenefitFulfillmentProvider,
@@ -107,7 +103,6 @@ export {
 	benefitOauthLinkPublicResponseSchema,
 	benefitOauthLinkResponseSchema,
 } from "./benefit-fulfillment.schema";
-// Checkout Session
 export {
 	type CheckoutSessionCreateRequest,
 	CheckoutSessionCreateRequestSchema,
@@ -124,7 +119,6 @@ export {
 	type CheckoutSessionRetrieveRequest,
 	CheckoutSessionRetrieveRequestSchema,
 } from "./checkout-session.schema";
-// Checkout Session Line Items
 export {
 	type CheckoutSessionLineItemCreateRequest,
 	type CheckoutSessionLineItemListRequest,
@@ -135,7 +129,6 @@ export {
 	checkoutSessionLineItemListResponseSchema,
 	checkoutSessionLineItemResponseSchema,
 } from "./checkout-session-line-items.schema";
-// Customer
 export {
 	type CustomerCreate,
 	type CustomerDelete,
@@ -154,7 +147,6 @@ export {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "./customer.schema";
-// Discount
 export {
 	type DiscountCreateRequest,
 	type DiscountDeleteRequest,
@@ -173,7 +165,6 @@ export {
 	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
 } from "./discount.schema";
-// Discount Redemption
 export {
 	type DiscountRedemptionListRequest,
 	type DiscountRedemptionListResponse,
@@ -184,7 +175,6 @@ export {
 	discountRedemptionResponseSchema,
 	discountRedemptionRetrieveRequestSchema,
 } from "./discount-redemption.schema";
-// Event
 export {
 	type EventListRequest,
 	EventListRequestSchema,
@@ -198,7 +188,6 @@ export {
 	EventTypeSchema,
 	EventTypeValues,
 } from "./event.schema";
-// Idempotency Key
 export {
 	type IdempotencyKeyCreateRequest,
 	type IdempotencyKeyDeleteRequest,
@@ -219,7 +208,6 @@ export {
 	idempotencyKeyRetrieveSchema,
 	idempotencyKeyUpdateSchema,
 } from "./idempotency-key.schema";
-// Invoice
 export {
 	type InvoiceCreateRequest,
 	type InvoiceFinalizeRequest,
@@ -238,7 +226,6 @@ export {
 	invoiceResponseSchema,
 	invoiceUpdateRequestSchema,
 } from "./invoice.schema";
-// Invoice Item
 export {
 	type InvoiceItem,
 	type InvoiceItemCreateRequest,
@@ -259,7 +246,6 @@ export {
 	invoiceItemsResponseSchema,
 	invoiceItemUpdateSchema,
 } from "./invoice-items.schema";
-// License Key
 export {
 	type LicenseKeyActivationListResponse,
 	type LicenseKeyActivationResponse,
@@ -278,7 +264,6 @@ export {
 	licenseKeyValidateResponseSchema,
 	licenseKeyValidateSchema,
 } from "./license-key.schema";
-// Metering
 export {
 	type MeterCreate,
 	type MeterList,
@@ -305,7 +290,6 @@ export {
 	usageEventResponseSchema,
 	usageEventRetrieveSchema,
 } from "./meter.schema";
-// Payment Intent
 export {
 	type PaymentIntentCancelRequest,
 	type PaymentIntentConfirmRequest,
@@ -325,7 +309,6 @@ export {
 	paymentIntentUpdateRequestSchema,
 } from "./payment-intent.schema";
 
-// Payment Method
 export {
 	type PaymentMethodAttachRequest,
 	type PaymentMethodCreateRequest,
@@ -344,7 +327,6 @@ export {
 	paymentMethodRetrieveRequestSchema,
 	paymentMethodUpdateRequestSchema,
 } from "./payment-method.schema";
-// Price
 export {
 	type PriceCreateRequest,
 	type PriceDeleteRequest,
@@ -363,7 +345,6 @@ export {
 	priceRetrieveSchema,
 	priceUpdateSchema,
 } from "./price.schema";
-// Price Tier
 export {
 	type PriceTierCreateRequest,
 	type PriceTierListResponse,
@@ -373,7 +354,6 @@ export {
 	priceTierResponseSchema,
 } from "./price-tier.schema";
 
-// Product
 export {
 	type DefaultPriceData,
 	defaultPriceDataSchema,
@@ -394,7 +374,6 @@ export {
 	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
 } from "./product.schema";
-// Refund
 export {
 	computeRefundableAmount,
 	type RefundCancelRequest,
@@ -411,7 +390,6 @@ export {
 	refundResponseSchema,
 	refundRetrieveRequestSchema,
 } from "./refund.schema";
-// Subscription
 export {
 	type SubscriptionCancelRequest,
 	type SubscriptionCancelResponse,
@@ -438,7 +416,6 @@ export {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "./subscription.schema";
-// Subscription Item
 export {
 	type SubscriptionItemCreateRequest,
 	type SubscriptionItemDeleteRequest,
@@ -457,7 +434,6 @@ export {
 	subscriptionItemsResponseSchema,
 	subscriptionItemUpdateSchema,
 } from "./subscription-item.schema";
-// Subscription Schedule
 export {
 	type SubscriptionScheduleCancelRequest,
 	type SubscriptionScheduleCreateRequest,
@@ -480,7 +456,6 @@ export {
 	subscriptionScheduleRetrieveSchema,
 	subscriptionScheduleUpdateSchema,
 } from "./subscription-schedule.schema";
-// Subscription Seat
 export {
 	type SubscriptionSeatAssignRequest,
 	type SubscriptionSeatListRequest,
@@ -491,7 +466,6 @@ export {
 	subscriptionSeatListSchema,
 	subscriptionSeatResponseSchema,
 } from "./subscription-seat.schema";
-// Transaction
 export {
 	type TransactionListRequest,
 	type TransactionListResponse,
@@ -503,7 +477,6 @@ export {
 	transactionRetrieveRequestSchema,
 } from "./transaction.schema";
 
-// Usage Record
 export {
 	type UsageRecordCreateRequest,
 	type UsageRecordListRequest,
@@ -516,7 +489,6 @@ export {
 	usageRecordResponseSchema,
 	usageRecordRetrieveSchema,
 } from "./usage-record.schema";
-// Webhook Endpoint
 export {
 	type WebhookEndpointCreateRequest,
 	type WebhookEndpointDeleteRequest,
@@ -535,7 +507,6 @@ export {
 	webhookEndpointRetrieveRequestSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "./webHook.schema";
-// Webhook Delivery
 export {
 	type WebhookDeliveryListRequest,
 	type WebhookDeliveryListResponse,

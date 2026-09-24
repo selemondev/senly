@@ -463,13 +463,8 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 		...options,
 		body: bodySchemaName ? z.any() : options.body,
 		query: getSchemaNameForValue(options.query) ? z.any() : options.query,
-		// Substituting `z.any()` erases the declared request schema from the
-		// endpoint, so a document generator walking the router can no longer see
-		// what the body actually is. Record the export NAME — never the schema
-		// object, which would pin the document to whatever the current module
-		// exports — under a namespaced key, so the generator can resolve it per
-		// API version through `getSchema(version, name)` and nothing that walks
-		// `metadata.openapi` sees a field it does not understand.
+		// `z.any()` hides the body from the OpenAPI generator, so record the export
+		// name (not the schema object) for it to resolve per version via `getSchema`.
 		metadata: bodySchemaName
 			? { ...options.metadata, senly: { bodySchemaName } }
 			: options.metadata,
@@ -697,12 +692,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 	} as const;
 };
 
-/**
- * The endpoint tree `createEndpointTree` builds: every built-in route keyed by
- * its namespace, with each leaf's own schemas and middleware chain. Named here,
- * at the module that owns the value, so consumers type against this contract
- * instead of reaching through `typeof createEndpointTree`.
- */
+/** The endpoint tree `createEndpointTree` builds, keyed by namespace. */
 export type SenlyEndpointTree = ReturnType<typeof createEndpointTree>;
 
 const flattenEndpoints = (
@@ -741,9 +731,8 @@ export const getEndpoints = <O extends SenlyOptions>(
 };
 
 /**
- * The exact flat endpoint map `router()` mounts: the built-in endpoint tree
- * plus the instance's plugin namespaces. Exposed so the OpenAPI generator
- * documents the same routes the router serves.
+ * The flat endpoint map `router()` mounts, built-ins plus plugin namespaces, so
+ * the OpenAPI generator documents exactly the routes the router serves.
  */
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
@@ -916,10 +905,8 @@ export function createPaymentEndpoint<
 			);
 
 			if (responseSchema && "parse" in (responseSchema as object)) {
-				// `ctx.json()` returns better-call's flagged wrapper
-				// ({ _flag: "json", body }); validate the PAYLOAD, not the envelope.
-				// Validating the wrapper made every route whose OpenAPI $ref resolves
-				// fail with a 500 on SUCCESS responses (found via Senly Studio).
+				// `ctx.json()` returns better-call's `{ _flag: "json", body }` wrapper;
+				// validate the payload, not the envelope.
 				const resultRecord = result as { _flag?: string; body?: unknown };
 				const payload =
 					resultRecord._flag === "json" && "body" in resultRecord

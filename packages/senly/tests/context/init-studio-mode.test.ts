@@ -1,8 +1,7 @@
 /**
  * Studio-mode boot contract: with `SENLY_STUDIO=1`, `init()` boots the context
  * (adapter, queues, endpoints) but must not start BullMQ workers or register
- * repeatable job schedulers — those belong to the host app's process, and a
- * Studio connector session must never duplicate them (spec section D, rule 3).
+ * repeatable job schedulers; those belong to the host app's process.
  */
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";

@@ -31,13 +31,9 @@ interface KyselyAdapterConfig {
 	transaction?: boolean | undefined;
 }
 
-// The dynamic-schema boundary. Kysely is generic over a *typed* database schema,
-// but Senly resolves models and fields at runtime and ships no generated DB type,
-// so these query builders are intentionally untyped over columns. The `any` is
-// quarantined into these four aliases (and `DynamicKyselyDatabase` below) instead
-// of being sprinkled across every helper signature; result rows are narrowed back
-// to model types via `asModel`. Removing it requires generating a Kysely schema —
-// a separate effort.
+// Dynamic-schema boundary: Senly resolves models at runtime and ships no generated
+// Kysely DB type, so `any` is quarantined in these aliases (and `DynamicKyselyDatabase`)
+// and result rows are narrowed back to model types via `asModel`.
 type AnyExpressionBuilder = ExpressionBuilder<any, any>;
 type AnySelectBuilder = SelectQueryBuilder<any, any, any>;
 type AnyUpdateBuilder = UpdateQueryBuilder<any, any, any, any>;
@@ -92,11 +88,8 @@ const buildExpression = (
 type FieldNameResolver = (opts: { model: string; field: string }) => string;
 
 /**
- * Apply RequiredWhere[] conditions to a SelectQueryBuilder.
- *
- * IMPORTANT: This must be called immediately after db.selectFrom(model)
- * BEFORE .select(), .selectAll(), .limit(), .offset(), .orderBy() etc.
- * This keeps the builder type consistent and avoids Kysely's union type error.
+ * Must be called immediately after db.selectFrom(model), before .select(), .limit(),
+ * .orderBy() etc., to keep the builder type consistent and avoid Kysely's union type error.
  */
 const applyWhereToSelect = (
 	query: AnySelectBuilder,
@@ -141,9 +134,6 @@ const applyWhereToSelect = (
 	return query;
 };
 
-/**
- * Apply RequiredWhere[] conditions to an UpdateQueryBuilder.
- */
 const applyWhereToUpdate = (
 	query: AnyUpdateBuilder,
 	model: string,
@@ -186,9 +176,6 @@ const applyWhereToUpdate = (
 	return query;
 };
 
-/**
- * Apply RequiredWhere[] conditions to a DeleteQueryBuilder.
- */
 const applyWhereToDelete = (
 	query: AnyDeleteBuilder,
 	model: string,
@@ -237,11 +224,7 @@ const bigintToNumber = (val: bigint): number => {
 		: Number(val);
 };
 
-// NOTE: Kysely is generic over a *typed* database schema, but Senly resolves
-// models and fields dynamically and ships no generated DB type. `Kysely<any>`
-// is therefore the deliberate dynamic-schema boundary for this adapter; the
-// result rows it produces are narrowed back to model types via `asModel`
-// below. (Removing it requires generating a Kysely schema — a separate effort.)
+// The deliberate dynamic-schema boundary; see the note on the `Any*Builder` aliases.
 type DynamicKyselyDatabase = Kysely<any>;
 
 export const kyselyAdapter = (
@@ -256,12 +239,8 @@ export const kyselyAdapter = (
 		return ({ schema }): CustomAdapter => {
 			const getFieldName = initGetFieldName({ schema });
 
-			// STRUCTURAL: the one explicit place a physical row is asserted to the
-			// caller's model type. The rows arriving here come out of `Kysely<any>`
-			// (see the dynamic-schema note above): Senly ships no generated Kysely
-			// database type, so there is no row type to name on the way in. `T` is
-			// inferred from each method's declared return type, which is what keeps
-			// the assertion honest.
+			// STRUCTURAL: the one place a row from `Kysely<any>` is asserted to the caller's
+			// model type; `T` is inferred from each method's declared return type.
 			const asModel = <T>(value: unknown): T => value as T;
 
 			return {
@@ -275,7 +254,6 @@ export const kyselyAdapter = (
 				},
 
 				async findOne({ model, where, select }) {
-					// Apply where FIRST, before select/selectAll
 					const filtered = applyWhereToSelect(
 						db.selectFrom(model),
 						model,
@@ -295,7 +273,6 @@ export const kyselyAdapter = (
 				},
 
 				async findMany({ model, where, limit, sortBy, offset }) {
-					// Apply where FIRST
 					let query = applyWhereToSelect(
 						db.selectFrom(model),
 						model,
@@ -326,11 +303,8 @@ export const kyselyAdapter = (
 
 				async update({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Dynamic-schema boundary: `model: M` (a union over every ModelName)
-						// makes Kysely resolve `.set()` against every table alias at once,
-						// blowing its overload-instantiation depth (TS2589). Widen the table
-						// to `string` and the builder to `AnyUpdateBuilder` so `.set()` stays
-						// shallow — columns are already untyped at this boundary (see note).
+						// Widen the table to `string`: a union `model` makes Kysely resolve
+						// `.set()` against every table at once and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),
@@ -344,11 +318,8 @@ export const kyselyAdapter = (
 
 				async updateMany({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Dynamic-schema boundary: `model: M` (a union over every ModelName)
-						// makes Kysely resolve `.set()` against every table alias at once,
-						// blowing its overload-instantiation depth (TS2589). Widen the table
-						// to `string` and the builder to `AnyUpdateBuilder` so `.set()` stays
-						// shallow — columns are already untyped at this boundary (see note).
+						// Widen the table to `string`: a union `model` makes Kysely resolve
+						// `.set()` against every table at once and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),

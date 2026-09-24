@@ -8,10 +8,8 @@ import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
 /**
- * Operations a payment provider may implement. Routing is capability-driven, not
- * provider-conditional: the engine asks "who can INITIATE_PUSH?" rather than
- * branching on a provider name. New providers advertise what they support; the
- * core never grows an `if`/`switch` per provider.
+ * Operations a payment provider may implement. Routing is capability-driven: the
+ * engine asks who can do something instead of branching on a provider name.
  */
 export enum ProviderCapability {
 	/** Initiate a customer-facing payment prompt (e.g. M-Pesa STK push). */
@@ -50,11 +48,8 @@ export interface ProviderReversalRequest {
 }
 
 /**
- * The synchronous acknowledgement of a reversal request. The authoritative
- * outcome (success/failure) arrives asynchronously at the provider result
- * callback; `originatorConversationId`/`conversationId` are persisted on the
- * refund so that async result can be correlated back to it. `accepted` reflects
- * only whether the provider accepted the request for processing.
+ * Synchronous acknowledgement of a reversal; the outcome arrives at the result
+ * callback, correlated via `originatorConversationId`/`conversationId`.
  */
 export interface NormalizedReversalAck {
 	accepted: boolean;
@@ -76,12 +71,7 @@ export interface NormalizedTransactionState {
 	raw: unknown;
 }
 
-/**
- * The provider contract. Implementations wrap a concrete provider (Daraja,
- * Stripe, …) and expose a normalized, capability-gated surface to the payment
- * engine. Methods for deferred capabilities (reverse, pull) are added behind
- * their `ProviderCapability` as those integrations land.
- */
+/** The provider contract: a normalized, capability-gated surface over a concrete provider. */
 export interface PaymentProvider {
 	/** Stable provider identifier, matching `payment_intents.payment_provider`. */
 	readonly id: ProviderId;
@@ -98,10 +88,8 @@ export interface PaymentProvider {
 		intent: PaymentIntentResponse,
 	): Promise<void>;
 	/**
-	 * Query the provider for the authoritative state of a transaction. Present
-	 * only on providers advertising `QUERY_STATUS`; used for lost-callback
-	 * recovery and reconciliation. Synchronous where the provider supports it
-	 * (e.g. M-Pesa STK Query).
+	 * Query the authoritative transaction state, for lost-callback recovery and
+	 * reconciliation. Present only on providers advertising `QUERY_STATUS`.
 	 */
 	queryStatus?(query: ProviderStatusQuery): Promise<NormalizedTransactionState>;
 	/**
@@ -112,12 +100,7 @@ export interface PaymentProvider {
 	reverse?(request: ProviderReversalRequest): Promise<NormalizedReversalAck>;
 }
 
-/**
- * Routes payment work to a registered provider by id, gated on capability.
- * Behaves like the portable-schema resolver: callers express intent, the
- * registry resolves the implementation that can satisfy it. No provider names
- * are hardcoded in the engine — providers register themselves.
- */
+/** Routes payment work to a registered provider by id, gated on capability. */
 export class ProviderRegistry {
 	private readonly providers = new Map<ProviderId, PaymentProvider>();
 
@@ -137,10 +120,7 @@ export class ProviderRegistry {
 		return [...this.providers.values()];
 	}
 
-	/**
-	 * Resolve a provider by id, or throw the same `PAYMENT_PROVIDER_NOT_SUPPORTED`
-	 * error the engine raised before the registry existed.
-	 */
+	/** Resolve a provider by id, or throw `PAYMENT_PROVIDER_NOT_SUPPORTED`. */
 	resolve(id: ProviderId): PaymentProvider {
 		const provider = this.providers.get(id);
 		if (!provider) {
