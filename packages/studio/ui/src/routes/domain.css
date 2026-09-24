@@ -124,7 +124,7 @@
  * Phone width: the search grows to fill its row and keeps the icon buttons
  * that act on it (refresh) beside it, so no control is left alone on a line;
  * only what cannot fit (a labelled primary action) wraps below, still at the
- * trailing edge. The filters share one row as full-size touch targets.
+ * trailing edge.
  */
 @media (max-width: 40rem) {
 	.domain-search {
@@ -132,16 +132,20 @@
 		contain-intrinsic-inline-size: 12rem;
 	}
 
+	/*
+	 * A filter never shrinks below its label's width: squeezed, the label
+	 * wraps and spills out of the trigger and its chevron falls out. Filters
+	 * grow to share a row as full-size touch targets, and one that no longer
+	 * fits wraps to the next row instead.
+	 */
 	.domain-filter {
-		flex: 1 1 0;
+		flex: 1 0 auto;
 		min-width: 0;
 	}
 
 	/*
-	 * A toolbar with a search beside its filter cannot split the row evenly:
-	 * the search's basis would squeeze the filter until its label wraps and
-	 * its chevron falls out. There the filter keeps its label's width, and the
-	 * search takes the rest on a basis that still fits beside it at 320px.
+	 * Beside a search the filter stays at its label's width and the search
+	 * takes the rest, on a basis that still fits beside it at 320px.
 	 */
 	.domain-list__tools:has(> .domain-search) > .domain-filter {
 		flex: none;
