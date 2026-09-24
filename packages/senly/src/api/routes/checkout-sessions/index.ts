@@ -2,7 +2,11 @@ import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import type { CheckoutSessionStatus } from "@senly/shared";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -814,6 +818,7 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 								type: "string",
 								format: "uuid",
 							},
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
@@ -823,6 +828,7 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 								type: "string",
 								format: "uuid",
 							},
+							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
@@ -1193,6 +1199,7 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 								type: "integer",
 								minimum: 1,
 							},
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
@@ -1202,6 +1209,7 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 								type: "integer",
 								minimum: 1,
 							},
+							description: endingBeforeDescription,
 						},
 					],
 					responses: {
