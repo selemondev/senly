@@ -16,10 +16,10 @@ describe("transactionQueryFromSearch", () => {
 		expect(
 			transactionQueryFromSearch({
 				limit: 50,
-				trail: [CURSOR],
-				ending_before: CURSOR,
+				page: 2,
+				starting_after: CURSOR,
 			}),
-		).toMatchObject({ limit: 50, endingBefore: CURSOR });
+		).toMatchObject({ limit: 50, startingAfter: CURSOR });
 	});
 
 	it("forwards the status, type and customer filters when set", () => {
@@ -46,7 +46,7 @@ describe("transactionQueryFromSearch", () => {
 });
 
 describe("transactionsSearchSchema", () => {
-	it("keeps the cursor, trail and filters a shared link carries", () => {
+	it("keeps the cursor, page and filters a shared link carries", () => {
 		expect(
 			transactionsSearchSchema.parse({
 				limit: "50",
@@ -54,7 +54,7 @@ describe("transactionsSearchSchema", () => {
 				type: "PAYMENT",
 				customer: CUSTOMER,
 				ending_before: CURSOR,
-				trail: CURSOR,
+				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
@@ -62,7 +62,7 @@ describe("transactionsSearchSchema", () => {
 			type: "PAYMENT",
 			customer: CUSTOMER,
 			ending_before: CURSOR,
-			trail: [CURSOR],
+			page: 3,
 		});
 	});
 
@@ -72,9 +72,9 @@ describe("transactionsSearchSchema", () => {
 				limit: "abc",
 				status: "WEIRD",
 				type: "BOGUS",
-				trail: 7,
+				page: "x",
 			}),
-		).toEqual({ limit: 25, trail: [] });
+		).toEqual({ limit: 25 });
 	});
 });
 
