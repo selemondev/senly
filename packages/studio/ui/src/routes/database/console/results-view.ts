@@ -50,10 +50,10 @@ const LEADING_EXPLAIN =
 /**
  * A text-format EXPLAIN, which the lane hands back as a rows statement of
  * postgres's own single `QUERY PLAN` column rather than as an error about a
- * shape the reader never asked for (run.ts:722-754). It carries no row cap by
- * decision — a plan's length is set by the query, not by a table's contents —
- * so the only thing that can stop one is the byte budget, and what it lost
- * are plan lines and not rows. Both signals are required: a reader's own
+ * shape the reader never asked for. It carries no row cap by decision — a
+ * plan's length is set by the query, not by a table's contents — so the only
+ * thing that can stop one is the byte budget, and what it lost are plan
+ * lines and not rows. Both signals are required: a reader's own
  * `select 1 as "QUERY PLAN"` is a rows page, and a `format json` plan arrives
  * as `kind: "explain"` and never reaches this grid.
  */
@@ -68,10 +68,10 @@ const isPlanText = (statement: StatementResult): boolean =>
  * expression has no `TableMeta` to look up. `null` says exactly that, and
  * the header then prints the name alone.
  *
- * It deliberately does not borrow the explorer's `"unknown"`
- * (routes/database/table.tsx:130): there the badge marks the rare column its
- * snapshot is missing, so it carries information. Here it would be on every
- * column of every result, which is how a reader learns to stop seeing it.
+ * It deliberately does not borrow the explorer's `"unknown"`: there the
+ * badge marks the rare column its snapshot is missing, so it carries
+ * information. Here it would be on every column of every result, which is
+ * how a reader learns to stop seeing it.
  *
  * The cost is the timestamp reformat and the numeric alignment, both of which
  * read `dataType`; everything `CellValueView` decides from the value — NULL,
