@@ -1,15 +1,8 @@
 /**
- * Slack Connect benefit plugin.
- *
- * The simplest integration Senly ships. When a `SLACK_CONNECT` benefit is
- * granted, the customer's email (already on the customer record) is invited to
- * a Slack channel via Slack Connect. Because the target is an email, there is
- * no OAuth, no token storage, and no HTTP endpoints — only lifecycle hooks and
- * BullMQ jobs, so a flaky Slack API can be retried without touching billing
- * correctness.
- *
- * SECURITY (owner directive): the `botToken` is config — never persisted, never
- * logged. No customer secrets are stored, so there is nothing to seal.
+ * Slack Connect benefit plugin: invites the customer's email to a Slack channel
+ * for a `SLACK_CONNECT` benefit. Because the target is an email there is no
+ * OAuth, token storage or HTTP endpoint; delivery runs in BullMQ jobs so a
+ * flaky Slack API can be retried without touching billing correctness.
  */
 
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
@@ -241,17 +234,10 @@ export const slack = (options: SlackPluginOptions) => {
 			}),
 
 			/**
-			 * Revoke a Slack Connect invite (best-effort).
-			 *
-			 * LIMITATION: Slack Connect shared-channel invites are not cleanly
-			 * revocable via the public Web API. Once accepted, the external user's
-			 * channel membership is managed by their own workspace admin, and there is
-			 * no stable `conversations.*` endpoint to rescind an outstanding invite by
-			 * `invite_id`. So this job is a no-op that logs a note that manual removal
-			 * (via the Slack admin UI) may be required. It NEVER throws — a revoke
-			 * that can't reach Slack must not wedge the queue. If Slack later exposes a
-			 * reliable rescind-by-invite endpoint, thread it through the client and
-			 * call it here for the not-yet-accepted case.
+			 * Best-effort no-op: Slack Connect invites cannot be rescinded through
+			 * the public Web API, and accepted memberships belong to the external
+			 * workspace admin, so this only logs that manual removal may be needed.
+			 * It never throws, so an unreachable Slack can't wedge the queue.
 			 */
 			revoke: defineSenlyJob<SlackJobPayload>({
 				handler: async (payload, jobCtx) => {

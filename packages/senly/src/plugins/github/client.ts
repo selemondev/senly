@@ -1,20 +1,11 @@
 /**
- * Injectable HTTP client for the GitHub REST API.
+ * Injectable HTTP client for the GitHub REST API. The transport is a plain
+ * `fetch` because GitHub rejects requests without a `User-Agent`, wants a
+ * different `Accept` for token exchange than for REST, and signals outcomes
+ * through raw status codes (201 invitation created vs 204 already a collaborator).
  *
- * Mirrors `plugins/discord/client.ts`: a factory that returns a bag of async
- * methods over an injectable transport so tests drive every branch (201 vs 204
- * on collaborator-add, non-2xx error bodies) without touching the network.
- *
- * GitHub has three transport requirements that a fixed-baseURL Bearer client
- * cannot express — a `User-Agent` header on EVERY request (GitHub rejects
- * requests without one), an `Accept` that differs between token exchange
- * (`application/json`) and the REST API (`application/vnd.github+json`), and raw
- * status-code semantics (201 "invitation created" vs 204 "already a
- * collaborator") — so the transport here is a plain injectable `fetch`,
- * defaulting to the platform `fetch`.
- *
- * SECURITY: OAuth tokens and the merchant token flow through this module but are
- * NEVER logged. Errors surface GitHub's status + (token-free) error body only.
+ * SECURITY: tokens are never logged; errors carry only GitHub's status and
+ * token-free error body.
  */
 import { githubErrors } from "./errors";
 import type {
