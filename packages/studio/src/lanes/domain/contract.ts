@@ -1,20 +1,13 @@
 /**
- * Wire contract for the domain lane: the Senly-object surface — overview
- * counters and the customer explorer (Phase 2), the money and webhook
- * surfaces (Phase 3) — as opposed to the raw table reads of the database
- * lane.
- *
- * Imported by BOTH the connector routes and the studio shell, so this module
- * stays free of node/browser APIs: zod schemas, inferred types and constants
- * only.
+ * Wire contract for the domain lane: Senly objects, as opposed to the database
+ * lane's raw tables. Imported by both the connector routes and the studio
+ * shell, so it holds zod schemas, inferred types and constants only.
  *
  * Two conventions hold across every payload here:
- * - Timestamps cross the wire as ISO 8601 strings. The SDK's own responses
- *   carry unix seconds; the lane converts once, at the edge, so the UI never
- *   has to guess a unit.
- * - Money crosses the wire as an integer in the currency's minor unit, always
- *   next to the `currency` it belongs to. Nothing is pre-formatted and nothing
- *   is scaled: a formatter needs both halves, and a float would lose cents.
+ * - Timestamps are ISO 8601 strings; the lane converts the SDK's unix seconds
+ *   once, at the edge, so the UI never guesses a unit.
+ * - Money is an integer in the currency's minor unit, always next to its
+ *   `currency`: a formatter needs both halves, and a float would lose cents.
  */
 import {
 	customerCreateSchema,
@@ -43,18 +36,11 @@ export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
 /** The window the overview's `…24h` counters look back over. */
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Page bounds every Phase 3 list shares — the same numbers as the
- * customers pair above, stated once for the surfaces that follow.
- */
+/** Page bounds the other domain lists share. */
 export const DOMAIN_LIST_LIMIT_DEFAULT = 25;
 export const DOMAIN_LIST_LIMIT_MAX = 100;
 
-/**
- * How many rows each related list on the Phase 3 detail surfaces carries:
- * the customer detail's own verdict — a detail is a summary, not a paged
- * explorer, and the dedicated list surfaces page.
- */
+/** How many rows each related list on the other detail surfaces carries. */
 export const DETAIL_RELATED_LIMIT = 10;
 
 /**
@@ -197,10 +183,8 @@ export const customerInvoiceSchema = z.object({
 export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
 
 /**
- * Status and kind enums for the Phase 3 surfaces. Each mirrors the labels
- * of the Postgres type its own comment names, kept as literals because
- * studio does not depend on `@senly/shared` — and these labels are exactly
- * what the columns store.
+ * Each enum mirrors the labels of the Postgres type its comment names, kept as
+ * literals because studio does not depend on `@senly/shared`.
  */
 
 /** `payment_intent_status`: an intent's lifecycle, terminal states included. */
@@ -242,9 +226,8 @@ export const deliveryTriggerSchema = z.enum(["SYSTEM", "MANUAL", "RETRY"]);
 export type DeliveryTrigger = z.infer<typeof deliveryTriggerSchema>;
 
 /**
- * A transaction on the customer detail's Transactions list — the money
- * half's one addition to the customer surface; the row links out to the
- * transaction detail for the ledger behind it.
+ * A transaction on the customer detail's Transactions list; the row links out
+ * to the transaction detail for the ledger behind it.
  */
 export const customerTransactionSchema = z.object({
 	id: z.string(),
@@ -286,28 +269,18 @@ export const customerIdSchema = z
 	);
 
 /**
- * The customer list's query.
+ * The customer list's query. The cursors and their semantics are the SDK's
+ * (Stripe's): ids sort DESCENDING over uuidv7, so the newest customer is first.
  *
- * The cursors are the SDK's, and so are their semantics, which are Stripe's:
- * the underlying `listCustomers` sorts by id DESCENDING over time-ordered
- * (uuidv7) ids, so the newest customer comes first.
+ * - `startingAfter: <last id on this page>` is the next page, the `limit` rows
+ *   older than the cursor. `hasMore` says older rows remain.
+ * - `endingBefore: <first id on this page>` is the previous page, the `limit`
+ *   rows immediately newer than the cursor, still newest first. `hasMore` says
+ *   newer rows remain.
  *
- * - `startingAfter: <last id on this page>` is the next page: the `limit`
- *   rows older than the cursor, newest first. `hasMore` says older rows
- *   remain beyond them.
- * - `endingBefore: <first id on this page>` is the previous page: the
- *   `limit` rows newer than the cursor that sit immediately before it,
- *   still newest first. `hasMore` says newer rows remain beyond them.
- *
- * The two cursors are mutually exclusive. Studio forwards the SDK's window
- * verbatim instead of running a second, disagreeing pagination model over
- * the same ids.
- *
- * `search` is one term matched as a case-insensitive substring of the email,
- * phone number, first name or last name — the four things a reader has in
- * hand when they are looking for a person. It is trimmed, and a term that is
- * nothing but whitespace is a caller error rather than a silent "match
- * everything".
+ * The two cursors are mutually exclusive. `search` is one trimmed term matched
+ * as a case-insensitive substring of the email, phone number, first or last
+ * name; a whitespace-only term is a caller error, not "match everything".
  */
 export const customerListQuerySchema = z
 	.object({
@@ -364,18 +337,10 @@ export const decodeCustomerListQuery = (
 };
 
 /**
- * What a create form may send.
- *
- * Derived from the SDK's own `customerCreateSchema`, never re-typed: the
- * callable this lane invokes parses that very schema, so a copy here would
- * only be somewhere for studio's idea of a valid customer to drift from the
- * instance's — accepting a phone number, name length or email the API then
- * refuses.
- *
- * `id` is dropped. The SDK lets an advanced caller pin the uuidv7 it will
- * store, which is a machine-to-machine affordance with no form field behind
- * it; a studio user who pinned one could collide with a row that already
- * exists.
+ * What a create form may send. Derived from the SDK's `customerCreateSchema`,
+ * never re-typed, so studio cannot accept a customer the API then refuses.
+ * `id` is dropped: pinning the stored uuid has no form field, and a pinned one
+ * could collide with an existing row.
  */
 export const customerCreateInputSchema = customerCreateSchema.omit({
 	id: true,
@@ -383,11 +348,9 @@ export const customerCreateInputSchema = customerCreateSchema.omit({
 export type CustomerCreateInput = z.infer<typeof customerCreateInputSchema>;
 
 /**
- * What an edit form may send: the SDK's mutable-field schema unchanged,
- * including its "at least one field must be provided" refinement and its
- * nullable `external_id` (null unlinks the customer from the external system).
- * Aliased rather than narrowed — the day the SDK tightens one of these rules,
- * the lane and the form follow it without an edit here.
+ * What an edit form may send: the SDK's schema unchanged, so the form follows
+ * any rule the SDK tightens. A null `external_id` unlinks the customer from
+ * the external system.
  */
 export const customerUpdateInputSchema = customerUpdateSchema;
 export type CustomerUpdateInput = z.infer<typeof customerUpdateInputSchema>;
@@ -403,17 +366,9 @@ export const customerDeletedSchema = z.object({
 });
 export type CustomerDeleted = z.infer<typeof customerDeletedSchema>;
 
-// ---------------------------------------------------------------------------
-// The Phase 3 surfaces: payment intents, transactions, events, webhook
-// endpoints and webhook deliveries. Same two wire conventions as everything
-// above; only the resources are new.
-// ---------------------------------------------------------------------------
-
 /**
- * The Phase 3 resources' public ids. Each is {@link customerIdSchema}'s
- * verdict for its own prefix: cursors and detail paths are matched against
- * the shape so a mistyped id is a caller error the lane names, rather than
- * a uuid parse failure deep in the driver that reads as "unreachable".
+ * The other resources' public ids, matched like {@link customerIdSchema} so a
+ * mistyped id is a caller error rather than a driver-side uuid parse failure.
  */
 export const paymentIntentIdSchema = z
 	.string()
@@ -467,10 +422,7 @@ export const paymentIntentSummarySchema = z.object({
 });
 export type PaymentIntentSummary = z.infer<typeof paymentIntentSummarySchema>;
 
-/**
- * What `GET …/payment-intents` answers. `hasMore` is the SDK's own
- * over-fetch-by-one verdict, as on every list in this module.
- */
+/** What `GET …/payment-intents` answers. */
 export const paymentIntentListSchema = z.object({
 	data: z.array(paymentIntentSummarySchema),
 	hasMore: z.boolean(),
@@ -496,10 +448,7 @@ export const transactionSummarySchema = z.object({
 });
 export type TransactionSummary = z.infer<typeof transactionSummarySchema>;
 
-/**
- * What `GET …/transactions` answers. `hasMore` is the SDK's own
- * over-fetch-by-one verdict, as on every list in this module.
- */
+/** What `GET …/transactions` answers. */
 export const transactionListSchema = z.object({
 	data: z.array(transactionSummarySchema),
 	hasMore: z.boolean(),
@@ -526,10 +475,7 @@ export const eventSummarySchema = z.object({
 });
 export type EventSummary = z.infer<typeof eventSummarySchema>;
 
-/**
- * What `GET …/events` answers. `hasMore` is the SDK's own over-fetch-by-one
- * verdict, as on every list in this module.
- */
+/** What `GET …/events` answers. */
 export const eventListSchema = z.object({
 	data: z.array(eventSummarySchema),
 	hasMore: z.boolean(),
@@ -553,10 +499,7 @@ export type WebhookEndpointSummary = z.infer<
 	typeof webhookEndpointSummarySchema
 >;
 
-/**
- * What `GET …/webhook-endpoints` answers. `hasMore` is the SDK's own
- * over-fetch-by-one verdict, as on every list in this module.
- */
+/** What `GET …/webhook-endpoints` answers. */
 export const webhookEndpointListSchema = z.object({
 	data: z.array(webhookEndpointSummarySchema),
 	hasMore: z.boolean(),
@@ -588,10 +531,7 @@ export const deliverySummarySchema = z.object({
 });
 export type DeliverySummary = z.infer<typeof deliverySummarySchema>;
 
-/**
- * What `GET …/webhook-deliveries` answers. `hasMore` is the SDK's own
- * over-fetch-by-one verdict, as on every list in this module.
- */
+/** What `GET …/webhook-deliveries` answers. */
 export const deliveryListSchema = z.object({
 	data: z.array(deliverySummarySchema),
 	hasMore: z.boolean(),
@@ -766,12 +706,9 @@ export const webhookDeliveryDetailSchema = z.object({
 export type WebhookDeliveryDetail = z.infer<typeof webhookDeliveryDetailSchema>;
 
 /**
- * The Phase 3 list queries. Each mirrors the customer pair: the same
- * `limit` bounds ({@link DOMAIN_LIST_LIMIT_DEFAULT} /
- * {@link DOMAIN_LIST_LIMIT_MAX}), the SDK's own cursors forwarded verbatim
- * under their snake_case wire names, the two cursors mutually exclusive,
- * and the SDK list's own filters — a filter studio sends is one the
- * instance's list method understands.
+ * The other list queries mirror {@link customerListQuerySchema}: the same
+ * cursors under their snake_case wire names, and only filters the instance's
+ * list method understands.
  */
 export const paymentIntentListQuerySchema = z
 	.object({
@@ -903,9 +840,6 @@ export const decodeTransactionListQuery = (
  * empty list, never an error. `objectType`/`objectId` narrow to one
  * object's history. Each is trimmed, and a whitespace-only term is a
  * caller error rather than a silent "match everything".
- *
- * The cursors read as on every other list: see
- * {@link customerListQuerySchema}.
  */
 export const eventListQuerySchema = z
 	.object({
@@ -1100,11 +1034,6 @@ export const decodeDeliveryListQuery = (
 	});
 };
 
-// ---------------------------------------------------------------------------
-// The catalog: products and the prices they own. Same two wire conventions
-// as everything above; only the resources are new.
-// ---------------------------------------------------------------------------
-
 /**
  * The catalog's public ids, each {@link customerIdSchema}'s verdict for its
  * own prefix.
@@ -1182,10 +1111,7 @@ export const productSummarySchema = z.object({
 });
 export type ProductSummary = z.infer<typeof productSummarySchema>;
 
-/**
- * What `GET …/products` answers. `hasMore` is the SDK's own over-fetch-by-one
- * verdict, as on every list in this module.
- */
+/** What `GET …/products` answers. */
 export const productListSchema = z.object({
 	data: z.array(productSummarySchema),
 	hasMore: z.boolean(),
@@ -1406,10 +1332,7 @@ export const priceListRowSchema = priceSummarySchema.extend({
 });
 export type PriceListRow = z.infer<typeof priceListRowSchema>;
 
-/**
- * What `GET …/prices` answers. `hasMore` is the SDK's own over-fetch-by-one
- * verdict, as on every list in this module.
- */
+/** What `GET …/prices` answers. */
 export const priceListSchema = z.object({
 	data: z.array(priceListRowSchema),
 	hasMore: z.boolean(),
@@ -1551,9 +1474,7 @@ export const priceCreateResultSchema = z.union([
 ]);
 export type PriceCreateResult = z.infer<typeof priceCreateResultSchema>;
 
-// ---------------------------------------------------------------------------
 // Discounts: the SDK's coupon and promotion code in one resource.
-// ---------------------------------------------------------------------------
 
 /** A discount's public id, {@link customerIdSchema}'s verdict for `di_`. */
 export const discountIdSchema = z
@@ -1634,10 +1555,7 @@ export const discountStateFrom = (
 	return "valid";
 };
 
-/**
- * What `GET …/discounts` answers. `hasMore` is the SDK's own over-fetch-by-one
- * verdict, as on every list in this module.
- */
+/** What `GET …/discounts` answers. */
 export const discountListSchema = z.object({
 	data: z.array(discountSummarySchema),
 	hasMore: z.boolean(),
