@@ -1,14 +1,7 @@
 /**
- * Built-in plugin factories. Import and pass via
- * `createSenly({ plugins: [discord({...}), ...] })`.
- *
- * Every plugin closes over its own credentials from the factory options
- * (never process env, except the env-driven cloudflare tunnel), so a single
- * Senly instance can host several isolated third-party apps.
- *
- * Values are bound locally and exported as declarations (not `export ... from`
- * re-exports): bun's bundler collapses re-export-only entry files into bare
- * stubs that reference nothing, producing a module whose exports don't exist.
+ * Values are bound locally and exported as declarations, not `export ... from`:
+ * bun's bundler collapses re-export-only entry files into stubs whose exports
+ * don't exist.
  */
 import { betterAuth } from "./better-auth";
 import { discord } from "./discord";

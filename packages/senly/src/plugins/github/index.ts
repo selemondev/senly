@@ -1,23 +1,11 @@
 /**
- * GitHub Repository benefit plugin.
+ * GitHub Repository benefit plugin: invites the customer as a collaborator for
+ * a `GITHUB_REPOSITORY` benefit. The GitHub API is flaky, so delivery runs in
+ * its own BullMQ jobs, never inside a DB transaction.
  *
- * Invites the customer as a repository collaborator when a `GITHUB_REPOSITORY`
- * benefit is granted. The GitHub API is flaky, so the side-effect runs in its
- * own BullMQ jobs — never inside a DB transaction — where it can be retried
- * without touching billing correctness.
- *
- * Identity goes through the shared OAuth primitives: the customer opens
- * `/github/connect?token=<portal token>`, approves on GitHub with an
- * HMAC-signed `state`, and the callback seals the access token (AES-256-GCM)
- * before storing the `benefit_oauth_link`. We only need the customer's login to
- * invite them, so `read:user` is the only scope. GitHub OAuth apps issue no
- * refresh token by default, so `refresh_token` is stored null.
- *
- * The invitation itself uses the MERCHANT's repo-admin token (`options.token`) —
- * config, never DB-persisted, never logged.
- *
- * SECURITY (owner directive): the customer's access token is sealed before any
- * write; no token or client secret is ever logged.
+ * The customer's OAuth token (scope `read:user`, only to learn their login) is
+ * sealed before any write; the invite itself uses the merchant's repo-admin
+ * token from config. No token or client secret is ever logged.
  */
 
 import { ApiError } from "@senly/errors";
@@ -151,11 +139,6 @@ export const github = (options: GithubPluginOptions) => {
 				},
 			),
 
-			/**
-			 * OAuth landing: verify the state, exchange the code, seal the access
-			 * token, store the link, re-drive pending deliveries, then send the
-			 * browser back to the portal.
-			 */
 			oauthCallback: createSenlyEndpoint(
 				"/github/oauth/callback",
 				{
