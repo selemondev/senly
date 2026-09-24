@@ -64,6 +64,10 @@ export type CursorPager = {
  * direction the page was read — newer rows beyond an `ending_before` page,
  * older rows beyond any other — and the other direction follows from the
  * cursor itself: a page read from a cursor has that cursor's row beyond it.
+ *
+ * Stepping back onto page 1 sends no cursor at all rather than
+ * `ending_before`: page 1 is always the live head of the list, so rows
+ * created while the reader was paging show up when they return to it.
  */
 export const cursorPager = (
 	search: CursorSearch,
@@ -88,11 +92,13 @@ export const cursorPager = (
 		to: offset + rows.length,
 		previous:
 			newer && first !== undefined
-				? {
-						ending_before: first.id,
-						starting_after: undefined,
-						page: index > 2 ? index - 1 : undefined,
-					}
+				? index > 2
+					? {
+							ending_before: first.id,
+							starting_after: undefined,
+							page: index - 1,
+						}
+					: firstPage
 				: null,
 		next:
 			older && last !== undefined
