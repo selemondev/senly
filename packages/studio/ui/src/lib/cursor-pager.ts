@@ -43,12 +43,6 @@ export const firstPage: CursorSearch = {
 	page: undefined,
 };
 
-/** Whether the search sits on the newest page with nothing to clear. */
-export const onFirstPage = (search: CursorSearch): boolean =>
-	search.starting_after === undefined &&
-	search.ending_before === undefined &&
-	search.page === undefined;
-
 export type CursorPager = {
 	/** 1-based position of the first and last row on screen. */
 	from: number;
