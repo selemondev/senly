@@ -24,6 +24,7 @@ import {
 	DETAIL_RELATED_LIMIT,
 	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
+	packageDimensionsSchema,
 	paymentIntentIdSchema,
 	productIdSchema,
 	transactionIdSchema,
@@ -54,6 +55,7 @@ import type {
 	PaymentIntentSummary,
 	PriceSummary,
 	ProductDetail,
+	ProductFull,
 	ProductList,
 	ProductListQuery,
 	ProductSummary,
@@ -1654,6 +1656,23 @@ export const readProducts = async (
 };
 
 /**
+ * The product's package dimensions, or null when the column holds another
+ * shape. The SDK validates the four numbers on write, but the column is
+ * jsonb and takes whatever a migration, a seed or raw SQL puts in it; one
+ * details-card field must not fail the whole page — and with it the prices
+ * and timeline read beside it — as a "version mismatch" the reader cannot
+ * act on. Null shows as "—", and the edit form then sends dimensions only
+ * when the reader fills them, so the stored value is never overwritten
+ * unasked.
+ */
+const packageDimensionsFrom = (
+	value: unknown,
+): ProductFull["packageDimensions"] => {
+	const parsed = packageDimensionsSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+};
+
+/**
  * One product with its prices and timeline.
  *
  * `findPricesByProduct` leaves archived prices out, so they come from the
@@ -1716,7 +1735,7 @@ export const readProductDetail = async (
 			images: product.images,
 			url: product.url,
 			shippable: product.shippable,
-			packageDimensions: product.package_dimensions,
+			packageDimensions: packageDimensionsFrom(product.package_dimensions),
 			tax: productRows[0]?.tax ?? null,
 			marketingFeatures: product.marketing_features ?? [],
 			metadata: product.metadata,
