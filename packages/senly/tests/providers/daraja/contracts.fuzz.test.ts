@@ -1,13 +1,8 @@
 /**
- * Phase 2.6 / finding F9 — fuzz the Daraja callback + amount parsers.
- *
- * The callback receivers accept attacker-influenced JSON (M-Pesa does not sign callbacks).
- * Robustness property: on ANY input a parser/normalizer either returns a well-formed value
- * or fails in a CONTROLLED way (a Zod validation error, or a deliberate provider validation
- * error) — never an UNCONTROLLED crash (a TypeError / RangeError / ReferenceError from,
- * e.g., reading a property off undefined or `Number()` blowing up). Structurally-valid but
- * adversarial values (non-numeric amounts, junk timestamps, huge strings) must not crash
- * the post-parse `Number()` / `String()` / date code either.
+ * Fuzz the Daraja callback and amount parsers, which accept attacker-influenced JSON
+ * (M-Pesa callbacks are unsigned). On ANY input a parser returns a well-formed value
+ * or fails in a controlled way (a validation error), never with an uncontrolled
+ * TypeError/RangeError/ReferenceError.
  */
 
 import fc from "fast-check";

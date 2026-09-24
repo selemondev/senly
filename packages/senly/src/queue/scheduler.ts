@@ -1,12 +1,6 @@
 import type { InternalQueues } from "../types/queues.interface";
 import { enqueueWebhookReconciliation } from "./queues/jobs";
-/**
- * Registers all recurring/repeatable jobs.
- * Call once after queue initialization.
- *
- * These are cron-like jobs that BullMQ manages —
- * they fire on schedule and enqueue work into the appropriate queue.
- */
+/** Registers the recurring BullMQ jobs; call once after queue initialization. */
 export const registerScheduledJobs = async (
 	queues: InternalQueues,
 ): Promise<void> => {

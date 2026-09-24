@@ -1,18 +1,7 @@
 /**
- * Integration coverage for the arrears email-link collection feature against a
- * real PostgreSQL database (the same `drizzleAdapter` -> `createInternalAdapter`
- * path the app uses). Money is KES MINOR units (integers). All timestamps on the
- * raw DB rows are `Date`s; on `InvoiceResponse` `due_date` is unix SECONDS.
- *
- * These tests double as regression guards for the four code-review fixes
- * (see HANDOFF.md "CODE-REVIEW FIXES"):
- *   #1 double-charge DB guard (partial unique `payment_intent_open_invoice_idx`)
- *   #2 re-anchor stale due_date at finalize (never born-overdue)
- *   #3 findInvoicesForDunning ordering + DB limit (no earliest-due starvation)
- *
- *   node --import tsx --test src/core/payments/arrears-collection.integration.test.ts
- *
- * Skips automatically when Docker is unavailable.
+ * Arrears email-link collection against real PostgreSQL. Money is KES minor units;
+ * raw DB timestamps are `Date`s, while `InvoiceResponse.due_date` is unix SECONDS.
+ * Skips when Docker is unavailable.
  */
 
 import assert from "node:assert/strict";
@@ -500,14 +489,8 @@ describe(
 			);
 		});
 
-		//
-		// The reminder branch of handleInvoiceDunningSweep needs only baseURL + a
-		// capturing logger + a fake queues.email.add — no Redis/BullMQ. The
-		// UNCOLLECTIBLE branch additionally routes through atomicStateChange +
-		// runWorkerResourceTransitionEffects (runtime event emission, webhook
-		// post-commit, audit) which require a fully-wired PaymentContext; that is
-		// disproportionately heavy to fake, so the terminal transition is covered at
-		// the adapter level (test 6) and only the reminder path is driven here.
+		// Drives only the reminder branch: the UNCOLLECTIBLE branch needs a fully wired
+		// PaymentContext, so the terminal transition is covered at the adapter level.
 		it("enqueues a reminder for a due invoice and advances the idempotency marker", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
