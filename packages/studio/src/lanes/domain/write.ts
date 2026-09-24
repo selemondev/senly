@@ -487,8 +487,10 @@ const partial = (
  * Create a price (spec Ruling 4). A graduated or volume price is created
  * inactive and only activated once its tier table is in, so no price is
  * ever live without the tiers that give it an amount. If the tiers fail,
- * the half-made price is archived and the tier verdict is the answer; a
- * failure after that leaves a valid price behind and answers `partial`.
+ * the half-made price is archived and the tier verdict is the answer, with
+ * a sentence saying what became of the price: it exists, archived, so the
+ * caller must not read the failure as "nothing was saved". A failure after
+ * that leaves a valid price behind and answers `partial`.
  *
  * The summary is the last price callable's own answer rather than a
  * re-read: nothing between that answer and this return changes the price
@@ -534,7 +536,12 @@ export const createPrice = async (
 					() => true,
 					() => false,
 				);
-			if (archived) throw failure;
+			if (archived) {
+				throw new StudioDomainError(
+					failure.code,
+					`${withoutStop(failure.message)}. The new price was archived, so nothing is live.`,
+				);
+			}
 			throw new StudioDomainError(
 				failure.code,
 				`${withoutStop(failure.message)}. The half-created price ${priceId} could not be archived; archive it from its page.`,
