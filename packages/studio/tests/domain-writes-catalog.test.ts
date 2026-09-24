@@ -1,5 +1,5 @@
 /**
- * The catalog's product and price writes.
+ * The catalog's product, price and discount writes.
  *
  * The pure half pins the lane's own edges — what it refuses before the
  * callable, what it hands the callable, how it words the callable's verdicts,
@@ -8,7 +8,8 @@
  * because what it asserts is the SDK behaviour studio's catalog surface is
  * built on: that a studio write is evented and audited like an api write,
  * that archiving cascades to the prices, that delete is refused while a
- * price is live, and that a tier table the api refuses leaves no live price.
+ * price is live, that a tier table the api refuses leaves no live price, and
+ * that a discount's targets land in its junction rows.
  */
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
@@ -29,10 +30,13 @@ import {
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	archivePrice,
+	createDiscount,
 	createPrice,
 	createProduct,
+	deleteDiscount,
 	deleteProduct,
 	setProductActive,
+	updateDiscount,
 	updatePrice,
 	updateProduct,
 } from "../src/lanes/domain/write";
@@ -43,6 +47,7 @@ import type {
 
 const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000001";
 const PRICE_ID = "price_0199a0a0-0000-7000-8000-000000000002";
+const DISCOUNT_ID = "di_0199a0a0-0000-7000-8000-000000000003";
 
 /** A product as the callable answers it: snake_case, unix seconds. */
 const sdkProduct = {
@@ -108,6 +113,48 @@ const graduatedInput = {
 	],
 };
 
+/** A discount as the callable answers it: snake_case, unix seconds. */
+const sdkDiscount = {
+	id: DISCOUNT_ID,
+	object: "discount",
+	code: "LAUNCH20",
+	name: "Launch",
+	description: null,
+	type: "PERCENTAGE",
+	value: 20,
+	minimum_amount: 0,
+	maximum_discount_amount: 0,
+	max_uses: null,
+	max_uses_per_customer: 1,
+	times_redeemed: 0,
+	duration: "ONCE",
+	duration_in_months: null,
+	starts_at: null,
+	expires_at: null,
+	applies_to_all_products: false,
+	applies_to_all_prices: false,
+	applies_to_all_customers: true,
+	first_time_customer_only: false,
+	active: true,
+	valid: true,
+	metadata: {},
+	created_at: 1_700_000_000,
+	updated_at: null,
+};
+
+const discountInput = {
+	code: "LAUNCH20",
+	name: "Launch",
+	type: "PERCENTAGE",
+	value: 20,
+	minimum_amount: 0,
+	maximum_discount_amount: 0,
+	product_ids: [PRODUCT_ID],
+};
+
+/** The clock a discount's state is read against in the pure cases. */
+const NOW = new Date(1_700_000_100 * 1000);
+
 /** An `ApiError` as the SDK throws it, wrapped one link deep. */
 const apiError = (statusCode: number, message: string): Error =>
 	Object.assign(new Error(message), {
@@ -142,6 +189,7 @@ const recorder = (answer: DomainWriteCallable) => {
 			archive: refuse,
 			tiers: { create: refuse },
 		},
+		discounts: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls };
 };
@@ -186,8 +234,37 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			archive: record("prices.archive"),
 			tiers: { create: record("prices.tiers.create") },
 		},
+		discounts: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
+};
+
+/** A callable tree whose discount callables answer `answer` and record. */
+const discountRecorder = (answer: DomainWriteCallable) => {
+	const calls: Array<{ op: string; context: unknown }> = [];
+	const record =
+		(op: string): DomainWriteCallable =>
+		async (context) => {
+			calls.push({ op, context });
+			return answer(context);
+		};
+	const api: DomainWriteCallables = {
+		customers: { create: refuse, update: refuse, delete: refuse },
+		webhookDeliveries: { replay: refuse },
+		products: { create: refuse, update: refuse, delete: refuse },
+		prices: {
+			create: refuse,
+			update: refuse,
+			archive: refuse,
+			tiers: { create: refuse },
+		},
+		discounts: {
+			create: record("create"),
+			update: record("update"),
+			delete: record("delete"),
+		},
+	};
+	return { api, calls };
 };
 
 /** The body the recorded call for `op` carried. */
@@ -521,6 +598,174 @@ describe("catalog price writes without an instance", () => {
 	});
 });
 
+describe("catalog discount writes without an instance", () => {
+	it("creates a discount with the SDK's defaults filled in", async () => {
+		const { api, calls } = discountRecorder(async () => sdkDiscount);
+
+		const created = await createDiscount(api, discountInput, NOW);
+
+		expect(calls).toEqual([
+			{
+				op: "create",
+				context: {
+					body: {
+						...discountInput,
+						max_uses_per_customer: 1,
+						duration: "ONCE",
+						applies_to_all_products: false,
+						applies_to_all_prices: false,
+						applies_to_all_customers: true,
+						first_time_customer_only: false,
+					},
+				},
+			},
+		]);
+		expect(created).toMatchObject({
+			id: DISCOUNT_ID,
+			code: "LAUNCH20",
+			type: "PERCENTAGE",
+			value: 20,
+			state: "valid",
+			createdAt: new Date(1_700_000_000 * 1000).toISOString(),
+		});
+	});
+
+	it("refuses a percentage over 100 before the callable runs", async () => {
+		const { api, calls } = discountRecorder(async () => sdkDiscount);
+
+		const error = await rejection(
+			createDiscount(api, { ...discountInput, value: 150 }, NOW),
+		);
+
+		expect(error.code).toBe("invalid_input");
+		expect(error.message).toMatch(/between 1 and 100/);
+		expect(calls).toEqual([]);
+	});
+
+	it("reports a taken code as the payload's fault, in the api's words", async () => {
+		const sentence = "A discount with code 'LAUNCH20' already exists";
+		const { api } = discountRecorder(async () => {
+			throw apiError(409, sentence);
+		});
+
+		const error = await rejection(createDiscount(api, discountInput, NOW));
+
+		expect(error.code).toBe("invalid_input");
+		expect(error.message).toBe(sentence);
+	});
+
+	it("reports a missing target on create as the payload's fault", async () => {
+		// Nothing addresses the discount yet: a 404 is a product, price or
+		// customer the payload named.
+		const sentence = `Product '${PRODUCT_ID}' not found`;
+		const { api } = discountRecorder(async () => {
+			throw apiError(404, sentence);
+		});
+
+		const error = await rejection(createDiscount(api, discountInput, NOW));
+
+		expect(error.code).toBe("invalid_input");
+		expect(error.message).toBe(sentence);
+	});
+
+	it("sends an update only the four fields the api lets a discount change", async () => {
+		const { api, calls } = discountRecorder(async () => ({
+			...sdkDiscount,
+			active: false,
+		}));
+
+		const updated = await updateDiscount(
+			api,
+			DISCOUNT_ID,
+			{
+				name: "Launch week",
+				description: null,
+				active: false,
+				metadata: { channel: "email" },
+				code: "LAUNCH50",
+				type: "FIXED_AMOUNT",
+				value: 50,
+				duration: "FOREVER",
+			},
+			NOW,
+		);
+
+		expect(calls).toEqual([
+			{
+				op: "update",
+				context: {
+					params: { id: DISCOUNT_ID },
+					body: {
+						name: "Launch week",
+						description: null,
+						active: false,
+						metadata: { channel: "email" },
+					},
+				},
+			},
+		]);
+		expect(updated).toMatchObject({ active: false, state: "inactive" });
+	});
+
+	it("refuses an update that changes nothing the api lets change", async () => {
+		const { api, calls } = discountRecorder(async () => sdkDiscount);
+
+		const error = await rejection(
+			updateDiscount(api, DISCOUNT_ID, { code: "LAUNCH50" }, NOW),
+		);
+
+		expect(error.code).toBe("invalid_input");
+		expect(calls).toEqual([]);
+	});
+
+	it("deletes through the callable and answers the trimmed wire shape", async () => {
+		const { api, calls } = discountRecorder(async () => ({
+			id: DISCOUNT_ID,
+			object: "discount",
+			deleted: true,
+		}));
+
+		expect(await deleteDiscount(api, DISCOUNT_ID)).toEqual({
+			id: DISCOUNT_ID,
+			deleted: true,
+		});
+		expect(calls).toEqual([
+			{ op: "delete", context: { params: { id: DISCOUNT_ID } } },
+		]);
+	});
+
+	it("names the discount, not a customer, when the id resolves to nothing", async () => {
+		const sentence = `No discount found with id: '${DISCOUNT_ID}'`;
+		const { api } = discountRecorder(async () => {
+			throw apiError(404, sentence);
+		});
+
+		for (const pending of [
+			updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
+			deleteDiscount(api, DISCOUNT_ID),
+		]) {
+			const error = await rejection(pending);
+			expect(error.code).toBe("unknown_discount");
+			expect(error.message).toBe(sentence);
+		}
+	});
+
+	it("refuses to put an answer that is not a discount on the wire", async () => {
+		const { api } = discountRecorder(async () => ({
+			object: "list",
+			data: [],
+		}));
+
+		for (const pending of [
+			createDiscount(api, discountInput, NOW),
+			updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
+			deleteDiscount(api, DISCOUNT_ID),
+		]) {
+			expect((await rejection(pending)).code).toBe("write_failed");
+		}
+	});
+});
+
 const writeSkip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 describe.skipIf(writeSkip !== null)(
@@ -752,6 +997,111 @@ describe.skipIf(writeSkip !== null)(
 			expect(again.message).toBe(
 				`Price '${result.price.id}' is already archived`,
 			);
+		});
+
+		it("creates a discount with its product targets, evented like an api write", async () => {
+			const product = await createProduct(senly.$api, { name: "Workshop" });
+
+			const created = await createDiscount(
+				senly.$api,
+				{
+					code: "D3LAUNCH",
+					type: "PERCENTAGE",
+					value: 20,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					product_ids: [product.id],
+				},
+				new Date(),
+			);
+			expect(created).toMatchObject({
+				id: expect.stringMatching(/^di_[0-9a-f-]{36}$/i),
+				code: "D3LAUNCH",
+				type: "PERCENTAGE",
+				value: 20,
+				state: "valid",
+			});
+
+			const events = await kit.pool.query<{ type: string }>(
+				`select "type" from "events" where "object_id" = $1`,
+				[rowId(created.id)],
+			);
+			expect(events.rows.map((row) => row.type)).toEqual(["discount.created"]);
+
+			const targets = await kit.pool.query<{ product_id: string }>(
+				`select "product_id" from "discount_products" where "discount_id" = $1`,
+				[rowId(created.id)],
+			);
+			expect(targets.rows).toEqual([{ product_id: rowId(product.id) }]);
+		});
+
+		it("refuses a taken code and a missing product in the api's words", async () => {
+			const draft = {
+				code: "D3TAKEN",
+				value: 500,
+				minimum_amount: 0,
+				maximum_discount_amount: 0,
+			};
+			await createDiscount(senly.$api, draft, new Date());
+
+			const taken = await rejection(
+				createDiscount(senly.$api, draft, new Date()),
+			);
+			expect(taken.code).toBe("invalid_input");
+			expect(taken.message).toBe(
+				"A discount with code 'D3TAKEN' already exists",
+			);
+
+			const missing = await rejection(
+				createDiscount(
+					senly.$api,
+					{ ...draft, code: "D3MISSING", product_ids: [PRODUCT_ID] },
+					new Date(),
+				),
+			);
+			expect(missing.code).toBe("invalid_input");
+			expect(missing.message).toBe(`Product '${PRODUCT_ID}' not found`);
+		});
+
+		it("switches a discount off, deletes it, then names it unknown", async () => {
+			const product = await createProduct(senly.$api, { name: "Seasonal" });
+			const created = await createDiscount(
+				senly.$api,
+				{
+					code: "D3SEASON",
+					value: 1_000,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					product_ids: [product.id],
+				},
+				new Date(),
+			);
+
+			const updated = await updateDiscount(
+				senly.$api,
+				created.id,
+				{ name: "Season sale", active: false },
+				new Date(),
+			);
+			expect(updated).toMatchObject({
+				name: "Season sale",
+				active: false,
+				state: "inactive",
+			});
+
+			expect(await deleteDiscount(senly.$api, created.id)).toEqual({
+				id: created.id,
+				deleted: true,
+			});
+			const targets = await kit.pool.query(
+				`select 1 from "discount_products" where "discount_id" = $1`,
+				[rowId(created.id)],
+			);
+			expect(targets.rows).toEqual([]);
+
+			const again = await rejection(deleteDiscount(senly.$api, created.id));
+			expect(again.code).toBe("unknown_discount");
+			expect(again.message).toBe(`No discount found with id: '${created.id}'`);
 		});
 	},
 );

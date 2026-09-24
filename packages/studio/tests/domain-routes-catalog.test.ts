@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 /**
- * The catalog's product, price and meter routes: which op and lane method
- * each path and verb resolve to, and the 404/405 split the connector owes a
- * caller.
+ * The catalog's product, price, meter and discount routes: which op and lane
+ * method each path and verb resolve to, and the 404/405 split the connector
+ * owes a caller.
  *
  * `matchDomainRoute` is pure and each route answers its own malformed query,
  * so a lane whose methods only record their calls is enough. Two routes share
@@ -22,10 +22,15 @@ import type {
 	DomainWriteCallables,
 } from "../src/lanes/domain";
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain/contract";
-import type { SdkPrice, SdkProduct } from "../src/lanes/domain/read";
+import type {
+	SdkDiscount,
+	SdkPrice,
+	SdkProduct,
+} from "../src/lanes/domain/read";
 
 const PRODUCT_ID = "prod_00000000-0000-4000-8000-000000007000";
 const PRICE_ID = "price_00000000-0000-4000-8000-000000007100";
+const DISCOUNT_ID = "di_00000000-0000-4000-8000-000000007200";
 
 type Recorded = { method: string; args: unknown[] };
 
@@ -56,6 +61,11 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		updatePrice: record("updatePrice"),
 		archivePrice: record("archivePrice"),
 		listMeters: record("listMeters"),
+		listDiscounts: record("listDiscounts"),
+		getDiscount: record("getDiscount"),
+		createDiscount: record("createDiscount"),
+		updateDiscount: record("updateDiscount"),
+		deleteDiscount: record("deleteDiscount"),
 	} as unknown as DomainLane;
 	return { lane, calls };
 };
@@ -428,6 +438,7 @@ describe("studio domain price update", () => {
 				archive: unexpected,
 				tiers: { create: unexpected },
 			},
+			discounts: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
@@ -518,5 +529,254 @@ describe("studio domain price update", () => {
 			expect(reads, label).toHaveLength(0);
 			expect(writes, label).toHaveLength(0);
 		}
+	});
+});
+
+describe("studio domain catalog discount routes", () => {
+	it("resolves every discount path and verb to its op and lane method", async () => {
+		const body = { active: false };
+		const cases: Array<{
+			path: string;
+			method: string;
+			op: string;
+			status: number;
+			call: Recorded;
+		}> = [
+			{
+				path: "/discounts",
+				method: "GET",
+				op: "discounts.list",
+				status: 200,
+				call: { method: "listDiscounts", args: [{ limit: 25 }] },
+			},
+			{
+				path: `/discounts/${DISCOUNT_ID}`,
+				method: "GET",
+				op: "discounts.get",
+				status: 200,
+				call: { method: "getDiscount", args: [DISCOUNT_ID] },
+			},
+			{
+				path: "/discounts",
+				method: "POST",
+				op: "discounts.create",
+				// What `POST /discounts` answers: studio and the api agree.
+				status: 201,
+				call: { method: "createDiscount", args: [body] },
+			},
+			{
+				path: `/discounts/${DISCOUNT_ID}`,
+				method: "PUT",
+				op: "discounts.update",
+				status: 200,
+				call: { method: "updateDiscount", args: [DISCOUNT_ID, body] },
+			},
+			{
+				path: `/discounts/${DISCOUNT_ID}`,
+				method: "DELETE",
+				op: "discounts.delete",
+				status: 200,
+				call: { method: "deleteDiscount", args: [DISCOUNT_ID] },
+			},
+		];
+
+		for (const { path, method, op, status, call } of cases) {
+			const { lane, calls } = recordingLane();
+			const url = domainUrl(path);
+			const match = matchDomainRoute(domainRoutes(lane), url, method);
+			if (!match.ok) throw new Error(`expected ${method} ${path} to match`);
+			expect(match.route.op, `${method} ${path}`).toBe(op);
+
+			const result = await match.route.handle(url, body);
+
+			expect(result, `${method} ${path}`).toEqual({
+				status,
+				body: { recorded: call.method },
+			});
+			expect(calls, `${method} ${path}`).toEqual([call]);
+		}
+	});
+
+	it("answers a verb a discount path lacks with its allow list", () => {
+		const routes = domainRoutes(recordingLane().lane);
+		// Studio's update stays PUT like its siblings, whatever verb the api's
+		// own route takes: a PATCH here is a 405, not a second way in.
+		const detail = matchDomainRoute(
+			routes,
+			domainUrl(`/discounts/${DISCOUNT_ID}`),
+			"PATCH",
+		);
+		if (detail.ok || detail.reason !== "method_not_allowed") {
+			throw new Error("expected PATCH on a discount to be a 405");
+		}
+		expect([...detail.allow].sort()).toEqual(["DELETE", "GET", "PUT"]);
+		expect(matchDomainRoute(routes, domainUrl("/discounts"), "DELETE")).toEqual(
+			{ ok: false, reason: "method_not_allowed", allow: ["GET", "POST"] },
+		);
+	});
+
+	it("answers a discount action as an unknown route: discounts have none", () => {
+		const routes = domainRoutes(recordingLane().lane);
+		for (const path of [
+			`/discounts/${DISCOUNT_ID}/archive`,
+			`/discounts/${DISCOUNT_ID}/redemptions`,
+		]) {
+			expect(matchDomainRoute(routes, domainUrl(path), "POST"), path).toEqual({
+				ok: false,
+				reason: "unknown_route",
+			});
+		}
+	});
+
+	it("passes the discount list's own query through, and refuses a bad one first", async () => {
+		const { lane, calls } = recordingLane();
+		const routes = domainRoutes(lane);
+		const list = (query: string) => {
+			const url = domainUrl(`/discounts?${query}`);
+			const match = matchDomainRoute(routes, url, "GET");
+			if (!match.ok) throw new Error("expected the discount list to match");
+			return match.route.handle(url);
+		};
+
+		expect(
+			await list(`code=LAUNCH&active=true&starting_after=${DISCOUNT_ID}`),
+		).toMatchObject({ status: 200 });
+		expect(calls).toEqual([
+			{
+				method: "listDiscounts",
+				args: [
+					{
+						limit: 25,
+						code: "LAUNCH",
+						active: true,
+						startingAfter: DISCOUNT_ID,
+					},
+				],
+			},
+		]);
+
+		const refused = await list(`starting_after=${PRICE_ID}`);
+		expect(refused.status).toBe(400);
+		expect(refused.body).toMatchObject({ code: "invalid_query" });
+		// The decode failed first: the lane was never asked to read.
+		expect(calls).toHaveLength(1);
+	});
+});
+
+describe("studio domain discount state on the lane's clock", () => {
+	/**
+	 * Far enough ahead that the real clock reads the code as live: only the
+	 * lane's injected clock, one second past it, can call it expired.
+	 */
+	const EXPIRES_AT = 4_000_000_000;
+	const LATER = new Date((EXPIRES_AT + 1) * 1000);
+
+	const sdkDiscount: SdkDiscount = {
+		id: DISCOUNT_ID,
+		code: "LAUNCH20",
+		name: "Launch",
+		description: null,
+		type: "PERCENTAGE",
+		value: 20,
+		minimum_amount: 0,
+		maximum_discount_amount: 0,
+		max_uses: null,
+		max_uses_per_customer: 1,
+		times_redeemed: 0,
+		duration: "ONCE",
+		duration_in_months: null,
+		starts_at: null,
+		expires_at: EXPIRES_AT,
+		applies_to_all_products: true,
+		applies_to_all_prices: true,
+		applies_to_all_customers: true,
+		first_time_customer_only: false,
+		active: true,
+		metadata: {},
+		created_at: 1_700_000_000,
+		updated_at: null,
+	};
+
+	/**
+	 * A lane over a context holding one discount with no targets and a
+	 * callable tree whose discount writes answer it, on a clock that reads
+	 * {@link LATER}.
+	 */
+	const laneAt = () => {
+		const unexpected = async (): Promise<never> => {
+			throw new Error("no such write under test here");
+		};
+		const empty = async () => ({ data: [], has_more: false });
+		const none = async () => [];
+		const api: DomainWriteCallables = {
+			customers: { create: unexpected, update: unexpected, delete: unexpected },
+			webhookDeliveries: { replay: unexpected },
+			products: { create: unexpected, update: unexpected, delete: unexpected },
+			prices: {
+				create: unexpected,
+				update: unexpected,
+				archive: unexpected,
+				tiers: { create: unexpected },
+			},
+			discounts: {
+				create: async () => sdkDiscount,
+				update: async () => sdkDiscount,
+				delete: unexpected,
+			},
+		};
+		// SAFETY: the discount reads call these finders and nothing else.
+		const ctx = {
+			internalAdapter: {
+				listDiscounts: async () => ({ data: [sdkDiscount], has_more: false }),
+				findDiscountById: async () => sdkDiscount,
+				findDiscountProductIds: none,
+				findDiscountPriceIds: none,
+				findDiscountCustomerIds: none,
+				listDiscountRedemptions: empty,
+				listEvents: empty,
+			},
+		} as unknown as DomainContext;
+		const lane = createDomainLane({
+			ctxPromise: Promise.resolve(ctx),
+			api,
+			now: () => LATER,
+		});
+		return async (method: string, path: string, body?: unknown) => {
+			const url = domainUrl(path);
+			const match = matchDomainRoute(domainRoutes(lane), url, method);
+			if (!match.ok) throw new Error(`expected ${method} ${path} to match`);
+			return match.route.handle(url, body);
+		};
+	};
+
+	it("decides every discount answer's state on the injected clock", async () => {
+		const request = laneAt();
+
+		expect(await request("GET", "/discounts")).toMatchObject({
+			status: 200,
+			body: { data: [{ id: DISCOUNT_ID, state: "expired" }] },
+		});
+		expect(await request("GET", `/discounts/${DISCOUNT_ID}`)).toMatchObject({
+			status: 200,
+			body: { discount: { id: DISCOUNT_ID, state: "expired" } },
+		});
+		expect(
+			await request("POST", "/discounts", {
+				code: "LAUNCH20",
+				type: "PERCENTAGE",
+				value: 20,
+				minimum_amount: 0,
+				maximum_discount_amount: 0,
+			}),
+		).toMatchObject({
+			status: 201,
+			body: { id: DISCOUNT_ID, state: "expired" },
+		});
+		expect(
+			await request("PUT", `/discounts/${DISCOUNT_ID}`, { name: "Later" }),
+		).toMatchObject({
+			status: 200,
+			body: { id: DISCOUNT_ID, state: "expired" },
+		});
 	});
 });

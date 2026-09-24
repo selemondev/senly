@@ -53,11 +53,11 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import {
+	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
-import { confirmationMatches } from "../customers/write-form";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
 import {
@@ -835,11 +835,7 @@ export const ProductArchiveDialog = ({
 	);
 };
 
-/**
- * Delete has no undo here, so it is gated on transcription: the reader types
- * the product's name before the button becomes pressable. Trimmed and
- * case-folded — deliberate, not fussy.
- */
+/** A product is confirmed by its name. */
 export const ProductDeleteDialog = ({
 	product,
 	open,
@@ -853,9 +849,6 @@ export const ProductDeleteDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const remove = useDeleteProduct(client);
-	const [typed, setTyped] = useState("");
-	const target = deleteConfirmationTarget(product);
-	const confirmed = confirmationMatches(typed, target);
 
 	const submit = (): void => {
 		remove.mutate(product.id, {
@@ -868,48 +861,15 @@ export const ProductDeleteDialog = ({
 	};
 
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write">
-				<AlertDialogHeader>
-					<AlertDialogTitle>Delete this product?</AlertDialogTitle>
-					<AlertDialogDescription>
-						{`Deleting ${product.name} marks it deleted on this instance and removes it from the product list.`}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<Field name="confirmation">
-					<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
-					<FieldControl
-						value={typed}
-						disabled={remove.isPending}
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event: ChangeEvent<HTMLInputElement>) =>
-							setTyped(event.target.value)
-						}
-					/>
-				</Field>
-				<AlertDialogFooter>
-					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</AlertDialogClose>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={!confirmed || remove.isPending}
-						aria-busy={remove.isPending}
-						onClick={submit}
-					>
-						{remove.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
-						Delete product
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<ConfirmDeleteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Delete this product?"
+			description={`Deleting ${product.name} marks it deleted on this instance and removes it from the product list.`}
+			target={deleteConfirmationTarget(product)}
+			action="Delete product"
+			pending={remove.isPending}
+			onDelete={submit}
+		/>
 	);
 };

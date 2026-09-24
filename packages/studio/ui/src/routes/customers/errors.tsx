@@ -7,6 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { DomainErrorCode } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
+import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
@@ -87,6 +88,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 			return (
 				<Link to="/prices" search={initialPricesSearch} className={LINK_CLASS}>
 					Back to prices
+				</Link>
+			);
+		case "unknown_discount":
+			return (
+				<Link
+					to="/discounts"
+					search={initialDiscountsSearch}
+					className={LINK_CLASS}
+				>
+					Back to discounts
 				</Link>
 			);
 		default:

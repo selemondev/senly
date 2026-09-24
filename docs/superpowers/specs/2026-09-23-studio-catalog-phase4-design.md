@@ -1,6 +1,6 @@
 # Studio Catalog Phase 4 — Design
 
-**Status:** Approved (2026-09-23)
+**Status:** Implemented (2026-09-24)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § E Domain vs database operations, roadmap row 4)
 **Plan:** `docs/superpowers/plans/2026-09-23-studio-catalog-phase4.md`
 
@@ -472,6 +472,75 @@ winning over the plan:
   cancelled passing runs; it is 20 minutes now
   (`.github/workflows/ci.yml`).
 
+## As built (discounts)
+
+Shipped as designed — the Discounts list and detail, the create sheet
+with the product, price and customer pickers, the edit sheet and delete —
+with these deviations, the code winning over the plan:
+
+- **One state rule, fed by the lane's clock.**
+  `discountStateFrom(row, now)`
+  (`packages/studio/src/lanes/domain/contract.ts`) is the only place a
+  state is decided, first reason winning: inactive, used up, scheduled,
+  expired, else valid; a window edge equal to `now` counts as reached. The
+  SDK's single `valid` boolean is not used. `toDiscountSummary`
+  (`packages/studio/src/lanes/domain/read.ts`) calls it for every list row,
+  detail and write answer, and the lane passes its injected `now()` to
+  `readDiscounts`, `readDiscountDetail`, `createDiscount` and
+  `updateDiscount` (`packages/studio/src/lanes/domain/index.ts`), so a
+  test's clock decides the badge.
+- **A redemption's amount is `discountAmount`.** The plan named it
+  `amount`; the SDK's column is `discount_amount`, so
+  `discountRedemptionSchema` is
+  `{ id, customerId, discountAmount, createdAt }` (`contract.ts`), shown in
+  KES on the Redemptions card.
+- **Targets are capped at 25, with the count beside.** Each target list is
+  cut to its first 25 join rows, resolved in the join's order
+  (`resolveTargets` in `read.ts`), and `productCount`, `priceCount` and
+  `customerCount` are the full join lengths. The finders leave out
+  soft-deleted products and archived prices, so the count includes
+  targets that did not resolve and a resolved list can be shorter than
+  its count; the Applies-to card ends with "N more" for the difference
+  (`TargetField` in `packages/studio/ui/src/routes/discounts/detail.tsx`).
+- **Price targets carry `productName`.** `discountTargetsSchema.prices` is
+  `priceListRowSchema`, the prices list's row, filled from the product
+  batch `readDiscountTargets` already reads for `isDefault`, so two prices
+  with the same amount on different products read apart: "Starter Plan ·
+  KES 15,000.00 · Every year", or "Deleted product" when the name is null.
+- **The pickers** (`packages/studio/ui/src/components/catalog-pickers.tsx`)
+  are multi-select comboboxes that debounce the search by 250 ms, ask for
+  10 matches and announce the result count in an always-rendered
+  `role="status"` region ("4 products found."). `PricePicker` is two steps:
+  a product search ("Product whose prices to choose"), then a checklist of
+  that product's active prices, keyed by the product id so switching
+  product remounts it, and a placeholder page counts as loading, so no
+  price is ever labelled with another product. The region then reads "2
+  active prices for Growth Plan.", and picks from several products
+  accumulate as "Product · amount · billing" chips.
+- **"Applies to all" starts on for all three lists.** `emptyDiscountForm`
+  (`packages/studio/ui/src/routes/discounts/write-form.ts`) sets every
+  flag, so an unscoped discount submits as it opens, and the form sends
+  each flag explicitly; the SDK alone would default products and prices
+  to off. A scoped list with nothing picked is refused with "Choose at
+  least one product, or apply to all products" and its price and customer
+  twins.
+- **Ticking "All …" clears the hidden picks.** Ticking "All products",
+  "All prices" or "All customers" empties that list; unticking only clears
+  the flag, so nothing hidden is sent, kept or brought back as an unnamed
+  chip (`packages/studio/ui/src/routes/discounts/write.tsx`).
+- **One type-to-confirm delete dialog.** `ConfirmDeleteDialog`, exported
+  from `packages/studio/ui/src/routes/customers/write.tsx`, owns the typed
+  text and the `confirmationMatches` gate; the box sits in a form whose
+  submit is the destructive button, so Enter deletes when the text
+  matches and does nothing otherwise. The customer, product and discount
+  delete dialogs all render it; the discount's matches its code in any
+  case.
+- **The code filter matches a whole code.** The SDK compares the
+  trimmed, upper-cased term with `normalized_code`, so a partial code
+  finds nothing; the filtered empty state says "The search matches a
+  whole code, in any case."
+  (`packages/studio/ui/src/routes/discounts/list.tsx`).
+
 ## Out of phase (recorded, deliberately)
 
 - Meter pages and meter creation (Phase 5 usage).
@@ -479,3 +548,12 @@ winning over the plan:
 - Editing tiers on an existing price (archive and replace instead).
 - Multi-currency prices (the SDK accepts `KES` only).
 - The audit_logs actor gap (packages/senly enum), restated as a boundary.
+
+## Follow-ups (recorded)
+
+- `listUsageEvents` and `listSubscriptionSchedules` still compare `id`
+  cursors while sorting by another key, so their pages can repeat or skip
+  rows when the two orders disagree; #33 moved every other list to `id`.
+- `starting_after` under a descending sort answers the newest page, not
+  the one adjacent to the cursor. Changing it changes the public API's
+  cursor semantics, so it waits on that decision.

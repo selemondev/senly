@@ -943,6 +943,17 @@ describe("domain lane writes without an instance", () => {
 					},
 				},
 			},
+			discounts: {
+				create: async () => {
+					throw new Error("no discount write under test here");
+				},
+				update: async () => {
+					throw new Error("no discount write under test here");
+				},
+				delete: async () => {
+					throw new Error("no discount write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1043,6 +1054,11 @@ describe("domain lane writes without an instance", () => {
 			`PUT ${DOMAIN_LANE_BASE}/prices/:id prices.update`,
 			`POST ${DOMAIN_LANE_BASE}/prices/:id/archive prices.archive`,
 			`GET ${DOMAIN_LANE_BASE}/meters meters.list`,
+			`GET ${DOMAIN_LANE_BASE}/discounts discounts.list`,
+			`GET ${DOMAIN_LANE_BASE}/discounts/:id discounts.get`,
+			`POST ${DOMAIN_LANE_BASE}/discounts discounts.create`,
+			`PUT ${DOMAIN_LANE_BASE}/discounts/:id discounts.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/discounts/:id discounts.delete`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a
