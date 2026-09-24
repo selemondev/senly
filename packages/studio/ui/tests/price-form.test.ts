@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { PriceDetail } from "../../src/lanes/domain/contract";
+import { ConnectorError } from "../src/lib/connector";
+import { DomainLaneError } from "../src/lib/domain-client";
 import {
 	addMetadataRow,
 	editMetadataRow,
@@ -11,6 +13,7 @@ import {
 	editTier,
 	emptyPriceForm,
 	PRICING_MODELS,
+	priceCreateFailure,
 	removeTier,
 	tierRangeLabel,
 	toMinorUnits,
@@ -528,5 +531,44 @@ describe("duplicatePriceForm", () => {
 			rounding: "NEAREST",
 		});
 		expect(values.tiers).toEqual([tier("", "")]);
+	});
+});
+
+describe("priceCreateFailure", () => {
+	it("says a refused tier table left the price archived, in the lane's words", () => {
+		const reason = priceCreateFailure(
+			new DomainLaneError(
+				"write_failed",
+				"the connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+				500,
+			),
+		);
+		expect(reason).toBe(
+			"The connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+		);
+		expect(reason).not.toMatch(/nothing was saved/iu);
+	});
+
+	it("passes on the API's own sentence for a rejected price", () => {
+		expect(
+			priceCreateFailure(
+				new DomainLaneError(
+					"invalid_input",
+					"Tiers must be in strictly ascending order by up_to.",
+					400,
+				),
+			),
+		).toBe("Tiers must be in strictly ascending order by up_to.");
+	});
+
+	it("leaves failures that judge no price to the shared toast", () => {
+		expect(
+			priceCreateFailure(
+				new DomainLaneError("read_only", "this connector is read-only.", 403),
+			),
+		).toBeNull();
+		expect(
+			priceCreateFailure(new ConnectorError("unreachable", "No connector.")),
+		).toBeNull();
 	});
 });

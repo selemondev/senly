@@ -7,6 +7,7 @@ import type {
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
 import {
 	assembleMetadata,
 	metadataRows,
@@ -649,4 +650,21 @@ export const validatePriceDraft = (
 	if (verdict.state === "invalid") return verdict;
 	const { product_id: _unsaved, ...price } = verdict.input;
 	return { state: "ready", price };
+};
+
+/**
+ * What the Add price or Duplicate sheet says when the lane refuses a price,
+ * or null for a failure that is no verdict on this price (a stale pairing,
+ * a read-only connector), which the shared toast explains. The lane's own
+ * sentence is the one that knows what was left behind: a tier table the
+ * instance refused leaves the price archived, which the generic write
+ * copy's "nothing was saved" would deny.
+ */
+export const priceCreateFailure = (error: Error): string | null => {
+	if (!(error instanceof DomainLaneError)) return null;
+	if (error.code !== "invalid_input" && error.code !== "write_failed") {
+		return null;
+	}
+	// The lane's own sentences start in lower case, for embedding.
+	return `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`;
 };
