@@ -86,7 +86,6 @@ const planRelations = (
 			const sourceProp = props.get(col.name) ?? toCamelIdentifier(col.name);
 			const relationName = `${table.tableName}_${sourceProp}`;
 
-			// Forward side lives on the table holding the foreign key.
 			add(
 				table.tableName,
 				{
@@ -99,7 +98,6 @@ const planRelations = (
 				stripIdSuffix(sourceProp),
 			);
 
-			// Reverse side lives on the referenced table.
 			add(
 				ref.table,
 				{ kind: "many", targetPhysical: table.tableName, relationName },

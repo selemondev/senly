@@ -1,10 +1,7 @@
 import type { Endpoint } from "better-call";
 /**
- * Filters out endpoints that are HTTP-only (webhooks callbacks,
- * provider callbacks) from the programmatic API.
- *
- * Endpoints with `metadata.scope: "http"` are only accessible
- * via the HTTP handler, not via `billing.xyz()`.
+ * Drops endpoints with `metadata.scope: "http"` (webhook and provider callbacks),
+ * which are served only over HTTP, not via `billing.xyz()`.
  */
 export type FilteredAPI<API> = Omit<
 	API,
@@ -17,15 +14,5 @@ export type FilteredAPI<API> = Omit<
 		: never
 >;
 
-/**
- * Infers the full typed API surface from endpoint definitions.
- *
- * ```ts
- * const billing = createSenly({ ... });
- *
- * // These are typed:
- * await billing.customers.create({ body: { name: "Acme" } });
- * await billing.invoices.finalize({ params: { invoice_id: "inv_..." } });
- * ```
- */
+/** Infers the typed programmatic API surface from endpoint definitions. */
 export type InferAPI<API> = FilteredAPI<API>;

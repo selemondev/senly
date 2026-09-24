@@ -1,10 +1,6 @@
 /**
- * The runtime schema surface is resolved by the internal schema registry
- * (`@/schema/registry`). The per-table files
- * under `src/schema/registry/versions/<date>/tables/` are the source of truth;
- * this module pins the release the server runs against. `createSenly` exposes
- * the same compiled schema as `instance.$schema`, while `senlyTables` retains
- * the resolved author definitions for callers that need the raw table map.
+ * The per-table registry files are the source of truth; this module pins the
+ * schema release the server runs against.
  */
 import {
 	compileSenlySchemaAtVersion,
