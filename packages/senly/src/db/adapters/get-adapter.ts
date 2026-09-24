@@ -14,16 +14,8 @@ import { getBaseAdapter } from "./get-base-adapter";
 type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
 
 /**
- * Resolve the {@link DBAdapter} for `options.database`.
- *
- * Routing, in order:
- * 1. An adapter factory (e.g. `drizzleAdapter(...)`) — used as-is.
- * 2. Kysely shapes (`{ db }`, `{ dialect }`, or a raw Kysely `Dialect`) — the
- *    legacy Kysely query layer, kept for compatibility with existing setups.
- * 3. A native `pg` or `mysql2` pool — adapted through the Runtime Layer
- *    (`createPostgresRuntime` / `createMySqlRuntime`) and served by the
- *    runtime-backed Query Layer, with the Portable Schema compiled for the
- *    detected dialect.
+ * Resolve the {@link DBAdapter} for `options.database`: an adapter factory as-is,
+ * Kysely shapes via the legacy query layer, or a native `pg`/`mysql2` pool via the Runtime Layer.
  */
 export const getAdapter = async (
 	options: SenlyOptions,

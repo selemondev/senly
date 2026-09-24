@@ -31,15 +31,8 @@ export interface MySqlRuntimeOptions {
 }
 
 /**
- * Create a {@link DatabaseRuntime} from a native `mysql2` pool.
- *
- * Developers bring their own MySQL connection; the runtime adapts it to the
- * contract the Query Layer consumes. SQL composition is powered by Senly's
- * internal engine (drizzle-orm's builder) while execution goes through the
- * caller's pool — no Drizzle knowledge is required to use it.
- *
- * The driver module is loaded lazily: it (and `mysql2` itself) is required
- * only when a MySQL runtime is actually constructed.
+ * Create a {@link DatabaseRuntime} from a native `mysql2` pool. The driver (and
+ * `mysql2` itself) is loaded only when a MySQL runtime is actually constructed.
  */
 export const createMySqlRuntime = async (
 	pool: MySqlPool,
