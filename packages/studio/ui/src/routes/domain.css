@@ -1495,3 +1495,35 @@
 	align-items: center;
 	gap: 12px;
 }
+
+/*
+ * A card title with an action beside it, laid out as the detail head is:
+ * the title leads, the action trails (rules §2), and on a narrow card the
+ * action wraps under the title and still trails.
+ */
+.domain-card__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	flex-wrap: wrap;
+}
+
+.domain-card__head > :last-child {
+	margin-left: auto;
+}
+
+/*
+ * A row's own actions: the trailing column, on the table's trailing inset
+ * like an amount, on one line. Each button's own box is its hit area.
+ */
+.domain-cell--actions {
+	text-align: right;
+	white-space: nowrap;
+}
+
+.domain-cell__actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
