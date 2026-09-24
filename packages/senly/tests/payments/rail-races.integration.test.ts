@@ -1,24 +1,9 @@
 /**
- * Rail-race integration tests for the settlement money path against a real
- * PostgreSQL database. These reproduce the worker's settlement mini-sequence
- * (`handlePaymentCallbackDurable`, src/core/queue/workers/worker.ts:389-446)
- * directly inside `runWithTransaction`:
- *
- *   createProviderEventRecord  (compound UNIQUE provider/account/event_id)
- *     -> updatePaymentIntentStatusIfCurrent  (compare-and-set to SUCCEEDED)
- *       -> postLedgerGroup                    (balanced double-entry capture)
- *         -> payInvoiceIfCurrent              (CAS OPEN -> PAID)
- *
- * The whole sequence commits or rolls back atomically, so a duplicate rail
- * event either loses the status CAS (no money moves) or trips the provider-event
- * unique index (the transaction rolls back — still no money moves). We fire the
- * sequence under real concurrency and assert the durable outcome plus the money
- * invariants (I1 conservation, I2 one-to-one settlement, I3 terminal
- * monotonicity) from `@/core/invariants`.
- *
- *   node --import tsx --test src/core/payments/rail-races.integration.test.ts
- *
- * Skips automatically when Docker is unavailable.
+ * Rail-race integration tests on real PostgreSQL: the worker's settlement sequence
+ * (provider-event insert -> status CAS -> ledger post -> invoice CAS) runs under
+ * real concurrency, asserting the durable outcome and invariants I1–I3. A duplicate
+ * rail event either loses the CAS or trips the unique index; no money moves twice.
+ * Skips when Docker is unavailable.
  */
 
 import assert from "node:assert/strict";
@@ -61,14 +46,9 @@ import {
 
 const skip = integrationUnavailableReason();
 
-// The three concurrent rail-race tests below reproduce a CONFIRMED P0 defect: the
-// AsyncLocalStorage polyfill in src/core/hooks/polyfill.ts is selected in BOTH Bun and
-// Node (because `"AsyncLocalStorage" in globalThis` is false there), and it has no
-// async-context isolation — concurrent `runWithTransaction` flows cross transaction
-// contexts, orphaning a connection `idle in transaction` (a client-side deadlock) and
-// breaking settlement atomicity. See docs/security-hardening/phase-3-concurrency-findings.md.
-// These are kept as the permanent regression corpus; flip AWAITING_ALS_FIX to false once
-// the one-line fix (use node:async_hooks) is approved and applied — they then PROVE it.
+// The concurrent tests guard AsyncLocalStorage isolation: without it, concurrent
+// `runWithTransaction` flows cross transaction contexts, orphaning a connection
+// `idle in transaction` and breaking settlement atomicity.
 const AWAITING_ALS_FIX = false;
 const concurrencyBlocked = AWAITING_ALS_FIX
 	? "blocked on the ALS-polyfill concurrency fix (phase-3 finding)"

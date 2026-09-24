@@ -4,8 +4,6 @@
  * is picked up by the real `createWorkers` payment worker, which runs the ledger
  * conservation reader and returns the violation count; and that `registerScheduledJobs`
  * actually registers the recurring scheduler entry.
- *
- *   node --import tsx --test src/core/queue/ledger-conservation-job.integration.test.ts
  */
 
 import assert from "node:assert/strict";

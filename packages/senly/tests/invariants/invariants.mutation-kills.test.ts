@@ -1,16 +1,11 @@
 /**
- * Phase 4 — regression tests that kill specific surviving mutants in the critical core.
+ * Regression tests that kill specific mutants which survived the original suite;
+ * each case names the mutant it kills.
  *
- * Each test below was added because a mutation (documented per case) survived the
- * original suite, proving an assertion gap in money / state-transition / idempotency
- * logic. These are permanent regression tests — never delete them.
- *
- * Known EQUIVALENT mutants (not killable, documented, not defects):
- *  - `leg.direction === "DEBIT"` -> `!==` in I1 and ledger-writer: swapping ALL leg
- *    labels preserves debitTotal === creditTotal for any group that balanced under the
- *    correct labeling, so the balance predicate cannot distinguish them.
- *  - string-literal / evidence-key mutants (error messages, `description`): diagnostic
- *    only, never asserted on by design.
+ * Known EQUIVALENT mutants (not killable):
+ *  - `leg.direction === "DEBIT"` -> `!==` in I1 and ledger-writer: swapping every
+ *    leg label preserves the balance of any group that balanced before.
+ *  - string-literal / evidence-key mutants: diagnostic only, never asserted.
  */
 
 import { describe, expect, it } from "vitest";

@@ -66,7 +66,6 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 		return reconciled(reference, localIds);
 	}
 
-	// Provider has a record, we have none.
 	if (provider && !local) {
 		if (provider.status === TransactionStatus.COMPLETED) {
 			return {
@@ -83,7 +82,6 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 		return reconciled(reference, localIds);
 	}
 
-	// We have a record, the provider has none.
 	if (!provider && local) {
 		if (local.status === TransactionStatus.COMPLETED) {
 			return {

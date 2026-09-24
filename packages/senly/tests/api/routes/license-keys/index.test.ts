@@ -1,17 +1,6 @@
 /**
- * Unit coverage for the Slice 5 license-key management endpoints. Endpoints are
- * invoked directly with a hand-built context + stubbed internal adapter (no
- * Redis/Postgres), the same pattern as `benefits-portal/index.test.ts`.
- *
- * Covers:
- *   - PATCH /license_keys/:id: disable -> enable -> revoke; revoke-then-modify
- *     -> 409 LICENSE_KEY_REVOKED_IMMUTABLE; same-status no-op; limit / expiry
- *     updates; 404 for a missing key.
- *   - POST /license_keys/validate usage enforcement: increment within limit ->
- *     valid + usage bumped; exceeding limit_usage -> USAGE_LIMIT (no bump);
- *     concurrent CAS null -> USAGE_LIMIT failure.
- *   - GET /license_keys/:id/activations + DELETE .../:activationId (deactivate
- *     frees a slot).
+ * Unit coverage for the license-key management endpoints, invoked directly with a
+ * hand-built context and a stubbed internal adapter (no Redis/Postgres).
  */
 
 import { ApiError, EndpointError } from "@senly/errors";

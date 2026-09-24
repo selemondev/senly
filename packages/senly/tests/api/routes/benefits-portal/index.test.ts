@@ -1,10 +1,7 @@
 /**
- * Unit coverage for the tokenized customer benefit portal (seams 5 + 6):
- * token verification, the entitlement gate on file downloads, the
- * storage-not-configured fail-loud path, and a memoryStorageAdapter-backed
- * put -> portal signed-URL issue. Endpoints are invoked directly with a
- * hand-built context + stubbed internal adapter (no Redis/Postgres), the same
- * way `core/api/index.test.ts` drives an endpoint in isolation.
+ * Unit coverage for the tokenized customer benefit portal: token verification, the
+ * file-download entitlement gate, the storage-not-configured path, and signed-URL
+ * issue. Endpoints are invoked directly with a stubbed adapter (no Redis/Postgres).
  */
 
 import { ApiError, EndpointError } from "@senly/errors";

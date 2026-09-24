@@ -1,8 +1,3 @@
-/**
- * Invariant spec module — Phase 1 of the Senly correctness hardening program.
- * See ./types.ts for the property definitions and ./invariants.ts for the predicates.
- */
-
 export {
 	ALL_INVARIANTS,
 	assertInvariants,

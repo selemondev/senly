@@ -3,10 +3,8 @@ import type { InternalQueues } from "../types/queues.interface";
 import { ProviderCapability, paymentRegistry } from "./registry";
 
 /**
- * Route a payment intent to its provider for initiation. Resolution is
- * registry-driven and capability-gated — no provider-name `switch`. An
- * unregistered provider raises `PAYMENT_PROVIDER_NOT_SUPPORTED` (unchanged); a
- * registered provider that cannot initiate raises `PAYMENT_CAPABILITY_UNSUPPORTED`.
+ * Route a payment intent to its provider for initiation; throws
+ * `PAYMENT_PROVIDER_NOT_SUPPORTED` or `PAYMENT_CAPABILITY_UNSUPPORTED`.
  */
 export const initiateProviderPayment = async (
 	queues: InternalQueues,

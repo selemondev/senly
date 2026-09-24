@@ -1,11 +1,8 @@
 import { randomInt } from "node:crypto";
 
 /**
- * Pure license-key helpers. No IO — safe to unit test in isolation.
- *
- * A license key is formatted `<PREFIX>-XXXXXX-XXXXXX-XXXXXX`, where each
- * segment is drawn from an unambiguous alphabet (no 0/O/1/I/L) so keys can be
- * read aloud or typed by hand without confusion.
+ * Pure license-key helpers. Keys are `<PREFIX>-XXXXXX-XXXXXX-XXXXXX`, drawn from an
+ * alphabet without 0/O/1/I/L so they can be read aloud or typed by hand.
  */
 
 // 30 unambiguous alphanumerics: no 0, O, 1, I, L.
