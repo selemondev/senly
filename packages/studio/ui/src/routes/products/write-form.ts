@@ -8,6 +8,7 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
 import {
 	assembleMetadata,
 	blankToUndefined,
@@ -338,6 +339,21 @@ export const productCreatePlan = (
 		};
 	}
 	return { kind: "single", input: parsed.data };
+};
+
+/**
+ * Why a product create's first price failed, for the alert that already
+ * says the product exists. A rejected body carries the API's own sentence;
+ * anything else is said of the price alone, never the generic write copy's
+ * "nothing was saved", which the product's own page would contradict.
+ */
+export const firstPriceFailure = (error: Error): string => {
+	if (!(error instanceof DomainLaneError)) {
+		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
+	}
+	return error.code === "invalid_input"
+		? error.message
+		: "The instance refused the price. The connector's output has the reason.";
 };
 
 const dimensionTrace = (
