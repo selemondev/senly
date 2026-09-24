@@ -9,6 +9,7 @@ import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
 import { initialEventsSearch } from "../events/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { initialWebhooksSearch } from "../webhooks/search";
@@ -83,9 +84,11 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 				</Link>
 			);
 		case "unknown_price":
-			// C9 replaces: `/prices` is not a registered route until C9, and
-			// the typed Link refuses an unregistered `to`.
-			return null;
+			return (
+				<Link to="/prices" search={initialPricesSearch} className={LINK_CLASS}>
+					Back to prices
+				</Link>
+			);
 		default:
 			return null;
 	}
