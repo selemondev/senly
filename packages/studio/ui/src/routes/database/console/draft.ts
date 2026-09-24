@@ -1,3 +1,4 @@
+import { useDebouncer } from "@tanstack/react-pacer";
 import { useCallback, useEffect, useState } from "react";
 
 import type { Handshake } from "../../../lib/connector";
@@ -92,13 +93,21 @@ export const useSqlDraft = (
 
 	// Storing on every keystroke would be a synchronous write per character.
 	// Both arguments come off `draft`, so the text and the slot it is filed
-	// under are always the same render's.
+	// under are always the same render's. Leaving the console or switching
+	// app stores the text still waiting, under the slot it was typed for,
+	// so the last keystrokes before navigating away are kept.
+	const store = useDebouncer(
+		(key: string, sql: string) => writeDraft(window.localStorage, key, sql),
+		{ wait: WRITE_DELAY_MS, onUnmount: (pending) => pending.flush() },
+	);
+	// Declared before the write below, so a switched scope flushes the old
+	// app's pair before the new pair replaces it.
 	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			writeDraft(window.localStorage, draft.scope, draft.value);
-		}, WRITE_DELAY_MS);
-		return () => window.clearTimeout(timer);
-	}, [draft.scope, draft.value]);
+		store.flush();
+	}, [draft.scope, store]);
+	useEffect(() => {
+		store.maybeExecute(draft.scope, draft.value);
+	}, [draft.scope, draft.value, store]);
 
 	return {
 		sql: draft.value,
