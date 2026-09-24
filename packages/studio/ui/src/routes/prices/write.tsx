@@ -38,7 +38,7 @@ import { toast } from "@senly/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
 import { LoaderCircle, Plus, TriangleAlert, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { priceUpdateInputSchema } from "../../../../src/lanes/domain/contract";
@@ -51,6 +51,7 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
+import { explainDomainError } from "../../lib/domain-errors";
 import {
 	useArchivePrice,
 	useCreatePrice,
@@ -78,6 +79,7 @@ import {
 	editTier,
 	emptyPriceForm,
 	PRICING_MODELS,
+	priceCreateFailure,
 	QUANTITY_ROUNDINGS,
 	removeTier,
 	tierRangeLabel,
@@ -745,12 +747,15 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
 /**
  * Add price and Duplicate. `prefill` is a duplicate's starting point
  * (`duplicatePriceForm`); without it the form starts empty. A failed write
- * leaves the sheet open with the typed values intact — the mutation cache's
- * toast explains it. A partial create is a success (the price exists), so
- * the sheet closes and hands the result to the page, which shows it as a
- * `PartialPriceAlert` that stays until the job is finished. `makeDefault`
- * says whether the create asked to become the default, which an `activate`
- * partial never got as far as trying.
+ * leaves the sheet open with the typed values intact. The lane's refusal of
+ * this price shows in the sheet, in the lane's own words
+ * ({@link priceCreateFailure}): they say what became of the price, which the
+ * shared toast's "nothing was saved" would get wrong after a refused tier
+ * table. Any other failure is the toast's, as for every write. A partial
+ * create is a success (the price exists), so the sheet closes and hands the
+ * result to the page, which shows it as a `PartialPriceAlert` that stays
+ * until the job is finished. `makeDefault` says whether the create asked to
+ * become the default, which an `activate` partial never got as far as trying.
  */
 export const PriceCreateSheet = ({
 	productId,
@@ -770,10 +775,16 @@ export const PriceCreateSheet = ({
 	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
 	const [errors, setErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
+	// The body scrolls, and the refusal lands at its end, below the fold of
+	// a long form: it is brought into view as it appears.
+	const revealFailure = useCallback((node: HTMLDivElement | null) => {
+		node?.scrollIntoView({ block: "nearest" });
+	}, []);
 
 	// Each opening starts from what this opening was asked for: a Duplicate
 	// of another price must not inherit the last one's leftovers.
@@ -782,11 +793,13 @@ export const PriceCreateSheet = ({
 		if (open) {
 			setForm(createFormFor(prefill));
 			setErrors({});
+			setFailure(null);
 		}
 	}
 
 	const submit = (): void => {
 		if (create.isPending) return;
+		setFailure(null);
 		const verdict = validatePriceCreate(form.values, productId);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -805,6 +818,15 @@ export const PriceCreateSheet = ({
 				onOpenChange(false);
 				onCreated(result, verdict.input.makeDefault === true);
 			},
+			onError: (error) => {
+				const refusal = priceCreateFailure(error);
+				if (refusal !== null) {
+					setFailure(refusal);
+					return;
+				}
+				const copy = explainDomainError(error);
+				toast({ title: copy.title, description: copy.body });
+			},
 		});
 	};
 
@@ -812,6 +834,7 @@ export const PriceCreateSheet = ({
 		setDiscarding(false);
 		setForm(createFormFor(prefill));
 		setErrors({});
+		setFailure(null);
 		onOpenChange(false);
 	};
 
@@ -853,6 +876,12 @@ export const PriceCreateSheet = ({
 							}))
 						}
 					/>
+					{failure === null ? null : (
+						<Alert variant="destructive" ref={revealFailure}>
+							<TriangleAlert aria-hidden="true" />
+							<AlertDescription>{failure}</AlertDescription>
+						</Alert>
+					)}
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
