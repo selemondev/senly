@@ -7,11 +7,16 @@ import {
 	customerSummarySchema,
 	deliveryListSchema,
 	deliverySummarySchema,
+	discountDeletedSchema,
+	discountDetailSchema,
+	discountListSchema,
+	discountSummarySchema,
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
 	encodeCustomerListQuery,
 	encodeDeliveryListQuery,
+	encodeDiscountListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
@@ -49,6 +54,13 @@ import type {
 	DeliveryList,
 	DeliveryListQueryInput,
 	DeliverySummary,
+	DiscountCreateInputDraft,
+	DiscountDeleted,
+	DiscountDetail,
+	DiscountList,
+	DiscountListQueryInput,
+	DiscountSummary,
+	DiscountUpdateInput,
 	DomainErrorCode,
 	DomainOverview,
 	EventDetail,
@@ -211,6 +223,22 @@ export type DomainClient = {
 	archivePrice(id: string, signal?: AbortSignal): Promise<PriceArchived>;
 	/** Every active meter at once, for the usage-based price's picker. */
 	listMeters(signal?: AbortSignal): Promise<MeterList>;
+	listDiscounts(
+		query: DiscountListQueryInput,
+		signal?: AbortSignal,
+	): Promise<DiscountList>;
+	getDiscount(id: string, signal?: AbortSignal): Promise<DiscountDetail>;
+	createDiscount(
+		input: DiscountCreateInputDraft,
+		signal?: AbortSignal,
+	): Promise<DiscountSummary>;
+	/** Only name, description, active and metadata: the rest is fixed. */
+	updateDiscount(
+		id: string,
+		patch: DiscountUpdateInput,
+		signal?: AbortSignal,
+	): Promise<DiscountSummary>;
+	deleteDiscount(id: string, signal?: AbortSignal): Promise<DiscountDeleted>;
 };
 
 export const createDomainClient = (
@@ -517,5 +545,38 @@ export const createDomainClient = (
 			),
 		listMeters: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/meters`, meterListSchema, signal),
+		listDiscounts: (query, signal) => {
+			const encoded = encodeDiscountListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/discounts${encoded === "" ? "" : `?${encoded}`}`,
+				discountListSchema,
+				signal,
+			);
+		},
+		getDiscount: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/discounts/${encodeURIComponent(id)}`,
+				discountDetailSchema,
+				signal,
+			),
+		createDiscount: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/discounts`, discountSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateDiscount: (id, patch, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/discounts/${encodeURIComponent(id)}`,
+				discountSummarySchema,
+				signal,
+				{ method: "PUT", body: patch },
+			),
+		deleteDiscount: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/discounts/${encodeURIComponent(id)}`,
+				discountDeletedSchema,
+				signal,
+				{ method: "DELETE" },
+			),
 	};
 };
