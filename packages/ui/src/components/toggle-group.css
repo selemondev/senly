@@ -52,7 +52,6 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Pressed: raised background, weight 500. */
 :where(.senly-toggle-group__item[data-pressed]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 	color: var(--senly-color-foreground, #131316);
