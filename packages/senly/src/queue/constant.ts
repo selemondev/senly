@@ -53,19 +53,8 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 	},
 };
 
-// ─── Webhook retry schedule ───────────────────────────────────────────
-// Custom curve: aggressive early for transient failures,
-// plateaus at 18h for sustained outages. ~72 hours total window.
-//
-// Attempt 1: immediate         →  0h 0m
-// Attempt 2: 5 minutes         →  0h 5m
-// Attempt 3: 30 minutes        →  0h 35m
-// Attempt 4: 2 hours           →  2h 35m
-// Attempt 5: 5 hours           →  7h 35m
-// Attempt 6: 10 hours          → 17h 35m
-// Attempt 7: 18 hours          → 35h 35m
-// Attempt 8: 18 hours          → 53h 35m
-// Attempt 9: 18 hours          → 71h 35m
+// Aggressive early for transient failures, plateauing at 18h for sustained
+// outages: ~72h across the whole schedule.
 
 export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 	0,

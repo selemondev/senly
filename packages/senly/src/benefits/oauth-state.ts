@@ -2,26 +2,12 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Signed, CSRF-safe OAuth `state` for benefit integrations (Discord, GitHub).
+ * Signed, CSRF-safe OAuth `state` for benefit integrations, bound to one link
+ * attempt so an attacker cannot link their external identity to a victim's
+ * benefits. Stateless: the callback re-verifies the HMAC and expiry.
  *
- * When a customer clicks "Connect Discord" on the portal, we redirect them to
- * the provider's OAuth screen carrying a `state` parameter that the provider
- * echoes back to our callback. That `state` MUST be unforgeable and bound to
- * this specific link attempt — otherwise an attacker could drive our callback
- * with a `code` of their choosing and link THEIR external identity to a victim's
- * benefits (OAuth CSRF / login-CSRF).
- *
- * So `state` is an HMAC-signed envelope (same construction as the Daraja
- * callback token) carrying:
- *   - the portal bearer token (which itself resolves to the customer id),
- *   - the provider name (domain separation between Discord/GitHub),
- *   - an expiry (the link flow is short-lived).
- * The callback recomputes the HMAC and rejects anything it did not sign or that
- * has expired — in constant time. Nothing is stored server-side.
- *
- * Envelope: `<base64url(payload)>.<hmacHex>`, payload = `<expiryUnix>:<provider>:<portalToken>`.
- * The payload is base64url-encoded as one blob so the portal token's own `.`
- * separators can never be confused with the envelope separator.
+ * Envelope: `<base64url(payload)>.<hmacHex>`, payload = `<expiryUnix>:<provider>:<portalToken>`,
+ * base64url-encoded so the portal token's `.` never collides with the separator.
  */
 
 const SEPARATOR = ".";
@@ -52,9 +38,7 @@ const decodePayload = (encoded: string): OAuthStatePayload | null => {
 	} catch {
 		return null;
 	}
-	// Split into exactly 3 fields; the portal token may itself contain ':'? No —
-	// portal tokens are `<uuid>.<hex>`, no colons — but be defensive and rejoin
-	// any trailing fields into the token.
+	// Portal tokens contain no ':', but rejoin trailing fields into the token defensively.
 	const firstSep = raw.indexOf(FIELD_SEP);
 	const secondSep = raw.indexOf(FIELD_SEP, firstSep + 1);
 	if (firstSep <= 0 || secondSep <= firstSep) return null;
@@ -65,10 +49,7 @@ const decodePayload = (encoded: string): OAuthStatePayload | null => {
 	return { expiresAt, provider, portalToken };
 };
 
-/**
- * Build a signed `state` for the given portal token + provider. `nowSeconds` is
- * injected (the caller passes `Date.now()/1000`) so this stays pure/testable.
- */
+/** Build a signed `state` for the given portal token + provider. */
 export const signOAuthState = (
 	input: {
 		portalToken: string;
@@ -120,6 +101,6 @@ export const verifyOAuthState = (
 
 	const payload = decodePayload(encoded);
 	if (!payload) return null;
-	if (payload.expiresAt < nowSeconds) return null; // expired
+	if (payload.expiresAt < nowSeconds) return null;
 	return payload;
 };

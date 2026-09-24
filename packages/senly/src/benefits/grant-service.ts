@@ -39,11 +39,8 @@ type RevokeScopeInput = {
 	subscriptionId: string;
 };
 
-// The only try/catch caller wraps just the `benefit_grants` insert, whose únique
-// constraints are the two grant-scope partial indexes. The shared detector is
-// driver-agnostic (Postgres "duplicate key" / MySQL "duplicate entry"), so no
-// index-name narrowing is needed — and index-name matching alone would miss
-// MySQL, whose message omits the index name.
+// The shared detector is driver-agnostic; index-name matching alone would miss
+// MySQL, whose duplicate-entry message omits the index name.
 const isUniqueViolation = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
@@ -77,10 +74,8 @@ const runGrantAction = async (
 					404,
 				);
 			}
-			// Credits are denominated in meter units, not KES. We deliberately do
-			// NOT post a ledger entry (creditsGrantedPosting) here: the ledger is a
-			// money ledger and meter units are not currency. Balance lives in the
-			// append-only customer_meter_credits table.
+			// Credits are meter units, not KES, so no ledger posting; the balance lives in
+			// the append-only customer_meter_credits table.
 			await ctx.internalAdapter.insertCustomerMeterCredit({
 				customer_id: grant.customer_id,
 				meter_id: meter.id,
@@ -215,11 +210,8 @@ const fireBenefitGrantedHook = async (
 	});
 };
 
-// Mint the customer's stateless portal token and enqueue ONE "benefits ready"
-// magic-link email. Called only when at least one grant newly transitioned
-// PENDING -> GRANTED this run, so re-grants (renewals, retries where everything
-// was already GRANTED) never re-send. Best-effort: a missing email adapter/queue
-// or secret is a no-op — email delivery must never fail the grant itself.
+// Enqueue ONE "benefits ready" magic-link email, only when a grant newly became
+// GRANTED this run. Best-effort: email delivery must never fail the grant itself.
 const enqueueBenefitsReadyEmail = async (
 	ctx: GrantContext,
 	customerId: string,
@@ -241,12 +233,9 @@ const enqueueBenefitsReadyEmail = async (
 	});
 };
 
-// Grant every benefit attached to the purchased products. Idempotent: the
-// scoped uniques + find-or-create prevent duplicate grants, and the per-type
-// action runs only for the transaction that wins the PENDING -> GRANTED CAS, so
-// re-running for the same scope never double-issues credits or license keys.
-// Each grant is applied in its own transaction so one failing benefit does not
-// roll back the others.
+// Grant every benefit attached to the purchased products. Idempotent via the
+// scoped uniques and the PENDING -> GRANTED CAS; each grant runs in its own
+// transaction so one failing benefit does not roll back the others.
 export const grantBenefitsForPurchase = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
@@ -262,8 +251,6 @@ export const grantBenefitsForPurchase = async (
 		: await ctx.internalAdapter.findBenefitsForProducts(input.productIds ?? []);
 	if (benefits.length === 0) return;
 
-	// Track whether any grant newly transitioned to GRANTED this call so the
-	// "benefits ready" email is sent once on first grant, not on every re-grant.
 	let grantedSomethingNew = false;
 
 	for (const benefit of benefits) {
@@ -348,9 +335,7 @@ export const grantBenefitsForPurchase = async (
 		}
 	}
 
-	// One magic-link email per grant call that produced at least one new grant.
-	// Kept out of the per-benefit loop and out of any DB transaction so email
-	// delivery is decoupled from grant correctness.
+	// Outside any DB transaction so email delivery is decoupled from grant correctness.
 	if (grantedSomethingNew) {
 		try {
 			await enqueueBenefitsReadyEmail(ctx, input.customerId);
@@ -443,9 +428,7 @@ export const revokeBenefitsForScope = async (
 					type: EventsEnum.BENEFIT_GRANT_REVOKED,
 					data: { benefit_grant: result },
 				});
-				// Look up the benefit type so revoke hooks match grant hooks — plugins
-				// (Discord/GitHub/Slack) key their reversal action off benefitType and
-				// must not receive an empty string.
+				// Revoke hooks key their reversal off benefitType, so pass the real type.
 				const benefit = await ctx.internalAdapter.findBenefitById(
 					result.benefit_id,
 				);

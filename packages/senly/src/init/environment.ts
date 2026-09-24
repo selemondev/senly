@@ -1,15 +1,8 @@
 /**
- * Boot-time environment validation (Phase 5 finding F7).
- *
- * The server reads its Daraja credentials and integration secrets from `process.env`
- * on demand (`@senly/env`'s `ENV` getters). Previously a missing secret was silently
- * `undefined` and only surfaced as a confusing failure deep in a money operation. This
- * validates the environment once, at boot, and reports every problem at once so a
- * misconfigured deployment stops immediately with an actionable message.
- *
- * Required: the four Daraja credentials the engine cannot authenticate or initiate an
- * STK push without. Optional integrations (reversal credentials, email, callback base
- * URL) are not required, but an empty value is always a misconfiguration and is flagged.
+ * Boot-time environment validation: reports every problem at once so a
+ * misconfigured deployment stops with an actionable message instead of failing
+ * deep in a money operation. The four Daraja credentials are required; optional
+ * integrations are flagged only when present but empty.
  */
 import * as z from "zod";
 
@@ -20,10 +13,7 @@ export const environmentSchema = z.object({
 	DARAJA_CONSUMER_SECRET: requiredSecret,
 	DARAJA_BUSINESS_SHORT_CODE: requiredSecret,
 	DARAJA_PASS_KEY: requiredSecret,
-	// Money-out (reversal/refund/status/balance) credentials — optional, but
-	// non-empty when provided. The security credential is either supplied
-	// pre-encrypted (DARAJA_SECURITY_CREDENTIAL) or generated at call time from
-	// the plaintext initiator password (DARAJA_INITIATOR_PASSWORD).
+	// Money-out credentials: optional, non-empty when provided.
 	DARAJA_INITIATOR_NAME: requiredSecret.optional(),
 	DARAJA_SECURITY_CREDENTIAL: requiredSecret.optional(),
 	DARAJA_INITIATOR_PASSWORD: requiredSecret.optional(),
@@ -43,9 +33,8 @@ export interface EnvironmentValidation {
 }
 
 /**
- * Validate an environment source against {@link environmentSchema}. Pure and
- * source-injected so it is trivially testable; pass `process.env` (or the `@senly/env`
- * proxy) at the boot call site. Returns every issue, not just the first.
+ * Validate an environment source against {@link environmentSchema}, returning
+ * every issue rather than just the first.
  */
 export const validateEnvironment = (
 	source: Record<string, string | undefined>,
@@ -65,12 +54,9 @@ export const validateEnvironment = (
 		}
 	}
 
-	// Money-out credentials are a pair: reversals/refunds, transaction status, and
-	// account balance all need BOTH the initiator name AND a security credential —
-	// the latter supplied pre-encrypted (DARAJA_SECURITY_CREDENTIAL) or derived at
-	// call time from the plaintext initiator password (DARAJA_INITIATOR_PASSWORD).
-	// A half-configured pair passes the field checks but fails at the first refund
-	// (2001) deep in a money op — flag it at boot instead.
+	// Money-out credentials are a pair: the initiator name AND a security credential
+	// (pre-encrypted or derived from the initiator password). A half-configured pair
+	// fails at the first refund, so flag it at boot.
 	const hasInitiator = Boolean(source.DARAJA_INITIATOR_NAME?.trim());
 	const hasCredential =
 		Boolean(source.DARAJA_SECURITY_CREDENTIAL?.trim()) ||

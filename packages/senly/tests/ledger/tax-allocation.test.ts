@@ -157,8 +157,8 @@ describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 	it("never returns more tax than the refund's own gross, and drains VAT exactly", () => {
 		const capturedGross = 100;
 		const capturedTax = 16; // realistic 16% VAT-inclusive
-		// Many small partials then a tiny final refund — the pattern that used to
-		// make the final drain (7) exceed its gross (1) and throw.
+		// Many small partials then a tiny final refund: the final drain must not exceed
+		// its own gross.
 		const refunds = [11, 11, 11, 11, 11, 11, 11, 11, 11, 1];
 		let prevGross = 0;
 		let prevTax = 0;
