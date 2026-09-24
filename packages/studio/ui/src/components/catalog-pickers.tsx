@@ -17,12 +17,12 @@ import { DOMAIN_LIST_LIMIT_MAX } from "../../../src/lanes/domain/contract";
 import type { PriceSummary } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
 import { useCustomerList, usePriceList, useProductList } from "../lib/queries";
+import { useSearchTerm } from "../lib/search-term";
+import type { SearchTermActions } from "../lib/search-term";
 import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
 import { formatBilling, formatPriceAmount } from "../routes/products/detail";
 
-/** One request per pause in typing, not per keystroke. */
-const DEBOUNCE_MS = 250;
 /** How many matches a search offers; typing narrows it (spec Ruling 9). */
 const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
@@ -45,16 +45,6 @@ export type CatalogPickerProps = {
 type Labels = Readonly<Record<string, string>>;
 
 type PickerOption = { id: string; label: string; hint: string | null };
-
-/** The reader's search term, settled once they pause typing. */
-const useSettledTerm = (term: string): string => {
-	const [settled, setSettled] = useState("");
-	useEffect(() => {
-		const timer = setTimeout(() => setSettled(term.trim()), DEBOUNCE_MS);
-		return () => clearTimeout(timer);
-	}, [term]);
-	return settled;
-};
 
 /** Every sentence a search picker says, written whole per noun. */
 type Wording = {
@@ -204,13 +194,13 @@ const MultiSearch = ({
 	wording,
 	term,
 	found,
-	onTermChange,
+	search,
 }: CatalogPickerProps & {
 	wording: Wording;
 	/** The settled term the results answer. */
 	term: string;
 	found: Found;
-	onTermChange: (term: string) => void;
+	search: SearchTermActions;
 }): ReactElement => {
 	const input = useRef<HTMLInputElement>(null);
 	const [open, setOpen] = useState(false);
@@ -244,7 +234,7 @@ const MultiSearch = ({
 					byId.get(String(id))?.label ?? labels[String(id)] ?? String(id)
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
-				onInputValueChange={(next: string) => onTermChange(next)}
+				onInputValueChange={(next: string) => search.change(next)}
 				onValueChange={(next: unknown) =>
 					choose(
 						Array.isArray(next)
@@ -262,6 +252,9 @@ const MultiSearch = ({
 					autoComplete="off"
 					spellCheck={false}
 					maxLength={SEARCH_MAX_LENGTH}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") search.submit();
+					}}
 				/>
 				<ComboboxContent aria-busy={found.fetching}>
 					<ComboboxEmpty>
@@ -310,8 +303,9 @@ const MultiSearch = ({
 /** Products a discount applies to, searched by name. */
 export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
-	const [term, setTerm] = useState("");
-	const settled = useSettledTerm(term);
+	const [applied, setApplied] = useState("");
+	const search = useSearchTerm(applied, setApplied);
+	const settled = applied.trim();
 	const results = useProductList(client, {
 		limit: PICKER_LIMIT,
 		search: settled === "" ? undefined : settled,
@@ -321,7 +315,7 @@ export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
 			{...props}
 			wording={PRODUCT_WORDING}
 			term={settled}
-			onTermChange={setTerm}
+			search={search}
 			found={{
 				options: results.data?.data.map((product) => ({
 					id: product.id,
@@ -342,8 +336,9 @@ export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
 /** Customers a discount is limited to, through the customers list search. */
 export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
-	const [term, setTerm] = useState("");
-	const settled = useSettledTerm(term);
+	const [applied, setApplied] = useState("");
+	const search = useSearchTerm(applied, setApplied);
+	const settled = applied.trim();
 	const results = useCustomerList(client, {
 		limit: PICKER_LIMIT,
 		search: settled === "" ? undefined : settled,
@@ -353,7 +348,7 @@ export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 			{...props}
 			wording={CUSTOMER_WORDING}
 			term={settled}
-			onTermChange={setTerm}
+			search={search}
 			found={{
 				options: results.data?.data.map((customer) => {
 					const label = customerName(customer);
@@ -495,8 +490,9 @@ export const PricePicker = ({
 }: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
 	const input = useRef<HTMLInputElement>(null);
-	const [term, setTerm] = useState("");
-	const settled = useSettledTerm(term);
+	const [applied, setApplied] = useState("");
+	const search = useSearchTerm(applied, setApplied);
+	const settled = applied.trim();
 	const [open, setOpen] = useState(false);
 	const [product, setProduct] = useState<{ id: string; name: string } | null>(
 		null,
@@ -563,7 +559,7 @@ export const PricePicker = ({
 					(product !== null && product.id === id ? product.name : String(id))
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
-				onInputValueChange={(next: string) => setTerm(next)}
+				onInputValueChange={(next: string) => search.change(next)}
 				onValueChange={(next: unknown) => {
 					const id = typeof next === "string" ? next : null;
 					setPricesAnnouncement("");
@@ -579,6 +575,9 @@ export const PricePicker = ({
 					autoComplete="off"
 					spellCheck={false}
 					maxLength={SEARCH_MAX_LENGTH}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") search.submit();
+					}}
 				/>
 				<ComboboxContent aria-busy={results.isFetching}>
 					<ComboboxEmpty>
