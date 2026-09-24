@@ -18,11 +18,7 @@ export interface RedactionConfig {
 	patterns?: RegExp[];
 }
 
-/**
- * Value patterns must carry the `g` flag or String.replace only masks the
- * first match. Normalizing at config time removes that requirement from the
- * caller's side of the interface.
- */
+/** Adds the `g` flag, without which String.replace masks only the first match. */
 export const ensureGlobalRegExp = (pattern: RegExp): RegExp =>
 	pattern.global ? pattern : new RegExp(pattern.source, `${pattern.flags}g`);
 

@@ -1,7 +1,7 @@
 /**
  * Adversarial tenant-scoped payment fixture for offline and live conformance.
  *
- * The first adversarial billing schema the suite attacks:
+ * The schema under attack:
  *
  *  - a `payment_intents` parent keyed on a UUID with a **merchant-scoped
  *    unique key** `(merchant_id, id)`;

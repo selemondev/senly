@@ -1,13 +1,8 @@
 /**
  * A catalog of deliberately malformed schemas, one per rejection the package
- * can produce.
- *
- * Branch coverage said what the rest of the harness could not: the random
- * generator is tuned to produce schemas that COMPILE, so every rejection branch
- * in `validators/schema.ts` and `compiler.ts` — more than half of each file —
- * was never executed. "Correctness on well-formed input is the easy half" is
- * the first line of the philosophy this harness is built from, and a suite that
- * only generates well-formed input is testing the easy half.
+ * can produce. The random generator is tuned to produce schemas that compile,
+ * so without these the rejection branches in `validators/schema.ts` and
+ * `compiler.ts` never run.
  *
  * Each entry names the issue code it must produce. Asserting the CODE rather
  * than the message is deliberate: the code is the part a caller branches on,
@@ -2037,14 +2032,9 @@ export const VALID_PLUGIN_CASES: readonly {
 ];
 
 /**
- * Validation branches that NO input to `buildSchema` can reach.
- *
- * Found by trying to write a rejection case for each issue code and failing.
- * Both are live code in `validators/schema.ts` / `compiler.ts` that no caller
- * can trigger, because an earlier stage has already made the condition
- * impossible. They are not deleted here — this package is not ours to prune —
- * but they are recorded so that a coverage number is never read as "these lines
- * are tested" when the truth is "these lines are unreachable".
+ * Validation branches that no input to `buildSchema` can reach, because an
+ * earlier stage already makes the condition impossible. Recorded so a coverage
+ * report is never read as "these lines are tested" when they are unreachable.
  */
 export const UNREACHABLE_VALIDATIONS: readonly {
 	code: string;

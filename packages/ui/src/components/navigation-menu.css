@@ -16,7 +16,6 @@
 	list-style: none;
 }
 
-/* Ghost trigger. */
 :where(.senly-nav-menu__trigger) {
 	box-sizing: border-box;
 	display: inline-flex;
