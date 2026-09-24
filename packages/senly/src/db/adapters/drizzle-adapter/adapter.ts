@@ -206,10 +206,7 @@ export const drizzleAdapter = (
 							: w,
 					);
 					const clause = convertWhereClause(updatedWhere, model);
-					const res = await db
-						.select()
-						.from(schemaModel)
-						.where(...clause);
+					const res = await db.select().from(schemaModel).where(clause);
 					return toPhysicalRow(schemaModel, res[0] ?? null);
 				}
 
@@ -237,50 +234,15 @@ export const drizzleAdapter = (
 				return toPhysicalRow(schemaModel, res[0] ?? null);
 			};
 
-			const convertWhereClause = (where: Where[], model: string) => {
+			// Drizzle's `where` takes a single condition, so the list compiles to one
+			// `(AND…) AND (OR…)` clause, or `undefined` when there is nothing to
+			// filter. Passing the groups as separate arguments would drop the OR group.
+			const convertWhereClause = (
+				where: Where[] | undefined,
+				model: string,
+			): SQL | undefined => {
 				const schemaModel = getSchema(model);
-				if (!where?.length) return [];
-
-				if (where.length === 1) {
-					const w = where[0];
-					if (!w) return [];
-
-					const field = w.field;
-					const column = getColumn(schemaModel, model, field);
-
-					if (w.operator === "in") {
-						if (!Array.isArray(w.value)) {
-							throw new SenlyError(
-								`The value for the field "${field}" must be an array when using the "in" operator.`,
-							);
-						}
-						return [inArray(column, w.value)];
-					}
-					if (w.operator === "not_in") {
-						if (!Array.isArray(w.value)) {
-							throw new SenlyError(
-								`The value for the field "${field}" must be an array when using the "not_in" operator.`,
-							);
-						}
-						return [notInArray(column, w.value)];
-					}
-					if (w.operator === "contains") return [like(column, `%${w.value}%`)];
-					if (w.operator === "starts_with")
-						return [like(column, `${w.value}%`)];
-					if (w.operator === "ends_with") return [like(column, `%${w.value}`)];
-					if (w.operator === "lt") return [lt(column, w.value)];
-					if (w.operator === "lte") return [lte(column, w.value)];
-					if (w.operator === "ne")
-						return [w.value === null ? isNotNull(column) : ne(column, w.value)];
-					if (w.operator === "gt") return [gt(column, w.value)];
-					if (w.operator === "gte") return [gte(column, w.value)];
-					if (w.operator === "jsonb_contains")
-						return [
-							sql`${column}::jsonb @> ${JSON.stringify([w.value])}::jsonb`,
-						];
-
-					return [w.value === null ? isNull(column) : eq(column, w.value)];
-				}
+				if (!where?.length) return undefined;
 
 				const andGroup = where.filter(
 					(w) => w.connector === "AND" || !w.connector,
@@ -320,13 +282,10 @@ export const drizzleAdapter = (
 					return w.value === null ? isNull(column) : eq(column, w.value);
 				};
 
-				const andClause = and(...andGroup.map(mapOperator));
-				const orClause = or(...orGroup.map(mapOperator));
-
-				const clause: SQL<unknown>[] = [];
-				if (andGroup.length) clause.push(andClause!);
-				if (orGroup.length) clause.push(orClause!);
-				return clause;
+				return and(
+					...andGroup.map(mapOperator),
+					orGroup.length ? or(...orGroup.map(mapOperator)) : undefined,
+				);
 			};
 
 			const checkMissingFields = (
@@ -350,9 +309,8 @@ export const drizzleAdapter = (
 
 			const applyWhere = (
 				builder: DrizzleQueryBuilder,
-				clause: SQL<unknown>[],
-			): DrizzleQueryBuilder =>
-				clause.length ? builder.where(...clause) : builder;
+				clause: SQL | undefined,
+			): DrizzleQueryBuilder => (clause ? builder.where(clause) : builder);
 
 			// The persistence layer produces physical rows; this is the single,
 			// explicit place a row is asserted to conform to the caller's model
@@ -384,7 +342,7 @@ export const drizzleAdapter = (
 
 				async findMany({ model, where, sortBy, limit, offset }) {
 					const schemaModel = getSchema(model);
-					const clause = where ? convertWhereClause(where, model) : [];
+					const clause = convertWhereClause(where, model);
 					const sortFn = sortBy?.direction === "desc" ? desc : asc;
 
 					let builder = db.select().from(schemaModel);
@@ -410,7 +368,7 @@ export const drizzleAdapter = (
 
 				async count({ model, where }) {
 					const schemaModel = getSchema(model);
-					const clause = where ? convertWhereClause(where, model) : [];
+					const clause = convertWhereClause(where, model);
 					const res = await applyWhere(
 						db.select({ count: count() }).from(schemaModel),
 						clause,
@@ -426,7 +384,7 @@ export const drizzleAdapter = (
 					const builder = db
 						.update(schemaModel)
 						.set(schemaValues)
-						.where(...clause);
+						.where(clause);
 					return asModel(await withReturning(model, builder, data, where));
 				},
 
@@ -438,17 +396,14 @@ export const drizzleAdapter = (
 						values as Record<string, unknown>,
 					);
 					return asModel(
-						await db
-							.update(schemaModel)
-							.set(schemaValues)
-							.where(...clause),
+						await db.update(schemaModel).set(schemaValues).where(clause),
 					);
 				},
 
 				async delete({ model, where }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
-					await db.delete(schemaModel).where(...clause);
+					await db.delete(schemaModel).where(clause);
 				},
 
 				async deleteMany({ model, where }) {
@@ -456,7 +411,7 @@ export const drizzleAdapter = (
 					const clause = convertWhereClause(where, model);
 					// Delete returns a driver-specific result (pg: { rowCount },
 					// mysql: { affectedRows }), not rows — narrow it from unknown.
-					const res: unknown = await db.delete(schemaModel).where(...clause);
+					const res: unknown = await db.delete(schemaModel).where(clause);
 
 					let deleteCount: unknown = 0;
 					if (res && typeof res === "object" && "rowCount" in res)
@@ -489,7 +444,7 @@ export const drizzleAdapter = (
 
 				async countBy({ model, where, groupBy }) {
 					const schemaModel = getSchema(model);
-					const clause = where ? convertWhereClause(where, model) : [];
+					const clause = convertWhereClause(where, model);
 					const col = getColumn(schemaModel, model, groupBy);
 
 					const res = await applyWhere(
