@@ -222,8 +222,9 @@ const DescriptionField = ({
 /**
  * One "applies to" list: the switch that covers everything, and the picker
  * it stands in for. The picker mounts only while the list is scoped, so no
- * search runs for a list the reader is not choosing from; the picks survive
- * in the form, as `validateDiscountCreate` expects.
+ * search runs for a list the reader is not choosing from. Ticking "All …"
+ * drops the picks: the unmounted picker forgets their names, so bringing
+ * them back would show bare ids, and a hidden pick is never sent anyway.
  */
 const TargetPicker = ({
 	name,
@@ -490,7 +491,13 @@ const CreateFields = ({
 						error={errors.productIds}
 						disabled={disabled}
 						Picker={ProductPicker}
-						onAll={(appliesToAllProducts) => onChange({ appliesToAllProducts })}
+						onAll={(all) =>
+							onChange(
+								all
+									? { appliesToAllProducts: true, productIds: [] }
+									: { appliesToAllProducts: false },
+							)
+						}
 						onIds={(productIds) => onChange({ productIds })}
 					/>
 					<TargetPicker
@@ -502,7 +509,13 @@ const CreateFields = ({
 						error={errors.priceIds}
 						disabled={disabled}
 						Picker={PricePicker}
-						onAll={(appliesToAllPrices) => onChange({ appliesToAllPrices })}
+						onAll={(all) =>
+							onChange(
+								all
+									? { appliesToAllPrices: true, priceIds: [] }
+									: { appliesToAllPrices: false },
+							)
+						}
 						onIds={(priceIds) => onChange({ priceIds })}
 					/>
 					<TargetPicker
@@ -514,8 +527,12 @@ const CreateFields = ({
 						error={errors.customerIds}
 						disabled={disabled}
 						Picker={CustomerPicker}
-						onAll={(appliesToAllCustomers) =>
-							onChange({ appliesToAllCustomers })
+						onAll={(all) =>
+							onChange(
+								all
+									? { appliesToAllCustomers: true, customerIds: [] }
+									: { appliesToAllCustomers: false },
+							)
 						}
 						onIds={(customerIds) => onChange({ customerIds })}
 					/>
