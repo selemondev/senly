@@ -20,7 +20,7 @@ describe("phase 3 nav wiring", () => {
 		expect(itemById("logs").to).toBe("/logs");
 	});
 
-	// Receipts and payment methods have no Layer A page this phase, so they
+	// Receipts and payment methods have no page of their own, so they
 	// resolve to the explorer table that already holds their rows.
 	it("points the page-less resources at their explorer table", () => {
 		expect(itemById("receipts").to).toBe("/database/payment_receipts");
@@ -110,7 +110,6 @@ describe("phase 4 discounts wiring", () => {
 		expect(activeNavTo("/discounts/di_40010000")).toBe("/discounts");
 	});
 
-	// Discounts close the catalog phase, so no Phase 4 chip may survive it.
 	it("leaves no phase-4 chip behind", () => {
 		for (const item of NAV_ITEMS) {
 			expect(item.phase).not.toBe(4);

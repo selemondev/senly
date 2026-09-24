@@ -172,7 +172,7 @@ describe("console statement classification", () => {
 			["create table t (id int)", "write"],
 			["truncate t", "write"],
 			["set statement_timeout = 1", "write"],
-			// Not a write, but not something this phase runs either; the refusal
+			// Not a write, but not something the console runs either; the refusal
 			// message names the keyword and claims nothing more.
 			["show statement_timeout", "write"],
 			// `SELECT … INTO` creates a table, and a locking read takes row
@@ -385,9 +385,6 @@ describe("console request contract", () => {
 });
 
 describe("console write contract", () => {
-	// Phase 9 pins the wire before any of it runs: the preview a refusal
-	// carries and the result a confirmed write produces both have to
-	// round-trip before the lane behind them exists.
 	it("round-trips a confirmation_required error with its preview", () => {
 		const body = {
 			code: "confirmation_required",
@@ -565,7 +562,7 @@ describe("console runs", () => {
 				request: request({
 					// DDL: the shape of a database is the one write the
 					// handshake never covers. A DML verb here would preview
-					// now — pinned in the confirmation block below.
+					// instead — pinned in the confirmation block below.
 					sql: "select 1;\nselect 2;\ncreate table app_notes (id int)",
 				}),
 				signal: new AbortController().signal,
@@ -726,7 +723,7 @@ describe("console runs", () => {
 	});
 
 	it("resets a session-scope timeout a set_config read smuggles in", async () => {
-		// SECDML-001: `set_config` classifies as a read, and postgres allows
+		// `set_config` classifies as a read, and postgres allows
 		// GUC assignment inside `begin read only` — the session-scope variant
 		// survives the segment's own commit. The segment must not hand the
 		// app's pooled connection back with the smuggled value armed.
@@ -811,10 +808,8 @@ describe("console runs", () => {
 });
 
 describe("console write confirmation", () => {
-	// The document the old write-refusal test used to run: same text, and
-	// the answer is now the preview it always asked for. The pair of that
-	// test (DDL refused) and this block (DML previewed) is the phase's
-	// decision boundary.
+	// The DML twin of the DDL document refused above: DDL is refused, DML
+	// previews.
 	const writeDoc = "select 1;\nselect 2;\nupdate app_notes set title = 'x'";
 
 	it("previews a write document and sends nothing to the driver", async () => {
@@ -986,7 +981,7 @@ describe("console write confirmation", () => {
 		// One unparseable write holds the whole document back: the preview
 		// would have to lie by omission about what confirming runs. The
 		// refusal names and locates THAT statement — the update before it
-		// is DML this phase runs, so blaming it would underline a
+		// is DML the console runs, so blaming it would underline a
 		// statement the same document previews on its own — and the
 		// policy it ends with is the truth the panel beside it tells:
 		// reads and confirmed writes, not read-only statements.
