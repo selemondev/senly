@@ -184,7 +184,7 @@ import {
 	stripPrefix,
 	toUnix,
 } from "../utils";
-import { createCursorPager } from "./internal/pagination";
+import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
 type UnknownRecord = Record<string, unknown>;
@@ -1675,6 +1675,7 @@ export const createInternalAdapter = (
 		findOne,
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany });
+	const keysetPage = createKeysetPager({ findMany, findOne });
 
 	// Atomically shift the `pending_proration_adjustment` accumulator (KES minor
 	// units) by `deltaMinorUnits`. The generic `update` helper cannot express
@@ -7641,27 +7642,17 @@ export const createInternalAdapter = (
 					operator: "lte",
 				});
 			}
-			// The shared pager's cursor semantics on this list's own order:
-			// `starting_after` serves older rows; `ending_before` reads the newer
-			// rows upward and flips them back. The cursor compares `id` while the
-			// list sorts on `timestamp`, so pages are exact only while the two agree.
-			const pageSize = limit ?? 10;
-			const backward = Boolean(endingBefore);
-			if (startingAfter) {
-				filters.push({ field: "id", value: startingAfter, operator: "lt" });
-			}
-			if (endingBefore) {
-				filters.push({ field: "id", value: endingBefore, operator: "gt" });
-			}
-			const results = await findMany("usage_events", filters, {
-				limit: pageSize + 1,
-				sortBy: { field: "timestamp", direction: backward ? "asc" : "desc" },
-			});
-			const hasMore = results.length > pageSize;
-			const nearest = results.slice(0, pageSize);
+			// Newest event time first. `timestamp` is client-supplied, so it can
+			// disagree with id order; the keyset pager pages on (timestamp, id).
+			const { rows, hasMore } = await keysetPage(
+				"usage_events",
+				filters,
+				{ field: "timestamp", direction: "desc" },
+				{ limit, startingAfter, endingBefore },
+			);
 			return {
 				object: "list",
-				data: (backward ? nearest.reverse() : nearest).map(usageEventResponse),
+				data: rows.map(usageEventResponse),
 				has_more: hasMore,
 				url: "/v1/meter_events",
 			};
@@ -8164,92 +8155,15 @@ export const createInternalAdapter = (
 					value: new Date(where.recorded_at_lte * 1000),
 					operator: "lte",
 				});
-			// Keyset pagination that matches the ORDER BY (recorded_at DESC, id DESC),
-			// with the shared pager's cursor semantics: `starting_after` serves the
-			// rows just older than its cursor, `ending_before` the rows just newer
-			// (read upward, nearest first, then flipped back to newest first).
-			// The cursor is a row, not a bare id, so we resolve it and filter on the
-			// sort key. `(recorded_at < c) OR (recorded_at = c AND id < cid)` is not
-			// expressible as a single AND-only where, so we run the two disjuncts and
-			// merge (mirrors findInvoicesDueForAutoFinalize).
-			const pageSize = limit ?? 10;
-			const sortDesc = { field: "recorded_at", direction: "desc" as const };
-			const sortAsc = { field: "recorded_at", direction: "asc" as const };
-
-			const runCursorPage = async (
-				cursorId: string | undefined,
-				direction: "after" | "before",
-			) => {
-				if (!cursorId) {
-					return findMany("usage_records", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const cursorRow = await findOne("usage_records", [
-					{ field: "id", value: cursorId },
-				]);
-				if (!cursorRow) {
-					return findMany("usage_records", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const after = direction === "after";
-				const op = after ? "lt" : "gt";
-				const byBoundary = await findMany(
-					"usage_records",
-					[
-						...filters,
-						{
-							field: "recorded_at",
-							value: cursorRow.recorded_at,
-							operator: op,
-						},
-					],
-					{ limit: pageSize + 1, sortBy: after ? sortDesc : sortAsc },
-				);
-				const byTie = await findMany(
-					"usage_records",
-					[
-						...filters,
-						{ field: "recorded_at", value: cursorRow.recorded_at },
-						{ field: "id", value: cursorRow.id, operator: op },
-					],
-					{
-						limit: pageSize + 1,
-						// Every tie row shares `recorded_at`; nearness is by id.
-						sortBy: { field: "id", direction: after ? "desc" : "asc" },
-					},
-				);
-				const merged = new Map(
-					[...byBoundary, ...byTie].map((row) => [row.id, row]),
-				);
-				// Nearest the cursor first: newest first after it, oldest first
-				// before it.
-				const sign = after ? 1 : -1;
-				return [...merged.values()].sort((a, b) => {
-					const at = a.recorded_at.getTime();
-					const bt = b.recorded_at.getTime();
-					if (at !== bt) return sign * (bt - at);
-					return sign * (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
-				});
-			};
-
-			const backward = !startingAfter && Boolean(endingBefore);
-			const paged = startingAfter
-				? await runCursorPage(startingAfter, "after")
-				: endingBefore
-					? await runCursorPage(endingBefore, "before")
-					: await runCursorPage(undefined, "after");
-
-			const hasMore = paged.length > pageSize;
-			const nearest = paged.slice(0, pageSize);
-			const results = backward ? nearest.reverse() : nearest;
-
+			const { rows, hasMore } = await keysetPage(
+				"usage_records",
+				filters,
+				{ field: "recorded_at", direction: "desc" },
+				{ limit, startingAfter, endingBefore },
+			);
 			return {
 				object: "list" as const,
-				data: results.map(usageRecordResponse),
+				data: rows.map(usageRecordResponse),
 				has_more: hasMore,
 				url: "/v1/usage_records",
 			};
@@ -8425,91 +8339,19 @@ export const createInternalAdapter = (
 				filters.push({ field: "object_type", value: where.object_type });
 			if (where?.object_id)
 				filters.push({ field: "object_id", value: where.object_id });
-			// Keyset pagination aligned with ORDER BY (created_at DESC, id DESC),
-			// with the shared pager's cursor semantics: `starting_after` serves the
-			// rows just older than its cursor, `ending_before` the rows just newer
-			// (read upward, nearest first, then flipped back to newest first).
-			// Compound-cursor OR is not expressible as an AND-only where, so run the
-			// two disjuncts and merge (mirrors findInvoicesDueForAutoFinalize).
-			const pageSize = limit ?? 10;
-			const sortDesc = { field: "created_at", direction: "desc" as const };
-			const sortAsc = { field: "created_at", direction: "asc" as const };
-
-			const runCursorPage = async (
-				cursorId: string | undefined,
-				direction: "after" | "before",
-			) => {
-				if (!cursorId) {
-					return findMany("events", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const cursorRow = await findOne("events", [
-					{ field: "id", value: cursorId },
-				]);
-				if (!cursorRow) {
-					return findMany("events", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const after = direction === "after";
-				const op = after ? "lt" : "gt";
-				const sortBy = after ? sortDesc : sortAsc;
-				const byBoundary = await findMany(
-					"events",
-					[
-						...filters,
-						{
-							field: "created_at",
-							value: cursorRow.created_at,
-							operator: op,
-						},
-					],
-					{ limit: pageSize + 1, sortBy },
-				);
-				const byTie = await findMany(
-					"events",
-					[
-						...filters,
-						{ field: "created_at", value: cursorRow.created_at },
-						{ field: "id", value: cursorRow.id, operator: op },
-					],
-					{
-						limit: pageSize + 1,
-						// Every tie row shares `created_at`; nearness is by id.
-						sortBy: { field: "id", direction: after ? "desc" : "asc" },
-					},
-				);
-				const merged = new Map(
-					[...byBoundary, ...byTie].map((row) => [row.id, row]),
-				);
-				// Nearest the cursor first: newest first after it, oldest first
-				// before it.
-				const sign = after ? 1 : -1;
-				return [...merged.values()].sort((a, b) => {
-					const at = a.created_at.getTime();
-					const bt = b.created_at.getTime();
-					if (at !== bt) return sign * (bt - at);
-					return sign * (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
-				});
-			};
-
-			const backward = !starting_after && Boolean(ending_before);
-			const paged = starting_after
-				? await runCursorPage(starting_after, "after")
-				: ending_before
-					? await runCursorPage(ending_before, "before")
-					: await runCursorPage(undefined, "after");
-
-			const hasMore = paged.length > pageSize;
-			const nearest = paged.slice(0, pageSize);
-			const results = backward ? nearest.reverse() : nearest;
-
+			const { rows, hasMore } = await keysetPage(
+				"events",
+				filters,
+				{ field: "created_at", direction: "desc" },
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 			return {
 				object: "list" as const,
-				data: results.map(eventResponse),
+				data: rows.map(eventResponse),
 				has_more: hasMore,
 				url: "/v1/events",
 			};
@@ -9484,22 +9326,17 @@ export const createInternalAdapter = (
 					value: where.subscription_id,
 				});
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const results = await findMany("subscription_schedules", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "scheduled_at", direction: "asc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
-
+			// Soonest first: `starting_after` is the next page in that order
+			// (later schedules), `ending_before` the adjacent earlier page.
+			const { rows, hasMore } = await keysetPage(
+				"subscription_schedules",
+				filters,
+				{ field: "scheduled_at", direction: "asc" },
+				{ limit, startingAfter, endingBefore },
+			);
 			return {
 				object: "list" as const,
-				data: results.map(subscriptionScheduleResponse),
+				data: rows.map(subscriptionScheduleResponse),
 				has_more: hasMore,
 				url: "/v1/subscription_schedules",
 			};
