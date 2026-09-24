@@ -1,12 +1,3 @@
-import {
-	AlertDialog,
-	AlertDialogClose,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
 import {
@@ -59,11 +50,11 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import {
+	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
-import { confirmationMatches } from "../customers/write-form";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -827,11 +818,7 @@ export const DiscountEditSheet = ({
 	);
 };
 
-/**
- * Delete has no undo here, so it is gated on transcription: the reader types
- * the code before the button becomes pressable. Trimmed and case-folded —
- * deliberate, not fussy.
- */
+/** A discount is confirmed by its code. */
 export const DiscountDeleteDialog = ({
 	discount,
 	open,
@@ -845,9 +832,6 @@ export const DiscountDeleteDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const remove = useDeleteDiscount(client);
-	const [typed, setTyped] = useState("");
-	const target = deleteConfirmationTarget(discount);
-	const confirmed = confirmationMatches(typed, target);
 
 	const submit = (): void => {
 		remove.mutate(discount.id, {
@@ -860,49 +844,15 @@ export const DiscountDeleteDialog = ({
 	};
 
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write">
-				<AlertDialogHeader>
-					<AlertDialogTitle>Delete this discount?</AlertDialogTitle>
-					<AlertDialogDescription>
-						{`Deleting ${discount.code} marks it deleted on this instance and removes it from the discount list.`}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<Field name="confirmation">
-					<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
-					<FieldControl
-						value={typed}
-						disabled={remove.isPending}
-						autoComplete="off"
-						spellCheck={false}
-						translate="no"
-						onChange={(event: ChangeEvent<HTMLInputElement>) =>
-							setTyped(event.target.value)
-						}
-					/>
-				</Field>
-				<AlertDialogFooter>
-					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</AlertDialogClose>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={!confirmed || remove.isPending}
-						aria-busy={remove.isPending}
-						onClick={submit}
-					>
-						{remove.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
-						Delete discount
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<ConfirmDeleteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Delete this discount?"
+			description={`Deleting ${discount.code} marks it deleted on this instance and removes it from the discount list.`}
+			target={deleteConfirmationTarget(discount)}
+			action="Delete discount"
+			pending={remove.isPending}
+			onDelete={submit}
+		/>
 	);
 };
