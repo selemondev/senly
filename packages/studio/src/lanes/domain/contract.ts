@@ -1509,6 +1509,17 @@ export type PriceCreateInput = z.infer<typeof priceCreateInputSchema>;
 export type PriceCreateInputDraft = z.input<typeof priceCreateInputSchema>;
 
 /**
+ * The closing sentences of a price create's error when the instance refused
+ * the tier table after the price was made. They say the price exists, which
+ * a caller must not report as "nothing was saved": either it was archived,
+ * or (the second, after the price's id) archiving it failed too.
+ */
+export const TIERS_REFUSED_ARCHIVED =
+	"The new price was archived, so nothing is live.";
+export const TIERS_REFUSED_UNARCHIVED =
+	"could not be archived; archive it from its page.";
+
+/**
  * What a price form may change once the price exists: the SDK's own update
  * schema, aliased for {@link customerUpdateInputSchema}'s reason.
  */

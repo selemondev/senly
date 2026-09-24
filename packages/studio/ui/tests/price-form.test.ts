@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { PriceDetail } from "../../src/lanes/domain/contract";
+import { ConnectorError } from "../src/lib/connector";
+import { DomainLaneError } from "../src/lib/domain-client";
 import {
 	addMetadataRow,
 	editMetadataRow,
@@ -11,6 +13,7 @@ import {
 	editTier,
 	emptyPriceForm,
 	PRICING_MODELS,
+	priceCreateFailure,
 	removeTier,
 	tierRangeLabel,
 	toMinorUnits,
@@ -386,16 +389,19 @@ describe("validatePriceCreate", () => {
 		});
 	});
 
-	it("sends a usage-based price with its meter and interval", () => {
+	it("sends a usage-based price with its meter, the meter's aggregation and interval", () => {
 		const verdict = validatePriceCreate(
 			form({
 				billing: "METERED",
 				model: "PER_UNIT",
 				amount: "5",
 				meterId: METER_ID,
+				meterAggregation: "COUNT",
 				interval: "WEEK",
 				intervalCount: "2",
-				aggregation: "COUNT",
+				// Left over from a recurring draft; the SDK refuses a usage-based
+				// price whose aggregation is not its meter's.
+				aggregation: "MAX",
 			}),
 			PRODUCT_ID,
 		);
@@ -410,6 +416,97 @@ describe("validatePriceCreate", () => {
 			unit_amount: 500,
 		});
 		expect(verdict.input.trial_period_days).toBeUndefined();
+	});
+
+	it("asks for a listed meter when the chosen one's aggregation is unknown", () => {
+		// A duplicate whose source's meter is gone names it by id alone.
+		const verdict = validatePriceCreate(
+			form({
+				billing: "METERED",
+				model: "PER_UNIT",
+				amount: "5",
+				meterId: METER_ID,
+				meterAggregation: null,
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: { meterId: "Choose a meter from the list" },
+		});
+	});
+
+	it("caps tier bounds and amounts at the integer column's range", () => {
+		const at = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [
+					tier("2,147,483,647", "21,474,836.47", "21,474,836.47"),
+					tier("", "1"),
+				],
+			}),
+			PRODUCT_ID,
+		);
+		expect(at.state).toBe("ready");
+
+		const past = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [
+					tier("2,147,483,648", "21,474,836.48", "30,000,000"),
+					tier("", "1"),
+				],
+			}),
+			PRODUCT_ID,
+		);
+		expect(past).toEqual({
+			state: "invalid",
+			errors: {
+				tierRows: {
+					0: {
+						upTo: "Enter a number up to 2,147,483,647",
+						unitAmount: "Enter an amount up to 21,474,836.47",
+						flatAmount: "Enter an amount up to 21,474,836.47",
+					},
+				},
+			},
+		});
+		expect(
+			validatePriceCreate(form({ amount: "21,474,836.48" }), PRODUCT_ID),
+		).toEqual({
+			state: "invalid",
+			errors: { amount: "Enter an amount up to 21,474,836.47" },
+		});
+	});
+
+	it("caps the package size, repeat count and trial days at the same range", () => {
+		const tooMany = "3,000,000,000";
+		expect(
+			validatePriceCreate(
+				form({ model: "PACKAGE", amount: "5", packageSize: tooMany }),
+				PRODUCT_ID,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: { packageSize: "Enter a number up to 2,147,483,647" },
+		});
+		expect(
+			validatePriceCreate(
+				form({
+					billing: "RECURRING",
+					amount: "5",
+					intervalCount: tooMany,
+					trialDays: tooMany,
+				}),
+				PRODUCT_ID,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: {
+				intervalCount: "Enter a number up to 2,147,483,647",
+				trialDays: "Enter a number up to 2,147,483,647",
+			},
+		});
 	});
 
 	it("asks for a repeat count and a whole number of trial days", () => {
@@ -528,5 +625,66 @@ describe("duplicatePriceForm", () => {
 			rounding: "NEAREST",
 		});
 		expect(values.tiers).toEqual([tier("", "")]);
+	});
+
+	it("carries a usage-based price's meter and sends the meter's aggregation", () => {
+		const values = duplicatePriceForm({
+			...GRADUATED,
+			price: { ...GRADUATED.price, type: "METERED", meterId: METER_ID },
+			meter: {
+				id: METER_ID,
+				name: "API calls",
+				slug: "api-calls",
+				eventName: "api.call",
+				aggregation: "SUM",
+			},
+		});
+		const verdict = validatePriceCreate(values, PRODUCT_ID);
+		expect(verdict.state).toBe("ready");
+		if (verdict.state !== "ready") return;
+		expect(verdict.input).toMatchObject({
+			type: "METERED",
+			meter_id: METER_ID,
+			usage_aggregation: "SUM",
+		});
+	});
+});
+
+describe("priceCreateFailure", () => {
+	it("says a refused tier table left the price archived, in the lane's words", () => {
+		const reason = priceCreateFailure(
+			new DomainLaneError(
+				"write_failed",
+				"the connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+				500,
+			),
+		);
+		expect(reason).toBe(
+			"The connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+		);
+		expect(reason).not.toMatch(/nothing was saved/iu);
+	});
+
+	it("passes on the API's own sentence for a rejected price", () => {
+		expect(
+			priceCreateFailure(
+				new DomainLaneError(
+					"invalid_input",
+					"Tiers must be in strictly ascending order by up_to.",
+					400,
+				),
+			),
+		).toBe("Tiers must be in strictly ascending order by up_to.");
+	});
+
+	it("leaves failures that judge no price to the shared toast", () => {
+		expect(
+			priceCreateFailure(
+				new DomainLaneError("read_only", "this connector is read-only.", 403),
+			),
+		).toBeNull();
+		expect(
+			priceCreateFailure(new ConnectorError("unreachable", "No connector.")),
+		).toBeNull();
 	});
 });
