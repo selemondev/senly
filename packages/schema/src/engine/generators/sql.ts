@@ -360,25 +360,12 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
 /**
  * MySQL refuses a `SET NULL` / `CASCADE` referential action on a column that a
  * generated column (`ER_CANNOT_ADD_FOREIGN`) or a CHECK constraint
- * (`ER_CHECK_CONSTRAINT_CLAUSE_USING_FK_REFER_ACTION_COLUMN`) reads, because
- * the action writes the column behind the expression's back.
- *
- * Dropping the action would silently degrade referential integrity, and
- * dropping the constraint would silently degrade data integrity. Neither is
- * necessary: the action is instead performed explicitly by a `BEFORE DELETE`
- * trigger on the *referenced* table, and the foreign key is emitted with no
- * action (MySQL's default, `NO ACTION`). By the time the parent row is deleted
- * the children have already been nulled/removed, so the delete succeeds exactly
- * as it would under a native action — and, because the write is an ordinary
- * `UPDATE`/`DELETE`, generated columns recompute and CHECK constraints are
- * evaluated, which is precisely PostgreSQL's behavior and what a native MySQL
- * action would have skipped.
- *
- * Every MySQL `CASCADE` and `SET NULL` delete action is emitted through this
- * trigger path, not only actions blocked by generated columns or CHECKs.
- * Trigger-issued child writes fire their own triggers, so multi-level cascades
- * retain the same transitive behavior. Native MySQL referential actions do not
- * fire triggers and therefore cannot be mixed into that chain safely.
+ * (`ER_CHECK_CONSTRAINT_CLAUSE_USING_FK_REFER_ACTION_COLUMN`) reads, and native
+ * actions do not fire triggers. Every MySQL `CASCADE` and `SET NULL` delete
+ * action is therefore performed by a `BEFORE DELETE` trigger on the referenced
+ * table, with the foreign key emitted as `NO ACTION`. The trigger's ordinary
+ * `UPDATE`/`DELETE` recomputes generated columns, evaluates CHECKs and fires
+ * child triggers, matching PostgreSQL through multi-level cascades.
  */
 const MYSQL_EMULATED_ACTIONS = new Set(["set_null", "cascade"]);
 
