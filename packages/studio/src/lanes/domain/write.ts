@@ -85,7 +85,7 @@ export type DomainWriteCallables = {
  * A payload the SDK's schema refused, reported the way the lane already
  * reports a refused query: the first issue, with the field in front of it.
  */
-const invalidInput = (error: z.ZodError): StudioDomainError => {
+export const invalidInput = (error: z.ZodError): StudioDomainError => {
 	const issue = error.issues[0];
 	return new StudioDomainError(
 		"invalid_input",
