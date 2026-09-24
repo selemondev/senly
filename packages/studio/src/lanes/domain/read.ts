@@ -1587,6 +1587,9 @@ const searchProducts = async (
 	}
 
 	const matched: ProductRow[] = [];
+	// Rows tied on `created_at` have no fixed order between two offset
+	// queries, so one can straddle a batch boundary twice; never list it twice.
+	const seen = new Set<string>();
 	let scanned = 0;
 	for (;;) {
 		const page = await ctx.adapter.findMany({
@@ -1602,7 +1605,9 @@ const searchProducts = async (
 		// erase to untyped columns (see {@link ProductRow}).
 		const rows = page as ProductRow[];
 		for (const row of rows) {
-			if (includesTerm(row.name, lowered)) matched.push(row);
+			if (seen.has(row.id) || !includesTerm(row.name, lowered)) continue;
+			seen.add(row.id);
+			matched.push(row);
 		}
 
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
