@@ -22,6 +22,8 @@ import {
 	priceUpdateInputSchema,
 	productCreateInputSchema,
 	productUpdateInputSchema,
+	TIERS_REFUSED_ARCHIVED,
+	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -539,12 +541,12 @@ export const createPrice = async (
 			if (archived) {
 				throw new StudioDomainError(
 					failure.code,
-					`${withoutStop(failure.message)}. The new price was archived, so nothing is live.`,
+					`${withoutStop(failure.message)}. ${TIERS_REFUSED_ARCHIVED}`,
 				);
 			}
 			throw new StudioDomainError(
 				failure.code,
-				`${withoutStop(failure.message)}. The half-created price ${priceId} could not be archived; archive it from its page.`,
+				`${withoutStop(failure.message)}. The half-created price ${priceId} ${TIERS_REFUSED_UNARCHIVED}`,
 			);
 		}
 
