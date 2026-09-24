@@ -184,6 +184,7 @@ import {
 	stripPrefix,
 	toUnix,
 } from "../utils";
+import { createCursorPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
 type UnknownRecord = Record<string, unknown>;
@@ -1673,6 +1674,7 @@ export const createInternalAdapter = (
 		removeMany,
 		findOne,
 	} = getAdapterOperations(adapter);
+	const cursorPage = createCursorPager({ findMany });
 
 	// Atomically shift the `pending_proration_adjustment` accumulator (KES minor
 	// units) by `deltaMinorUnits`. The generic `update` helper cannot express
@@ -1928,20 +1930,15 @@ export const createInternalAdapter = (
 		) => {
 			const filters: Where[] = [];
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const results = await findMany("agent_identities", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"agent_identities",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -2004,20 +2001,15 @@ export const createInternalAdapter = (
 			if (where?.active !== undefined) {
 				filters.push({ field: "active", value: where.active });
 			}
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const results = await findMany("agent_authorization_policies", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"agent_authorization_policies",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -2168,18 +2160,11 @@ export const createInternalAdapter = (
 				filters.push({ field: "phone_number", value: where.phone_number });
 			if (where?.external_id)
 				filters.push({ field: "external_id", value: where.external_id });
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const data = await findMany("customers", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "id", direction: "desc" },
+			const { rows: data, hasMore } = await cursorPage("customers", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
 			});
-
-			const hasMore = data.length > (limit ?? 10);
-			if (hasMore) data.pop();
 
 			return {
 				object: "list",
@@ -2423,18 +2408,11 @@ export const createInternalAdapter = (
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.active !== undefined)
 				filters.push({ field: "active", value: where.active });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const data = await findMany("products", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows: data, hasMore } = await cursorPage("products", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-
-			const hasMore = data.length > (limit ?? 10);
-			if (hasMore) data.pop();
 
 			const priceIds = data
 				.map((p) => p.default_price_id)
@@ -2620,20 +2598,11 @@ export const createInternalAdapter = (
 			if (where?.pricing_model) {
 				filters.push({ field: "model", value: where.pricing_model });
 			}
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const rows = await findMany("prices", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows, hasMore } = await cursorPage("prices", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-
-			const hasMore = rows.length > (limit ?? 10);
-			if (hasMore) rows.pop();
 
 			return {
 				object: "list",
@@ -3144,20 +3113,11 @@ export const createInternalAdapter = (
 			if (where?.provider) {
 				filters.push({ field: "payment_provider", value: where.provider });
 			}
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const rows = await findMany("payment_methods", filters, {
-				limit: pageSize + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows, hasMore } = await cursorPage("payment_methods", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-
-			const hasMore = rows.length > pageSize;
-			if (hasMore) rows.pop();
 
 			return {
 				object: "list",
@@ -3400,20 +3360,11 @@ export const createInternalAdapter = (
 			if (where?.active !== undefined) {
 				filters.push({ field: "active", value: where.active });
 			}
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const rows = await findMany("discounts", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows, hasMore } = await cursorPage("discounts", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-
-			const hasMore = rows.length > (limit ?? 10);
-			if (hasMore) rows.pop();
 
 			const ids = rows.map((d) => d.id);
 
@@ -3643,18 +3594,15 @@ export const createInternalAdapter = (
 					field: "subscription_id",
 					value: where.subscription_id,
 				});
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const data = await findMany("discount_redemptions", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = data.length > (limit ?? 10);
-			if (hasMore) data.pop();
+			const { rows: data, hasMore } = await cursorPage(
+				"discount_redemptions",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 			return {
 				object: "list",
 				data: data.map((redemption) => discountRedemptionResponse(redemption)),
@@ -5050,18 +4998,15 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const data = await findMany("subscriptions", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = data.length > (limit ?? 10);
-			if (hasMore) data.pop();
+			const { rows: data, hasMore } = await cursorPage(
+				"subscriptions",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			if (data.length === 0) {
 				return {
@@ -5763,18 +5708,15 @@ export const createInternalAdapter = (
 				});
 			if (where?.price_id)
 				filters.push({ field: "price_id", value: where.price_id });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("subscription_items", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"subscription_items",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -5924,18 +5866,15 @@ export const createInternalAdapter = (
 			];
 
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("subscription_seats", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"subscription_seats",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -6040,18 +5979,11 @@ export const createInternalAdapter = (
 					value: where.subscription_id,
 				});
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const results = await findMany("invoices", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows: results, hasMore } = await cursorPage("invoices", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
 			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
 
 			return {
 				object: "list" as const,
@@ -6405,18 +6337,15 @@ export const createInternalAdapter = (
 				filters.push({ field: "invoice_id", value: where.invoice_id });
 			if (where?.price_id)
 				filters.push({ field: "price_id", value: where.price_id });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("invoice_line_items", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"invoice_line_items",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -6568,18 +6497,15 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("payment_intents", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"payment_intents",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -6860,18 +6786,11 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("refunds", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows: results, hasMore } = await cursorPage("refunds", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
 
 			return {
 				object: "list" as const,
@@ -6941,17 +6860,11 @@ export const createInternalAdapter = (
 			if (where?.type) filters.push({ field: "type", value: where.type });
 			if (where?.active !== undefined)
 				filters.push({ field: "active", value: where.active });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("benefits", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows: results, hasMore } = await cursorPage("benefits", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
 			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
 
 			return {
 				object: "list" as const,
@@ -7542,17 +7455,15 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("license_keys", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"license_keys",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -7633,18 +7544,11 @@ export const createInternalAdapter = (
 			if (where?.event_name) {
 				filters.push({ field: "event_name", value: where.event_name });
 			}
-			if (startingAfter) {
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			}
-			if (endingBefore) {
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-			}
-			const results = await findMany("meters", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
+			const { rows: results, hasMore } = await cursorPage("meters", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
 			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
 			return {
 				object: "list",
 				data: results.map(meterResponse),
@@ -7974,19 +7878,15 @@ export const createInternalAdapter = (
 				filters.push({ field: "customer_id", value: where.customer_id });
 			}
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const results = await findMany("agent_quotes", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"agent_quotes",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -8121,19 +8021,15 @@ export const createInternalAdapter = (
 				filters.push({ field: "customer_id", value: where.customer_id });
 			}
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after) {
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			}
-			if (ending_before) {
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-			}
-
-			const results = await findMany("agent_orders", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"agent_orders",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -8773,18 +8669,15 @@ export const createInternalAdapter = (
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.is_active !== undefined)
 				filters.push({ field: "is_active", value: where.is_active });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("webhook_endpoints", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"webhook_endpoints",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -8845,18 +8738,15 @@ export const createInternalAdapter = (
 			if (where?.event_id)
 				filters.push({ field: "event_id", value: where.event_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const results = await findMany("webhook_deliveries", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"webhook_deliveries",
+				filters,
+				{
+					limit,
+					startingAfter,
+					endingBefore,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -9059,17 +8949,15 @@ export const createInternalAdapter = (
 					value: new Date(where.created_lte * 1000),
 					operator: "lte",
 				});
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const results = await findMany("audit_logs", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"audit_logs",
+				filters,
+				{
+					limit,
+					startingAfter,
+					endingBefore,
+				},
+			);
 
 			return {
 				object: "list" as const,
@@ -9282,18 +9170,15 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("checkout_sessions", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"checkout_sessions",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			const sessionIds = results.map((s) => s.id);
 			const allLineItems =
@@ -9378,18 +9263,15 @@ export const createInternalAdapter = (
 			const filters: Where[] = [];
 
 			if (sessionId) filters.push({ field: "session_id", value: sessionId });
-			if (startingAfter)
-				filters.push({ field: "id", value: startingAfter, operator: "gt" });
-			if (endingBefore)
-				filters.push({ field: "id", value: endingBefore, operator: "lt" });
-
-			const results = await findMany("checkout_session_line_items", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"checkout_session_line_items",
+				filters,
+				{
+					limit,
+					startingAfter,
+					endingBefore,
+				},
+			);
 
 			return {
 				object: "list" as const,
