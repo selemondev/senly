@@ -2,13 +2,15 @@ import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 /**
- * The catalog product, price and meter reads against a real instance.
+ * The catalog product, price, meter and discount reads against a real
+ * instance.
  *
- * Products and prices are seeded through `senly.$api` — the SDK's own write
- * path — so every row is exactly what a user's app would write: uuidv7 ids,
- * the default-price join, the archive stamp. The searched path reads rows
- * through the model-typed adapter and rebuilds the SDK's shape itself, so
- * the one thing worth proving is that both paths answer the same product.
+ * Products, prices and discounts are seeded through `senly.$api` — the
+ * SDK's own write path — so every row is exactly what a user's app would
+ * write: uuidv7 ids, the default-price join, the archive stamp, the target
+ * joins. The searched path reads rows through the model-typed adapter and
+ * rebuilds the SDK's shape itself, so the one thing worth proving is that
+ * both paths answer the same product.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -24,10 +26,13 @@ import {
 } from "@/test-support/redis-harness";
 
 import {
+	discountListQuerySchema,
 	priceListQuerySchema,
 	productListQuerySchema,
 } from "../src/lanes/domain/contract";
 import type {
+	DiscountList,
+	DiscountListQueryInput,
 	PriceList,
 	PriceListQueryInput,
 	ProductList,
@@ -35,6 +40,8 @@ import type {
 } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
+	readDiscountDetail,
+	readDiscounts,
 	readMeters,
 	readPriceDetail,
 	readPrices,
@@ -76,6 +83,7 @@ describe.skipIf(skip !== null)(
 				products: { create: Callable; delete: Callable };
 				prices: { create: Callable; archive: Callable };
 				meters: { create: Callable };
+				discounts: { create: Callable; delete: Callable };
 			};
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
@@ -86,6 +94,10 @@ describe.skipIf(skip !== null)(
 		const prices: Record<string, string> = {};
 		/** Seeded meter ids, by role. */
 		const meters: Record<string, string> = {};
+		/** Seeded discount ids, by code. */
+		const discounts: Record<string, string> = {};
+		/** The customers the wide discount targets, oldest first. */
+		const customers: string[] = [];
 
 		const list = (input: ProductListQueryInput): Promise<ProductList> =>
 			readProducts(ctx, productListQuerySchema.parse(input));
@@ -121,6 +133,12 @@ describe.skipIf(skip !== null)(
 			}
 			return pages;
 		};
+
+		const discountList = (
+			input: DiscountListQueryInput,
+			now = new Date(),
+		): Promise<DiscountList> =>
+			readDiscounts(ctx, discountListQuerySchema.parse(input), now);
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -240,6 +258,73 @@ describe.skipIf(skip !== null)(
 			for (const id of [prices.archivedOne, prices.archivedRecurring]) {
 				await senly.$api.prices.archive({ params: { id } });
 			}
+
+			// The fixture's six discounts, one per state the list tells apart,
+			// oldest first.
+			const discount = async (code: string, body: Record<string, unknown>) => {
+				const created = await senly.$api.discounts.create({
+					body: {
+						code,
+						type: "PERCENTAGE",
+						value: 10,
+						minimum_amount: 0,
+						maximum_discount_amount: 0,
+						...body,
+					},
+				});
+				discounts[code] = created.id;
+				return created.id;
+			};
+			const day = 24 * 60 * 60;
+			const nowSeconds = Math.floor(Date.now() / 1000);
+			await discount("WELCOME20", { value: 20 });
+			await discount("KES500OFF", {
+				type: "FIXED_AMOUNT",
+				value: 50_000,
+				minimum_amount: 200_000,
+				duration: "FOREVER",
+			});
+			await discount("WORKSHOP10", {
+				duration: "REPEATING",
+				duration_in_months: 3,
+				product_ids: [starter, ids["Travel Kit"]],
+			});
+			await discount("SUMMER", {
+				value: 15,
+				starts_at: nowSeconds - 60 * day,
+				expires_at: nowSeconds - 30 * day,
+			});
+			const launch = await discount("LAUNCH100", {
+				type: "FIXED_AMOUNT",
+				value: 10_000,
+				max_uses: 2,
+				max_uses_per_customer: 3,
+			});
+			const retired = await discount("RETIRED", { value: 5 });
+			await senly.$api.discounts.delete({ params: { id: retired } });
+
+			for (let i = 0; i < 26; i += 1) {
+				const customer = await kit.internalAdapter.createCustomer({
+					email: `buyer${i}@example.com`,
+					first_name: `Buyer ${i}`,
+				});
+				customers.push(customer.id);
+			}
+			// No `$api` makes redemptions — checkout and invoicing do — so the
+			// SDK's own redemption write stands in for them.
+			for (const amount of [10_000, 7_500]) {
+				await kit.internalAdapter.createDiscountRedemption({
+					discount_id: launch.slice("di_".length),
+					customer_id: (customers[0] ?? "").slice("cus_".length),
+					discount_amount: amount,
+				});
+			}
+			// One past the targets cap, so the detail has to cap and count.
+			await discount("VIP", {
+				applies_to_all_customers: false,
+				customer_ids: customers,
+				price_ids: [prices.active],
+			});
 		}, 240_000);
 
 		afterAll(async () => {
@@ -568,6 +653,132 @@ describe.skipIf(skip !== null)(
 		it("lists only the active meters", async () => {
 			const listed = await readMeters(ctx);
 			expect(listed.data.map((meter) => meter.id)).toEqual([meters.active]);
+		});
+
+		it("lists live discounts newest first, each with its state", async () => {
+			const listed = await discountList({});
+
+			expect(
+				listed.data.map((row) => [row.code, row.state, row.timesRedeemed]),
+			).toEqual([
+				["VIP", "valid", 0],
+				["LAUNCH100", "used_up", 2],
+				["SUMMER", "expired", 0],
+				["WORKSHOP10", "valid", 0],
+				["KES500OFF", "valid", 0],
+				["WELCOME20", "valid", 0],
+			]);
+			expect(listed.hasMore).toBe(false);
+			expect(listed.data[1]).toMatchObject({
+				id: discounts.LAUNCH100,
+				type: "FIXED_AMOUNT",
+				value: 10_000,
+				maxUses: 2,
+				startsAt: null,
+			});
+			expect(listed.data[2]?.expiresAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
+		});
+
+		it("decides state on the lane's clock, not the wall's", async () => {
+			const early = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+			const listed = await discountList({ code: "SUMMER" }, early);
+			expect(listed.data.map((row) => row.state)).toEqual(["scheduled"]);
+		});
+
+		it("filters on code case-insensitively and on active", async () => {
+			const code = await discountList({ code: "workshop10" });
+			expect(code.data.map((row) => row.id)).toEqual([discounts.WORKSHOP10]);
+
+			expect((await discountList({ active: true })).data).toHaveLength(6);
+			expect((await discountList({ active: false })).data).toEqual([]);
+		});
+
+		it("details a product-scoped discount with its two products", async () => {
+			const detail = await readDiscountDetail(
+				ctx,
+				discounts.WORKSHOP10 ?? "",
+				new Date(),
+			);
+
+			expect(detail.discount).toMatchObject({
+				code: "WORKSHOP10",
+				state: "valid",
+				duration: "REPEATING",
+				durationInMonths: 3,
+				appliesToAllProducts: false,
+				appliesToAllCustomers: true,
+			});
+			expect(
+				detail.targets.products.map((product) => product.name).sort(),
+			).toEqual(["Starter kit", "Travel Kit"]);
+			expect(detail.targets.productCount).toBe(2);
+			expect(detail.targets.prices).toEqual([]);
+			expect(detail.targets.customers).toEqual([]);
+			expect(detail.redemptions).toEqual([]);
+			expect(detail.events.map((event) => event.type)).toContain(
+				"discount.created",
+			);
+		});
+
+		it("caps each target list at 25 and counts them all", async () => {
+			const detail = await readDiscountDetail(
+				ctx,
+				discounts.VIP ?? "",
+				new Date(),
+			);
+
+			expect(detail.targets.customerCount).toBe(26);
+			expect(detail.targets.customers).toHaveLength(25);
+			expect(customers).toEqual(
+				expect.arrayContaining(
+					detail.targets.customers.map((customer) => customer.id),
+				),
+			);
+			expect(detail.targets.prices.map((price) => price.id)).toEqual([
+				prices.active,
+			]);
+			expect(detail.targets.priceCount).toBe(1);
+		});
+
+		it("details a spent discount with its redemptions", async () => {
+			const detail = await readDiscountDetail(
+				ctx,
+				discounts.LAUNCH100 ?? "",
+				new Date(),
+			);
+
+			expect(detail.discount.state).toBe("used_up");
+			expect(detail.discount.maxUsesPerCustomer).toBe(3);
+			expect(
+				detail.redemptions.map((redemption) => [
+					redemption.customerId,
+					redemption.discountAmount,
+				]),
+			).toEqual(
+				expect.arrayContaining([
+					[customers[0], 10_000],
+					[customers[0], 7_500],
+				]),
+			);
+			expect(detail.redemptions).toHaveLength(2);
+		});
+
+		it("hides a deleted discount and rejects bad ids", async () => {
+			const codes = (await discountList({ limit: 100 })).data.map(
+				(row) => row.code,
+			);
+			expect(codes).not.toContain("RETIRED");
+
+			for (const id of [
+				discounts.RETIRED ?? "",
+				"di_nope",
+				"di_00000000-0000-4000-8000-000000000000",
+			]) {
+				const failure = await rejection(() =>
+					readDiscountDetail(ctx, id, new Date()),
+				);
+				expect(failure.code).toBe("unknown_discount");
+			}
 		});
 	},
 );

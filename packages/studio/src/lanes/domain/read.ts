@@ -22,6 +22,9 @@ import {
 	CUSTOMER_DETAIL_RELATED_LIMIT,
 	customerIdSchema,
 	DETAIL_RELATED_LIMIT,
+	discountIdSchema,
+	discountStateFrom,
+	DOMAIN_LIST_LIMIT_DEFAULT,
 	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
@@ -44,6 +47,13 @@ import type {
 	DeliveryList,
 	DeliveryListQuery,
 	DeliverySummary,
+	DiscountDetail,
+	DiscountFull,
+	DiscountList,
+	DiscountListQuery,
+	DiscountRedemption,
+	DiscountSummary,
+	DiscountTargets,
 	DomainCounters,
 	EventDetail,
 	EventList,
@@ -316,6 +326,45 @@ export type SdkMeter = {
 	event_name: string;
 	aggregation: string;
 	active: boolean;
+};
+
+/**
+ * A discount as the SDK returns it. Timestamps are unix seconds; `type` and
+ * `duration` are the Postgres enum labels as plain strings. `times_redeemed`
+ * is the SDK's count of redemption rows, not a stored column.
+ */
+export type SdkDiscount = {
+	id: string;
+	code: string;
+	name: string | null;
+	description: string | null;
+	type: string;
+	value: number;
+	minimum_amount: number;
+	maximum_discount_amount: number;
+	max_uses: number | null;
+	max_uses_per_customer: number;
+	times_redeemed: number;
+	duration: string;
+	duration_in_months: number | null;
+	starts_at: number | null;
+	expires_at: number | null;
+	applies_to_all_products: boolean;
+	applies_to_all_prices: boolean;
+	applies_to_all_customers: boolean;
+	first_time_customer_only: boolean;
+	active: boolean;
+	metadata: unknown;
+	created_at: number;
+	updated_at: number | null;
+};
+
+/** A discount redemption as the SDK returns it. Timestamps are unix seconds. */
+type SdkDiscountRedemption = {
+	id: string;
+	customer_id: string;
+	discount_amount: number;
+	created_at: number;
 };
 
 type SdkPaymentIntent = {
@@ -599,6 +648,23 @@ export type DomainContext = {
 			where?: { active?: boolean },
 		): Promise<SdkList<SdkMeter>>;
 		findMeterById(meterId: string): Promise<SdkMeter | null>;
+		findCustomersByIds(customerIds: string[]): Promise<SdkCustomer[]>;
+		listDiscounts(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { code?: string; active?: boolean },
+		): Promise<SdkList<SdkDiscount>>;
+		findDiscountById(discountId: string): Promise<SdkDiscount | null>;
+		findDiscountProductIds(discountId: string): Promise<string[]>;
+		findDiscountPriceIds(discountId: string): Promise<string[]>;
+		findDiscountCustomerIds(discountId: string): Promise<string[]>;
+		listDiscountRedemptions(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { discount_id?: string },
+		): Promise<SdkList<SdkDiscountRedemption>>;
 	};
 };
 
@@ -878,6 +944,61 @@ export const toMeterSummary = (meter: SdkMeter): MeterSummary => ({
 	slug: meter.slug,
 	eventName: meter.event_name,
 	aggregation: meter.aggregation,
+});
+
+/**
+ * A discount as every discount row shows it. `state` is decided from the
+ * wire fields, after the timestamps are ISO, so the lane and the contract
+ * share one rule; the SDK's own `valid` cannot say why a code is dead.
+ */
+export const toDiscountSummary = (
+	discount: SdkDiscount,
+	now: Date,
+): DiscountSummary => {
+	const fields = {
+		id: discount.id,
+		code: discount.code,
+		name: discount.name,
+		// SAFETY: a `discount_type` enum label; the column constrains it.
+		type: discount.type as DiscountSummary["type"],
+		value: discount.value,
+		// SAFETY: a `discount_duration` enum label; the column constrains it.
+		duration: discount.duration as DiscountSummary["duration"],
+		durationInMonths: discount.duration_in_months,
+		maxUses: discount.max_uses,
+		timesRedeemed: discount.times_redeemed,
+		active: discount.active,
+		startsAt:
+			discount.starts_at === null ? null : isoFromUnix(discount.starts_at),
+		expiresAt:
+			discount.expires_at === null ? null : isoFromUnix(discount.expires_at),
+		createdAt: isoFromUnix(discount.created_at),
+	};
+	return { ...fields, state: discountStateFrom(fields, now) };
+};
+
+const toDiscountFull = (discount: SdkDiscount, now: Date): DiscountFull => ({
+	...toDiscountSummary(discount, now),
+	description: discount.description,
+	minimumAmount: discount.minimum_amount,
+	maximumDiscountAmount: discount.maximum_discount_amount,
+	maxUsesPerCustomer: discount.max_uses_per_customer,
+	firstTimeCustomerOnly: discount.first_time_customer_only,
+	appliesToAllProducts: discount.applies_to_all_products,
+	appliesToAllPrices: discount.applies_to_all_prices,
+	appliesToAllCustomers: discount.applies_to_all_customers,
+	metadata: discount.metadata,
+	updatedAt:
+		discount.updated_at === null ? null : isoFromUnix(discount.updated_at),
+});
+
+const toDiscountRedemption = (
+	redemption: SdkDiscountRedemption,
+): DiscountRedemption => ({
+	id: redemption.id,
+	customerId: redemption.customer_id,
+	discountAmount: redemption.discount_amount,
+	createdAt: isoFromUnix(redemption.created_at),
 });
 
 /**
@@ -2052,4 +2173,151 @@ export const readMeters = async (ctx: DomainContext): Promise<MeterList> => {
 		{ active: true },
 	);
 	return { data: page.data.map(toMeterSummary) };
+};
+
+/** The SDK's discount prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const DISCOUNT_ID_PREFIX = "di_";
+
+/**
+ * One page of discounts, filtered and cursor-walked by the SDK, which leaves
+ * soft-deleted discounts out and matches `code` on its normalised form.
+ */
+export const readDiscounts = async (
+	ctx: DomainContext,
+	query: DiscountListQuery,
+	now: Date,
+): Promise<DiscountList> => {
+	const where: { code?: string; active?: boolean } = {};
+	if (query.code !== undefined) where.code = query.code;
+	if (query.active !== undefined) where.active = query.active;
+
+	const page = await ctx.internalAdapter.listDiscounts(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: page.data.map((discount) => toDiscountSummary(discount, now)),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * The first {@link DOMAIN_LIST_LIMIT_DEFAULT} of a target id list, resolved
+ * in the list's own order. The join rows hold bare uuids and the finders
+ * answer prefixed ids, hence `prefix`. The finders leave out soft-deleted
+ * products and archived prices, so a list may come back shorter than its
+ * count: the count is what the discount is scoped to.
+ */
+const resolveTargets = async <T extends { id: string }>(
+	ids: string[],
+	prefix: string,
+	find: (ids: string[]) => Promise<T[]>,
+): Promise<T[]> => {
+	const capped = ids.slice(0, DOMAIN_LIST_LIMIT_DEFAULT);
+	if (capped.length === 0) return [];
+	const byId = new Map((await find(capped)).map((row) => [row.id, row]));
+	return capped.flatMap((id) => {
+		const row = byId.get(`${prefix}${id}`);
+		return row === undefined ? [] : [row];
+	});
+};
+
+/**
+ * What the discount is scoped to. A price's `isDefault` lives on its
+ * product, so the resolved prices' products are read once, together.
+ */
+const readDiscountTargets = async (
+	ctx: DomainContext,
+	physicalId: string,
+): Promise<DiscountTargets> => {
+	const [productIds, priceIds, customerIds] = await Promise.all([
+		ctx.internalAdapter.findDiscountProductIds(physicalId),
+		ctx.internalAdapter.findDiscountPriceIds(physicalId),
+		ctx.internalAdapter.findDiscountCustomerIds(physicalId),
+	]);
+	const [products, prices, customers] = await Promise.all([
+		resolveTargets(productIds, PRODUCT_ID_PREFIX, (ids) =>
+			ctx.internalAdapter.findProductsByIds(ids),
+		),
+		resolveTargets(priceIds, PRICE_ID_PREFIX, (ids) =>
+			ctx.internalAdapter.findPricesByIds(ids),
+		),
+		resolveTargets(customerIds, CUSTOMER_ID_PREFIX, (ids) =>
+			ctx.internalAdapter.findCustomersByIds(ids),
+		),
+	]);
+
+	const priceProductIds = [...new Set(prices.map((price) => price.product_id))];
+	const priceProducts =
+		priceProductIds.length === 0
+			? []
+			: await ctx.internalAdapter.findProductsByIds(priceProductIds);
+	const defaultByProduct = new Map(
+		priceProducts.map((product) => [
+			product.id,
+			product.default_price?.id ?? null,
+		]),
+	);
+
+	return {
+		products: products.map(toProductSummary),
+		productCount: productIds.length,
+		prices: prices.map((price) =>
+			toPriceSummary(price, defaultByProduct.get(price.product_id) ?? null),
+		),
+		priceCount: priceIds.length,
+		customers: customers.map(toCustomerSummary),
+		customerCount: customerIds.length,
+	};
+};
+
+/**
+ * One discount with its targets, newest redemptions and timeline. A
+ * soft-deleted discount is `unknown_discount`: the SDK's finder leaves it
+ * out, as its list does.
+ */
+export const readDiscountDetail = async (
+	ctx: DomainContext,
+	discountId: string,
+	now: Date,
+): Promise<DiscountDetail> => {
+	if (!discountIdSchema.safeParse(discountId).success) {
+		throw new StudioDomainError(
+			"unknown_discount",
+			`"${discountId}" is not a discount id.`,
+		);
+	}
+
+	const physicalId = discountId.slice(DISCOUNT_ID_PREFIX.length);
+	const discount = await ctx.internalAdapter.findDiscountById(physicalId);
+	if (discount === null) {
+		throw new StudioDomainError(
+			"unknown_discount",
+			`no discount "${discountId}" on this instance.`,
+		);
+	}
+
+	const [targets, redemptions, events] = await Promise.all([
+		readDiscountTargets(ctx, physicalId),
+		ctx.internalAdapter.listDiscountRedemptions(
+			DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			{ discount_id: physicalId },
+		),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "discount",
+			object_id: physicalId,
+		}),
+	]);
+
+	return {
+		discount: toDiscountFull(discount, now),
+		targets,
+		redemptions: redemptions.data.map(toDiscountRedemption),
+		events: events.data.map(toEventSummary),
+	};
 };
