@@ -8176,24 +8176,22 @@ export const createInternalAdapter = (
 			const sortDesc = { field: "recorded_at", direction: "desc" as const };
 			const sortAsc = { field: "recorded_at", direction: "asc" as const };
 
+			// Returns the rows nearest the cursor first, and whether that order is
+			// oldest first (a resolved `ending_before`) and must be flipped back.
+			// An unknown cursor falls back to the newest page, already newest first.
 			const runCursorPage = async (
 				cursorId: string | undefined,
 				direction: "after" | "before",
 			) => {
-				if (!cursorId) {
-					return findMany("usage_records", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const cursorRow = await findOne("usage_records", [
-					{ field: "id", value: cursorId },
-				]);
+				const cursorRow = cursorId
+					? await findOne("usage_records", [{ field: "id", value: cursorId }])
+					: null;
 				if (!cursorRow) {
-					return findMany("usage_records", filters, {
+					const rows = await findMany("usage_records", filters, {
 						limit: pageSize + 1,
 						sortBy: sortDesc,
 					});
+					return { rows, backward: false };
 				}
 				const after = direction === "after";
 				const op = after ? "lt" : "gt";
@@ -8228,20 +8226,18 @@ export const createInternalAdapter = (
 				// Nearest the cursor first: newest first after it, oldest first
 				// before it.
 				const sign = after ? 1 : -1;
-				return [...merged.values()].sort((a, b) => {
+				const rows = [...merged.values()].sort((a, b) => {
 					const at = a.recorded_at.getTime();
 					const bt = b.recorded_at.getTime();
 					if (at !== bt) return sign * (bt - at);
 					return sign * (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 				});
+				return { rows, backward: !after };
 			};
 
-			const backward = !startingAfter && Boolean(endingBefore);
-			const paged = startingAfter
+			const { rows: paged, backward } = startingAfter
 				? await runCursorPage(startingAfter, "after")
-				: endingBefore
-					? await runCursorPage(endingBefore, "before")
-					: await runCursorPage(undefined, "after");
+				: await runCursorPage(endingBefore, "before");
 
 			const hasMore = paged.length > pageSize;
 			const nearest = paged.slice(0, pageSize);
@@ -8435,24 +8431,22 @@ export const createInternalAdapter = (
 			const sortDesc = { field: "created_at", direction: "desc" as const };
 			const sortAsc = { field: "created_at", direction: "asc" as const };
 
+			// Returns the rows nearest the cursor first, and whether that order is
+			// oldest first (a resolved `ending_before`) and must be flipped back.
+			// An unknown cursor falls back to the newest page, already newest first.
 			const runCursorPage = async (
 				cursorId: string | undefined,
 				direction: "after" | "before",
 			) => {
-				if (!cursorId) {
-					return findMany("events", filters, {
-						limit: pageSize + 1,
-						sortBy: sortDesc,
-					});
-				}
-				const cursorRow = await findOne("events", [
-					{ field: "id", value: cursorId },
-				]);
+				const cursorRow = cursorId
+					? await findOne("events", [{ field: "id", value: cursorId }])
+					: null;
 				if (!cursorRow) {
-					return findMany("events", filters, {
+					const rows = await findMany("events", filters, {
 						limit: pageSize + 1,
 						sortBy: sortDesc,
 					});
+					return { rows, backward: false };
 				}
 				const after = direction === "after";
 				const op = after ? "lt" : "gt";
@@ -8488,20 +8482,18 @@ export const createInternalAdapter = (
 				// Nearest the cursor first: newest first after it, oldest first
 				// before it.
 				const sign = after ? 1 : -1;
-				return [...merged.values()].sort((a, b) => {
+				const rows = [...merged.values()].sort((a, b) => {
 					const at = a.created_at.getTime();
 					const bt = b.created_at.getTime();
 					if (at !== bt) return sign * (bt - at);
 					return sign * (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 				});
+				return { rows, backward: !after };
 			};
 
-			const backward = !starting_after && Boolean(ending_before);
-			const paged = starting_after
+			const { rows: paged, backward } = starting_after
 				? await runCursorPage(starting_after, "after")
-				: ending_before
-					? await runCursorPage(ending_before, "before")
-					: await runCursorPage(undefined, "after");
+				: await runCursorPage(ending_before, "before");
 
 			const hasMore = paged.length > pageSize;
 			const nearest = paged.slice(0, pageSize);
