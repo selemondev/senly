@@ -328,6 +328,54 @@ One PR per unit, each merged to `dev` after green CI, in order:
 Each PR updates this spec's As-built block and the parent spec's roadmap
 note for what it shipped.
 
+## As built (products)
+
+Shipped as designed — the Products list and detail, the create and edit
+sheets, archive, unarchive and delete, with the detail's prices card
+read-only as PR 2 scoped it — with these deviations, the code winning over
+the plan:
+
+- **Form verdicts discriminate on `state`, not `status`.** The plan wrote
+  `{ status: "invalid" | "ready" }`; the customer form already answers
+  `{ state: … }`, so the product form matches it, `"unchanged"` included
+  (`packages/studio/ui/src/routes/products/write-form.ts`).
+- **Tax is create-only.** The SDK's update request takes no `tax` and its
+  product response omits it, so the detail reads it from the product's own
+  row (`readProductDetail` in `packages/studio/src/lanes/domain/read.ts`)
+  and the edit sheet shows it read-only, described by "Tax is set when the
+  product is created." (`packages/studio/ui/src/routes/products/write.tsx`).
+- **A malformed `package_dimensions` reads as null.** The column is jsonb
+  and takes whatever a migration, seed or raw SQL writes; a value that is
+  not the SDK's four numbers answers `null` ("—") instead of failing the
+  whole detail as a protocol error (`packageDimensionsFrom` in
+  `packages/studio/src/lanes/domain/read.ts`, `packageDimensionsSchema` in
+  `packages/studio/src/lanes/domain/contract.ts`). The fixture seeds the
+  SDK's shape (`apps/studio-fixture/src/seed.ts`).
+- **Search sorts `created_at` descending with `id` cursors.** That is
+  `listProducts`' own order and cursor comparison, so a searched page lists
+  rows as the unsearched list does; the scan steps by offset and keeps each
+  id once across batches (`searchProducts` in
+  `packages/studio/src/lanes/domain/read.ts`).
+- **A toolbar with a filter and a search sizes them apart at phone
+  width.** Products is the first list with both; below `40rem` the filter
+  keeps its label's width and the search takes the rest on an `8rem` basis.
+  The rule matches only a `.domain-list__tools` holding both, so
+  filter-only and search-only toolbars are unchanged
+  (`packages/studio/ui/src/routes/domain.css`).
+- **The customer page helpers are shared, not copied.** `MetadataEditor`,
+  `DiscardGuard` and `useInvalidFocus` are exported from
+  `packages/studio/ui/src/routes/customers/write.tsx`, and the metadata
+  form helpers from `packages/studio/ui/src/routes/customers/write-form.ts`.
+  `useInvalidFocus` walks dotted field names into the errors object, so the
+  four dimension boxes (`packageDimensions.height`, …) are focused like a
+  flat field.
+- **Archived prices come from the Ruling 7 read, capped at 25.** The detail
+  carries the newest 25 archived prices and their total from
+  `adapter.count` with the same clauses (`ARCHIVED_PRICES_LIMIT` in
+  `packages/studio/src/lanes/domain/read.ts`); past the cap the card says
+  "Showing the newest N of M archived prices."
+  (`packages/studio/ui/src/routes/products/detail.tsx`).
+
 ## Out of phase (recorded, deliberately)
 
 - Meter pages and meter creation (Phase 5 usage).

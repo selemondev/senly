@@ -66,16 +66,22 @@ const physicalId = (id: string): string => {
 };
 
 /**
- * Where a related record's id points. Payment intents and transactions have
- * their own screens as of Phase 3, so those ids navigate straight to the page;
- * subscriptions and invoices do not yet (Phase 5), so their ids still deep-link
- * into the database explorer, filtered to the one physical row.
+ * Where a related record's id points. Products, payment intents and
+ * transactions have their own screens, so those ids navigate straight to the
+ * page; subscriptions and invoices do not yet (Phase 5), so their ids still
+ * deep-link into the database explorer, filtered to the one physical row.
  */
 export type RelatedTarget =
-	| { kind: "route"; to: "/payment-intents/$id" | "/transactions/$id" }
+	| {
+			kind: "route";
+			to: "/products/$id" | "/payment-intents/$id" | "/transactions/$id";
+	  }
 	| { kind: "explorer"; table: string; rowId: string };
 
 export const relatedTarget = (table: string, id: string): RelatedTarget => {
+	if (table === "products") {
+		return { kind: "route", to: "/products/$id" };
+	}
 	if (table === "payment_intents") {
 		return { kind: "route", to: "/payment-intents/$id" };
 	}
@@ -86,11 +92,10 @@ export const relatedTarget = (table: string, id: string): RelatedTarget => {
 };
 
 /**
- * A related record's id. Payment intents and transactions link to their own
- * screen; the rest have no screen yet, so their id links into the database
- * explorer filtered to that one row — a real destination that already exists,
- * rather than a dead link or an inert cell. Either way the label keeps the
- * public id, because that is the id the reader knows.
+ * A related record's id. Records with a screen link to it; the rest link into
+ * the database explorer filtered to that one row — a real destination that
+ * already exists, rather than a dead link or an inert cell. Either way the
+ * label keeps the public id, because that is the id the reader knows.
  */
 const RowLink = ({
 	table,
@@ -101,31 +106,48 @@ const RowLink = ({
 }): ReactElement => {
 	const target = relatedTarget(table, id);
 	if (target.kind === "route") {
-		// A concrete `to` per branch: TanStack derives the params shape from the
-		// literal route, and both of these carry the same `$id`.
-		return target.to === "/transactions/$id" ? (
-			<Link
-				to="/transactions/$id"
-				params={{ id }}
-				className="domain-row-link"
-				title={`Open ${id}`}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(id)}
-				</span>
-			</Link>
-		) : (
-			<Link
-				to="/payment-intents/$id"
-				params={{ id }}
-				className="domain-row-link"
-				title={`Open ${id}`}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(id)}
-				</span>
-			</Link>
+		const label = (
+			<span className="domain-row-link__id" translate="no">
+				{shortId(id)}
+			</span>
 		);
+		// A concrete `to` per branch: TanStack derives the params shape from the
+		// literal route, and all of these carry the same `$id`.
+		switch (target.to) {
+			case "/products/$id":
+				return (
+					<Link
+						to="/products/$id"
+						params={{ id }}
+						className="domain-row-link"
+						title={`Open ${id}`}
+					>
+						{label}
+					</Link>
+				);
+			case "/transactions/$id":
+				return (
+					<Link
+						to="/transactions/$id"
+						params={{ id }}
+						className="domain-row-link"
+						title={`Open ${id}`}
+					>
+						{label}
+					</Link>
+				);
+			case "/payment-intents/$id":
+				return (
+					<Link
+						to="/payment-intents/$id"
+						params={{ id }}
+						className="domain-row-link"
+						title={`Open ${id}`}
+					>
+						{label}
+					</Link>
+				);
+		}
 	}
 	return (
 		<Link
