@@ -393,7 +393,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 					// The builder's `references` signature narrows the schema context to
 					// the caller's declared table set; a generic driver has no such type,
 					// so the resolver is erased to the runtime shape the compiler
-					// actually calls it with (`compiler.ts:519`).
+					// actually calls it with.
 				}) as unknown as Parameters<
 					ReturnType<ReturnType<typeof foreignKey>["columns"]>["references"]
 				>[0]);

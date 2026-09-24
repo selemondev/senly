@@ -257,12 +257,10 @@ export const mysqlKeyParts = (
  * of the unique key.
  *
  * MySQL's unique indexes treat every NULL key part as distinct, so such a row
- * is already outside the constraint — the term is pure redundancy. Removing it
- * is what keeps the emulation legal: a generated column may not read a column
- * that a foreign key sets to NULL on delete (`ER_CANNOT_ADD_FOREIGN`), and
- * before this the generator emitted exactly that collision against its own
- * output. When nothing is left, the predicate disappears and a plain unique
- * index is emitted.
+ * is already outside the constraint and the term is redundant. Removing it
+ * keeps the emulation legal: a generated column may not read a column that a
+ * foreign key sets to NULL on delete (`ER_CANNOT_ADD_FOREIGN`). When nothing is
+ * left, the predicate disappears and a plain unique index is emitted.
  */
 export const simplifyMysqlPredicate = (
 	where: ExpressionIR,
@@ -300,53 +298,23 @@ export interface MysqlEnumDomainCheck {
 }
 
 /**
- * A CHECK per enum column, re-stating the domain the ENUM type already names.
+ * A CHECK per enum column, restating the domain the ENUM type already names.
  *
- * ## Why a second mechanism for the same rule
+ * MySQL's ENUM enforcement depends on `sql_mode`, a session variable: under
+ * `set session sql_mode=''` an out-of-list value is silently stored as `''`
+ * (measured on mysql 9.7.2), and the default mode only rejects it because
+ * strict mode promotes warning 1265 to an error. Any connection can relax its
+ * own session after migration, so the domain also needs a CHECK, which is not
+ * `sql_mode`-dependent (ERROR 3819).
  *
- * MySQL's ENUM enforcement is `sql_mode`-dependent, and `sql_mode` is a SESSION
- * variable. Measured on `mysql:9.7` (9.7.2):
+ * The ENUM stays alongside it: the drizzle generator emits `mysqlEnum(...)`,
+ * and ENUM's index ordering matches PostgreSQL's declaration-order enum sort,
+ * which a varchar's lexical sort would lose. PostgreSQL needs no CHECK: its
+ * named enum type rejects out-of-list values itself.
  *
- *     set session sql_mode='';
- *     insert into e values ('zzz');      -- no error
- *     select concat('[',v,']') from e;   -- []
- *
- * The out-of-list value is silently coerced to the empty string. Under the
- * default mode the same insert fails as `1265 (01000)` — and SQLSTATE class 01
- * is a WARNING class. Strict mode is the only thing promoting it to an error.
- *
- * Any connection can disable ENUM enforcement after migration because
- * `sql_mode` is session-scoped. A migration-time precondition cannot preserve
- * the domain.
- *
- * A CHECK is not `sql_mode`-dependent. Measured in the same relaxed session:
- *
- *     ERROR 3819 (HY000): Check constraint 'e_chk_1' is violated.
- *
- * ## Why BOTH, rather than replacing ENUM with varchar + CHECK
- *
- * Replacing it would re-open the two divergences the ENUM was introduced to
- * close (see `renderMysqlEnumType` above): the drizzle generator emits
- * `mysqlEnum(...)`, so a varchar here would once again describe a different
- * database than the migration builds; and ENUM's index-number ordering matches
- * Postgres' declaration-order enum ordering, which a varchar's lexical sort
- * does not. Verified both survive the addition: with the CHECK in place, legal
- * values still store, NULL still passes on a nullable column (`NULL in (...)`
- * is NULL, not false), and `order by` on `enum('zebra','apple')` still returns
- * `zebra,apple` rather than the lexical `apple,zebra`.
- *
- * So the CHECK is purely additive. It costs one constraint per enum column and
- * removes the only session-tamperable guarantee in the set.
- *
- * PostgreSQL gets nothing here: its named enum type rejects an out-of-list
- * value itself ("invalid input value for enum"), and has no equivalent switch.
- *
- * ## Why this returns data rather than SQL text
- *
- * Exported as a descriptor rather than as SQL text because there are TWO MySQL
- * artifacts and both must carry these: the SQL generator's `schema.sql`, and
- * the drizzle schema that `drizzle-kit` turns into the migrations which
- * actually build the database.
+ * Returned as data because two MySQL artifacts must carry these checks: the
+ * SQL generator's `schema.sql` and the drizzle schema that `drizzle-kit`
+ * builds migrations from.
  */
 export const mysqlEnumDomainChecks = (table: TableIR): MysqlEnumDomainCheck[] =>
 	mysqlEnumCheckedColumns(table).map((column) => ({

@@ -1,6 +1,3 @@
-// @senly/machines — XState lifecycle state machines for payment intents,
-// subscriptions, and invoices (the canonical status-transition logic).
-
 export * from "./benefit_fulfillment/benefit_fulfillment.machine";
 export * from "./benefit_fulfillment/benefit_fulfillment.transition.machine";
 export * from "./benefit_grant/benefit_grant.machine";

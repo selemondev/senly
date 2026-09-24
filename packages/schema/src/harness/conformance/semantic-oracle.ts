@@ -12,7 +12,7 @@
  * link, because it catches the silent disagreements the other two share — both
  * databases accepting the same wrong thing.
  *
- * Supported constraint subset (the spec's list, unchanged):
+ * Supported constraint subset:
  *   - NOT NULL
  *   - PRIMARY KEY (uniqueness)
  *   - UNIQUE / conditional (partial) unique — the predicate decides whether a
@@ -23,7 +23,7 @@
  *   - single and composite foreign keys (referenced row must exist across the
  *     whole key tuple; NULL on any local column skips the constraint).
  *
- * Out of scope, honestly, and documented in the README: mutation guards
+ * Out of scope, and documented in the README: mutation guards
  * (append-only / freeze, which are TRIGGERS that fire on a DB write, not a
  * declarative constraint the model can evaluate from the IR data alone) and
  * json/jsonb equality (binary vs normalized, target-dependent).

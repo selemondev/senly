@@ -5,8 +5,7 @@
  * once and then attacked with generated input, rather than being demonstrated
  * on inputs chosen to demonstrate them.
  *
- * Failure policy, stated plainly because it is the thing that keeps the suite
- * honest:
+ * Failure policy:
  *
  *  - an `enforced` violation FAILS. The library claims to reject it and did not.
  *  - an `open` violation must map to a `KNOWN_FINDINGS` entry. One that does not
