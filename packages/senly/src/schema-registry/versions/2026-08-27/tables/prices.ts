@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: prices
- *
- * Source of truth for `priceSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,
@@ -78,11 +72,8 @@ export const priceSchema = defineTable(
 			table.productId,
 			table.active,
 		),
-		// METERED bills per billing period with metered aggregation, so it
-		// requires an interval exactly like RECURRING. The original definition
-		// branched only for RECURRING and ONE_TIME, which made this CHECK
-		// unsatisfiable for METERED prices even though the public API advertises
-		// them (proven against PostgreSQL 18 on 2026-08-27).
+		// METERED bills per billing period, so it requires an interval exactly like
+		// RECURRING.
 		priceRecurringFieldsCheck: check(
 			"price_recurring_fields_check",
 			or(

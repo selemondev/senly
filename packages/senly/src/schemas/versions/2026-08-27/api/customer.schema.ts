@@ -1,13 +1,7 @@
 /**
- * Customer schemas.
- *
- * Identity model:
- * - `id` is Senly's canonical customer identifier. Callers may optionally
- *   provide their own UUIDv7; otherwise Senly generates one.
- * - Public customer IDs are returned with the `cus_` prefix.
- * - `external_id` links a Senly customer to an identifier owned by the
- *   integrating application or another system, such as Clerk, Supabase,
- *   Auth0, Firebase, a CRM, or a legacy database.
+ * Customer schemas. `id` is Senly's canonical identifier (callers may supply
+ * their own UUIDv7), returned with the `cus_` prefix. `external_id` links the
+ * customer to an identifier owned by the integrating system.
  */
 import * as z from "zod";
 
@@ -30,14 +24,8 @@ const ExternalIdSchema = z
 	.max(255, "External ID must be 255 characters or fewer");
 
 /**
- * Create a customer.
- *
- * `id` is optional so Senly can generate the UUIDv7 by default.
- * Advanced callers may provide their own UUIDv7 when they need to know
- * the customer identity before persistence.
- *
- * `external_id` belongs to the integrating system and does not need to
- * follow Senly's UUID or public-ID format.
+ * `id` is optional so Senly can generate the UUIDv7; `external_id` need not
+ * follow Senly's ID format.
  */
 export const customerCreateSchema = z.object({
 	id: z.uuid({ version: "v7" }).optional(),
@@ -54,11 +42,8 @@ export const customerRetrieveSchema = z.object({
 });
 
 /**
- * Mutable customer fields.
- *
- * The Senly customer `id` is intentionally immutable.
- * `external_id` can change because applications may migrate identity
- * providers or reconnect a customer to another external system.
+ * `id` is immutable; `external_id` can change when an application migrates
+ * identity providers.
  */
 export const customerUpdateSchema = z
 	.object({
@@ -78,12 +63,7 @@ export const customerDeleteSchema = z.object({
 	id: CustomerIdSchema,
 });
 
-/**
- * List customers.
- *
- * `external_id` allows applications to resolve their own user/customer
- * identity directly through Senly without knowing the Senly customer ID.
- */
+/** `external_id` lets applications find a customer without its Senly ID. */
 export const customerListSchema = z
 	.object({
 		limit: z.coerce.number().int().positive().max(100).optional(),
