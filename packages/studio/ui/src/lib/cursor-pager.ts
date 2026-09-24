@@ -68,6 +68,10 @@ export type CursorPager = {
  * Stepping back onto page 1 sends no cursor at all rather than
  * `ending_before`: page 1 is always the live head of the list, so rows
  * created while the reader was paging show up when they return to it.
+ *
+ * A cursor page that comes back empty — its cursor row was deleted, or the
+ * link is stale — has no row to step from in either direction, so Previous
+ * falls back to page 1 rather than leaving the reader with no way out.
  */
 export const cursorPager = (
 	search: CursorSearch,
@@ -79,6 +83,10 @@ export const cursorPager = (
 	const first = rows[0];
 	const last = rows[rows.length - 1];
 	const backward = search.ending_before !== undefined;
+	const stranded =
+		list !== undefined &&
+		first === undefined &&
+		(backward || search.starting_after !== undefined);
 
 	const newer = backward ? hasMore : search.starting_after !== undefined;
 	const older = backward || hasMore;
@@ -90,8 +98,9 @@ export const cursorPager = (
 	return {
 		from: offset + 1,
 		to: offset + rows.length,
-		previous:
-			newer && first !== undefined
+		previous: stranded
+			? firstPage
+			: newer && first !== undefined
 				? index > 2
 					? {
 							ending_before: first.id,
