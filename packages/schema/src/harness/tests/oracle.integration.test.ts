@@ -221,7 +221,7 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 							!result.ok
 						) {
 							// The violation contract: one dedicated SQLSTATE, not an ordinary
-							// constraint error (`triggers.ts:19-22`).
+							// constraint error.
 							if (result.sqlstate !== MUTATION_GUARD_SQLSTATE) {
 								wrong.push(
 									`${sequence.id} on ${dialect}: rejected with SQLSTATE ${result.sqlstate}, not the documented ${MUTATION_GUARD_SQLSTATE}`,

@@ -28,11 +28,7 @@ const comparableTable = (table: TableIR) => ({
 	foreignKeys: table.foreignKeys.map(stripExtraMetadata),
 	checks: table.checks.map(stripExtraMetadata),
 	// The mutation guard is part of a table's identity: it decides which DML the
-	// database will accept. Omitting it made append-only status invisible to
-	// every equivalence check, so a release whose only change was adding
-	// `immutable()` compiled byte-identical to its parent and tripped
-	// `version_noop_table_change` — the next release anyone would want to write
-	// (hardening `ledger_entries`) was un-authorable.
+	// database will accept, so adding `immutable()` must not compare as a no-op.
 	mutationGuard: table.mutationGuard,
 });
 
