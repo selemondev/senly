@@ -85,13 +85,9 @@ const textOf = (value: unknown): string | undefined =>
 	typeof value === "string" ? value : undefined;
 
 /**
- * One log record with its summary facets at the top level, where readers
- * filter and render them. A runtime-event record keeps them nested: `domain`,
- * `action` and `outcome` in `event.data`, the message in the last
- * `requestLogs` entry (else `event.type`). Those are lifted here; a field the
- * record already carries at the top level wins, the nested originals stay
- * where they are, anything that is not a string reads as absent, and a record
- * with nothing to lift is returned as is.
+ * Lifts a runtime-event record's nested facets (`event.data` domain, action,
+ * outcome; message from the last `requestLogs` entry, else `event.type`) to the
+ * top level. Existing top-level fields win and non-strings read as absent.
  */
 export const normalizeLogRecord = (
 	record: Record<string, unknown>,
