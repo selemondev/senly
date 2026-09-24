@@ -214,10 +214,12 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
-		it("pages events both ways on created_at", async () => {
-			// Events keep their own created_at keyset, so the list order is
-			// timestamp order, out of step with the ids. Timestamps are distinct:
-			// an unpaged page does not break created_at ties by id yet.
+		/**
+		 * Seed events whose created_at order is out of step with their ids and
+		 * return their ids newest first. Timestamps are distinct: an unpaged
+		 * page does not break created_at ties by id yet.
+		 */
+		const seedEvents = async () => {
 			const rows = seedIds().map((id, index) => ({ id, at: createdAt(index) }));
 			for (const row of rows) {
 				await database.pool.query(
@@ -227,10 +229,22 @@ describeIntegration.each(bindings)(
 					[row.id, row.at, `evt-key-${row.id}`],
 				);
 			}
+			return rows.map((row) => row.id).reverse();
+		};
+
+		it("pages events both ways on created_at", async () => {
+			const newestFirst = await seedEvents();
 			await expectStripePaging(
 				(limit, after, before) => internal.listEvents(limit, after, before),
-				rows.map((row) => row.id).reverse(),
+				newestFirst,
 			);
+		}, 30_000);
+
+		it("serves the newest events, newest first, for an unknown ending_before", async () => {
+			const newestFirst = await seedEvents();
+			const page = await internal.listEvents(PAGE_SIZE, undefined, uuidv7());
+			expect(ids(page)).toEqual(newestFirst.slice(0, PAGE_SIZE));
+			expect(page.has_more).toBe(true);
 		}, 30_000);
 	},
 );
