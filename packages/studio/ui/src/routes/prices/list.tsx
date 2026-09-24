@@ -26,7 +26,7 @@ import {
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -36,6 +36,7 @@ import type {
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, shortId, statusTone } from "../../lib/domain-format";
 import { useProduct, usePriceList, useProductList } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -105,13 +106,9 @@ const ProductPicker = ({
 	onValueChange: (productId: string | undefined) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const [term, setTerm] = useState("");
-	const [committed, setCommitted] = useState("");
-	// One request per pause in typing, not per keystroke.
-	useEffect(() => {
-		const timer = setTimeout(() => setCommitted(term.trim()), 250);
-		return () => clearTimeout(timer);
-	}, [term]);
+	const [applied, setApplied] = useState("");
+	const box = useSearchTerm(applied, setApplied);
+	const committed = applied.trim();
 
 	const results = useProductList(client, {
 		limit: PICKER_LIMIT,
@@ -135,7 +132,7 @@ const ProductPicker = ({
 				itemToStringLabel={(id: unknown) =>
 					names[String(id)] ?? shortId(String(id))
 				}
-				onInputValueChange={(next: string) => setTerm(next)}
+				onInputValueChange={(next: string) => box.change(next)}
 				onValueChange={(next: unknown) =>
 					onValueChange(typeof next === "string" ? next : undefined)
 				}
@@ -147,6 +144,9 @@ const ProductPicker = ({
 					autoComplete="off"
 					spellCheck={false}
 					maxLength={SEARCH_MAX_LENGTH}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") box.submit();
+					}}
 				/>
 				<ComboboxContent>
 					<ComboboxEmpty>
@@ -171,7 +171,7 @@ const ProductPicker = ({
 					size="icon"
 					aria-label="Clear product filter"
 					onClick={() => {
-						setTerm("");
+						box.clear();
 						onValueChange(undefined);
 					}}
 				>
