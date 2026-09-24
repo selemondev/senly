@@ -31,9 +31,18 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PriceArchived,
+	PriceCreateInputDraft,
+	PriceCreateResult,
+	PriceDetail,
+	PriceList,
+	PriceListQueryInput,
+	PriceSummary,
+	PriceUpdateInput,
 	ProductCreateInput,
 	ProductDeleted,
 	ProductDetail,
@@ -185,6 +194,19 @@ export const studioQueryKeys = {
 			"product",
 			id,
 		],
+		prices: (clientId: string, query: PriceListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"prices",
+			query,
+		],
+		price: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"price",
+			id,
+		],
+		meters: (clientId: string): unknown[] => ["domain", clientId, "meters"],
 	},
 };
 
@@ -651,6 +673,88 @@ export const useDeleteProduct = (
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (id: string) => client.deleteProduct(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+// ---------------------------------------------------------------------------
+// The catalog's prices, and the meters a usage-based price reads. Every write
+// drops the lane root for the products' reason: a price shows inline on its
+// product (as the default) and on the prices list, and a create may also move
+// the product's default, so no narrower key is honest. A `partial` create is
+// still a success — the price exists — so it invalidates too.
+// ---------------------------------------------------------------------------
+
+export const usePriceList = (
+	client: DomainClient,
+	query: PriceListQueryInput,
+): UseQueryResult<PriceList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.prices(client.id, query),
+		queryFn: ({ signal }) => client.listPrices(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePrice = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<PriceDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.price(client.id, id),
+		queryFn: ({ signal }) => client.getPrice(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useMeterList = (
+	client: DomainClient,
+): UseQueryResult<MeterList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meters(client.id),
+		queryFn: ({ signal }) => client.listMeters(signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreatePrice = (
+	client: DomainClient,
+): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: PriceCreateInputDraft) => client.createPrice(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUpdatePrice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PriceSummary, Error, PriceUpdateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (patch: PriceUpdateInput) => client.updatePrice(id, patch),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useArchivePrice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PriceArchived, Error, void> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: () => client.archivePrice(id),
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
