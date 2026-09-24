@@ -15,12 +15,8 @@ const __senlyVersion: string =
 	importMetaEnv?.SENLY_VERSION ?? process.env.SENLY_VERSION ?? "0.0.0";
 
 /**
- * We store context instance in the globalThis.
- *
- * The reason we do this is that some bundlers, web framework, or package managers might
- * create multiple copies of Senly in the same process intentionally or unintentionally.
- *
- * For example, yarn v1, Next.js, SSR, Vite...
+ * The context lives on globalThis because bundlers and package managers can load
+ * several copies of Senly into one process.
  *
  * @internal
  */

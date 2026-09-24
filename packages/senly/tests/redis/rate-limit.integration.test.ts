@@ -1,8 +1,6 @@
 /**
  * Real-Redis admission tests for the atomic, bounded sliding-window limiter.
  * Exercises the ioRedisAdapter against a throwaway `redis:7-alpine` container.
- *
- *   node --import tsx --test src/core/redis/rate-limit.integration.test.ts
  */
 
 import assert from "node:assert/strict";

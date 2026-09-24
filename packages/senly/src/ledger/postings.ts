@@ -12,13 +12,9 @@ interface CapturedPostingInput {
 	 */
 	tax?: number;
 	/**
-	 * Whole-shilling over-collection (settlement-difference policy): M-PESA settles
-	 * only whole shillings, so a sub-shilling internal `amount` is physically
-	 * collected at the ceil'd shilling. The extra cents are the customer's money,
-	 * not revenue, so they are booked as a customer credit (CREDITS_LIABILITY)
-	 * rather than dropped — keeping the ledger's cash side equal to what actually
-	 * moved. Defaults to 0 (whole-shilling amount → nothing collected in excess).
-	 * The original `amount`/`tax` split is never altered.
+	 * Whole-shilling over-collection: M-PESA collects a sub-shilling `amount` at the
+	 * ceil'd shilling, and the excess is the customer's money, booked to
+	 * CREDITS_LIABILITY rather than dropped. Defaults to 0.
 	 */
 	settlementExcess?: number;
 	sourceId: string;
@@ -50,15 +46,12 @@ const assertTaxWithinGross = (
 };
 
 /**
- * Cash captured from a customer via M-PESA, split so tax is never booked as
- * the merchant's revenue (merchant-ledger.md §3a, invariant I-TAX):
+ * Cash captured via M-PESA, split so tax is never booked as revenue:
  *   DEBIT  MPESA_CLEARING     (gross the merchant received — amount + excess)
  *   CREDIT REVENUE            (revenue, net of tax — omitted if net is 0)
  *   CREDIT VAT_PAYABLE        (tax owed to KRA — omitted if tax is 0)
  *   CREDIT CREDITS_LIABILITY  (whole-shilling over-collection — omitted if 0)
- * With `tax = 0` and `settlementExcess = 0` this is the classic two-leg capture.
- * The MPESA_CLEARING debit equals the cash M-PESA actually moved (which is always
- * a whole-shilling multiple), so the ledger's cash side never understates receipts.
+ * The MPESA_CLEARING debit equals the cash M-PESA actually moved.
  */
 export const paymentCapturedPosting = ({
 	amount,
@@ -117,9 +110,8 @@ export const paymentCapturedPosting = ({
 };
 
 /**
- * Reversal of previously captured, settled funds when a refund is paid out —
- * the mirror of `paymentCapturedPosting`, un-booking revenue AND tax so no
- * phantom VAT_PAYABLE is left behind (merchant-ledger.md §3c):
+ * Mirror of `paymentCapturedPosting` for a paid-out refund, un-booking revenue AND
+ * tax so no phantom VAT_PAYABLE is left behind:
  *   DEBIT  REVENUE         (revenue given back — omitted if net is 0)
  *   DEBIT  VAT_PAYABLE     (tax un-booked — omitted if tax is 0)
  *   CREDIT MPESA_CLEARING  (gross leaving the clearing account)

@@ -1,5 +1,5 @@
 /**
- * Phase 2 — property-based / model-based invariant tests.
+ * Property-based / model-based invariant tests.
  *
  * Two kinds of property:
  *   (A) PRESERVATION — random *legal* operation sequences (driven by the REAL

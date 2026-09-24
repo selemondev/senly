@@ -38,14 +38,8 @@ const isPositiveInteger = (value: number): boolean =>
 	Number.isInteger(value) && value > 0;
 
 /**
- * Validates a ledger group and, if valid, appends its legs to the append-only
- * `ledger_entries` table using the caller's adapter/transaction handle so the
- * write participates in the caller's DB transaction (the query layer resolves
- * the active transaction via AsyncLocalStorage). Nothing is written unless the
- * group passes every check.
- *
- * The double-entry invariant — debits equal credits per `entry_group_id` — is
- * the writer's responsibility and is enforced here, before any insert.
+ * Validates a balanced ledger group and appends its legs inside the caller's DB
+ * transaction; nothing is written unless every check passes.
  */
 export const postLedgerGroup = async (
 	adapterOrTx: DBAdapter | DBTransactionAdapter,

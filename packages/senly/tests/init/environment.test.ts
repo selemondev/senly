@@ -85,9 +85,8 @@ describe("validateEnvironment (F7)", () => {
 	});
 
 	it("catches the real MPESA_-vs-DARAJA_ misconfiguration", () => {
-		// The local .env used MPESA_CONSUMER_KEY/SECRET, which the code never reads. The
-		// validator must flag all four DARAJA_ credentials as missing so the mistake stops
-		// the boot with an actionable list instead of failing silently at payment time.
+		// MPESA_CONSUMER_KEY/SECRET are never read, so all four DARAJA_ credentials must
+		// be flagged missing and stop the boot with an actionable list.
 		const result = validateEnvironment({
 			MPESA_CONSUMER_KEY: "ck",
 			MPESA_CONSUMER_SECRET: "cs",
