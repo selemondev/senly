@@ -421,8 +421,6 @@ export const SqlConsolePage = (): ReactElement => {
 					) : (
 						<Button
 							size="sm"
-							// The chip is gone from the label, so the shortcut lives
-							// here — the same place Cancel carries its `Esc`.
 							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
 							// `handshake.readOnly` deliberately gates nothing here. The

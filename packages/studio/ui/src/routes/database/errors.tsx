@@ -124,8 +124,7 @@ export class ConsoleLaneError extends DatabaseLaneError {}
  * dropped here: a run that failed at the connector — nothing listening, a
  * stale token, a refused origin, an answer this build cannot read — has no
  * other surface, because the app-wide mutation toast is off for a run
- * (`meta.surface` in lib/queries.ts). Answering `null` for those left the
- * reader looking at the idle sentence after a run that never happened.
+ * (`meta.surface` in lib/queries.ts).
  */
 export const consoleRunError = (error: Error | null): Error | null => {
 	if (error === null) return null;

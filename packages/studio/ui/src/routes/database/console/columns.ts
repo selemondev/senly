@@ -1,10 +1,7 @@
 /**
- * The console's header row, and the one definition of it. The grid keys its
- * sizing map and react-table keys its column model by `column.id`
- * (`components/data-grid.tsx:204-239`), and the export's json keys use the
- * same names, so the results view and all three export formats have to agree
- * on one list — hence a module of its own rather than a definition inside
- * either consumer.
+ * The console's header row, and the one definition of it: the grid, the
+ * column model and the json export all key on these names, so the results
+ * view and all three export formats have to agree on one list.
  */
 
 /**
