@@ -25,6 +25,7 @@ import {
 	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
 	paymentIntentIdSchema,
+	priceIdSchema,
 	productIdSchema,
 	transactionIdSchema,
 	webhookDeliveryIdSchema,
@@ -48,11 +49,18 @@ import type {
 	EventListQuery,
 	EventSummary,
 	LedgerEntry,
+	MeterList,
+	MeterSummary,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQuery,
 	PaymentIntentSummary,
+	PriceDetail,
+	PriceFull,
+	PriceList,
+	PriceListQuery,
 	PriceSummary,
+	PriceTier,
 	ProductDetail,
 	ProductList,
 	ProductListQuery,
@@ -278,6 +286,36 @@ export type SdkProduct = {
 	updated_at: number | null;
 };
 
+/**
+ * A price as `findPriceById` returns it: the summary's fields plus the
+ * usage-based settings, trial and metadata. Timestamps are unix seconds.
+ */
+export type SdkPriceFull = SdkPrice & {
+	meter_id: string | null;
+	trial_period_days: number | null;
+	usage_aggregation: string | null;
+	transform_quantity: { divide_by: number | null; round: string | null };
+	metadata: unknown;
+	updated_at: number | null;
+};
+
+/** One row of a price's tier table as the SDK returns it. */
+type SdkPriceTier = {
+	up_to: number | null;
+	unit_amount: number;
+	flat_amount: number;
+};
+
+/** A meter as the SDK returns it. */
+export type SdkMeter = {
+	id: string;
+	name: string;
+	slug: string;
+	event_name: string;
+	aggregation: string;
+	active: boolean;
+};
+
 type SdkPaymentIntent = {
 	id: string;
 	status: string;
@@ -307,6 +345,17 @@ type SdkList<T> = { data: T[]; has_more: boolean };
  * which these equality filters cannot express.
  */
 export type CustomerFilter = { email?: string; phone_number?: string };
+
+/**
+ * The price filter the SDK's `listPrices` accepts, less `currency`: the SDK
+ * prices in `KES` only, so there is nothing to choose between.
+ */
+export type PriceFilter = {
+	product_id?: string;
+	active?: boolean;
+	type?: string;
+	pricing_model?: string;
+};
 
 /**
  * A `customers` row as the columns hold it: the bare uuid (not the `cus_…`
@@ -528,6 +577,25 @@ export type DomainContext = {
 		findProductById(productId: string): Promise<SdkProduct | null>;
 		findPricesByProduct(productId: string): Promise<SdkPrice[]>;
 		findPricesByIds(priceIds: string[]): Promise<SdkPrice[]>;
+		listPrices(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: PriceFilter,
+		): Promise<SdkList<SdkPrice>>;
+		findPriceById(
+			priceId: string,
+			options?: { includeArchived?: boolean },
+		): Promise<SdkPriceFull | null>;
+		findPriceTiersByPrice(priceId: string): Promise<{ data: SdkPriceTier[] }>;
+		findProductsByIds(productIds: string[]): Promise<SdkProduct[]>;
+		listMeters(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { active?: boolean },
+		): Promise<SdkList<SdkMeter>>;
+		findMeterById(meterId: string): Promise<SdkMeter | null>;
 	};
 };
 
@@ -777,6 +845,36 @@ export const toProductSummary = (product: SdkProduct): ProductSummary => ({
 			? null
 			: toPriceSummary(product.default_price, product.default_price.id),
 	createdAt: isoFromUnix(product.created_at),
+});
+
+export const toPriceFull = (
+	price: SdkPriceFull,
+	defaultPriceId: string | null,
+): PriceFull => ({
+	...toPriceSummary(price, defaultPriceId),
+	meterId: price.meter_id,
+	trialPeriodDays: price.trial_period_days,
+	usageAggregation: price.usage_aggregation,
+	transformQuantity: {
+		divideBy: price.transform_quantity.divide_by,
+		round: price.transform_quantity.round,
+	},
+	metadata: price.metadata,
+	updatedAt: price.updated_at === null ? null : isoFromUnix(price.updated_at),
+});
+
+const toPriceTier = (tier: SdkPriceTier): PriceTier => ({
+	upTo: tier.up_to,
+	unitAmount: tier.unit_amount,
+	flatAmount: tier.flat_amount,
+});
+
+export const toMeterSummary = (meter: SdkMeter): MeterSummary => ({
+	id: meter.id,
+	name: meter.name,
+	slug: meter.slug,
+	eventName: meter.event_name,
+	aggregation: meter.aggregation,
 });
 
 /**
@@ -1490,6 +1588,7 @@ export const readWebhookDeliveryDetail = async (
 /** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 export const PRODUCT_ID_PREFIX = "prod_";
 export const PRICE_ID_PREFIX = "price_";
+const METER_ID_PREFIX = "mtr_";
 
 /**
  * How many archived prices the product detail carries. The count rides
@@ -1497,6 +1596,25 @@ export const PRICE_ID_PREFIX = "price_";
  * growing with it.
  */
 const ARCHIVED_PRICES_LIMIT = 25;
+
+/**
+ * The archived test both archived reads share. `findPricesByProduct` and
+ * `listPrices` leave archived prices out, so those reads go through the
+ * model-typed adapter: `archived_at` after the epoch is true for every
+ * archived stamp and false for null, which needs no new operator.
+ */
+const ARCHIVED_PRICE: DomainWhere = {
+	field: "archived_at",
+	value: new Date(0),
+	operator: "gt",
+};
+
+/**
+ * How many meters the picker reads. `listMeters` pages, the picker does
+ * not, and an instance runs a handful of meters: the SDK's own page ceiling
+ * is more than any picker will be asked to show.
+ */
+const METER_PICKER_LIMIT = 100;
 
 /**
  * A `Date` column to unix seconds, truncated as the SDK truncates its own
@@ -1654,11 +1772,8 @@ export const readProducts = async (
 };
 
 /**
- * One product with its prices and timeline.
- *
- * `findPricesByProduct` leaves archived prices out, so they come from the
- * model-typed adapter: `archived_at` after the epoch is true for every
- * archived stamp and false for null, which needs no new operator.
+ * One product with its prices and timeline. The archived prices are the
+ * {@link ARCHIVED_PRICE} read, newest first.
  */
 export const readProductDetail = async (
 	ctx: DomainContext,
@@ -1682,7 +1797,7 @@ export const readProductDetail = async (
 
 	const archivedWhere: DomainWhere[] = [
 		{ field: "product_id", value: physicalId },
-		{ field: "archived_at", value: new Date(0), operator: "gt" },
+		ARCHIVED_PRICE,
 	];
 	const [prices, archivedRows, archivedPriceCount, events, productRows] =
 		await Promise.all([
@@ -1737,4 +1852,175 @@ export const readProductDetail = async (
 		archivedPriceCount,
 		events: events.data.map(toEventSummary),
 	};
+};
+
+/**
+ * One page of archived prices, in `listPrices`' own contract: equality
+ * filters, cursors compared on `id` (`startingAfter` as `id >`,
+ * `endingBefore` as `id <`), `id` descending, and `hasMore` decided by one
+ * row beyond the page. Every clause is one the database decides, so a single
+ * over-fetch by one is the whole scan.
+ */
+const readArchivedPrices = async (
+	ctx: DomainContext,
+	query: PriceListQuery,
+): Promise<SdkList<SdkPrice>> => {
+	const where: DomainWhere[] = [ARCHIVED_PRICE];
+	if (query.product !== undefined) {
+		where.push({
+			field: "product_id",
+			value: query.product.slice(PRODUCT_ID_PREFIX.length),
+		});
+	}
+	if (query.type !== undefined) {
+		where.push({ field: "type", value: query.type });
+	}
+	if (query.model !== undefined) {
+		where.push({ field: "model", value: query.model });
+	}
+	if (query.startingAfter !== undefined) {
+		where.push({
+			field: "id",
+			value: query.startingAfter.slice(PRICE_ID_PREFIX.length),
+			operator: "gt",
+		});
+	}
+	if (query.endingBefore !== undefined) {
+		where.push({
+			field: "id",
+			value: query.endingBefore.slice(PRICE_ID_PREFIX.length),
+			operator: "lt",
+		});
+	}
+
+	const page = await ctx.adapter.findMany({
+		model: "prices",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction: "desc" },
+	});
+	// SAFETY: `prices` columns as the Senly schema declares them; the
+	// narrowing only re-attaches what the generated row types erase (see
+	// {@link PriceRow}).
+	const rows = page as PriceRow[];
+
+	return {
+		data: rows.slice(0, query.limit).map(priceFromRow),
+		has_more: rows.length > query.limit,
+	};
+};
+
+/**
+ * One page of prices. `archived` is its own read ({@link readArchivedPrices});
+ * `active` and `inactive` are `listPrices`' `active`; no status is
+ * `listPrices` unfiltered, which (as the SDK lists) leaves archived out.
+ *
+ * `isDefault` lives on the product, so the page's distinct products are
+ * read once, together.
+ */
+export const readPrices = async (
+	ctx: DomainContext,
+	query: PriceListQuery,
+): Promise<PriceList> => {
+	let page: SdkList<SdkPrice>;
+	if (query.status === "archived") {
+		page = await readArchivedPrices(ctx, query);
+	} else {
+		const where: PriceFilter = {};
+		if (query.product !== undefined) where.product_id = query.product;
+		if (query.status !== undefined) where.active = query.status === "active";
+		if (query.type !== undefined) where.type = query.type;
+		if (query.model !== undefined) where.pricing_model = query.model;
+
+		page = await ctx.internalAdapter.listPrices(
+			query.limit,
+			query.startingAfter,
+			query.endingBefore,
+			where,
+		);
+	}
+
+	const productIds = [...new Set(page.data.map((price) => price.product_id))];
+	const products =
+		productIds.length === 0
+			? []
+			: await ctx.internalAdapter.findProductsByIds(productIds);
+	const defaultByProduct = new Map(
+		products.map((product) => [product.id, product.default_price?.id ?? null]),
+	);
+
+	return {
+		data: page.data.map((price) =>
+			toPriceSummary(price, defaultByProduct.get(price.product_id) ?? null),
+		),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One price with its tiers, product, meter and timeline. Archived prices
+ * are included: the product detail and the list both link to them.
+ *
+ * `product` is null when the product was soft-deleted: the SDK deletes a
+ * product whose remaining prices are all inactive, and `listPrices` still
+ * lists those prices, so their rows must open a page.
+ */
+export const readPriceDetail = async (
+	ctx: DomainContext,
+	priceId: string,
+): Promise<PriceDetail> => {
+	if (!priceIdSchema.safeParse(priceId).success) {
+		throw new StudioDomainError(
+			"unknown_price",
+			`"${priceId}" is not a price id.`,
+		);
+	}
+
+	const physicalId = priceId.slice(PRICE_ID_PREFIX.length);
+	const price = await ctx.internalAdapter.findPriceById(physicalId, {
+		includeArchived: true,
+	});
+	if (price === null) {
+		throw new StudioDomainError(
+			"unknown_price",
+			`no price "${priceId}" on this instance.`,
+		);
+	}
+
+	const [tiers, product, meter, events] = await Promise.all([
+		ctx.internalAdapter.findPriceTiersByPrice(physicalId),
+		ctx.internalAdapter.findProductById(
+			price.product_id.slice(PRODUCT_ID_PREFIX.length),
+		),
+		price.meter_id === null
+			? null
+			: ctx.internalAdapter.findMeterById(
+					price.meter_id.slice(METER_ID_PREFIX.length),
+				),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "price",
+			object_id: physicalId,
+		}),
+	]);
+
+	return {
+		price: toPriceFull(price, product?.default_price?.id ?? null),
+		// Already `up_to` ascending with the unbounded tier last: the SDK
+		// sorts them, and the order is the table's meaning.
+		tiers: tiers.data.map(toPriceTier),
+		product: product === null ? null : toProductSummary(product),
+		meter: meter === null ? null : toMeterSummary(meter),
+		events: events.data.map(toEventSummary),
+	};
+};
+
+/** Every active meter, for the usage-based price form's picker. */
+export const readMeters = async (ctx: DomainContext): Promise<MeterList> => {
+	const page = await ctx.internalAdapter.listMeters(
+		METER_PICKER_LIMIT,
+		undefined,
+		undefined,
+		{ active: true },
+	);
+	return { data: page.data.map(toMeterSummary) };
 };
