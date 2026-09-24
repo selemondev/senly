@@ -304,9 +304,10 @@ describe.skipIf(skip !== null)(
 			).toEqual(["Kitchen scale", "Travel Kit", "Starter kit"]);
 		});
 
-		it("orders a search as the list does, by creation rather than id", async () => {
+		it("orders a search as the list does, by id rather than created_at", async () => {
 			// uuidv7 ids follow creation, so the two orders only part when a
-			// row's created_at does not: back-date the newest product.
+			// row's created_at does not: back-date the newest product. Both
+			// reads page on id, so neither may move it.
 			const newest = [(ids["Kitchen scale"] ?? "").slice("prod_".length)];
 			await kit.pool.query(
 				"update products set created_at = created_at - interval '1 day' where id = $1",
@@ -317,7 +318,7 @@ describe.skipIf(skip !== null)(
 				const searched = await list({ search: "kit", limit: 100 });
 				const names = searched.data.map((product) => product.name);
 
-				expect(names).toEqual(["Travel Kit", "Starter kit", "Kitchen scale"]);
+				expect(names).toEqual(["Kitchen scale", "Travel Kit", "Starter kit"]);
 				expect(names).toEqual(
 					listed.data
 						.map((product) => product.name)
