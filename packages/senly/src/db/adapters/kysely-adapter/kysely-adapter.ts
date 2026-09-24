@@ -304,10 +304,14 @@ export const kyselyAdapter = (
 					);
 
 					if (sortBy?.field) {
-						query = query.orderBy(
-							getFieldName({ model, field: sortBy.field }),
-							sortBy.direction,
-						);
+						const sortColumn = getFieldName({ model, field: sortBy.field });
+						const idColumn = getFieldName({ model, field: "id" });
+						query = query.orderBy(sortColumn, sortBy.direction);
+						// Rows that tie on the sort field come back in `id` order, in the
+						// same direction, so every page of a sorted list is deterministic.
+						if (sortColumn !== idColumn) {
+							query = query.orderBy(idColumn, sortBy.direction);
+						}
 					}
 					if (limit !== undefined) {
 						query = query.limit(limit);
