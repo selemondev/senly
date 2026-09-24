@@ -47,10 +47,9 @@ type InputGroupAddonProps = ComponentPropsWithoutRef<"div"> &
 	VariantProps<typeof inputGroupAddonVariants>;
 
 /**
- * Chrome around the control (an icon, a prefix, an action). It follows the
- * control in the DOM so assistive tech reads the field first, and CSS moves it
- * to its visual side. A click on it lands in the control, as a click on the
- * control's own padding would — unless the click was meant for a button.
+ * Follows the control in the DOM so assistive tech reads the field first; CSS
+ * moves it to its visual side. A click on it focuses the control unless it
+ * hit a button.
  */
 const InputGroupAddon = forwardRef<HTMLDivElement, InputGroupAddonProps>(
 	function InputGroupAddon(

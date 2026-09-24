@@ -23,7 +23,6 @@
 	pointer-events: none;
 }
 
-/* Primary fill: brand fill, white ink, raised. */
 :where(.senly-badge--default) {
 	border-color: var(--senly-color-primary-border, #bc4100);
 	background-color: var(--senly-color-primary, #d14800);
