@@ -389,16 +389,19 @@ describe("validatePriceCreate", () => {
 		});
 	});
 
-	it("sends a usage-based price with its meter and interval", () => {
+	it("sends a usage-based price with its meter, the meter's aggregation and interval", () => {
 		const verdict = validatePriceCreate(
 			form({
 				billing: "METERED",
 				model: "PER_UNIT",
 				amount: "5",
 				meterId: METER_ID,
+				meterAggregation: "COUNT",
 				interval: "WEEK",
 				intervalCount: "2",
-				aggregation: "COUNT",
+				// Left over from a recurring draft; the SDK refuses a usage-based
+				// price whose aggregation is not its meter's.
+				aggregation: "MAX",
 			}),
 			PRODUCT_ID,
 		);
@@ -413,6 +416,24 @@ describe("validatePriceCreate", () => {
 			unit_amount: 500,
 		});
 		expect(verdict.input.trial_period_days).toBeUndefined();
+	});
+
+	it("asks for a listed meter when the chosen one's aggregation is unknown", () => {
+		// A duplicate whose source's meter is gone names it by id alone.
+		const verdict = validatePriceCreate(
+			form({
+				billing: "METERED",
+				model: "PER_UNIT",
+				amount: "5",
+				meterId: METER_ID,
+				meterAggregation: null,
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: { meterId: "Choose a meter from the list" },
+		});
 	});
 
 	it("caps tier bounds and amounts at the integer column's range", () => {
@@ -604,6 +625,28 @@ describe("duplicatePriceForm", () => {
 			rounding: "NEAREST",
 		});
 		expect(values.tiers).toEqual([tier("", "")]);
+	});
+
+	it("carries a usage-based price's meter and sends the meter's aggregation", () => {
+		const values = duplicatePriceForm({
+			...GRADUATED,
+			price: { ...GRADUATED.price, type: "METERED", meterId: METER_ID },
+			meter: {
+				id: METER_ID,
+				name: "API calls",
+				slug: "api-calls",
+				eventName: "api.call",
+				aggregation: "SUM",
+			},
+		});
+		const verdict = validatePriceCreate(values, PRODUCT_ID);
+		expect(verdict.state).toBe("ready");
+		if (verdict.state !== "ready") return;
+		expect(verdict.input).toMatchObject({
+			type: "METERED",
+			meter_id: METER_ID,
+			usage_aggregation: "SUM",
+		});
 	});
 });
 
