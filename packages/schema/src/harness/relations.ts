@@ -149,20 +149,15 @@ export const checkConsistentRename = (spec: SchemaSpec): RelationFailure[] => {
 	//
 	// It also only holds for a table none of whose DERIVED names truncate. The
 	// MySQL foreign-key emulation name is `senly_fk_<table>_<column>_del` cut to
-	// 64 characters (`sql.ts:410,500`), so for a long table name the emitted
-	// identifier is a PREFIX of the derived one — substituting the full name into
-	// the expected output finds nothing to replace, and the relation reports the
-	// truncation rather than a rename defect. Truncation-sensitivity of derived
-	// names is `UNQ-007`/`UNQ-008`'s job, not this one's.
+	// 64 characters, so for a long table name the emitted identifier is a PREFIX
+	// of the derived one: substituting the full name into the expected output
+	// finds nothing to replace, and the relation reports the truncation rather
+	// than a rename defect. That is `UNQ-007`/`UNQ-008`'s job, not this one's.
 	//
-	// The MySQL enum-domain CHECK is the same class of case for a different
-	// reason. Its name is `senly_enum_<table>_<column>` while that fits 64, and a
-	// bounded `senly_enum_<hash>` when it does not (`derived-names.ts`). The
-	// fallback exists so that adding the CHECK never refuses a schema that was
-	// legal before it — but a hash is not a textual function of the table name,
-	// so substituting the new name into the expected output finds nothing to
-	// replace. Same conclusion as above: skip the table, because this relation
-	// asks whether a rename LEAKS, not whether a derived name is bounded.
+	// The MySQL enum-domain CHECK falls back to a hashed `senly_enum_<hash>` name
+	// when `senly_enum_<table>_<column>` exceeds 64 (`derived-names.ts`). A hash
+	// is not a textual function of the table name, so those tables are skipped
+	// for the same reason.
 	const enumCheckIsTextual = (table: TableSpec): boolean =>
 		table.columns.every(
 			(column) =>

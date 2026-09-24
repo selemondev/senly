@@ -1,19 +1,6 @@
 /**
  * Record which verification layers cover each supported builder declaration.
  *
- * For every supported declaration in this package, record which verification
- * layers cover it:
- *
- *   - `ir`           IR structure/field assertions (offline)
- *   - `pgSnapshot`   PostgreSQL DDL generation snapshot
- *   - `mySnapshot`   MySQL DDL generation snapshot (incl. emulations)
- *   - `pgExec`       executed on a real PostgreSQL
- *   - `myExec`       executed on a real MySQL
- *   - `differential` the conformance differential oracle (plan vs oracle /
- *                    oracle vs IR), dialect-neutral agreement
- *   - `invalid`      rejection paths (validator / malformed-input tests)
- *   - `property`     the random property suite (`arbitrary`, `write-sequences`)
- *
  * Every declaration must have `pgExec`, `myExec`, or `differential` coverage,
  * or a `reason` that explains why executable coverage is unavailable.
  * `feature-manifest.test.ts` enforces this rule. Add the manifest row and its
@@ -43,7 +30,6 @@ export interface FeatureCoverage {
 export interface FeatureEntry {
 	/** Feature id: `<group>/<feature>` (the group is the builder module). */
 	id: string;
-	/** Coverage per layer. */
 	cov: FeatureCoverage;
 	/** Mandatory when no executable-semantic layer (`pgExec`/`myExec`/`differential`) is true — why it is declared but not executed. */
 	reason?: string;

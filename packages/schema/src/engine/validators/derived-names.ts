@@ -129,8 +129,7 @@ export interface DerivedName {
  * trigger, whose `_truncate` suffix is the longest, so they cost 21 characters
  * against PostgreSQL's 63 — leaving 42. `freezeWhen()` emits no truncate
  * trigger (a statement-level event has no `OLD` to test), so it costs 19 and
- * leaves 44. Exported so the limit can be documented and tested as one number
- * rather than restated.
+ * leaves 44.
  */
 export const guardedTableNameLimit = (guard: {
 	operations: readonly string[];

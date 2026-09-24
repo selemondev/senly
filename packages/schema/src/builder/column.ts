@@ -348,14 +348,10 @@ export const column = {
 		options: { precision: number; scale: number },
 	) => createColumn(name, "decimal", options),
 	/**
-	 * An enum column declared from a TypeScript enum (or any const string map).
-	 *
-	 * `enum` infers a literal union, which does not unify with a nominal TS
-	 * string enum — so a row value would not be assignable to a domain type that
-	 * uses one, even though they describe the same values. Declaring the column
-	 * from the enum itself makes the row type *be* the domain type, and makes the
-	 * two impossible to drift apart. The emitted DDL is identical: the values are
-	 * `Object.values(...)`, in declaration order.
+	 * An enum column declared from a TypeScript enum or const string map, so the
+	 * row type is the domain type itself: `enum` infers a literal union, which a
+	 * nominal TS string enum does not unify with. Values are `Object.values(...)`,
+	 * in declaration order.
 	 */
 	enumOf: <
 		const TEnum extends Record<string, string>,
