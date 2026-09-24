@@ -499,4 +499,24 @@ describe("studio domain price update", () => {
 			expect(writes, id).toHaveLength(0);
 		}
 	});
+
+	it("refuses a bad patch as invalid_input before reading, whether the price exists or not", async () => {
+		for (const price of [sdkPrice(PRICE_ID), null]) {
+			const { update, reads, writes } = laneOver({
+				price,
+				product: price === null ? null : sdkProduct(price),
+			});
+			const result = await update(PRICE_ID, { active: "yes" });
+			const label = price === null ? "unknown price" : "existing price";
+			expect(result.status, label).toBe(400);
+			expect(result.body, label).toMatchObject({
+				code: "invalid_input",
+				message: expect.stringMatching(/^active: /),
+			});
+			// The same verdict the product and customer updates give: the
+			// payload is judged before the instance is asked anything.
+			expect(reads, label).toHaveLength(0);
+			expect(writes, label).toHaveLength(0);
+		}
+	});
 });

@@ -34,6 +34,7 @@ import {
 	paymentIntentListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
+	priceUpdateInputSchema,
 	productListQuerySchema,
 	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -110,6 +111,7 @@ import {
 	createProduct,
 	deleteCustomer,
 	deleteProduct,
+	invalidInput,
 	retryWebhookDelivery,
 	setProductActive,
 	updateCustomer,
@@ -504,6 +506,11 @@ export const createDomainLane = (input: {
 		createPrice: async (payload) => createPrice(callables(), payload),
 		updatePrice: async (priceId, payload) => {
 			const api = callables();
+			// Judged before the context read, as every other update judges its
+			// payload before touching the instance: a bad patch is the caller's
+			// fault whether or not the price exists.
+			const parsed = priceUpdateInputSchema.safeParse(payload);
+			if (!parsed.success) throw invalidInput(parsed.error);
 			const defaultPriceId = await run((ctx) =>
 				readDefaultPriceId(ctx, priceId),
 			);
