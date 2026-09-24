@@ -35,6 +35,7 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
 import { formatDate } from "../../lib/domain-format";
 import { useDomainOverview, useProductList } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
@@ -106,29 +107,12 @@ export const ProductsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A changed filter re-cuts the result set, so the cursor and its trail no
-	// longer describe anything.
-	const resetPager: Pick<
-		ProductsSearch,
-		"starting_after" | "ending_before" | "trail"
-	> = {
-		starting_after: undefined,
-		ending_before: undefined,
-		trail: [],
-	};
-
 	// A no-op on the first page, which keeps typing from replacing the URL on
 	// every keystroke; it runs before the `setTerm` it accompanies, as on the
 	// customers list, so nuqs composes its write from the cleared pager.
 	const leaveFirstPage = (): void => {
-		if (
-			search.starting_after === undefined &&
-			search.ending_before === undefined &&
-			search.trail.length === 0
-		) {
-			return;
-		}
-		setSearch(resetPager);
+		if (onFirstPage(search)) return;
+		setSearch(firstPage);
 	};
 
 	const changeSearch = (value: string): void => {
@@ -144,18 +128,12 @@ export const ProductsListPage = (): ReactElement => {
 	};
 
 	const clearFilters = (): void => {
-		setSearch({ status: "all", ...resetPager });
+		setSearch({ status: "all", ...firstPage });
 		void setTerm("", { limitUrlUpdates: defaultRateLimit });
 	};
 
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const pager = cursorPager(search, search.limit, list.data);
 	const filtered = search.status !== "all" || committed !== "";
 	// Full sentences per case rather than fragments glued together.
 	const statusWord = search.status === "all" ? "" : `${search.status} `;
@@ -202,7 +180,7 @@ export const ProductsListPage = (): ReactElement => {
 							setSearch({
 								status:
 									value === "active" || value === "archived" ? value : "all",
-								...resetPager,
+								...firstPage,
 							});
 						}}
 					>
@@ -414,8 +392,8 @@ export const ProductsListPage = (): ReactElement => {
 							{rows.length === 0
 								? null
 								: !filtered && total !== undefined
-									? `Showing ${COUNT.format(from)}–${COUNT.format(to)} of ${COUNT.format(total)}`
-									: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
+									? `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)} of ${COUNT.format(total)}`
+									: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -425,7 +403,7 @@ export const ProductsListPage = (): ReactElement => {
 									const size = Number(next);
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
-										...resetPager,
+										...firstPage,
 									});
 								}}
 							>
@@ -450,17 +428,11 @@ export const ProductsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Previous page"
-								disabled={!canNewer}
+								disabled={pager.previous === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										// Pop the hop that led here: the last trail entry is the
-										// cursor of the page before this one.
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.previous !== null) setSearch(pager.previous);
+								}}
 							>
 								<ChevronLeft size={14} aria-hidden="true" />
 							</Button>
@@ -468,18 +440,11 @@ export const ProductsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
+								disabled={pager.next === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.next !== null) setSearch(pager.next);
+								}}
 							>
 								<ChevronRight size={14} aria-hidden="true" />
 							</Button>
