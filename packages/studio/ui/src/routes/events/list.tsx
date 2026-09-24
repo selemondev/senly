@@ -51,10 +51,8 @@ const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
 /**
- * The columns are the event's own fields in the order a reader scans them:
- * which event, what kind, what it happened to, how its webhook attempts
- * landed, and when. The counters count attempts, not delivery rows: one
- * delivery retried five times is five attempts.
+ * The counters count attempts, not delivery rows: one delivery retried five
+ * times is five attempts.
  */
 const HEADERS = ["Event", "Type", "Object", "Attempts", "Created"];
 

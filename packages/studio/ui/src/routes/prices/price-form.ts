@@ -275,10 +275,10 @@ const isRounding = (value: string | null): value is QuantityRounding =>
 	QUANTITY_ROUNDINGS.some((option) => option.rounding === value);
 
 /**
- * Duplicate is how a price "changes" (spec Ruling 2): the copy is the price
- * that will replace this one, so it starts active and takes over as the
- * default if this one was it. Settings the price does not use fall back to
- * the empty form's, so switching model from the copy still starts sensibly.
+ * Duplicate is how a price "changes": the copy is the price that will replace
+ * this one, so it starts active and takes over as the default if this one was
+ * it. Settings the price does not use fall back to the empty form's, so
+ * switching model from the copy still starts sensibly.
  */
 export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	const { price } = detail;
@@ -709,11 +709,9 @@ export const validatePriceDraft = (
 
 /**
  * What the Add price or Duplicate sheet says when the lane refuses a price,
- * or null for a failure that is no verdict on this price (a stale pairing,
- * a read-only connector), which the shared toast explains. The lane's own
- * sentence is the one that knows what was left behind: a tier table the
- * instance refused leaves the price archived, which the generic write
- * copy's "nothing was saved" would deny.
+ * or null for a failure the shared toast explains. The lane's own sentence
+ * says what was left behind: a refused tier table leaves the price archived,
+ * which the toast's "nothing was saved" would deny.
  */
 export const priceCreateFailure = (error: Error): string | null => {
 	if (!(error instanceof DomainLaneError)) return null;

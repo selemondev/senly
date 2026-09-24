@@ -102,7 +102,7 @@ export type PartialPrice = Extract<
 
 type Patch = (patch: Partial<PriceFormValues>) => void;
 
-/** Stripe's names for the three ways a price bills (spec Ruling 3). */
+/** Stripe's names for the three ways a price bills. */
 const BILLING_OPTIONS: readonly { billing: PriceType; label: string }[] = [
 	{ billing: "ONE_TIME", label: "One-time" },
 	{ billing: "RECURRING", label: "Recurring" },
@@ -247,15 +247,10 @@ const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
 };
 
 /**
- * The tier table for Graduated and Volume, laid out as the detail page shows
- * it: from, up to, per unit, flat fee. The final row prices every unit above
- * the last bound, so its "up to" is not a box but the words that say so;
- * adding a row inserts above it, removing one reopens the new last row.
- *
- * Too narrow for four columns, each row stacks into labelled fields: every
- * cell carries its own visible label, which the table layout hides under
- * the one row of column heads. Both are hidden from a screen reader, since
- * every box names its own row and column.
+ * The tier table for Graduated and Volume. The final row prices every unit
+ * above the last bound, so its "up to" is words rather than a box. Too narrow
+ * for four columns, each row stacks into labelled fields; both label sets are
+ * hidden from a screen reader, since every box names its own row and column.
  */
 const TierEditor = ({
 	tiers,
@@ -383,14 +378,10 @@ const TierEditor = ({
 
 /**
  * The price form, shared by Add price, Duplicate and the product create's
- * first price. Only the boxes the billing and model use are shown
- * ({@link visibleFields}); the rest keep what was typed, so switching model
- * and back loses nothing, and are never sent.
- *
- * `lifecycle` shows Active and "make default". The product create's first
- * price is always both, so it passes false. It passes `metadata` false too:
- * its sheet already has the product's metadata editor, and a second one
- * would repeat every box's name; the price's metadata is an Edit away.
+ * first price. Only the boxes {@link visibleFields} names are shown; the rest
+ * keep what was typed and are never sent. The product create passes
+ * `lifecycle` and `metadata` false: its first price is always active and the
+ * default, and its sheet already has the product's metadata editor.
  */
 export const PriceFormFields = ({
 	values,
@@ -773,17 +764,12 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
 };
 
 /**
- * Add price and Duplicate. `prefill` is a duplicate's starting point
- * (`duplicatePriceForm`); without it the form starts empty. A failed write
- * leaves the sheet open with the typed values intact. The lane's refusal of
- * this price shows in the sheet, in the lane's own words
- * ({@link priceCreateFailure}): they say what became of the price, which the
- * shared toast's "nothing was saved" would get wrong after a refused tier
- * table. Any other failure is the toast's, as for every write. A partial
- * create is a success (the price exists), so the sheet closes and hands the
- * result to the page, which shows it as a `PartialPriceAlert` that stays
- * until the job is finished. `makeDefault` says whether the create asked to
- * become the default, which an `activate` partial never got as far as trying.
+ * Add price and Duplicate (`prefill` comes from `duplicatePriceForm`). The
+ * lane's refusal shows in the sheet in its own words
+ * ({@link priceCreateFailure}); any other failure is the toast's. A partial
+ * create is a success, so the sheet closes and the page shows a
+ * `PartialPriceAlert`. `makeDefault` says whether the create asked to become
+ * the default.
  */
 export const PriceCreateSheet = ({
 	productId,
@@ -944,10 +930,9 @@ const EDIT_NOTE =
 	"Amount, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
 
 /**
- * A price changes only `active` and `metadata` (spec Ruling 2), so that is
- * all this sheet offers, with the sentence that says why and what to do
- * instead. Metadata is sent whole or not at all: the column is assigned, so
- * a partial bag would delete what it omits.
+ * A price changes only `active` and `metadata`, so that is all this sheet
+ * offers. Metadata is sent whole or not at all: the column is assigned, so a
+ * partial bag would delete what it omits.
  */
 export const PriceEditSheet = ({
 	price,
@@ -1159,13 +1144,11 @@ export const PriceArchiveDialog = ({
 };
 
 /**
- * A create that made the price but not everything asked of it (spec Ruling
- * 4). It stays on the page, never a toast, until the reader finishes the
- * job or leaves: the lane's message says exactly what exists, and the button
- * runs the step that did not happen. The lane stops at a failed activation,
- * so when the create also asked to be the default, activating hands over to
- * "Make default" rather than calling the job done. `onResolved` drops the
- * alert once the last step lands.
+ * A create that made the price but not everything asked of it. It stays on
+ * the page until the reader finishes the job or leaves: the lane's message
+ * says what exists, and the button runs the step that did not happen. The
+ * lane stops at a failed activation, so when the create also asked to be the
+ * default, activating hands over to "Make default".
  */
 export const PartialPriceAlert = ({
 	partial,

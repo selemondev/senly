@@ -1,19 +1,14 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
-/** The parts of a click the back-to-list gate reads. */
 export type BackToListClick = Pick<
 	MouseEvent,
 	"defaultPrevented" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey"
 >;
 
 /**
- * Whether a click on a detail page's back link should walk history back
- * instead of following the link: only a plain primary click, only when the
- * reader arrived from the list (`state.from === "list"`), and only when there
- * is an entry to go back to. Anything else — a modified or middle click, a
- * click a handler already claimed, a deep link — falls through to the link's
- * own navigation to the list's first page.
+ * Whether a back-link click should walk history back instead of following the
+ * link: only a plain primary click, from the list, with an entry to return to.
  */
 export const shouldGoBackToList = (
 	event: BackToListClick,

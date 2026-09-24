@@ -54,7 +54,6 @@ const Field = ({
 	</div>
 );
 
-/** The delivery table's headers, in the order a reader scans an attempt. */
 const DELIVERY_HEADERS = [
 	"Delivery",
 	"Status",

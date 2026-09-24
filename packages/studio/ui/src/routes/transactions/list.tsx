@@ -45,11 +45,6 @@ const route = getRouteApi("/transactions/");
 const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The columns are the transaction's own fields in the order a reader scans
- * them: what it is, which way and where it stands, whose it is, the intent it
- * settled, how much, through whom, and when.
- */
 const HEADERS = [
 	"Transaction",
 	"Type",
@@ -64,7 +59,6 @@ const HEADERS = [
 /** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
-/** What each filter value reads as in the trigger; the raw value is not a label. */
 const TYPE_ITEMS: Record<string, string> = {
 	[ALL]: "All types",
 	...Object.fromEntries(
