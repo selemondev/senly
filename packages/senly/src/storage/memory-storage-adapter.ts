@@ -9,13 +9,8 @@ import type {
 const DEFAULT_EXPIRES_SECONDS = 300;
 
 /**
- * In-memory StorageAdapter for tests and local development.
- *
- * Keeps object bytes in a Map and mints fake, expiry-bearing `memory://` URLs.
- * NOT for production — there is no persistence and no real access control on the
- * returned URL. It exists so the FILE_DOWNLOADS flow can be driven end-to-end
- * (upload → entitlement check → signed-URL issue) without a live bucket, and so
- * the adapter contract itself is testable.
+ * In-memory StorageAdapter for tests and local development: bytes in a Map and
+ * fake expiring `memory://` URLs. NOT for production (no persistence or access control).
  */
 export const memoryStorageAdapter = (): StorageAdapter & {
 	/** Test helper: read stored bytes back. */

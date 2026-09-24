@@ -1,21 +1,8 @@
 /**
- * Mutation-guard triggers — real-Postgres smoke check (Phase 2 de-risking).
- *
- * Stands up a throwaway Postgres via the pg-harness, applies the generated
- * `src/generated/sql/pg/triggers.sql` on top of the harness schema, and proves
- * the trigger DDL actually applies and FIRES:
- *
- *   - immutable table (`ledger_entries`): UPDATE and DELETE both rejected;
- *   - undeletable table (`events`): DELETE rejected, but a benign
- *     delivery-counter UPDATE still SUCCEEDS (undeletable ≠ immutable);
- *   - freeze table (`payment_intents`): UPDATE of a terminal (`SUCCEEDED`) row
- *     rejected, while updating a non-terminal (`PROCESSING`) row succeeds.
- *
- * Every rejection is asserted to carry the dedicated SQLSTATE `ST001` and the
- * `senly_immutability_violation: ...` MESSAGE_TEXT (Phase 3 maps on both).
- * This is a minimal smoke check; Phase 4 expands it into the full suite.
- *
- *   node --import tsx --test src/core/immutability/mutation-guards.integration.test.ts
+ * Mutation-guard triggers on real Postgres: the generated trigger layer applies and
+ * fires for immutable (`ledger_entries`), undeletable (`events`) and freeze
+ * (`payment_intents`) tables, rejecting with SQLSTATE `ST001` and the
+ * `senly_immutability_violation: ...` message.
  */
 
 import assert from "node:assert/strict";

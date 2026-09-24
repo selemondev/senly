@@ -1,19 +1,8 @@
 /**
- * Invariant spec — shared types (Phase 1 of the correctness hardening program).
- *
- * These are the properties that must hold after ANY sequence of operations. The
- * same predicates run in three places:
- *   1. unit/property/concurrency tests (assert against a crafted or generated snapshot),
- *   2. a periodic reconciliation job (assert against a read-only production snapshot),
- *   3. ad-hoc audits.
- *
- * The module is intentionally pure and dependency-light: it reasons over plain row
- * projections, not the live adapter, so it is trivially testable and cannot itself
- * mutate money. Money is integer minor units — KES cents, Stripe-style
- * (owner-confirmed 2026-07-05); every amount is a non-negative integer and ledger
- * legs are strictly positive. The scale is invisible to these invariants (cents are
- * still non-negative integers); it manifests only at the M-PESA boundary, where
- * core/payments/money-scale converts cents ↔ whole shillings.
+ * Shared invariant types: properties that must hold after ANY sequence of
+ * operations, checked by tests and a periodic reconciliation job. Pure projections
+ * over plain rows, so they cannot mutate money. Amounts are integer minor units
+ * (KES cents): non-negative, and ledger legs strictly positive.
  */
 
 export type InvariantSeverity = "CRITICAL" | "HIGH";
