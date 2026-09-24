@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
@@ -11,15 +12,18 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { toast } from "@senly/ui/toast";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import {
 	Archive,
 	ArchiveRestore,
 	ArrowLeft,
-	ExternalLink,
+	Copy,
 	LoaderCircle,
 	Pencil,
+	Plus,
 	Trash2,
+	TriangleAlert,
 } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -38,7 +42,11 @@ import {
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
-import { useProduct, useUnarchiveProduct } from "../../lib/queries";
+import {
+	studioQueryKeys,
+	useProduct,
+	useUnarchiveProduct,
+} from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -46,7 +54,14 @@ import { IdChip } from "../customers/copy";
 import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
-import { encodeFilter, initialTableSearch } from "../database/search";
+import { duplicatePriceForm } from "../prices/price-form";
+import type { PriceFormValues } from "../prices/price-form";
+import {
+	PartialPriceAlert,
+	PriceArchiveDialog,
+	PriceCreateSheet,
+} from "../prices/write";
+import type { PartialPrice } from "../prices/write";
 import { initialProductsSearch } from "./search";
 import {
 	ProductArchiveDialog,
@@ -152,37 +167,44 @@ const ListField = ({
 );
 
 /**
- * A price row. Prices have no page of their own until PR C, so the amount
- * links into the database explorer filtered to the one physical row — the
- * explorer filters the `uuid` column, so the `price_` prefix comes off.
+ * A price row: the amount opens the price's page, and the trailing cell
+ * holds what the product page can do to one price. An archived price is
+ * final, so it offers Duplicate alone.
  */
-const PriceRow = ({ price }: { price: PriceSummary }): ReactElement => {
-	const rowId = price.id.slice(price.id.indexOf("_") + 1);
+const PriceRow = ({
+	price,
+	readOnly,
+	reading,
+	onDuplicate,
+	onArchive,
+}: {
+	price: PriceSummary;
+	readOnly: boolean;
+	/** Duplicate reads the whole price first; this row's read is running. */
+	reading: boolean;
+	onDuplicate: () => void;
+	onArchive: () => void;
+}): ReactElement => {
+	const archived = price.archivedAt !== null;
 	// Archived outranks inactive: an archived price is also inactive.
-	const status =
-		price.archivedAt !== null
-			? "Archived"
-			: price.active
-				? "Active"
-				: "Inactive";
+	const status = archived ? "Archived" : price.active ? "Active" : "Inactive";
+	// Tiered prices share an amount cell, so the id tells rows apart by ear.
+	const named = `${formatPriceAmount(price)} · ${formatBilling(price)} (${shortId(price.id)})`;
+	const actionLabel = (action: string): string =>
+		readOnly
+			? `${action} ${named} — unavailable, this connector is read-only`
+			: `${action} ${named}`;
 	return (
 		<TableRow>
 			<TableCell>
 				<span className="domain-chip-group">
 					<Link
-						to="/database/$table"
-						params={{ table: "prices" }}
-						search={{
-							...initialTableSearch("public"),
-							filter: [
-								encodeFilter({ column: "id", operator: "eq", value: rowId }),
-							],
-						}}
+						to="/prices/$id"
+						params={{ id: price.id }}
 						className="domain-row-link"
-						title={`Open prices row ${rowId}`}
+						title={`Open ${price.id}`}
 					>
 						{formatPriceAmount(price)}
-						<ExternalLink size={11} aria-hidden="true" />
 					</Link>
 					{price.isDefault ? <Badge variant="outline">Default</Badge> : null}
 				</span>
@@ -204,6 +226,37 @@ const PriceRow = ({ price }: { price: PriceSummary }): ReactElement => {
 			</TableCell>
 			<TableCell title={price.createdAt}>
 				{formatDate(price.createdAt)}
+			</TableCell>
+			<TableCell className="domain-cell--actions">
+				<span className="domain-cell__actions">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={readOnly || reading}
+						aria-busy={reading}
+						aria-label={actionLabel("Duplicate")}
+						title={actionLabel("Duplicate")}
+						onClick={onDuplicate}
+					>
+						{reading ? (
+							<LoaderCircle className="domain-spin" aria-hidden="true" />
+						) : (
+							<Copy aria-hidden="true" />
+						)}
+					</Button>
+					{archived ? null : (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							disabled={readOnly}
+							aria-label={actionLabel("Archive")}
+							title={actionLabel("Archive")}
+							onClick={onArchive}
+						>
+							<Archive aria-hidden="true" />
+						</Button>
+					)}
+				</span>
 			</TableCell>
 		</TableRow>
 	);
@@ -236,6 +289,29 @@ export const ProductDetailPage = (): ReactElement => {
 	const [removing, setRemoving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
 	const backToList = useBackToList();
+	const queryClient = useQueryClient();
+	// A create that landed here with its first price unfinished says so in
+	// the history entry, so the alert survives a reload until it is settled.
+	const landing = useLocation({ select: (location) => location.state });
+	const [adding, setAdding] = useState(false);
+	const [prefill, setPrefill] = useState<PriceFormValues | undefined>();
+	const [archiveTarget, setArchiveTarget] = useState<PriceSummary | null>(null);
+	const [archivingPrice, setArchivingPrice] = useState(false);
+	const [partial, setPartial] = useState<{
+		partial: PartialPrice;
+		makeDefault: boolean;
+	} | null>(null);
+	// Duplicate needs the price's every setting and its tiers, which the rows
+	// here do not carry. The read runs as a mutation for its pending state
+	// and the shared failure toast; it fills the price page's cache entry.
+	const readPrice = useMutation({
+		mutationFn: (priceId: string) =>
+			queryClient.fetchQuery({
+				queryKey: studioQueryKeys.domain.price(client.id, priceId),
+				queryFn: ({ signal }) => client.getPrice(priceId, signal),
+				staleTime: 5_000,
+			}),
+	});
 
 	const back = (
 		<Link
@@ -284,6 +360,12 @@ export const ProductDetailPage = (): ReactElement => {
 		handshake.readOnly
 			? `${action} — unavailable, this connector is read-only`
 			: action;
+	const landingPartial =
+		landing.pricePartial === undefined
+			? null
+			: // A product create's first price always asked to be the default.
+				{ partial: landing.pricePartial, makeDefault: true };
+	const shownPartial = partial ?? landingPartial;
 
 	const restore = (): void => {
 		unarchive.mutate(undefined, {
@@ -292,6 +374,31 @@ export const ProductDetailPage = (): ReactElement => {
 					title: "Product unarchived",
 					description: "Its prices stay inactive until you activate them.",
 				});
+			},
+		});
+	};
+
+	/** Replaced rather than pushed: a settled alert is not a place to go Back to. */
+	const settleLanding = (key: "priceError" | "pricePartial"): void => {
+		if (landing[key] === undefined) return;
+		void navigate({
+			to: "/products/$id",
+			params: { id },
+			replace: true,
+			state: (previous) => ({ ...previous, [key]: undefined }),
+		});
+	};
+
+	const addPrice = (): void => {
+		setPrefill(undefined);
+		setAdding(true);
+	};
+
+	const duplicate = (price: PriceSummary): void => {
+		readPrice.mutate(price.id, {
+			onSuccess: (loaded) => {
+				setPrefill(duplicatePriceForm(loaded));
+				setAdding(true);
 			},
 		});
 	};
@@ -386,6 +493,42 @@ export const ProductDetailPage = (): ReactElement => {
 				</div>
 			</div>
 
+			{landing.priceError === undefined ? null : (
+				<Alert variant="warning" className="price-partial">
+					<TriangleAlert aria-hidden="true" />
+					<AlertDescription className="price-partial__body">
+						<p className="price-partial__message">
+							{`Product created. Its price wasn't: ${landing.priceError}`}
+						</p>
+						<div className="price-partial__actions">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={handshake.readOnly}
+								aria-label={writeLabel("Add price")}
+								onClick={addPrice}
+							>
+								Add price
+							</Button>
+						</div>
+					</AlertDescription>
+				</Alert>
+			)}
+
+			{shownPartial === null ? null : (
+				<PartialPriceAlert
+					// A new partial is a new job; the last one's progress is not it.
+					key={shownPartial.partial.priceId}
+					partial={shownPartial.partial}
+					makeDefault={shownPartial.makeDefault}
+					productId={product.id}
+					onResolved={() => {
+						if (partial === null) settleLanding("pricePartial");
+						else setPartial(null);
+					}}
+				/>
+			)}
+
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
 				<div className="domain-fields">
@@ -464,10 +607,22 @@ export const ProductDetailPage = (): ReactElement => {
 			</Card>
 
 			<Card className="domain-card">
-				<h2 className="domain-card__title">
-					Prices
-					<Badge variant="secondary">{prices.length}</Badge>
-				</h2>
+				<div className="domain-card__head">
+					<h2 className="domain-card__title">
+						Prices
+						<Badge variant="secondary">{prices.length}</Badge>
+					</h2>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={handshake.readOnly}
+						aria-label={writeLabel("Add price")}
+						onClick={addPrice}
+					>
+						<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+						Add price
+					</Button>
+				</div>
 				{/* Always rendered, so the toggle's aria-controls names a real
 				    element even when every price is archived and hidden. */}
 				<div className="domain-card__region" id="product-prices">
@@ -486,11 +641,29 @@ export const ProductDetailPage = (): ReactElement => {
 									<TableHead>Billing</TableHead>
 									<TableHead>Status</TableHead>
 									<TableHead>Created</TableHead>
+									{/* Named, not captioned: an absolutely placed hidden label
+									    escapes the table's scroll box and widens the page. */}
+									<TableHead
+										className="domain-cell--actions"
+										aria-label="Actions"
+									/>
 								</TableRow>
 							</TableHeader>
 							<TableBody>
 								{rows.map((price) => (
-									<PriceRow key={price.id} price={price} />
+									<PriceRow
+										key={price.id}
+										price={price}
+										readOnly={handshake.readOnly}
+										reading={
+											readPrice.isPending && readPrice.variables === price.id
+										}
+										onDuplicate={() => duplicate(price)}
+										onArchive={() => {
+											setArchiveTarget(price);
+											setArchivingPrice(true);
+										}}
+									/>
 								))}
 							</TableBody>
 						</Table>
@@ -598,6 +771,26 @@ export const ProductDetailPage = (): ReactElement => {
 					void navigate({ to: "/products", search: initialProductsSearch });
 				}}
 			/>
+			<PriceCreateSheet
+				productId={product.id}
+				prefill={prefill}
+				open={adding}
+				onOpenChange={setAdding}
+				onCreated={(result, makeDefault) => {
+					// A price now exists, so a create's failed first price is moot.
+					settleLanding("priceError");
+					if ("partial" in result) {
+						setPartial({ partial: result.partial, makeDefault });
+					}
+				}}
+			/>
+			{archiveTarget === null ? null : (
+				<PriceArchiveDialog
+					price={archiveTarget}
+					open={archivingPrice}
+					onOpenChange={setArchivingPrice}
+				/>
+			)}
 		</div>
 	);
 };

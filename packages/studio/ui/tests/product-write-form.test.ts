@@ -5,14 +5,16 @@ import {
 	addMetadataRow,
 	editMetadataRow,
 } from "../src/routes/customers/write-form";
+import { emptyPriceForm } from "../src/routes/prices/price-form";
+import type { PriceFormValues } from "../src/routes/prices/price-form";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
 	editFormDirty,
 	emptyProductForm,
+	productCreatePlan,
 	productFormFrom,
 	productUpdatePatch,
-	validateProductCreate,
 } from "../src/routes/products/write-form";
 import type { ProductFormValues } from "../src/routes/products/write-form";
 
@@ -62,45 +64,48 @@ const FULL_DIMENSIONS = {
 	width: "20.5",
 };
 
-describe("validateProductCreate", () => {
+describe("productCreatePlan without a price", () => {
 	it("asks for a name rather than sending a nameless product", () => {
-		expect(validateProductCreate(emptyProductForm())).toEqual({
-			state: "invalid",
+		expect(productCreatePlan(emptyProductForm())).toEqual({
+			kind: "invalid",
 			errors: { name: "Enter a product name" },
+			priceErrors: {},
 		});
 	});
 
 	it("trims, and leaves every empty box out of the body", () => {
 		// `Number("")` is 0, so an empty tax or dimension box that reached the
 		// body would be a real, wrong value rather than an absent one.
-		expect(validateProductCreate(named("  Shuka "))).toEqual({
-			state: "ready",
+		expect(productCreatePlan(named("  Shuka "))).toEqual({
+			kind: "single",
 			input: { name: "Shuka", type: "service", active: true },
 		});
+		expect(productCreatePlan({ ...named("Shuka"), tax: "   " })).toMatchObject({
+			kind: "single",
+			input: { name: "Shuka" },
+		});
 		expect(
-			validateProductCreate({ ...named("Shuka"), tax: "   " }),
-		).toMatchObject({ state: "ready", input: { name: "Shuka" } });
-		expect(
-			validateProductCreate({ ...named("Shuka"), tax: "   " }),
+			productCreatePlan({ ...named("Shuka"), tax: "   " }),
 		).not.toHaveProperty("input.tax");
 	});
 
 	it("sends the tax rate as a number", () => {
-		expect(
-			validateProductCreate({ ...named("Shuka"), tax: " 16 " }),
-		).toMatchObject({ state: "ready", input: { tax: 16 } });
+		expect(productCreatePlan({ ...named("Shuka"), tax: " 16 " })).toMatchObject(
+			{ kind: "single", input: { tax: 16 } },
+		);
 	});
 
 	it.each(["0", "-5", "abc", "16%"])("refuses a tax rate of %j", (tax) => {
-		expect(validateProductCreate({ ...named("Shuka"), tax })).toEqual({
-			state: "invalid",
+		expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({
+			kind: "invalid",
 			errors: { tax: "Enter a tax rate above 0" },
+			priceErrors: {},
 		});
 	});
 
 	it("builds package dimensions for a good with all four set", () => {
-		expect(validateProductCreate(good(FULL_DIMENSIONS))).toEqual({
-			state: "ready",
+		expect(productCreatePlan(good(FULL_DIMENSIONS))).toEqual({
+			kind: "single",
 			input: {
 				name: "Shuka",
 				type: "good",
@@ -117,88 +122,89 @@ describe("validateProductCreate", () => {
 	});
 
 	it("names the one dimension missing from the other three", () => {
-		expect(
-			validateProductCreate(good({ ...FULL_DIMENSIONS, width: " " })),
-		).toEqual({
-			state: "invalid",
-			errors: {
-				packageDimensions: {
-					width: "Enter a width, or clear the other dimensions",
+		expect(productCreatePlan(good({ ...FULL_DIMENSIONS, width: " " }))).toEqual(
+			{
+				kind: "invalid",
+				errors: {
+					packageDimensions: {
+						width: "Enter a width, or clear the other dimensions",
+					},
 				},
+				priceErrors: {},
 			},
-		});
+		);
 	});
 
 	it("refuses a dimension that is not above 0", () => {
 		expect(
-			validateProductCreate(good({ ...FULL_DIMENSIONS, weight: "0" })),
+			productCreatePlan(good({ ...FULL_DIMENSIONS, weight: "0" })),
 		).toEqual({
-			state: "invalid",
+			kind: "invalid",
 			errors: { packageDimensions: { weight: "Enter a weight above 0" } },
+			priceErrors: {},
 		});
 	});
 
 	it("sends no dimensions for a good whose four boxes are empty", () => {
-		const verdict = validateProductCreate(good({}));
-		expect(verdict).toMatchObject({ state: "ready" });
+		const verdict = productCreatePlan(good({}));
+		expect(verdict).toMatchObject({ kind: "single" });
 		expect(verdict).not.toHaveProperty("input.package_dimensions");
 	});
 
 	it("drops the shipping fields once a good becomes a service", () => {
 		// The boxes keep what was typed, so switching back restores it, but a
 		// service has nothing to ship and the body must not say otherwise.
-		const verdict = validateProductCreate({
+		const verdict = productCreatePlan({
 			...good(FULL_DIMENSIONS),
 			type: "service",
 		});
 		expect(verdict).toEqual({
-			state: "ready",
+			kind: "single",
 			input: { name: "Shuka", type: "service", active: true },
 		});
 	});
 
 	it("does not ship a half-filled good once it becomes a service", () => {
 		expect(
-			validateProductCreate({
+			productCreatePlan({
 				...good({ height: "4" }),
 				type: "service",
 			}),
-		).toMatchObject({ state: "ready" });
+		).toMatchObject({ kind: "single" });
 	});
 
 	it("rejects a url that is not a full url", () => {
-		expect(
-			validateProductCreate({ ...named("Shuka"), url: "shop.test" }),
-		).toEqual({
-			state: "invalid",
+		expect(productCreatePlan({ ...named("Shuka"), url: "shop.test" })).toEqual({
+			kind: "invalid",
 			errors: { url: "Enter a full URL, starting with https://" },
+			priceErrors: {},
 		});
 		expect(
-			validateProductCreate({ ...named("Shuka"), url: " https://shop.test " }),
-		).toMatchObject({ state: "ready", input: { url: "https://shop.test" } });
+			productCreatePlan({ ...named("Shuka"), url: " https://shop.test " }),
+		).toMatchObject({ kind: "single", input: { url: "https://shop.test" } });
 	});
 
 	it("sends each marketing feature once typed, and skips empty ones", () => {
 		expect(
-			validateProductCreate({
+			productCreatePlan({
 				...named("Shuka"),
 				marketingFeatures: [" Fair trade ", "", "  "],
 			}),
 		).toMatchObject({
-			state: "ready",
+			kind: "single",
 			input: { marketing_features: [{ name: "Fair trade" }] },
 		});
 	});
 
 	it("reports every problem at once, metadata rows included", () => {
 		const rows = editMetadataRow(addMetadataRow([]), "0", { value: "x" });
-		const verdict = validateProductCreate({
+		const verdict = productCreatePlan({
 			...emptyProductForm(),
 			tax: "0",
 			metadata: rows,
 		});
 		expect(verdict).toMatchObject({
-			state: "invalid",
+			kind: "invalid",
 			errors: {
 				name: "Enter a product name",
 				tax: "Enter a tax rate above 0",
@@ -213,8 +219,101 @@ describe("validateProductCreate", () => {
 			value: "12",
 		});
 		expect(
-			validateProductCreate({ ...named("Shuka"), metadata: rows }),
-		).toMatchObject({ state: "ready", input: { metadata: { stock: 12 } } });
+			productCreatePlan({ ...named("Shuka"), metadata: rows }),
+		).toMatchObject({ kind: "single", input: { metadata: { stock: 12 } } });
+	});
+});
+
+describe("productCreatePlan with a first price", () => {
+	const price = (patch: Partial<PriceFormValues>): PriceFormValues => ({
+		...emptyPriceForm(),
+		...patch,
+	});
+
+	it("folds a Standard price into default_price_data, one call", () => {
+		expect(
+			productCreatePlan(named("Shuka"), price({ amount: "1,500.50" })),
+		).toEqual({
+			kind: "single",
+			input: {
+				name: "Shuka",
+				type: "service",
+				active: true,
+				default_price_data: {
+					unit_amount: 150_050,
+					currency: "KES",
+					type: "ONE_TIME",
+					pricing_model: "FLAT",
+				},
+			},
+		});
+	});
+
+	it("carries a package price's quantity rule into default_price_data", () => {
+		expect(
+			productCreatePlan(
+				named("Shuka"),
+				price({ model: "PACKAGE", amount: "500", packageSize: "10" }),
+			),
+		).toMatchObject({
+			kind: "single",
+			input: {
+				default_price_data: {
+					unit_amount: 50_000,
+					pricing_model: "PACKAGE",
+					transform_quantity: { divide_by: 10, round: "UP" },
+				},
+			},
+		});
+	});
+
+	it("creates a Graduated price after the product, as its live default", () => {
+		// The sheet hides both switches for a first price, so whatever they
+		// hold, the plan asks for a live default.
+		const plan = productCreatePlan(
+			named("Shuka"),
+			price({
+				model: "TIERED",
+				active: false,
+				makeDefault: false,
+				tiers: [
+					{ upTo: "100", unitAmount: "5", flatAmount: "" },
+					{ upTo: "", unitAmount: "4", flatAmount: "" },
+				],
+			}),
+		);
+		expect(plan).toEqual({
+			kind: "two-step",
+			product: { name: "Shuka", type: "service", active: true },
+			price: {
+				currency: "KES",
+				type: "ONE_TIME",
+				pricing_model: "TIERED",
+				usage_aggregation: "SUM",
+				tiers: [
+					{ up_to: 100, unit_amount: 500, flat_amount: 0 },
+					{ up_to: null, unit_amount: 400, flat_amount: 0 },
+				],
+				active: true,
+				makeDefault: true,
+			},
+		});
+	});
+
+	it("creates nothing while the price is invalid, however valid the product", () => {
+		expect(productCreatePlan(named("Shuka"), price({}))).toEqual({
+			kind: "invalid",
+			errors: {},
+			priceErrors: { amount: "Enter an amount" },
+		});
+	});
+
+	it("reports the product's and the price's problems together", () => {
+		expect(productCreatePlan(emptyProductForm(), price({}))).toEqual({
+			kind: "invalid",
+			errors: { name: "Enter a product name" },
+			priceErrors: { amount: "Enter an amount" },
+		});
 	});
 });
 
