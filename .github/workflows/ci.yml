@@ -18,7 +18,9 @@ jobs:
   checks:
     name: Lint, type-check, build, test, and commitlint
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The Docker-backed integration suites alone run several minutes; 10 cut
+    # passing runs off mid-test once the catalog and link-table suites landed.
+    timeout-minutes: 20
     env:
       HUSKY: "0"
     steps:
