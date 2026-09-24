@@ -1,16 +1,4 @@
-/**
- * All Senly error codes.
- *
- * Developers can match on these programmatically:
- * ```ts
- * try {
- *   await billing.customers.create({ body: { ... } });
- * } catch (e) {
- *   if (e.code === "CUSTOMER_NOT_FOUND") { ... }
- *   if (e.code === "RATE_LIMIT_EXCEEDED") { ... }
- * }
- * ```
- */
+/** All Senly error codes; callers match on `error.code`, e.g. `"CUSTOMER_NOT_FOUND"`. */
 import { defineErrorCodes } from "./types/error-codes";
 export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INTERNAL_SERVER_ERROR: "An unexpected internal error occurred",
