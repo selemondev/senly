@@ -69,19 +69,19 @@ describe("productsSearchSchema", () => {
 		);
 	});
 
-	it("keeps the page size, cursor, trail and filters a shared link carries", () => {
+	it("keeps the page size, cursor, page and filters a shared link carries", () => {
 		expect(
 			productsSearchSchema.parse({
 				limit: "50",
 				ending_before: ID,
-				trail: ID,
+				page: "3",
 				status: "archived",
 				q: "kit",
 			}),
 		).toEqual({
 			limit: 50,
 			ending_before: ID,
-			trail: [ID],
+			page: 3,
 			status: "archived",
 			q: "kit",
 		});
