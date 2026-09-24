@@ -30,22 +30,39 @@ describe("cursorPager", () => {
 	});
 
 	it("reads an ending_before page's hasMore as newer rows beyond it", () => {
-		const middle = cursorPager({ ending_before: "b", page: 2 }, 2, {
+		const middle = cursorPager({ ending_before: "b", page: 3 }, 2, {
 			data: rows("d", "c"),
 			hasMore: true,
 		});
-		expect(middle.from).toBe(3);
+		expect(middle.from).toBe(5);
 		expect(middle.previous).toEqual({
 			ending_before: "d",
 			starting_after: undefined,
-			page: undefined,
+			page: 2,
 		});
 		// The cursor's own row is older than this page, so Next stays open.
 		expect(middle.next).toEqual({
 			starting_after: "c",
 			ending_before: undefined,
-			page: 3,
+			page: 4,
 		});
+	});
+
+	it("steps back onto page 1 with no cursor, so it is the live head", () => {
+		for (const search of [
+			{ starting_after: "c", page: 2 },
+			{ ending_before: "b", page: 2 },
+		]) {
+			const second = cursorPager(search, 2, {
+				data: rows("d", "c"),
+				hasMore: true,
+			});
+			expect(second.previous).toEqual({
+				starting_after: undefined,
+				ending_before: undefined,
+				page: undefined,
+			});
+		}
 	});
 
 	it("treats an ending_before page with nothing newer as the first page", () => {
