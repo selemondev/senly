@@ -18,6 +18,8 @@ import type * as z from "zod";
 import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
+	discountCreateInputSchema,
+	discountUpdateInputSchema,
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
@@ -31,6 +33,8 @@ import type {
 	DeliveryStatus,
 	DeliverySummary,
 	DeliveryTrigger,
+	DiscountDeleted,
+	DiscountSummary,
 	DomainErrorCode,
 	PriceArchived,
 	PriceCreateResult,
@@ -43,10 +47,11 @@ import { StudioDomainError, toDomainError } from "./errors";
 import {
 	eventTypeFromPayload,
 	toCustomerSummary,
+	toDiscountSummary,
 	toPriceSummary,
 	toProductSummary,
 } from "./read";
-import type { SdkCustomer, SdkPrice, SdkProduct } from "./read";
+import type { SdkCustomer, SdkDiscount, SdkPrice, SdkProduct } from "./read";
 
 /**
  * One callable as studio invokes it: better-call's `UserInputContext` narrowed
@@ -80,6 +85,11 @@ export type DomainWriteCallables = {
 		tiers: {
 			create: DomainWriteCallable;
 		};
+	};
+	discounts: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		delete: DomainWriteCallable;
 	};
 };
 
@@ -627,5 +637,99 @@ export const archivePrice = async (
 		return { id, archived: true };
 	} catch (error) {
 		throw recodeNotFound(toDomainError(error, "write_failed"), "unknown_price");
+	}
+};
+
+/**
+ * The callable answers the value its route already validated against
+ * `discountResponseSchema`; the guard is for a route answering something
+ * that is not a discount at all, which must not reach the wire as a
+ * half-filled row.
+ */
+const discountFrom = (value: unknown): SdkDiscount => {
+	if (!hasId(value) || !("code" in value) || typeof value.code !== "string") {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a discount write with something that is not a discount.",
+		);
+	}
+	// SAFETY: validated by the route against the version's discount response
+	// schema before it was returned; `id` and `code` are checked above.
+	return value as unknown as SdkDiscount;
+};
+
+/**
+ * Create a discount with its product, price and customer targets. A taken
+ * code is the route's 409, which reaches the caller as `invalid_input` in
+ * the api's words. `now` decides the answer's state, as on the reads.
+ */
+export const createDiscount = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	now: Date,
+): Promise<DiscountSummary> => {
+	const parsed = discountCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toDiscountSummary(
+			discountFrom(await api.discounts.create({ body: parsed.data })),
+			now,
+		);
+	} catch (error) {
+		// Nothing addresses the discount yet: a 404 is a product, price or
+		// customer the payload named, so it is the payload's fault.
+		throw recodeNotFound(toDomainError(error, "write_failed"), "invalid_input");
+	}
+};
+
+/**
+ * Update a discount's name, description, `active` or metadata. The SDK's
+ * schema drops every other field — the code and its terms are fixed once it
+ * can be redeemed — so they never reach the callable. The id is not
+ * pre-validated, for `updateCustomer`'s reason.
+ */
+export const updateDiscount = async (
+	api: DomainWriteCallables,
+	discountId: string,
+	patch: unknown,
+	now: Date,
+): Promise<DiscountSummary> => {
+	const parsed = discountUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toDiscountSummary(
+			discountFrom(
+				await api.discounts.update({
+					params: { id: discountId },
+					body: parsed.data,
+				}),
+			),
+			now,
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_discount",
+		);
+	}
+};
+
+/** Delete a discount; the api removes its target rows with it. */
+export const deleteDiscount = async (
+	api: DomainWriteCallables,
+	discountId: string,
+): Promise<DiscountDeleted> => {
+	try {
+		return deletedFrom(
+			await api.discounts.delete({ params: { id: discountId } }),
+			"discount",
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_discount",
+		);
 	}
 };

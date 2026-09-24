@@ -742,7 +742,7 @@ export const PriceFormFields = ({
 
 /**
  * The submit button's pending state: a spinner beside the label it keeps.
- * Shared by the price and product sheets.
+ * Shared by the price, product and discount sheets.
  */
 export const SubmitButton = ({
 	pending,

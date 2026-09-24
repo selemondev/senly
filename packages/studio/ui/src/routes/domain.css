@@ -1564,6 +1564,70 @@
 }
 
 /*
+ * Catalog pickers: a search box, then (for prices) the chosen product's
+ * checklist, then the picks as chips. Placement only; the chips are a stock
+ * outline Badge and ghost `icon-xs` Button.
+ */
+.catalog-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+/* Chips wrap onto new rows rather than widening the sheet. */
+.catalog-picker__chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* A chip keeps its remove button beside it: the label gives, not the button. */
+.catalog-picker__chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.catalog-picker__chip-badge {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
+}
+
+/* A name is sans, unlike `.domain-chip__value`, which is set for raw ids. */
+.catalog-picker__chip-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The remove button never shrinks below its 24px hit area. */
+.catalog-picker__chip-remove {
+	flex: none;
+}
+
+.catalog-picker__checklist {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.catalog-picker__check-label {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+
+/*
  * A card title with an action beside it, laid out as the detail head is:
  * the title leads, the action trails (rules §2), and on a narrow card the
  * action wraps under the title and still trails.
