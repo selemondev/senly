@@ -12,6 +12,7 @@ const alertVariants = cva("senly-alert", {
 		variant: {
 			default: "senly-alert--default",
 			destructive: "senly-alert--destructive",
+			warning: "senly-alert--warning",
 		},
 	},
 	defaultVariants: {
