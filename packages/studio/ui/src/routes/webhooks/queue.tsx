@@ -1,6 +1,7 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
+import { useDebouncer, useThrottler } from "@tanstack/react-pacer";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -22,10 +23,13 @@ import { hostOf } from "./search";
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * A burst of runtime frames should cost one refetch, not one per frame: a
- * new frame restarts this timer, so the query fires once the bus goes quiet.
+ * How often runtime frames refetch the queue. Throttled, so a steady stream
+ * still refreshes it at this rate, and debounced as well, so the last frame
+ * of a burst, or a lone one, gets a refetch once the delivery it announced
+ * has had time to settle: the throttle's leading call lands while that
+ * delivery is usually still pending.
  */
-const TAIL_DEBOUNCE_MS = 800;
+const TAIL_REFRESH_MS = 800;
 
 const SKELETON_ROWS = 8;
 
@@ -128,7 +132,7 @@ const QueueRow = ({ row }: { row: DeliverySummary }): ReactElement => (
  * The live delivery queue: one bounded page of recent deliveries across every
  * endpoint, cut to the last 24 hours and refreshed off the runtime-events
  * bus. It reads no endpoint filter — this is the whole instance's feed — and
- * debounce-refetches whenever the bus signals new activity rather than
+ * refetches, throttled, whenever the bus signals new activity rather than
  * polling. `active` is the tab being on screen; it gates the live tail, and
  * the reader can pause it too — a feed that moves on its own needs a stop.
  * `head` is the page's title and tabs, laid out in one row with the tools.
@@ -154,17 +158,23 @@ export const WebhookQueue = ({
 		[list.data],
 	);
 
-	// A new frame is a new last element; keying the debounce on its identity
-	// restarts the timer per frame and collapses a burst into one refetch.
+	// A new frame is a new last element. Pausing drops any refetch still waiting.
 	const latestFrame = tail.events[tail.events.length - 1];
-	const refetch = list.refetch;
+	const refetchQueue = (): void => {
+		void list.refetch();
+	};
+	const whileBusy = useThrottler(refetchQueue, { wait: TAIL_REFRESH_MS });
+	const onceSettled = useDebouncer(refetchQueue, { wait: TAIL_REFRESH_MS });
 	useEffect(() => {
-		if (!live || latestFrame === undefined) return;
-		const timer = window.setTimeout(() => {
-			void refetch();
-		}, TAIL_DEBOUNCE_MS);
-		return () => window.clearTimeout(timer);
-	}, [latestFrame, live, refetch]);
+		if (!live) {
+			whileBusy.cancel();
+			onceSettled.cancel();
+			return;
+		}
+		if (latestFrame === undefined) return;
+		whileBusy.maybeExecute();
+		onceSettled.maybeExecute();
+	}, [latestFrame, live, whileBusy, onceSettled]);
 
 	return (
 		<>
@@ -184,7 +194,7 @@ export const WebhookQueue = ({
 						aria-label="Refresh"
 						data-busy={list.isFetching}
 						onClick={() => {
-							void refetch();
+							void list.refetch();
 						}}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
@@ -196,7 +206,7 @@ export const WebhookQueue = ({
 				<DomainErrorPanel
 					error={list.error}
 					onRetry={() => {
-						void refetch();
+						void list.refetch();
 					}}
 				/>
 			) : (

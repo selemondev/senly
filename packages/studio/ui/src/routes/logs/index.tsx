@@ -10,13 +10,15 @@ import {
 } from "@senly/ui/select";
 import { getRouteApi } from "@tanstack/react-router";
 import { ArrowDown, RotateCw } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { LogStreamQueryInput } from "../../../../src/lanes/system/contract";
 import { JsonCode } from "../../components/json-code";
 import { formatDateTime, orDash } from "../../lib/domain-format";
 import { LOG_ROWS_MAX, useLogStream } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
+import type { SearchBox } from "../../lib/search-term";
 
 import "../domain.css";
 import { LiveControl } from "../live-control";
@@ -42,9 +44,6 @@ const LEVEL_ITEMS = {
 	...Object.fromEntries(LOG_LEVELS.map((level) => [level, level])),
 } satisfies Record<string, string>;
 
-/** The debounce a filter box waits out before it re-cuts the stream. */
-const FILTER_DEBOUNCE_MS = 250;
-
 /** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
 
@@ -55,49 +54,29 @@ const actionText = (row: LogRow): string | null =>
 		.join(" · ") || null;
 
 /**
- * A filter box whose keystrokes stay local and responsive while the URL write
- * — and with it the stream's re-cut — waits out a pause in the typing. The box
- * re-seeds from the URL when the value changes underneath it (a cleared link,
- * the back button) so it never disagrees with the rows on screen.
+ * A filter box over one facet. The page owns its `box` so "Clear filters"
+ * can drop a term still waiting to apply.
  */
 const FilterInput = ({
 	label,
-	value,
-	onCommit,
+	box,
 }: {
 	label: string;
-	value: string;
-	onCommit: (next: string | undefined) => void;
-}): ReactElement => {
-	const [text, setText] = useState(value);
-
-	useEffect(() => {
-		setText(value);
-	}, [value]);
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			const trimmed = text.trim();
-			if (trimmed === value) return;
-			onCommit(trimmed === "" ? undefined : trimmed);
-		}, FILTER_DEBOUNCE_MS);
-		return () => {
-			window.clearTimeout(timer);
-		};
-	}, [text, value, onCommit]);
-
-	return (
-		<Input
-			className="log-filter"
-			value={text}
-			placeholder={label}
-			aria-label={label}
-			spellCheck={false}
-			autoComplete="off"
-			onChange={(event) => setText(event.target.value)}
-		/>
-	);
-};
+	box: SearchBox;
+}): ReactElement => (
+	<Input
+		className="log-filter"
+		value={box.term}
+		placeholder={label}
+		aria-label={label}
+		spellCheck={false}
+		autoComplete="off"
+		onChange={(event) => box.change(event.target.value)}
+		onKeyDown={(event) => {
+			if (event.key === "Enter") box.submit();
+		}}
+	/>
+);
 
 export const LogsPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -106,6 +85,15 @@ export const LogsPage = (): ReactElement => {
 	const setSearch = (patch: Partial<LogsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+
+	// A settled term re-cuts the stream; the URL holds it trimmed, and an
+	// empty box is no filter.
+	const domainBox = useSearchTerm(search.domain ?? "", (term) =>
+		setSearch({ domain: term.trim() === "" ? undefined : term.trim() }),
+	);
+	const outcomeBox = useSearchTerm(search.outcome ?? "", (term) =>
+		setSearch({ outcome: term.trim() === "" ? undefined : term.trim() }),
+	);
 
 	// Only the three server-side facets cut the stream: a changed facet is a
 	// new tail, while `live` switches this one off and on without re-cutting it.
@@ -145,7 +133,9 @@ export const LogsPage = (): ReactElement => {
 
 	const filters = activeFilters(search);
 	const clearFilters = (): void => {
-		setSearch({ level: undefined, domain: undefined, outcome: undefined });
+		domainBox.clear();
+		outcomeBox.clear();
+		setSearch({ level: undefined });
 	};
 
 	return (
@@ -199,16 +189,8 @@ export const LogsPage = (): ReactElement => {
 					</SelectContent>
 				</Select>
 
-				<FilterInput
-					label="Filter by domain"
-					value={search.domain ?? ""}
-					onCommit={(next) => setSearch({ domain: next })}
-				/>
-				<FilterInput
-					label="Filter by outcome"
-					value={search.outcome ?? ""}
-					onCommit={(next) => setSearch({ outcome: next })}
-				/>
+				<FilterInput label="Filter by domain" box={domainBox} />
+				<FilterInput label="Filter by outcome" box={outcomeBox} />
 			</div>
 
 			<div className="log__tail">
