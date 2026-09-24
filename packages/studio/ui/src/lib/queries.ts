@@ -740,13 +740,28 @@ export const useMeterList = (
 		retry: retryTransportOnly,
 	});
 
+/**
+ * A price create, for Add price, Duplicate and a product create's first
+ * price. Opted out of the shared failure toast, because every caller says
+ * what became of the price itself:
+ * - The price sheet shows the lane's refusal inline. After a refused tier
+ *   table the price exists, archived, and the toast would say nothing was
+ *   saved. The sheet raises the toast itself for every other failure.
+ * - The product create lands on the product's page, which opens with an
+ *   alert saying the price did not finish. A toast would say it twice.
+ *
+ * The lane is read again whether or not the create worked: a failure can
+ * still leave an archived price behind, and a product's list row and
+ * detail change with its first price.
+ */
 export const useCreatePrice = (
 	client: DomainClient,
 ): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (input: PriceCreateInputDraft) => client.createPrice(input),
-		onSuccess: () =>
+		meta: { surface: "inline" },
+		onSettled: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
 			}),

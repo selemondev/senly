@@ -347,6 +347,33 @@ describe("firstPriceFailure", () => {
 		);
 		expect(reason).not.toMatch(/nothing was saved/iu);
 	});
+
+	it("says a refused tier table left the price archived, in the lane's words", () => {
+		const reason = firstPriceFailure(
+			new DomainLaneError(
+				"write_failed",
+				"the connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+				500,
+			),
+		);
+		expect(reason).toBe(
+			"The connector could not complete this write against the instance; the failure is in the connector's output. The new price was archived, so nothing is live.",
+		);
+	});
+
+	it("names the price to archive when archiving it after refused tiers failed too", () => {
+		// This price is live-less but not archived: the reader has to act on it.
+		const reason = firstPriceFailure(
+			new DomainLaneError(
+				"write_failed",
+				`the connector could not complete this write against the instance; the failure is in the connector's output. The half-created price ${PRICE_ID} could not be archived; archive it from its page.`,
+				500,
+			),
+		);
+		expect(reason).toBe(
+			`The connector could not complete this write against the instance; the failure is in the connector's output. The half-created price ${PRICE_ID} could not be archived; archive it from its page.`,
+		);
+	});
 });
 
 describe("productFormFrom", () => {

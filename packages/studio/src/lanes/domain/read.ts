@@ -1789,15 +1789,10 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
  * `listProducts` filters on equality only, so this reproduces its contract
  * the way {@link searchCustomers} reproduces `listCustomers`': soft-deleted
  * rows excluded, `active` honoured, and `hasMore` decided by one match
- * beyond the page. The order is `listProducts`' own — `created_at`
- * descending — while the cursors are compared on `id`, as the SDK compares
- * them, so a searched page lists its rows in the order the unsearched list
- * does. The default-price join is `listProducts`' own too: one price read
- * for the page.
- *
- * The cursor window is fixed by the query, so the scan steps through it by
- * offset rather than narrowing it: under a `created_at` order the last row a
- * step read is not an `id` bound for the next.
+ * beyond the page. The order is `listProducts`' own — `id` descending — and
+ * the cursors are compared on that same `id`, so a searched page lists its
+ * rows in the order the unsearched list does. The default-price join is
+ * `listProducts`' own too: one price read for the page.
  */
 const searchProducts = async (
 	ctx: DomainContext,
@@ -1809,31 +1804,36 @@ const searchProducts = async (
 		query.startingAfter === undefined
 			? null
 			: query.startingAfter.slice(PRODUCT_ID_PREFIX.length);
-	const before =
+	// Walks down the window as the scan consumes it: each step resumes below
+	// the last row the previous step read, which is the same descending order
+	// the page is served in.
+	let before =
 		query.endingBefore === undefined
 			? null
 			: query.endingBefore.slice(PRODUCT_ID_PREFIX.length);
-	const where: DomainWhere[] = [
+
+	const filters: DomainWhere[] = [
 		{ field: "deleted", value: false },
 		{ field: "name", value: caseFoldedPattern(term), operator: "contains" },
 	];
 	if (query.active !== undefined) {
-		where.push({ field: "active", value: query.active });
+		filters.push({ field: "active", value: query.active });
 	}
-	if (after !== null) where.push({ field: "id", value: after, operator: "gt" });
-	if (before !== null) {
-		where.push({ field: "id", value: before, operator: "lt" });
+	if (after !== null) {
+		filters.push({ field: "id", value: after, operator: "gt" });
 	}
 
 	const matched: ProductRow[] = [];
-	let scanned = 0;
 	for (;;) {
+		const where =
+			before === null
+				? filters
+				: [...filters, { field: "id", value: before, operator: "lt" as const }];
 		const page = await ctx.adapter.findMany({
 			model: "products",
 			where,
 			limit: SEARCH_SCAN_BATCH,
-			offset: scanned,
-			sortBy: { field: "created_at", direction: "desc" },
+			sortBy: { field: "id", direction: "desc" },
 		});
 		// SAFETY: these are `products` columns as the Senly schema declares
 		// them — the jsonb columns parsed, the timestamptz columns Dates. The
@@ -1845,7 +1845,7 @@ const searchProducts = async (
 		}
 
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
-		scanned += rows.length;
+		before = rows[rows.length - 1]?.id ?? null;
 	}
 
 	const pageRows = matched.slice(0, query.limit);
