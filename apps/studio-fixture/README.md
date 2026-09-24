@@ -58,6 +58,10 @@ named volume `senly-studio-fixture-pgdata`. To throw the data away:
 bun run down && docker volume rm senly-studio-fixture-pgdata
 ```
 
+`seed` applies the DDL only to an empty database, so an existing volume keeps
+the tables it was created with. After `schema.pg.sql` changes, throw the data
+away as above, then `up` and `seed` again to get the new DDL.
+
 ## Seed data
 
 `bun run seed` is safe to re-run: it truncates the tables it owns and inserts
