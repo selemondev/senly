@@ -34,7 +34,6 @@ import {
 	RefreshCw,
 	Sigma,
 } from "lucide-react";
-import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useContext, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -55,25 +54,11 @@ const VIEWS: { value: TableView; label: string }[] = [
 	{ value: "structure", label: "Structure" },
 ];
 
-/**
- * The tabs are the only writer of `view`, so the key belongs to the control
- * itself rather than to a whole-search patch. `history: "replace"` keeps
- * face switching out of the back stack the way the tab links' `replace`
- * did, and `clearOnDefault` drops the key on the way out — the route's
- * schema puts its own default straight back when it re-validates, so the
- * URL still spells `view=data` exactly as it did before.
- */
-const viewParser = parseAsStringLiteral(["data", "structure"] as const)
-	.withDefault("data")
-	.withOptions({ history: "replace", clearOnDefault: true });
-
 export type ExplorerToolbarProps = {
-	/**
-	 * The face on screen, read from the route's validated search — the tabs
-	 * write it back themselves, so the toolbar never has to carry the rest of
-	 * the search around just to flip one key.
-	 */
+	/** The face on screen, read from the route's validated search. */
 	view: TableView;
+	/** Switch the face; the page writes it into the URL. */
+	onViewChange: (next: TableView) => void;
 	/** Every column of the table, in order — the sort and columns pickers. */
 	columns: string[];
 	/** Column metadata the filter form needs; empty while the schema loads. */
@@ -258,6 +243,7 @@ const ColumnsPopover = ({
 
 export const ExplorerToolbar = ({
 	view,
+	onViewChange,
 	columns,
 	filterColumns,
 	filters,
@@ -282,9 +268,6 @@ export const ExplorerToolbar = ({
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
-	// The route's schema stays the reader of `view`; nuqs owns only the write,
-	// so a tab click is one replace navigation and touches no other key.
-	const [, setView] = useQueryState("view", viewParser);
 
 	return (
 		<div className="db-toolbar db-toolbar--wrap">
@@ -308,7 +291,7 @@ export const ExplorerToolbar = ({
 					value={view}
 					onValueChange={(next: unknown) => {
 						const parsed = VIEWS.find((item) => item.value === next);
-						if (parsed !== undefined) void setView(parsed.value);
+						if (parsed !== undefined) onViewChange(parsed.value);
 					}}
 					className="db-toolbar__tabs"
 				>
