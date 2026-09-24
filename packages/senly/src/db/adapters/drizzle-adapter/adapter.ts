@@ -392,9 +392,14 @@ export const drizzleAdapter = (
 					if (typeof limit !== "undefined") builder = builder.limit(limit);
 					if (typeof offset !== "undefined") builder = builder.offset(offset);
 					if (sortBy?.field) {
-						builder = builder.orderBy(
-							sortFn(getColumn(schemaModel, model, sortBy.field)),
-						);
+						const sortColumn = getColumn(schemaModel, model, sortBy.field);
+						const idColumn = findColumnEntry(schemaModel, "id")?.[1];
+						// Rows that tie on the sort field come back in `id` order, in the
+						// same direction, so every page of a sorted list is deterministic.
+						builder =
+							idColumn && idColumn !== sortColumn
+								? builder.orderBy(sortFn(sortColumn), sortFn(idColumn))
+								: builder.orderBy(sortFn(sortColumn));
 					}
 
 					const rows = await applyWhere(builder, clause);
