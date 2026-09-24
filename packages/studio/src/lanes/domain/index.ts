@@ -24,12 +24,14 @@ import {
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
+	decodeProductListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
 	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
 	paymentIntentListQuerySchema,
+	productListQuerySchema,
 	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
 } from "./contract";
@@ -50,6 +52,11 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	ProductDeleted,
+	ProductDetail,
+	ProductList,
+	ProductListQueryInput,
+	ProductSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -71,6 +78,8 @@ import {
 	readEvents,
 	readPaymentIntentDetail,
 	readPaymentIntents,
+	readProductDetail,
+	readProducts,
 	readTransactionDetail,
 	readTransactions,
 	readWebhookDeliveries,
@@ -81,9 +90,13 @@ import {
 import type { DomainContext } from "./read";
 import {
 	createCustomer,
+	createProduct,
 	deleteCustomer,
+	deleteProduct,
 	retryWebhookDelivery,
+	setProductActive,
 	updateCustomer,
+	updateProduct,
 } from "./write";
 import type { DomainWriteCallables } from "./write";
 
@@ -181,6 +194,26 @@ export type DomainLane = {
 	 * `domain_unavailable` when the instance exposes no `$api`.
 	 */
 	retryWebhookDelivery(deliveryId: string): Promise<DeliverySummary>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listProducts(query: ProductListQueryInput): Promise<ProductList>;
+	/** Rejects with `unknown_product` when the id resolves to nothing. */
+	getProduct(productId: string): Promise<ProductDetail>;
+	/**
+	 * Validates the payload against the SDK's own create schema, then runs
+	 * `POST /products`, with the first price when the payload carries one.
+	 */
+	createProduct(input: unknown): Promise<ProductSummary>;
+	/** Rejects with `unknown_product` when the id resolves to nothing. */
+	updateProduct(productId: string, input: unknown): Promise<ProductSummary>;
+	/**
+	 * Deactivates the product; the SDK cascades that to every price on it.
+	 * Rejects with `unknown_product` when the id resolves to nothing.
+	 */
+	archiveProduct(productId: string): Promise<ProductSummary>;
+	/** Reactivates the product alone: its prices stay archived. */
+	unarchiveProduct(productId: string): Promise<ProductSummary>;
+	/** Rejects with `invalid_input` while the product has an active price. */
+	deleteProduct(productId: string): Promise<ProductDeleted>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -397,6 +430,24 @@ export const createDomainLane = (input: {
 			run((ctx) => readWebhookDeliveryDetail(ctx, deliveryId)),
 		retryWebhookDelivery: async (deliveryId) =>
 			retryWebhookDelivery(callables(), deliveryId),
+		listProducts: (query) => {
+			const parsed = productListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the product query could not be parsed."),
+				);
+			}
+			return run((ctx) => readProducts(ctx, parsed.data));
+		},
+		getProduct: (productId) => run((ctx) => readProductDetail(ctx, productId)),
+		createProduct: async (payload) => createProduct(callables(), payload),
+		updateProduct: async (productId, payload) =>
+			updateProduct(callables(), productId, payload),
+		archiveProduct: async (productId) =>
+			setProductActive(callables(), productId, false),
+		unarchiveProduct: async (productId) =>
+			setProductActive(callables(), productId, true),
+		deleteProduct: async (productId) => deleteProduct(callables(), productId),
 	};
 };
 
@@ -417,6 +468,10 @@ const WEBHOOK_DETAIL_PATH = `${WEBHOOKS_PATH}/${ID_SEGMENT}`;
 const WEBHOOK_DELIVERIES_PATH = `${DOMAIN_LANE_BASE}/webhook-deliveries`;
 const WEBHOOK_DELIVERY_DETAIL_PATH = `${WEBHOOK_DELIVERIES_PATH}/${ID_SEGMENT}`;
 const WEBHOOK_DELIVERY_RETRY_PATH = `${WEBHOOK_DELIVERY_DETAIL_PATH}/retry`;
+const PRODUCTS_PATH = `${DOMAIN_LANE_BASE}/products`;
+const PRODUCT_DETAIL_PATH = `${PRODUCTS_PATH}/${ID_SEGMENT}`;
+const PRODUCT_ARCHIVE_PATH = `${PRODUCT_DETAIL_PATH}/archive`;
+const PRODUCT_UNARCHIVE_PATH = `${PRODUCT_DETAIL_PATH}/unarchive`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -458,15 +513,17 @@ const listing = <T>(
 /**
  * A detail route: pull the single `<id>` segment from the path and read it,
  * or answer `invalid_query` when the segment is absent. `noun` names the
- * resource in that message.
+ * resource in that message; `action` is the literal tail of an action path
+ * such as `/<id>/retry`.
  */
 const byId = (
 	base: string,
 	url: URL,
 	noun: string,
 	read: (id: string) => Promise<unknown>,
+	action?: string,
 ): Promise<DomainRouteResult> => {
-	const id = idFrom(base, url.pathname);
+	const id = idFrom(base, url.pathname, action);
 	if (id === null) {
 		return Promise.resolve(
 			failure(
@@ -644,44 +701,103 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: WEBHOOK_DELIVERY_RETRY_PATH,
 		// No body: a retry names its delivery in the path and carries nothing
 		// else. The connector's read-only gate and body limit already wrap it.
-		handle: (url) => {
-			const id = retryIdFrom(url.pathname);
-			if (id === null) {
-				return Promise.resolve(
-					failure(
-						new StudioDomainError(
-							"invalid_query",
-							"a webhook delivery id is required in the path.",
-						),
-					),
-				);
-			}
-			return answer(() => lane.retryWebhookDelivery(id));
-		},
+		handle: (url) =>
+			byId(
+				WEBHOOK_DELIVERIES_PATH,
+				url,
+				"webhook delivery",
+				(id) => lane.retryWebhookDelivery(id),
+				"retry",
+			),
+	},
+	{
+		method: "GET",
+		op: "products.list",
+		path: PRODUCTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeProductListQuery,
+				url,
+				"the product query could not be parsed.",
+				(query) => lane.listProducts(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "products.get",
+		path: PRODUCT_DETAIL_PATH,
+		handle: (url) =>
+			byId(PRODUCTS_PATH, url, "product", (id) => lane.getProduct(id)),
+	},
+	{
+		method: "POST",
+		op: "products.create",
+		path: PRODUCTS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /products`
+		// answers.
+		handle: (_url, body) => answer(() => lane.createProduct(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "products.update",
+		path: PRODUCT_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(PRODUCTS_PATH, url, "product", (id) => lane.updateProduct(id, body)),
+	},
+	{
+		method: "POST",
+		op: "products.archive",
+		path: PRODUCT_ARCHIVE_PATH,
+		handle: (url) =>
+			byId(
+				PRODUCTS_PATH,
+				url,
+				"product",
+				(id) => lane.archiveProduct(id),
+				"archive",
+			),
+	},
+	{
+		method: "POST",
+		// Journaled as the update it is: only archiving earns its own op,
+		// because only archiving cascades to the product's prices.
+		op: "products.update",
+		path: PRODUCT_UNARCHIVE_PATH,
+		handle: (url) =>
+			byId(
+				PRODUCTS_PATH,
+				url,
+				"product",
+				(id) => lane.unarchiveProduct(id),
+				"unarchive",
+			),
+	},
+	{
+		method: "DELETE",
+		op: "products.delete",
+		path: PRODUCT_DETAIL_PATH,
+		handle: (url) =>
+			byId(PRODUCTS_PATH, url, "product", (id) => lane.deleteProduct(id)),
 	},
 ];
 
-/** The single `<id>` segment of `${base}/<id>`, or null if absent or nested. */
-const idFrom = (base: string, pathname: string): string | null => {
-	if (!pathname.startsWith(`${base}/`)) return null;
-	const rest = pathname.slice(base.length + 1);
+/**
+ * The single `<id>` segment of `${base}/<id>` — or of `${base}/<id>/<action>`
+ * when `action` is given — or null if the path is not exactly that shape.
+ */
+const idFrom = (
+	base: string,
+	pathname: string,
+	action?: string,
+): string | null => {
+	const prefix = `${base}/`;
+	const suffix = action === undefined ? "" : `/${action}`;
+	if (!pathname.startsWith(prefix) || !pathname.endsWith(suffix)) return null;
+	const rest = pathname.slice(prefix.length, pathname.length - suffix.length);
 	// One segment only: a nested path is a different (unmounted) route, not an
 	// id with a slash in it.
 	if (rest === "" || rest.includes("/")) return null;
 	return decodeURIComponent(rest);
-};
-
-/**
- * The `<id>` of `${WEBHOOK_DELIVERIES_PATH}/<id>/retry`, or null unless the
- * path is exactly that shape — a deeper path is a different (unmounted) route.
- */
-const retryIdFrom = (pathname: string): string | null => {
-	const prefix = `${WEBHOOK_DELIVERIES_PATH}/`;
-	const suffix = "/retry";
-	if (!pathname.startsWith(prefix) || !pathname.endsWith(suffix)) return null;
-	const id = pathname.slice(prefix.length, -suffix.length);
-	if (id === "" || id.includes("/")) return null;
-	return decodeURIComponent(id);
 };
 
 /**
