@@ -10,8 +10,6 @@ export const main = async (args: string[]): Promise<number> => {
 			flags.host !== "127.0.0.1" &&
 			flags.host !== "localhost"
 		) {
-			// The connector always binds 127.0.0.1 in Phase 1; the flag is
-			// accepted but ignored.
 			console.warn(
 				"warning: --host is accepted but ignored in Phase 1; the connector binds 127.0.0.1.",
 			);
