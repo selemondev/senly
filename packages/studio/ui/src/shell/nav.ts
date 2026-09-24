@@ -82,7 +82,12 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: UsersIcon,
 				to: "/customers",
 			},
-			{ id: "products", label: "Products", icon: BoxIcon, phase: 4 },
+			{
+				id: "products",
+				label: "Products",
+				icon: BoxIcon,
+				to: "/products",
+			},
 			{ id: "prices", label: "Prices", icon: DollarSignIcon, phase: 4 },
 			{ id: "discounts", label: "Discounts", icon: BadgePercentIcon, phase: 4 },
 			{
