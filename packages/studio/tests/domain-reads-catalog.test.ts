@@ -364,6 +364,11 @@ describe.skipIf(skip !== null)(
 
 			expect(defaultId).toEqual(expect.any(String));
 			expect(all.data.filter((price) => price.isDefault)).toHaveLength(1);
+			expect(all.data.map((price) => price.productName)).toEqual([
+				"Starter kit",
+				"Starter kit",
+				"Starter kit",
+			]);
 			// No status is the SDK's own list: every price but the archived.
 			expect(priceIds(all)).toEqual([
 				prices.inactive,
@@ -383,6 +388,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect(priceIds(archived)).toEqual([prices.archived]);
 			expect(archived.data[0]?.archivedAt).toEqual(expect.any(String));
+			expect(archived.data[0]?.productName).toBe("Starter kit");
 			expect(archived.hasMore).toBe(false);
 		});
 
@@ -396,6 +402,16 @@ describe.skipIf(skip !== null)(
 			expect(
 				priceIds(await priceList({ status: "archived", type: "RECURRING" })),
 			).toEqual([prices.archivedRecurring]);
+		});
+
+		it("names each row's own product on a mixed page", async () => {
+			const page = await priceList({ limit: 100 });
+			const nameOf = (id: string | undefined) =>
+				page.data.find((price) => price.id === id)?.productName;
+
+			expect(nameOf(prices.metered)).toBe("Pro plan");
+			expect(nameOf(prices.graduated)).toBe("Pro plan");
+			expect(nameOf(prices.active)).toBe("Starter kit");
 		});
 
 		it("walks archived prices with the list's cursor contract", async () => {
@@ -470,6 +486,10 @@ describe.skipIf(skip !== null)(
 			// The list still shows the orphan, so its row must open a page.
 			const listed = await priceList({ status: "inactive", limit: 100 });
 			expect(priceIds(listed)).toContain(prices.orphan);
+			// A soft-deleted product has no name to show.
+			expect(
+				listed.data.find((price) => price.id === prices.orphan)?.productName,
+			).toBeNull();
 			const orphan = await readPriceDetail(ctx, prices.orphan ?? "");
 			expect(orphan.price.productId).toBe(ids["Removed kit"]);
 			expect(orphan.product).toBeNull();

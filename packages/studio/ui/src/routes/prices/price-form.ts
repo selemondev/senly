@@ -329,8 +329,12 @@ export const editTier = (
 		tiers.map((tier, at) => (at === index ? { ...tier, ...patch } : tier)),
 	);
 
-/** A bound as a whole number of units, or nothing while it is unfinished. */
-const boundFrom = (text: string): number | undefined => {
+/**
+ * A bound as a whole number of units, or nothing while it is unfinished. The
+ * one reading of a typed bound, so what the tier editor shows never argues
+ * with what validation decides.
+ */
+export const boundFrom = (text: string): number | undefined => {
 	const count = countFrom(text);
 	return count !== undefined && Number.isInteger(count) && count > 0
 		? count
