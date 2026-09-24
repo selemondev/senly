@@ -97,10 +97,7 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			// Usage enforcement. Reject up-front when the pre-read usage already
-			// exceeds the limit, then consume atomically. `incrementLicenseKeyUsage`
-			// returns null when the limit is hit or a concurrent bump wins the race;
-			// both are the same soft failure (200, valid=false).
+			// Reject up-front when the pre-read usage already exceeds the limit.
 			if (
 				license.limit_usage !== null &&
 				license.usage + increment_usage > license.limit_usage

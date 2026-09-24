@@ -1,13 +1,8 @@
 /**
- * Schema-version immutability lock (finding F10 / invariant I8).
- *
- * A released schema version is frozen: its resolved table set must never change again —
- * later changes go into a NEW version, never by editing a frozen layer in place. The
- * existing equivalence test catches a version layer drifting from the live schema, but a
- * *coordinated* edit to both would slip through. This records a content hash per version;
- * the guard test fails if a locked version's hash ever changes, making a frozen layer
- * truly immutable. When a new version is legitimately released, regenerate the lock with
- * `pnpm --filter senly schema:lock`.
+ * Schema-version immutability lock. A released version's resolved table set
+ * must never change; this records a content hash per version and the guard
+ * test fails if a locked hash changes. When a new version is released,
+ * regenerate with `pnpm --filter senly schema:lock`.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";

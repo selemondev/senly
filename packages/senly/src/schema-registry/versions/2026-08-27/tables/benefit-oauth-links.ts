@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: benefit_oauth_links
- *
- * Source of truth for `benefitOauthLinkSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const benefitOauthLinkSchema = defineTable(
