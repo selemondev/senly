@@ -8,9 +8,10 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * The Phase 3 domain routes: the route table the connector mounts, and the
- * one write on this half of the lane — a delivery retry — round-tripped
- * through a booted connector against real PostgreSQL and Redis.
+ * The payment, event and webhook domain routes: the route table the
+ * connector mounts, and the one write on this half of the lane — a delivery
+ * retry — round-tripped through a booted connector against real PostgreSQL
+ * and Redis.
  *
  * The route-table half needs no instance: `matchDomainRoute` is pure and each
  * route answers its own malformed query, so a lane whose methods only record

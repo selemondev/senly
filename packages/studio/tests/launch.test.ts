@@ -145,7 +145,7 @@ describe("launchStudio", () => {
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
 			).toBe(true);
-			// `/` now serves the shell bundle when one is built, so the served
+			// `/` serves the shell bundle when one is built, so the served
 			// instance identity is read where this case is named for it: the
 			// handshake lane, reached with the token from the pairing url.
 			const token = new URLSearchParams(
@@ -209,7 +209,7 @@ describe("launchStudio", () => {
 			expect(envelope.readOnly).toBe(true);
 			// The banner reads off the same value. It is rendered here rather
 			// than fetched from `/`, which serves the built SPA whenever
-			// `ui/dist` exists — the same reason shell-bundle.test.ts:5-9
+			// `ui/dist` exists — the same reason shell-bundle.test.ts
 			// drives both bundle states from fixtures.
 			expect(renderShellPage(session.handshake)).toContain("READ-ONLY");
 		} finally {
