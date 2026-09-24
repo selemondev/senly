@@ -247,6 +247,37 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		it("reads a package_dimensions no SDK wrote as none, and still details the product", async () => {
+			const starter = ids["Starter kit"] ?? "";
+			// A migration, a seed or raw SQL can write any JSON to the column.
+			const store = (value: unknown) =>
+				kit.pool.query(
+					"update products set package_dimensions = $1 where id = $2",
+					[
+						value === null ? null : JSON.stringify(value),
+						starter.slice("prod_".length),
+					],
+				);
+			try {
+				const flat = { height: 4, length: 30, weight: 450, width: 20.5 };
+				await store(flat);
+				const good = await readProductDetail(ctx, starter);
+				expect(good.product.packageDimensions).toEqual(flat);
+
+				await store({
+					unit: "cm",
+					box: { height: 4.5, width: 8, length: 14 },
+					weight: { value: 220, unit: "g" },
+				});
+				const nested = await readProductDetail(ctx, starter);
+				expect(nested.product.packageDimensions).toBeNull();
+				expect(nested.prices).toHaveLength(good.prices.length);
+				expect(nested.events).toEqual(good.events);
+			} finally {
+				await store(null);
+			}
+		});
+
 		it("rejects a malformed and a missing id as unknown_product", async () => {
 			const malformed = await rejection(() =>
 				readProductDetail(ctx, "prod_nope"),
