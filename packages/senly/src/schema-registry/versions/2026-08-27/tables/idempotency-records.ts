@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: idempotency_records
- *
- * Source of truth for `idempotencyRecordSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, index, unique } from "@senly/schema";
 
 export const idempotencyRecordSchema = defineTable(

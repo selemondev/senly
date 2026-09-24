@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: discount_redemptions
- *
- * Source of truth for `discountRedemptionSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index } from "@senly/schema";
 
 export const discountRedemptionSchema = defineTable(

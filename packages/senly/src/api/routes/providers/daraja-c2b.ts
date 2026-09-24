@@ -627,14 +627,9 @@ export const confirmMatchedDarajaC2BPayment = async (
 };
 
 /**
- * Recover one pulled C2B transaction through the SAME match→settle path a live
- * confirmation takes: map it to a C2B body, run `processC2BConfirmation` (which
- * dedups on TransID), and settle a matched, non-duplicate result. Convergence
- * with a later live callback is guaranteed by that dedup — the second ingestion
- * sees the existing receipt and never double-posts. Reused by the periodic Pull
- * recovery sweep with a synthetic context: the settle reads `ctx.context.*` plus
- * `ctx.body` (the raw payload stored on the receipt), so we pass the
- * reconstructed C2B body — no HTTP request is required.
+ * Recovers one pulled C2B transaction through the same match-and-settle path a
+ * live confirmation takes. `processC2BConfirmation` dedups on TransID, so a
+ * later live callback never double-posts.
  */
 export const recoverPulledC2BTransaction = async (
 	ctx: GenericEndpointContext,
@@ -643,13 +638,9 @@ export const recoverPulledC2BTransaction = async (
 	const body = buildC2BConfirmationFromPull(pull);
 	const result = await processC2BConfirmation(ctx.context, body);
 
-	// Settle a matched result FIRST — exactly as the live confirmation route does.
-	// A payment that arrived before its invoice was OPEN is stored as an unmatched
-	// receipt; when the invoice later opens, the re-match returns duplicate:true AND
-	// matched:true with invoice_id set. Short-circuiting on `duplicate` before this
-	// check (the previous behavior) stranded that payment unsettled forever. `handled`
-	// is set only once the receipt is already fully processed, so those are skipped
-	// here and fall through to the duplicate branch (re-settling would be a no-op).
+	// Settle a matched result first, as the live route does: a payment that
+	// arrived before its invoice was OPEN re-matches as duplicate AND matched, and
+	// must still settle. `handled` receipts fall through to the duplicate branch.
 	if (result.matched && result.invoice_id && !result.handled) {
 		// Supply the reconstructed body so the recovered payment_receipt records a
 		// raw payload just like a live callback would.
@@ -663,10 +654,8 @@ export const recoverPulledC2BTransaction = async (
 
 	if (result.duplicate) return "duplicate";
 
-	// Genuinely unmatched on first sighting: persist an unmatched receipt just like
-	// the live route (line ~960) so the inbound money is visible for operator
-	// reconciliation AND every subsequent sweep dedupes on its TransID instead of
-	// re-processing the same row as "unmatched" forever.
+	// Genuinely unmatched: persist an unmatched receipt like the live route, so the
+	// money is visible for reconciliation and later sweeps dedupe on its TransID.
 	try {
 		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 			execute: () =>

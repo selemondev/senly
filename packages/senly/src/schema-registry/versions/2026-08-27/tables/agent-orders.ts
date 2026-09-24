@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_orders
- *
- * Source of truth for `agentOrderSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	and,
 	check,

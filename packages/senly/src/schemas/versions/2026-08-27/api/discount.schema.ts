@@ -16,10 +16,10 @@ const DiscountIdRequestSchema = z.object({
 	id: DiscountIdSchema,
 });
 
-// NB
-// times_redeemed and valid in response are computed fields, you calculate them from discount_redemptions table and current time vs expires_at
-// product_ids, price_ids, customer_ids in create request populate the junction tables (discount_products, discount_prices, discount_customers)
-// Update schema limits mutable fields — code, type, value shouldn't change after creation (would break existing redemptions)
+// `times_redeemed` and `valid` are computed from discount_redemptions and
+// `expires_at`. `product_ids`, `price_ids` and `customer_ids` populate the
+// discount_* junction tables. `code`, `type` and `value` are immutable after
+// creation because changing them would break existing redemptions.
 export const discountCreateRequestSchema = z
 	.object({
 		code: z.string().min(1).max(50),

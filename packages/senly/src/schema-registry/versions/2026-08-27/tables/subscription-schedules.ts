@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: subscription_schedules
- *
- * Source of truth for `subscriptionScheduleSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	check,
 	column,

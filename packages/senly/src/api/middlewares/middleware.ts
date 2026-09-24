@@ -5,11 +5,7 @@ import type { PaymentContext } from "@/core/types/context";
 import { getHost, getOrigin, getProtocol } from "@/core/utils/url";
 import { wildcardMatch } from "@/core/utils/wildcard";
 export const optionsMiddleware = createMiddleware(async () => {
-	/**
-	 * This will be passed on the instance of
-	 * the context. Used to infer the type
-	 * here.
-	 */
+	// Only carries the context type; the instance supplies the value.
 	return {} as PaymentContext;
 });
 

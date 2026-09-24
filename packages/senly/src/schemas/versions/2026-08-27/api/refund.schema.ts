@@ -85,11 +85,8 @@ export type RefundResponse = z.infer<typeof refundResponseSchema>;
 export type RefundListResponse = z.infer<typeof refundListResponseSchema>;
 
 /**
- * Pure, testable refundable-amount computation. Given the original intent
- * amount and the amounts of all refunds that are still consuming balance
- * (SUCCEEDED / PENDING / PROCESSING), returns how much may still be refunded.
- * A requested amount that exceeds this is rejected upstream with
- * REFUND_AMOUNT_EXCEEDS_PAYMENT.
+ * How much of the intent may still be refunded, given the amounts of refunds
+ * still consuming balance (SUCCEEDED / PENDING / PROCESSING).
  */
 export const computeRefundableAmount = (
 	paymentIntentAmount: number,
