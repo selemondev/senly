@@ -34,16 +34,24 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { HistoryState } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import type {
+	PriceCreateInputDraft,
+	PriceCreateResult,
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
+import type { DomainClient } from "../../lib/domain-client";
+import { explainDomainError } from "../../lib/domain-errors";
 import {
+	studioQueryKeys,
 	useArchiveProduct,
 	useCreateProduct,
 	useDeleteProduct,
@@ -56,17 +64,32 @@ import {
 	useInvalidFocus,
 } from "../customers/write";
 import { confirmationMatches } from "../customers/write-form";
+import { emptyPriceForm } from "../prices/price-form";
+import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
+import { PriceFormFields, priceFieldOrder } from "../prices/write";
+import type { PartialPrice } from "../prices/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
 	editFormDirty,
 	emptyProductForm,
 	PACKAGE_DIMENSIONS,
+	productCreatePlan,
 	productFormFrom,
 	productUpdatePatch,
-	validateProductCreate,
 } from "./write-form";
 import type { ProductFormErrors, ProductFormValues } from "./write-form";
+
+declare module "@tanstack/react-router" {
+	/**
+	 * What a product create tells the page it lands on when the first price
+	 * did not finish: why it failed, or which later step did not happen.
+	 */
+	interface HistoryState {
+		priceError?: string;
+		pricePartial?: PartialPrice;
+	}
+}
 
 /**
  * Reading order of the boxes an invalid submit can land in, which is also the
@@ -415,9 +438,34 @@ const SubmitButton = ({
 );
 
 /**
+ * A product create's first price, when it is a second call. It opts out of
+ * the shared failure toast: the product exists by then, so its page opens
+ * with an alert saying the price did not, and a toast would say it twice
+ * and less precisely. Settled either way, the lane changed: the product's
+ * list row and detail must be read again.
+ */
+const useCreateFirstPrice = (
+	client: DomainClient,
+): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: PriceCreateInputDraft) => client.createPrice(input),
+		meta: { surface: "inline" },
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+const EMPTY_PRICE = JSON.stringify(emptyPriceForm());
+
+/**
  * A failed write leaves the sheet open with the typed values intact — the
  * toast the mutation cache raises explains it, and closing would throw away
- * work the reader would only have to retype.
+ * work the reader would only have to retype. Once the product exists, the
+ * sheet closes whatever its first price did: the product's page says what
+ * became of the price.
  */
 export const ProductCreateDialog = ({
 	open,
@@ -429,36 +477,83 @@ export const ProductCreateDialog = ({
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const create = useCreateProduct(client);
+	const createPrice = useCreateFirstPrice(client);
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
+	const [price, setPrice] = useState<PriceFormValues | null>(null);
 	const [errors, setErrors] = useState<ProductFormErrors>({});
+	const [priceErrors, setPriceErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	// The price boxes sit between the product's and its metadata, and no
+	// error key is shared, so one walk over both reads the sheet in order.
+	const [body, focusInvalid] = useInvalidFocus([
+		...FIELD_ORDER,
+		...(price === null ? [] : priceFieldOrder(price.tiers)),
+	]);
+	const pending = create.isPending || createPrice.isPending;
+
+	const reset = (): void => {
+		setValues(emptyProductForm());
+		setPrice(null);
+		setErrors({});
+		setPriceErrors({});
+	};
+
+	const land = (
+		product: ProductSummary,
+		state: Pick<HistoryState, "priceError" | "pricePartial">,
+	): void => {
+		toast({ title: "Product created", description: product.name });
+		reset();
+		onOpenChange(false);
+		// The reader created this product to do something with it — add
+		// its prices first of all — so its own screen is where to land.
+		void navigate({
+			to: "/products/$id",
+			params: { id: product.id },
+			state,
+		});
+	};
 
 	const submit = (): void => {
-		if (create.isPending) return;
-		const verdict = validateProductCreate(values);
-		if (verdict.state === "invalid") {
-			setErrors(verdict.errors);
-			focusInvalid(verdict.errors, values.metadata);
+		if (pending) return;
+		const plan = productCreatePlan(values, price ?? undefined);
+		if (plan.kind === "invalid") {
+			setErrors(plan.errors);
+			setPriceErrors(plan.priceErrors);
+			focusInvalid({ ...plan.priceErrors, ...plan.errors }, values.metadata);
 			return;
 		}
 		setErrors({});
-		create.mutate(verdict.input, {
+		setPriceErrors({});
+		if (plan.kind === "single") {
+			create.mutate(plan.input, {
+				onSuccess: (product) => land(product, {}),
+			});
+			return;
+		}
+		create.mutate(plan.product, {
 			onSuccess: (product) => {
-				toast({ title: "Product created", description: product.name });
-				setValues(emptyProductForm());
-				onOpenChange(false);
-				// The reader created this product to do something with it — add
-				// its prices first of all — so its own screen is where to land.
-				void navigate({ to: "/products/$id", params: { id: product.id } });
+				createPrice.mutate(
+					{ ...plan.price, product_id: product.id },
+					{
+						onSuccess: (result) =>
+							land(
+								product,
+								"partial" in result ? { pricePartial: result.partial } : {},
+							),
+						onError: (error) =>
+							land(product, {
+								priceError: explainDomainError(error).body,
+							}),
+					},
+				);
 			},
 		});
 	};
 
 	const discard = (): void => {
 		setDiscarding(false);
-		setValues(emptyProductForm());
-		setErrors({});
+		reset();
 		onOpenChange(false);
 	};
 
@@ -467,12 +562,48 @@ export const ProductCreateDialog = ({
 			onOpenChange(true);
 			return;
 		}
-		if (createFormDirty(values)) {
+		if (
+			createFormDirty(values) ||
+			(price !== null && JSON.stringify(price) !== EMPTY_PRICE)
+		) {
 			setDiscarding(true);
 			return;
 		}
 		onOpenChange(false);
 	};
+
+	const pricing = (
+		<>
+			<div className="customer-sheet__section">
+				<h3 className="customer-sheet__section-title">Pricing</h3>
+				<label className="product-sheet__check">
+					<Checkbox
+						checked={price !== null}
+						disabled={pending}
+						onCheckedChange={(next: boolean) => {
+							setPrice(next ? emptyPriceForm() : null);
+							setPriceErrors({});
+						}}
+					/>
+					Add a first price
+				</label>
+			</div>
+			{price === null ? null : (
+				<PriceFormFields
+					values={price}
+					errors={priceErrors}
+					disabled={pending}
+					lifecycle={false}
+					metadata={false}
+					onChange={(patch) =>
+						setPrice((current) =>
+							current === null ? current : { ...current, ...patch },
+						)
+					}
+				/>
+			)}
+		</>
+	);
 
 	return (
 		<Sheet open={open} onOpenChange={close}>
@@ -480,15 +611,17 @@ export const ProductCreateDialog = ({
 				<SheetHeader>
 					<SheetTitle>New product</SheetTitle>
 					<SheetDescription>
-						Creates a product on this instance.
+						Creates a product on this instance, with its first price if you add
+						one.
 					</SheetDescription>
 				</SheetHeader>
 				<ProductSheetBody
 					bodyRef={body}
 					values={values}
 					errors={errors}
-					disabled={create.isPending}
+					disabled={pending}
 					taxLocked={false}
+					pricing={pricing}
 					onChange={(patch) =>
 						setValues((current) => ({ ...current, ...patch }))
 					}
@@ -498,7 +631,7 @@ export const ProductCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={create.isPending} onClick={submit}>
+					<SubmitButton pending={pending} onClick={submit}>
 						Create product
 					</SubmitButton>
 				</SheetFooter>
