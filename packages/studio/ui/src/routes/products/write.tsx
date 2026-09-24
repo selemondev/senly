@@ -49,7 +49,6 @@ import type {
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
 import type { DomainClient } from "../../lib/domain-client";
-import { explainDomainError } from "../../lib/domain-errors";
 import {
 	studioQueryKeys,
 	useArchiveProduct,
@@ -73,6 +72,7 @@ import {
 	deleteConfirmationTarget,
 	editFormDirty,
 	emptyProductForm,
+	firstPriceFailure,
 	PACKAGE_DIMENSIONS,
 	productCreatePlan,
 	productFormFrom,
@@ -542,9 +542,7 @@ export const ProductCreateDialog = ({
 								"partial" in result ? { pricePartial: result.partial } : {},
 							),
 						onError: (error) =>
-							land(product, {
-								priceError: explainDomainError(error).body,
-							}),
+							land(product, { priceError: firstPriceFailure(error) }),
 					},
 				);
 			},
