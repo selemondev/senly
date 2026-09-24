@@ -7,10 +7,8 @@ import type {
 } from "./compiler";
 
 /**
- * A database connection a runtime can adapt — a Drizzle `pg`/`mysql` database,
- * or any client satisfying the runtime contract. Kept broad on purpose:
- * Senly's promise is "bring your own connection", and the runtime narrows it to
- * {@link RuntimeClient} once, at its boundary, instead of leaking `any`.
+ * Any connection a runtime can adapt. Kept broad on purpose ("bring your own
+ * connection"); the runtime narrows it to {@link RuntimeClient} at its boundary.
  */
 export type DatabaseConnection = object;
 
@@ -21,10 +19,8 @@ export type DrizzleRow = Record<string, unknown>;
 export type DrizzleTable = Record<string, Column>;
 
 /**
- * A chainable, awaitable Drizzle query builder. Modelled loosely on purpose:
- * the Query Layer composes queries dynamically (model/field resolved at
- * runtime), so the builder is typed by the operations used rather than by
- * Drizzle's deeply-generic builder unions. Awaiting it yields the result rows.
+ * A chainable, awaitable query builder, typed by the operations the dynamic Query
+ * Layer uses rather than by Drizzle's deeply-generic builder unions.
  */
 export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	from(table: DrizzleTable): DrizzleQueryBuilder;
@@ -41,17 +37,11 @@ export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 }
 
 /**
- * The underlying connection the runtime drives. The Query Layer composes
- * queries against this handle (e.g. `client.select().from(table)`); it is the
- * single place the persistence layer reaches the database driver.
+ * The driver handle the Query Layer composes queries against; a concrete driver is
+ * adapted to it once, at the runtime boundary.
  *
- * This is the structural surface the Query Layer relies on; a concrete driver
- * (a Drizzle `pg`/`mysql` database) is adapted to it once, at the runtime
- * boundary, rather than leaking `any` through the persistence layer.
- *
- * STRUCTURAL: `execute` takes a driver-built SQL object and returns the
- * driver's raw result, neither of which has a shape Senly can name across the
- * Drizzle, `pg` and `mysql2` clients this interface stands in for.
+ * STRUCTURAL: `execute` takes a driver-built SQL object and returns the driver's raw
+ * result, neither of which has a shape Senly can name across Drizzle, `pg` and `mysql2`.
  */
 export interface RuntimeClient {
 	select(fields?: Record<string, unknown>): DrizzleQueryBuilder;
@@ -64,17 +54,8 @@ export interface RuntimeClient {
 }
 
 /**
- * The contract every runtime implementation satisfies.
- *
- * A runtime is the abstraction between Senly and a concrete database
- * connection. It owns provider detection, dialect information, the compiled
- * Portable Schema, transaction handling, and exposes the connection the Query
- * Layer executes against. It deliberately implements no CRUD logic — that is
- * the Query Layer's responsibility.
- *
- * Drizzle, native PostgreSQL, and native MySQL runtimes all expose this same
- * shape, so the Query Layer is written once against the contract rather than
- * against any particular driver.
+ * The contract every runtime (Drizzle, native PostgreSQL, native MySQL) satisfies.
+ * It owns provider, dialect, compiled schema, and transactions, and implements no CRUD.
  */
 export interface DatabaseRuntime {
 	/** Normalised provider this runtime talks to ("pg" | "mysql" | …). */

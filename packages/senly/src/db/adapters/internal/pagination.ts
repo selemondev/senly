@@ -1,24 +1,12 @@
 /**
- * Cursor pagination shared by the internal adapter's id-cursor `list*`
- * methods, with Stripe's semantics.
+ * Cursor pagination for the internal adapter's id-cursor `list*` methods, with
+ * Stripe's semantics: order is `id` descending (uuidv7, so creation order),
+ * `starting_after` pages older, `ending_before` pages newer but is still served
+ * newest first, and `has_more` looks in the direction being paged.
  *
- * A list's order is `id` descending — newest first, since production ids are
- * uuidv7 and id order is creation order — and its cursors compare that same
- * key. The two cursors are mutually exclusive.
- *
- * - No cursor: the newest `limit` rows.
- * - `starting_after = x`: the `limit` rows just older than `x` (`id < x`);
- *   passing a page's last id serves the next page.
- * - `ending_before = x`: the `limit` rows just newer than `x` (`id > x`),
- *   still served newest first; passing a page's first id serves the adjacent
- *   previous page, not the newest one.
- * - `has_more`: more rows lie beyond the page in the direction being paged
- *   (older for no cursor and `starting_after`, newer for `ending_before`).
- *
- * The sort key must be the cursor key. Sorting on `created_at` while the
- * cursor compares `id` repeats and skips rows the moment the two orders
- * disagree (seeded, imported or migrated ids). A list sorted on another key
- * pages through {@link createKeysetPager} instead.
+ * The sort key must be the cursor key: sorting on `created_at` while comparing
+ * `id` repeats and skips rows once the two orders disagree. Lists sorted on
+ * another key page through {@link createKeysetPager} instead.
  */
 
 import type { AdapterOperations, ModelMap, ModelName } from "@/core/db/hooks";
@@ -90,33 +78,16 @@ export type KeysetPager = <M extends ModelName>(
 ) => Promise<CursorPage<ModelMap[M]["select"]>>;
 
 /**
- * Cursor pagination for a list sorted on a key other than `id` (a timestamp,
- * say), with Stripe's semantics read in list order. The public cursor stays a
- * row id; the pager loads that row and pages from its `(key, id)` pair.
+ * Cursor pagination for a list sorted on a key other than `id`, with Stripe's
+ * semantics read in list order. The public cursor stays a row id; the pager loads
+ * that row and pages from its `(key, id)` pair. A cursor id that matches no row
+ * serves the first page; if both cursors are given, `starting_after` wins.
  *
- * - No cursor: the first `limit` rows in list order.
- * - `starting_after = x`: the next `limit` rows after x in list order. On a
- *   descending list those are older (`(key, id) < (v, x)`); on an ascending
- *   list they are later (`(key, id) > (v, x)`). Either way, passing a page's
- *   last id serves the next page.
- * - `ending_before = x`: the `limit` rows just before x in list order, still
- *   served in list order. They are read in reverse from the cursor and
- *   flipped back, so passing a page's first id serves the adjacent previous
- *   page, not the first one.
- * - `has_more`: more rows lie beyond the page in the direction being paged.
- * - A cursor id that matches no row is ignored and the first page is served,
- *   as `listEvents` and `listUsageRecords` always did. If both cursors are
- *   given, `starting_after` wins; routes reject the pair before this point.
+ * `(key, id) < (v, x)` is sent as `key <= v AND (key < v OR id < x)` because the
+ * flat `Where` list has one OR group, which is why `filters` must be AND-only.
  *
- * `(key, id) < (v, x)` means `key < v OR (key = v AND id < x)`. The flat
- * `Where` list has one OR group of single conditions, so it is sent as the
- * equivalent `key <= v AND (key < v OR id < x)`. That is why `filters` must be
- * AND-only: an OR among them would join the keyset's OR group.
- *
- * The comparison is only as exact as the key's read-back value. A timestamp
- * stored with more precision than a JS `Date` holds (the database's own
- * `now()` keeps microseconds) compares unequal to the millisecond value read
- * back, so keys paged here must be written from the app.
+ * Keys paged here must be written from the app: a database `now()` keeps
+ * microseconds and compares unequal to the millisecond value read back.
  */
 export const createKeysetPager =
 	({

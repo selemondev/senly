@@ -33,25 +33,13 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$context: Promise<PaymentContext<Options>>;
 	$queues: Promise<InternalQueues | undefined>;
 	/**
-	 * The resolved database schema (table set) for this instance's pinned
-	 * version — the single source of truth the CLI introspects to generate
-	 * migrations (`senly generate --instance <file>`). Resolved synchronously at
-	 * construction from `options.version`, so it is readable under
-	 * `SENLY_INTROSPECT` without booting Redis or the database.
+	 * The table set for the pinned version, resolved synchronously so the CLI can
+	 * introspect it under `SENLY_INTROSPECT` without booting Redis or the database.
 	 */
 	$schema: SchemaInput;
 	/**
-	 * The endpoint tree exactly as the HTTP router serves it: every route's
-	 * own middleware chain and schemas, over this instance's context — the
-	 * value `getEndpoints` builds and `wrapEndpoints` then flattens onto the
-	 * top level of this object.
-	 *
-	 * Use it when a call needs more than a body: the flattened top-level
-	 * callables (`senly.customers.update(...)`) forward only `body`/`query`
-	 * and therefore cannot address a `:id` route. These take the full input
-	 * context — `{ body, query, params, headers, asResponse }` — so
-	 * `senly.$api.customers.update({ params: { id }, body })` runs the same
-	 * handler `PUT /customers/:id` runs, in process.
+	 * The unflattened endpoint tree. Unlike the top-level callables, which forward only
+	 * `body`/`query`, these take `{ body, query, params, headers }`, so they can address `:id` routes.
 	 */
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;

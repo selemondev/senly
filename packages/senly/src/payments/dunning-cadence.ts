@@ -1,21 +1,14 @@
 /**
- * Dunning cadence for SEND_INVOICE arrears invoices.
- *
- * Cash-basis: reminders and the terminal UNCOLLECTIBLE transition post NOTHING
- * to the ledger. The cadence's only job is to guarantee that no finalized
- * SEND_INVOICE invoice hangs OPEN forever — it is nudged a few times relative to
- * its due date, then abandoned at a fixed grace deadline.
- *
- * This module is deliberately Postgres-free so the stage-selection logic is
- * unit-testable in isolation. The scheduled sweep (worker) supplies the DB.
+ * Dunning cadence for SEND_INVOICE arrears invoices: a few reminders relative to
+ * the due date, then UNCOLLECTIBLE at a fixed grace deadline. Posts nothing to the
+ * ledger (cash basis) and stays DB-free so stage selection is unit-testable.
  */
 
 const SECONDS_PER_DAY = 86_400;
 
 /**
- * Reminder nudges, ordered, in days relative to `due_date`. The array INDEX is
- * the attempt number persisted to `invoices.attempt_count`: index 0 is the
- * first reminder, index 1 the second, and so on. Adjust here to retune cadence.
+ * Reminder offsets in days relative to `due_date`. The array index is the attempt
+ * number persisted to `invoices.attempt_count`.
  */
 export const REMINDER_STAGES = [
 	{ offsetDays: -3, stage: "upcoming" },

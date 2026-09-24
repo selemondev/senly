@@ -66,10 +66,6 @@ export const createDarajaClient = (config?: {
 	baseURL?: string;
 	tunnelURL?: string;
 }) => {
-	/**
-	 * Initiate a Daraja STK Push.
-	 * Sends a payment prompt to the customer's phone.
-	 */
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
 		const input = stkPushRequestSchema.parse(request);
 		const timestamp = generateTimestamp();
@@ -109,12 +105,7 @@ export const createDarajaClient = (config?: {
 		return response.data as STKPushResponse;
 	};
 
-	// ─── STK Query ───
-
-	/**
-	 * Query the status of an STK Push transaction.
-	 * Use this when you haven't received a callback.
-	 */
+	/** Query an STK Push's status; use when its callback never arrived. */
 	const stkQuery = async (
 		request: STKQueryRequest,
 	): Promise<STKQueryResponse> => {
@@ -195,8 +186,6 @@ export const createDarajaClient = (config?: {
 
 		return response.data as C2BSimulateResponse;
 	};
-
-	// ─── Pull Transactions (inbound-C2B recovery) ───
 
 	/** One-time registration of the Pull callback for a live C2B shortcode. */
 	const registerPullUrls = async (
@@ -357,10 +346,6 @@ export const createDarajaClient = (config?: {
 		return response.data as ReversalResponse;
 	};
 
-	/**
-	 * Parse and normalize a Daraja STK callback body.
-	 * Extracts the metadata items into a flat object.
-	 */
 	return {
 		stkPush,
 		stkQuery,

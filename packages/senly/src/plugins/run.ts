@@ -19,14 +19,9 @@ const closePluginJobResources = async (
 };
 
 /**
- * Run phase: execute each plugin's `init` in declared order against the
- * fully linked registries. A failing `init` aborts startup — billing
- * infrastructure must not boot partially initialized — and closes any job
- * queues the link phase opened so no connections leak.
- *
- * Job workers are only started here, after EVERY plugin's `init` has
- * completed, so jobs persisted from a previous run can never execute
- * against a not-yet-initialized plugin.
+ * Run phase: execute each plugin's `init` in declared order. A failing `init`
+ * aborts startup and closes the queues the link phase opened. Job workers start
+ * only after every `init`, so persisted jobs never hit an uninitialized plugin.
  */
 export const runPlugins = async (
 	resolved: readonly ResolvedSenlyPlugin[],

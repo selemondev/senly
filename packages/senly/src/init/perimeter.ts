@@ -1,15 +1,7 @@
 /**
- * Perimeter-exposure assessment (finding F1).
- *
- * Senly is self-hosted and single-tenant: it has NO in-process authentication. Its
- * security boundary is the network perimeter — the API port must not be reachable from an
- * untrusted network. `trustedOrigins` mitigates browser CSRF only; it is bypassed on
- * provider callbacks and fails open for requests without an Origin header, so it is NOT
- * access control. This warns, in production, when no trusted origins are configured, so an
- * operator does not mistake the absent CSRF layer for authentication.
- *
- * Pure and injected (origins + isProduction) so the decision is unit-testable without
- * booting the server; the boot site logs the message.
+ * Senly has no in-process authentication; its security boundary is the network
+ * perimeter. `trustedOrigins` only mitigates browser CSRF, so production warns when
+ * none are configured lest the absent CSRF layer be mistaken for access control.
  */
 export const PERIMETER_WARNING =
 	"No trustedOrigins configured. The billing API has NO in-process authentication — its " +

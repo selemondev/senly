@@ -1,10 +1,7 @@
 /**
- * The invariant predicates. Each is a pure function of a {@link Snapshot} returning
- * the list of violations it found (empty = holds). They compose into {@link ALL_INVARIANTS}
- * and are driven by {@link assertInvariants} / {@link checkInvariants}.
- *
- * Design note: a predicate only inspects the snapshot slice it needs; if that slice
- * is absent it returns no violations (nothing to check), so partial snapshots are safe.
+ * Invariant predicates: pure functions of a {@link Snapshot} returning the
+ * violations found. A predicate whose snapshot slice is absent returns none, so
+ * partial snapshots are safe.
  */
 
 import type {
@@ -352,13 +349,9 @@ export const benefitNonDoubleIssue: Invariant = {
 };
 
 /**
- * I10 — TAX LIABILITY. VAT_PAYABLE holds tax collected for KRA — a liability of
- * the merchant, never the merchant's revenue (merchant-ledger.md §3b, §4). It may
- * only be DEBITED (reduced) by a refund un-booking its tax or a tax remittance —
- * never by a payment capture / revenue recognition — and its aggregate balance
- * (credits − debits) is never negative. A capture debiting VAT_PAYABLE would be
- * revenue recognition eating the tax liability: a CRITICAL misstatement of both
- * the merchant's revenue and their tax owed.
+ * I10 — TAX LIABILITY. VAT_PAYABLE is the merchant's tax liability, never revenue:
+ * only a refund un-booking tax or a remittance may debit it (never a capture), and
+ * its balance (credits − debits) is never negative.
  */
 const VAT_PAYABLE_ACCOUNT = "VAT_PAYABLE";
 const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([

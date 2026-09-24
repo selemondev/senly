@@ -38,7 +38,7 @@ export const paymentIntentRetrieveRequestSchema = z.object({
 	id: PaymentIntentIdSchema,
 });
 
-// NB: Payment intents can only be updated when status is REQUIRES_CONFIRMATION or REQUIRES_ACTION. Once processing starts, they shouldn't be modifiable.
+// Payment intents are updatable only in REQUIRES_CONFIRMATION or REQUIRES_ACTION.
 
 export const paymentIntentUpdateRequestSchema = z
 	.object({

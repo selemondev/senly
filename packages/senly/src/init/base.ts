@@ -143,49 +143,8 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 	}) as SenlyWrappedEndpoint;
 };
 /**
- * Initialize Senly.
- *
- * ```ts
- * import { createSenly } from "@senly/core";
- * import Redis from "ioredis";
- * import { ioRedisAdapter } from "@senly/core/redis";
- * import { resendAdapter } from "@senly/email/resend-adapter";
- *
- * const senly = createSenly({
- *   appName: "Acme",
- *   baseURL: "https://api.acme.com",
- *   secret: process.env.SENLY_SECRET,
- *   database: pool,
- *   redis: ioRedisAdapter({ client: new Redis() }),
- *
- *   queue: {
- *     webhook: { ttl: { failed: 14 * 86400 } },
- *   },
- *
- *   email: {
- *     adapter: resendAdapter({ apiKey: "re_..." }),
- *     from: "billing@acme.com",
- *     brandName: "Acme Corp",
- *   },
- * });
- *
- * // Mount as HTTP handler
- * app.all("/api/billing/*", (req, res) => senly.handler(req));
- *
- * // Direct access — no .api nesting
- * const customer = await billing.customers.create(
- *   name: "Acme", email: "billing@acme.com" ,
- * });
- *
- * await billing.subscriptions.create({
- *    customer_id: customer.id, price_id: "price_..." ,
- * });
- */
-/**
- * When the schema CLI introspects an application's senly instance
- * (`senly generate --instance <file>`), constructing the instance must not
- * connect to Redis or start queue workers — the CLI only reads `options`.
- * The flag is scoped to that subprocess; normal construction is unaffected.
+ * The schema CLI (`senly generate --instance`) only reads `options`, so
+ * construction in that subprocess must not connect to Redis or start workers.
  */
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
@@ -194,9 +153,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	// Runtime logging is initialized once, synchronously at the top of the
-	// init flow (src/core/context/init.ts); creating the app logger here
-	// needs no init of its own.
+	// Runtime logging is already initialized synchronously by the init flow.
 	const logger = createServiceAppLogger(options);
 	// Under introspection the context promise never settles: nothing may boot,
 	// and the CLI exits after reading `options` without awaiting anything.
@@ -226,21 +183,17 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
-	// Accrual VAT recognition requires the finalization (Option B) model, which
-	// is not implemented. Reject it at init rather than silently mis-booking tax
-	// under the cash-basis capture split (merchant-ledger.md §8).
+	// Accrual VAT needs the finalization model, which is not implemented; reject it
+	// rather than silently mis-booking tax under the cash-basis capture split.
 	if (options.tax?.vatBasis === "accrual") {
 		throw new SenlyError(
 			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
 		);
 	}
 
-	// Fail fast on a misconfigured environment (missing/empty Daraja credentials, etc.)
-	// instead of surfacing an undefined secret deep in a money operation. Skipped under
-	// schema introspection, where the CLI reads options without booting the money paths.
-	// Studio runs are local developer sessions: a missing provider credential
-	// must not block browsing data/logs/queues. Money paths still fail at use
-	// time with the same errors they always would — loudly, per call.
+	// Fail fast on a misconfigured environment rather than deep in a money operation.
+	// Skipped under introspection and for Studio (local dev) runs; money paths still
+	// fail loudly at use.
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		const environment = validateEnvironment(process.env, {
@@ -252,9 +205,9 @@ export const initSenly = <Options extends SenlyOptions>(
 			);
 		}
 
-		// F1: this deployment's security boundary is the network perimeter (no in-process
-		// auth). Warn if no trusted origins are configured in production so the absent CSRF
-		// layer is not mistaken for access control.
+		// The security boundary is the network perimeter (no in-process auth). Warn when
+		// production has no trusted origins so the absent CSRF layer is not mistaken for
+		// access control.
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
 			...(options.trustedOrigins ?? []),
@@ -286,12 +239,8 @@ export const initSenly = <Options extends SenlyOptions>(
 			]),
 	);
 
-	// Compile the schema at the selected version so the registry pin reaches
-	// package-level validation and the CLI introspects the exact runtime IR.
-	// Plugin-declared tables are composed into the SAME compilation: the CLI
-	// reads `$schema` off this instance, so `senly generate --instance` emits
-	// DDL/Drizzle/types for plugin tables (customer_auth_links et al.) without
-	// any CLI-side plugin awareness. Manifests are read synchronously and no
+	// Compile at the selected version with plugin tables in the same compilation, so
+	// `senly generate --instance` emits them without CLI-side plugin awareness. No
 	// plugin code runs here, so SENLY_INTROSPECT stays side-effect-free.
 	const $schema = buildSchema({
 		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
@@ -323,10 +272,8 @@ export const initSenly = <Options extends SenlyOptions>(
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
 		$queues: senlyContext.then((ctx) => ctx.internalQueues),
 		$schema,
-		// The same tree `wrapEndpoints` flattens below — published so a caller
-		// holding this instance can address a `:id` route. Building a second
-		// tree instead would mean a second rate-limiter facade and a surface
-		// that can drift from the one the router serves.
+		// The tree `wrapEndpoints` flattens below, published so callers can address `:id`
+		// routes; a second tree could drift from the one the router serves.
 		$api: api,
 		logger,
 		...wrappedApi,

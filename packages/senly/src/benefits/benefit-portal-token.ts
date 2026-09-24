@@ -2,24 +2,12 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Stateless bearer token for the customer benefit portal (`/benefits/:token`).
+ * Stateless bearer token for the customer benefit portal (`/benefits/:token`):
+ * `customerId . HMAC(secret, "benefit-portal:" + customerId)`. Nothing is stored at
+ * rest, and the domain prefix keeps it distinct from the Daraja callback token.
+ * Stable per customer, so it works as a durable emailed magic link.
  *
- * The token is a keyed HMAC of the customer id, mirroring the Daraja callback
- * token pattern: `token = customerId . HMAC(secret, "benefit-portal:" + customerId)`.
- * It is self-validating and stores NOTHING at rest — the strongest secure-by-
- * default posture for a bearer capability: a database dump reveals no live portal
- * links, because there is nothing to reveal. The portal route recomputes the HMAC
- * from the id carried in the token and compares in constant time.
- *
- * Per-customer and stable (the same customer always gets the same link across
- * renewals and additional benefits), so it can be minted once and emailed as a
- * durable magic link. The domain-separated info prefix ("benefit-portal:")
- * ensures a token minted here can never be confused with the Daraja callback
- * token even though both are HMACs of an id under the same instance secret.
- *
- * REVOCATION: individual revocation would require a per-customer nonce column
- * folded into the HMAC input (rotate the nonce to invalidate). Deferred; today,
- * rotating the instance secret invalidates all portal tokens at once.
+ * No per-customer revocation: rotating the instance secret invalidates every portal token.
  */
 
 const SEPARATOR = ".";

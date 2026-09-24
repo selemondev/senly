@@ -1,18 +1,12 @@
 /**
- * Injectable HTTP client for the Slack Web API.
+ * Injectable HTTP client for the Slack Web API. The transport is a plain
+ * `fetch` because Slack needs form-encoded bodies and a per-call bot token.
  *
- * Mirrors `plugins/discord/client.ts`: a factory returning a bag of async
- * methods over an injectable transport so tests drive every branch without a
- * network. The transport is a plain injectable `fetch` (defaulting to the
- * platform `fetch`) because Slack needs form-encoded bodies and a per-call
- * `Authorization: Bearer <bot token>`.
+ * IMPORTANT: Slack returns HTTP 200 even on failure, with the real outcome in a
+ * `{ok:false, error}` envelope, so the `ok` field is checked, not just the status.
  *
- * IMPORTANT: the Slack Web API returns HTTP 200 even on failure, carrying the
- * real outcome in a JSON `{ok:false, error:"..."}` envelope. We therefore check
- * the `ok` field, not just the HTTP status.
- *
- * SECURITY: the bot token flows through this module but is NEVER logged. Errors
- * surface Slack's status/`error` code only — never the token.
+ * SECURITY: the bot token is never logged; errors carry only Slack's status or
+ * `error` code.
  */
 import { slackErrors } from "./errors";
 import type {

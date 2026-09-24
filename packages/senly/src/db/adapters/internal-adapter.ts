@@ -1677,14 +1677,10 @@ export const createInternalAdapter = (
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
 
-	// Atomically shift the `pending_proration_adjustment` accumulator (KES minor
-	// units) by `deltaMinorUnits`. The generic `update` helper cannot express
-	// `SET col = col + :delta`, so this is an optimistic compare-and-set on the
-	// value we read, guarded in the WHERE clause and retried on a lost race —
-	// the same pattern as `incrementEventDeliveryCounters`. Because every caller
-	// only shifts the column by its own delta (never an absolute write), a
-	// concurrent add is never erased: the loser simply re-reads and re-applies
-	// its delta on top of the winner's value. Returns the resulting value.
+	// Atomically shift `pending_proration_adjustment` (KES minor units) by a delta.
+	// `update` cannot express `SET col = col + :delta`, so this is a compare-and-set
+	// on the value read, retried on a lost race; because callers only ever apply their
+	// own delta, a concurrent add is never erased. Returns the resulting value.
 	const adjustPendingProration = async (
 		subscriptionId: string,
 		deltaMinorUnits: number,
@@ -2084,7 +2080,6 @@ export const createInternalAdapter = (
 			return runWithTransaction(adapter, async () => {
 				if (data.default_payment_method !== undefined) {
 					const methodId = stripPrefix(data.default_payment_method);
-					// Verify it belongs to this customer
 					const method = await findOne("payment_methods", [
 						{ field: "id", value: methodId },
 						{ field: "customer_id", value: customerId },
@@ -2965,8 +2960,6 @@ export const createInternalAdapter = (
 			);
 
 			if (!response) {
-				// The method was concurrently attached elsewhere or deleted between the
-				// route's pre-check and this CAS. Signal a conflict (route maps to 409).
 				throw new Error("PAYMENT_METHOD_NOT_ATTACHABLE");
 			}
 
@@ -3651,7 +3644,6 @@ export const createInternalAdapter = (
 						throw new Error(`Price ${item.price_id} is not active`);
 					}
 
-					// Subscriptions require a recurring billing cadence.
 					if (!["RECURRING", "METERED"].includes(price.type)) {
 						throw new Error(
 							`Price ${item.price_id} has no recurring billing cadence. ` +
@@ -3763,7 +3755,6 @@ export const createInternalAdapter = (
 				if (trialEnd) {
 					initialStatus = SubscriptionStatus.TRIALING;
 				} else if (subscription.collection_method === "SEND_INVOICE") {
-					// For send_invoice, subscription is active immediately
 					initialStatus = SubscriptionStatus.ACTIVE;
 				} else {
 					// For auto-charge, starts incomplete until first payment succeeds
@@ -3882,7 +3873,6 @@ export const createInternalAdapter = (
 										discountAmount = discount.value;
 									}
 
-									// Cap at maximum discount amount
 									if (discount.maximum_discount_amount) {
 										discountAmount = Math.min(
 											discountAmount,
@@ -3890,10 +3880,8 @@ export const createInternalAdapter = (
 										);
 									}
 
-									// Don't let discount exceed subtotal
 									discountAmount = Math.min(discountAmount, subtotal);
 
-									// Record the redemption
 									await create("discount_redemptions", {
 										discount_id: discount.id,
 										customer_id: subscription.customer_id,
@@ -3915,7 +3903,6 @@ export const createInternalAdapter = (
 								price.type === "METERED"
 									? 0
 									: (price.unit_amount ?? 0) * item.quantity;
-							// Proportionally distribute discount across items
 							const itemDiscountShare =
 								subtotal > 0 ? (discountAmount * itemAmount) / subtotal : 0;
 							const itemAfterDiscount = itemAmount - itemDiscountShare;
@@ -3967,7 +3954,6 @@ export const createInternalAdapter = (
 						const amount =
 							price.type === "METERED" ? 0 : unitAmount * item.quantity;
 
-						// Proportionally distribute discount
 						const lineDiscountAmount =
 							subtotal > 0
 								? Math.floor((discountAmount * amount) / subtotal)
@@ -4001,12 +3987,10 @@ export const createInternalAdapter = (
 						});
 					}
 
-					// If auto-charge, finalize invoice and create payment intent
 					if (
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
 						total > 0
 					) {
-						// Finalize the invoice
 						await update("invoices", [{ field: "id", value: invoice.id }], {
 							status: InvoiceStatus.OPEN,
 							finalized_at: now,
@@ -5747,21 +5731,10 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		// Atomically assign a seat while enforcing the capacity invariant
-		// (ASSIGNED seats <= subscription_items.quantity). This runs inside the
-		// caller's DB transaction (see atomicStateChange -> runWithTransaction).
-		//
-		// Race handling is two-layered:
-		//  1. The partial unique index `subscription_seats_assigned_idx` on
-		//     (subscription_item_id, external_seat_id) WHERE status = 'ASSIGNED'
-		//     guarantees the same external_seat_id can never have two live
-		//     ASSIGNED rows — a concurrent duplicate insert fails with 23505,
-		//     surfaced by the route as SEAT_ALREADY_ASSIGNED.
-		//  2. Capacity is enforced by a count -> insert -> serialized recheck:
-		//     we reject up front if already at capacity, insert, then re-count and
-		//     roll back (throw) if our own insert pushed the item over quantity.
-		//     The post-insert recheck closes the window where two transactions
-		//     assigning *different* seats both passed the initial check.
+		// Atomically assign a seat while keeping ASSIGNED seats <= quantity. The partial
+		// unique index `subscription_seats_assigned_idx` rejects a duplicate live seat
+		// (23505, surfaced as SEAT_ALREADY_ASSIGNED); capacity is a count -> insert ->
+		// recount inside the caller's transaction.
 		assignSubscriptionSeat: async ({
 			subscription_item_id,
 			quantity,
@@ -5773,21 +5746,9 @@ export const createInternalAdapter = (
 			external_seat_id: string;
 			metadata?: Metadata;
 		}): Promise<SubscriptionSeatResponse> => {
-			// Serialize concurrent assigners for the same subscription item.
-			//
-			// The count→insert→recount pattern below does NOT close the capacity race
-			// on its own under READ COMMITTED: two transactions assigning *different*
-			// external_seat_ids each read the seat count before the other commits, so
-			// both see room and both insert — exceeding quantity. To make the count
-			// authoritative we take a row-level lock on the parent subscription_items
-			// row first. A plain UPDATE acquires a row-exclusive lock in both Postgres
-			// and MySQL, so a second assigner for the same item blocks here until the
-			// first commits (this method runs inside the route's transaction via
-			// atomicStateChange → runWithTransaction, so the lock is held to commit).
-			// Once past this line the seat count reflects every committed sibling and
-			// the pre-insert check is accurate; the post-insert recount stays as a
-			// belt-and-braces invariant assert. Bumping updated_at is a harmless
-			// no-op write whose only purpose is to acquire the lock.
+			// Row-lock the parent subscription_items row so concurrent assigners serialize:
+			// under READ COMMITTED two transactions assigning different seats would otherwise
+			// both see room. The updated_at bump is a no-op write whose only purpose is the lock.
 			await update(
 				"subscription_items",
 				[{ field: "id", value: subscription_item_id }],
@@ -6011,17 +5972,9 @@ export const createInternalAdapter = (
 		},
 
 		findInvoicesForDunning: async (before, limit) => {
-			// Dunning-sweep candidates: OPEN, SEND_INVOICE invoices whose due_date is
-			// at or before `before`. Callers widen `before` past `now` by the earliest
-			// reminder lead so not-yet-due invoices entering their "upcoming" window
-			// are caught. Filtering collection_method here keeps the scan cheap and
-			// the handler simple (CHARGE_AUTOMATICALLY has its own dunning path). A
-			// NULL due_date is excluded by the `lte` comparison.
-			//
-			// Ordered oldest-due-first and bounded at the DB so a backlog larger than
-			// one batch can't starve later invoices: processing is deterministic FIFO
-			// by due date, and each run makes progress from the front as earlier
-			// invoices settle or reach their grace deadline.
+			// OPEN, SEND_INVOICE invoices due at or before `before` (callers widen it by the
+			// earliest reminder lead). Ordered oldest-due-first and bounded so a backlog
+			// larger than one batch drains FIFO instead of starving later invoices.
 			const results = await findMany(
 				"invoices",
 				[
@@ -6071,15 +6024,10 @@ export const createInternalAdapter = (
 			const finalizedAt = new Date();
 			const isSendInvoice =
 				invoice.collection_method === CollectionMethod.SEND_INVOICE;
-			// SEND_INVOICE invoices are collected via an emailed pay link, so they
-			// need a due date to anchor dunning and a capability token for the hosted
-			// pay page. Anchor the due date to FINALIZATION: set it when missing, and
-			// re-anchor it when it is already stale (a standalone invoice that lingered
-			// in DRAFT past the date stamped at create must not be finalized already-
-			// overdue, or dunning would fire "overdue"/UNCOLLECTIBLE on a freshly
-			// issued invoice). A still-future due_date (subscriptions, promptly
-			// finalized invoices) is left untouched. When re-anchoring, preserve the
-			// caller's chosen interval where derivable, else fall back to the default.
+			// SEND_INVOICE invoices need a due date to anchor dunning and a capability token
+			// for the hosted pay page. The due date is anchored to finalization: set when
+			// missing and re-anchored when stale, so a lingering DRAFT is never finalized
+			// already overdue. A still-future due_date is left untouched.
 			const existingDueDate = invoice.due_date
 				? new Date(invoice.due_date)
 				: null;
@@ -6267,10 +6215,9 @@ export const createInternalAdapter = (
 		) => {
 			const normalizedItemId = stripPrefix(itemId);
 			return runWithTransaction(adapter, async () => {
-				// The amount identity moved out of a non-portable database CHECK and
-				// into this authoritative write path. Serialize read→compute→write on
-				// the line row so concurrent quantity and unit-amount updates cannot
-				// each compute from a stale copy of the other field.
+				// This write path owns the amount identity (no portable CHECK), so serialize
+				// read→compute→write on the line row: concurrent quantity and unit-amount
+				// updates must not each compute from a stale copy of the other field.
 				await update(
 					"invoice_line_items",
 					[{ field: "id", value: normalizedItemId }],
@@ -7094,11 +7041,8 @@ export const createInternalAdapter = (
 			return results.map(benefitFulfillmentResponse);
 		},
 
-		// Stuck-delivery candidates for the fulfillment sweep: PENDING rows whose
-		// last write (`updated_at`) is at or before `staleBefore`. Mirrors
-		// findStaleProcessingRefunds — bounded + ordered oldest-first at the DB so a
-		// backlog larger than one batch drains deterministically across runs rather
-		// than starving the earliest-stuck deliveries.
+		// Stuck-delivery candidates: PENDING rows last written at or before `staleBefore`,
+		// bounded and ordered oldest-first so a backlog drains deterministically across runs.
 		findStalePendingBenefitFulfillments: async (staleBefore, limit) => {
 			const results = await findMany(
 				"benefit_fulfillments",
@@ -7203,10 +7147,8 @@ export const createInternalAdapter = (
 				});
 				return benefitOauthLinkResponse(result);
 			} catch (error) {
-				// A concurrent connect won the (customer_id, provider) unique index
-				// between our find and insert — re-read and update in place instead of
-				// surfacing the constraint error (mirrors grant-service's scoped-unique
-				// insert race handling).
+				// A concurrent connect won the (customer_id, provider) unique index between
+				// our find and insert; re-read and update in place instead.
 				if (isUniqueConstraintViolation(error)) {
 					const raced = await findExisting();
 					if (raced) return applyUpdate(raced.id);
@@ -7343,16 +7285,9 @@ export const createInternalAdapter = (
 			return result ? licenseKeyResponse(result) : null;
 		},
 
-		// Atomically consume usage. Single conditional compare-and-set:
-		//   SET usage = usage + amount
-		//   WHERE id = ? AND usage = <read value>
-		//     AND (limit_usage IS NULL OR usage + amount <= limit_usage)
-		// The generic `update` helper cannot express `SET col = col + :n`, so we
-		// read the current row, enforce the limit in code, and guard the write on
-		// the exact `usage` we read (the CAS). A concurrent bump changes `usage`,
-		// the guarded update matches no row and returns null (lost race). The
-		// limit being exceeded also returns null. Both cases surface as the
-		// LICENSE_KEY_USAGE_LIMIT soft failure to the caller.
+		// Atomically consume usage. `update` cannot express `SET usage = usage + n`, so read
+		// the row, enforce the limit in code, and guard the write on the `usage` read. A lost
+		// race or an exceeded limit both return null (LICENSE_KEY_USAGE_LIMIT).
 		incrementLicenseKeyUsage: async (licenseKeyId, amount) => {
 			const current = await findOne("license_keys", [
 				{ field: "id", value: licenseKeyId },

@@ -42,11 +42,7 @@ export type DBTransactionAdapter<Options extends SenlyOptions = SenlyOptions> =
 export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 	id: string;
 
-	/**
-	 *
-	 * @param options
-	 * @param file - file path if provided by the user
-	 */
+	/** @param file - file path if provided by the user */
 	createSchema?:
 		| ((options: Options, file?: string) => Promise<DBAdapterSchemaCreation>)
 		| undefined;

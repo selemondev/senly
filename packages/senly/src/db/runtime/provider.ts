@@ -1,23 +1,12 @@
 import type { DrizzleProvider } from "./compiler";
 
-/**
- * Detected provider type — 'pg' or 'mysql' — or null if detection fails.
- */
 export type DetectedProvider = "pg" | "mysql" | null;
 
 /**
- * Best-effort auto-detection of the database provider from a client object.
- *
- * Detection heuristics (in order):
- * 1. pg Pool/Client — has `totalCount` property or constructor named 'Pool'/'Client' from pg
- * 2. mysql2 — has `pool` property or constructor named 'PoolNamespace'/'Pool' with execute method
- * 3. Has `query` but not `execute` → lean pg
- * 4. Has `execute` but not `query` → lean mysql
- * 5. Otherwise → null
+ * Best-effort detection of the database provider from a driver client, or null.
  *
  * STRUCTURAL: the client is whatever driver object the application already
- * constructed — `pg`, `mysql2`, or a wrapper around either — so detection has
- * to sniff it before any driver type is known.
+ * constructed, so detection has to sniff it before any driver type is known.
  */
 export const detectProvider = (client: unknown): DetectedProvider => {
 	if (typeof client !== "object" || client === null) return null;
@@ -50,7 +39,6 @@ export const detectProvider = (client: unknown): DetectedProvider => {
 	)
 		return "mysql";
 
-	// Fallback heuristics based on available methods
 	const hasQuery = typeof obj.query === "function";
 	const hasExecute = typeof obj.execute === "function";
 
@@ -61,9 +49,6 @@ export const detectProvider = (client: unknown): DetectedProvider => {
 };
 
 /**
- * Resolve a provider from explicit option or auto-detection.
- * Returns a normalized DrizzleProvider value.
- *
  * STRUCTURAL: the client is only forwarded to `detectProvider`, which sniffs an
  * arbitrary driver object, so no driver type can be required here either.
  */

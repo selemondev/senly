@@ -6,15 +6,9 @@ import {
 } from "@/core/providers/daraja/utils";
 
 /**
- * Daraja callbacks are unsigned; the Safaricom gateway IP allowlist is the
- * primary authenticity control. BOTH callback routes enforce it identically via
- * these two shared functions, so this guard is what actually protects them:
- *   - STK  callback: core/api/routes/payment-intents/index.ts:1812
- *   - C2B  callback: core/api/routes/providers/daraja-c2b.ts:219
- * Each resolves the source IP with getTrustedRequestIp then rejects with
- * DARAJA_CALLBACK_SOURCE_IP_MISSING / _FORBIDDEN (403) unless the IP is
- * allowlisted. These tests pin that behavior so a regression on the STK route's
- * enforcement (an unauthenticated payment-confirmation endpoint) fails loudly.
+ * Daraja callbacks are unsigned, so the Safaricom gateway IP allowlist is the primary
+ * authenticity control. The STK and C2B callback routes both enforce it through these
+ * two shared functions, rejecting with DARAJA_CALLBACK_SOURCE_IP_MISSING / _FORBIDDEN.
  */
 
 const OFFICIAL_GATEWAY_IPS = [

@@ -20,15 +20,8 @@ export interface PostgresRuntimeOptions {
 }
 
 /**
- * Create a {@link DatabaseRuntime} from a native `pg` pool.
- *
- * Developers bring their own PostgreSQL connection; the runtime adapts it to
- * the contract the Query Layer consumes. SQL composition is powered by
- * Senly's internal engine (drizzle-orm's builder) while execution goes
- * through the caller's pool — no Drizzle knowledge is required to use it.
- *
- * The driver module is loaded lazily so applications that never construct a
- * PostgreSQL runtime do not pay for it.
+ * Create a {@link DatabaseRuntime} from a native `pg` pool. The driver module is
+ * loaded lazily so applications that never use PostgreSQL do not pay for it.
  */
 export const createPostgresRuntime = async (
 	pool: Pool,

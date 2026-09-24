@@ -1,9 +1,5 @@
-// The Drizzle compile target of the Portable Schema.
-//
-// This IR is *derived*, never authored: `toDrizzleIR()` lowers the canonical
-// Schema IR from `@senly/schema/engine` into the flat, serialisable shape
-// Senly's runtime layer compiles into executable Drizzle objects. The
-// canonical IR remains the single source of truth for schema representation.
+// The Drizzle compile target of the Portable Schema. Derived by `toDrizzleIR()`,
+// never authored; the canonical Schema IR stays the single source of truth.
 
 import type {
 	ColumnIR as CanonicalColumnIR,

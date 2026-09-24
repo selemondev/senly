@@ -10,10 +10,8 @@ import {
 } from "./reconcile";
 
 /**
- * Options accepted by the cloudflare() plugin factory. Deliberately empty:
- * all configuration arrives via environment variables so instances stay
- * config-identical across machines. Reserved for future overrides (e.g.
- * injecting a fetch client for tests).
+ * Deliberately empty: all configuration arrives via environment variables so
+ * instances stay config-identical across machines.
  */
 export type CloudflarePluginOptions = Record<string, never>;
 
@@ -24,14 +22,9 @@ export type CloudflarePluginOptions = Record<string, never>;
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
 /**
- * Dev-only Cloudflare tunnel plugin.
- *
- * Provisions a persistent named tunnel in the merchant's own Cloudflare
- * account, runs a supervised `cloudflared` connector, and announces the
- * public URL on the runtime bus as `tunnel.connected` — the event core
- * already mirrors onto `ctx.tunnelURL` so Daraja callback registration picks
- * it up. In production the plugin is a no-op; callbacks use the merchant's
- * real public URL (`ENV.SENLY_URL`).
+ * Dev-only Cloudflare tunnel plugin: provisions a persistent named tunnel,
+ * supervises `cloudflared` and announces the public URL as `tunnel.connected`.
+ * A no-op in production, where callbacks use `ENV.SENLY_URL`.
  */
 export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 	// Status lives in the closure so parallel senly instances (tests, hosted
