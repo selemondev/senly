@@ -1,13 +1,14 @@
 /**
- * The catalog's product writes.
+ * The catalog's product and price writes.
  *
  * The pure half pins the lane's own edges — what it refuses before the
- * callable, what it hands the callable, how it words the callable's verdicts.
+ * callable, what it hands the callable, how it words the callable's verdicts,
+ * and the order and failure handling of the tiered-price sequence.
  * The Docker half runs the app's real `$api` against PostgreSQL and Redis,
- * because what it asserts is the SDK behaviour studio's product surface is
+ * because what it asserts is the SDK behaviour studio's catalog surface is
  * built on: that a studio write is evented and audited like an api write,
- * that archiving cascades to the prices, and that delete is refused while a
- * price is live.
+ * that archiving cascades to the prices, that delete is refused while a
+ * price is live, and that a tier table the api refuses leaves no live price.
  */
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
@@ -27,9 +28,12 @@ import {
 
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
+	archivePrice,
+	createPrice,
 	createProduct,
 	deleteProduct,
 	setProductActive,
+	updatePrice,
 	updateProduct,
 } from "../src/lanes/domain/write";
 import type {
@@ -38,6 +42,7 @@ import type {
 } from "../src/lanes/domain/write";
 
 const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000001";
+const PRICE_ID = "price_0199a0a0-0000-7000-8000-000000000002";
 
 /** A product as the callable answers it: snake_case, unix seconds. */
 const sdkProduct = {
@@ -58,6 +63,49 @@ const sdkProduct = {
 	deleted_at: null,
 	created_at: 1_700_000_000,
 	updated_at: null,
+};
+
+/** A standard price as the callable answers it. */
+const sdkPrice = {
+	id: PRICE_ID,
+	object: "price",
+	product_id: PRODUCT_ID,
+	meter_id: null,
+	unit_amount: 1_000,
+	currency: "KES",
+	type: "ONE_TIME",
+	pricing_model: "FLAT",
+	billing_interval: null,
+	billing_interval_count: null,
+	trial_period_days: null,
+	usage_aggregation: null,
+	transform_quantity: { divide_by: null, round: null },
+	active: true,
+	metadata: {},
+	archived_at: null,
+	created_at: 1_700_000_000,
+	updated_at: null,
+};
+
+/** A graduated price as `prices.create` answers it: inactive, no amount. */
+const sdkTieredPrice = {
+	...sdkPrice,
+	unit_amount: null,
+	pricing_model: "TIERED",
+	usage_aggregation: "SUM",
+	active: false,
+};
+
+const standardInput = { product_id: PRODUCT_ID, unit_amount: 1_000 };
+
+const graduatedInput = {
+	product_id: PRODUCT_ID,
+	pricing_model: "TIERED",
+	usage_aggregation: "SUM",
+	tiers: [
+		{ up_to: 10, unit_amount: 100 },
+		{ up_to: null, unit_amount: 50 },
+	],
 };
 
 /** An `ApiError` as the SDK throws it, wrapped one link deep. */
@@ -88,8 +136,65 @@ const recorder = (answer: DomainWriteCallable) => {
 			update: record("update"),
 			delete: record("delete"),
 		},
+		prices: {
+			create: refuse,
+			update: refuse,
+			archive: refuse,
+			tiers: { create: refuse },
+		},
 	};
 	return { api, calls };
+};
+
+type PriceStep =
+	| "prices.create"
+	| "prices.tiers.create"
+	| "prices.update"
+	| "prices.archive"
+	| "products.update";
+
+type PriceCall = {
+	op: PriceStep;
+	context: Parameters<DomainWriteCallable>[0];
+};
+
+/**
+ * A callable tree for the price sequence: every step it reaches is recorded
+ * in order, and a step with no answer fails the case.
+ */
+const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
+	const calls: PriceCall[] = [];
+	const record =
+		(op: PriceStep): DomainWriteCallable =>
+		async (context) => {
+			calls.push({ op, context });
+			const answer = answers[op];
+			if (answer === undefined) throw new Error(`${op} was not expected`);
+			return answer(context);
+		};
+	const api: DomainWriteCallables = {
+		customers: { create: refuse, update: refuse, delete: refuse },
+		webhookDeliveries: { replay: refuse },
+		products: {
+			create: refuse,
+			update: record("products.update"),
+			delete: refuse,
+		},
+		prices: {
+			create: record("prices.create"),
+			update: record("prices.update"),
+			archive: record("prices.archive"),
+			tiers: { create: record("prices.tiers.create") },
+		},
+	};
+	return { api, calls, ops: () => calls.map((call) => call.op) };
+};
+
+/** The body the recorded call for `op` carried. */
+const bodyOf = (calls: PriceCall[], op: PriceStep): unknown => {
+	const call = calls.find((entry) => entry.op === op);
+	if (call === undefined) throw new Error(`${op} was never called`);
+	return call.context.body;
 };
 
 /** The lane error a write rejected with; anything else fails the case. */
@@ -209,6 +314,213 @@ describe("catalog product writes without an instance", () => {
 	});
 });
 
+describe("catalog price writes without an instance", () => {
+	it("creates a standard price in one call and leaves `active` alone", async () => {
+		const { api, calls, ops } = sequence({
+			"prices.create": async () => sdkPrice,
+		});
+
+		const result = await createPrice(api, standardInput);
+
+		expect(ops()).toEqual(["prices.create"]);
+		expect(bodyOf(calls, "prices.create")).toMatchObject({
+			product_id: PRODUCT_ID,
+			unit_amount: 1_000,
+			active: true,
+		});
+		expect(result).toEqual({
+			price: {
+				id: PRICE_ID,
+				productId: PRODUCT_ID,
+				unitAmount: 1_000,
+				currency: "KES",
+				type: "ONE_TIME",
+				model: "FLAT",
+				billingInterval: null,
+				billingIntervalCount: null,
+				active: true,
+				archivedAt: null,
+				isDefault: false,
+				createdAt: new Date(1_700_000_000 * 1000).toISOString(),
+			},
+		});
+	});
+
+	it("creates a graduated price inactive, adds its tiers, then activates it", async () => {
+		const { api, calls, ops } = sequence({
+			"prices.create": async () => sdkTieredPrice,
+			"prices.tiers.create": async () => ({ object: "list", data: [] }),
+			"prices.update": async () => ({ ...sdkTieredPrice, active: true }),
+		});
+
+		const result = await createPrice(api, graduatedInput);
+
+		expect(ops()).toEqual([
+			"prices.create",
+			"prices.tiers.create",
+			"prices.update",
+		]);
+		expect(bodyOf(calls, "prices.create")).toMatchObject({ active: false });
+		expect(bodyOf(calls, "prices.create")).not.toHaveProperty("tiers");
+		expect(calls[1]?.context).toEqual({
+			params: { price_id: PRICE_ID },
+			body: {
+				tiers: [
+					{ up_to: 10, unit_amount: 100, flat_amount: 0 },
+					{ up_to: null, unit_amount: 50, flat_amount: 0 },
+				],
+			},
+		});
+		expect(calls[2]?.context).toEqual({
+			params: { id: PRICE_ID },
+			body: { active: true },
+		});
+		expect(result).toMatchObject({
+			price: { id: PRICE_ID, model: "TIERED", unitAmount: null, active: true },
+		});
+	});
+
+	it("archives the new price when its tiers are refused, and says so with the tier error", async () => {
+		const sentence =
+			"The last tier must have up_to as null to represent the final/infinity tier";
+		const { api, calls, ops } = sequence({
+			"prices.create": async () => sdkTieredPrice,
+			"prices.tiers.create": async () => {
+				throw apiError(400, sentence);
+			},
+			"prices.archive": async () => ({
+				id: PRICE_ID,
+				object: "price",
+				deleted: true,
+			}),
+		});
+
+		const error = await rejection(createPrice(api, graduatedInput));
+
+		expect(ops()).toEqual([
+			"prices.create",
+			"prices.tiers.create",
+			"prices.archive",
+		]);
+		expect(calls[2]?.context).toEqual({ params: { id: PRICE_ID } });
+		expect(error.code).toBe("invalid_input");
+		// The price exists, archived: "nothing was saved" would be untrue.
+		expect(error.message).toBe(
+			"The last tier must have up_to as null to represent the final/infinity tier. The new price was archived, so nothing is live.",
+		);
+	});
+
+	it("names the half-created price when the archive after a tier failure fails too", async () => {
+		const { api } = sequence({
+			"prices.create": async () => sdkTieredPrice,
+			"prices.tiers.create": async () => {
+				throw apiError(400, "Tier at index 0 has a negative amount");
+			},
+			"prices.archive": async () => {
+				throw new Error("connection reset");
+			},
+		});
+
+		const error = await rejection(createPrice(api, graduatedInput));
+
+		expect(error.code).toBe("invalid_input");
+		expect(error.message).toBe(
+			`Tier at index 0 has a negative amount. The half-created price ${PRICE_ID} could not be archived; archive it from its page.`,
+		);
+	});
+
+	it("answers partial when the activation fails, naming the inactive price", async () => {
+		const { api } = sequence({
+			"prices.create": async () => sdkTieredPrice,
+			"prices.tiers.create": async () => ({ object: "list", data: [] }),
+			"prices.update": async () => {
+				throw apiError(400, `Product '${PRODUCT_ID}' is not active`);
+			},
+		});
+
+		expect(await createPrice(api, graduatedInput)).toEqual({
+			partial: {
+				priceId: PRICE_ID,
+				failedStep: "activate",
+				message: `Price ${PRICE_ID} was created but is still inactive: Product '${PRODUCT_ID}' is not active.`,
+			},
+		});
+	});
+
+	it("answers partial when the price cannot be made the default", async () => {
+		const { api, ops } = sequence({
+			"prices.create": async () => sdkPrice,
+			"products.update": async () => {
+				throw apiError(400, "default_price must be an active price.");
+			},
+		});
+
+		const result = await createPrice(api, {
+			...standardInput,
+			makeDefault: true,
+		});
+
+		expect(ops()).toEqual(["prices.create", "products.update"]);
+		expect(result).toEqual({
+			partial: {
+				priceId: PRICE_ID,
+				failedStep: "make_default",
+				message: `Price ${PRICE_ID} was created but isn't the default: default_price must be an active price.`,
+			},
+		});
+	});
+
+	it("marks the price default only once the product update succeeded", async () => {
+		const { api, calls } = sequence({
+			"prices.create": async () => sdkPrice,
+			"products.update": async () => sdkProduct,
+		});
+
+		const result = await createPrice(api, {
+			...standardInput,
+			makeDefault: true,
+		});
+
+		expect(calls[1]?.context).toEqual({
+			params: { id: PRODUCT_ID },
+			body: { default_price: PRICE_ID },
+		});
+		expect(result).toMatchObject({ price: { id: PRICE_ID, isDefault: true } });
+	});
+
+	it("leaves a graduated price inactive when the caller asked for that", async () => {
+		const { api, ops } = sequence({
+			"prices.create": async () => sdkTieredPrice,
+			"prices.tiers.create": async () => ({ object: "list", data: [] }),
+		});
+
+		const result = await createPrice(api, { ...graduatedInput, active: false });
+
+		expect(ops()).toEqual(["prices.create", "prices.tiers.create"]);
+		expect(result).toMatchObject({ price: { id: PRICE_ID, active: false } });
+	});
+
+	it("names the price, not a customer, when the id resolves to nothing", async () => {
+		const sentence = `No price found with id: '${PRICE_ID}'`;
+		const missing = async () => {
+			throw apiError(404, sentence);
+		};
+		const { api } = sequence({
+			"prices.update": missing,
+			"prices.archive": missing,
+		});
+
+		for (const pending of [
+			updatePrice(api, PRICE_ID, { active: false }, null),
+			archivePrice(api, PRICE_ID),
+		]) {
+			const error = await rejection(pending);
+			expect(error.code).toBe("unknown_price");
+			expect(error.message).toBe(sentence);
+		}
+	});
+});
+
 const writeSkip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 describe.skipIf(writeSkip !== null)(
@@ -223,17 +535,12 @@ describe.skipIf(writeSkip !== null)(
 		 */
 		let senly: {
 			$context: Promise<unknown>;
-			$api: DomainWriteCallables & {
-				prices: {
-					create: DomainWriteCallable;
-					archive: DomainWriteCallable;
-				};
-			};
+			$api: DomainWriteCallables;
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
 
 		/** The columns hold the bare uuid, not the prefixed public id. */
-		const rowId = (publicId: string) => publicId.replace(/^prod_/, "");
+		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -341,6 +648,110 @@ describe.skipIf(writeSkip !== null)(
 				id: created.id,
 				deleted: true,
 			});
+		});
+
+		it("runs the graduated sequence to an active price with its three tiers", async () => {
+			const product = await createProduct(senly.$api, { name: "Metered" });
+
+			const result = await createPrice(senly.$api, {
+				product_id: product.id,
+				currency: "KES",
+				pricing_model: "TIERED",
+				usage_aggregation: "SUM",
+				tiers: [
+					{ up_to: 100, unit_amount: 50 },
+					{ up_to: 1_000, unit_amount: 40 },
+					{ up_to: null, unit_amount: 30, flat_amount: 500 },
+				],
+			});
+			if (!("price" in result)) {
+				throw new Error(`expected a price, got ${JSON.stringify(result)}`);
+			}
+			expect(result.price).toMatchObject({
+				productId: product.id,
+				model: "TIERED",
+				active: true,
+				isDefault: false,
+			});
+
+			const row = await kit.pool.query<{ active: boolean }>(
+				`select "active" from "prices" where "id" = $1`,
+				[rowId(result.price.id)],
+			);
+			expect(row.rows).toEqual([{ active: true }]);
+
+			const tiers = await kit.pool.query<{ up_to: number | null }>(
+				`select "up_to" from "price_tiers" where "price_id" = $1`,
+				[rowId(result.price.id)],
+			);
+			expect(tiers.rows).toHaveLength(3);
+
+			const events = await kit.pool.query<{ type: string }>(
+				`select "type" from "events" where "object_id" = $1`,
+				[rowId(result.price.id)],
+			);
+			expect(events.rows.map((event) => event.type)).toEqual(
+				expect.arrayContaining(["price.created", "price.updated"]),
+			);
+		});
+
+		it("archives the price when the api refuses its tier table", async () => {
+			const product = await createProduct(senly.$api, { name: "Refused" });
+
+			const error = await rejection(
+				createPrice(senly.$api, {
+					product_id: product.id,
+					currency: "KES",
+					pricing_model: "TIERED",
+					usage_aggregation: "SUM",
+					tiers: [
+						{ up_to: 100, unit_amount: 50 },
+						{ up_to: 1_000, unit_amount: 40 },
+					],
+				}),
+			);
+			expect(error.code).toBe("invalid_input");
+			expect(error.message).toMatch(/up_to as null/);
+
+			const prices = await kit.pool.query<{
+				active: boolean;
+				archived_at: Date | null;
+			}>(
+				`select "active", "archived_at" from "prices" where "product_id" = $1`,
+				[rowId(product.id)],
+			);
+			expect(prices.rows).toEqual([
+				{ active: false, archived_at: expect.any(Date) },
+			]);
+		});
+
+		it("archives a price once, then refuses the second archive", async () => {
+			const product = await createProduct(senly.$api, { name: "Retired" });
+			const result = await createPrice(senly.$api, {
+				product_id: product.id,
+				unit_amount: 2_500,
+				currency: "KES",
+			});
+			if (!("price" in result)) {
+				throw new Error(`expected a price, got ${JSON.stringify(result)}`);
+			}
+
+			expect(await archivePrice(senly.$api, result.price.id)).toEqual({
+				id: result.price.id,
+				archived: true,
+			});
+
+			const row = await kit.pool.query<{ archived_at: Date | null }>(
+				`select "archived_at" from "prices" where "id" = $1`,
+				[rowId(result.price.id)],
+			);
+			expect(row.rows).toEqual([{ archived_at: expect.any(Date) }]);
+
+			const again = await rejection(archivePrice(senly.$api, result.price.id));
+			expect(again.code).toBe("invalid_input");
+			expect(again.message).toBe(
+				`Price '${result.price.id}' is already archived`,
+			);
 		});
 	},
 );

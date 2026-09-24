@@ -53,3 +53,12 @@
 	border-color: var(--senly-color-destructive, #d02334);
 	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 }
+
+/*
+ * Warning: something needs the reader's hand but nothing is broken. Same
+ * treatment as destructive — edge, icon and title — in the warning tone.
+ */
+:where(.senly-alert--warning) {
+	border-color: var(--senly-color-warning, #f5a420);
+	color: var(--senly-color-warning-subtle-foreground, #955816);
+}

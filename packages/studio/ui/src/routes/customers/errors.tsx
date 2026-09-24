@@ -9,6 +9,7 @@ import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
 import { initialEventsSearch } from "../events/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { initialWebhooksSearch } from "../webhooks/search";
@@ -80,6 +81,12 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to products
+				</Link>
+			);
+		case "unknown_price":
+			return (
+				<Link to="/prices" search={initialPricesSearch} className={LINK_CLASS}>
+					Back to prices
 				</Link>
 			);
 		default:
