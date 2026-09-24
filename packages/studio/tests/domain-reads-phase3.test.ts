@@ -473,7 +473,7 @@ describe.skipIf(skip !== null)(
 			expect(page.data[0]?.customerId).toBe(ownerId);
 		});
 
-		it("walks the intent list with endingBefore into older rows", async () => {
+		it("walks the intent list with startingAfter into older rows and back", async () => {
 			const first = await readPaymentIntents(
 				ctx,
 				paymentIntentListQuerySchema.parse({ limit: 2 }),
@@ -490,11 +490,22 @@ describe.skipIf(skip !== null)(
 
 			const older = await readPaymentIntents(
 				ctx,
-				paymentIntentListQuerySchema.parse({ limit: 2, endingBefore: cursor }),
+				paymentIntentListQuerySchema.parse({ limit: 2, startingAfter: cursor }),
 			);
 
 			expect(older.data[0]?.id).toBe(`pi_${INTENT[1]}`);
 			expect(older.hasMore).toBe(false);
+
+			const back = await readPaymentIntents(
+				ctx,
+				paymentIntentListQuerySchema.parse({
+					limit: 2,
+					endingBefore: older.data[0]?.id,
+				}),
+			);
+			// The adjacent newer page is the first one, and nothing is newer.
+			expect(back.data).toEqual(first.data);
+			expect(back.hasMore).toBe(false);
 		});
 
 		it("joins the intent detail: timeline events, transactions, no refunds", async () => {
@@ -584,7 +595,7 @@ describe.skipIf(skip !== null)(
 			expect(bare?.objectId).toBeNull();
 		});
 
-		it("walks the event list with endingBefore into older rows", async () => {
+		it("walks the event list with startingAfter into older rows", async () => {
 			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s).
 			const first = await readEvents(
 				ctx,
@@ -597,7 +608,7 @@ describe.skipIf(skip !== null)(
 				ctx,
 				eventListQuerySchema.parse({
 					limit: 1,
-					endingBefore: `evt_${EVT_NO_OBJECT}`,
+					startingAfter: `evt_${EVT_NO_OBJECT}`,
 				}),
 			);
 			expect(second.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
@@ -607,24 +618,22 @@ describe.skipIf(skip !== null)(
 				ctx,
 				eventListQuerySchema.parse({
 					limit: 1,
-					endingBefore: `evt_${EVT_FAILED}`,
+					startingAfter: `evt_${EVT_FAILED}`,
 				}),
 			);
 			expect(last.data.map((row) => row.id)).toEqual([`evt_${EVT}`]);
 			expect(last.hasMore).toBe(false);
 		});
 
-		it("answers the newest events above a startingAfter cursor", async () => {
+		it("answers the adjacent newer events before an endingBefore cursor", async () => {
 			const newer = await readEvents(
 				ctx,
-				eventListQuerySchema.parse({ limit: 5, startingAfter: `evt_${EVT}` }),
+				eventListQuerySchema.parse({ limit: 1, endingBefore: `evt_${EVT}` }),
 			);
 
-			expect(newer.data.map((row) => row.id)).toEqual([
-				`evt_${EVT_NO_OBJECT}`,
-				`evt_${EVT_FAILED}`,
-			]);
-			expect(newer.hasMore).toBe(false);
+			// The page right above the cursor, not the newest one.
+			expect(newer.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
+			expect(newer.hasMore).toBe(true);
 		});
 
 		it("filters the endpoint list by active, excluding inactive rows", async () => {

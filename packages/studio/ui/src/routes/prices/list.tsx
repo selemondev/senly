@@ -33,6 +33,7 @@ import type {
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, shortId, statusTone } from "../../lib/domain-format";
 import { useProduct, usePriceList, useProductList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -193,35 +194,18 @@ export const PricesListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A changed filter re-cuts the result set, so the cursor and its trail no
-	// longer describe anything.
-	const resetPager: Pick<
-		PricesSearch,
-		"starting_after" | "ending_before" | "trail"
-	> = {
-		starting_after: undefined,
-		ending_before: undefined,
-		trail: [],
-	};
-
 	const clearFilters = (): void => {
 		setSearch({
 			product: undefined,
 			status: "all",
 			type: "all",
 			model: "all",
-			...resetPager,
+			...firstPage,
 		});
 	};
 
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const pager = cursorPager(search, search.limit, list.data);
 
 	// Every filter in force, named, so an empty page says which ones to undo.
 	const applied = [
@@ -255,7 +239,7 @@ export const PricesListPage = (): ReactElement => {
 				<div className="domain-list__tools">
 					<ProductPicker
 						value={search.product}
-						onValueChange={(product) => setSearch({ product, ...resetPager })}
+						onValueChange={(product) => setSearch({ product, ...firstPage })}
 					/>
 					<Select
 						items={STATUS_ITEMS}
@@ -264,7 +248,7 @@ export const PricesListPage = (): ReactElement => {
 							const status = Object.keys(STATUS_ITEMS).find(
 								(key): key is PriceStatusFilter => key === next,
 							);
-							setSearch({ status: status ?? "all", ...resetPager });
+							setSearch({ status: status ?? "all", ...firstPage });
 						}}
 					>
 						<SelectTrigger
@@ -288,7 +272,7 @@ export const PricesListPage = (): ReactElement => {
 							const type = Object.keys(TYPE_ITEMS).find(
 								(key): key is PriceType | "all" => key === next,
 							);
-							setSearch({ type: type ?? "all", ...resetPager });
+							setSearch({ type: type ?? "all", ...firstPage });
 						}}
 					>
 						<SelectTrigger
@@ -312,7 +296,7 @@ export const PricesListPage = (): ReactElement => {
 							const model = Object.keys(MODEL_ITEMS).find(
 								(key): key is PricingModel | "all" => key === next,
 							);
-							setSearch({ model: model ?? "all", ...resetPager });
+							setSearch({ model: model ?? "all", ...firstPage });
 						}}
 					>
 						<SelectTrigger
@@ -485,7 +469,7 @@ export const PricesListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -495,7 +479,7 @@ export const PricesListPage = (): ReactElement => {
 									const size = Number(next);
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
-										...resetPager,
+										...firstPage,
 									});
 								}}
 							>
@@ -520,17 +504,11 @@ export const PricesListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Previous page"
-								disabled={!canNewer}
+								disabled={pager.previous === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										// Pop the hop that led here: the last trail entry is the
-										// cursor of the page before this one.
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.previous !== null) setSearch(pager.previous);
+								}}
 							>
 								<ChevronLeft size={14} aria-hidden="true" />
 							</Button>
@@ -538,18 +516,11 @@ export const PricesListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
+								disabled={pager.next === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.next !== null) setSearch(pager.next);
+								}}
 							>
 								<ChevronRight size={14} aria-hidden="true" />
 							</Button>
