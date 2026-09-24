@@ -428,6 +428,7 @@ describe("studio domain price update", () => {
 				archive: unexpected,
 				tiers: { create: unexpected },
 			},
+			discounts: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
