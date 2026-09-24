@@ -25,9 +25,8 @@ export interface DrizzleRuntimeOptions {
 	schema?: Record<string, unknown>;
 
 	/**
-	 * A Portable Schema compiled to a Drizzle schema when the runtime is
-	 * constructed. Accepts the canonical Portable Schema (DSL input or Schema
-	 * IR) — lowered via `toDrizzleIR` — or an already-lowered Drizzle IR.
+	 * A Portable Schema (DSL input, Schema IR, or already-lowered Drizzle IR)
+	 * compiled when the runtime is constructed.
 	 */
 	portableSchema?: SchemaIR | SchemaInput;
 }
@@ -36,11 +35,8 @@ const isDrizzleIR = (value: SchemaIR | SchemaInput): value is SchemaIR =>
 	typeof value === "object" && value !== null && "irVersion" in value;
 
 /**
- * Create a {@link DatabaseRuntime} backed by Drizzle.
- *
- * The runtime resolves the provider/dialect, compiles the Portable Schema when
- * given one, and binds transactions to a child runtime — without ever
- * implementing CRUD. The Query Layer consumes the result.
+ * Create a {@link DatabaseRuntime} backed by Drizzle. It resolves the dialect,
+ * compiles the schema, and binds transactions, but implements no CRUD.
  */
 export const createDrizzleRuntime = (
 	connection: DatabaseConnection,

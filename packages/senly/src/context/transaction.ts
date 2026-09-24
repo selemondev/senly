@@ -83,9 +83,8 @@ export const runWithTransaction = async <R>(
 		.then(async (als) => {
 			called = true;
 
-			// If we're already inside a transaction, run within it.
-			// The outer transaction controls commit/rollback.
-			// Hooks registered here go to the outer transaction's pendingHooks.
+			// Already inside a transaction: the outer one controls commit/rollback and
+			// receives any hooks registered here.
 			const existingStore = als.getStore();
 			if (existingStore?.inTransaction) {
 				return fn();

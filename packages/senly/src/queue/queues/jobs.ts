@@ -31,7 +31,6 @@ export const enqueueWebhookDelivery = async (
 	const jobData: WebhookJobData = { type: "delivery", data };
 
 	return queues.webhook.add(`webhook:deliver:${data.event_id}`, jobData, {
-		// Deduplicate by delivery_id — same delivery never enqueued twice
 		jobId: `wh-${data.delivery_id}`,
 		...opts,
 	});
@@ -72,7 +71,6 @@ export const enqueuePaymentCallback = async (
 		// Durable replay protection remains provider_event_records plus guarded DB
 		// payment state transitions in the worker.
 		jobId: `cb-${data.provider_event_id}`,
-		// Callbacks should be processed with high priority
 		priority: 1,
 		...opts,
 	});
@@ -242,11 +240,7 @@ export const enqueueEmail = async (
 	});
 };
 
-/**
- * Schedule a subscription renewal at a specific date.
- * Used when creating a subscription to schedule the first renewal
- * at period_end or trial_end.
- */
+/** Schedule a subscription renewal at period_end or trial_end. */
 export const scheduleSubscriptionRenewal = async (
 	queues: InternalQueues,
 	data: SubscriptionRenewalJobData,
@@ -269,19 +263,16 @@ export const scheduleSubscriptionTrialEnd = async (
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
 
-/**
- * Schedule the next dunning attempt with exponential backoff.
- * Dunning intervals: attempt 1 → 1 day, 2 → 3 days, 3 → 5 days, 4 → 7 days
- */
+/** Schedule the next dunning attempt: 1, 3, 5, then 7 days after attempts 1–4. */
 export const scheduleNextDunningAttempt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
 ) => {
 	const dunningDelays = [
-		1 * 24 * 60 * 60 * 1000, // 1 day
-		3 * 24 * 60 * 60 * 1000, // 3 days
-		5 * 24 * 60 * 60 * 1000, // 5 days
-		7 * 24 * 60 * 60 * 1000, // 7 days
+		1 * 24 * 60 * 60 * 1000,
+		3 * 24 * 60 * 60 * 1000,
+		5 * 24 * 60 * 60 * 1000,
+		7 * 24 * 60 * 60 * 1000,
 	];
 
 	const delay =
@@ -290,11 +281,7 @@ export const scheduleNextDunningAttempt = async (
 	return enqueueSubscriptionDunning(queues, data, { delay });
 };
 
-/**
- * Schedule a payment status check after a delay.
- * Used to poll the provider if we haven't received a callback
- * within the expected timeframe.
- */
+/** Poll the provider after a delay in case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,

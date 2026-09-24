@@ -1,7 +1,5 @@
-// Model type map for Senly's persistence layer — PURE types derived from the
-// generated schema row types. Kept apart from `./index` (which carries the
-// runtime hooks + the adapter contract) so the adapter contract can import
-// ModelMap/ModelName without forming a cycle (adapter <-> db/hooks).
+// Pure types, kept apart from `./index` so the adapter contract can import
+// ModelMap/ModelName without an import cycle (adapter <-> db/hooks).
 
 import type {
 	DbAgentAuthorizationPolicy,

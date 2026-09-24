@@ -13,21 +13,12 @@ import type {
 } from "./provider-registry";
 
 /**
- * Status sweep — lost-callback recovery.
+ * Lost-callback recovery: converges intents stuck non-terminal past a threshold
+ * using the provider's authoritative state.
  *
- * Provider callbacks can be lost, delayed, or never delivered. The sweep finds
- * payment intents stuck in a non-terminal state past a threshold, asks the
- * provider for the authoritative state (e.g. M-Pesa STK Query), and converges
- * them. It guarantees every `PROCESSING`/`REQUIRES_*` intent eventually reaches
- * a terminal state even if no callback ever arrives (§12).
- *
- * Safety: a *confirmed* payment is never applied here directly — doing so would
- * risk an intent marked SUCCEEDED without the matching transaction/invoice
- * writes. Instead the sweep delegates application to the same idempotent path a
- * real callback uses (`onConfirmed`, e.g. enqueue a payment callback), so both
- * the fast path (callback) and the convergence path (sweep) deduplicate on the
- * same keys. Only a *definitive failure* is applied inline (a safe, no-money
- * compare-and-set to FAILED).
+ * A confirmed payment is never applied here; it goes through the same idempotent
+ * path a real callback uses, so both dedupe on the same keys. Only a definitive
+ * failure is applied inline (a no-money CAS to FAILED).
  */
 
 /** Intent statuses that are not yet terminal and may need a status query. */
@@ -102,7 +93,6 @@ export interface SweepIntentDeps {
 		intent: Pick<PaymentIntentResponse, "id">;
 		state: NormalizedTransactionState;
 	}) => Promise<void>;
-	/** Clock injection for deterministic tests. */
 	now?: () => Date;
 }
 
@@ -162,19 +152,7 @@ export const sweepIntent = async (
 	return { polled: true, action: "none", transitioned: false };
 };
 
-/**
- * Stale-refund sweep — timeout recovery for reversals.
- *
- * A refund enters PROCESSING when its reversal is accepted by Daraja, and it
- * only leaves PROCESSING when the async reversal Result callback arrives. Daraja
- * exposes no reversal-status query API in this codebase, so a Result that is
- * never delivered would strand the refund in PROCESSING forever. After a
- * generous timeout the sweep gives up and CAS PROCESSING→FAILED via the same
- * atomic/dedup path the worker's failure branch uses, emitting refund.failed.
- *
- * Unlike the payment sweep there is nothing to *query*, so the decision is
- * purely age-based: a PROCESSING refund older than the threshold is failed.
- */
+/** A refund leaves PROCESSING only when its async reversal Result arrives. */
 export interface StaleRefundCandidate {
 	id: string;
 	status: RefundStatus;
@@ -183,8 +161,8 @@ export interface StaleRefundCandidate {
 }
 
 /**
- * Pure selection: which PROCESSING refunds are old enough to be declared timed
- * out. A refund in any terminal state (or not yet PROCESSING) is never swept.
+ * Pure selection: PROCESSING refunds older than the threshold. Any other status
+ * is never swept.
  */
 export const selectStaleRefunds = <T extends StaleRefundCandidate>(
 	candidates: readonly T[],
@@ -197,27 +175,16 @@ export const selectStaleRefunds = <T extends StaleRefundCandidate>(
 	);
 
 /**
- * Reconcile a stale PROCESSING refund WITHOUT terminalizing it by age.
+ * Reconcile a stale PROCESSING refund WITHOUT terminalizing it by age: the
+ * reversal may have succeeded with only its Result lost. Queries the provider and
+ * marks the refund for reconciliation, leaving it PROCESSING.
  *
- * A reversal whose async Result was never delivered would strand the refund in
- * PROCESSING. Failing it by age is unsafe: the reversal may have SUCCEEDED and
- * only the result was lost, so a FAILED verdict would misstate that money moved
- * (merchant-ledger.md P6). Instead we ask the provider for the actual status
- * (Transaction Status covers reversals) and mark the refund for reconciliation,
- * leaving it PROCESSING for the confirmed result — or an operator — to resolve.
- * No SUCCESS or FAILURE is recorded by assumption.
- *
- * NOTE (follow-up): the async Transaction Status RESULT does not yet auto-resolve
- * the refund — its result envelope carries the status-query's own conversation
- * id, not the reversal's, so it does not correlate through the existing
- * reversal-result path. Auto-resolution is gated on confirming that envelope
- * against real Daraja; today the query nudges the provider and the refund is
- * surfaced for reconciliation rather than falsely failed.
+ * The async Transaction Status result does not auto-resolve the refund: it carries
+ * the status query's conversation id, not the reversal's.
  */
 export interface ReconcileStaleRefundDeps {
 	/** Best-effort provider status query (Transaction Status) for the reversal. */
 	queryReversalStatus: () => Promise<unknown>;
-	/** Persist a reconciliation-pending marker on the refund (no status change). */
 	/** Persist the reconciliation marker; `statusQueried` reflects whether the
 	 * provider status query actually ran (false when it threw / was skipped). */
 	markReconciliationPending: (statusQueried: boolean) => Promise<unknown>;

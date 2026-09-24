@@ -1,13 +1,8 @@
 import type { Session, User } from "better-auth";
 
 /**
- * The slice of a Better Auth instance the plugin consumes. The `user` and
- * `session` data shapes are Better Auth's own exported types; only the
- * `getSession` callable is declared structurally. Referencing the real
- * `Auth["api"]` (better-auth's `InferAPI` machinery) makes tsc run out of
- * memory, so the instance contract stays shallow while the payload types
- * track the installed better-auth version. Any `betterAuth()` instance is
- * assignable.
+ * The slice of a Better Auth instance the plugin consumes. Declared shallowly
+ * because referencing the real `Auth["api"]` makes tsc run out of memory.
  */
 export type BetterAuthLike = {
 	api: {
@@ -15,14 +10,11 @@ export type BetterAuthLike = {
 	};
 };
 
-/** Better Auth's own user type. */
 export type BetterAuthUser = User;
 
 /**
- * The resolved session payload ({ session, user }), built from Better
- * Auth's exported types. Deliberately NOT derived via
- * `Awaited<ReturnType<Auth["api"]["getSession"]>>` — resolving that
- * conditional generic makes tsc consume gigabytes of memory.
+ * The resolved `{ session, user }` payload. Not derived from
+ * `Auth["api"]["getSession"]`: resolving that generic exhausts tsc's memory.
  */
 export type BetterAuthSession = {
 	session: Session;

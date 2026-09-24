@@ -4,12 +4,8 @@ import type { Where } from "@/core/types/db/adapter";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
 /**
- * Self-describing ID prefixes, one per resource. Every public id Senly returns —
- * in response bodies, webhook headers, and logs — is `${prefix}_${uuid}` so the
- * resource is identifiable from the id alone. The bare uuid is what's stored in
- * the DB (see {@link stripPrefix} / {@link addPrefix}). Keep this map in sync
- * with the `publicIdSchema(...)` validators in `core/schemas`. See WEBHOOKS.md
- * for the webhook-specific convention (`we_` endpoints, `whd_` deliveries).
+ * Self-describing ID prefixes: every public id is `${prefix}_${uuid}` while the DB
+ * stores the bare uuid. Keep in sync with the `publicIdSchema(...)` validators in `core/schemas`.
  */
 export const PREFIXES = {
 	customers: "cus",
@@ -58,14 +54,8 @@ const UUID_RE =
 const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
 
 /**
- * Strip a Senly ID prefix down to its stored identifier.
- *
- * UUID-backed resources strip only a known Senly prefix wrapping a UUID.
- * Invoice line items are the one numeric-ID resource and accept the known
- * `il_` prefix wrapping a positive integer. External provider IDs that contain
- * underscores — for example, an M-Pesa CheckoutRequestID such as
- * `ws_CO_191220191020363925` — and arbitrary `external_id` values remain
- * untouched.
+ * Strip a Senly ID prefix down to its stored identifier. Only known prefixes are stripped,
+ * so external provider ids such as `ws_CO_191220191020363925` stay untouched.
  */
 export const stripPrefix = (id: string): string => {
 	const idx = id.indexOf("_");
@@ -84,12 +74,8 @@ const isIdField = (field: string): boolean =>
 	field === "id" || field.endsWith("_id");
 
 /**
- * Symmetric counterpart to {@link stripWhereIds} for insert/update payloads:
- * strips Senly id prefixes from `id` / `*_id` column values so callers may pass
- * prefixed ids (e.g. `"cus_…"`) for foreign keys exactly as they can in where
- * clauses. Without this, a prefixed FK value reaches a `uuid` column verbatim
- * and fails with `invalid input syntax for type uuid`. External provider ids
- * are left untouched (see {@link stripPrefix}).
+ * Counterpart to {@link stripWhereIds} for insert/update payloads, so a prefixed FK
+ * value never reaches a `uuid` column verbatim. External provider ids are left untouched.
  */
 export const stripDataIds = <T extends Record<string, unknown>>(data: T): T => {
 	let changed = false;

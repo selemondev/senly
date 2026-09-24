@@ -53,7 +53,6 @@ const requiredMapValue = <K, V>(map: ReadonlyMap<K, V>, key: K): V => {
 	return value;
 };
 
-// A table's JS export name is a unique camelCase form of its physical name.
 const tableExportNames = (ir: SchemaIR): Map<string, string> => {
 	const used = new Set<string>();
 	const names = new Map<string, string>();
@@ -66,7 +65,6 @@ const tableExportNames = (ir: SchemaIR): Map<string, string> => {
 	return names;
 };
 
-// Each column gets a unique camelCase JS property key within its table.
 const columnPropertyNames = (table: TableIR): Map<string, string> => {
 	const used = new Set<string>();
 	const names = new Map<string, string>();
@@ -86,7 +84,6 @@ const enumLength = (col: ColumnIR): number =>
 const enumCheckName = (table: TableIR, col: ColumnIR): string =>
 	`${table.tableName}_${col.name}_enum_check`;
 
-// Escape a string for a single-quoted SQL literal.
 const sqlStringLiteral = (value: string): string =>
 	`'${value.replaceAll("'", "''")}'`;
 
@@ -346,10 +343,8 @@ const compileRuntime = (
 				let item = builder.on(...(cols as [never, ...never[]])) as {
 					where?: (condition: unknown) => unknown;
 				};
-				// Partial-index predicates are native on PostgreSQL. MySQL DDL lowers
-				// them via a generated predicate column instead (SQL generator / CLI);
-				// at runtime the predicate carries no query behavior, so it is
-				// omitted from the compiled MySQL table object.
+				// MySQL DDL lowers partial-index predicates to a generated column and
+				// they carry no query behavior, so only PostgreSQL compiles them here.
 				if (index.where && dialect === "postgres")
 					item = (item.where?.(sql.raw(index.where)) as typeof item) ?? item;
 				items.push(item);
@@ -390,10 +385,8 @@ const literalCode = (value: PortableDefault | JsonDefault): string => {
 };
 
 /**
- * Runtime compile-target column mapping. It differs from the committed-artifact
- * generator only where the runtime needs a simpler executable representation:
- * enums map to varchar instead of managed native enum types. Both targets use
- * the same JSON and temporal storage mappings as the generated artifacts.
+ * Runtime compile-target column mapping. Unlike the committed-artifact generator,
+ * enums map to varchar instead of managed native enum types.
  */
 const columnTypeCode = (
 	dialect: Dialect,

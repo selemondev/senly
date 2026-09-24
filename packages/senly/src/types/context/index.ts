@@ -290,9 +290,6 @@ export interface RequestState<T> {
 	readonly ref: Readonly<object>;
 }
 export interface SenlyGlobal {
-	/**
-	 * The version of Senly.
-	 */
 	version: string;
 	/**
 	 * Used to track the number of Senly instances in the same process.
@@ -300,9 +297,6 @@ export interface SenlyGlobal {
 	 * Debugging purposes only.
 	 */
 	epoch: number;
-	/**
-	 * Stores the AsyncLocalStorage instances for each context.
-	 */
 	context: Record<string, AsyncLocalStorage<unknown>>;
 }
 
@@ -376,7 +370,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		where?: { code?: string; active?: boolean },
 	): Promise<DiscountListResponse>;
 
-	// Discount associations
 	addDiscountProducts(
 		discount_id: string,
 		product_ids: string[],
@@ -505,10 +498,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<EventResponse>;
 	/**
-	 * Atomically bump per-event delivery counters for one delivery attempt:
-	 * delivery_count += 1 and successful_deliveries/failed_deliveries += 1
-	 * depending on `succeeded`. Safe under N concurrent per-endpoint jobs where
-	 * absolute writes via updateEventDelivery would lose updates.
+	 * Atomically bump per-event delivery counters for one attempt; safe under concurrent
+	 * per-endpoint jobs, where absolute writes via updateEventDelivery would lose updates.
 	 */
 	incrementEventDeliveryCounters(
 		event_id: string,
@@ -1047,9 +1038,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 	): Promise<BenefitFulfillmentResponse[]>;
 	// Stuck-delivery candidates for the pending-fulfillment sweep: PENDING
-	// fulfillments whose `updated_at` is at or before `stale_before`, ordered
-	// oldest-first and bounded by `limit`. Mirrors findStaleProcessingRefunds /
-	// findInvoicesForDunning.
+	// fulfillments whose `updated_at` is at or before `stale_before`, oldest first.
 	findStalePendingBenefitFulfillments(
 		stale_before: Date,
 		limit: number,
@@ -1804,10 +1793,8 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
 		/**
-		 * Object storage for FILE_DOWNLOADS benefits, injected via
-		 * `createSenly({ storage })`. Optional: absent means the merchant did not
-		 * configure storage, so the file-download endpoints fail loud rather than
-		 * silently succeed (secure-by-default).
+		 * Object storage for FILE_DOWNLOADS benefits. When absent, the file-download
+		 * endpoints fail loud rather than silently succeed.
 		 */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;

@@ -1,24 +1,10 @@
 import { ApiError } from "@senly/errors";
 
 /**
- * Provider-initiation outcome classification.
- *
- * A provider call can fail in two fundamentally different ways, and treating
- * them identically corrupts the durable record:
- *
- *  - `definitive_rejection`: the provider responded and refused the operation.
- *    It is safe to record a failure and (where policy allows) to retry, because
- *    Senly knows the operation was not accepted.
- *
- *  - `ambiguous_transport_failure`: the acknowledgement never arrived, so Senly
- *    cannot know whether the provider accepted the operation. It MUST NOT mark
- *    the operation failed and MUST NOT blindly re-send it — that can duplicate
- *    a customer-facing prompt or reversal.
- *
- * The Daraja client signals a definitive rejection by throwing `ApiError`
- * (`DarajaProviderError`). A transport failure (network reset, socket timeout,
- * a circuit-breaker timeout) surfaces as a plain `Error`/`TypeError`, so the
- * `instanceof ApiError` check is the exact boundary the client already draws.
+ * A `definitive_rejection` (the Daraja client threw `ApiError`) is safe to
+ * record as failed. An `ambiguous_transport_failure` means the acknowledgement
+ * never arrived: it MUST NOT be marked failed or blindly re-sent, since that can
+ * duplicate a customer-facing prompt or reversal.
  */
 export type ProviderInitiationFailure =
 	| { kind: "definitive_rejection" }

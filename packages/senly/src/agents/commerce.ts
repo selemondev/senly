@@ -105,9 +105,8 @@ export const buildAgentQuoteSnapshot = async (
 			? CheckoutSessionMode.PAYMENT
 			: CheckoutSessionMode.SUBSCRIPTION;
 
-	// Agent commerce starts with one-time payment orders only. That keeps
-	// approval, checkout, and settlement on one deterministic path while the
-	// broader checkout/subscription completion machine evolves.
+	// One-time payment orders only, keeping approval, checkout and settlement on one
+	// deterministic path.
 	if (mode !== CheckoutSessionMode.PAYMENT) {
 		throw new ApiError(
 			"Agent commerce currently supports one-time payment orders only",

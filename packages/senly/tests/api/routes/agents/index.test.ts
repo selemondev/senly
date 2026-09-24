@@ -221,10 +221,8 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		await kit?.teardown();
 	}, 30_000);
 
-	// Every test below drives a real Postgres through dozens of HTTP round
-	// trips. Vitest's 5s default is not a budget they fit in once the rest of
-	// the workspace suite is competing for the same container, which is how
-	// they flaked in a full run while passing alone.
+	// Dozens of real-Postgres round trips exceed Vitest's 5s default once the rest
+	// of the workspace suite competes for the same container.
 	test("requires human approval before provider-matched checkout", async () => {
 		await kit.reset();
 		emittedEvents.length = 0;
@@ -1193,9 +1191,8 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			checkoutCase.order.id,
 		);
 		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
-		// Four approval/checkout deadline paths against a real database, each
-		// with its own reset: the 5s default is not a budget this fits in, as
-		// it starts timing out once Docker makes the suite actually run.
+		// Four deadline paths against a real database, each with its own reset, exceed
+		// the 5s default.
 	}, 30_000);
 
 	test("rejects a policy owned by another agent", async () => {

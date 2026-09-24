@@ -1,10 +1,7 @@
 /**
- * F2 end-to-end: a "success" STK callback whose reported amount does not match the
- * amount we requested must NOT settle. Drives the real `handlePaymentCallbackDurable`
- * against real Postgres and asserts the intent stays non-terminal with no ledger post
- * and no provider-event record.
- *
- *   node --import tsx --test src/core/payments/callback-amount-mismatch.integration.test.ts
+ * A "success" STK callback whose reported amount does not match the request must
+ * NOT settle: drives the real `handlePaymentCallbackDurable` on real Postgres and
+ * asserts no terminal status, ledger post or provider-event record.
  */
 
 import assert from "node:assert/strict";

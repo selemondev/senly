@@ -1,21 +1,10 @@
 /**
- * Ledger conservation reconciliation (Phase 0 roadmap R4 / Phase 5 finding F3).
+ * Read side of the append-only ledger: runs CONSERVATION (I1) and INTEGER-MONEY (I5)
+ * over every posted leg. Performs no writes; a violation is an alert, never an
+ * auto-correction.
  *
- * The ledger is append-only and the *writer* (`postLedgerGroup`) guards every group
- * at write time (debits == credits, one currency, positive-integer legs). But nothing
- * verified the ledger IN AGGREGATE — it was write-only, never read back — so a group
- * that ever slipped through (a future bug, a manual DB edit, a partial write) would go
- * undetected. This is the read side: it loads the ledger and runs the shared
- * CONSERVATION (I1) and INTEGER-MONEY (I5) invariants over it.
- *
- * Pure over the data it reads: it performs no writes and never repairs. It is the body
- * of a periodic reconciliation job and a support/audit entry point; a violation is an
- * alert, never an auto-correction (money-unsafe drift is quarantined for humans).
- *
- * Scale note: `readLedgerLegs` reads the full ledger. A windowed variant MUST window by
- * complete `entry_group_id` sets (never by row/time alone), or it would split a balanced
- * group and report a false imbalance. Left unwindowed here — correct and adequate for a
- * single-merchant deployment; windowing-by-group is a documented follow-up, not invented now.
+ * A windowed variant MUST window by complete `entry_group_id` sets, or it would
+ * split a balanced group and report a false imbalance.
  */
 
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -46,10 +35,8 @@ export const readLedgerLegs = async (
 };
 
 /**
- * Run the aggregate ledger invariants (I1 CONSERVATION + I5 INTEGER MONEY) over the
- * whole ledger. Returns the list of violations found (empty = the ledger is balanced
- * and integer-clean across every entry group). This is the periodic reconciliation
- * check the write-only ledger never had.
+ * Run I1 + I5 over the whole ledger; returns the violations found (empty = balanced
+ * and integer-clean).
  */
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,

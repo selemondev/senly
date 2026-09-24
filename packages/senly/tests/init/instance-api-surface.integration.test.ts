@@ -66,9 +66,8 @@ describeIntegration("instance in-process api surface", () => {
 			baseURL: "http://127.0.0.1:0",
 			secret: "instance-api-surface-secret",
 			version: DEFAULT_VERSION,
-			// `database` accepts a DBAdapterInstance factory
-			// (src/types/db/adapter/index.ts:118); the harness hands back an
-			// adapter already bound to the disposable database.
+			// `database` accepts a DBAdapterInstance factory; the harness adapter is already
+			// bound to the disposable database.
 			database: () => database.adapter,
 			// SAFETY: bridge ioredis' overloaded method signatures onto the
 			// adapter's structural client surface — init-studio-mode.test.ts and
@@ -79,9 +78,7 @@ describeIntegration("instance in-process api surface", () => {
 		// Fail loudly here if the instance never boots, rather than inside a
 		// route call where the failure reads as a route bug.
 		await senly.$context;
-		// Two throwaway containers plus a full instance boot; vitest's 10s
-		// default hook timeout is not enough (agents/index.test.ts:144 does the
-		// same for its single container).
+		// Two containers plus a full instance boot exceed vitest's 10s hook default.
 	}, 120_000);
 
 	afterAll(async () => {
@@ -106,10 +103,8 @@ describeIntegration("instance in-process api surface", () => {
 		await database.reset();
 	});
 
-	// No `asResponse`: the wrapper forces better-call's own `asResponse` to
-	// false (payment-endpoints.ts:133), so `ctx.json(result, { status: 201 })`
-	// resolves to the bare payload and the 201 is not observable in process.
-	// The payload is the route's validated CustomerResponse.
+	// No `asResponse`: the wrapper forces it false, so the 201 is not observable in
+	// process. The payload is the route's validated CustomerResponse.
 	const createThroughApi = async (email: string) => {
 		const created = (await senly.$api.customers.create({
 			body: { email, first_name: "Ada" },
@@ -145,10 +140,8 @@ describeIntegration("instance in-process api surface", () => {
 	it("cannot reach a :id route through the flattened top-level surface", async () => {
 		const created = await createThroughApi("flattened@example.com");
 
-		// `wrapEndpoints` replaces each endpoint with a bare closure that
-		// forwards only `body`/`query` (src/init/base.ts:67-73), so the
-		// top-level callable is a different function that carries no route
-		// identity and can never populate `ctx.params`.
+		// `wrapEndpoints` replaces each endpoint with a closure forwarding only
+		// `body`/`query`, so it carries no route identity and cannot populate `ctx.params`.
 		expect(Object.hasOwn(senly.$api.customers.update, "path")).toBe(true);
 		expect(Object.hasOwn(senly.customers.update, "path")).toBe(false);
 
