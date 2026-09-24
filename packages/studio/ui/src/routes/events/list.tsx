@@ -30,6 +30,7 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
 import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -176,21 +177,11 @@ export const EventsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A new filter re-cuts the pages, so the cursor and its trail no longer
-	// describe anything — reset the pager alongside the term.
+	// A new filter re-cuts the pages, so the cursor no longer describes
+	// anything — reset the pager alongside the term.
 	const resetPager = (): void => {
-		if (
-			search.starting_after === undefined &&
-			search.ending_before === undefined &&
-			search.trail.length === 0
-		) {
-			return;
-		}
-		setSearch({
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
-		});
+		if (onFirstPage(search)) return;
+		setSearch(firstPage);
 	};
 
 	const changeType = (value: string): void => {
@@ -207,9 +198,7 @@ export const EventsListPage = (): ReactElement => {
 		setSearch({
 			objectType: undefined,
 			objectId: undefined,
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
+			...firstPage,
 		});
 	};
 
@@ -229,13 +218,7 @@ export const EventsListPage = (): ReactElement => {
 	};
 
 	const rows = list.data?.data ?? [];
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const pager = cursorPager(search, search.limit, list.data);
 
 	const openEvent = (id: string): void => {
 		// `state.from` marks this as a list view's navigation, so the detail's
@@ -511,7 +494,7 @@ export const EventsListPage = (): ReactElement => {
 						<span className="domain-pager__range">
 							{rows.length === 0
 								? null
-								: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
+								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -521,9 +504,7 @@ export const EventsListPage = (): ReactElement => {
 									const size = Number(next);
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
-										starting_after: undefined,
-										ending_before: undefined,
-										trail: [],
+										...firstPage,
 									});
 								}}
 							>
@@ -548,15 +529,11 @@ export const EventsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Previous page"
-								disabled={!canNewer}
+								disabled={pager.previous === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.previous !== null) setSearch(pager.previous);
+								}}
 							>
 								<ChevronLeft size={14} aria-hidden="true" />
 							</Button>
@@ -564,18 +541,11 @@ export const EventsListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
+								disabled={pager.next === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.next !== null) setSearch(pager.next);
+								}}
 							>
 								<ChevronRight size={14} aria-hidden="true" />
 							</Button>

@@ -1,15 +1,17 @@
 /**
- * Cursor-paged lists page on the key they sort by.
+ * Cursor-paged lists page the way Stripe's do.
+ *
+ * A list is newest first on its sort key (`id` for the shared pager,
+ * `created_at` for events). `starting_after = x` serves the rows just older
+ * than `x`, `ending_before = x` the rows just newer than it: the adjacent
+ * previous page, not the newest one. `has_more` says whether more rows lie
+ * beyond the page in the direction being paged.
  *
  * The rows here carry ids that are NOT in `created_at` order: fixed seed ids
  * (as the Studio fixture and imported data have) mixed with runtime uuidv7
  * ids, with `created_at` values deliberately out of step with both. A list
  * that sorts on `created_at` while its cursor compares `id` repeats and skips
  * rows across pages.
- *
- * The cursor semantics are the lists' existing ones: newest id first,
- * `ending_before = x` selects rows with a lower id (the next, older page —
- * the direction Studio pages), `starting_after = x` rows with a higher id.
  *
  * Runs twice: through the harness's generated drizzle adapter and through the
  * runtime-backed adapter a native `pg` pool gets (the binding the Studio
@@ -49,43 +51,64 @@ const ids = (page: Page) =>
 	page.data.map((row) => row.id.replace(/^[a-z]+_/, ""));
 
 /**
- * Walk `list` page by page through `ending_before = <last id>` and hold it to
- * the cursor contract: each row once, no gaps, pages in list order, `has_more`
- * true until the last page; `starting_after` selects exactly the rows above
- * its cursor, in list order. And the list order itself is `expected`.
+ * Hold `list` to the cursor contract over rows whose newest-first order is
+ * `expected`:
+ *
+ * - the unpaged list is `expected`;
+ * - paging forward through `starting_after = <last id>` visits every row once,
+ *   in list order, with `has_more` true on every page but the last;
+ * - paging back from the last page through `ending_before = <first id>`
+ *   returns exactly the earlier forward pages, adjacent and in reverse, with
+ *   `has_more` true on every page but the first.
  */
-const expectPagingCovers = async (list: Lister, expected: string[]) => {
+const expectStripePaging = async (list: Lister, expected: string[]) => {
 	const full = await list(100);
 	expect(full.has_more).toBe(false);
-	const listed = ids(full);
+	expect(ids(full)).toEqual(expected);
 
-	const pages: string[][] = [];
-	const hasMore: boolean[] = [];
-	let cursor: string | undefined;
-	for (let i = 0; i < MAX_PAGES; i++) {
-		const page = await list(PAGE_SIZE, undefined, cursor);
-		pages.push(ids(page));
-		hasMore.push(page.has_more);
-		if (!page.has_more) break;
-		cursor = page.data.at(-1)?.id;
+	const forward: Page[] = [await list(PAGE_SIZE)];
+	for (let i = 0; forward.at(-1)?.has_more && i < MAX_PAGES; i++) {
+		const last = forward.at(-1)?.data.at(-1)?.id;
+		forward.push(await list(PAGE_SIZE, last));
 	}
-	const walked = pages.flat();
+	const walked = forward.flatMap(ids);
 	expect(walked.length - new Set(walked).size, "rows repeated").toBe(0);
-	expect(walked).toEqual(listed);
-	expect(pages.slice(0, -1).every((p) => p.length === PAGE_SIZE)).toBe(true);
-	expect(hasMore.slice(0, -1).every(Boolean)).toBe(true);
+	expect(walked).toEqual(expected);
+	expect(forward.map((page) => page.has_more)).toEqual(
+		forward.map((_, index) => index < forward.length - 1),
+	);
+	expect(forward.map((page) => page.data.length)).toEqual(
+		forward.map((_, index) =>
+			index < forward.length - 1
+				? PAGE_SIZE
+				: expected.length - PAGE_SIZE * index,
+		),
+	);
 
-	const pivot = full.data[3]?.id;
-	if (!pivot) throw new Error("list too short");
-	expect(ids(await list(100, pivot))).toEqual(listed.slice(0, 3));
+	const backward: Page[] = [];
+	let cursor = forward.at(-1)?.data[0]?.id;
+	for (let i = 0; cursor && i < MAX_PAGES; i++) {
+		const page = await list(PAGE_SIZE, undefined, cursor);
+		if (page.data.length === 0) break;
+		backward.push(page);
+		cursor = page.has_more ? page.data[0]?.id : undefined;
+	}
+	const earlier = forward.slice(0, -1).reverse();
+	expect(backward.map(ids)).toEqual(earlier.map(ids));
+	expect(backward.map((page) => page.has_more)).toEqual(
+		backward.map((_, index) => index < backward.length - 1),
+	);
 
-	expect(listed).toEqual(expected);
+	const newest = expected[0];
+	if (!newest) throw new Error("list is empty");
+	const beforeNewest = await list(PAGE_SIZE, undefined, newest);
+	expect(beforeNewest).toMatchObject({ data: [], has_more: false });
 };
 
 /**
  * Seed ids for 7 rows, oldest `created_at` first. Two are runtime uuidv7 ids
  * (they sort above every fixed id yet hold the OLDEST timestamps); the fixed
- * ids are permuted against their timestamps.
+ * ids are shuffled against their timestamps.
  */
 const seedIds = () => [
 	uuidv7(),
@@ -120,7 +143,7 @@ const bindings: [string, (db: TestDatabase) => Promise<InternalAdapter>][] = [
 ];
 
 describeIntegration.each(bindings)(
-	"cursor pagination order via %s",
+	"cursor pagination via %s",
 	(_binding, bind) => {
 		let database: TestDatabase;
 		let internal: InternalAdapter;
@@ -148,16 +171,16 @@ describeIntegration.each(bindings)(
 			}
 		};
 
-		it("pages products without repeats or gaps", async () => {
+		it("pages products both ways", async () => {
 			const rowIds = seedIds();
 			await seedProducts(rowIds);
-			await expectPagingCovers(
+			await expectStripePaging(
 				(limit, after, before) => internal.listProducts(limit, after, before),
 				byIdDesc(rowIds),
 			);
 		}, 30_000);
 
-		it("pages prices without repeats or gaps", async () => {
+		it("pages prices both ways", async () => {
 			const productId = uuidv7();
 			await seedProducts([productId]);
 			const rowIds = seedIds();
@@ -168,13 +191,13 @@ describeIntegration.each(bindings)(
 					[id, productId, createdAt(index)],
 				);
 			}
-			await expectPagingCovers(
+			await expectStripePaging(
 				(limit, after, before) => internal.listPrices(limit, after, before),
 				byIdDesc(rowIds),
 			);
 		}, 30_000);
 
-		it("pages discounts without repeats or gaps", async () => {
+		it("pages discounts both ways", async () => {
 			const rowIds = seedIds();
 			for (const [index, id] of rowIds.entries()) {
 				await database.pool.query(
@@ -185,10 +208,43 @@ describeIntegration.each(bindings)(
 					[id, `CODE${index}`, createdAt(index)],
 				);
 			}
-			await expectPagingCovers(
+			await expectStripePaging(
 				(limit, after, before) => internal.listDiscounts(limit, after, before),
 				byIdDesc(rowIds),
 			);
+		}, 30_000);
+
+		/**
+		 * Seed events whose created_at order is out of step with their ids and
+		 * return their ids newest first. Timestamps are distinct: an unpaged
+		 * page does not break created_at ties by id yet.
+		 */
+		const seedEvents = async () => {
+			const rows = seedIds().map((id, index) => ({ id, at: createdAt(index) }));
+			for (const row of rows) {
+				await database.pool.query(
+					`insert into events
+					   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
+					 values ($1, 'customer.created', '{}', '2026-08-27', $3, 0, $2)`,
+					[row.id, row.at, `evt-key-${row.id}`],
+				);
+			}
+			return rows.map((row) => row.id).reverse();
+		};
+
+		it("pages events both ways on created_at", async () => {
+			const newestFirst = await seedEvents();
+			await expectStripePaging(
+				(limit, after, before) => internal.listEvents(limit, after, before),
+				newestFirst,
+			);
+		}, 30_000);
+
+		it("serves the newest events, newest first, for an unknown ending_before", async () => {
+			const newestFirst = await seedEvents();
+			const page = await internal.listEvents(PAGE_SIZE, undefined, uuidv7());
+			expect(ids(page)).toEqual(newestFirst.slice(0, PAGE_SIZE));
+			expect(page.has_more).toBe(true);
 		}, 30_000);
 	},
 );

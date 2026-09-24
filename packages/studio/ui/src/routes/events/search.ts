@@ -6,31 +6,19 @@ import {
 	paymentIntentIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { EventListQueryInput } from "../../../../src/lanes/domain/contract";
+import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
  * The events list keeps its whole state in the URL — page size, the cursor on
- * screen, the trail of cursors behind it, and the filters (event `type`, and
- * an object this list was narrowed to). A shared link reproduces the exact
- * page; a reload does not throw the reader to page one.
+ * screen, which page that is, and the filters (event `type`, and an object
+ * this list was narrowed to). A shared link reproduces the exact page; a
+ * reload does not throw the reader to page one.
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary. The paging model is the
- * customers list's exactly — newest first, `ending_before` walks forward into
- * older events (the lane translates the SDK's reversed events cursors to that
- * shared reading), and the way back is the trail of cursors already used, not
- * a reverse cursor. See `routes/customers/search.ts` for the full rationale.
+ * the newest page rather than an error boundary. The paging model is every
+ * list's: see `lib/cursor-pager.ts`.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
-
-/** Repeated `trail` params arrive as an array; a single one as a string. */
-const toCursorTrail = (value: unknown): string[] => {
-	const raw = Array.isArray(value) ? value : [value];
-	const trail: string[] = [];
-	for (const item of raw) {
-		if (typeof item === "string" && item !== "") trail.push(item);
-	}
-	return trail;
-};
 
 export const eventsSearchSchema = z.object({
 	limit: z.coerce
@@ -39,12 +27,7 @@ export const eventsSearchSchema = z.object({
 		.min(1)
 		.max(DOMAIN_LIST_LIMIT_MAX)
 		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
-	/** Cursor of the page on screen: rows older than this id. */
-	ending_before: z.string().min(1).optional().catch(undefined),
-	/** Cursors of the pages behind this one, oldest hop first. */
-	trail: z.preprocess(toCursorTrail, z.array(z.string())).catch([]),
-	/** Forwarded, never produced by the pager: "rows newer than this id". */
-	starting_after: z.string().min(1).optional().catch(undefined),
+	...cursorSearchFields,
 	/** The one term the list is filtered by: an exact event type. */
 	type: z.string().optional().catch(undefined),
 	/** Narrows to one object's events; the pair a linking page sets. */
@@ -57,7 +40,6 @@ export type EventsSearch = z.infer<typeof eventsSearchSchema>;
 /** The search an events link starts from: newest page, no filter. */
 export const initialEventsSearch: EventsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
-	trail: [],
 };
 
 /** Turn the validated search into the wire query the lane's list route reads. */
