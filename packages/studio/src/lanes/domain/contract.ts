@@ -1657,12 +1657,13 @@ export type DiscountFull = z.infer<typeof discountFullSchema>;
 /**
  * What a discount is scoped to, each list resolved to summaries and capped
  * at {@link DOMAIN_LIST_LIMIT_DEFAULT} with the full count beside it. A list
- * is empty when its `appliesToAll…` flag is set.
+ * is empty when its `appliesToAll…` flag is set. Prices are list rows, so
+ * two prices of the same amount still say whose each one is.
  */
 export const discountTargetsSchema = z.object({
 	products: z.array(productSummarySchema),
 	productCount: z.number().int(),
-	prices: z.array(priceSummarySchema),
+	prices: z.array(priceListRowSchema),
 	priceCount: z.number().int(),
 	customers: z.array(customerSummarySchema),
 	customerCount: z.number().int(),

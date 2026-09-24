@@ -187,7 +187,9 @@ const AppliesTo = ({
 						params={{ id: price.id }}
 						className="domain-field__link"
 					>
-						{`${formatPriceAmount(price)} · ${formatBilling(price)}`}
+						{/* Two products' prices can share an amount: the name tells
+						    them apart, as the prices list does. */}
+						{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
 					</Link>
 				</li>
 			))}
