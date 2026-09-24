@@ -246,6 +246,45 @@ describe("validatePriceCreate", () => {
 		});
 	});
 
+	it("asks for a non-negative amount, on the price and on a tier", () => {
+		expect(validatePriceCreate(form({ amount: "-5" }), PRODUCT_ID)).toEqual({
+			state: "invalid",
+			errors: { amount: "Enter an amount of 0 or more" },
+		});
+
+		const verdict = validatePriceCreate(
+			form({
+				model: "TIERED",
+				tiers: [tier("10", "-1,500.50"), tier("", "1", "-2")],
+			}),
+			PRODUCT_ID,
+		);
+		expect(verdict).toEqual({
+			state: "invalid",
+			errors: {
+				tierRows: {
+					0: { unitAmount: "Enter an amount of 0 or more" },
+					1: { flatAmount: "Enter an amount of 0 or more" },
+				},
+			},
+		});
+	});
+
+	it.each(["1.5", "0", "-3"])(
+		"asks for a whole package size, refusing %j",
+		(packageSize) => {
+			expect(
+				validatePriceCreate(
+					form({ model: "PACKAGE", amount: "500", packageSize }),
+					PRODUCT_ID,
+				),
+			).toEqual({
+				state: "invalid",
+				errors: { packageSize: "Enter a whole number of units, 1 or more" },
+			});
+		},
+	);
+
 	it("sends only the fields the chosen model and billing show", () => {
 		// Leftovers from a Graduated recurring draft the reader switched away from.
 		const values = form({
