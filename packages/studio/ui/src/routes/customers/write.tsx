@@ -27,8 +27,8 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
-import type { ChangeEvent, ReactElement, RefObject } from "react";
+import { useId, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 import {
@@ -726,11 +726,96 @@ export const CustomerEditDialog = ({
 };
 
 /**
- * Delete is the one action with no undo on this screen, so it is an
- * `AlertDialog` and it is gated on transcription: the reader types the
- * customer's email address (their id, for a customer that has no email)
- * before the button becomes pressable. Trimmed and case-folded — deliberate,
- * not fussy.
+ * The delete dialog every domain page shares. Delete has no undo, so it is an
+ * `AlertDialog` gated on transcription: the reader types `target` before the
+ * delete becomes pressable. Trimmed and case-folded — deliberate, not fussy.
+ * The box and the button share a form, so Enter in the box deletes once the
+ * transcription matches, and does nothing before.
+ */
+export const ConfirmDeleteDialog = ({
+	open,
+	onOpenChange,
+	title,
+	description,
+	target,
+	action,
+	pending,
+	onDelete,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	title: string;
+	description: string;
+	target: string;
+	action: string;
+	pending: boolean;
+	onDelete: () => void;
+}): ReactElement => {
+	const formId = useId();
+	const [typed, setTyped] = useState("");
+	const confirmed = confirmationMatches(typed, target);
+
+	const submit = (event: FormEvent<HTMLFormElement>): void => {
+		event.preventDefault();
+		// The disabled button already refuses Enter; this is the gate itself,
+		// so a submit can never run a delete the button would not.
+		if (confirmed && !pending) onDelete();
+	};
+
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent className="domain-write">
+				<AlertDialogHeader>
+					<AlertDialogTitle>{title}</AlertDialogTitle>
+					<AlertDialogDescription>{description}</AlertDialogDescription>
+				</AlertDialogHeader>
+				{/* Only the box sits in the form; the button joins it by id, so the
+				    dialog's column keeps its own children and spacing. */}
+				<form id={formId} onSubmit={submit}>
+					<Field name="confirmation">
+						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
+						<FieldControl
+							value={typed}
+							disabled={pending}
+							autoComplete="off"
+							spellCheck={false}
+							translate="no"
+							onChange={(event: ChangeEvent<HTMLInputElement>) =>
+								setTyped(event.target.value)
+							}
+						/>
+					</Field>
+				</form>
+				<AlertDialogFooter>
+					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
+						Cancel
+					</AlertDialogClose>
+					<Button
+						type="submit"
+						form={formId}
+						variant="destructive"
+						size="sm"
+						disabled={!confirmed || pending}
+						aria-busy={pending}
+					>
+						{pending ? (
+							<LoaderCircle
+								className="domain-spin"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
+						) : null}
+						{action}
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+};
+
+/**
+ * A customer is confirmed by their email address, or their id when they have
+ * none. Subscriptions and invoices they own stay.
  */
 export const CustomerDeleteDialog = ({
 	customer,
@@ -745,9 +830,6 @@ export const CustomerDeleteDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const remove = useDeleteCustomer(client);
-	const [typed, setTyped] = useState("");
-	const target = deleteConfirmationTarget(customer);
-	const confirmed = confirmationMatches(typed, target);
 
 	const submit = (): void => {
 		remove.mutate(customer.id, {
@@ -763,48 +845,15 @@ export const CustomerDeleteDialog = ({
 	};
 
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write">
-				<AlertDialogHeader>
-					<AlertDialogTitle>Delete this customer?</AlertDialogTitle>
-					<AlertDialogDescription>
-						{`Deleting ${customerName(customer)} marks them deleted on this instance. Subscriptions and invoices they own are not removed.`}
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<Field name="confirmation">
-					<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
-					<FieldControl
-						value={typed}
-						disabled={remove.isPending}
-						autoComplete="off"
-						spellCheck={false}
-						onChange={(event: ChangeEvent<HTMLInputElement>) =>
-							setTyped(event.target.value)
-						}
-					/>
-				</Field>
-				<AlertDialogFooter>
-					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-						Cancel
-					</AlertDialogClose>
-					<Button
-						variant="destructive"
-						size="sm"
-						disabled={!confirmed || remove.isPending}
-						aria-busy={remove.isPending}
-						onClick={submit}
-					>
-						{remove.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
-						Delete customer
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<ConfirmDeleteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Delete this customer?"
+			description={`Deleting ${customerName(customer)} marks them deleted on this instance. Subscriptions and invoices they own are not removed.`}
+			target={deleteConfirmationTarget(customer)}
+			action="Delete customer"
+			pending={remove.isPending}
+			onDelete={submit}
+		/>
 	);
 };
