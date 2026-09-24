@@ -2,7 +2,7 @@ import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 /**
- * The catalog product reads against a real instance.
+ * The catalog product, price and meter reads against a real instance.
  *
  * Products and prices are seeded through `senly.$api` — the SDK's own write
  * path — so every row is exactly what a user's app would write: uuidv7 ids,
@@ -23,13 +23,24 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import { productListQuerySchema } from "../src/lanes/domain/contract";
+import {
+	priceListQuerySchema,
+	productListQuerySchema,
+} from "../src/lanes/domain/contract";
 import type {
+	PriceList,
+	PriceListQueryInput,
 	ProductList,
 	ProductListQueryInput,
 } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
-import { readProductDetail, readProducts } from "../src/lanes/domain/read";
+import {
+	readMeters,
+	readPriceDetail,
+	readPrices,
+	readProductDetail,
+	readProducts,
+} from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
@@ -64,6 +75,7 @@ describe.skipIf(skip !== null)(
 			$api: {
 				products: { create: Callable; delete: Callable };
 				prices: { create: Callable; archive: Callable };
+				meters: { create: Callable };
 			};
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
@@ -72,6 +84,8 @@ describe.skipIf(skip !== null)(
 		const ids: Record<string, string> = {};
 		/** The detail product's prices, by role. */
 		const prices: Record<string, string> = {};
+		/** Seeded meter ids, by role. */
+		const meters: Record<string, string> = {};
 
 		const list = (input: ProductListQueryInput): Promise<ProductList> =>
 			readProducts(ctx, productListQuerySchema.parse(input));
@@ -82,6 +96,25 @@ describe.skipIf(skip !== null)(
 			let cursor: string | undefined;
 			for (let step = 0; step < 10; step += 1) {
 				const page = await list({ ...input, endingBefore: cursor });
+				pages.push(page);
+				if (!page.hasMore) break;
+				cursor = page.data[page.data.length - 1]?.id;
+			}
+			return pages;
+		};
+
+		const priceList = (input: PriceListQueryInput): Promise<PriceList> =>
+			readPrices(ctx, priceListQuerySchema.parse(input));
+
+		const priceIds = (page: PriceList): string[] =>
+			page.data.map((price) => price.id);
+
+		/** Walk every price page newest-first, as the prices pager does. */
+		const walkPrices = async (input: PriceListQueryInput) => {
+			const pages: PriceList[] = [];
+			let cursor: string | undefined;
+			for (let step = 0; step < 10; step += 1) {
+				const page = await priceList({ ...input, endingBefore: cursor });
 				pages.push(page);
 				if (!page.hasMore) break;
 				cursor = page.data[page.data.length - 1]?.id;
@@ -125,13 +158,18 @@ describe.skipIf(skip !== null)(
 				tax: 16,
 				default_price_data: { unit_amount: 1000 },
 			});
-			await create("Pro plan", {});
+			const pro = await create("Pro plan", {});
 			await create("Legacy bundle", { active: false });
 			await create("Travel Kit", {});
 			await create("Kitchen scale", {});
-			// Deleted with no prices: the api refuses to delete a product
-			// that still has active ones.
+			// Deleted with only an inactive price: the api refuses to delete a
+			// product that still has active ones, so the price outlives it.
 			const removed = await create("Removed kit", {});
+			prices.orphan = (
+				await senly.$api.prices.create({
+					body: { product_id: removed, unit_amount: 700, active: false },
+				})
+			).id;
 			await senly.$api.products.delete({ params: { id: removed } });
 
 			const price = (body: Record<string, unknown>) =>
@@ -142,6 +180,66 @@ describe.skipIf(skip !== null)(
 			prices.inactive = (await price({ active: false })).id;
 			prices.archived = (await price({})).id;
 			await senly.$api.prices.archive({ params: { id: prices.archived } });
+
+			meters.active = (
+				await senly.$api.meters.create({
+					body: {
+						name: "API calls",
+						slug: "api_calls",
+						event_name: "api.call",
+						aggregation: "COUNT",
+					},
+				})
+			).id;
+			meters.inactive = (
+				await senly.$api.meters.create({
+					body: {
+						name: "Retired calls",
+						slug: "retired_calls",
+						event_name: "retired.call",
+						aggregation: "COUNT",
+						active: false,
+					},
+				})
+			).id;
+
+			const proPrice = async (body: Record<string, unknown>) =>
+				(await senly.$api.prices.create({ body: { product_id: pro, ...body } }))
+					.id;
+			prices.graduated = await proPrice({
+				pricing_model: "TIERED",
+				usage_aggregation: "SUM",
+			});
+			// Straight into the table: the SDK's tier create inserts no `id`
+			// into a `bigint` key with no default, so it cannot write a row on
+			// Postgres. Inserted unbounded-first, so only the read's own
+			// ordering can answer them sorted.
+			await kit.pool.query(
+				`insert into "price_tiers"
+					("id", "price_id", "up_to", "unit_amount", "flat_amount")
+				values ($2, $1, null, 300, 0), ($3, $1, 100, 400, 1000),
+					($4, $1, 10, 500, 0)`,
+				[prices.graduated.slice("price_".length), 1, 2, 3],
+			);
+			prices.metered = await proPrice({
+				type: "METERED",
+				pricing_model: "PER_UNIT",
+				usage_aggregation: "COUNT",
+				meter_id: meters.active,
+				unit_amount: 5,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			});
+			prices.archivedOne = await proPrice({ unit_amount: 100 });
+			prices.archivedRecurring = await proPrice({
+				type: "RECURRING",
+				unit_amount: 200,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			});
+			for (const id of [prices.archivedOne, prices.archivedRecurring]) {
+				await senly.$api.prices.archive({ params: { id } });
+			}
 		}, 240_000);
 
 		afterAll(async () => {
@@ -316,6 +414,161 @@ describe.skipIf(skip !== null)(
 				readProductDetail(ctx, "prod_00000000-0000-4000-8000-000000000000"),
 			);
 			expect(missing.code).toBe("unknown_product");
+		});
+
+		it("filters prices on status, the default marked", async () => {
+			const starter = ids["Starter kit"] ?? "";
+			const all = await priceList({ product: starter });
+			const defaultId = all.data.find((price) => price.isDefault)?.id;
+
+			expect(defaultId).toEqual(expect.any(String));
+			expect(all.data.filter((price) => price.isDefault)).toHaveLength(1);
+			expect(all.data.map((price) => price.productName)).toEqual([
+				"Starter kit",
+				"Starter kit",
+				"Starter kit",
+			]);
+			// No status is the SDK's own list: every price but the archived.
+			expect(priceIds(all)).toEqual([
+				prices.inactive,
+				prices.active,
+				defaultId,
+			]);
+			expect(
+				priceIds(await priceList({ product: starter, status: "active" })),
+			).toEqual([prices.active, defaultId]);
+			expect(
+				priceIds(await priceList({ product: starter, status: "inactive" })),
+			).toEqual([prices.inactive]);
+
+			const archived = await priceList({
+				product: starter,
+				status: "archived",
+			});
+			expect(priceIds(archived)).toEqual([prices.archived]);
+			expect(archived.data[0]?.archivedAt).toEqual(expect.any(String));
+			expect(archived.data[0]?.productName).toBe("Starter kit");
+			expect(archived.hasMore).toBe(false);
+		});
+
+		it("filters prices on type and model, archived included", async () => {
+			expect(priceIds(await priceList({ type: "METERED" }))).toEqual([
+				prices.metered,
+			]);
+			expect(priceIds(await priceList({ model: "TIERED" }))).toEqual([
+				prices.graduated,
+			]);
+			expect(
+				priceIds(await priceList({ status: "archived", type: "RECURRING" })),
+			).toEqual([prices.archivedRecurring]);
+		});
+
+		it("names each row's own product on a mixed page", async () => {
+			const page = await priceList({ limit: 100 });
+			const nameOf = (id: string | undefined) =>
+				page.data.find((price) => price.id === id)?.productName;
+
+			expect(nameOf(prices.metered)).toBe("Pro plan");
+			expect(nameOf(prices.graduated)).toBe("Pro plan");
+			expect(nameOf(prices.active)).toBe("Starter kit");
+		});
+
+		it("walks archived prices with the list's cursor contract", async () => {
+			const pages = await walkPrices({ status: "archived", limit: 2 });
+
+			expect(pages.map((page) => page.hasMore)).toEqual([true, false]);
+			expect(pages.flatMap(priceIds)).toEqual([
+				prices.archivedRecurring,
+				prices.archivedOne,
+				prices.archived,
+			]);
+			// `startingAfter` is the SDK's: the rows newer than the cursor.
+			const newer = await priceList({
+				status: "archived",
+				startingAfter: prices.archived,
+			});
+			expect(priceIds(newer)).toEqual([
+				prices.archivedRecurring,
+				prices.archivedOne,
+			]);
+		});
+
+		it("details a graduated price with its tiers in order", async () => {
+			const detail = await readPriceDetail(ctx, prices.graduated ?? "");
+
+			expect(detail.price).toMatchObject({
+				id: prices.graduated,
+				model: "TIERED",
+				unitAmount: null,
+				meterId: null,
+				usageAggregation: "SUM",
+				isDefault: false,
+			});
+			expect(detail.tiers).toEqual([
+				{ upTo: 10, unitAmount: 500, flatAmount: 0 },
+				{ upTo: 100, unitAmount: 400, flatAmount: 1000 },
+				{ upTo: null, unitAmount: 300, flatAmount: 0 },
+			]);
+			expect(detail.product?.id).toBe(ids["Pro plan"]);
+			expect(detail.meter).toBeNull();
+			expect(detail.events.map((event) => event.type)).toContain(
+				"price.created",
+			);
+		});
+
+		it("details a metered price with its meter", async () => {
+			const detail = await readPriceDetail(ctx, prices.metered ?? "");
+
+			expect(detail.price).toMatchObject({
+				type: "METERED",
+				unitAmount: 5,
+				billingInterval: "MONTH",
+				meterId: meters.active,
+				usageAggregation: "COUNT",
+				transformQuantity: { divideBy: null, round: null },
+			});
+			expect(detail.tiers).toEqual([]);
+			expect(detail.meter).toEqual({
+				id: meters.active,
+				name: "API calls",
+				slug: "api_calls",
+				eventName: "api.call",
+				aggregation: "COUNT",
+			});
+		});
+
+		it("details an archived price and one whose product is gone", async () => {
+			const archived = await readPriceDetail(ctx, prices.archived ?? "");
+			expect(archived.price.archivedAt).toEqual(expect.any(String));
+			expect(archived.product?.id).toBe(ids["Starter kit"]);
+
+			// The list still shows the orphan, so its row must open a page.
+			const listed = await priceList({ status: "inactive", limit: 100 });
+			expect(priceIds(listed)).toContain(prices.orphan);
+			// A soft-deleted product has no name to show.
+			expect(
+				listed.data.find((price) => price.id === prices.orphan)?.productName,
+			).toBeNull();
+			const orphan = await readPriceDetail(ctx, prices.orphan ?? "");
+			expect(orphan.price.productId).toBe(ids["Removed kit"]);
+			expect(orphan.product).toBeNull();
+		});
+
+		it("rejects a malformed and a missing id as unknown_price", async () => {
+			const malformed = await rejection(() =>
+				readPriceDetail(ctx, "price_nope"),
+			);
+			expect(malformed.code).toBe("unknown_price");
+
+			const missing = await rejection(() =>
+				readPriceDetail(ctx, "price_00000000-0000-4000-8000-000000000000"),
+			);
+			expect(missing.code).toBe("unknown_price");
+		});
+
+		it("lists only the active meters", async () => {
+			const listed = await readMeters(ctx);
+			expect(listed.data.map((meter) => meter.id)).toEqual([meters.active]);
 		});
 	},
 );

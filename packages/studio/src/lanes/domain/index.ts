@@ -24,6 +24,7 @@ import {
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
+	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
@@ -31,6 +32,9 @@ import {
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
 	paymentIntentListQuerySchema,
+	priceIdSchema,
+	priceListQuerySchema,
+	priceUpdateInputSchema,
 	productListQuerySchema,
 	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -49,9 +53,16 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PriceArchived,
+	PriceCreateResult,
+	PriceDetail,
+	PriceList,
+	PriceListQueryInput,
+	PriceSummary,
 	ProductDeleted,
 	ProductDetail,
 	ProductList,
@@ -71,13 +82,18 @@ import {
 	toDomainError,
 } from "./errors";
 import {
+	PRICE_ID_PREFIX,
+	PRODUCT_ID_PREFIX,
 	readCounters,
 	readCustomerDetail,
 	readCustomers,
 	readEventDetail,
 	readEvents,
+	readMeters,
 	readPaymentIntentDetail,
 	readPaymentIntents,
+	readPriceDetail,
+	readPrices,
 	readProductDetail,
 	readProducts,
 	readTransactionDetail,
@@ -89,13 +105,17 @@ import {
 } from "./read";
 import type { DomainContext } from "./read";
 import {
+	archivePrice,
 	createCustomer,
+	createPrice,
 	createProduct,
 	deleteCustomer,
 	deleteProduct,
+	invalidInput,
 	retryWebhookDelivery,
 	setProductActive,
 	updateCustomer,
+	updatePrice,
 	updateProduct,
 } from "./write";
 import type { DomainWriteCallables } from "./write";
@@ -214,6 +234,31 @@ export type DomainLane = {
 	unarchiveProduct(productId: string): Promise<ProductSummary>;
 	/** Rejects with `invalid_input` while the product has an active price. */
 	deleteProduct(productId: string): Promise<ProductDeleted>;
+	/**
+	 * Validates and defaults its own query, like {@link listCustomers}.
+	 * `status: "archived"` lists the prices every other status leaves out.
+	 */
+	listPrices(query: PriceListQueryInput): Promise<PriceList>;
+	/**
+	 * Archived prices included. Rejects with `unknown_price` when the id
+	 * resolves to nothing.
+	 */
+	getPrice(priceId: string): Promise<PriceDetail>;
+	/**
+	 * Runs the create as its sequence of SDK calls. A later step failing is
+	 * not a rejection: the price exists, and the answer says which step did
+	 * not happen.
+	 */
+	createPrice(input: unknown): Promise<PriceCreateResult>;
+	/**
+	 * Changes `active` or `metadata`. Rejects with `unknown_price` when the
+	 * id resolves to nothing.
+	 */
+	updatePrice(priceId: string, input: unknown): Promise<PriceSummary>;
+	/** Final: an archived price can never be reactivated. */
+	archivePrice(priceId: string): Promise<PriceArchived>;
+	/** Every active meter, unpaged, for the usage-based price form's picker. */
+	listMeters(): Promise<MeterList>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -448,7 +493,68 @@ export const createDomainLane = (input: {
 		unarchiveProduct: async (productId) =>
 			setProductActive(callables(), productId, true),
 		deleteProduct: async (productId) => deleteProduct(callables(), productId),
+		listPrices: (query) => {
+			const parsed = priceListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the price query could not be parsed."),
+				);
+			}
+			return run((ctx) => readPrices(ctx, parsed.data));
+		},
+		getPrice: (priceId) => run((ctx) => readPriceDetail(ctx, priceId)),
+		createPrice: async (payload) => createPrice(callables(), payload),
+		updatePrice: async (priceId, payload) => {
+			const api = callables();
+			// Judged before the context read, as every other update judges its
+			// payload before touching the instance: a bad patch is the caller's
+			// fault whether or not the price exists.
+			const parsed = priceUpdateInputSchema.safeParse(payload);
+			if (!parsed.success) throw invalidInput(parsed.error);
+			const defaultPriceId = await run((ctx) =>
+				readDefaultPriceId(ctx, priceId),
+			);
+			return updatePrice(api, priceId, payload, defaultPriceId);
+		},
+		archivePrice: async (priceId) => archivePrice(callables(), priceId),
+		listMeters: () => run((ctx) => readMeters(ctx)),
 	};
+};
+
+/**
+ * The default price id of the product that owns `priceId`, for a price
+ * update's answer: the update callable answers the price row alone, which
+ * cannot say whether its product points at it. Archived prices are read too,
+ * because the api — not this read — rules on what an archived price may
+ * change.
+ */
+const readDefaultPriceId = async (
+	ctx: DomainContext,
+	priceId: string,
+): Promise<string | null> => {
+	// Refused here, not by the adapter: a malformed id would otherwise reach
+	// a uuid comparison and report itself as the instance being down.
+	if (!priceIdSchema.safeParse(priceId).success) {
+		throw new StudioDomainError(
+			"unknown_price",
+			`"${priceId}" is not a price id.`,
+		);
+	}
+	const price = await ctx.internalAdapter.findPriceById(
+		priceId.slice(PRICE_ID_PREFIX.length),
+		{ includeArchived: true },
+	);
+	if (price === null) {
+		throw new StudioDomainError(
+			"unknown_price",
+			`no price "${priceId}" on this instance.`,
+		);
+	}
+	const product = await ctx.internalAdapter.findProductById(
+		price.product_id.slice(PRODUCT_ID_PREFIX.length),
+	);
+	// A soft-deleted product reads as null, and it defaults to nothing.
+	return product?.default_price?.id ?? null;
 };
 
 /** The id placeholder in {@link domainRoutes}' customer detail path. */
@@ -472,6 +578,10 @@ const PRODUCTS_PATH = `${DOMAIN_LANE_BASE}/products`;
 const PRODUCT_DETAIL_PATH = `${PRODUCTS_PATH}/${ID_SEGMENT}`;
 const PRODUCT_ARCHIVE_PATH = `${PRODUCT_DETAIL_PATH}/archive`;
 const PRODUCT_UNARCHIVE_PATH = `${PRODUCT_DETAIL_PATH}/unarchive`;
+const PRICES_PATH = `${DOMAIN_LANE_BASE}/prices`;
+const PRICE_DETAIL_PATH = `${PRICES_PATH}/${ID_SEGMENT}`;
+const PRICE_ARCHIVE_PATH = `${PRICE_DETAIL_PATH}/archive`;
+const METERS_PATH = `${DOMAIN_LANE_BASE}/meters`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -778,6 +888,52 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: PRODUCT_DETAIL_PATH,
 		handle: (url) =>
 			byId(PRODUCTS_PATH, url, "product", (id) => lane.deleteProduct(id)),
+	},
+	{
+		method: "GET",
+		op: "prices.list",
+		path: PRICES_PATH,
+		handle: (url) =>
+			listing(
+				decodePriceListQuery,
+				url,
+				"the price query could not be parsed.",
+				(query) => lane.listPrices(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "prices.get",
+		path: PRICE_DETAIL_PATH,
+		handle: (url) => byId(PRICES_PATH, url, "price", (id) => lane.getPrice(id)),
+	},
+	{
+		method: "POST",
+		op: "prices.create",
+		path: PRICES_PATH,
+		// 201 for both answers: a `partial` create still made the price, and
+		// a status that said otherwise would invite a retry that duplicates it.
+		handle: (_url, body) => answer(() => lane.createPrice(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "prices.update",
+		path: PRICE_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(PRICES_PATH, url, "price", (id) => lane.updatePrice(id, body)),
+	},
+	{
+		method: "POST",
+		op: "prices.archive",
+		path: PRICE_ARCHIVE_PATH,
+		handle: (url) =>
+			byId(PRICES_PATH, url, "price", (id) => lane.archivePrice(id), "archive"),
+	},
+	{
+		method: "GET",
+		op: "meters.list",
+		path: METERS_PATH,
+		handle: () => answer(() => lane.listMeters()),
 	},
 ];
 

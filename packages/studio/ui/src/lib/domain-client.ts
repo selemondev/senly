@@ -14,13 +14,20 @@ import {
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
+	encodePriceListQuery,
 	encodeProductListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	eventDetailSchema,
 	eventListSchema,
+	meterListSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
+	priceArchivedSchema,
+	priceCreateResultSchema,
+	priceDetailSchema,
+	priceListSchema,
+	priceSummarySchema,
 	productDeletedSchema,
 	productDetailSchema,
 	productListSchema,
@@ -47,9 +54,18 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PriceArchived,
+	PriceCreateInputDraft,
+	PriceCreateResult,
+	PriceDetail,
+	PriceList,
+	PriceListQueryInput,
+	PriceSummary,
+	PriceUpdateInput,
 	ProductCreateInput,
 	ProductDeleted,
 	ProductDetail,
@@ -173,6 +189,28 @@ export type DomainClient = {
 	/** Reactivates the product alone; its prices stay as they are. */
 	unarchiveProduct(id: string, signal?: AbortSignal): Promise<ProductSummary>;
 	deleteProduct(id: string, signal?: AbortSignal): Promise<ProductDeleted>;
+	listPrices(
+		query: PriceListQueryInput,
+		signal?: AbortSignal,
+	): Promise<PriceList>;
+	getPrice(id: string, signal?: AbortSignal): Promise<PriceDetail>;
+	/**
+	 * Answers `partial` when the price exists but a later step of the lane's
+	 * create sequence failed; both variants are a 201, never a rejection.
+	 */
+	createPrice(
+		input: PriceCreateInputDraft,
+		signal?: AbortSignal,
+	): Promise<PriceCreateResult>;
+	updatePrice(
+		id: string,
+		patch: PriceUpdateInput,
+		signal?: AbortSignal,
+	): Promise<PriceSummary>;
+	/** Final: an archived price can never be reactivated. */
+	archivePrice(id: string, signal?: AbortSignal): Promise<PriceArchived>;
+	/** Every active meter at once, for the usage-based price's picker. */
+	listMeters(signal?: AbortSignal): Promise<MeterList>;
 };
 
 export const createDomainClient = (
@@ -442,5 +480,42 @@ export const createDomainClient = (
 				signal,
 				{ method: "DELETE" },
 			),
+		listPrices: (query, signal) => {
+			const encoded = encodePriceListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/prices${encoded === "" ? "" : `?${encoded}`}`,
+				priceListSchema,
+				signal,
+			);
+		},
+		getPrice: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/prices/${encodeURIComponent(id)}`,
+				priceDetailSchema,
+				signal,
+			),
+		createPrice: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/prices`, priceCreateResultSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updatePrice: (id, patch, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/prices/${encodeURIComponent(id)}`,
+				priceSummarySchema,
+				signal,
+				{ method: "PUT", body: patch },
+			),
+		// An action path rather than a DELETE: the lane journals it under the
+		// op the user meant, and the price keeps its page once archived.
+		archivePrice: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/prices/${encodeURIComponent(id)}/archive`,
+				priceArchivedSchema,
+				signal,
+				{ method: "POST" },
+			),
+		listMeters: (signal) =>
+			request(`${DOMAIN_LANE_BASE}/meters`, meterListSchema, signal),
 	};
 };

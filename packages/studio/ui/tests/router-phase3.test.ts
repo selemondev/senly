@@ -75,3 +75,24 @@ describe("phase 4 products wiring", () => {
 		});
 	});
 });
+
+describe("phase 4 prices wiring", () => {
+	it("makes the Prices item a live link", () => {
+		const prices = itemById("prices");
+		expect(prices.to).toBe("/prices");
+		expect(prices.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(prices);
+	});
+
+	it("lights the Prices row while a price is open", () => {
+		expect(activeNavTo("/prices")).toBe("/prices");
+		expect(activeNavTo("/prices/price_40010000")).toBe("/prices");
+	});
+
+	it("sends a customer's related price to its own page", () => {
+		expect(relatedTarget("prices", "price_1")).toEqual({
+			kind: "route",
+			to: "/prices/$id",
+		});
+	});
+});
