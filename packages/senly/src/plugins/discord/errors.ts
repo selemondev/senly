@@ -1,11 +1,6 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/**
- * Discord plugin error contract. Mirrors `better-auth/errors.ts`: each entry
- * becomes a typed factory producing a plugin-scoped `SenlyPluginError` that the
- * API layer normalizes into a `plugin_error` response. Messages never carry
- * tokens or user PII.
- */
+/** Discord plugin error contract. Messages never carry tokens or user PII. */
 export const discordErrors = defineSenlyErrors("discord", {
 	portalTokenInvalid: {
 		code: "DISCORD_PORTAL_TOKEN_INVALID",

@@ -1,18 +1,11 @@
 /**
- * Injectable HTTP client for the Discord REST API (v10).
+ * Injectable HTTP client for the Discord REST API (v10). The transport is a
+ * plain `fetch` because Discord needs a per-call `Authorization` (Bearer user
+ * token vs Bot token), form-encoded token exchange and raw status codes (201
+ * added vs 204 already a member).
  *
- * Mirrors `core/providers/daraja/client.ts`: a factory that returns a bag of
- * async methods and takes an injectable transport so tests drive every branch
- * (201 vs 204 on member-add, non-2xx error bodies) without touching the network.
- * The daraja client layers over the shared better-fetch `$fetch`, but Discord
- * needs three things that fixed transport cannot express — a per-call
- * `Authorization` that alternates between `Bearer <user token>` and
- * `Bot <bot token>`, form-encoded token exchange, and raw status-code semantics
- * (201 "added" vs 204 "already a member") — so the transport here is a plain
- * injectable `fetch`, defaulting to the platform `fetch`.
- *
- * SECURITY: OAuth tokens and the bot token flow through this module but are
- * NEVER logged. Errors surface Discord's status + (token-free) error body only.
+ * SECURITY: tokens are never logged; errors carry only Discord's status and
+ * token-free error body.
  */
 import { discordErrors } from "./errors";
 import type {

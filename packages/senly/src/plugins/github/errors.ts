@@ -1,11 +1,6 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/**
- * GitHub plugin error contract. Mirrors `discord/errors.ts`: each entry becomes
- * a typed factory producing a plugin-scoped `SenlyPluginError` that the API
- * layer normalizes into a `plugin_error` response. Messages never carry tokens
- * or user PII.
- */
+/** GitHub plugin error contract. Messages never carry tokens or user PII. */
 export const githubErrors = defineSenlyErrors("github", {
 	portalTokenInvalid: {
 		code: "GITHUB_PORTAL_TOKEN_INVALID",
