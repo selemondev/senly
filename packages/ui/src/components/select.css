@@ -151,7 +151,6 @@
 	}
 }
 
-/* Selected: raised background, weight 500. */
 :where(.senly-select__item[data-selected]) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 	font-weight: 500;

@@ -1,11 +1,7 @@
 /**
- * Long-lived container lifecycle for the Studio fixture.
- *
- * The Senly test harnesses (`packages/senly/tests/support/pg-harness.ts`,
- * `redis-harness.ts`) spin up throwaway containers on random ports and delete
- * them per suite. The fixture wants the opposite lifecycle from the same
- * shape: two named containers on fixed, deliberately non-default host ports,
- * with the Postgres data in a named volume so seeded rows survive `down`/`up`.
+ * Long-lived fixture containers, unlike the per-suite test harnesses: fixed
+ * non-default host ports, and a named Postgres volume so seeded rows survive
+ * `down`/`up`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 

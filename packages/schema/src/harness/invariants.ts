@@ -144,8 +144,8 @@ const allExpressions = (
 
 /**
  * Every identifier the generators DERIVE rather than read, with the target
- * whose truncation rule applies. Mirrors `triggers.ts:67-72`, `sql.ts:410,
- * 504, 508` and `table.ts:186-192`.
+ * whose truncation rule applies. Mirrors the names `triggers.ts`, `sql.ts` and
+ * `table.ts` derive.
  */
 export interface DerivedName {
 	name: string;

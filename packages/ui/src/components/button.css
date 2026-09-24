@@ -69,7 +69,6 @@
 	height: 1rem;
 }
 
-/* Primary fill: brand fill, white ink, raised. */
 :where(.senly-button--default) {
 	border-color: var(--senly-color-primary-border, #bc4100);
 	background-color: var(--senly-color-primary, #d14800);
@@ -223,10 +222,8 @@
 
 /*
  * A box-centred icon hangs lower past the baseline than it rises past the
- * cap height, so it reads as sitting below its text. Measured against the
- * label's capitals, a 0.75px lift centres the spread of that error on zero;
- * the icon reads as sitting on the text's line. Icon-only buttons stay
- * geometrically centred.
+ * cap height, so a 0.75px lift makes it sit on the text's line. Icon-only
+ * buttons stay geometrically centred.
  */
 :where(.senly-button:not([class*="--size-icon"]) [data-icon]) {
 	translate: 0 -0.75px;

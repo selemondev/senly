@@ -5,8 +5,8 @@
  * here rather than by pre-processing the generator's output, because the
  * generator's output is the thing under test:
  *
- *  - the trigger artifact is emitted inside a `DELIMITER $$` region
- *    (`triggers.ts:256`). `DELIMITER` is a client directive, not SQL, so the
+ *  - the trigger artifact is emitted inside a `DELIMITER $$` region.
+ *    `DELIMITER` is a client directive, not SQL, so the
  *    applier interprets it exactly as the `mysql` CLI would rather than sending
  *    it to the server;
  *  - MySQL has no transactional DDL, so a prefix application really does leave
