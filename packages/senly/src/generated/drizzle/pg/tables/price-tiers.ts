@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash price_tiers: sha256:810f9ad25a812972 */
+/* source-hash price_tiers: sha256:e29943b9a8a4c3e1 */
 
 import { sql } from "drizzle-orm";
 import {
