@@ -22,12 +22,14 @@ import {
 	customerListQuerySchema,
 	decodeCustomerListQuery,
 	decodeDeliveryListQuery,
+	decodeDiscountListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
+	discountListQuerySchema,
 	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
@@ -48,6 +50,11 @@ import type {
 	DeliveryList,
 	DeliveryListQueryInput,
 	DeliverySummary,
+	DiscountDeleted,
+	DiscountDetail,
+	DiscountList,
+	DiscountListQueryInput,
+	DiscountSummary,
 	DomainOp,
 	DomainOverview,
 	EventDetail,
@@ -86,6 +93,8 @@ import {
 	PRODUCT_ID_PREFIX,
 	readCounters,
 	readCustomerDetail,
+	readDiscountDetail,
+	readDiscounts,
 	readCustomers,
 	readEventDetail,
 	readEvents,
@@ -106,13 +115,16 @@ import {
 import type { DomainContext } from "./read";
 import {
 	archivePrice,
+	createDiscount,
 	createCustomer,
 	createPrice,
 	createProduct,
+	deleteDiscount,
 	deleteCustomer,
 	deleteProduct,
 	invalidInput,
 	retryWebhookDelivery,
+	updateDiscount,
 	setProductActive,
 	updateCustomer,
 	updatePrice,
@@ -259,6 +271,23 @@ export type DomainLane = {
 	archivePrice(priceId: string): Promise<PriceArchived>;
 	/** Every active meter, unpaged, for the usage-based price form's picker. */
 	listMeters(): Promise<MeterList>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listDiscounts(query: DiscountListQueryInput): Promise<DiscountList>;
+	/** Rejects with `unknown_discount` when the id resolves to nothing. */
+	getDiscount(discountId: string): Promise<DiscountDetail>;
+	/**
+	 * Validates the payload against the SDK's own create schema, then runs
+	 * `POST /discounts` with the targets the payload names.
+	 */
+	createDiscount(input: unknown): Promise<DiscountSummary>;
+	/**
+	 * Changes the name, description, `active` or metadata: the code and its
+	 * terms are fixed once it can be redeemed. Rejects with
+	 * `unknown_discount` when the id resolves to nothing.
+	 */
+	updateDiscount(discountId: string, input: unknown): Promise<DiscountSummary>;
+	/** Rejects with `unknown_discount` when the id resolves to nothing. */
+	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -328,7 +357,10 @@ export const createDomainLane = (input: {
 	 * failing the boot of a connector whose reads are all fine.
 	 */
 	api: DomainWriteCallables | null;
-	/** The lane's clock, for the overview's 24h window. Defaults to `Date`. */
+	/**
+	 * The lane's clock, for the overview's 24h window and a discount's state.
+	 * Defaults to `Date`.
+	 */
 	now?: (() => Date) | undefined;
 }): DomainLane => {
 	// Fold the rejection into a value the moment the lane is built: an app that
@@ -518,6 +550,23 @@ export const createDomainLane = (input: {
 		},
 		archivePrice: async (priceId) => archivePrice(callables(), priceId),
 		listMeters: () => run((ctx) => readMeters(ctx)),
+		listDiscounts: (query) => {
+			const parsed = discountListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the discount query could not be parsed."),
+				);
+			}
+			return run((ctx) => readDiscounts(ctx, parsed.data, now()));
+		},
+		getDiscount: (discountId) =>
+			run((ctx) => readDiscountDetail(ctx, discountId, now())),
+		createDiscount: async (payload) =>
+			createDiscount(callables(), payload, now()),
+		updateDiscount: async (discountId, payload) =>
+			updateDiscount(callables(), discountId, payload, now()),
+		deleteDiscount: async (discountId) =>
+			deleteDiscount(callables(), discountId),
 	};
 };
 
@@ -582,6 +631,8 @@ const PRICES_PATH = `${DOMAIN_LANE_BASE}/prices`;
 const PRICE_DETAIL_PATH = `${PRICES_PATH}/${ID_SEGMENT}`;
 const PRICE_ARCHIVE_PATH = `${PRICE_DETAIL_PATH}/archive`;
 const METERS_PATH = `${DOMAIN_LANE_BASE}/meters`;
+const DISCOUNTS_PATH = `${DOMAIN_LANE_BASE}/discounts`;
+const DISCOUNT_DETAIL_PATH = `${DISCOUNTS_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -934,6 +985,51 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "meters.list",
 		path: METERS_PATH,
 		handle: () => answer(() => lane.listMeters()),
+	},
+	{
+		method: "GET",
+		op: "discounts.list",
+		path: DISCOUNTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeDiscountListQuery,
+				url,
+				"the discount query could not be parsed.",
+				(query) => lane.listDiscounts(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "discounts.get",
+		path: DISCOUNT_DETAIL_PATH,
+		handle: (url) =>
+			byId(DISCOUNTS_PATH, url, "discount", (id) => lane.getDiscount(id)),
+	},
+	{
+		method: "POST",
+		op: "discounts.create",
+		path: DISCOUNTS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /discounts`
+		// answers.
+		handle: (_url, body) => answer(() => lane.createDiscount(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "discounts.update",
+		path: DISCOUNT_DETAIL_PATH,
+		// PUT like every sibling update, whatever verb the api's own route
+		// takes: the callable carries that, so studio's urls stay uniform.
+		handle: (url, body) =>
+			byId(DISCOUNTS_PATH, url, "discount", (id) =>
+				lane.updateDiscount(id, body),
+			),
+	},
+	{
+		method: "DELETE",
+		op: "discounts.delete",
+		path: DISCOUNT_DETAIL_PATH,
+		handle: (url) =>
+			byId(DISCOUNTS_PATH, url, "discount", (id) => lane.deleteDiscount(id)),
 	},
 ];
 
