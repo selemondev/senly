@@ -2,27 +2,11 @@ import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Signed callback URL token — defense-in-depth ON TOP of the Safaricom IP
- * allowlist (not instead of it). Each STK push embeds an unguessable token in
- * its CallBackURL; the callback route re-derives and verifies it, so a request
- * that cleared the IP allowlist but did NOT arrive at a URL we signed is
- * rejected. This raises the bar beyond source IP alone (an attacker also needs
- * a URL bearing a valid signature).
- *
- * The token is a keyed HMAC of the payment-intent id, so it needs no storage and
- * no schema change: `token = intentId . HMAC(secret, intentId)`. It is
- * self-validating — the route recomputes the HMAC from the id carried in the
- * token and compares in constant time. It contains only url/path-safe
- * characters and no Daraja-banned substrings (mpesa/safaricom/sql/exe/cmd/
- * query), so it is safe as a callback-URL path segment or query param.
- *
- * PER-INTENT BINDING: the route not only verifies the token is one WE signed, it
- * also cross-checks that the intent the token attests to matches the intent named
- * by the callback body. The body carries a CheckoutRequestID (the intent's
- * provider_transaction_id); the route resolves that to the intent's id and requires
- * it to equal the token's embedded id. This closes cross-intent replay: a valid
- * token minted for intent A cannot authorize a forged STK callback that names
- * intent B, because A's id will not match B's.
+ * Signed callback URL token: defense-in-depth on top of the Safaricom IP
+ * allowlist, not instead of it. `token = intentId . HMAC(secret, intentId)`
+ * needs no storage and avoids Daraja-banned substrings (mpesa/safaricom/sql/
+ * exe/cmd/query). The route also requires the token's intent to match the one
+ * the body's CheckoutRequestID names, which closes cross-intent replay.
  */
 
 const SEPARATOR = ".";
@@ -61,20 +45,10 @@ export const verifyCallbackToken = (
 };
 
 /**
- * The secret both sides use for the callback token. It MUST be identical at the
- * sign site (the STK-push worker, which has no access to `options`) and the
- * verify site (the callback route), so it is resolved from a single dedicated
- * environment variable read directly from `process.env` (the worker cannot reach
- * `options`).
- *
- * DELIBERATELY OFF BY DEFAULT and gated on its OWN variable (not the shared
- * webhook secret): the token travels as a `?t=` query param on the CallBackURL,
- * and whether Daraja preserves query params on delivery can only be confirmed
- * against the live gateway. An operator enables the layer by setting
- * `DARAJA_CALLBACK_TOKEN_SECRET` after validating that a real callback still
- * carries the token — so turning it on can never silently break existing STK
- * callbacks. Empty (the default) → the layer is inactive and the IP allowlist
- * stands alone.
+ * Read from `process.env` because the signing STK-push worker cannot reach
+ * `options`. Off by default, on its own variable: the token travels as a `?t=`
+ * query param and only the live gateway can confirm Daraja preserves it, so
+ * operators set `DARAJA_CALLBACK_TOKEN_SECRET` after validating a real callback.
  */
 export const getCallbackTokenSecret = (): string =>
 	process.env.DARAJA_CALLBACK_TOKEN_SECRET?.trim() ?? "";
@@ -119,18 +93,10 @@ export const extractStkCheckoutRequestId = (body: unknown): string | null => {
 };
 
 /**
- * Decide whether a Daraja callback must be rejected for a bad token. Returns a
- * reason string to reject, or null to allow. The check is:
- *  - inactive when no secret is configured (opt-in),
- *  - scoped to STK callbacks only — the route is shared with
- *    transaction-status/reversal/c2b results that never carry a token, so those
- *    must pass through untouched, and
- *  - PER-INTENT BOUND: the token must both verify AND attest to `expectedIntentId`
- *    (the id the caller resolved from the body's CheckoutRequestID). A token valid
- *    for a different intent — or a body whose intent cannot be resolved — is
- *    rejected, defeating cross-intent replay.
- * Kept pure (token + expected intent resolved by the caller) so it is trivially
- * testable.
+ * Returns a rejection reason, or null to allow. Inactive without a secret, and
+ * scoped to STK callbacks because the shared route also carries tokenless
+ * transaction-status, reversal and C2B results. The token must verify and
+ * attest to `expectedIntentId`, defeating cross-intent replay.
  */
 // STRUCTURAL: the token check runs on the raw posted body before decoding, on a
 // route shared with transaction-status, reversal and C2B results that must pass

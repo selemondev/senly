@@ -67,32 +67,8 @@ type UserInputContext = Partial<
 >;
 
 /**
- * Wraps endpoint definitions with PaymentContext injection
- * and error handling. This is the glue between the endpoint
- * tree and the runtime context.
- *
- * Endpoints already define their own middleware via `use`:
- *   use: [versionMiddleware, requestIdMiddleware, rateLimiter.create]
- *
- * This function provides:
- * - PaymentContext (internalAdapter, redis, services, logger)
- * - Error handling (ApiError → proper response, debug stacks)
- * - Response formatting (JSON, raw Response, headers)
- * - Request state isolation per call
- *
- * ```ts
- * const endpoints = createEndpoints(rateLimiters);
- * const api = toPaymentEndpoints(endpoints, PaymentContext);
- *
- * // HTTP handler
- * app.use("/v1", toNodeHandler(api));
- *
- * // Programmatic
- * const customer = await api.customers.create({
- *   body: { name: "Acme", email: "billing@acme.com" },
- *   asResponse: false,
- * });
- * ```
+ * Wraps an endpoint tree with PaymentContext injection, ApiError handling,
+ * response formatting and per-call request-state isolation.
  */
 export const toPaymentEndpoints = <E extends EndpointTree>(
 	endpoints: E,
@@ -129,7 +105,7 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 				};
 
 				return runWithEndpointContext(internalContext, async () => {
-					// Execute endpoint (middleware runs via better-call's `use` chain)
+					// Middleware runs via better-call's `use` chain.
 					internalContext.asResponse = false;
 					internalContext.returnHeaders = true;
 					internalContext.returnStatus = true;
@@ -151,17 +127,14 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 						status: number;
 					};
 
-					// Raw Response — return directly
 					if (result instanceof Response) {
 						return result;
 					}
 
-					// Throw ApiError if caller doesn't want raw response
 					if (isAPIErrorWithHeaders(result.response) && !context?.asResponse) {
 						throw result.response;
 					}
 
-					// Format based on caller preferences
 					if (context?.asResponse) {
 						return toResponse(result.response, {
 							headers: result.headers,
@@ -195,7 +168,6 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 				});
 			};
 
-			// Ensure request state isolation
 			if (await hasRequestState()) {
 				return run();
 			}

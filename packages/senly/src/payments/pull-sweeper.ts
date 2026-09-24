@@ -4,16 +4,10 @@ import type {
 } from "@/core/providers/daraja/types";
 
 /**
- * Inbound-C2B recovery sweep: page through the last 48h of pulled transactions
- * and feed each through the idempotent capture path, so a C2B confirmation that
- * Safaricom discarded (e.g. our endpoint 5xx'd) is still settled. Convergence
- * with a later live callback is guaranteed by the receipt/TransID dedup (see
- * `daraja-c2b.test.ts` "Pull Transactions recovery convergence").
- *
- * The pagination is offset-based (row offset, not page number): keep advancing
- * until a page returns empty (ResponseCode 1001) or fewer rows than a full page.
- * A per-transaction recovery error is counted and skipped — one bad row must
- * never abort the sweep.
+ * Inbound-C2B recovery: pages through the last 48h of pulled transactions and feeds
+ * each through the idempotent capture path, so a discarded C2B confirmation still
+ * settles; receipt/TransID dedup converges it with any later live callback. A
+ * failing row is counted and skipped, never aborting the sweep.
  */
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
 
@@ -63,12 +57,8 @@ export const sweepPulledTransactions = async (
 		summary.pages++;
 
 		if (result.total_returned === 0) {
-			// No rows returned. A genuinely exhausted window returns ResponseCode 1001;
-			// zero rows with any other code means the provider returned an error page —
-			// surface it instead of reporting a clean, complete run. (A page that DID
-			// return rows but had them all dropped by parsing is not treated as empty:
-			// total_returned stays > 0, so the sweep advances past it rather than
-			// stopping short of later pages.)
+			// Zero rows with any code but 1001 is an error page, not an exhausted window:
+			// surface it instead of reporting a clean run.
 			if (result.response_code !== "1001") {
 				deps.logger?.warn(
 					"Pull sweep: stopped on an empty page with a non-1001 response code (possible provider error)",
@@ -97,11 +87,9 @@ export const sweepPulledTransactions = async (
 			}
 		}
 
-		// A short page is the last page; stop before an extra empty round-trip. Key
-		// off the RAW provider row count, not the surviving parsed rows — a full page
-		// with even one dropped/malformed row would otherwise look short and silently
-		// skip every remaining page. The offset advances by the raw count for the same
-		// reason: advancing by survivors would re-fetch (and re-drop) the same rows.
+		// Key off the RAW row count, not parsed survivors: a full page with one dropped
+		// row would look short and skip the remaining pages. The offset advances by the
+		// raw count for the same reason.
 		if (deps.pageSize != null && result.total_returned < deps.pageSize) {
 			break;
 		}

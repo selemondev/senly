@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: agent_quotes
- *
- * Source of truth for `agentQuoteSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	check,
 	column,

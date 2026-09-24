@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: webhook_deliveries
- *
- * Source of truth for `webhookDeliverySchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

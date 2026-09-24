@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: webhook_endpoints
- *
- * Source of truth for `webHookEndpointSchema` at the pre-production 2026-08-27 baseline.
- */
 import { check, column, defineTable, index, unique } from "@senly/schema";
 
 export const webHookEndpointSchema = defineTable(

@@ -225,10 +225,8 @@ const canonicalRelations = (
 };
 
 /**
- * Preserve legacy validators and relation names where they exist, but take the
- * model, field, key, index, and uniqueness structure from the canonical table
- * registry. New tables receive complete mapping metadata without duplicating
- * their schema declarations in get-tables.ts.
+ * Takes model, field, key, index, and uniqueness structure from the canonical
+ * table registry, keeping legacy validators and relation names where they exist.
  */
 export const mergeCanonicalTableMetadata = (
 	legacySchema: SenlyDBSchema,

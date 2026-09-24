@@ -69,9 +69,7 @@ export const buildCheckoutSessionUrl = (
 
 const INVOICE_PAYMENT_PATH_PREFIX = "/pay";
 
-// Hosted invoice-payment page (workstream 3) lives at `/pay/:token`. The token
-// is the invoice's `payment_token` capability minted at finalize; this builds
-// the customer-facing link that arrears emails point at.
+// Hosted invoice-payment page at `/pay/:token`, linked from arrears emails.
 export const buildInvoicePaymentPath = (token: string): string =>
 	`${INVOICE_PAYMENT_PATH_PREFIX}/${token}`;
 
@@ -83,20 +81,11 @@ export const buildInvoicePaymentUrl = (
 
 const BENEFIT_PORTAL_PATH_PREFIX = "/benefits";
 
-// Hosted customer benefit portal lives at `/benefits/:token`. The token is the
-// per-customer stateless portal capability (see
-// `core/benefits/benefit-portal-token.ts`); this builds the magic link emailed
-// to the customer when their benefits are first granted.
+// Hosted benefit portal at `/benefits/:token`, emailed as a magic link on first grant.
 export const buildBenefitPortalPath = (token: string): string =>
 	`${BENEFIT_PORTAL_PATH_PREFIX}/${token}`;
 
-// The portal PAGE is served at the site ORIGIN (`https://host/benefits/:token`),
-// NOT under the API base path. `baseUrl` here is the instance base URL, which
-// includes the API mount (e.g. `https://host/api/billing`); we must strip that
-// path and use the origin only — otherwise the emailed link would point at
-// `/api/billing/benefits/:token`, which is neither the page nor a real API
-// route. This mirrors the OAuth callback's return URL (`new URL(baseURL).origin`
-// + `/benefits/:token`), so both entry points resolve to the same page.
-// `normalizeCheckoutBaseUrl` still validates the URL and throws on a bad one.
+// The portal page is served at the site ORIGIN, not under the API mount carried
+// in `baseUrl`; this matches the OAuth callback's return URL.
 export const buildBenefitPortalUrl = (baseUrl: string, token: string): string =>
 	`${new URL(normalizeCheckoutBaseUrl(baseUrl)).origin}${buildBenefitPortalPath(token)}`;

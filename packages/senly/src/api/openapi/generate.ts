@@ -1,16 +1,8 @@
 /**
- * Senly's own OpenAPI 3.1 document generator.
- *
- * better-call ships a `generator()` (`dist/openapi.mjs`) that Senly cannot use
- * for documentation: it keeps a module-level `paths` accumulator shared across
- * calls, only emits GET and POST (dropping every PUT/PATCH/DELETE endpoint),
- * overwrites `paths[path]` so two methods on one path collide, reads
- * `operationId` only from `metadata.openapi`, always emits an empty
- * `components.schemas`, hardcodes `info.title`, and leaves rou3 `:id` path
- * syntax in the document. Every rule below is a fix for one of those defects.
- *
- * The generator is a pure function of its inputs — no module-level mutable
- * state — so two consecutive calls with the same context deep-equal.
+ * Senly's own OpenAPI 3.1 document generator. better-call's `generator()` can't
+ * be used: it shares a module-level `paths` accumulator, emits only GET and
+ * POST, collides methods on one path, and leaves rou3 `:id` syntax in the
+ * document. This one is pure: two calls with the same context deep-equal.
  */
 
 import { SenlyError } from "@senly/errors";
@@ -516,18 +508,10 @@ const dropComputedDefaults = (node: unknown): unknown => {
 };
 
 /**
- * Converts a Zod schema to the JSON Schema the document carries, without any
- * default that a reader cannot rely on.
- *
- * zod keeps `.default()` behind a getter that CALLS a function default while
- * converting, and the function itself is closed over and unreachable — so a
- * computed default can only be recognized from what two reads give back. An
- * unstable value, or a `Date` (a wall-clock reading, whose two reads can land
- * in the same millisecond), is not a documentable constant:
- * `z.coerce.date().default(() => new Date())` would otherwise stamp the moment
- * of generation into the document and break this generator's "two consecutive
- * builds deep-equal" contract. A literal default — `.default(10)`,
- * `.default({})` — is stable and is kept.
+ * Converts a Zod schema to JSON Schema, dropping computed defaults. zod calls a
+ * function default while converting, so a default that differs across two
+ * reads or is a `Date` is removed; `.default(() => new Date())` would otherwise
+ * stamp generation time into the document. Literal defaults are kept.
  */
 const toJsonSchema = (
 	schema: z.ZodType,
@@ -559,14 +543,8 @@ const toJsonSchema = (
 };
 
 /**
- * `getSchema` throws for a deprecated version and for a schema the requested
- * version's module does not export. Neither is a reason to turn the whole
- * document into a 500: a component left unresolved is named by the
- * dangling-`$ref` check, and a request schema a version does not carry simply
- * documents no body.
- *
- * Exported for the test that pins the guard — `getSchema` throwing while this
- * returns `null` is the whole behaviour.
+ * `getSchema` throws for a deprecated version or a missing export; neither
+ * should turn the document into a 500, so this returns `null` instead.
  */
 export const readVersionedSchema = (
 	version: ApiVersion,
@@ -635,16 +613,9 @@ const componentNameForRequestSchema = (schemaName: string): string | null => {
 };
 
 /**
- * Synthesizes the request body an endpoint documents from the Zod schema it
- * validates bodies against, so an endpoint that never hand-wrote
- * `metadata.openapi.requestBody` still renders a body and a usable playground.
- *
- * `buildRuntimeEndpointOptions` swaps a registered body schema for `z.any()`
- * (the version middleware validates instead) and records the export name, so
- * the name is resolved through the version registry: the body documented for
- * version X is the schema version X registered, not whatever the current
- * module exports. Route-local schemas are not registered, are therefore still
- * on `options.body`, and convert inline.
+ * Synthesizes an endpoint's request body from the Zod schema it validates.
+ * Registered schemas are erased to `z.any()` at runtime and resolved by export
+ * name for the requested version; route-local schemas convert inline.
  */
 const buildRequestBody = (
 	version: ApiVersion,
@@ -826,15 +797,9 @@ const resolveServerUrl = <Options extends SenlyOptions>(
 type ApiVersionSummary = { deprecated: boolean };
 
 /**
- * The versions a document consumer (the reference's version selector) may
- * choose from. Deprecated versions are excluded because `getSchema` refuses
- * them, so offering one would hand the caller a choice the generator cannot
- * build; `current` follows the same filter rather than naming a version that
- * is not on the list.
- *
- * `registry` exists so the deprecated branch is reachable from a test: the
- * real registry is a compile-time constant with no registration API, so a
- * snapshot is the only alternative to mutating module state.
+ * The versions a document consumer may choose from. Deprecated versions are
+ * excluded because `getSchema` refuses them. `registry` is injectable so tests
+ * can reach the deprecated branch.
  */
 export const listApiVersions = (
 	registry: Record<string, ApiVersionSummary> = API_VERSIONS,

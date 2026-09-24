@@ -1,26 +1,10 @@
 /**
  * Public, token-authenticated customer benefit portal backing the hosted
- * `/benefits/:token` page.
+ * `/benefits/:token` page. The per-customer portal token, a stateless HMAC of
+ * the customer id, is the bearer capability, so nothing is stored at rest.
  *
- * These routes are deliberately unauthenticated, mirroring `routes/pay`: the
- * per-customer portal token minted at first grant IS the bearer capability. The
- * token is a stateless HMAC of the customer id (see
- * `core/benefits/benefit-portal-token.ts`), so nothing is stored at rest — a DB
- * dump reveals no live portal links.
- *
- * PATH NOTE: the API lives under `/benefits/portal/:token` rather than the
- * originally-sketched `/benefits/:token`. The latter is structurally impossible:
- * the authenticated merchant route `GET /benefits/:id` occupies the same single-
- * segment slot, so `/benefits/:token` would be shadowed by it (the router matches
- * the first-registered route and drops the portal handler entirely). The static
- * `portal` segment disambiguates cleanly — benefit ids are `ben_…`-prefixed and
- * can never collide with the literal `portal`. The customer-facing WEB page can
- * still live at `/benefits/:token`; only the API path carries the disambiguator.
- *
- * The portal exposes only the token-bearer customer's OWN entitlements and no
- * PII beyond their own id/email. Files are the only downloadable surface, and
- * only through the second endpoint, which re-checks entitlement and returns a
- * short-lived signed URL — the bytes never transit Senly.
+ * The API lives under `/benefits/portal/:token` because the merchant route
+ * `GET /benefits/:id` would otherwise shadow it.
  */
 
 import { ApiError } from "@senly/errors";
@@ -295,11 +279,8 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// Does the token-bearer customer hold a GRANTED grant for this benefit? The
-// portal summary only lists GRANTED grants, but the download endpoint is hit
-// directly by fileId, so we re-check entitlement here (defense in depth): a
-// customer may only download a file whose benefit they are currently entitled
-// to.
+// The download endpoint is hit directly by fileId, so re-check that the
+// customer holds a GRANTED grant for this benefit.
 const customerIsEntitledToBenefit = (
 	grants: BenefitGrantResponse[],
 	benefitId: string,

@@ -13,11 +13,7 @@ export class LedgerGroupInvalidError extends ApiError {
 	}
 }
 
-/**
- * Raised when the sum of DEBIT leg amounts does not equal the sum of CREDIT leg
- * amounts. The double-entry invariant — debits equal credits per
- * entry_group_id — is enforced here, before any row is written.
- */
+/** Raised when a group's DEBIT and CREDIT totals differ. */
 export class LedgerGroupUnbalancedError extends ApiError {
 	constructor(message: string, context?: Record<string, unknown>) {
 		super(message, "LEDGER_GROUP_UNBALANCED", 422 as Status, context);

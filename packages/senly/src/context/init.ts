@@ -75,13 +75,10 @@ export const init = async <Options extends SenlyOptions>(
 	// emit, so early records are routed, sampled, and silenced per env.
 	await initRuntimeLogging(options.appName || "Senly", options.logger);
 
-	// 1. Redis first
 	const redisConnection = initializeRedis(options.redis);
 
-	// 2. Database adapter
 	const adapter = await getAdapter(options);
 
-	// 3. Context
 	const ctx = await createPaymentContext(adapter, options);
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
@@ -111,10 +108,8 @@ export const init = async <Options extends SenlyOptions>(
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
 
-	// The tunnel plugin (src/plugins/tunnel) announces its public URL on the
-	// runtime bus; core mirrors it onto the context so provider clients
-	// (Daraja callback registration) can consume it without knowing about
-	// the plugin.
+	// Mirror the tunnel plugin's public URL onto the context so provider clients can
+	// use it without knowing about the plugin.
 	ctx.runtimeEvents.subscribe((event) => {
 		if (event.type === "tunnel.connected") {
 			const url = (event.data as { url?: string } | null)?.url;
@@ -146,8 +141,8 @@ export const init = async <Options extends SenlyOptions>(
 		baseURL: ctx.baseURL,
 		tunnelURL: ctx.tunnelURL,
 	});
-	// Studio connectors observe but never operate: workers and repeatable
-	// schedulers belong to the host app's process (spec section D, rule 3).
+	// Studio connectors observe but never operate: workers and schedulers belong to
+	// the host app's process.
 	if (!isStudioRun()) {
 		createWorkers({
 			context: runtimeCtx,
@@ -163,13 +158,8 @@ export const init = async <Options extends SenlyOptions>(
 			emailAdapter: options.email as EmailAdapter | undefined,
 		});
 
-		// Register the recurring/repeatable job schedulers (dunning, refund, ledger
-		// conservation, benefit-fulfillment sweeps, …) once the workers that consume
-		// them exist. Previously this only ran in tests, so none of the scheduled
-		// sweeps fired at runtime. `upsertJobScheduler` is idempotent, so re-running
-		// init re-upserts harmlessly (no double-registration). Best-effort: a Redis
-		// hiccup here must not tear down workers that already started successfully —
-		// the schedulers self-heal on the next boot.
+		// Register the repeatable sweep schedulers once their workers exist. Idempotent
+		// and best-effort, so a Redis hiccup cannot tear down workers already running.
 		try {
 			await registerScheduledJobs(internalQueues);
 		} catch (error) {

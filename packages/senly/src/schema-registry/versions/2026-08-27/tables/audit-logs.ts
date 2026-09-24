@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: audit_logs
- *
- * Source of truth for `auditLogSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, immutable, index } from "@senly/schema";
 
 export const auditLogSchema = defineTable(
