@@ -33,7 +33,6 @@
 	overflow: hidden;
 	color: var(--senly-color-muted-foreground);
 	font-size: var(--senly-text-sm);
-	/* Times and durations: digits that line up row to row. */
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	text-overflow: ellipsis;
