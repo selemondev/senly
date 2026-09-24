@@ -13,7 +13,7 @@ import type { MeterSummary } from "../../../src/lanes/domain/contract";
 import { useMeterList } from "../lib/queries";
 import { useDomainClient } from "../routes/customers/client";
 
-/** Shown in place of the picker: Studio cannot create meters (spec Non-goals). */
+/** Shown in place of the picker: Studio cannot create meters. */
 export const NO_METERS =
 	"No meters yet. Create one through the API, then come back.";
 

@@ -20,7 +20,6 @@ import { fileURLToPath } from "node:url";
 
 import { REFERENCE_APP_BASE } from "../lanes/reference/contract";
 
-/** The command that produces the bundle this module serves. */
 export const REFERENCE_BUILD_COMMAND =
 	"bun run --cwd packages/studio/reference build:reference";
 

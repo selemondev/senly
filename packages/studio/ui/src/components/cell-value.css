@@ -93,8 +93,6 @@
 	outline-offset: -2px;
 }
 
-/* --- block layout -------------------------------------------------------- */
-
 /* A detail view (the row sheet) is where the whole value is read, so it
    wraps instead of clipping, and a number reads from the leading edge like
    every other value in the list. Declared after every value form so it wins
@@ -107,8 +105,6 @@
 	text-align: start;
 	line-height: 1.45;
 }
-
-/* --- expanded json ------------------------------------------------------- */
 
 /* Placement only: the surface is the design system's popover. */
 .senly-cell-popover {

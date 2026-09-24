@@ -365,8 +365,7 @@ const SettingLinkRow = ({
 /**
  * Studio's configuration lives behind one gear at the bottom of the nav, the
  * way Drizzle Studio does it — the top bar stays for the work, not the
- * chrome. Everything the old header badges carried is in here, plus the
- * session actions that used to be palette-only.
+ * chrome.
  *
  * Appearance opens the personalization dialog rather than flipping in place:
  * a theme is a choice between named options, and their previews are what
@@ -425,8 +424,7 @@ const SettingsMenu = ({
 
 				{/* The instance is the sidebar's own header, the environment has a
 			    banner on anything but development, and the connector address
-			    and its version numbers are diagnostics — they ride on a bug
-			    report now rather than sitting here for nobody. What is left is
+			    and its version numbers ride on a bug report. What is left is
 			    the one version a reader quotes: the API contract they build
 			    against. */}
 				<dl className="studio-settings__facts">
@@ -774,8 +772,6 @@ const ConnectedShell = ({
 							<span>Search actions</span>
 							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
 						</Button>
-						{/* Environment and versions live in Settings now; a
-						    non-development connector still gets the banner above. */}
 					</header>
 					<main
 						id="main"
@@ -812,9 +808,9 @@ const ConnectedShell = ({
 };
 
 /**
- * Non-development environments get a persistent bar, not a badge: the review
- * called out that a mislabelled environment is how someone edits production
- * believing it is local.
+ * Non-development environments get a persistent bar, not a badge: a
+ * mislabelled environment is how someone edits production believing it is
+ * local.
  */
 const EnvironmentBanner = ({ handshake }: { handshake: Handshake }) => {
 	if (handshake.environment === "development") return null;

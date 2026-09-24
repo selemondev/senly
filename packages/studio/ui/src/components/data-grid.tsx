@@ -110,7 +110,7 @@ const headerTitle = (column: DataGridColumn): string => {
  * stretching widths nobody can otherwise reach.
  *
  * Wider-than-viewport tables get no fill at all: `spare` is negative and the
- * grid scrolls horizontally exactly as it did before.
+ * grid scrolls horizontally.
  */
 const layoutWidths = (
 	columns: DataGridColumn[],
@@ -126,9 +126,6 @@ const layoutWidths = (
 	const total = widths.reduce((sum, width) => sum + width, 0);
 	let spare = Math.floor(available - total);
 
-	// The columns the user has not sized take the slack; when every column is
-	// pinned they all share it, because a gap reads worse than stretching a
-	// width nobody can otherwise reach.
 	const flexible: number[] = [];
 	const everyColumn: number[] = [];
 	for (let index = 0; index < widths.length; index += 1) {
