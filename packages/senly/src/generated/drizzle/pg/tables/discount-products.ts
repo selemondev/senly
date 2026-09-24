@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash discount_products: sha256:0611cd19518ccb08 */
+/* source-hash discount_products: sha256:858b2ed4aaf61053 */
 
 import {
 	bigint,
