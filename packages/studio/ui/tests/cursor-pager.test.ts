@@ -74,4 +74,19 @@ describe("cursorPager", () => {
 		expect(top.previous).toBeNull();
 		expect(top.next?.page).toBe(2);
 	});
+
+	it("offers the first page from an empty cursor page instead of stranding", () => {
+		for (const search of [
+			{ starting_after: "gone", page: 4 },
+			{ ending_before: "gone", page: 2 },
+		]) {
+			const empty = cursorPager(search, 2, { data: [], hasMore: false });
+			expect(empty.previous).toEqual({
+				starting_after: undefined,
+				ending_before: undefined,
+				page: undefined,
+			});
+			expect(empty.next).toBeNull();
+		}
+	});
 });
