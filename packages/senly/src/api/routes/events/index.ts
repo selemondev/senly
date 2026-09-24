@@ -2,7 +2,11 @@ import { ApiError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
@@ -175,17 +179,14 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for forward pagination. Returns events after this event ID.",
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for backward pagination. Returns events before this event ID. " +
-								"Mutually exclusive with starting_after.",
+							description: endingBeforeDescription,
 						},
 					],
 					responses: {
