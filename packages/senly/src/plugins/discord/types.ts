@@ -1,21 +1,14 @@
 /**
- * Public shapes for the Discord benefit plugin. The plugin closes over its
- * credentials (client id/secret, bot token) from the factory options — never
- * from process env — so a single Senly instance can host several isolated
- * Discord apps.
+ * Credentials come from the factory options, never process env, so one Senly
+ * instance can host several isolated Discord apps.
  */
 
 /**
- * Minimal `fetch` contract the Discord HTTP client depends on. Injected so
- * tests can drive every branch (201 vs 204, error bodies) without a network,
- * mirroring how `daraja/client` layers over an injectable `$fetch`.
+ * Minimal `fetch` contract the Discord client depends on, injectable for tests.
  *
- * STRUCTURAL: `json()` is the still-undecoded HTTP body. The platform
- * `Response` types it as `any`, every Discord route returns a different shape,
- * and this view exists precisely because Discord's real response types are not
- * callable here — so the client parses each body into `DiscordTokenResponse`,
- * `DiscordUser` or `AddGuildMemberResult` at its own boundary instead of this
- * contract claiming a type it cannot know.
+ * STRUCTURAL: `json()` is the still-undecoded HTTP body; every Discord route
+ * returns a different shape, so the client parses each body at its own
+ * boundary instead of this contract claiming a type it cannot know.
  */
 export type DiscordFetch = (
 	url: string,
