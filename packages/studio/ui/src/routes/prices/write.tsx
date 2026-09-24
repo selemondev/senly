@@ -79,6 +79,7 @@ import {
 	editTier,
 	emptyPriceForm,
 	PRICING_MODELS,
+	priceAggregation,
 	priceCreateFailure,
 	QUANTITY_ROUNDINGS,
 	removeTier,
@@ -409,6 +410,8 @@ export const PriceFormFields = ({
 	const billingLabel = useId();
 	const visible = visibleFields(values);
 	const model = PRICING_MODELS.find((option) => option.model === values.model);
+	// On a usage-based price this is the chosen meter's, which the box shows.
+	const aggregation = priceAggregation(values);
 	const plural = values.intervalCount.trim() !== "1";
 	const intervalItems = Object.fromEntries(
 		Object.entries(INTERVAL_NAMES).map(([interval, [one, many]]) => [
@@ -552,7 +555,24 @@ export const PriceFormFields = ({
 						</Field>
 					) : null}
 
-					{visible.has("aggregation") ? (
+					{visible.has("aggregation") && values.billing === "METERED" ? (
+						// The SDK refuses a usage-based price whose aggregation is not
+						// its meter's, so the meter decides it and the box only says so.
+						<Field name="aggregation">
+							<FieldLabel>Usage aggregation</FieldLabel>
+							<FieldControl
+								value={
+									aggregation === null ? "" : AGGREGATION_ITEMS[aggregation]
+								}
+								placeholder="Set by the meter"
+								readOnly
+								autoComplete="off"
+							/>
+							<FieldDescription>
+								A usage-based price adds up units the way its meter does.
+							</FieldDescription>
+						</Field>
+					) : visible.has("aggregation") ? (
 						<Field
 							name="aggregation"
 							invalid={errors.aggregation !== undefined}
@@ -563,10 +583,10 @@ export const PriceFormFields = ({
 								value={values.aggregation}
 								disabled={disabled}
 								onValueChange={(next: unknown) => {
-									const aggregation = USAGE_AGGREGATIONS.find(
+									const picked = USAGE_AGGREGATIONS.find(
 										(option) => option.aggregation === next,
 									)?.aggregation;
-									if (aggregation !== undefined) onChange({ aggregation });
+									if (picked !== undefined) onChange({ aggregation: picked });
 								}}
 							>
 								<SelectTrigger aria-label="Usage aggregation">
@@ -599,7 +619,12 @@ export const PriceFormFields = ({
 								value={values.meterId}
 								invalid={errors.meterId !== undefined}
 								disabled={disabled}
-								onValueChange={(meterId) => onChange({ meterId })}
+								onValueChange={(meter) =>
+									onChange({
+										meterId: meter?.id ?? null,
+										meterAggregation: meter?.aggregation ?? null,
+									})
+								}
 							/>
 							<FieldError match={errors.meterId !== undefined}>
 								{errors.meterId}
