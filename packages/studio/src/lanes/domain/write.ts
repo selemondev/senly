@@ -1,17 +1,9 @@
 /**
- * The domain lane's writes.
- *
- * Every mutation runs the instance's OWN endpoint — `senly.$api.customers.*`,
- * the params-aware callable tree the http router serves — so a customer
- * created from studio is validated, evented, audited and webhook-fanned
- * exactly as one created from the api. The lane never writes through the
- * adapter: that path skips all four, and the whole reason this lane exists is
- * that studio must not be able to disagree with the api.
- *
- * What this module owns is the two edges around that call. On the way in, the
- * payload is parsed against the SDK's own schema so a bad field is named here
- * rather than reported as a failed write. On the way out, a rejection becomes
- * a `StudioDomainError` — the callable's stack never reaches the wire.
+ * The domain lane's writes. Every mutation runs the instance's own endpoint
+ * (`senly.$api.*`), so a studio write is validated, evented, audited and
+ * webhook-fanned exactly as an api one; writing through the adapter would skip
+ * all four. The payload is parsed against the SDK's schema on the way in, and a
+ * rejection becomes a `StudioDomainError` on the way out.
  */
 import type * as z from "zod";
 
@@ -114,11 +106,9 @@ const hasId = (value: unknown): value is { id: string } =>
 	typeof value.id === "string";
 
 /**
- * The callable answers the value its route already validated against
- * `customerResponseSchema`, so the fields the summary reads are present. The
- * guard is for the one case that is not a customer at all — a route answering
- * something else entirely after an upgrade — which must not reach the wire as
- * a half-filled row.
+ * The route already validated its answer; the guard catches a route answering
+ * something that is not a customer, which must not reach the wire as a
+ * half-filled row.
  */
 const customerFrom = (value: unknown): SdkCustomer => {
 	if (!hasId(value)) {
@@ -148,11 +138,8 @@ const deletedFrom = (
 };
 
 /**
- * `toDomainError` codes every not-found verdict `unknown_customer` —
- * customers were the whole lane when that mapping was written. A write
- * addressed to another resource re-codes it for the resource the caller
- * named; the api's own sentence, which is all the caller can act on,
- * crosses unchanged.
+ * `toDomainError` codes every not-found as `unknown_customer`; this re-codes it
+ * for the resource the write addressed, keeping the api's sentence.
  */
 export const recodeNotFound = (
 	error: StudioDomainError,
@@ -281,11 +268,8 @@ const isDelivery = (value: unknown): value is SdkDelivery => {
 };
 
 /**
- * The callable answers the value its route already validated against the
- * version's delivery schema; this maps it to the wire's row — camelCase,
- * ISO timestamps — in one place, because no read-side mapper runs after a
- * write. Anything that is not a delivery must not reach the wire as a
- * half-filled row.
+ * Maps the route-validated answer to the wire's camelCase, ISO-timestamped row,
+ * because no read-side mapper runs after a write.
  */
 const deliveryFrom = (value: unknown): DeliverySummary => {
 	if (!isDelivery(value)) {
@@ -312,13 +296,9 @@ const deliveryFrom = (value: unknown): DeliverySummary => {
 };
 
 /**
- * Re-queue one webhook delivery for a manual resend. The row flips back to
- * `PENDING` with `next_retry_at` now and any pending automatic retry is
- * NOT cancelled — duplicates are expected, and consumers dedupe on the
- * event's idempotency key. The id is not pre-validated here, for the same
- * reason `updateCustomer` does not: the route answers 404 for an id that
- * resolves to nothing, and one verdict from one place is what keeps studio
- * and the api saying the same thing.
+ * Re-queue one webhook delivery for a manual resend. A pending automatic retry
+ * is NOT cancelled: duplicates are expected, and consumers dedupe on the
+ * event's idempotency key.
  */
 export const retryWebhookDelivery = async (
 	api: DomainWriteCallables,
@@ -336,12 +316,7 @@ export const retryWebhookDelivery = async (
 	}
 };
 
-/**
- * The callable answers the value its route already validated against
- * `productResponseSchema`; the guard is for a route answering something
- * that is not a product at all, which must not reach the wire as a
- * half-filled row.
- */
+/** Guards against a route answering something that is not a product. */
 const productFrom = (value: unknown): SdkProduct => {
 	if (!hasId(value) || !("name" in value) || typeof value.name !== "string") {
 		throw new StudioDomainError(
@@ -400,7 +375,6 @@ const patchProduct = async (
 	}
 };
 
-/** Update a product's fields, parsed against the SDK's own schema. */
 export const updateProduct = async (
 	api: DomainWriteCallables,
 	productId: string,
@@ -445,11 +419,7 @@ export const deleteProduct = async (
 	}
 };
 
-/**
- * The callable answers the value its route already validated against
- * `priceResponseSchema`; the guard is for a route answering something that
- * is not a price at all, which must not reach the wire as a half-filled row.
- */
+/** Guards against a route answering something that is not a price. */
 const priceFrom = (value: unknown): SdkPrice => {
 	if (
 		!hasId(value) ||
@@ -496,17 +466,10 @@ const partial = (
 };
 
 /**
- * Create a price (spec Ruling 4). A graduated or volume price is created
- * inactive and only activated once its tier table is in, so no price is
- * ever live without the tiers that give it an amount. If the tiers fail,
- * the half-made price is archived and the tier verdict is the answer, with
- * a sentence saying what became of the price: it exists, archived, so the
- * caller must not read the failure as "nothing was saved". A failure after
+ * Create a price. A graduated or volume price is created inactive and only
+ * activated once its tiers are in, so no price is live without an amount. If
+ * the tiers fail, the price is archived and the error says so; a failure after
  * that leaves a valid price behind and answers `partial`.
- *
- * The summary is the last price callable's own answer rather than a
- * re-read: nothing between that answer and this return changes the price
- * row, and `isDefault` is exactly whether the make-default call succeeded.
  */
 export const createPrice = async (
 	api: DomainWriteCallables,
@@ -640,12 +603,7 @@ export const archivePrice = async (
 	}
 };
 
-/**
- * The callable answers the value its route already validated against
- * `discountResponseSchema`; the guard is for a route answering something
- * that is not a discount at all, which must not reach the wire as a
- * half-filled row.
- */
+/** Guards against a route answering something that is not a discount. */
 const discountFrom = (value: unknown): SdkDiscount => {
 	if (!hasId(value) || !("code" in value) || typeof value.code !== "string") {
 		throw new StudioDomainError(
