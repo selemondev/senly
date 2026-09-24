@@ -1354,8 +1354,22 @@ tails run a new `lanes/system` SSE lane, fetch-streamed with
 `events` counts only). Receipts and Payment Methods gained no Layer A page
 — their nav items deep-link into the Database explorer instead. Recorded as
 built in `docs/superpowers/specs/2026-09-14-studio-domain-phase3-design.md`.
-**Phases 4-6** — the catalog, billing and jobs pages — are not built, and
-the nav renders them as disabled entries carrying their phase number. The
+**Phase 4's Products shipped (PR B)** — the Products list with status
+filter and name search, the product detail with its prices card and
+timeline, and create, edit, archive, unarchive and delete through
+`senly.$api.products`. Recorded as built in
+`docs/superpowers/specs/2026-09-23-studio-catalog-phase4-design.md`.
+**Phase 4's Prices shipped (PR C)** — the Prices list with product,
+status, billing and model filters, the price detail with its tiers,
+product and timeline cards, the price form for every model and billing
+type with the meter picker, create through the inactive → tiers → active
+→ default sequence, edit, duplicate and archive through
+`senly.$api.prices`, and the product detail's Add price, Duplicate and
+Archive with a first price on product create. Recorded as built in the
+same spec.
+**The rest of Phases 4-6** — Discounts, and the billing and jobs pages —
+are not built; Products and Prices are live nav entries, and the nav
+renders the rest as disabled entries carrying their phase number. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.

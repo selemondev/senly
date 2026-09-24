@@ -1,6 +1,8 @@
 import {
 	productCreateInputSchema,
 	productUpdateInputSchema,
+	TIERS_REFUSED_ARCHIVED,
+	TIERS_REFUSED_UNARCHIVED,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	ProductCreateInput,
@@ -18,7 +20,7 @@ import {
 	NO_SEEDED_KEYS,
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
-import { validatePriceDraft } from "../prices/price-form";
+import { priceCreateFailure, validatePriceDraft } from "../prices/price-form";
 import type {
 	PriceDraft,
 	PriceFormErrors,
@@ -343,13 +345,22 @@ export const productCreatePlan = (
 
 /**
  * Why a product create's first price failed, for the alert that already
- * says the product exists. A rejected body carries the API's own sentence;
- * anything else is said of the price alone, never the generic write copy's
- * "nothing was saved", which the product's own page would contradict.
+ * says the product exists. A rejected body carries the API's own sentence,
+ * and so does a refused tier table: its closing sentence says what became of
+ * the price (archived, or left for the reader to archive), which no generic
+ * copy knows. Anything else is said of the price alone, never the generic
+ * write copy's "nothing was saved", which the product's own page would
+ * contradict.
  */
 export const firstPriceFailure = (error: Error): string => {
 	if (!(error instanceof DomainLaneError)) {
 		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
+	}
+	if (
+		error.message.endsWith(TIERS_REFUSED_ARCHIVED) ||
+		error.message.endsWith(TIERS_REFUSED_UNARCHIVED)
+	) {
+		return priceCreateFailure(error) ?? error.message;
 	}
 	return error.code === "invalid_input"
 		? error.message
