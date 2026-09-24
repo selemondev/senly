@@ -29,4 +29,15 @@ describe("Alert", () => {
 
 		expect(markup).toContain("senly-alert--destructive");
 	});
+
+	it("applies the warning variant", () => {
+		const markup = renderToStaticMarkup(
+			<Alert variant="warning">
+				<AlertTitle>Price not activated</AlertTitle>
+			</Alert>,
+		);
+
+		expect(markup).toContain('data-variant="warning"');
+		expect(markup).toContain("senly-alert--warning");
+	});
 });
