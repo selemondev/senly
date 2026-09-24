@@ -31,13 +31,13 @@ import {
 	UserPlus,
 	X,
 } from "lucide-react";
-import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, orDash, shortId } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
 
@@ -78,62 +78,26 @@ export const CustomersListPage = (): ReactElement => {
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
-	// nuqs owns the one scalar this box types. The state it hands back updates
-	// on every keystroke, so the input stays responsive, while `debounce`
-	// holds the URL write — and with it the router's search state and the
-	// request the lane makes — until the reader pauses: a ten-character email
-	// is one request and one URL update rather than ten of each.
-	// `history: "replace"` keeps typing out of the back button's path, and
-	// `clearOnDefault` drops `?q=` from the URL once the box is empty again
-	// rather than leaving an empty key behind. The term reaches the URL
-	// untrimmed: `customerQueryFromSearch` already trims it and drops an empty
-	// one, and trimming on the way in would eat the space between two words
-	// as the reader types it.
-	const [term, setTerm] = useQueryState(
-		"q",
-		parseAsString.withDefault("").withOptions({
-			history: "replace",
-			limitUrlUpdates: debounce(250),
-			clearOnDefault: true,
-		}),
-	);
-	const searchInput = useRef<HTMLInputElement>(null);
-
-	// What the rows on screen were actually fetched with, which the box's own
-	// state runs ahead of by the debounce: the empty state has to name the
-	// term the lane answered, not the one still being typed. Trimmed to match
-	// `customerQueryFromSearch`, so a box holding nothing but spaces reads as
-	// no search at all.
-	const committed = (search.q ?? "").trim();
-
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
 		// `replace` keeps the URL shareable without turning every page step
 		// into a history entry the back button has to walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A new term always lands on the first page: a cursor from the previous
-	// result set names a row this one may not contain. The reset runs before
-	// the `setTerm` it accompanies, so the cleared pager is already in
-	// `location.search` by the time nuqs composes its own write from it, and
-	// it is a no-op on the first page, which keeps typing from replacing the
-	// URL on every keystroke.
-	const resetPager = (): void => {
-		if (onFirstPage(search)) return;
-		setSearch(firstPage);
-	};
+	// The URL takes the term untrimmed: `customerQueryFromSearch` already trims
+	// it, and trimming on the way in would eat the space between two words as
+	// the reader types it. A new term lands on the first page, since a cursor
+	// from the previous result set names a row this one may not contain.
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
 
-	const changeSearch = (value: string): void => {
-		resetPager();
-		void setTerm(value);
-	};
-
-	const clearSearch = (): void => {
-		resetPager();
-		// Clearing is a decision rather than typing, so `defaultRateLimit`
-		// skips the debounce and the list comes back on the click.
-		void setTerm("", { limitUrlUpdates: defaultRateLimit });
-	};
+	// What the rows on screen were actually fetched with, which the box runs
+	// ahead of while the reader types: the empty state names the term the
+	// lane answered. Trimmed to match `customerQueryFromSearch`, so a box
+	// holding nothing but spaces reads as no search at all.
+	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -159,23 +123,26 @@ export const CustomersListPage = (): ReactElement => {
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
-							value={term}
+							value={box.term}
 							placeholder="Search name, email or phone"
 							aria-label="Search customers by name, email or phone"
 							autoComplete="off"
 							spellCheck={false}
-							onChange={(event) => changeSearch(event.target.value)}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
 						<InputGroupAddon>
 							<Search aria-hidden="true" />
 						</InputGroupAddon>
-						{term === "" ? null : (
+						{box.term === "" ? null : (
 							<InputGroupAddon align="inline-end">
 								<InputGroupButton
 									size="icon-xs"
 									aria-label="Clear search"
 									onClick={() => {
-										clearSearch();
+										box.clear();
 										// The button leaves with the term; the reader keeps typing.
 										searchInput.current?.focus();
 									}}
@@ -224,7 +191,7 @@ export const CustomersListPage = (): ReactElement => {
 					}}
 				>
 					{committed === "" ? null : (
-						<Button variant="outline" size="sm" onClick={clearSearch}>
+						<Button variant="outline" size="sm" onClick={box.clear}>
 							Clear search
 						</Button>
 					)}
@@ -289,7 +256,7 @@ export const CustomersListPage = (): ReactElement => {
 													<Button
 														variant="outline"
 														size="sm"
-														onClick={clearSearch}
+														onClick={box.clear}
 													>
 														Clear search
 													</Button>
