@@ -1719,6 +1719,15 @@ const main = async () => {
 	await seedWebhookDeliveries();
 	await seedLedgerEntries();
 
+	// These tables key on a database-generated id, but the seed writes fixed
+	// ones; move each sequence past them so the SDK's next insert through Studio
+	// cannot collide with a seeded row.
+	for (const table of ["price_tiers", "discount_products"]) {
+		await pool.query(
+			`select setval(pg_get_serial_sequence('"${table}"', 'id'), max("id")) from "${table}"`,
+		);
+	}
+
 	// Studio's table list shows `pg_class.reltuples`, which stays at -1 until
 	// the planner has seen the table — without this every freshly seeded table
 	// would report an unknown row count.

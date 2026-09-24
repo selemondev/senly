@@ -9,7 +9,7 @@ import { column, defineTable, foreignKey, unique } from "@senly/schema";
 export const productBenefitSchema = defineTable(
 	"product_benefits",
 	{
-		id: column.bigint("id").primaryKey(),
+		id: column.bigint("id").primaryKey().autoIncrement(),
 		productId: column.uuid("product_id").notNull(),
 		benefitId: column.uuid("benefit_id").notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
