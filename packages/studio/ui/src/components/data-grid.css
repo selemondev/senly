@@ -40,8 +40,6 @@
 	outline-offset: -2px;
 }
 
-/* --- header -------------------------------------------------------------- */
-
 .senly-grid__head {
 	position: sticky;
 	top: 0;
@@ -61,8 +59,6 @@
 .senly-grid__row--head {
 	background-color: var(--senly-color-card);
 }
-
-/* --- row number gutter --------------------------------------------------- */
 
 /* Width is measured from the widest visible row number and applied inline, so
    a 40-row page does not pay for a six-digit gutter. */
@@ -91,8 +87,6 @@
 	z-index: 3;
 	background-color: var(--senly-color-card);
 }
-
-/* --- cells --------------------------------------------------------------- */
 
 .senly-grid__cell {
 	display: flex;
@@ -142,8 +136,6 @@
 	background-color: var(--senly-color-accent);
 	color: var(--senly-color-accent-foreground);
 }
-
-/* --- header contents ----------------------------------------------------- */
 
 .senly-grid__head-button {
 	display: flex;
@@ -214,8 +206,6 @@
 	height: 12px;
 }
 
-/* --- resize handle ------------------------------------------------------- */
-
 /* A 6px bar pinned to the inside of its header cell's right border; the
    `::before` widens the grab area to 24px, 15px back over the cell's own
    right padding and 9px on into the next column (its 1px border and 8px left
@@ -277,8 +267,6 @@
 		outline-color: Highlight;
 	}
 }
-
-/* --- body ---------------------------------------------------------------- */
 
 .senly-grid__body {
 	position: relative;

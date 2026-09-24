@@ -11,9 +11,8 @@ import type { ReactNode } from "react";
 
 /**
  * The command registry every Studio surface contributes to. One declaration
- * per action feeds three consumers at once: the ⌘K palette, the global hotkey
- * bindings, and (later) per-page action menus — so a feature cannot ship a
- * button that the palette does not know about.
+ * per action feeds both the ⌘K palette and the global hotkey bindings, so a
+ * feature cannot ship a button that the palette does not know about.
  */
 export type StudioAction = {
 	id: string;
