@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: payment_receipts
- *
- * Source of truth for `paymentReceiptSchema` at the pre-production 2026-08-27 baseline.
- */
 import {
 	column,
 	defineTable,

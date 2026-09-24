@@ -1,9 +1,3 @@
-/**
- * Version snapshot: 2026-08-27
- * Table: usage_events
- *
- * Source of truth for `usageEventSchema` at the pre-production 2026-08-27 baseline.
- */
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
 export const usageEventSchema = defineTable(
