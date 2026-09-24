@@ -71,38 +71,6 @@ const SCOPES: { value: Scope; label: string }[] = [
 	{ value: "host", label: "Application tables" },
 ];
 
-/**
- * `/` is a bare key, so it has to stand down while the user is typing —
- * otherwise the provider's global `preventDefault` would eat the character
- * instead of inserting it. A disabled registration never preventDefaults, so
- * tracking editable focus is enough.
- */
-const useEditableFocus = (): boolean => {
-	const [editable, setEditable] = useState(false);
-
-	useEffect(() => {
-		const sync = (): void => {
-			const active = document.activeElement;
-			const tag = active === null ? "" : active.tagName;
-			setEditable(
-				tag === "INPUT" ||
-					tag === "TEXTAREA" ||
-					tag === "SELECT" ||
-					(active instanceof HTMLElement && active.isContentEditable),
-			);
-		};
-		sync();
-		document.addEventListener("focusin", sync);
-		document.addEventListener("focusout", sync);
-		return () => {
-			document.removeEventListener("focusin", sync);
-			document.removeEventListener("focusout", sync);
-		};
-	}, []);
-
-	return editable;
-};
-
 const TableRow = ({
 	table,
 	active,
@@ -220,25 +188,22 @@ export const DatabaseLayout = (): ReactElement => {
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
-	const editableFocused = useEditableFocus();
 	const compact = useCompact(shellRef);
 
 	useMeasuredHeight(shellRef);
 
-	useHotkey(
-		{ key: "/" },
-		() => {
-			// A folded list has nothing to focus, so `/` unfolds it first. The
-			// sheet moves focus to the search field itself once it has opened.
-			if (compact) {
-				setDrawerOpen(true);
-				return;
-			}
-			setCollapsed(false);
-			searchRef.current?.focus();
-		},
-		{ enabled: !editableFocused },
-	);
+	// Bare `/` stands down while focus is in an input, textarea, select or
+	// contenteditable: the hotkeys library ignores those by default.
+	useHotkey({ key: "/" }, () => {
+		// A folded list has nothing to focus, so `/` unfolds it first. The
+		// sheet moves focus to the search field itself once it has opened.
+		if (compact) {
+			setDrawerOpen(true);
+			return;
+		}
+		setCollapsed(false);
+		searchRef.current?.focus();
+	});
 
 	// Picking a table is what the sheet was opened for, so arriving anywhere
 	// new puts it away and hands the body back.
