@@ -302,7 +302,7 @@ describe("studio connector system routes", () => {
 		const entry = lines[lines.length - 1];
 		if (entry === undefined) throw new Error("the stream left no journal line");
 		// The sentinel counts with the lane's own rule, so connected plus one
-		// log frame is two events — the number Task 2 pinned.
+		// log frame is two events.
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
