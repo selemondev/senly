@@ -1,14 +1,7 @@
 /**
- * Unit coverage for handleBenefitFulfillmentSweep (Slice 6 core). Drives the
- * handler directly with a hand-built PaymentContext + stubbed internal adapter
- * (no Redis/Postgres), the same isolation style as the benefits-portal route
- * test. Exercises the two decision branches — re-drive (attempts under the cap)
- * vs terminal-fail (attempts at the cap) — plus per-row error isolation.
- *
- * Live-pg gap: the real `findStalePendingBenefitFulfillments` query, the CAS
- * atomicity of `updateBenefitFulfillmentStatusIfCurrent`, and the actual plugin
- * re-enqueue are covered against the in-memory fake here; a pg-harness would be
- * needed to prove the SQL and cross-connection races end-to-end.
+ * Unit coverage for handleBenefitFulfillmentSweep with a hand-built context and a
+ * stubbed adapter (no Redis/Postgres): re-drive vs terminal-fail, plus per-row
+ * error isolation. The real SQL and cross-connection CAS races are not covered here.
  */
 
 import { BenefitFulfillmentStatus } from "@senly/shared";

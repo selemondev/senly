@@ -7,35 +7,14 @@ import {
 } from "node:crypto";
 
 /**
- * Authenticated field-level encryption at rest (AES-256-GCM).
+ * Authenticated field-level encryption at rest (AES-256-GCM) for third-party
+ * secrets Senly must read back, such as OAuth tokens for benefit integrations.
  *
- * Senly stores a handful of THIRD-PARTY SECRETS that it must be able to read
- * back later to act on a customer's behalf — chiefly OAuth access/refresh tokens
- * for the Discord/GitHub benefit integrations (Discord `guilds.join` needs the
- * user's own token). These are not credentials Senly can hash-and-compare; it
- * genuinely needs the plaintext at delivery time. So they are ENCRYPTED at rest:
- * a database dump alone never yields a usable token.
+ * The key is HKDF-derived from the instance secret with a purpose label, so it is
+ * independent of the signing key. Each seal uses a fresh 96-bit IV, and a tampered
+ * envelope fails `open()` via the GCM tag.
  *
- * Design choices, all in service of "secure by default, same tier as billing":
- *
- *  - **AES-256-GCM** — authenticated encryption. Tampering with the ciphertext,
- *    IV, or tag fails `open()` loudly (the GCM auth tag is verified on decrypt),
- *    so a mutated row can never silently decrypt to attacker-chosen bytes.
- *  - **Key separation via HKDF** — the merchant configures ONE instance secret
- *    (already required at boot for webhook signing). We never use that secret
- *    directly as an encryption key; we HKDF-derive a distinct 256-bit key with a
- *    purpose-specific `info` label, so the field-encryption key is
- *    cryptographically independent from the signing key. One secret to
- *    configure, zero key reuse.
- *  - **Per-message random IV** — a fresh 96-bit IV per `seal()` (GCM's nominal
- *    size). Encrypting the same plaintext twice yields different ciphertexts, and
- *    an IV is never reused under a given key.
- *  - **Versioned envelope** — the output is prefixed `sb1.` so the format (and,
- *    later, the key epoch) can evolve without ambiguity. `open()` rejects
- *    anything it does not recognise, and rotation can accept multiple epochs.
- *
- * Envelope: `sb1.<iv>.<tag>.<ciphertext>`, each segment base64url. The value is
- * opaque; only this module interprets it.
+ * Envelope: `sb1.<iv>.<tag>.<ciphertext>`, each segment base64url.
  */
 
 const VERSION = "sb1";
@@ -44,9 +23,7 @@ const IV_BYTES = 12; // 96-bit nonce — the GCM standard size.
 const TAG_BYTES = 16; // 128-bit GCM authentication tag.
 const KEY_BYTES = 32; // AES-256.
 
-// HKDF context. The salt is a fixed, non-secret application constant; the info
-// label binds the derived key to THIS purpose so it can never collide with a key
-// derived for another purpose (e.g. a future at-rest use) from the same secret.
+// Fixed, non-secret salt; the info label binds the derived key to this purpose.
 const HKDF_SALT = "senly:secret-box:v1";
 const HKDF_INFO = "senly:field-encryption:aes-256-gcm";
 

@@ -99,9 +99,7 @@ import {
 	scheduleSubscriptionRenewal,
 } from "../queues/jobs";
 
-// STK query is a short-lived reconciliation layer while we wait for the normal
-// callback. We keep this window tight so we do not keep asking the same query
-// long after the provider has either finished or stopped progressing.
+// STK query only bridges the wait for the callback, so keep the window tight.
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const TERMINAL_DARAJA_QUERY_RESULT_CODES = new Set([
@@ -349,9 +347,7 @@ export const handlePaymentInitiation = async (
 		return;
 	}
 
-	// Sign a per-transaction callback token when a callback secret is configured
-	// (opt-in). The route re-derives and verifies it — defense-in-depth on top of
-	// the Safaricom IP allowlist. Empty secret → no token, unchanged behavior.
+	// Opt-in callback token: defense-in-depth on top of the Safaricom IP allowlist.
 	const callbackSecret = getCallbackTokenSecret();
 	const callbackToken = callbackSecret
 		? signCallbackToken(data.payment_intent_id, callbackSecret)
@@ -398,10 +394,8 @@ export const handlePaymentInitiation = async (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			// The request may have reached Daraja; the outcome is unknown. Do not
-			// terminalize and do not re-send (that can duplicate the prompt). Record
-			// a non-terminal marker for reconciliation — a delayed callback still
-			// settles this intent from PROCESSING.
+			// The request may have reached Daraja: do not terminalize or re-send (that can
+			// duplicate the prompt). A delayed callback still settles from PROCESSING.
 			await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
 				last_error: {
 					code: PROVIDER_OUTCOME_UNKNOWN_CODE,
@@ -435,10 +429,8 @@ export const handlePaymentInitiation = async (
 };
 
 /**
- * VAT portion of a captured payment for the capture posting's VAT_PAYABLE leg
- * (cash-basis, merchant-ledger.md §3a). Zero when the basis is not cash or
- * there is no resolvable linked invoice — an unattributed capture is logged so
- * it can be reviewed rather than silently booked entirely to REVENUE.
+ * VAT portion of a captured payment for the VAT_PAYABLE leg (cash basis); zero
+ * when the basis is not cash or no linked invoice resolves.
  */
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
@@ -489,22 +481,11 @@ const sumLedgerLegs = (
 	);
 
 /**
- * VAT portion to un-book for this refund, derived from the ORIGINAL capture's
- * posted ledger legs (authoritative) and what prior successful refunds already
- * un-booked — so cumulative refunds drain VAT_PAYABLE exactly and never over-
- * or under-reverse (merchant-ledger.md §3c). Zero when the original capture
- * posted no VAT leg (pre-split or no-invoice captures refund two-leg).
+ * VAT portion to un-book for this refund: the original capture's posted VAT leg
+ * minus what prior refunds already un-booked.
  *
- * This read-then-post is safe against a concurrent refund on the SAME intent
- * because the schema serializes them: `refunds_in_flight_idx` is a partial
- * unique index `UNIQUE(payment_intent_id) WHERE status IN ('PENDING',
- * 'PROCESSING')`, so a second refund cannot exist in-flight until the first
- * reaches a terminal state (with its legs posted). Refunds on one intent are
- * therefore strictly sequential — the prior-legs read always sees a committed,
- * complete picture. If that index is ever dropped, this becomes a race that
- * could over-drain VAT_PAYABLE; the regression test in
- * rail-races.integration.test.ts fails loudly if two in-flight refunds ever
- * become possible. I10 (VAT never negative) remains the runtime backstop.
+ * Race-free only because `refunds_in_flight_idx` allows one in-flight refund per
+ * intent; if that index is dropped this read-then-post can over-drain VAT_PAYABLE.
  */
 export const resolveRefundTaxPortion = async (
 	refund: { id: string; amount: number; payment_intent_id: string },
@@ -584,12 +565,8 @@ export const handlePaymentCallbackDurable = async (
 
 	const success = data.result_code === 0;
 
-	// F2 (defense in depth): M-Pesa does not sign callbacks — they are only IP-allowlisted.
-	// Never settle a "success" whose reported amount differs from — or is missing against —
-	// the amount we requested. Mirrors C2B's Invalid-Amount rejection (process.ts): no
-	// settlement, no ledger post; the intent is left non-terminal for the authoritative
-	// status-poll sweep to converge, and the anomaly is logged. A callback without an amount
-	// is unverifiable here and is likewise withheld for that sweep rather than settled blind.
+	// M-Pesa callbacks are IP-allowlisted, not signed: never settle a success whose amount
+	// is missing or differs from the requested one; leave it for the status sweep.
 	if (
 		success &&
 		!isCallbackAmountAcceptable(paymentIntent.amount, data.amount)
@@ -608,9 +585,8 @@ export const handlePaymentCallbackDurable = async (
 	}
 
 	if (success) {
-		// Cash-basis VAT split (merchant-ledger.md §3a): the tax portion of this
-		// capture is peeled into VAT_PAYABLE so it is never booked as revenue.
-		// Invoice tax is immutable once payable, so this read is race-safe here.
+		// Cash-basis VAT: peel the tax portion into VAT_PAYABLE. Invoice tax is
+		// immutable once payable, so this read is race-safe.
 		const captureTax = await resolveCaptureTaxPortion(
 			paymentIntent,
 			internalAdapter,
@@ -662,17 +638,9 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 						} else {
-							// Double-entry money posting for the captured payment. This runs
-							// inside the same DB transaction that CAS-transitions the intent
-							// to SUCCEEDED and inserts the unique provider_event_records row,
-							// so it is exactly-once: a duplicate callback either loses the
-							// CAS (transitioned is null → no post) or trips the provider-event
-							// unique constraint (whole transaction rolls back → no post).
-							// M-PESA settles only whole shillings, so a sub-shilling intent
-							// amount is physically collected at the ceil'd shilling. Book the
-							// MPESA_CLEARING debit at the amount actually moved and record the
-							// whole-shilling over-collection as a customer credit (settlement-
-							// difference policy) — never drop it or understate cash received.
+							// Exactly-once: same transaction as the SUCCEEDED CAS and the unique
+							// provider_event_records insert. M-PESA settles whole shillings, so book
+							// the ceil'd amount collected and credit the over-collection to the customer.
 							const collected = quantizeToShillingMinorUnits(
 								paymentIntent.amount,
 							);
@@ -776,10 +744,8 @@ export const handlePaymentCallbackDurable = async (
 			);
 		}
 
-		// Payment-backed checkout sessions settle asynchronously after the mobile
-		// money callback. When a payment intent is linked to a checkout session,
-		// Senly completes the session here so higher-level workflows such as agent
-		// orders inherit the same terminal payment state.
+		// Complete a linked checkout session so workflows such as agent orders
+		// inherit the terminal payment state.
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
 				data.payment_intent_id,
@@ -1583,10 +1549,8 @@ const emitRefundLifecycle = async (
 };
 
 /**
- * Drive a refund to a terminal FAILED state via a guarded CAS
- * PROCESSING→FAILED, then emit `refund.failed`. Used by the initiation handler
- * when the reversal cannot even be attempted (e.g. the original payment has no
- * provider transaction id, or the provider rejected the request synchronously).
+ * CAS a refund PROCESSING→FAILED and emit `refund.failed`, for reversals that
+ * could not even be attempted.
  */
 export const markRefundInitiationFailed = async (
 	context: PaymentContext,
@@ -1672,8 +1636,7 @@ export const handleRefundInitiation = async (
 		throw new Error(`Refund ${data.refund_id} not found`);
 	}
 
-	// Only a PROCESSING refund should initiate a reversal. A replayed job for a
-	// refund that already reached a terminal state is a no-op.
+	// A replayed job for an already-terminal refund is a no-op.
 	if (refund.status !== RefundStatus.PROCESSING) {
 		return;
 	}
@@ -1722,9 +1685,8 @@ export const handleRefundInitiation = async (
 			return;
 		}
 
-		// Persist the correlation keys so the async reversal Result can be matched
-		// back to this refund. The OriginatorConversationID is stored on the unique
-		// `provider_reference` column (queryable), the full ack on providerMetadata.
+		// Persist correlation keys so the async reversal Result can be matched back;
+		// the OriginatorConversationID goes on the queryable `provider_reference`.
 		await internalAdapter.updateRefund(data.refund_id, {
 			...(ack.originatorConversationId
 				? { provider_reference: ack.originatorConversationId }
@@ -1835,17 +1797,15 @@ const handleRefundResultDurable = async (
 							processed_at: new Date(),
 						});
 					} else if (success) {
-						// Un-book the VAT portion in proportion to the original capture's
-						// posted split, so a refund never leaves phantom VAT_PAYABLE
-						// (merchant-ledger.md §3c). Derived from the authoritative ledger.
+						// Un-book VAT in proportion to the original capture's posted split so
+						// a refund never leaves phantom VAT_PAYABLE.
 						const refundTax = await resolveRefundTaxPortion(
 							refund,
 							internalAdapter,
 							adapter,
 						);
-						// Double-entry reversal posting for the settled refund, committed
-						// in the same transaction as the SUCCEEDED CAS and the unique
-						// provider_event_records row — exactly-once by construction.
+						// Exactly-once: same transaction as the SUCCEEDED CAS and the unique
+						// provider_event_records row.
 						await postLedgerGroup(
 							adapter,
 							refundSettledPosting({
@@ -1985,7 +1945,7 @@ export const handleInvoiceFinalize = async (
 		throw new Error(`Invoice ${data.invoice_id} not found`);
 	}
 
-	if (invoice.status !== "DRAFT") return; // Already finalized
+	if (invoice.status !== "DRAFT") return;
 
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		execute: () => {
@@ -2035,9 +1995,7 @@ export const handleInvoiceFinalize = async (
 
 	const customer = await requireCustomer(internalAdapter, result.customer_id);
 
-	// Only SEND_INVOICE arrears invoices are collected via an emailed pay link;
-	// CHARGE_AUTOMATICALLY invoices have no customer-entered payment step, so no
-	// link is minted for them.
+	// Only SEND_INVOICE arrears invoices are collected via an emailed pay link.
 	const paymentToken =
 		result.collection_method === "SEND_INVOICE"
 			? await internalAdapter.findInvoicePaymentToken(data.invoice_id)
@@ -2047,10 +2005,8 @@ export const handleInvoiceFinalize = async (
 			? buildInvoicePaymentUrl(context.baseURL, paymentToken)
 			: undefined;
 
-	// A SEND_INVOICE invoice with no pay link cannot be paid over email — the
-	// customer gets a linkless notice and dunning can never collect it. This is a
-	// misconfiguration (usually a missing baseURL/SENLY_URL), so surface it loudly
-	// rather than letting the invoice silently march to UNCOLLECTIBLE.
+	// A SEND_INVOICE invoice without a pay link can never be collected. That is a
+	// misconfiguration (usually a missing baseURL/SENLY_URL), so surface it loudly.
 	if (result.collection_method === "SEND_INVOICE" && !paymentLink) {
 		context.logger.warn(
 			"Finalized a SEND_INVOICE invoice without a payment link; customers cannot pay it over email. Ensure baseURL (SENLY_URL) is configured.",
@@ -2170,7 +2126,6 @@ export const handleInvoiceAutoCharge = async (
 			},
 		);
 
-		// Link the PI to the invoice
 		const linkedInvoice = await internalAdapter.updateInvoice(data.invoice_id, {
 			payment_intent_id: createdPaymentIntent.id,
 		});
@@ -2349,26 +2304,16 @@ export const handleInvoiceVoid = async (
 	});
 };
 
-// Per-run cap so one sweep never processes an unbounded backlog; the next
-// scheduled run picks up the remainder. Mirrors SCHEDULED_CHECK_BATCH_LIMIT.
+// Per-run cap; the next scheduled run picks up the remainder.
 const DUNNING_SWEEP_BATCH_LIMIT = 100;
 const MS_PER_DAY = 86_400_000;
 
 /**
- * Scheduled dunning sweep for SEND_INVOICE arrears invoices. Guarantees no
- * finalized SEND_INVOICE invoice hangs OPEN forever: it sends reminder emails on
- * the cadence defined in dunning-cadence.ts, then transitions overdue invoices
- * OPEN -> UNCOLLECTIBLE at the grace deadline.
+ * Sends SEND_INVOICE dunning reminders on the dunning-cadence.ts schedule and moves
+ * overdue invoices OPEN -> UNCOLLECTIBLE at the grace deadline (no ledger postings).
  *
- * Cash-basis: NO ledger postings anywhere — UNCOLLECTIBLE needs no write-off.
- *
- * Idempotency: `invoices.attempt_count` records how many reminder stages were
- * already sent and `invoices.next_payment_attempt` the next scheduled moment
- * (both UNUSED by SEND_INVOICE otherwise, so repurposed here). planDunningAction
- * only (re-)sends a stage whose time has passed AND whose index >= attempt_count,
- * so re-runs never double-send. The marker is advanced only AFTER a reminder is
- * enqueued. Each invoice is processed in its own try/catch so one failure never
- * aborts the sweep.
+ * Re-runs never double-send: `attempt_count` and `next_payment_attempt` are repurposed
+ * as the idempotency marker, advanced only after a reminder is enqueued.
  */
 export const handleInvoiceDunningSweep = async (
 	context: PaymentContext,
@@ -2383,9 +2328,7 @@ export const handleInvoiceDunningSweep = async (
 	// reminder window before due_date are caught.
 	const before = new Date(nowMs + DUNNING_SCAN_LEAD_DAYS * MS_PER_DAY);
 
-	// Bounded + ordered oldest-due-first at the DB (see findInvoicesForDunning),
-	// so a backlog larger than one batch progresses in due-date order across runs
-	// instead of letting an arbitrary slice starve later invoices.
+	// Oldest-due-first, so a backlog larger than one batch progresses across runs.
 	const batch = await internalAdapter.findInvoicesForDunning(
 		before,
 		DUNNING_SWEEP_BATCH_LIMIT,
@@ -2395,9 +2338,8 @@ export const handleInvoiceDunningSweep = async (
 	let uncollectible = 0;
 
 	for (const invoice of batch) {
-		// The query already filters OPEN + SEND_INVOICE, but a concurrent
-		// settlement/void may have moved the row, and due_date must exist to
-		// anchor the cadence. Re-check defensively before mutating.
+		// Re-check: a concurrent settle/void may have moved the row, and due_date
+		// must exist to anchor the cadence.
 		if (
 			invoice.status !== "OPEN" ||
 			invoice.collection_method !== "SEND_INVOICE" ||
@@ -2469,10 +2411,8 @@ export const handleInvoiceDunningSweep = async (
 					token && context.baseURL
 						? buildInvoicePaymentUrl(context.baseURL, token)
 						: undefined;
-				// A reminder without a pay link is useless; skip WITHOUT advancing the
-				// marker so a later run (once a token/baseURL exists) retries. Warn so
-				// the misconfiguration (usually a missing baseURL) is visible instead of
-				// reminders silently never sending.
+				// Skip WITHOUT advancing the marker so a later run retries once a baseURL
+				// exists; warn so the misconfiguration is visible.
 				if (!paymentLink) {
 					context.logger.warn(
 						"Skipping dunning reminder: no payment link (missing baseURL or payment token). The invoice cannot be collected over email until this is fixed.",
@@ -2501,9 +2441,8 @@ export const handleInvoiceDunningSweep = async (
 					},
 				});
 
-				// Advance the idempotency marker only AFTER the reminder is enqueued: a
-				// crash before enqueue re-sends on the next run rather than silently
-				// skipping the stage.
+				// Advance the marker only after enqueue: a crash before enqueue re-sends
+				// rather than skipping the stage.
 				await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
 					attempt_count: action.attemptCount,
 					next_payment_attempt: action.nextAttemptAt,
@@ -2529,29 +2468,19 @@ export const handleInvoiceDunningSweep = async (
 	};
 };
 
-// Per-run cap: one scheduled run drains at most this many stuck fulfillments;
-// the next run picks up the remainder (oldest-first at the DB). Mirrors
-// DUNNING_SWEEP_BATCH_LIMIT.
+// Per-run cap; the next run picks up the remainder oldest-first.
 const FULFILLMENT_SWEEP_BATCH_LIMIT = 100;
 // Only fulfillments untouched for this long are considered stuck — well past
 // the delivery job's own retry window, so we never race an in-flight attempt.
 const FULFILLMENT_STALE_MS = 15 * 60_000;
-// Give up (terminal FAILED) once a fulfillment has sat PENDING this long. Age,
-// not attempt count, is the reliable give-up signal: a real transient failure
-// leaves the row FAILED (out of PENDING) after its first failed CAS, so the
-// `attempts` counter never accumulates for the PENDING rows this sweep sees;
-// the dominant PENDING case is an OAuth benefit whose customer never connected,
-// which legitimately stays PENDING and must NOT be failed early. 30 days bounds
-// the otherwise-forever re-drive without prematurely failing a slow-to-connect
-// customer. (`attempts` is still honored as a fast give-up if a plugin ever
-// does drive it up.)
+// Give up once a fulfillment has sat PENDING this long. Age, not attempts, is the
+// signal: PENDING rows never accumulate attempts, and an OAuth benefit whose
+// customer has not connected yet legitimately stays PENDING.
 const MAX_FULFILLMENT_ATTEMPTS = 10;
 const MAX_FULFILLMENT_PENDING_MS = 30 * 24 * 60 * 60_000;
 
-// Replay the grant lifecycle hook so the owning plugin re-enqueues its own
-// idempotent delivery job — core cannot enqueue onto a plugin queue directly.
-// Shared by both sweep loops (re-drive stuck PENDING, and retry FAILED) so the
-// hook payload shape is defined in exactly one place.
+// Replay the grant hook so the owning plugin re-enqueues its own idempotent
+// delivery job; core cannot enqueue onto a plugin queue.
 const reDriveBenefitDelivery = (
 	context: PaymentContext,
 	grant: BenefitGrantResponse,
@@ -2565,14 +2494,8 @@ const reDriveBenefitDelivery = (
 		subscriptionId: grant.subscription_id,
 	});
 
-// Recover stuck benefit deliveries. External benefit types (Discord/GitHub/
-// Slack) deliver in a plugin job AFTER the grant is atomically GRANTED, so a
-// crashed/exhausted delivery can leave a fulfillment wedged in PENDING with no
-// live BullMQ job. This scheduled sweep finds those rows and either force-fails
-// the ones past MAX_FULFILLMENT_ATTEMPTS (terminal FAILED + event) or re-drives
-// the rest by replaying `onBenefitGranted` so the owning plugin re-enqueues its
-// own idempotent delivery job (core cannot enqueue onto a plugin queue). Each
-// row is isolated in its own try/catch so one failure never aborts the batch.
+// Recovers deliveries wedged in PENDING after a crashed plugin job: force-fails
+// rows past the give-up age and re-drives the rest via `onBenefitGranted`.
 export const handleBenefitFulfillmentSweep = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -2626,8 +2549,7 @@ export const handleBenefitFulfillmentSweep = async (
 				continue;
 			}
 
-			// Re-drive: the plugin dedupes on a stable jobId, so replaying is
-			// idempotent — the clean re-drive, since core has no handle on the queue.
+			// Idempotent: the plugin dedupes the re-driven job on a stable jobId.
 			await reDriveBenefitDelivery(context, grant, benefit);
 			redriven += 1;
 		} catch (error) {
@@ -2643,14 +2565,9 @@ export const handleBenefitFulfillmentSweep = async (
 		}
 	}
 
-	// Retry FAILED deliveries that are still under the attempt budget. This is the
-	// recovery route for integrations with no customer-driven reconnect (Slack
-	// Connect): a delivery that hard-failed (e.g. customer had no email) is reset
-	// to PENDING and re-driven, so once the underlying cause is resolved it lands.
-	// Bounded by `attempts < MAX_FULFILLMENT_ATTEMPTS`: each failed retry bumps
-	// attempts (via the plugin's PENDING->FAILED CAS), so this converges to a
-	// terminal FAILED instead of churning forever. Discord/GitHub also recover
-	// this way if the customer never revisits the portal.
+	// Retry FAILED deliveries under the attempt budget: the recovery path for
+	// integrations with no customer reconnect (Slack Connect). Each failed retry
+	// bumps attempts, so this converges to a terminal FAILED.
 	const failedBatch =
 		await internalAdapter.findStaleRetriableFailedBenefitFulfillments(
 			staleBefore,
@@ -2669,9 +2586,8 @@ export const handleBenefitFulfillmentSweep = async (
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
-			// Reset FAILED -> PENDING (the machine's RETRY) so the normal delivery
-			// flow applies on re-drive and a repeat failure increments attempts. CAS
-			// guards against clobbering a row that just moved on concurrently.
+			// Reset FAILED -> PENDING so a repeat failure increments attempts; the CAS
+			// guards against a row that just moved on concurrently.
 			const reset =
 				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
 					fulfillment.id,
@@ -2721,7 +2637,6 @@ export const handleSubscriptionRenewal = async (
 	);
 	if (!subscription) return;
 
-	// Only renew active subscriptions
 	if (subscription.status !== "ACTIVE") return;
 
 	if (subscription.cancel_at_period_end) {
@@ -3108,7 +3023,6 @@ export const handleSubscriptionDunning = async (
 		subscription.customer_id,
 	);
 
-	// Send payment failed email
 	await enqueueEmail(queues, {
 		type: "invoice.payment_failed",
 		to: customer.email,

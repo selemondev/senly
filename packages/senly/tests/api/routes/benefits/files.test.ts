@@ -3,7 +3,7 @@
  * storage-not-configured fail-loud path, the FILE_DOWNLOADS type guard, and a
  * memoryStorageAdapter-backed multipart upload that lands both a stored object
  * and a benefit_files row. Endpoints are invoked directly with a hand-built
- * context (no Redis/Postgres), mirroring `core/api/index.test.ts`.
+ * context (no Redis/Postgres).
  */
 
 import { ApiError, EndpointError } from "@senly/errors";

@@ -1,9 +1,8 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Due to the lack of AsyncLocalStorage in some environments (like Convex),
- *
- * We assume serverless functions are short-lived and single-threaded, so we can use a simple polyfill.
+ * Single-context fallback for runtimes without AsyncLocalStorage (e.g. Convex);
+ * assumes short-lived, single-threaded execution.
  */
 class AsyncLocalStoragePolyfill<T> {
 	#current: T | undefined = undefined;
@@ -31,13 +30,9 @@ class AsyncLocalStoragePolyfill<T> {
 
 const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 	Promise.resolve().then(async () => {
-		// Prefer the REAL AsyncLocalStorage. It is a named export of `node:async_hooks`
-		// in both Node and Bun — NOT a `globalThis` property — and it is the only
-		// implementation that isolates concurrent async contexts. The single-variable
-		// polyfill below has no isolation: concurrent `runWithTransaction` flows would
-		// overwrite each other's active transaction, breaking settlement atomicity and
-		// deadlocking the pool. So the polyfill is a last resort for runtimes (e.g.
-		// Convex/edge) that genuinely cannot load node:async_hooks — never the default.
+		// Prefer the real AsyncLocalStorage (a named export of node:async_hooks, not a
+		// global): the polyfill has no isolation, so concurrent transactions would clobber
+		// each other. It is a last resort for runtimes without node:async_hooks.
 		try {
 			const mod = await import("node:async_hooks");
 			if (mod?.AsyncLocalStorage) {

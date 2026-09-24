@@ -1,17 +1,10 @@
 /**
- * Disposable PostgreSQL harness for integration tests.
+ * Disposable PostgreSQL harness: applies the generated schema and wires the real
+ * `drizzleAdapter` → `createInternalAdapter` stack, so money-path tests exercise
+ * true ACID behavior the in-memory fakes cannot model.
  *
- * Spins up a throwaway Postgres container (Docker), applies the generated
- * schema, and wires the real Senly stack against it — the same
- * `drizzleAdapter` → `createInternalAdapter` path the application uses
- * (`src/lib/payment.ts`). This lets money-path tests exercise true ACID
- * behavior — transaction rollback, unique-constraint races, conditional
- * (compare-and-set) updates — that the in-memory fakes cannot model.
- *
- * The schema fixture (`schema.pg.sql`) is `generateSQL({ dialect: "postgres" })`
- * over `compileSenlySchemaAtVersion("2026-08-27")`, the statements joined by a
- * blank line under the "Generated from" header. Regenerate it that way whenever
- * the schema registry changes.
+ * Regenerate `schema.pg.sql` with `generateSQL({ dialect: "postgres" })` over
+ * `compileSenlySchemaAtVersion("2026-08-27")` whenever the schema registry changes.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -88,9 +81,8 @@ const waitForReady = async (connectionString: string): Promise<void> => {
 };
 
 /**
- * Skip-aware guard: returns the reason a test environment cannot run the harness
- * (no Docker), or `null` when it can. Lets suites `test.skipIf(...)` cleanly in
- * environments without Docker rather than failing.
+ * Skip-aware guard: the reason the harness cannot run (no Docker), or `null` when
+ * it can.
  */
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";

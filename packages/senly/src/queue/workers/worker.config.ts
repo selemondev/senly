@@ -113,34 +113,24 @@ export interface WorkerInstances {
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 
 /**
- * How long a non-terminal payment intent may sit untouched before the
- * status_poll sweep queries the provider. The per-intent status_check chain
- * already polls for ~3.5 minutes after initiation; the sweep is the safety net
- * behind it, so it only picks up intents that chain has abandoned.
+ * How long a non-terminal intent may sit untouched before the status_poll sweep
+ * queries the provider; the sweep only catches intents the status_check chain abandoned.
  */
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
 /**
- * How long a refund may sit in PROCESSING before the refund-status sweep
- * declares its reversal Result lost and fails it. Generous relative to the
- * payment poll threshold: a reversal Result callback can legitimately take
- * several minutes, so only a refund untouched for 30 minutes is timed out.
+ * How long a refund may sit in PROCESSING before the refund-status sweep queries
+ * it; a reversal Result callback can legitimately take several minutes.
  */
 const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
 
 /**
- * How long a webhook delivery may sit in PROCESSING before the reconcile sweep
- * treats it as abandoned by a crashed worker and reclaims it. Comfortably above
- * the 10s per-attempt fetch timeout so a live in-flight delivery is never
- * reclaimed out from under its worker.
+ * How long a webhook delivery may sit in PROCESSING before the reconcile sweep reclaims
+ * it; well above the 10s fetch timeout so a live delivery is never reclaimed.
  */
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
-/**
- * Maximum dunning attempts, matching scheduleNextDunningAttempt's four-step
- * backoff schedule (1/3/5/7 days). At the final attempt the subscription is
- * moved to UNPAID.
- */
+/** Matches scheduleNextDunningAttempt's 1/3/5/7-day schedule; the last attempt moves the subscription to UNPAID. */
 const DUNNING_MAX_ATTEMPTS = 4;
 
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
@@ -254,19 +244,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return { due: expiring.length, enqueued: batch.length };
 				}
 				case "dunning_check": {
-					// Recover dunning chains lost to a crash between an attempt and
-					// scheduleNextDunningAttempt: without this sweep a crashed chain dies
-					// and the PAST_DUE subscription is never dunned again.
-					//
-					// Attempt-number approximation: the live dunning path does not persist
-					// a per-attempt marker (invoices.attempt_count is never incremented by
-					// it, next_payment_attempt is never written), so we cannot recover the
-					// exact attempt a crashed chain reached. We derive the attempt as
-					// min(invoice.attempt_count + 1, 4) — with attempt_count effectively 0
-					// today this re-drives from attempt 1. handleSubscriptionDunning
-					// re-reads current state (PAST_DUE + unpaid invoice) and enqueues an
-					// idempotent auto-charge, and the sub-dun-<id>:<attempt> jobId dedupes
-					// against a still-live chain, so overlap is safe.
+					// Recover dunning chains lost to a crash before scheduleNextDunningAttempt.
+					// The attempt reached is not persisted, so this re-drives from
+					// min(attempt_count + 1, 4); the sub-dun-<id>:<attempt> jobId dedupes against a
+					// still-live chain.
 					const candidates =
 						await internalAdapter.findSubscriptionsDueForDunning(
 							SCHEDULED_CHECK_BATCH_LIMIT,
@@ -378,12 +359,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 				await Promise.all(pending.map(reEnqueue));
 
-				// Stuck-PROCESSING recovery: a worker crash mid-delivery leaves the row
-				// PROCESSING forever. Reclaim only rows untouched past the stale
-				// threshold (updated_at bumps on every write via onUpdateNow, so a
-				// still-live worker's recent claim is excluded). CAS PROCESSING->PENDING
-				// and re-enqueue only the rows whose CAS won — a live worker holding the
-				// row keeps its claim and its delivery is never fired twice.
+				// Reclaim rows a crashed worker left PROCESSING. updated_at bumps on every write,
+				// so a live worker's recent claim is excluded, and only rows whose
+				// PROCESSING->PENDING CAS won are re-enqueued.
 				const staleBefore = new Date(Date.now() - STALE_PROCESSING_WEBHOOK_MS);
 				const stale =
 					await internalAdapter.findStaleProcessingWebhookDeliveries(
@@ -416,10 +394,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				trigger,
 			} = job.data.data;
 
-			// Claim the delivery before doing any network work: PENDING|RETRYING ->
-			// PROCESSING. A lost claim means the row is already delivered (SUCCEEDED)
-			// or another worker holds it — either way this job must not fire the
-			// endpoint again.
+			// Claim before any network work: a lost claim means the row is already
+			// delivered or held by another worker, so the endpoint must not fire again.
 			const claimed =
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery_id,
@@ -614,12 +590,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		const attempt = job.attemptsMade;
 
 		if (attempt < MAX_WEBHOOK_ATTEMPTS) {
-			// BullMQ has already rescheduled the retry via the worker's custom
-			// backoffStrategy by the time this event fires; the previous
-			// moveToDelayed/moveToWait calls here operated on a job that was no
-			// longer active and could never apply the delay. This handler only
-			// records the approximate next attempt time for observability and the
-			// reconcile sweep (the wh-<delivery_id> jobId dedupes re-enqueues).
+			// BullMQ already rescheduled the retry via backoffStrategy; this only records
+			// the approximate next attempt time for observability and the reconcile sweep.
 			const delay = getWebhookRetryDelay(attempt);
 
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -703,11 +675,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						darajaClient,
 					);
 				case "status_poll": {
-					// Lost-callback safety net: converge intents stuck non-terminal past
-					// the stale threshold via the provider's authoritative status query.
-					// A confirmed payment is never applied here — sweepIntent delegates
-					// it to the same idempotent payment-callback path a real callback
-					// uses; only a definitive failure is applied inline (CAS to FAILED).
+					// Lost-callback safety net: converge stale intents via the provider's status
+					// query. Confirmed payments go through the idempotent payment-callback path;
+					// only a definitive failure is applied inline.
 					const staleBefore = new Date(
 						Date.now() - PAYMENT_STATUS_POLL_STALE_MS,
 					);
@@ -765,12 +735,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return { candidates: candidates.length, polled, errored };
 				}
 				case "ledger_conservation_check": {
-					// Read-only aggregate money-conservation sweep: verify the append-only
-					// ledger still balances per entry group (I1) and is integer-only (I5).
-					// The writer guards each group at write time; this is the defense-in-depth
-					// that catches anything that ever slipped through (a bug, a manual edit, a
-					// partial write). A violation is ALERTED, never auto-corrected — money-unsafe
-					// drift is for humans, not a repair job.
+					// Defense-in-depth for the write-time guards: verify the ledger balances per
+					// entry group (I1) and is integer-only (I5). Violations are alerted, never
+					// auto-corrected.
 					const violations = await checkLedgerConservation(adapter);
 					if (violations.length > 0) {
 						createWorkerLog({
@@ -790,13 +757,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return { violations: violations.length };
 				}
 				case "refund_status_sweep": {
-					// Reversal-timeout safety net: a refund enters PROCESSING when Daraja
-					// accepts the reversal and only leaves it when the async reversal
-					// Result callback arrives. Daraja has no reversal-status query API
-					// here, so a Result that is never delivered strands the refund. After
-					// a generous timeout we give up and CAS PROCESSING->FAILED via the
-					// same atomic/dedup path the initiation-failure branch uses, emitting
-					// refund.failed. Age-based, not query-based — nothing to poll.
 					const staleBefore = new Date(
 						Date.now() - REFUND_STATUS_SWEEP_STALE_MS,
 					);
@@ -816,12 +776,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					);
 					const staleIds = new Set(stale.map((r) => r.id));
 
-					// A PROCESSING refund whose reversal Result was never delivered is
-					// NEVER failed by age (the reversal may have succeeded and only the
-					// result was lost — asserting FAILED would misstate that money moved).
-					// Instead ask the provider for the actual status and surface the
-					// refund for reconciliation, leaving it PROCESSING (merchant-ledger.md
-					// P6 / status-sweeper.reconcileStaleRefund).
+					// A PROCESSING refund is NEVER failed by age: the reversal may have succeeded
+					// and only its Result was lost. Query the provider and surface it for
+					// reconciliation, leaving it PROCESSING.
 					let queried = 0;
 					let queryFailed = 0;
 					let errored = 0;
@@ -888,12 +845,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					};
 				}
 				case "pull_recovery_sweep": {
-					// Inbound-C2B recovery safety net: page the recent Pull Transactions
-					// window and feed any confirmation our endpoint discarded through the
-					// idempotent capture path. Opt-in — only runs when a Pull nominated
-					// number is configured (registration is a one-time operator step via
-					// darajaClient.registerPullUrls). Re-sweeping is safe: the TransID
-					// receipt dedup turns already-settled rows into duplicates.
+					// Opt-in C2B recovery: replay the recent Pull Transactions window through the
+					// idempotent capture path; TransID receipt dedup makes re-sweeping safe.
 					const nominatedNumber =
 						process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim();
 					if (!nominatedNumber) {
@@ -956,12 +909,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		// A refund_initiation job that exhausts its BullMQ retries (thrown
-		// provider/network errors) would otherwise leave the refund PROCESSING
-		// forever until the stale-refund sweep picks it up. Converge it eagerly via
-		// the same guarded CAS PROCESSING→FAILED + refund.failed emission the
-		// initiation handler uses. The CAS only fires for a still-PROCESSING refund,
-		// so a late reversal Result that already settled it wins.
+		// Converge an exhausted refund_initiation eagerly via the guarded
+		// PROCESSING→FAILED CAS; a late reversal Result that already settled it wins.
 		if (job.data.type === "refund_initiation") {
 			const refundId = job.data.data.refund_id;
 			const refund = await internalAdapter.findRefundById(refundId);
@@ -1117,12 +1066,8 @@ export const shutdownWorkers = async (
 	await flushRuntimeLogs();
 };
 
-// ─── Email Templates ───
-
-// Money crosses the queue in KES MINOR units (cents), the internal convention.
-// There is no shared *display* formatter (money-scale.ts is the Daraja
-// whole-shilling boundary, not presentation), so amounts are formatted for
-// humans here: minor units → shillings with two-decimal, grouped digits.
+// Money crosses the queue in KES minor units; format as shillings for humans
+// here (money-scale.ts is the Daraja boundary, not presentation).
 const KES_MINOR_UNITS_PER_SHILLING = 100;
 const formatKesMinorUnits = (minorUnits: number): string =>
 	`KES ${new Intl.NumberFormat("en-KE", {
@@ -1142,9 +1087,7 @@ const formatDueDate = (dueDateUnixSeconds: number): string =>
 const renderPayButton = (paymentLink: string): string =>
 	`<p style="margin:24px 0;"><a href="${paymentLink}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-family:sans-serif;">Pay invoice</a></p>`;
 
-// Shared arrears email body — a clear amount due, a prominent CTA to the hosted
-// pay page, and the due date. Reused by the finalized and reminder templates so
-// the customer-facing payment experience stays consistent.
+// Shared by the finalized and reminder templates so the payment email stays consistent.
 const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
@@ -1187,8 +1130,7 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.finalized" }
 			>["data"];
-			// Fall back to the previous plain copy when there is no pay link (e.g.
-			// CHARGE_AUTOMATICALLY invoices, which are collected without one).
+			// No pay link (e.g. CHARGE_AUTOMATICALLY invoices): plain copy.
 			if (!payload.payment_link) {
 				return {
 					subject: `Invoice #${payload.invoice_number} ready`,
