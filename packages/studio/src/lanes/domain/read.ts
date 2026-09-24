@@ -70,6 +70,7 @@ import type {
 	PriceFull,
 	PriceList,
 	PriceListQuery,
+	PriceListRow,
 	PriceSummary,
 	PriceTier,
 	ProductDetail,
@@ -2058,13 +2059,35 @@ const readArchivedPrices = async (
 };
 
 /**
+ * Prices as list rows. `isDefault` and the product's name live on the
+ * product, so the prices' distinct products are read once, together. The
+ * batch leaves soft-deleted products out, which is what makes their prices'
+ * `productName` null.
+ */
+const toPriceListRows = async (
+	ctx: DomainContext,
+	prices: SdkPrice[],
+): Promise<PriceListRow[]> => {
+	const productIds = [...new Set(prices.map((price) => price.product_id))];
+	const products =
+		productIds.length === 0
+			? []
+			: await ctx.internalAdapter.findProductsByIds(productIds);
+	const productById = new Map(products.map((product) => [product.id, product]));
+
+	return prices.map((price) => {
+		const product = productById.get(price.product_id);
+		return {
+			...toPriceSummary(price, product?.default_price?.id ?? null),
+			productName: product?.name ?? null,
+		};
+	});
+};
+
+/**
  * One page of prices. `archived` is its own read ({@link readArchivedPrices});
  * `active` and `inactive` are `listPrices`' `active`; no status is
  * `listPrices` unfiltered, which (as the SDK lists) leaves archived out.
- *
- * `isDefault` and the product's name live on the product, so the page's
- * distinct products are read once, together. The batch leaves soft-deleted
- * products out, which is what makes their prices' `productName` null.
  */
 export const readPrices = async (
 	ctx: DomainContext,
@@ -2088,21 +2111,8 @@ export const readPrices = async (
 		);
 	}
 
-	const productIds = [...new Set(page.data.map((price) => price.product_id))];
-	const products =
-		productIds.length === 0
-			? []
-			: await ctx.internalAdapter.findProductsByIds(productIds);
-	const productById = new Map(products.map((product) => [product.id, product]));
-
 	return {
-		data: page.data.map((price) => {
-			const product = productById.get(price.product_id);
-			return {
-				...toPriceSummary(price, product?.default_price?.id ?? null),
-				productName: product?.name ?? null,
-			};
-		}),
+		data: await toPriceListRows(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -2225,11 +2235,7 @@ const resolveTargets = async <T extends { id: string }>(
 	});
 };
 
-/**
- * What the discount is scoped to. A price's `isDefault` and name live on
- * its product, so the resolved prices' products are read once, together;
- * a soft-deleted product is absent from that batch, so its name is null.
- */
+/** What the discount is scoped to; prices are list rows, named by product. */
 const readDiscountTargets = async (
 	ctx: DomainContext,
 	physicalId: string,
@@ -2251,25 +2257,10 @@ const readDiscountTargets = async (
 		),
 	]);
 
-	const priceProductIds = [...new Set(prices.map((price) => price.product_id))];
-	const priceProducts =
-		priceProductIds.length === 0
-			? []
-			: await ctx.internalAdapter.findProductsByIds(priceProductIds);
-	const productById = new Map(
-		priceProducts.map((product) => [product.id, product]),
-	);
-
 	return {
 		products: products.map(toProductSummary),
 		productCount: productIds.length,
-		prices: prices.map((price) => {
-			const product = productById.get(price.product_id);
-			return {
-				...toPriceSummary(price, product?.default_price?.id ?? null),
-				productName: product?.name ?? null,
-			};
-		}),
+		prices: await toPriceListRows(ctx, prices),
 		priceCount: priceIds.length,
 		customers: customers.map(toCustomerSummary),
 		customerCount: customerIds.length,
