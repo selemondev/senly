@@ -17,7 +17,7 @@ import {
 export const priceTierSchema = defineTable(
 	"price_tiers",
 	{
-		id: column.bigint("id").primaryKey(),
+		id: column.bigint("id").primaryKey().autoIncrement(),
 		priceId: column.uuid("price_id").notNull(),
 		upTo: column.integer("up_to"),
 		unitAmount: column.integer("unit_amount").notNull(),
