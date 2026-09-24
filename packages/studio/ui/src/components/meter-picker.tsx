@@ -1,0 +1,112 @@
+import { Button } from "@senly/ui/button";
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@senly/ui/combobox";
+import type { ReactElement } from "react";
+
+import { useMeterList } from "../lib/queries";
+import { useDomainClient } from "../routes/customers/client";
+
+/** Shown in place of the picker: Studio cannot create meters (spec Non-goals). */
+export const NO_METERS =
+	"No meters yet. Create one through the API, then come back.";
+
+/**
+ * The meter a usage-based price reads, picked from the instance's active
+ * meters. The lane answers them all at once, so the filtering is the
+ * combobox's own, over the meter's name.
+ *
+ * `name` lands on the visible box, not a hidden input, so a sheet's
+ * invalid-submit walk can put focus here the way it does on any text box.
+ */
+export const MeterPicker = ({
+	name,
+	value,
+	invalid,
+	disabled,
+	onValueChange,
+}: {
+	name: string;
+	value: string | null;
+	invalid: boolean;
+	disabled: boolean;
+	onValueChange: (meterId: string | null) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const meters = useMeterList(client);
+
+	if (meters.error !== null) {
+		return (
+			<div className="price-sheet__notice" role="status">
+				<span>Couldn't load this instance's meters.</span>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => {
+						void meters.refetch();
+					}}
+				>
+					Retry
+				</Button>
+			</div>
+		);
+	}
+
+	const rows = meters.data?.data ?? [];
+	if (meters.data !== undefined && rows.length === 0) {
+		return (
+			<p className="price-sheet__notice" role="status">
+				{NO_METERS}
+			</p>
+		);
+	}
+
+	const byId = new Map(rows.map((meter) => [meter.id, meter]));
+	return (
+		<Combobox
+			items={rows.map((meter) => meter.id)}
+			value={value}
+			disabled={disabled || meters.isPending}
+			// A price duplicated from one whose meter was since deactivated still
+			// names it, by id, rather than showing an empty box.
+			itemToStringLabel={(id: unknown) =>
+				byId.get(String(id))?.name ?? String(id)
+			}
+			onValueChange={(next: unknown) =>
+				onValueChange(typeof next === "string" ? next : null)
+			}
+		>
+			<ComboboxInput
+				name={name}
+				aria-label="Meter"
+				aria-invalid={invalid || undefined}
+				placeholder={meters.isPending ? "Loading meters…" : "Search meters"}
+				autoComplete="off"
+				spellCheck={false}
+			/>
+			<ComboboxContent>
+				<ComboboxEmpty>No meter matches that name.</ComboboxEmpty>
+				<ComboboxList>
+					{(id: string) => {
+						const meter = byId.get(id);
+						return (
+							<ComboboxItem key={id} value={id}>
+								<span className="price-sheet__option">
+									<span>{meter?.name ?? id}</span>
+									<span className="price-sheet__option-hint" translate="no">
+										{meter?.eventName ?? ""}
+									</span>
+								</span>
+							</ComboboxItem>
+						);
+					}}
+				</ComboboxList>
+			</ComboboxContent>
+		</Combobox>
+	);
+};
