@@ -133,7 +133,6 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 }
 
-/* Ghost close control. */
 :where(.senly-sheet__close) {
 	position: absolute;
 	top: 1rem;

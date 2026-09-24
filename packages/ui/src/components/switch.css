@@ -24,7 +24,6 @@
 	background-color: var(--senly-color-raised, #e6e6ea);
 }
 
-/* Checked: primary fill, white thumb. */
 :where(.senly-switch[data-checked]) {
 	border-color: var(--senly-color-primary-border, #bc4100);
 	background-color: var(--senly-color-primary, #d14800);
