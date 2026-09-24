@@ -4,15 +4,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
-/** How long a copy confirmation stays on screen. */
 const COPIED_MS = 1600;
 
 /**
- * The async Clipboard API is the right path and the only one that works
- * without a selection, but it is also the one that is missing or denied most
- * often: it needs a secure context (Studio reached over the LAN is plain
- * http) and a permission the browser can refuse. So a refusal falls through
- * to the legacy selection-and-copy path rather than silently doing nothing.
+ * The async Clipboard API needs a secure context (Studio over the LAN is plain
+ * http) and a permission the browser can refuse, so a refusal falls back to
+ * the legacy selection-and-copy path.
  */
 const writeClipboard = async (value: string): Promise<boolean> => {
 	try {
@@ -39,11 +36,7 @@ const writeClipboard = async (value: string): Promise<boolean> => {
 	return copied;
 };
 
-/**
- * `true` for one {@link COPIED_MS} window after `copy` succeeds, so the
- * affordance can say it worked instead of leaving the reader guessing whether
- * the click landed.
- */
+/** `true` for one {@link COPIED_MS} window after `copy` succeeds. */
 export const useCopy = (): [boolean, (value: string) => void] => {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
@@ -94,11 +87,9 @@ export const CopyIcon = ({
 );
 
 /**
- * A detail page's own id: monospace, one click from the clipboard, cut with
- * an ellipsis when the column is narrower than the id (whole in the title).
- * The check is the visible confirmation; the always-mounted status region
- * is for screen readers only, so it never takes a flex line of its own when
- * the chip already fills the row.
+ * A detail page's own id, copyable and ellipsised when the column is narrow.
+ * The status region is screen-reader only, so it never takes a flex line of
+ * its own.
  */
 export const IdChip = ({
 	id,

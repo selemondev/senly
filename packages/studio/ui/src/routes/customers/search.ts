@@ -8,16 +8,11 @@ import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contra
 import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
- * The customers list keeps its whole state in the URL: the page size, the
- * cursor it is sitting on, which page that is, and the term it was searched
- * by. A shared link reproduces the exact page, and a reload does not throw
- * the reader back to the first page.
- *
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary. Values arrive as strings,
- * because the router's search serialization is string-only (see
- * `router.tsx`), so anything numeric is coerced here. The cursors are the
- * lane's, read as `lib/cursor-pager.ts` describes.
+ * The customers list keeps its whole state in the URL, so a shared link or a
+ * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
+ * so a hand-edited URL degrades to the newest page rather than an error
+ * boundary. Values arrive as strings (see `router.tsx`), so numbers are
+ * coerced here.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -43,7 +38,6 @@ export const initialCustomersSearch: CustomersSearch = {
 	limit: CUSTOMERS_LIMIT_DEFAULT,
 };
 
-/** Turn the validated search into the wire query the lane's list route reads. */
 export const customerQueryFromSearch = (
 	search: CustomersSearch,
 ): CustomerListQueryInput => {

@@ -12,10 +12,9 @@ import type {
 import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
- * The webhook-endpoints list keeps its whole state in the URL — page size,
- * the cursor on screen, which page that is, and the one filter (active). A
- * shared link reproduces the exact page; a reload does not throw the reader
- * to page one. The paging model is every list's: see `lib/cursor-pager.ts`.
+ * The webhook-endpoints list keeps its whole state in the URL, so a shared
+ * link or a reload reproduces the exact page; the paging model is
+ * `lib/cursor-pager.ts`'s.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -55,7 +54,6 @@ export const initialWebhooksSearch: WebhooksSearch = {
 	view: "endpoints",
 };
 
-/** Turn the validated search into the wire query the lane's list route reads. */
 export const webhookEndpointQueryFromSearch = (
 	search: WebhooksSearch,
 ): WebhookEndpointListQueryInput => {

@@ -71,7 +71,7 @@ import {
 
 const route = getRouteApi("/products/$id");
 
-/** The Stripe names for the SDK's pricing models (spec Ruling 3). */
+/** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
 	FLAT: "Standard",
 	PER_UNIT: "Per unit",
