@@ -15,12 +15,12 @@
 	max-width: 18rem;
 }
 
-/* A disabled menu item drops pointer events (dropdown-menu.css:66-70), which
-   would also drop the hover that reveals the `title` carrying the reason
-   INSERT is missing. The row is a div with no handler, so restoring the
-   pointer makes the explanation reachable without making the row do
-   anything. The 50% disabled opacity is the only dimming: a muted colour on
-   top of it would put the one row a reader needs to read below the rest. */
+/* A disabled menu item drops pointer events, which would also drop the
+   hover that reveals the `title` carrying the reason INSERT is missing. The
+   row is a div with no handler, so restoring the pointer makes the
+   explanation reachable without making the row do anything. The 50%
+   disabled opacity is the only dimming: a muted colour on top of it would
+   put the one row a reader needs to read below the rest. */
 .db-export__reason {
 	pointer-events: auto;
 }

@@ -1,12 +1,8 @@
 /**
  * Queries the reader named and meant to keep.
  *
- * pins, usage counts, `lastUsedAt`, descriptions and a per-connection default,
- * plus a separate snippet type with template placeholders. All cut: hierarchy
- * and a second taxonomy over a list that fits on one screen, an ordering
- * `updatedAt` already gives, telemetry nothing reads, and a template language
- * that is a feature rather than a field. Name, SQL, and when — that is what a
- * picker needs to find a query again.
+ * Deliberately four fields: name, SQL, and when are what a picker needs to
+ * find a query again, over a list that fits on one screen.
  *
  * Scoped per connector like history, for the reason that makes them useful:
  * a saved query names *this* app's tables.
