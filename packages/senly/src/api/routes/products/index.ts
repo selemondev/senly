@@ -1,7 +1,11 @@
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -1119,6 +1123,7 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 								type: "string",
 								format: "uuid",
 							},
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
@@ -1128,6 +1133,7 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 								type: "string",
 								format: "uuid",
 							},
+							description: endingBeforeDescription,
 						},
 						{
 							name: "active",
