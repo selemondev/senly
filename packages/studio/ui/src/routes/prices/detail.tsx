@@ -330,8 +330,8 @@ export const PriceDetailPage = (): ReactElement => {
 								<span translate="no">{price.meterId}</span>
 							)
 						) : (
-							// Meters have no page until Phase 5; the explorer shows the
-							// row, filtered on the uuid the public id wraps.
+							// Meters have no page; the explorer shows the row, filtered on
+							// the uuid the public id wraps.
 							<Link
 								to="/database/$table"
 								params={{ table: "meters" }}

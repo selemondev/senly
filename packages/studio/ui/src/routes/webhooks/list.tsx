@@ -39,10 +39,8 @@ const SKELETON_ROWS = 8;
 const COUNT = new Intl.NumberFormat();
 
 /**
- * The columns are the endpoint's own fields in the order a reader scans them:
- * where events go, what it is for, which events it wants, whether it is live,
- * and when it was added. The summary carries the subscription's shape, not a
- * count — the enabled-events list itself is one click away on the detail.
+ * The events column shows the subscription's shape, not a count: the
+ * enabled-events list itself is one click away on the detail.
  */
 const HEADERS = ["Endpoint", "Description", "Events", "Active", "Created"];
 
@@ -54,7 +52,7 @@ const INACTIVE = "inactive";
 /**
  * The filter's labels, so the trigger names both the field and the choice —
  * "Active endpoints", not a bare "Active" — as a toolbar filter with no
- * visible label must (§7).
+ * visible label must.
  */
 const FILTER_LABELS = {
 	[ALL]: "All endpoints",
@@ -321,7 +319,6 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 	);
 };
 
-/** The two segments of the webhooks page, in the order they are offered. */
 const TABS = [
 	{ view: "endpoints", label: "Endpoints" },
 	{ view: "queue", label: "Queue" },

@@ -9,11 +9,8 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 
 /**
- * The whole of the customer form, and the whole of what is testable about it.
- *
- * Field names are the SDK's, not the lane's read shape: what the form builds
- * is the body a callable receives, and renaming it on the way through would
- * only give two vocabularies a chance to disagree.
+ * Field names are the SDK's, not the lane's read shape: the form builds the
+ * body a callable receives.
  */
 export type CustomerFormValues = {
 	first_name: string;
@@ -25,20 +22,12 @@ export type CustomerFormValues = {
 };
 
 /**
- * Metadata as the form holds it: an ordered list of boxes rather than a map.
- *
- * A map cannot be typed into. Half-finished input — a value with no key yet,
- * two rows briefly sharing a key — is a state the reader passes through on
- * the way to a valid bag, so the form keeps rows and assembles the map only
- * when it is about to send one.
- *
- * `id` exists so a React key and a per-row error survive a removal. Keyed by
- * array position, deleting the first row would slide every later row's error
- * onto its neighbour.
+ * Metadata as ordered rows rather than a map, because half-finished input (a
+ * value with no key yet, a briefly duplicated key) has to be typeable. `id`
+ * keeps a React key and a per-row error on its row across a removal.
  */
 export type MetadataRow = { id: string; key: string; value: string };
 
-/** Every box the reader types a single line of text into. */
 export type CustomerTextField = Exclude<keyof CustomerFormValues, "metadata">;
 
 export const EMPTY_CUSTOMER_FORM: CustomerFormValues = {
@@ -51,10 +40,8 @@ export const EMPTY_CUSTOMER_FORM: CustomerFormValues = {
 };
 
 /**
- * The next row id, derived from the rows themselves rather than drawn from
- * `crypto.randomUUID()`: this module is pure, and a form that produced a
- * different value on every call could not be asserted against, diffed, or
- * rendered server-side and hydrated without a key mismatch.
+ * Derived from the rows rather than `crypto.randomUUID()`, so this module
+ * stays pure and its output can be asserted against and hydrated.
  */
 const nextRowId = (rows: readonly MetadataRow[]): string => {
 	let highest = -1;
@@ -79,20 +66,9 @@ const metadataValue = (text: string): unknown => {
 };
 
 /**
- * The inverse of {@link metadataValue}: a stored value as text that reads
- * back as that same value.
- *
- * A string is shown raw where it can be, because quoting every string would
- * turn the common case into noise. It cannot be where the raw text means
- * something else on the way back: `"123"` is a string in the column but a
- * number once reparsed, and edge whitespace is trimmed off before the parse.
- * Those are shown quoted, which is also the honest rendering — the quotes are
- * what distinguish the string `123` from the number.
- *
- * A value with a line break in it is quoted for the same reason: the row is
- * a single-line `<input>`, which strips line breaks out of the text it is
- * shown, so a raw two-line value would read as one line and the reader's
- * first keystroke in the box would save it that way.
+ * The inverse of {@link metadataValue}. A string shows raw unless reparsing
+ * would change it (`"123"`, edge whitespace, or a line break the single-line
+ * input would strip), in which case it is quoted.
  */
 const metadataText = (value: unknown): string => {
 	if (typeof value !== "string") return JSON.stringify(value) ?? "";
@@ -104,13 +80,8 @@ const metadataText = (value: unknown): string => {
 };
 
 /**
- * The detail route's metadata, which the lane types `unknown` because the
- * column is `jsonb` and nothing on the read path narrows it.
- *
- * Anything that is not a plain object is no bag at all: the form shows an
- * empty section rather than inventing rows for an array's indices or for the
- * characters of a string. Key order is the stored order, so the section reads
- * the way the writer wrote it.
+ * The detail read's metadata (`unknown`, from a `jsonb` column) as rows.
+ * Anything but a plain object yields no rows; key order is the stored order.
  */
 export const metadataRows = (value: unknown): MetadataRow[] => {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -145,12 +116,8 @@ export const removeMetadataRow = (
 
 /**
  * A customer as the form holds it: every absent value is an empty box.
- *
- * `metadata` is optional on the argument because the grid's row shape
- * (`CustomerSummary`) carries none — only the detail read does. Opening the
- * edit sheet from a list row therefore shows an empty metadata section, and
- * saving from it sends no metadata at all, which is the only honest thing to
- * do: see {@link customerUpdatePatch}.
+ * `metadata` is optional because list rows carry none; saving from such a
+ * sheet sends no metadata (see {@link customerUpdatePatch}).
  */
 export const customerFormValues = (
 	customer: CustomerSummary & { metadata?: unknown },
@@ -164,17 +131,9 @@ export const customerFormValues = (
 });
 
 /**
- * The edit form as a single value: the boxes the reader is typing into, and
- * the values they were shown when the form opened.
- *
- * `shown` is the baseline an update diffs against, and it is deliberately not
- * the live row. The sheet stays mounted across refetches, so the row can
- * change underneath it — a focus refetch, another tab, this app's own write
- * traffic. Diffing against a fresh row would read every externally changed
- * field as a local edit and send a reversion for it, though the reader only
- * touched one box. Diffing against what was on screen sends exactly the
- * fields the reader typed, and there is no second source for the two sides of
- * the comparison to disagree about.
+ * The edit form: the live boxes, plus `shown`, the values on screen when it
+ * opened. Updates diff against `shown` rather than the live row, which can
+ * change under a mounted sheet and would turn external edits into reversions.
  */
 export type CustomerEditForm = {
 	shown: CustomerFormValues;
@@ -251,28 +210,12 @@ type MetadataMap = Record<string, unknown>;
 type MetadataDraft = { map: MetadataMap; rows: Record<string, string> };
 
 /**
- * Rows collapsed into the bag the callable takes.
- *
- * An entirely empty row is not an error: pressing "Add" is how the reader
- * gets a box to type into, and a form that complained about the box it just
- * handed out would be unusable. A value with no key cannot be sent at all,
- * and a repeated key would quietly discard one of the two values the reader
- * entered, so both are named on the row that causes them — the later one, in
- * the duplicate case, since the first is the one that already works.
- *
- * `seeded` is the key text each row was opened with, by row id. A row whose
- * key box still holds that text holds storage's key and not the reader's, so
- * it is taken verbatim and cannot be a mistake to report: the column is
- * `z.record(z.string(), …)`, where `""` and `" tier "` are keys a writer may
- * legitimately have stored. Calling them errors would block every save from
- * the edit sheet on a row nobody touched, and deleting the offending row
- * would then make both bags agree — leaving the entry in the column while
- * the sheet says a removed key is removed. A key the reader has typed in is
- * theirs, and is trimmed and required as before.
- *
- * Assembled through a `Map`, not an object literal: a key of `__proto__`
- * assigned to a literal sets its prototype instead of a property, and
- * `Object.fromEntries` defines an own property for every key.
+ * Rows collapsed into the bag the callable takes. An empty row is not an
+ * error; a missing or repeated key is reported on the offending row. A row
+ * whose key box still holds its `seeded` text keeps storage's key verbatim,
+ * since `""` and `" tier "` are keys a writer may legitimately have stored.
+ * Assembled through a `Map`: a `__proto__` key assigned to a literal sets its
+ * prototype instead of a property.
  */
 export const assembleMetadata = (
 	rows: readonly MetadataRow[],
@@ -326,15 +269,10 @@ export type MetadataPatch =
 	| { state: "changed"; map: MetadataMap };
 
 /**
- * The metadata half of an update patch, shared by every edit sheet whose
- * adapter assigns the column rather than merging into it: a partial bag is a
- * deletion of everything it omits, so the bag is sent whole or not at all.
- *
- * `seeded` is the key text the sheet opened each row with, so a row the
- * reader never typed in keeps the key the column gave it rather than being
- * judged against rules that only apply to a key someone typed. Both sides of
- * the comparison get the same exemption: an untouched entry stays out of the
- * diff, and removing its row still rewrites the whole bag without it.
+ * The metadata half of an update patch, for adapters that assign the column
+ * rather than merge into it: a partial bag deletes everything it omits, so
+ * the bag is sent whole or not at all. Rows still holding their `seeded` key
+ * are exempt from the key rules on both sides of the comparison.
  */
 export const metadataPatch = (
 	shownRows: readonly MetadataRow[],
@@ -354,12 +292,8 @@ export const metadataPatch = (
 };
 
 /**
- * The form validates against the lane's own create schema, which is derived
- * from the SDK's `customerCreateSchema`. That is the point: if the form kept
- * its own rules they would drift, the callable would reject what the form
- * accepted, and the reader would get a failed write for a typo the dialog
- * could have caught. The assembled metadata bag goes through the same parse,
- * so its rules are `metadataSchema`'s and not this module's.
+ * Validates against the lane's create schema, derived from the SDK's
+ * `customerCreateSchema`, so the form cannot accept what the callable rejects.
  */
 export const validateCustomerCreate = (
 	values: CustomerFormValues,
@@ -398,19 +332,10 @@ const NOT_CLEARABLE = [
 const TEXT_FIELDS = [...NOT_CLEARABLE, "external_id"] as const;
 
 /**
- * What the reader actually changed, in the SDK's vocabulary.
- *
- * Unchanged fields are omitted because `customerUpdateSchema` refuses a body
- * with nothing in it, and because sending everything would rewrite fields the
- * reader never touched — an update is a patch, not a replacement.
- *
- * Metadata is the exception, and the reason this function cannot be casual
- * about it: the adapter assigns the column (`patch.metadata = data.metadata`)
- * rather than merging into it, so a partial bag is a deletion of everything
- * it omits. Metadata is therefore sent whole or not at all — whole when the
- * assembled bag differs from the one the reader was shown, and not at all
- * when it does not, so an edit to a phone number cannot rewrite a bag the
- * sheet was never told about.
+ * What the reader actually changed, in the SDK's vocabulary. Unchanged fields
+ * are omitted: `customerUpdateSchema` refuses an empty body, and an update is
+ * a patch. The adapter assigns the metadata column rather than merging, so the
+ * bag is sent whole, and only when it differs from the one the reader saw.
  */
 export const customerUpdatePatch = (
 	form: CustomerEditForm,
