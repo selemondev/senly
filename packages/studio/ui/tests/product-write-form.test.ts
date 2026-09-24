@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProductFull } from "../../src/lanes/domain/contract";
+import { DomainLaneError } from "../src/lib/domain-client";
 import {
 	addMetadataRow,
 	editMetadataRow,
@@ -12,6 +13,7 @@ import {
 	deleteConfirmationTarget,
 	editFormDirty,
 	emptyProductForm,
+	firstPriceFailure,
 	productCreatePlan,
 	productFormFrom,
 	productUpdatePatch,
@@ -314,6 +316,36 @@ describe("productCreatePlan with a first price", () => {
 			errors: { name: "Enter a product name" },
 			priceErrors: { amount: "Enter an amount" },
 		});
+	});
+});
+
+describe("firstPriceFailure", () => {
+	it("passes on the API's own sentence for a rejected price", () => {
+		expect(
+			firstPriceFailure(
+				new DomainLaneError(
+					"invalid_input",
+					"tiers: up_to must increase from tier to tier.",
+					400,
+				),
+			),
+		).toBe("tiers: up_to must increase from tier to tier.");
+	});
+
+	it("speaks of the price alone when the instance refused the write", () => {
+		// The generic write copy says nothing was saved, which the product
+		// page the reader lands on would contradict.
+		const reason = firstPriceFailure(
+			new DomainLaneError(
+				"write_failed",
+				"The instance refused this write.",
+				502,
+			),
+		);
+		expect(reason).toBe(
+			"The instance refused the price. The connector's output has the reason.",
+		);
+		expect(reason).not.toMatch(/nothing was saved/iu);
 	});
 });
 
