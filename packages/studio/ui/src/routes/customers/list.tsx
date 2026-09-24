@@ -35,6 +35,7 @@ import { debounce, defaultRateLimit, parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { cursorPager, firstPage, onFirstPage } from "../../lib/cursor-pager";
 import { formatDate, orDash, shortId } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
@@ -112,28 +113,14 @@ export const CustomersListPage = (): ReactElement => {
 	};
 
 	// A new term always lands on the first page: a cursor from the previous
-	// result set names a row this one may not contain, and the trail behind it
-	// describes pages of a different result set. This reset stays on
-	// `navigate` rather than moving into nuqs because `trail` is an array, and
-	// the router serialises arrays as repeated keys (`?trail=a&trail=b`) to
-	// match the query string the lane parses, where nuqs would write a single
-	// comma-joined key. It runs before the `setTerm` it accompanies, so the
-	// cleared pager is already in `location.search` by the time nuqs composes
-	// its own write from it, and it is a no-op on the first page, which keeps
-	// typing from replacing the URL on every keystroke.
+	// result set names a row this one may not contain. The reset runs before
+	// the `setTerm` it accompanies, so the cleared pager is already in
+	// `location.search` by the time nuqs composes its own write from it, and
+	// it is a no-op on the first page, which keeps typing from replacing the
+	// URL on every keystroke.
 	const resetPager = (): void => {
-		if (
-			search.starting_after === undefined &&
-			search.ending_before === undefined &&
-			search.trail.length === 0
-		) {
-			return;
-		}
-		setSearch({
-			starting_after: undefined,
-			ending_before: undefined,
-			trail: [],
-		});
+		if (onFirstPage(search)) return;
+		setSearch(firstPage);
 	};
 
 	const changeSearch = (value: string): void => {
@@ -149,20 +136,7 @@ export const CustomersListPage = (): ReactElement => {
 	};
 
 	const rows = list.data?.data ?? [];
-	// `hasMore` is the lane's over-fetch verdict in the direction it paged,
-	// which is always "older" for the pager: the cursor it produces is
-	// `ending_before`. The way back is the trail, not a verdict.
-	const canOlder = list.data?.hasMore ?? false;
-	const canNewer = search.ending_before !== undefined;
-	const last = rows[rows.length - 1];
-
-	// Cursor paging has no offset to count from, but the pager's own history
-	// has one: the cursor on screen is one hop, and every cursor behind it in
-	// the trail is another. That is the page index, and the page size turns it
-	// into the position of the first row on screen.
-	const page = search.trail.length + (canNewer ? 1 : 0);
-	const from = page * search.limit + 1;
-	const to = page * search.limit + rows.length;
+	const pager = cursorPager(search, search.limit, list.data);
 
 	const openCustomer = (id: string): void => {
 		// Return to this exact filtered page from the detail.
@@ -384,8 +358,8 @@ export const CustomersListPage = (): ReactElement => {
 							{rows.length === 0
 								? null
 								: committed === "" && total !== undefined
-									? `Showing ${COUNT.format(from)}–${COUNT.format(to)} of ${COUNT.format(total)}`
-									: `Showing ${COUNT.format(from)}–${COUNT.format(to)}`}
+									? `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)} of ${COUNT.format(total)}`
+									: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
 						</span>
 
 						<div className="domain-pager__controls">
@@ -393,13 +367,10 @@ export const CustomersListPage = (): ReactElement => {
 								value={String(search.limit)}
 								onValueChange={(next: unknown) => {
 									const size = Number(next);
-									// A different page size re-cuts the pages, so the trail of
-									// cursors behind this one no longer describes anything.
+									// A different page size re-cuts the pages.
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
-										starting_after: undefined,
-										ending_before: undefined,
-										trail: [],
+										...firstPage,
 									});
 								}}
 							>
@@ -424,18 +395,11 @@ export const CustomersListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Previous page"
-								disabled={!canNewer}
+								disabled={pager.previous === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										// Pop the hop that led here: the last trail entry is the
-										// cursor of the page before this one, and an empty trail
-										// means that page was the first one.
-										ending_before: search.trail[search.trail.length - 1],
-										trail: search.trail.slice(0, -1),
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.previous !== null) setSearch(pager.previous);
+								}}
 							>
 								<ChevronLeft size={14} aria-hidden="true" />
 							</Button>
@@ -443,18 +407,11 @@ export const CustomersListPage = (): ReactElement => {
 								variant="outline"
 								size="icon"
 								aria-label="Next page"
-								disabled={!canOlder || last === undefined}
+								disabled={pager.next === null}
 								focusableWhenDisabled
-								onClick={() =>
-									setSearch({
-										ending_before: last?.id,
-										trail:
-											search.ending_before === undefined
-												? []
-												: [...search.trail, search.ending_before],
-										starting_after: undefined,
-									})
-								}
+								onClick={() => {
+									if (pager.next !== null) setSearch(pager.next);
+								}}
 							>
 								<ChevronRight size={14} aria-hidden="true" />
 							</Button>
