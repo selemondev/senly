@@ -14,7 +14,11 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -1218,17 +1222,14 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for forward pagination. Returns results after this payment intent ID.",
+							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
 							schema: { type: "string", format: "uuid" },
-							description:
-								"Cursor for backward pagination. Returns results before this payment intent ID. " +
-								"Mutually exclusive with starting_after.",
+							description: endingBeforeDescription,
 						},
 					],
 					responses: {
