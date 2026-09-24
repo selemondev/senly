@@ -304,6 +304,33 @@ describe.skipIf(skip !== null)(
 			).toEqual(["Kitchen scale", "Travel Kit", "Starter kit"]);
 		});
 
+		it("orders a search as the list does, by creation rather than id", async () => {
+			// uuidv7 ids follow creation, so the two orders only part when a
+			// row's created_at does not: back-date the newest product.
+			const newest = [(ids["Kitchen scale"] ?? "").slice("prod_".length)];
+			await kit.pool.query(
+				"update products set created_at = created_at - interval '1 day' where id = $1",
+				newest,
+			);
+			try {
+				const listed = await list({ limit: 100 });
+				const searched = await list({ search: "kit", limit: 100 });
+				const names = searched.data.map((product) => product.name);
+
+				expect(names).toEqual(["Travel Kit", "Starter kit", "Kitchen scale"]);
+				expect(names).toEqual(
+					listed.data
+						.map((product) => product.name)
+						.filter((name) => name.toLowerCase().includes("kit")),
+				);
+			} finally {
+				await kit.pool.query(
+					"update products set created_at = created_at + interval '1 day' where id = $1",
+					newest,
+				);
+			}
+		});
+
 		it("never shows a soft-deleted product", async () => {
 			const listed = await list({ limit: 100 });
 			const searched = await list({ search: "Removed", limit: 100 });
@@ -343,6 +370,37 @@ describe.skipIf(skip !== null)(
 			expect(detail.events.map((event) => event.type)).toContain(
 				"product.created",
 			);
+		});
+
+		it("reads a package_dimensions no SDK wrote as none, and still details the product", async () => {
+			const starter = ids["Starter kit"] ?? "";
+			// A migration, a seed or raw SQL can write any JSON to the column.
+			const store = (value: unknown) =>
+				kit.pool.query(
+					"update products set package_dimensions = $1 where id = $2",
+					[
+						value === null ? null : JSON.stringify(value),
+						starter.slice("prod_".length),
+					],
+				);
+			try {
+				const flat = { height: 4, length: 30, weight: 450, width: 20.5 };
+				await store(flat);
+				const good = await readProductDetail(ctx, starter);
+				expect(good.product.packageDimensions).toEqual(flat);
+
+				await store({
+					unit: "cm",
+					box: { height: 4.5, width: 8, length: 14 },
+					weight: { value: 220, unit: "g" },
+				});
+				const nested = await readProductDetail(ctx, starter);
+				expect(nested.product.packageDimensions).toBeNull();
+				expect(nested.prices).toHaveLength(good.prices.length);
+				expect(nested.events).toEqual(good.events);
+			} finally {
+				await store(null);
+			}
 		});
 
 		it("rejects a malformed and a missing id as unknown_product", async () => {

@@ -169,10 +169,13 @@ const runtimeColumn = (
 					return pg.boolean(name);
 				case "integer":
 					return col.autoIncrement ? pg.serial(name) : pg.integer(name);
+				// Senly models every bigint as a JS number (the adapter's field
+				// types, response schemas and JSON payloads all expect one), so it
+				// is read in `number` mode rather than as a JSON-hostile BigInt.
 				case "bigint":
 					return col.autoIncrement
-						? pg.bigserial(name, { mode: "bigint" })
-						: pg.bigint(name, { mode: "bigint" });
+						? pg.bigserial(name, { mode: "number" })
+						: pg.bigint(name, { mode: "number" });
 				case "decimal":
 					return pg.numeric(name, {
 						precision: requireNumber(col.precision, col, "precision"),
@@ -214,7 +217,7 @@ const runtimeColumn = (
 				case "integer":
 					return mysql.int(name);
 				case "bigint":
-					return mysql.bigint(name, { mode: "bigint" });
+					return mysql.bigint(name, { mode: "number" });
 				case "decimal":
 					return mysql.decimal(name, {
 						precision: requireNumber(col.precision, col, "precision"),
@@ -413,8 +416,8 @@ const columnTypeCode = (
 				: { fn: "integer", code: `integer(${n})` },
 		bigint: () =>
 			col.autoIncrement
-				? { fn: "bigserial", code: `bigserial(${n}, { mode: "bigint" })` }
-				: { fn: "bigint", code: `bigint(${n}, { mode: "bigint" })` },
+				? { fn: "bigserial", code: `bigserial(${n}, { mode: "number" })` }
+				: { fn: "bigint", code: `bigint(${n}, { mode: "number" })` },
 		decimal: () => ({
 			fn: "numeric",
 			code: `numeric(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,
@@ -444,7 +447,7 @@ const columnTypeCode = (
 		text: () => ({ fn: "text", code: `text(${n})` }),
 		boolean: () => ({ fn: "boolean", code: `boolean(${n})` }),
 		integer: () => ({ fn: "int", code: `int(${n})` }),
-		bigint: () => ({ fn: "bigint", code: `bigint(${n}, { mode: "bigint" })` }),
+		bigint: () => ({ fn: "bigint", code: `bigint(${n}, { mode: "number" })` }),
 		decimal: () => ({
 			fn: "decimal",
 			code: `decimal(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,

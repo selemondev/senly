@@ -24,6 +24,7 @@ import {
 	DETAIL_RELATED_LIMIT,
 	eventIdSchema,
 	OVERVIEW_WINDOW_MS,
+	packageDimensionsSchema,
 	paymentIntentIdSchema,
 	priceIdSchema,
 	productIdSchema,
@@ -62,6 +63,7 @@ import type {
 	PriceSummary,
 	PriceTier,
 	ProductDetail,
+	ProductFull,
 	ProductList,
 	ProductListQuery,
 	ProductSummary,
@@ -481,6 +483,7 @@ export type DomainContext = {
 			model: "products";
 			where?: DomainWhere[];
 			limit?: number;
+			offset?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<ProductRow>>>;
 		findMany(data: {
@@ -1664,9 +1667,16 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
  *
  * `listProducts` filters on equality only, so this reproduces its contract
  * the way {@link searchCustomers} reproduces `listCustomers`': soft-deleted
- * rows excluded, `active` honoured, cursors compared on `id`, `id`
- * descending, and `hasMore` decided by one match beyond the page. The
- * default-price join is `listProducts`' own: one price read for the page.
+ * rows excluded, `active` honoured, and `hasMore` decided by one match
+ * beyond the page. The order is `listProducts`' own — `created_at`
+ * descending — while the cursors are compared on `id`, as the SDK compares
+ * them, so a searched page lists its rows in the order the unsearched list
+ * does. The default-price join is `listProducts`' own too: one price read
+ * for the page.
+ *
+ * The cursor window is fixed by the query, so the scan steps through it by
+ * offset rather than narrowing it: under a `created_at` order the last row a
+ * step read is not an `id` bound for the next.
  */
 const searchProducts = async (
 	ctx: DomainContext,
@@ -1678,32 +1688,31 @@ const searchProducts = async (
 		query.startingAfter === undefined
 			? null
 			: query.startingAfter.slice(PRODUCT_ID_PREFIX.length);
-	// Walks down the window as the scan consumes it, in the page's own order.
-	let before =
+	const before =
 		query.endingBefore === undefined
 			? null
 			: query.endingBefore.slice(PRODUCT_ID_PREFIX.length);
+	const where: DomainWhere[] = [
+		{ field: "deleted", value: false },
+		{ field: "name", value: caseFoldedPattern(term), operator: "contains" },
+	];
+	if (query.active !== undefined) {
+		where.push({ field: "active", value: query.active });
+	}
+	if (after !== null) where.push({ field: "id", value: after, operator: "gt" });
+	if (before !== null) {
+		where.push({ field: "id", value: before, operator: "lt" });
+	}
 
 	const matched: ProductRow[] = [];
+	let scanned = 0;
 	for (;;) {
-		const where: DomainWhere[] = [
-			{ field: "deleted", value: false },
-			{ field: "name", value: caseFoldedPattern(term), operator: "contains" },
-		];
-		if (query.active !== undefined) {
-			where.push({ field: "active", value: query.active });
-		}
-		if (after !== null)
-			where.push({ field: "id", value: after, operator: "gt" });
-		if (before !== null) {
-			where.push({ field: "id", value: before, operator: "lt" });
-		}
-
 		const page = await ctx.adapter.findMany({
 			model: "products",
 			where,
 			limit: SEARCH_SCAN_BATCH,
-			sortBy: { field: "id", direction: "desc" },
+			offset: scanned,
+			sortBy: { field: "created_at", direction: "desc" },
 		});
 		// SAFETY: these are `products` columns as the Senly schema declares
 		// them — the jsonb columns parsed, the timestamptz columns Dates. The
@@ -1715,7 +1724,7 @@ const searchProducts = async (
 		}
 
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
-		before = rows[rows.length - 1]?.id ?? null;
+		scanned += rows.length;
 	}
 
 	const pageRows = matched.slice(0, query.limit);
@@ -1769,6 +1778,23 @@ export const readProducts = async (
 		data: page.data.map(toProductSummary),
 		hasMore: page.has_more,
 	};
+};
+
+/**
+ * The product's package dimensions, or null when the column holds another
+ * shape. The SDK validates the four numbers on write, but the column is
+ * jsonb and takes whatever a migration, a seed or raw SQL puts in it; one
+ * details-card field must not fail the whole page — and with it the prices
+ * and timeline read beside it — as a "version mismatch" the reader cannot
+ * act on. Null shows as "—", and the edit form then sends dimensions only
+ * when the reader fills them, so the stored value is never overwritten
+ * unasked.
+ */
+const packageDimensionsFrom = (
+	value: unknown,
+): ProductFull["packageDimensions"] => {
+	const parsed = packageDimensionsSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
 };
 
 /**
@@ -1831,7 +1857,7 @@ export const readProductDetail = async (
 			images: product.images,
 			url: product.url,
 			shippable: product.shippable,
-			packageDimensions: product.package_dimensions,
+			packageDimensions: packageDimensionsFrom(product.package_dimensions),
 			tax: productRows[0]?.tax ?? null,
 			marketingFeatures: product.marketing_features ?? [],
 			metadata: product.metadata,
