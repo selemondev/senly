@@ -1380,7 +1380,8 @@ export type PriceFull = z.infer<typeof priceFullSchema>;
 export const priceDetailSchema = z.object({
 	price: priceFullSchema,
 	tiers: z.array(priceTierSchema),
-	product: productSummarySchema,
+	// A product can be soft-deleted while its inactive prices remain.
+	product: productSummarySchema.nullable(),
 	meter: meterSummarySchema.nullable(),
 	events: z.array(eventSummarySchema),
 });
