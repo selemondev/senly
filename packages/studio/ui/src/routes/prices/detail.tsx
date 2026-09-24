@@ -156,7 +156,10 @@ export const PriceDetailPage = (): ReactElement => {
 	const [archiving, setArchiving] = useState(false);
 	const [duplicating, setDuplicating] = useState(false);
 	const [prefill, setPrefill] = useState<PriceFormValues | undefined>();
-	const [partial, setPartial] = useState<PartialPrice | null>(null);
+	const [partial, setPartial] = useState<{
+		partial: PartialPrice;
+		makeDefault: boolean;
+	} | null>(null);
 	const backToList = useBackToList();
 
 	const back = (
@@ -295,7 +298,10 @@ export const PriceDetailPage = (): ReactElement => {
 
 			{partial === null ? null : (
 				<PartialPriceAlert
-					partial={partial}
+					// A new partial is a new job; the last one's progress is not it.
+					key={partial.partial.priceId}
+					partial={partial.partial}
+					makeDefault={partial.makeDefault}
 					productId={price.productId}
 					onResolved={() => setPartial(null)}
 				/>
@@ -484,7 +490,7 @@ export const PriceDetailPage = (): ReactElement => {
 				prefill={prefill}
 				open={duplicating}
 				onOpenChange={setDuplicating}
-				onCreated={(result) => {
+				onCreated={(result, makeDefault) => {
 					if ("price" in result) {
 						// The copy is the price the reader means to keep, so its page
 						// is where they land; this one is a Back away for its archive.
@@ -494,7 +500,7 @@ export const PriceDetailPage = (): ReactElement => {
 						});
 						return;
 					}
-					setPartial(result.partial);
+					setPartial({ partial: result.partial, makeDefault });
 				}}
 			/>
 		</div>

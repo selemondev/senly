@@ -437,19 +437,20 @@ export const PricesListPage = (): ReactElement => {
 													</span>
 												</TableCell>
 												<TableCell>
-													<Link
-														to="/products/$id"
-														params={{ id: price.productId }}
-														className="domain-row-link"
-														title={`Open ${price.productId}`}
-													>
-														<span
-															className="domain-row-link__id"
-															translate="no"
-														>
-															{shortId(price.productId)}
+													{price.productName === null ? (
+														// The product was soft-deleted; its page is gone.
+														<span className="domain-cell--muted">
+															Deleted product
 														</span>
-													</Link>
+													) : (
+														<Link
+															to="/products/$id"
+															params={{ id: price.productId }}
+															className="domain-row-link"
+														>
+															{price.productName}
+														</Link>
+													)}
 												</TableCell>
 												<TableCell className="domain-cell--muted">
 													{PRICING_MODEL_LABELS[price.model]}
