@@ -8,9 +8,10 @@
  * behavior — transaction rollback, unique-constraint races, conditional
  * (compare-and-set) updates — that the in-memory fakes cannot model.
  *
- * The schema fixture (`schema.pg.sql`) is the drizzle-kit migration generated
- * from `src/generated/drizzle/pg/schema.ts` (the same schema object the adapter
- * binds to). Regenerate it with `drizzle-kit generate` if the schema changes.
+ * The schema fixture (`schema.pg.sql`) is `generateSQL({ dialect: "postgres" })`
+ * over `compileSenlySchemaAtVersion("2026-08-27")`, the statements joined by a
+ * blank line under the "Generated from" header. Regenerate it that way whenever
+ * the schema registry changes.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
