@@ -1149,13 +1149,19 @@ const cursorPage = <T>(
  * database narrows the scan on the characters that carry no case (digits,
  * `+`, `@`, `.`, `-`), and {@link includesTerm} makes the actual decision.
  *
+ * Characters without case pass through, so `LIKE`'s own metacharacters in
+ * the term are escaped with its default escape character, `\`: otherwise a
+ * `%` or `_` would widen the scan and a `\` would escape the character after
+ * it, making the pattern miss rows the term matches literally.
+ *
  * Iterating by code point keeps one `_` per character, which is what `LIKE`
  * counts.
  */
 const caseFoldedPattern = (term: string): string => {
 	let pattern = "";
 	for (const char of term) {
-		pattern += char.toLowerCase() === char.toUpperCase() ? char : "_";
+		if (char === "\\" || char === "%" || char === "_") pattern += `\\${char}`;
+		else pattern += char.toLowerCase() === char.toUpperCase() ? char : "_";
 	}
 	return pattern;
 };
