@@ -1,13 +1,6 @@
 /**
- * Pluggable object storage for FILE_DOWNLOADS benefits.
- *
- * Senly never hosts benefit files itself: the merchant injects a StorageAdapter
- * (via `createSenly({ storage })`) backed by their own bucket — S3, Cloudflare
- * R2, MinIO, Backblaze, etc. Senly stores only the object key + metadata (the
- * `benefit_files` row); the bytes live in the merchant's bucket and are served
- * to entitled customers through a SHORT-LIVED SIGNED URL, so the (up to ~10GB)
- * payload never transits the Senly process.
- *
+ * Pluggable object storage for FILE_DOWNLOADS benefits. Bytes live in the merchant's
+ * bucket and reach customers through short-lived signed URLs, never through Senly.
  */
 
 export interface StoragePutInput {
