@@ -42,17 +42,15 @@ import "../domain.css";
 import { formatBilling, formatPriceAmount } from "../products/detail";
 import { initialDiscountsSearch } from "./search";
 import { DiscountDeleteDialog, DiscountEditSheet } from "./write";
-import { discountValueLabel, durationLabel } from "./write-form";
+import {
+	DISCOUNT_CURRENCY,
+	discountValueLabel,
+	durationLabel,
+} from "./write-form";
 
 const route = getRouteApi("/discounts/$id");
 
 const COUNT = new Intl.NumberFormat();
-
-/**
- * The SDK's discount carries no currency: its amounts are KES minor units,
- * KES being the one currency it accepts.
- */
-const CURRENCY = "KES";
 
 /**
  * Only a code that would redeem right now reads as good news. The dead ones
@@ -217,7 +215,7 @@ const AppliesTo = ({
 
 /** An amount the SDK reads 0 as "no such term" for. */
 const amountOr = (minorUnits: number, none: string): string =>
-	minorUnits === 0 ? none : formatMoney(minorUnits, CURRENCY);
+	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
 
 export const DiscountDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -422,7 +420,10 @@ export const DiscountDetailPage = (): ReactElement => {
 											</Link>
 										</TableCell>
 										<TableCell className="domain-cell--amount">
-											{formatMoney(redemption.discountAmount, CURRENCY)}
+											{formatMoney(
+												redemption.discountAmount,
+												DISCOUNT_CURRENCY,
+											)}
 										</TableCell>
 										<TableCell title={redemption.createdAt}>
 											{formatDateTime(redemption.createdAt)}
