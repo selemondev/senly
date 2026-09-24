@@ -114,10 +114,8 @@ export type InvoiceJobData =
 export interface SubscriptionRenewalJobData {
 	subscription_id: string;
 	/**
-	 * ISO timestamp of the period this renewal closes (the subscription's
-	 * `current_period_end` at enqueue time). Part of the jobId so each billing
-	 * period gets its own dedupe key — a lingering completed job from the last
-	 * period never blocks the next one.
+	 * ISO end of the period this renewal closes. Part of the jobId so each period
+	 * gets its own dedupe key and a completed job never blocks the next one.
 	 */
 	period_end: string;
 }
@@ -181,8 +179,8 @@ export type EmailJobData =
 				amount_due: number;
 				payment_link: string;
 				due_date: number;
-				// Which dunning nudge this is; tunes subject/copy. Dunning sweep
-				// (workstream 5) picks the stage relative to the invoice due date.
+				// Which dunning nudge this is; the dunning sweep picks it relative to
+				// the invoice due date.
 				stage: "upcoming" | "due" | "overdue";
 			};
 	  }

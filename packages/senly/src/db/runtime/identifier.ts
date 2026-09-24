@@ -51,26 +51,16 @@ const JS_RESERVED_WORDS = new Set([
 	"globalThis",
 ]);
 
-/**
- * Check if a string is a valid JS identifier that is not a reserved word.
- */
 export const isValidJsIdentifier = (value: string): boolean =>
 	/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(value) && !JS_RESERVED_WORDS.has(value);
 
 /**
- * Convert a name (snake_case, kebab-case, etc.) to a camelCase JS identifier.
- *
- * Edge cases:
- * - Empty string → 'table'
- * - All-numeric string → prefix with '_'
- * - Leading underscores → preserve first underscore, strip rest
- * - Consecutive separators → treated as one separator
- * - Already valid camelCase → return unchanged
+ * Convert a name (snake_case, kebab-case, etc.) to a camelCase JS identifier. Empty
+ * input becomes 'table' and a result starting with a digit gets a '_' prefix.
  */
 export const toCamelIdentifier = (value: string): string => {
 	if (!value || value.trim().length === 0) return "table";
 
-	// Preserve a leading underscore if present
 	const hasLeadingUnderscore = value.startsWith("_");
 
 	// Split on non-alphanumeric/underscore/dollar characters and consecutive underscores
@@ -79,7 +69,6 @@ export const toCamelIdentifier = (value: string): string => {
 	if (parts.length === 0) return "table";
 
 	const segments = parts.map((part, index) => {
-		// Strip leading non-alpha/$/_ chars from each segment
 		const normalized =
 			index === 0
 				? part.replace(/^[^A-Za-z_$]+/, "")
@@ -92,23 +81,17 @@ export const toCamelIdentifier = (value: string): string => {
 
 	let result = segments.join("");
 
-	// If result is empty or starts with digit, prefix
 	if (!result) return "table";
 	if (/^[0-9]/.test(result)) result = `_${result}`;
 
-	// Restore leading underscore if original had one and result doesn't already have one
 	if (hasLeadingUnderscore && !result.startsWith("_")) result = `_${result}`;
 
 	return result;
 };
 
 /**
- * Generate a unique JS identifier from a preferred name.
- *
- * 1. Normalise via toCamelIdentifier
- * 2. If reserved → prefix with '_'
- * 3. If already used → append 2, 3, etc.
- * 4. Add to used set
+ * Generate a unique JS identifier from a preferred name, appending 2, 3, … on
+ * collision, and record it in `used`.
  */
 export const uniqueIdentifier = (
 	preferred: string,
@@ -118,12 +101,10 @@ export const uniqueIdentifier = (
 		? preferred
 		: toCamelIdentifier(preferred);
 
-	// Guard against reserved words (check original preferred AND normalized base)
 	if (JS_RESERVED_WORDS.has(preferred) || JS_RESERVED_WORDS.has(base)) {
 		base = `_${preferred}`;
 	}
 
-	// Guard against empty/invalid result
 	if (!base || !isValidJsIdentifier(base)) {
 		base = "table";
 	}
