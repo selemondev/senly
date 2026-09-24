@@ -18,8 +18,12 @@ import type * as z from "zod";
 import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
+	priceCreateInputSchema,
+	priceUpdateInputSchema,
 	productCreateInputSchema,
 	productUpdateInputSchema,
+	TIERS_REFUSED_ARCHIVED,
+	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -28,6 +32,9 @@ import type {
 	DeliverySummary,
 	DeliveryTrigger,
 	DomainErrorCode,
+	PriceArchived,
+	PriceCreateResult,
+	PriceSummary,
 	ProductDeleted,
 	ProductSummary,
 	ProductUpdateInput,
@@ -36,9 +43,10 @@ import { StudioDomainError, toDomainError } from "./errors";
 import {
 	eventTypeFromPayload,
 	toCustomerSummary,
+	toPriceSummary,
 	toProductSummary,
 } from "./read";
-import type { SdkCustomer, SdkProduct } from "./read";
+import type { SdkCustomer, SdkPrice, SdkProduct } from "./read";
 
 /**
  * One callable as studio invokes it: better-call's `UserInputContext` narrowed
@@ -65,13 +73,21 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 	};
+	prices: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		archive: DomainWriteCallable;
+		tiers: {
+			create: DomainWriteCallable;
+		};
+	};
 };
 
 /**
  * A payload the SDK's schema refused, reported the way the lane already
  * reports a refused query: the first issue, with the field in front of it.
  */
-const invalidInput = (error: z.ZodError): StudioDomainError => {
+export const invalidInput = (error: z.ZodError): StudioDomainError => {
 	const issue = error.issues[0];
 	return new StudioDomainError(
 		"invalid_input",
@@ -416,5 +432,200 @@ export const deleteProduct = async (
 			toDomainError(error, "write_failed"),
 			"unknown_product",
 		);
+	}
+};
+
+/**
+ * The callable answers the value its route already validated against
+ * `priceResponseSchema`; the guard is for a route answering something that
+ * is not a price at all, which must not reach the wire as a half-filled row.
+ */
+const priceFrom = (value: unknown): SdkPrice => {
+	if (
+		!hasId(value) ||
+		!("product_id" in value) ||
+		typeof value.product_id !== "string"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a price write with something that is not a price.",
+		);
+	}
+	// SAFETY: validated by the route against the version's price response
+	// schema before it was returned; `id` and `product_id` are checked above.
+	return value as unknown as SdkPrice;
+};
+
+/**
+ * The api's sentences do not agree on a closing full stop, and the lane
+ * embeds them mid-message, so it drops whichever one is there.
+ */
+const withoutStop = (text: string): string => text.replace(/[.!?]+$/, "");
+
+/**
+ * The later steps of a create run on a price that already exists, so their
+ * failure is not an error: the caller must learn the price is there, or a
+ * retry would make a second one.
+ */
+const partial = (
+	priceId: string,
+	failedStep: "activate" | "make_default",
+	error: unknown,
+): PriceCreateResult => {
+	const reason = withoutStop(toDomainError(error, "write_failed").message);
+	return {
+		partial: {
+			priceId,
+			failedStep,
+			message:
+				failedStep === "activate"
+					? `Price ${priceId} was created but is still inactive: ${reason}.`
+					: `Price ${priceId} was created but isn't the default: ${reason}.`,
+		},
+	};
+};
+
+/**
+ * Create a price (spec Ruling 4). A graduated or volume price is created
+ * inactive and only activated once its tier table is in, so no price is
+ * ever live without the tiers that give it an amount. If the tiers fail,
+ * the half-made price is archived and the tier verdict is the answer, with
+ * a sentence saying what became of the price: it exists, archived, so the
+ * caller must not read the failure as "nothing was saved". A failure after
+ * that leaves a valid price behind and answers `partial`.
+ *
+ * The summary is the last price callable's own answer rather than a
+ * re-read: nothing between that answer and this return changes the price
+ * row, and `isDefault` is exactly whether the make-default call succeeded.
+ */
+export const createPrice = async (
+	api: DomainWriteCallables,
+	input: unknown,
+): Promise<PriceCreateResult> => {
+	const parsed = priceCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { tiers, makeDefault, ...body } = parsed.data;
+	const tiered = tiers !== undefined;
+
+	let price: SdkPrice;
+	try {
+		price = priceFrom(
+			await api.prices.create({
+				body: tiered ? { ...body, active: false } : body,
+			}),
+		);
+	} catch (error) {
+		// Nothing addresses the price yet: a 404 is a product or meter the
+		// payload named, so it is the payload's fault.
+		throw recodeNotFound(toDomainError(error, "write_failed"), "invalid_input");
+	}
+	const priceId = price.id;
+
+	if (tiered) {
+		try {
+			await api.prices.tiers.create({
+				params: { price_id: priceId },
+				body: { tiers },
+			});
+		} catch (error) {
+			const failure = recodeNotFound(
+				toDomainError(error, "write_failed"),
+				"unknown_price",
+			);
+			const archived = await api.prices
+				.archive({ params: { id: priceId } })
+				.then(
+					() => true,
+					() => false,
+				);
+			if (archived) {
+				throw new StudioDomainError(
+					failure.code,
+					`${withoutStop(failure.message)}. ${TIERS_REFUSED_ARCHIVED}`,
+				);
+			}
+			throw new StudioDomainError(
+				failure.code,
+				`${withoutStop(failure.message)}. The half-created price ${priceId} ${TIERS_REFUSED_UNARCHIVED}`,
+			);
+		}
+
+		if (body.active) {
+			let activated: unknown;
+			try {
+				activated = await api.prices.update({
+					params: { id: priceId },
+					body: { active: true },
+				});
+			} catch (error) {
+				return partial(priceId, "activate", error);
+			}
+			price = priceFrom(activated);
+		}
+	}
+
+	if (makeDefault === true) {
+		try {
+			await api.products.update({
+				params: { id: body.product_id },
+				body: { default_price: priceId },
+			});
+		} catch (error) {
+			return partial(priceId, "make_default", error);
+		}
+	}
+
+	return {
+		price: toPriceSummary(price, makeDefault === true ? priceId : null),
+	};
+};
+
+/**
+ * Update a price's `active` or `metadata`, the only two fields the api lets
+ * a price change. The callable's answer is the price row alone, which
+ * cannot say whether its product points at it, so the caller supplies the
+ * product's default price id; the update itself never changes that.
+ */
+export const updatePrice = async (
+	api: DomainWriteCallables,
+	priceId: string,
+	patch: unknown,
+	defaultPriceId: string | null,
+): Promise<PriceSummary> => {
+	const parsed = priceUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toPriceSummary(
+			priceFrom(
+				await api.prices.update({
+					params: { id: priceId },
+					body: parsed.data,
+				}),
+			),
+			defaultPriceId,
+		);
+	} catch (error) {
+		throw recodeNotFound(toDomainError(error, "write_failed"), "unknown_price");
+	}
+};
+
+/**
+ * Archive a price: the SDK's delete for a price, and final. The api also
+ * clears it as its product's default. Archiving an archived price is the
+ * route's 400, which reaches the caller as `invalid_input`.
+ */
+export const archivePrice = async (
+	api: DomainWriteCallables,
+	priceId: string,
+): Promise<PriceArchived> => {
+	try {
+		const { id } = deletedFrom(
+			await api.prices.archive({ params: { id: priceId } }),
+			"price",
+		);
+		return { id, archived: true };
+	} catch (error) {
+		throw recodeNotFound(toDomainError(error, "write_failed"), "unknown_price");
 	}
 };

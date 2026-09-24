@@ -328,6 +328,12 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 					},
 				},
 				products: { create: refuse, update: refuse, delete: refuse },
+				prices: {
+					create: refuse,
+					update: refuse,
+					archive: refuse,
+					tiers: { create: refuse },
+				},
 			},
 			contexts,
 		};
