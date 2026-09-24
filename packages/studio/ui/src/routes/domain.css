@@ -136,6 +136,21 @@
 		flex: 1 1 0;
 		min-width: 0;
 	}
+
+	/*
+	 * A toolbar with a search beside its filter cannot split the row evenly:
+	 * the search's basis would squeeze the filter until its label wraps and
+	 * its chevron falls out. There the filter keeps its label's width, and the
+	 * search takes the rest on a basis that still fits beside it at 320px.
+	 */
+	.domain-list__tools:has(> .domain-search) > .domain-filter {
+		flex: none;
+	}
+
+	.domain-list__tools:has(> .domain-filter) > .domain-search {
+		flex-basis: 8rem;
+		contain-intrinsic-inline-size: 8rem;
+	}
 }
 
 /*
