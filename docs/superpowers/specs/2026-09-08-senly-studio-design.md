@@ -1367,9 +1367,18 @@ type with the meter picker, create through the inactive → tiers → active
 `senly.$api.prices`, and the product detail's Add price, Duplicate and
 Archive with a first price on product create. Recorded as built in the
 same spec.
-**The rest of Phases 4-6** — Discounts, and the billing and jobs pages —
-are not built; Products and Prices are live nav entries, and the nav
-renders the rest as disabled entries carrying their phase number. The
+**Phase 4's Discounts shipped (PR D)** — the Discounts list with code and
+active filters and a state badge, the discount detail with its terms,
+applies-to, redemptions and timeline cards, and create with the product,
+price and customer pickers, edit and delete through
+`senly.$api.discounts`. Recorded as built in the same spec. **Phase 4
+shipped in full** across PRs #29-#35: the fixture seed (#29), Products
+(#31), Prices (#34) and Discounts (#35), with two SDK fixes found on the
+way — generated ids for the link tables and bigints read as numbers (#30),
+and every list paging on the key it sorts by (#33) — and CI's job timeout
+raised for the new integration suites (#32).
+**Phases 5-6** — the billing and jobs pages — are not built; the nav
+renders them as disabled entries carrying their phase number. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
