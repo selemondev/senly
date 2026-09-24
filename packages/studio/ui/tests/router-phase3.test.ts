@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { activeNavTo, NAV_GROUPS } from "../src/shell/nav";
+import { relatedTarget } from "../src/routes/customers/detail";
+import { activeNavTo, NAV_GROUPS, routableNavItems } from "../src/shell/nav";
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
@@ -49,5 +50,28 @@ describe("activeNavTo over the phase 3 routes", () => {
 
 	it("keeps the logs row lit on its own page", () => {
 		expect(activeNavTo("/logs")).toBe("/logs");
+	});
+});
+
+describe("phase 4 products wiring", () => {
+	// The row must be a live link and lose its chip together: a lit row with
+	// a phase badge reads as broken, a chip with a `to` as unreachable.
+	it("makes the Products item a live link", () => {
+		const products = itemById("products");
+		expect(products.to).toBe("/products");
+		expect(products.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(products);
+	});
+
+	it("lights the Products row while a product is open", () => {
+		expect(activeNavTo("/products")).toBe("/products");
+		expect(activeNavTo("/products/prod_40010000")).toBe("/products");
+	});
+
+	it("sends a customer's related product to its own page", () => {
+		expect(relatedTarget("products", "prod_1")).toEqual({
+			kind: "route",
+			to: "/products/$id",
+		});
 	});
 });

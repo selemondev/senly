@@ -106,14 +106,34 @@ const FIELD_ORDER: readonly CustomerTextField[] = [
  * A metadata box's field name. Rows are addressed by their own id rather than
  * their position, so removing one leaves the survivors' names alone.
  */
-const metaName = (id: string, part: "key" | "value"): string =>
+export const metaName = (id: string, part: "key" | "value"): string =>
 	`metadata.${id}.${part}`;
 
+/** The part of any sheet's errors the metadata editor reads. */
+export type MetadataErrors = Pick<
+	CustomerFormErrors,
+	"metadata" | "metadataRows"
+>;
+
 const firstInvalidName = (
-	errors: CustomerFormErrors,
+	order: readonly string[],
+	errors: MetadataErrors,
 	rows: MetadataRow[],
 ): string | undefined => {
-	const field = FIELD_ORDER.find((name) => errors[name] !== undefined);
+	// A dotted name is walked into the errors object, so a group of boxes
+	// (`packageDimensions.height`) is found the way a flat field is.
+	const field = order.find(
+		(name) =>
+			name.split(".").reduce<unknown>(
+				(node, part) =>
+					typeof node === "object" && node !== null
+						? // SAFETY: a non-null object; a key it lacks reads as
+							// undefined, which is the walk's "no error here" answer.
+							(node as Record<string, unknown>)[part]
+						: undefined,
+				errors,
+			) !== undefined,
+	);
 	if (field !== undefined) return field;
 	const row =
 		rows.find(
@@ -129,17 +149,20 @@ const firstInvalidName = (
  * An invalid submit has to put the reader in the box that needs them: the
  * sheet body scrolls, and an error four sections above the footer is an error
  * they never see. Controls are found by the `name` the field primitive puts
- * on them, which keeps this free of one ref per input.
+ * on them, which keeps this free of one ref per input. `order` is the sheet's
+ * reading order, which is also the order an invalid submit walks it in.
  */
-const useInvalidFocus = (): [
+export const useInvalidFocus = (
+	order: readonly string[],
+): [
 	RefObject<HTMLDivElement | null>,
-	(errors: CustomerFormErrors, rows: MetadataRow[]) => void,
+	(errors: MetadataErrors, rows: MetadataRow[]) => void,
 ] => {
 	const body = useRef<HTMLDivElement>(null);
 	return [
 		body,
 		(errors, rows) => {
-			const name = firstInvalidName(errors, rows);
+			const name = firstInvalidName(order, errors, rows);
 			if (name === undefined) return;
 			body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 		},
@@ -192,14 +215,14 @@ const TextField = ({
  * id: keyed by index, removing a row would re-key every row below it and take
  * the reader's focus with it.
  */
-const MetadataEditor = ({
+export const MetadataEditor = ({
 	rows,
 	errors,
 	disabled,
 	onMetadata,
 }: {
 	rows: MetadataRow[];
-	errors: CustomerFormErrors;
+	errors: MetadataErrors;
 	disabled: boolean;
 	onMetadata: (rows: MetadataRow[]) => void;
 }): ReactElement => (
@@ -431,7 +454,7 @@ const CustomerSheetBody = ({
  * away from a form the reader has been typing into for a minute. A form with
  * nothing in it closes without a word.
  */
-const DiscardGuard = ({
+export const DiscardGuard = ({
 	open,
 	onOpenChange,
 	onDiscard,
@@ -479,7 +502,7 @@ export const CustomerCreateDialog = ({
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
 	const [errors, setErrors] = useState<CustomerFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	const [body, focusInvalid] = useInvalidFocus();
+	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
@@ -592,7 +615,7 @@ export const CustomerEditDialog = ({
 	const [errors, setErrors] = useState<CustomerFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
-	const [body, focusInvalid] = useInvalidFocus();
+	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
 	// The sheet outlives one editing session, so opening it again has to re-read
 	// the row. An update replaces the metadata column outright rather than
