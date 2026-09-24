@@ -7,6 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { DomainErrorCode } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
+import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
@@ -90,9 +91,15 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 				</Link>
 			);
 		case "unknown_discount":
-			// D8 replaces: `/discounts` is not a registered route until D8, and
-			// the typed Link refuses an unregistered `to`.
-			return null;
+			return (
+				<Link
+					to="/discounts"
+					search={initialDiscountsSearch}
+					className={LINK_CLASS}
+				>
+					Back to discounts
+				</Link>
+			);
 		default:
 			return null;
 	}

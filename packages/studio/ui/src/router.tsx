@@ -10,6 +10,9 @@ import { DatabaseIndexPage } from "./routes/database/index";
 import { DatabaseLayout } from "./routes/database/layout";
 import { tableSearchSchema } from "./routes/database/search";
 import { DatabaseTablePage } from "./routes/database/table";
+import { DiscountDetailPage } from "./routes/discounts/detail";
+import { DiscountsListPage } from "./routes/discounts/list";
+import { discountsSearchSchema } from "./routes/discounts/search";
 import { EventDetailPage } from "./routes/events/detail";
 import { EventsListPage } from "./routes/events/list";
 import { eventsSearchSchema } from "./routes/events/search";
@@ -142,6 +145,25 @@ const priceDetailRoute = createRoute({
 	component: PriceDetailPage,
 });
 
+const discountsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/discounts",
+});
+
+const discountsListRoute = createRoute({
+	getParentRoute: () => discountsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		discountsSearchSchema.parse(input),
+	component: DiscountsListPage,
+});
+
+const discountDetailRoute = createRoute({
+	getParentRoute: () => discountsRoute,
+	path: "$id",
+	component: DiscountDetailPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -252,6 +274,7 @@ const routeTree = rootRoute.addChildren([
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
 	productsRoute.addChildren([productsListRoute, productDetailRoute]),
 	pricesRoute.addChildren([pricesListRoute, priceDetailRoute]),
+	discountsRoute.addChildren([discountsListRoute, discountDetailRoute]),
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,
 		paymentIntentDetailRoute,
