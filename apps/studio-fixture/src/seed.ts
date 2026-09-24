@@ -1150,7 +1150,6 @@ const seedInvoices = async () => {
 	await insertRows("invoices", columns, rows);
 };
 
-/** Exhaustive intent-status → transaction-status projection. */
 const TRANSACTION_STATUS_BY_INTENT = {
 	SUCCEEDED: "COMPLETED",
 	PROCESSING: "PENDING",
@@ -1348,7 +1347,6 @@ const EVENT_TYPES: EventType[] = [
 	"discount.created",
 ];
 
-/** Exhaustive event-type → `object_type` projection. */
 const EVENT_OBJECTS = {
 	"payment_intent.succeeded": "payment_intent",
 	"payment_intent.failed": "payment_intent",
