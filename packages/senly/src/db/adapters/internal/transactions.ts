@@ -14,6 +14,8 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbTransaction } from "@/core/types/db/schema/db";
 
+import { createCursorPager } from "./pagination";
+
 type TransactionMethodKeys =
 	| "createTransaction"
 	| "findTransactionById"
@@ -34,6 +36,7 @@ export const createTransactionMethods = (
 ): Pick<InternalAdapter, TransactionMethodKeys> => {
 	const { transactionResponse, createTimestampPair } = deps;
 	const { create, findOne, findMany, update } = deps.ops;
+	const cursorPage = createCursorPager(deps.ops);
 
 	return {
 		createTransaction: async (transaction) => {
@@ -69,18 +72,15 @@ export const createTransactionMethods = (
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
 			if (where?.type) filters.push({ field: "type", value: where.type });
-			if (starting_after)
-				filters.push({ field: "id", value: starting_after, operator: "gt" });
-			if (ending_before)
-				filters.push({ field: "id", value: ending_before, operator: "lt" });
-
-			const results = await findMany("transactions", filters, {
-				limit: (limit ?? 10) + 1,
-				sortBy: { field: "created_at", direction: "desc" },
-			});
-
-			const hasMore = results.length > (limit ?? 10);
-			if (hasMore) results.pop();
+			const { rows: results, hasMore } = await cursorPage(
+				"transactions",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
 
 			return {
 				object: "list" as const,
