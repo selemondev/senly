@@ -2226,8 +2226,9 @@ const resolveTargets = async <T extends { id: string }>(
 };
 
 /**
- * What the discount is scoped to. A price's `isDefault` lives on its
- * product, so the resolved prices' products are read once, together.
+ * What the discount is scoped to. A price's `isDefault` and name live on
+ * its product, so the resolved prices' products are read once, together;
+ * a soft-deleted product is absent from that batch, so its name is null.
  */
 const readDiscountTargets = async (
 	ctx: DomainContext,
@@ -2255,19 +2256,20 @@ const readDiscountTargets = async (
 		priceProductIds.length === 0
 			? []
 			: await ctx.internalAdapter.findProductsByIds(priceProductIds);
-	const defaultByProduct = new Map(
-		priceProducts.map((product) => [
-			product.id,
-			product.default_price?.id ?? null,
-		]),
+	const productById = new Map(
+		priceProducts.map((product) => [product.id, product]),
 	);
 
 	return {
 		products: products.map(toProductSummary),
 		productCount: productIds.length,
-		prices: prices.map((price) =>
-			toPriceSummary(price, defaultByProduct.get(price.product_id) ?? null),
-		),
+		prices: prices.map((price) => {
+			const product = productById.get(price.product_id);
+			return {
+				...toPriceSummary(price, product?.default_price?.id ?? null),
+				productName: product?.name ?? null,
+			};
+		}),
 		priceCount: priceIds.length,
 		customers: customers.map(toCustomerSummary),
 		customerCount: customerIds.length,

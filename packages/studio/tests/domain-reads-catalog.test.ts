@@ -319,11 +319,12 @@ describe.skipIf(skip !== null)(
 					discount_amount: amount,
 				});
 			}
-			// One past the targets cap, so the detail has to cap and count.
+			// One past the targets cap, so the detail has to cap and count. Its
+			// prices span two products and a deleted one, so each says whose.
 			await discount("VIP", {
 				applies_to_all_customers: false,
 				customer_ids: customers,
-				price_ids: [prices.active],
+				price_ids: [prices.active, prices.graduated, prices.orphan],
 			});
 		}, 240_000);
 
@@ -734,10 +735,16 @@ describe.skipIf(skip !== null)(
 					detail.targets.customers.map((customer) => customer.id),
 				),
 			);
-			expect(detail.targets.prices.map((price) => price.id)).toEqual([
-				prices.active,
-			]);
-			expect(detail.targets.priceCount).toBe(1);
+			expect(
+				Object.fromEntries(
+					detail.targets.prices.map((price) => [price.id, price.productName]),
+				),
+			).toEqual({
+				[prices.active ?? ""]: "Starter kit",
+				[prices.graduated ?? ""]: "Pro plan",
+				[prices.orphan ?? ""]: null,
+			});
+			expect(detail.targets.priceCount).toBe(3);
 		});
 
 		it("details a spent discount with its redemptions", async () => {
