@@ -210,7 +210,7 @@ create index "price_product_active_idx" on "prices" ("product_id", "active");
 create unique index "prices_id_product_id_idx" on "prices" ("id", "product_id");
 
 create table "price_tiers" (
-  "id" bigint not null primary key,
+  "id" bigserial not null primary key,
   "price_id" uuid not null,
   "up_to" integer,
   "unit_amount" integer not null,
@@ -297,7 +297,7 @@ create index "discounts_active_idx" on "discounts" ("active", "deleted");
 create unique index "discounts_code_unique_idx" on "discounts" ("normalized_code") where "deleted" = false;
 
 create table "discount_products" (
-  "id" bigint not null primary key,
+  "id" bigserial not null primary key,
   "discount_id" uuid not null,
   "product_id" uuid not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
@@ -307,7 +307,7 @@ create table "discount_products" (
 create unique index "discount_products_discount_product_idx" on "discount_products" ("discount_id", "product_id");
 
 create table "discount_prices" (
-  "id" bigint not null primary key,
+  "id" bigserial not null primary key,
   "discount_id" uuid not null,
   "price_id" uuid not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
@@ -317,7 +317,7 @@ create table "discount_prices" (
 create unique index "discount_prices_discount_price_idx" on "discount_prices" ("discount_id", "price_id");
 
 create table "discount_customers" (
-  "id" bigint not null primary key,
+  "id" bigserial not null primary key,
   "discount_id" uuid not null,
   "customer_id" uuid not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
@@ -1141,7 +1141,7 @@ create index "benefits_type_active_idx" on "benefits" ("type", "active");
 create unique index "benefits_slug_idx" on "benefits" ("slug") where "deleted" = false;
 
 create table "product_benefits" (
-  "id" bigint not null primary key,
+  "id" bigserial not null primary key,
   "product_id" uuid not null,
   "benefit_id" uuid not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
