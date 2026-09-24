@@ -139,12 +139,28 @@ describe("priceQueryFromSearch", () => {
 
 describe("domain client prices", () => {
 	it("encodes the list's filters into the prices route's query", async () => {
-		const calls = stubFetch(answer({ data: [PRICE], hasMore: false }));
+		// A soft-deleted product leaves its prices behind, nameless.
+		const orphan = {
+			...PRICE,
+			id: "price_40030000-0000-4000-8000-000000000002",
+			productName: null,
+		};
+		const calls = stubFetch(
+			answer({
+				data: [{ ...PRICE, productName: "Usage Credits" }, orphan],
+				hasMore: false,
+			}),
+		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
 		await expect(
 			client.listPrices({ product: PRODUCT_ID, status: "archived" }),
-		).resolves.toMatchObject({ data: [{ id: ID }] });
+		).resolves.toMatchObject({
+			data: [
+				{ id: ID, productName: "Usage Credits" },
+				{ id: orphan.id, productName: null },
+			],
+		});
 
 		const [url] = onlyCall(calls);
 		expect(url).toBe(
