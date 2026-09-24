@@ -2,8 +2,8 @@
  * The reference lane's own behaviour, against an injected generator: what the
  * connector routes rely on but cannot observe through HTTP — one generation
  * per version per run, a failed generation that does not stick, an explicit
- * refresh, and validation against a registry that (unlike today's real one)
- * has more than a single version in it.
+ * refresh, and validation against a registry with more than a single version
+ * in it.
  */
 import { describe, expect, it } from "vitest";
 
