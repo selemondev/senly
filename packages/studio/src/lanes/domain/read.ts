@@ -1915,8 +1915,9 @@ const readArchivedPrices = async (
  * `active` and `inactive` are `listPrices`' `active`; no status is
  * `listPrices` unfiltered, which (as the SDK lists) leaves archived out.
  *
- * `isDefault` lives on the product, so the page's distinct products are
- * read once, together.
+ * `isDefault` and the product's name live on the product, so the page's
+ * distinct products are read once, together. The batch leaves soft-deleted
+ * products out, which is what makes their prices' `productName` null.
  */
 export const readPrices = async (
 	ctx: DomainContext,
@@ -1945,14 +1946,16 @@ export const readPrices = async (
 		productIds.length === 0
 			? []
 			: await ctx.internalAdapter.findProductsByIds(productIds);
-	const defaultByProduct = new Map(
-		products.map((product) => [product.id, product.default_price?.id ?? null]),
-	);
+	const productById = new Map(products.map((product) => [product.id, product]));
 
 	return {
-		data: page.data.map((price) =>
-			toPriceSummary(price, defaultByProduct.get(price.product_id) ?? null),
-		),
+		data: page.data.map((price) => {
+			const product = productById.get(price.product_id);
+			return {
+				...toPriceSummary(price, product?.default_price?.id ?? null),
+				productName: product?.name ?? null,
+			};
+		}),
 		hasMore: page.has_more,
 	};
 };

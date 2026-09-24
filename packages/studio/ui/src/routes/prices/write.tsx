@@ -74,6 +74,7 @@ import {
 } from "../products/detail";
 import {
 	addTier,
+	boundFrom,
 	editTier,
 	emptyPriceForm,
 	PRICING_MODELS,
@@ -233,17 +234,13 @@ const TierBox = ({
 const COUNT = new Intl.NumberFormat("en-US");
 
 /**
- * A row's first unit: one past the bound above it, as the reader types it.
- * A bound still being typed shows as "…" rather than a number that is not
- * true yet; the row's own error says what is wrong with it.
+ * A row's first unit: one past the bound above it, read by the form's own
+ * bound parser. A bound still being typed shows as "…" rather than a number
+ * that is not true yet; the row's own error says what is wrong with it.
  */
 const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
-	if (index === 0) return "1";
-	const above = (tiers[index - 1]?.upTo ?? "").trim().replaceAll(",", "");
-	const bound = /^\d+$/u.test(above) ? Number(above) : Number.NaN;
-	return Number.isSafeInteger(bound) && bound > 0
-		? COUNT.format(bound + 1)
-		: "…";
+	const above = index === 0 ? 0 : boundFrom(tiers[index - 1]?.upTo ?? "");
+	return above === undefined ? "…" : COUNT.format(above + 1);
 };
 
 /**
@@ -717,7 +714,9 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
  * leaves the sheet open with the typed values intact — the mutation cache's
  * toast explains it. A partial create is a success (the price exists), so
  * the sheet closes and hands the result to the page, which shows it as a
- * `PartialPriceAlert` that stays until the job is finished.
+ * `PartialPriceAlert` that stays until the job is finished. `makeDefault`
+ * says whether the create asked to become the default, which an `activate`
+ * partial never got as far as trying.
  */
 export const PriceCreateSheet = ({
 	productId,
@@ -730,7 +729,7 @@ export const PriceCreateSheet = ({
 	prefill?: PriceFormValues;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onCreated: (result: PriceCreateResult) => void;
+	onCreated: (result: PriceCreateResult, makeDefault: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
 	const create = useCreatePrice(client);
@@ -768,7 +767,7 @@ export const PriceCreateSheet = ({
 					});
 				}
 				onOpenChange(false);
-				onCreated(result);
+				onCreated(result, verdict.input.makeDefault === true);
 			},
 		});
 	};
@@ -1069,26 +1068,32 @@ export const PriceArchiveDialog = ({
 /**
  * A create that made the price but not everything asked of it (spec Ruling
  * 4). It stays on the page, never a toast, until the reader finishes the
- * step or leaves: the lane's message says exactly what exists, and the
- * button runs the step that did not happen. `onResolved` drops it once that
- * step lands.
+ * job or leaves: the lane's message says exactly what exists, and the button
+ * runs the step that did not happen. The lane stops at a failed activation,
+ * so when the create also asked to be the default, activating hands over to
+ * "Make default" rather than calling the job done. `onResolved` drops the
+ * alert once the last step lands.
  */
 export const PartialPriceAlert = ({
 	partial,
+	makeDefault,
 	productId,
 	onResolved,
 }: {
 	partial: PartialPrice;
-	/** The product whose default a failed "make default" should move. */
+	/** Whether the create asked for this price to become the default. */
+	makeDefault: boolean;
+	/** The product whose default "Make default" moves. */
 	productId: string;
 	onResolved: () => void;
 }): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const activate = useUpdatePrice(client, partial.priceId);
-	const makeDefault = useUpdateProduct(client, productId);
-	const activating = partial.failedStep === "activate";
-	const pending = activating ? activate.isPending : makeDefault.isPending;
+	const setDefault = useUpdateProduct(client, productId);
+	const [activated, setActivated] = useState(false);
+	const activating = partial.failedStep === "activate" && !activated;
+	const pending = activating ? activate.isPending : setDefault.isPending;
 	const action = activating ? "Activate price" : "Make default";
 
 	const finish = (): void => {
@@ -1098,13 +1103,14 @@ export const PartialPriceAlert = ({
 				{
 					onSuccess: () => {
 						toast({ title: "Price activated" });
-						onResolved();
+						if (makeDefault) setActivated(true);
+						else onResolved();
 					},
 				},
 			);
 			return;
 		}
-		makeDefault.mutate(
+		setDefault.mutate(
 			{ default_price: partial.priceId },
 			{
 				onSuccess: () => {
@@ -1124,7 +1130,11 @@ export const PartialPriceAlert = ({
 					: "The price was created but isn't the default"}
 			</AlertTitle>
 			<AlertDescription className="price-partial__body">
-				<p className="price-partial__message">{partial.message}</p>
+				<p className="price-partial__message">
+					{activated
+						? "The price is active now. Make it the product's default to finish."
+						: partial.message}
+				</p>
 				<div className="price-partial__actions">
 					<Button
 						variant="outline"

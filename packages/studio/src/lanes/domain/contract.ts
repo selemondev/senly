@@ -1396,11 +1396,21 @@ export const priceStatusSchema = z.enum(["active", "inactive", "archived"]);
 export type PriceStatus = z.infer<typeof priceStatusSchema>;
 
 /**
+ * A price as the prices list shows it: the summary plus its product's name,
+ * so a cross-product index says whose each price is. `productName` is null
+ * when the product was soft-deleted while its prices remain.
+ */
+export const priceListRowSchema = priceSummarySchema.extend({
+	productName: z.string().nullable(),
+});
+export type PriceListRow = z.infer<typeof priceListRowSchema>;
+
+/**
  * What `GET …/prices` answers. `hasMore` is the SDK's own over-fetch-by-one
  * verdict, as on every list in this module.
  */
 export const priceListSchema = z.object({
-	data: z.array(priceSummarySchema),
+	data: z.array(priceListRowSchema),
 	hasMore: z.boolean(),
 });
 export type PriceList = z.infer<typeof priceListSchema>;
