@@ -566,8 +566,10 @@ export const ProductDetailPage = (): ReactElement => {
 							? "—"
 							: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`}
 					</Field>
-					<Field label="Tax">
-						{product.tax === null ? "—" : String(product.tax)}
+					<Field label="VAT rate">
+						{product.tax === null || product.tax === 0
+							? "None"
+							: `${product.tax}%`}
 					</Field>
 					<Field label="Created">
 						<span title={product.createdAt}>
