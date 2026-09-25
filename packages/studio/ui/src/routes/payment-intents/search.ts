@@ -9,14 +9,10 @@ import type { PaymentIntentListQueryInput } from "../../../../src/lanes/domain/c
 import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
- * The payment-intents list keeps its whole state in the URL — page size, the
- * cursor on screen, which page that is, and the two filters (status, and a
- * customer this list was narrowed to). A shared link reproduces the exact
- * page; a reload does not throw the reader to page one.
- *
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary. The paging model is every
- * list's: see `lib/cursor-pager.ts`.
+ * The payment-intents list keeps its whole state in the URL, so a shared link
+ * or a reload reproduces the exact page. Every field self-heals with
+ * `.catch(...)`, so a hand-edited URL degrades to the newest page; the paging
+ * model is `lib/cursor-pager.ts`'s.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -41,7 +37,6 @@ export const initialPaymentIntentsSearch: PaymentIntentsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
 
-/** Turn the validated search into the wire query the lane's list route reads. */
 export const paymentIntentQueryFromSearch = (
 	search: PaymentIntentsSearch,
 ): PaymentIntentListQueryInput => {

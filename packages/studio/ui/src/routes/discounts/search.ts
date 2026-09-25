@@ -5,14 +5,10 @@ import type { DiscountListQuery } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields } from "../../lib/cursor-pager";
 
 /**
- * The discounts list keeps its whole state in the URL — page size, the cursor
- * on screen, which page that is, the active filter and the code search. A
- * shared link reproduces the exact page; a reload does not throw the reader
- * to page one.
- *
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the first unfiltered page rather than an error boundary. The paging model
- * is every list's: see `lib/cursor-pager.ts`.
+ * The discounts list keeps its whole state in the URL, so a shared link or a
+ * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
+ * so a hand-edited URL degrades to the first unfiltered page; the paging model
+ * is `lib/cursor-pager.ts`'s.
  */
 export const PAGE_SIZES = [25, 50, 100] as const;
 
@@ -58,7 +54,6 @@ export const initialDiscountsSearch: DiscountsSearch = {
 	code: "",
 };
 
-/** Turn the validated search into the wire query the lane's list route reads. */
 export const discountQueryFromSearch = (
 	search: DiscountsSearch,
 ): DiscountListQuery => {

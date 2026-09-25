@@ -4,9 +4,8 @@ import { DomainLaneError } from "./domain-client";
 
 /**
  * What each failure the domain lane can name means, in a sentence the reader
- * can act on. This lives in `lib` rather than beside the customers screens
- * because two surfaces need it now: the in-page `DomainErrorPanel` for a read
- * that failed, and the shell's toast for a write that failed.
+ * can act on. Shared by the in-page `DomainErrorPanel` for a read that failed
+ * and the shell's toast for a write that failed.
  */
 export type LaneCopy = { title: string; body: string };
 

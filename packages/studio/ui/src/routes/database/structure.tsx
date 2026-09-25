@@ -42,7 +42,6 @@ const Flags = ({
 	</span>
 );
 
-/** One titled block of the view: a heading with its count, then the body. */
 const Section = ({
 	title,
 	count,

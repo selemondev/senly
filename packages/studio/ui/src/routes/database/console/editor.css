@@ -42,7 +42,6 @@
 	color: var(--senly-code-literal);
 }
 
-/* A comment is aside from the query, and italic is how that reads. */
 .senly-code__comment {
 	color: var(--senly-code-comment);
 	font-style: italic;

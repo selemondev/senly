@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * The Phase 3 domain reads against real PostgreSQL.
+ * The payment, event and webhook domain reads against real PostgreSQL.
  *
  * Five resources (payment intents, transactions, events, webhook endpoints,
  * webhook deliveries) whose every list verdict is the SDK's own
  * over-fetch-by-one and whose detail shapes join related rows — nothing here
- * is learnable from a stubbed adapter, so the harness is the Phase 2 one: a
+ * is learnable from a stubbed adapter, so the harness is the customer suite's: a
  * throwaway `postgres:16-alpine`, the generated Senly schema, and the same
  * `adapter` / `internalAdapter` pair a booted context carries. Writes are not
  * under test, so no instance is booted: the reads consume the context the

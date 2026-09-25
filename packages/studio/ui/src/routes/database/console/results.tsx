@@ -175,9 +175,8 @@ const PartialStatements = ({
 );
 
 /**
- * The telemetry row the spec calls the results bar. The display idiom is the
- * explorer toolbar's, classes included: 12px tabular monospace in the muted
- * foreground (database.css:385-398).
+ * The telemetry row, in the explorer toolbar's idiom and classes: 12px
+ * tabular monospace in the muted foreground.
  */
 const ResultsBar = ({
 	statement,
@@ -326,7 +325,7 @@ export const QueryResults = ({
 	const statements = result === null ? [] : result.statements;
 	// A run can come back shorter than the last one; clamping at render keeps
 	// the strip inside the data without a state round-trip, the way the grid
-	// clamps its active cell (data-grid.tsx:258-261).
+	// clamps its active cell.
 	const index =
 		statements.length === 0 ? -1 : Math.min(selected, statements.length - 1);
 	const statement = index < 0 ? null : (statements[index] ?? null);
