@@ -1,14 +1,8 @@
 /*
- * System -> Logs. The tail is the page: the shared live control in the head,
- * a filter bar, and one scrolling column of rows that fills the shell and
- * follows its own bottom. Everything here is layout plus reads of the
- * `--senly-*` token layer; component styling stays in @senly/ui, the live
- * control is the shared `LiveControl`, and the level tones read the status
- * tokens' subtle pairs — the one sanctioned colour layer until @senly/ui
- * ships status badges.
+ * System -> Logs: one scrolling column of rows that fills the shell and
+ * follows its own bottom. The level tones read the status tokens' subtle
+ * pairs, the one sanctioned colour layer until @senly/ui ships status badges.
  */
-
-/* --- filter bar ----------------------------------------------------------- */
 
 /* The filters keep their size and the row wraps when they no longer fit. */
 .log__filters {
@@ -27,8 +21,6 @@
 	flex: none;
 	width: 11rem;
 }
-
-/* --- the tail ------------------------------------------------------------- */
 
 /*
  * The tail fills what the head and filters leave and scrolls inside its own

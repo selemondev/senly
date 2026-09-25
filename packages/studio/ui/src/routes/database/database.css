@@ -27,8 +27,6 @@
 	grid-template-columns: minmax(0, 1fr);
 }
 
-/* --- table sidebar -------------------------------------------------------- */
-
 .db-tables {
 	display: flex;
 	flex-direction: column;
@@ -233,8 +231,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* --- body ---------------------------------------------------------------- */
-
 /* A query container: the toolbar folds its labels by the width the body
    actually has, which the app rail and the table list both take from. */
 .db-shell__body {
@@ -306,8 +302,6 @@
 	margin-top: 4px;
 }
 
-/* --- table page ---------------------------------------------------------- */
-
 .db-table {
 	display: flex;
 	flex-direction: column;
@@ -340,8 +334,6 @@
 	width: 100%;
 	flex: none;
 }
-
-/* --- toolbar -------------------------------------------------------------- */
 
 .db-toolbar {
 	display: flex;
@@ -433,7 +425,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The trigger sizes to its value instead of filling the row. */
 .db-toolbar__limit {
 	flex: none;
 	width: auto;
@@ -493,8 +484,6 @@
 	font-size: var(--senly-text-sm);
 	letter-spacing: var(--senly-tracking-caps);
 }
-
-/* --- structure view ------------------------------------------------------- */
 
 .db-structure {
 	display: flex;
@@ -615,8 +604,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* --- applied filters ------------------------------------------------------ */
-
 .db-filters {
 	display: flex;
 	align-items: center;
@@ -700,8 +687,6 @@
 .db-filters__control {
 	width: 100%;
 }
-
-/* --- error panels --------------------------------------------------------- */
 
 /* Layout only: the surface, edge and tint are the design system's
    destructive alert. */
@@ -800,8 +785,6 @@
 	gap: 8px;
 	margin-top: 4px;
 }
-
-/* --- row sheet ------------------------------------------------------------ */
 
 .db-row-sheet__index {
 	margin-left: 8px;

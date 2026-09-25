@@ -6,7 +6,6 @@ const BANNER_COLORS: Record<string, string> = {
 	production: "#dc2626",
 };
 
-/** Escape markup-bearing values before they land in the HTML shell. */
 const escapeHtml = (value: string): string =>
 	value
 		.replace(/&/g, "&amp;")
@@ -15,7 +14,7 @@ const escapeHtml = (value: string): string =>
 		.replace(/"/g, "&quot;")
 		.replace(/'/g, "&#39;");
 
-/** Phase-1 shell: inert page proving the connection; the React app lands in Phase 2. */
+/** Inert page proving the connection, served until the shell bundle is built. */
 export const renderShellPage = (
 	handshake: HandshakeInfo,
 ): string => `<!doctype html>

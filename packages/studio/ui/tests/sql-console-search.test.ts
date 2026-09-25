@@ -187,8 +187,8 @@ describe("the console draft", () => {
 });
 
 /**
- * The console is the first destination nested under another item's route,
- * so the sidebar's prefix rule now has two matches to choose between.
+ * The console is nested under another item's route, so the sidebar's prefix
+ * rule has two matches to choose between.
  */
 describe("activeNavTo", () => {
 	it("lights the console alone, not the table explorer with it", () => {

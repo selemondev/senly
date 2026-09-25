@@ -136,7 +136,6 @@ export const systemErrorSchema = z.object({
 });
 export type SystemErrorBody = z.infer<typeof systemErrorSchema>;
 
-/** HTTP status per lane error code. */
 export const SYSTEM_ERROR_STATUS: Record<SystemErrorCode, number> = {
 	invalid_query: 400,
 	method_not_allowed: 405,
