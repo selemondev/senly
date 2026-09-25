@@ -57,7 +57,6 @@
 	gap: 14px;
 	height: 100%;
 	min-height: 0;
-	max-width: 1200px;
 }
 
 .domain-list__head {
@@ -348,7 +347,6 @@
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	max-width: 1100px;
 }
 
 .domain-detail__back {
