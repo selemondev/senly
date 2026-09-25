@@ -97,13 +97,16 @@ describe("productCreatePlan without a price", () => {
 		);
 	});
 
-	it.each(["0", "-5", "abc", "16%"])("refuses a tax rate of %j", (tax) => {
-		expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({
-			kind: "invalid",
-			errors: { tax: "Enter a tax rate above 0" },
-			priceErrors: {},
-		});
-	});
+	it.each(["0", "-5", "16.5", "abc", "16%"])(
+		"refuses a tax rate of %j",
+		(tax) => {
+			expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({
+				kind: "invalid",
+				errors: { tax: "Enter a whole-number rate above 0, like 16" },
+				priceErrors: {},
+			});
+		},
+	);
 
 	it("builds package dimensions for a good with all four set", () => {
 		expect(productCreatePlan(good(FULL_DIMENSIONS))).toEqual({
@@ -209,7 +212,7 @@ describe("productCreatePlan without a price", () => {
 			kind: "invalid",
 			errors: {
 				name: "Enter a product name",
-				tax: "Enter a tax rate above 0",
+				tax: "Enter a whole-number rate above 0, like 16",
 				metadataRows: { "0": expect.any(String) },
 			},
 		});
