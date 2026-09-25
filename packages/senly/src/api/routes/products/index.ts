@@ -314,7 +314,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 											required: ["unit_amount"],
 										},
 										tax: {
-											type: "number",
+											type: "integer",
 										},
 									},
 									required: ["name"],

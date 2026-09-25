@@ -52,6 +52,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
 import { explainDomainError } from "../../lib/domain-errors";
+import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchivePrice,
 	useCreatePrice,
@@ -186,7 +187,7 @@ const TextField = ({
 			autoComplete="off"
 			spellCheck={false}
 			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(event.target.value)
+				onChange(keepNumberText(event.target))
 			}
 		/>
 		{description === undefined ? null : (
@@ -227,7 +228,7 @@ const TierBox = ({
 			autoComplete="off"
 			spellCheck={false}
 			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(event.target.value)
+				onChange(keepNumberText(event.target))
 			}
 		/>
 		<FieldError match={error !== undefined}>{error}</FieldError>
