@@ -39,7 +39,6 @@ import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
 const route = getRouteApi("/customers/$id");
 
-/** Rows a related-table skeleton stands in for while the read is in flight. */
 const SKELETON_ROWS = 3;
 
 const RELATED_TITLES = [
@@ -66,10 +65,9 @@ const physicalId = (id: string): string => {
 };
 
 /**
- * Where a related record's id points. Products, prices, payment intents and
- * transactions have their own screens, so those ids navigate straight to the
- * page; subscriptions and invoices do not yet (Phase 5), so their ids still
- * deep-link into the database explorer, filtered to the one physical row.
+ * Where a related record's id points: records with their own screen navigate
+ * to it; subscriptions and invoices deep-link into the database explorer,
+ * filtered to the one physical row.
  */
 export type RelatedTarget =
 	| {
@@ -98,12 +96,7 @@ export const relatedTarget = (table: string, id: string): RelatedTarget => {
 	return { kind: "explorer", table, rowId: physicalId(id) };
 };
 
-/**
- * A related record's id. Records with a screen link to it; the rest link into
- * the database explorer filtered to that one row — a real destination that
- * already exists, rather than a dead link or an inert cell. Either way the
- * label keeps the public id, because that is the id the reader knows.
- */
+/** A related record's id, labelled with the public id the reader knows. */
 const RowLink = ({
 	table,
 	id,
@@ -189,10 +182,8 @@ const RowLink = ({
 };
 
 /**
- * Metadata is arbitrary JSON: it can be two keys or two hundred. The block is
- * therefore bounded and scrollable by default, expands to a taller bound when
- * the reader wants to read it, and can be copied out whole — clipping it mid
- * value with no way to see the rest is what it did before.
+ * Metadata is arbitrary JSON of any size, so the block is bounded and
+ * scrollable, expands on request, and can be copied out whole.
  */
 const MetadataBlock = ({ json }: { json: string }): ReactElement => {
 	const [expanded, setExpanded] = useState(false);

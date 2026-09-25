@@ -56,7 +56,7 @@ describe("consoleGridColumns", () => {
 	it("has no type to show and says so with null, not a badge", () => {
 		// `null` and `"unknown"` are different facts: the console has no type
 		// for any column, while the explorer's `"unknown"`
-		// (routes/database/table.tsx:130) marks the rare column its snapshot is
+		// (routes/database/table.tsx) marks the rare column its snapshot is
 		// missing and still earns a badge. Only `null` suppresses one.
 		expect(consoleGridColumns(["region"])).toEqual([
 			{

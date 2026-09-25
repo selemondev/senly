@@ -16,7 +16,6 @@ import { fileURLToPath } from "node:url";
 import { createStaticAssets, textAsset } from "./static";
 import type { StaticAsset, StaticAssets } from "./static";
 
-/** The command that produces the bundle this module serves. */
 export const SHELL_BUILD_COMMAND = "bun run --cwd packages/studio build:ui";
 
 /** The mount hosting the shell at the connector's root. */

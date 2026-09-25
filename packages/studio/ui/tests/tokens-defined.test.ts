@@ -1,8 +1,8 @@
 /**
  * Studio CSS reads `--senly-*` tokens with no literal fallback: a light
  * literal is wrong in dark, and it hides a renamed token by painting the old
- * light value instead of failing. This suite is what the fallbacks used to
- * pretend to be — a renamed or misspelled token fails here, not on screen.
+ * light value instead of failing. A renamed or misspelled token fails here,
+ * not on screen.
  */
 import { readdirSync, readFileSync } from "node:fs";
 

@@ -15,12 +15,9 @@ export class StudioDomainError extends Error {
 	}
 }
 
-/** HTTP status per lane error code. */
 export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_customer: 404,
-	// Every Phase 3 resource a detail path can miss answers the same 404 —
-	// a malformed id is not that resource either, so the two share a status
-	// and never a distinction.
+	// A malformed id is not the resource either, so it shares this 404.
 	unknown_payment_intent: 404,
 	unknown_transaction: 404,
 	unknown_event: 404,
@@ -54,12 +51,8 @@ const FALLBACK: Record<"domain_unavailable" | "write_failed", string> = {
 };
 
 /**
- * The sentence a rate-limited callable's caller gets.
- *
- * The limiter's own message names the instance's budget and window, which is
- * the connector's business and not the caller's; what the caller needs is the
- * one thing it can act on, which is to try again. The public API answers 429
- * with the same guidance in a `Retry-After` header.
+ * The limiter's own message names the instance's budget and window; the
+ * caller only needs to know to try again.
  */
 const RATE_LIMITED =
 	"the instance is rate-limiting studio's writes right now; wait a moment and try again.";
@@ -68,13 +61,9 @@ const RATE_LIMITED =
  * The http status an SDK callable rejected with, or null when the rejection is
  * not an api failure at all.
  *
- * Two shapes reach here and both are unwrapped structurally rather than with
- * `instanceof`: studio's `@senly/core` copy is not necessarily the app's, and
- * a class-identity comparison across the two silently never matches. A route
- * that threw its own `ApiError` arrives wrapped — the endpoint factory wraps
- * every handler failure in an `EndpointError` and keeps the original on
- * `cause` — while a body better-call refused before the handler arrives as its
- * own `APIError`, unwrapped. So the chain is walked.
+ * Unwrapped structurally, not with `instanceof`: studio's `@senly/core` copy is
+ * not necessarily the app's. A route's own `ApiError` arrives on an
+ * `EndpointError`'s `cause`, so the chain is walked.
  */
 const apiStatus = (cause: unknown): number | null => {
 	let current: unknown = cause;
@@ -102,11 +91,8 @@ type DriverConstraint = {
 
 /**
  * The driver error under a callable rejection, or null when none is there.
- *
- * The query builder wraps the driver's error in one whose message is the whole
- * failing INSERT, and the endpoint factory wraps that again, so the SQLSTATE
- * is two or three links down. Only the structured fields are read: the
- * messages at every level are the ones this module exists to keep off the wire.
+ * The SQLSTATE sits two or three wrappers down; only the structured fields are
+ * read, because every message in the chain is one that must stay off the wire.
  */
 const driverConstraint = (cause: unknown): DriverConstraint | null => {
 	let current: unknown = cause;
@@ -142,17 +128,9 @@ const driverConstraint = (cause: unknown): DriverConstraint | null => {
  * The sentence the public API answers a constraint violation with, rebuilt
  * from the driver's structured fields.
  *
- * This mirrors `createPersistenceApiError` in `@senly/core`'s router
- * (`packages/senly/src/api/index.ts`), and it is here only because the router
- * is what runs it: `onError` is a property of the http router, so an
- * in-process `$api` callable rejects with the untranslated driver error while
- * the very same route answers 409 over http. Without this the studio form
- * would report a duplicate email as a broken connector, which is exactly the
- * disagreement between studio and the api this lane exists to prevent.
- *
- * Nothing derived from a driver *message* is used — only `table`, `column` and
- * the `Key (…)` field name, which are the same values the public API puts in
- * its own body.
+ * Mirrors `createPersistenceApiError` in `@senly/core`: that translation runs
+ * in the http router's `onError`, so an in-process `$api` callable rejects
+ * with the raw driver error where the same route answers 409 over http.
  */
 const constraintMessage = (violation: DriverConstraint): string | null => {
 	const field =
@@ -182,32 +160,10 @@ const constraintMessage = (violation: DriverConstraint): string | null => {
 };
 
 /**
- * Translate a rejection — from an adapter on a read, or from an SDK callable
- * on a write — into a lane error.
- *
- * Three sources, three treatments:
- *
- * 1. A callable that answered 4xx has made a judgement about THIS request, and
- *    it is a judgement the public API hands to any untrusted caller over http.
- *    So the sentence crosses the wire unchanged: it is the only thing that
- *    tells a form which field to fix, and it leaks nothing the API does not.
- *    404 keeps the code the reads already use. A 429 is the one 4xx that is no
- *    judgement — every callable runs the instance's rate limiter in process,
- *    against a budget shared with the app's own public traffic, and it refuses
- *    before anything reads the body — so it is treated as (4) instead, with
- *    the sentence a rate-limited caller can act on.
- * 2. The internal adapter signals "not found" by throwing a plain `Error`
- *    (`"Customer not found"`), so that one message maps back to the same code.
- * 3. A constraint the database refused is the payload's fault too, and the
- *    public API says so with a sentence built from the driver's structured
- *    fields. The in-process callable does not, because that translation lives
- *    in the http router's `onError`; {@link constraintMessage} is what keeps
- *    the two answers the same.
- * 4. Anything else is a driver or a stack — on a read the whole SELECT, on a
- *    write whatever the transaction blew up on. Keeping that off the wire is
- *    this module's entire job: the caller gets `fallback`'s fixed sentence and
- *    the detail goes to the connector's own output, where the developer
- *    running it can see it.
+ * Translate a read or write rejection into a lane error. A callable's 4xx
+ * sentence crosses the wire unchanged, since the public API hands it to any
+ * caller; a 429 or an unrecognised failure gets `fallback`'s fixed sentence and
+ * the real message goes to the connector's output.
  */
 export const toDomainError = (
 	cause: unknown,
@@ -222,10 +178,8 @@ export const toDomainError = (
 	const message = raw.split("\n")[0]?.trim() ?? "unknown error";
 
 	const status = apiStatus(cause);
-	// Folding a 429 in with the judgements would answer 400 "these values are
-	// wrong" about a payload nothing judged, under exactly the load where
-	// studio and the api must still agree. The write did not happen and no
-	// edit to it would have helped, which is what `fallback` already means.
+	// A 429 is no judgement of the payload: answering 400 would tell the form
+	// to fix values nothing checked.
 	if (status === 429) {
 		console.error(`studio domain lane: ${message}`);
 		return new StudioDomainError(fallback, RATE_LIMITED);
@@ -243,8 +197,7 @@ export const toDomainError = (
 	}
 
 	// Past this point the real message never reaches the caller, so it goes to
-	// the connector's output instead: a developer running studio needs the
-	// constraint name and the driver's complaint, the caller must not see them.
+	// the connector's output instead.
 	console.error(`studio domain lane: ${message}`);
 
 	const violation = driverConstraint(cause);

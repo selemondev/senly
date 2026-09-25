@@ -1025,7 +1025,6 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		expect(fenced.code).toBe("query_failed");
 		expect(fenced.message).toContain("read-only transaction");
 
-		// And nothing changed.
 		const rows = await kit.pool.query(
 			"select count(*)::int as n from console_notes where title = 'x'",
 		);
@@ -1115,8 +1114,7 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		// any other statement failure — `query_failed` with a location — so a
 		// test that pinned the code alone would pass for a lane that had
 		// started refusing every EXPLAIN. The tree test above is the control
-		// for that. What this rules out is the old answer: HTTP 200 carrying
-		// the raw plan object as a single grid cell.
+		// for that.
 		expect(error.code).toBe("query_failed");
 		expect(error.message).toContain("nests deeper than the console reads");
 		expect(error.statement).toEqual({ index: 0, startLine: 1, endLine: 1 });
@@ -1250,7 +1248,7 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			await client.query("create temp table leaked_probe (n int)");
 			await client.query("insert into leaked_probe values (1)");
 
-			// The prescribed fence assertion, and why it is not the one shipped:
+			// The obvious fence assertion, and why it is not the one shipped:
 			// postgres warns about the nested `begin` and then applies its
 			// options anyway, so the session reads as read-only while the
 			// transaction is still the app's.
@@ -1362,10 +1360,9 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	/**
 	 * Postgres' grammar is `with_clause select_clause`, and a `select_clause`
 	 * may be `select_with_parens`: the statement a WITH list is attached to can
-	 * BE a parenthesized group. The classifier walked past one as if it were a
-	 * SEARCH/CYCLE clause and then ran out of statement, refusing a read the
-	 * server runs — a false refusal, which is the failure mode this classifier
-	 * exists to avoid.
+	 * BE a parenthesized group. Walking past one as if it were a SEARCH/CYCLE
+	 * clause runs out of statement and refuses a read the server runs — a
+	 * false refusal, which is the failure mode this classifier exists to avoid.
 	 */
 	it("runs a WITH whose main statement is parenthesized", async () => {
 		const parenthesized = [
@@ -1380,9 +1377,9 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 			expect(result.statements[0]?.rowCount).toBeGreaterThan(0);
 		}
 
-		// The conservative direction is unchanged: what follows the group is
-		// still the statement's, so a locking read is refused exactly as it was
-		// before, and a group whose interior writes stays a write.
+		// The conservative direction holds: what follows the group is still
+		// the statement's, so a locking read is refused, and a group whose
+		// interior writes stays a write.
 		expect(
 			classifyStatement("with a as (select 1) (select 2) for update"),
 		).toBe("write");

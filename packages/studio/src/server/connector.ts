@@ -316,43 +316,17 @@ const handle = (
 	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain, ctx.system);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
-		// Recorded when the response ends, not here: the status code is the
-		// outcome, and it is not known until the lane has answered. The
-		// OPTIONS preflight returned above — a preflight is not an rpc.
-		// The entry is transport-level, and for the console that is the whole
-		// decision, in both directions. `database.query` records THAT a run
-		// happened and how it ended — 200, 403 `write_statement`, 499
-		// `cancelled` — and never the sql. A read-only console does nothing to
-		// the instance, so the transport fact is the complete fact; statement
-		// text is content, and a `where email = '…'` typed into the editor
-		// would land in an append-only file that nothing rotates and nothing
-		// expires, sized (journal.ts) for one line per rpc. A hash was
-		// considered and rejected: it buys "the same unknown query ran 40
-		// times", which nothing reads, for a new field on a shape four lanes
-		// share. The DML phase kept the reservation: a write run appends
-		// `writeCount` — and a run that died mid-document `applied` — counts
-		// an operator can act on, with no text to reconstruct what changed.
-		// A count answers "how much"; it cannot answer "what", and that gap
-		// is the point.
+		// Recorded when the response closes: the status code is the outcome,
+		// and it is not known until the lane has answered. A console line
+		// records THAT a run happened, how it ended and its write counts, never
+		// the sql: statement text is content, and this file is append-only.
 		//
-		// `finish` alone would be a hole the caller chooses: it fires only
-		// once the answer has been fully written, so a client that opens a
-		// run and then destroys its socket executes a statement against the
-		// developer's database and leaves no line behind. `close` is the
-		// event this file already uses for abandonment (`runConsole`), and an
-		// abandoned run ends the way the lane says a cancelled one does, 499.
-		// Both events fire on a normal answer, so the entry is latched to the
-		// first of them.
-		//
-		// But `close` can fire while the run is still executing, and a line
-		// latched that early would predate the outcome it exists to record —
-		// an abandoned write run would read as "applied nothing" even when
-		// the instance kept half the document. So the abandonment path waits
-		// for the run's settlement before it writes. The wait is bounded
-		// twice over: the same `close` already issued the run's cancel
-		// (`runConsole`), and statement_timeout backstops a run that ignores
-		// it. A delivered answer still journals at `finish`, undelayed — its
-		// counts arrived before the response ended.
+		// `close` rather than `finish`, so a client that destroys its socket
+		// mid-run still leaves a line; an abandoned run journals 499, as a
+		// cancelled one does. `close` can fire while the run is still
+		// executing, so the abandonment path waits for the run's settlement
+		// before it writes; that same `close` already issued the cancel, and
+		// statement_timeout bounds the wait.
 		let recorded = false;
 		const record = (status: number, settled?: Promise<void>): void => {
 			if (recorded) return;
@@ -369,9 +343,8 @@ const handle = (
 					path: url.pathname,
 				};
 				// Only a console query response ever carries write progress and
-				// only a stream ever carried stream counts, so each map's
-				// presence is the whole gate — every other line, reads included,
-				// keeps the exact shape it always had.
+				// only a stream ever carries stream counts, so each map's
+				// presence is the whole gate.
 				const progress =
 					writeProgress.get(response) ?? streamProgress.get(response);
 				journal.record(
@@ -479,9 +452,7 @@ const handle = (
 	) {
 		// Intentionally OUTSIDE the guard: a browser loading html, scripts and
 		// stylesheets cannot attach `x-studio-token`, so a token check here
-		// would only stop the reference from ever loading. The bundle is the
-		// same public asset every install ships; the token guard stays on the
-		// `/api/studio/**` lanes, which is what exposes instance data.
+		// would only stop the reference from ever loading.
 		void serveAsset(request, response, url, ctx.referenceAssets);
 		return;
 	}
@@ -586,15 +557,11 @@ const readBody = (
 		request.on("error", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
-		// `close` is the settlement guarantee; `error` is not. A client that
-		// half-sends a body and drops the socket is only reported as an error
-		// because node's abort path destroys the request with a reset
-		// exception and emits it when a listener happens to be attached —
-		// version-dependent courtesy, where `close` is the stream's own
-		// contract. An unsettled promise strands the awaiting handler and
-		// holds every buffered chunk, up to `limit` bytes per abandoned
-		// request. `end` and `error` both precede `close`, so this settles
-		// only what neither of them saw.
+		// `close` is the settlement guarantee; `error` is not: node emits
+		// `error` for an abandoned body only when a listener happens to be
+		// attached, version-dependently. An unsettled promise strands the
+		// awaiting handler and holds every buffered chunk. `end` and `error`
+		// both precede `close`, so this settles only what neither of them saw.
 		request.on("close", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
@@ -879,16 +846,12 @@ const runConsole = async (
 	// A closed tab must not leave a statement running: losing the client is
 	// the same signal the cancel button sends.
 	//
-	// The RESPONSE carries that signal, not the request. Since node 16 an
-	// `IncomingMessage` emits `close` once its body has been read, and
-	// `readBody` resolves a promise from the `end` handler — so by the time
-	// this line runs the request has already closed, and a listener added
-	// here never fires at all. Measured, not reasoned: an abandoned run went
-	// uncancelled, silently, which is the opposite of what the listener was
-	// there for. A `ServerResponse` closing with `writableFinished` false is
-	// the narrow event meant here — the client went away before the answer
-	// was written — and the guard is what keeps a normal completion from
-	// cancelling the run it has just answered.
+	// The RESPONSE carries that signal, not the request: an `IncomingMessage`
+	// emits `close` once its body has been read, so a listener on the request
+	// added here never fires. A `ServerResponse` closing with
+	// `writableFinished` false means the client went away before the answer
+	// was written; the guard keeps a normal completion from cancelling the
+	// run it has just answered.
 	const closed = (): void => {
 		if (response.writableFinished) return;
 		void lane.cancel(runId);
@@ -989,13 +952,10 @@ const serveDatabase = async (
 		return;
 	}
 
-	// The console is the lane's only POST surface: everything else is a read,
-	// and the read paths stay GET-only exactly as before. Deliberately NOT
-	// gated on `handshake.readOnly`: since the DML phase the console does
-	// write, and the refusal belongs to the one place that knows the
-	// document — the lane answers a write document from a read-only
-	// connector with `read_only_connector`, while a read still runs, which
-	// a gate here would have taken away.
+	// The console is the lane's only POST surface. Deliberately NOT gated on
+	// `handshake.readOnly`: the lane answers a write document from a
+	// read-only connector with `read_only_connector`, while a read still
+	// runs, which a gate here would have taken away.
 	const consoleRoute =
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`;

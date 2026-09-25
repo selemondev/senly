@@ -1,20 +1,12 @@
 /**
- * The connector's domain lane: the Senly-object surface (overview counters,
- * the customer explorer, and the customer writes behind it) over a booted
- * instance's `$context` and its `$api` callables.
+ * The connector's domain lane: Senly objects read through a booted instance's
+ * `$context` adapters and written through its `$api` callables, never SQL, so
+ * studio's answers match the public API's.
  *
- * Unlike the database lane, nothing here touches SQL: every read goes through
- * the instance's own adapters and every write runs the instance's own
- * endpoint, which is what keeps studio's answers identical to the public
- * API's. And unlike a lane that owns a driver, this one owns no resource at
- * all — an app whose context never boots, or whose `@senly/core` is too old to
- * expose `$api`, must degrade to a `domain_unavailable` response here, never
- * take the connector down with it.
- *
- * The routes are exported as a table rather than wired into the connector from
- * the inside: `domainRoutes(lane)` hands the connector entries that already
- * own their own body handling and error translation, so mounting the lane is a
- * short hookup and this module stays free of `node:http`.
+ * The lane owns no resource: an app whose context never boots, or whose
+ * `@senly/core` exposes no `$api`, degrades to `domain_unavailable` here and
+ * never takes the connector down. Routes are exported as a table
+ * (`domainRoutes(lane)`) so this module stays free of `node:http`.
  */
 import type * as z from "zod";
 
@@ -606,7 +598,7 @@ const readDefaultPriceId = async (
 	return product?.default_price?.id ?? null;
 };
 
-/** The id placeholder in {@link domainRoutes}' customer detail path. */
+/** The id placeholder in {@link domainRoutes}' detail paths. */
 const ID_SEGMENT = ":id";
 
 const CUSTOMERS_PATH = `${DOMAIN_LANE_BASE}/customers`;
@@ -734,8 +726,7 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "customers.create",
 		path: CUSTOMERS_PATH,
-		// 201, because that is what `POST /customers` answers. The lane's
-		// reason for existing is that studio and the api agree.
+		// 201, because that is what `POST /customers` answers.
 		handle: (_url, body) => answer(() => lane.createCustomer(body), 201),
 	},
 	{
@@ -1069,9 +1060,8 @@ const pathMatches = (route: DomainRoute, url: URL): boolean => {
 
 /**
  * Resolve a request against a route table, honouring the `:id` placeholder.
- * The connector calls this instead of comparing paths itself, so the lane owns
- * the shape of its own urls — and, now that one path answers three verbs, the
- * verdict tells the connector which of 404 and 405 it owes the caller.
+ * The lane owns the shape of its own urls, and the verdict tells the
+ * connector whether it owes the caller a 404 or a 405.
  */
 export const matchDomainRoute = (
 	routes: DomainRoute[],

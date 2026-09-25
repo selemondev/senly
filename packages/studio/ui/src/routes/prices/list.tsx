@@ -62,10 +62,6 @@ const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
 
-/**
- * What a reader scans prices for: what it charges, whose it is, how it
- * charges and bills, whether it still sells, and when it arrived.
- */
 const HEADERS = ["Price", "Product", "Model", "Billing", "Status", "Created"];
 
 /** "All" is the lane's default, which leaves archived prices out. */
@@ -95,8 +91,8 @@ const SEARCH_MAX_LENGTH = 100;
 
 /**
  * The product filter: a search over product names, answered by the lane's
- * product search rather than a list loaded whole (spec Ruling 9). The chosen
- * product is read on its own, so a shared link still names it.
+ * product search rather than a list loaded whole. The chosen product is read
+ * on its own, so a shared link still names it.
  */
 const ProductPicker = ({
 	value,
