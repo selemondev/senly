@@ -42,6 +42,7 @@ import {
 	ProductPicker,
 } from "../../components/catalog-pickers";
 import type { CatalogPickerProps } from "../../components/catalog-pickers";
+import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateDiscount,
 	useDeleteDiscount,
@@ -163,7 +164,11 @@ const TextField = ({
 			spellCheck={false}
 			translate={mono ? "no" : undefined}
 			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(event.target.value)
+				onChange(
+					inputMode === undefined
+						? event.target.value
+						: keepNumberText(event.target),
+				)
 			}
 		/>
 		{description === undefined ? null : (

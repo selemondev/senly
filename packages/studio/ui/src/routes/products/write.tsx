@@ -17,6 +17,12 @@ import {
 	FieldLabel,
 } from "@senly/ui/field";
 import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+	InputGroupText,
+} from "@senly/ui/input-group";
+import {
 	Select,
 	SelectContent,
 	SelectItem,
@@ -44,6 +50,7 @@ import type {
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
+import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchiveProduct,
 	useCreatePrice,
@@ -152,9 +159,59 @@ const TextField = ({
 			autoComplete="off"
 			spellCheck={false}
 			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(event.target.value)
+				onChange(
+					inputMode === undefined
+						? event.target.value
+						: keepNumberText(event.target),
+				)
 			}
 		/>
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
+
+/**
+ * `products.tax` is a VAT rate in whole percent that invoicing applies to every
+ * price of the product. The update api has no `tax`, so the edit sheet locks it.
+ */
+const VatRateField = ({
+	value,
+	error,
+	disabled,
+	locked,
+	onChange,
+}: {
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	locked: boolean;
+	onChange: (value: string) => void;
+}): ReactElement => (
+	<Field name="tax" invalid={error !== undefined}>
+		<FieldLabel>VAT rate</FieldLabel>
+		<InputGroup>
+			<FieldControl
+				render={<InputGroupInput />}
+				inputMode="numeric"
+				value={value}
+				placeholder={locked ? "None" : "16"}
+				readOnly={locked}
+				disabled={!locked && disabled}
+				autoComplete="off"
+				spellCheck={false}
+				onChange={(event: ChangeEvent<HTMLInputElement>) =>
+					onChange(keepNumberText(event.target))
+				}
+			/>
+			<InputGroupAddon align="inline-end">
+				<InputGroupText>%</InputGroupText>
+			</InputGroupAddon>
+		</InputGroup>
+		<FieldDescription>
+			{locked
+				? "Set when the product is created."
+				: "Applied to every price of this product."}
+		</FieldDescription>
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
@@ -362,30 +419,13 @@ const ProductSheetBody = ({
 						disabled={disabled}
 						onChange={(url) => onChange({ url })}
 					/>
-					{taxLocked ? (
-						<Field name="tax">
-							<FieldLabel>Tax</FieldLabel>
-							<FieldControl
-								value={values.tax}
-								placeholder="None"
-								readOnly
-								autoComplete="off"
-							/>
-							<FieldDescription>
-								Tax is set when the product is created.
-							</FieldDescription>
-						</Field>
-					) : (
-						<TextField
-							name="tax"
-							label="Tax"
-							inputMode="decimal"
-							value={values.tax}
-							error={errors.tax}
-							disabled={disabled}
-							onChange={(tax) => onChange({ tax })}
-						/>
-					)}
+					<VatRateField
+						value={values.tax}
+						error={taxLocked ? undefined : errors.tax}
+						disabled={disabled}
+						locked={taxLocked}
+						onChange={(tax) => onChange({ tax })}
+					/>
 				</div>
 			</div>
 
