@@ -1,9 +1,8 @@
 /**
- * The domain screens' generic presentation helpers — the half every phase 3
- * surface shares. Money is the one that has to be right: every amount Senly
- * stores is an integer in the currency's minor unit, so rendering the
- * integer — or dividing it by a hard-coded 100 — misstates the number for
- * the currencies that do not have two decimals.
+ * The domain screens' generic presentation helpers. Money is the one that
+ * has to be right: every amount Senly stores is an integer in the currency's
+ * minor unit, so rendering the integer — or dividing it by a hard-coded 100 —
+ * misstates the number for the currencies that do not have two decimals.
  */
 
 /**

@@ -91,14 +91,9 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 };
 
 /**
- * `--read-only` is the default outside Development
- * (spec, "Hosted-UI hardening, staged"). An explicit `--read-only` always
- * wins; otherwise the connector is writable only in Development.
- *
- * `"unknown"` is deliberately not Development, so an environment we could
- * not classify resolves read-only. The alternative — treating an
- * unrecognised NODE_ENV as development — means one typo in a deploy script
- * hands a hosted UI write access to a live ledger.
+ * `--read-only` is the default outside Development, and an explicit
+ * `--read-only` always wins. `"unknown"` is deliberately not Development, so
+ * one typo in a deploy script cannot hand a hosted UI write access.
  */
 export const resolveReadOnly = (input: {
 	flag: boolean;
@@ -114,19 +109,11 @@ export type StudioSession = {
 	stop(): Promise<void>;
 };
 
-// The booted instance carries its resolved api version in two places: an
-// explicit `options.version`, or — when the app set none — the default its own
-// @senly/core copy stamped onto `$schema.schemaVersion` at createSenly time
-// (packages/senly/src/init/base.ts). Studio's bundled @senly/core can be a
-// different release than the app's, so the fallback reads the imported
-// instance, never studio's own copy.
-// `$schema` is the instance's compiled SchemaIR; the lane only needs the
-// declared table names, to mark which tables Senly owns.
-// `$context` is the booted PaymentContext, which createSenly exposes as a
-// promise. It is typed here as studio's own `ReferenceContext` (the shape the
-// bundled generator needs) rather than re-declared: the app's copy of
-// @senly/core may be a different release, and what matters is that the object
-// structurally carries what generation reads.
+// Studio's bundled @senly/core can be a different release than the app's, so
+// the api version fallback (`$schema.schemaVersion`) reads the imported
+// instance, never studio's own copy, and `$context` is typed as studio's own
+// `ReferenceContext`: what matters is that the object structurally carries
+// what generation reads.
 type VersionedInstance = ResolvedInstance["instance"] & {
 	$schema?: {
 		schemaVersion?: string;
@@ -160,10 +147,8 @@ export const launchStudio = async (input: {
 }): Promise<StudioSession> => {
 	// The worker/scheduler boot gate reads process.env live, so the studio
 	// sentinel must be set there too — a library caller may pass a detached
-	// env object the gate would never see. Studio processes are single-tenant
-	// (one instance per process), so the sentinel stays set for the process
-	// lifetime. resolveInstance also writes it onto the injected env, before
-	// the app module's createSenly boot runs at import time.
+	// env object the gate would never see. Studio processes are single-tenant,
+	// so the sentinel stays set for the process lifetime.
 	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
 		cwd: input.cwd,

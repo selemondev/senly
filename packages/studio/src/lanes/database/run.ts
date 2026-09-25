@@ -10,14 +10,11 @@
  * cannot meet, and with line numbers tracked during the single pass instead of
  * by re-finding each statement in the source.
  *
- * `classifyStatement` is a MESSAGE-QUALITY device, not a security boundary.
- * For reads the boundary is postgres': they run inside `begin read only`, so
- * a write the classifier misses among them is refused by the server with
- * SQLSTATE 25006 and rolled back. A confirmed write runs outside that
- * transaction by design — but only one the classifier named AND parsed as
- * DML ever reaches a confirmation. What the classifier buys is a refusal
- * that names the statement, its keyword and its lines before anything is
- * sent.
+ * `classifyStatement` is a message-quality device, not a security boundary:
+ * reads run inside `begin read only`, so a write it misses is refused by
+ * postgres with SQLSTATE 25006, and only a statement it named and parsed as DML
+ * reaches a confirmation. What it buys is a refusal that names the statement,
+ * its keyword and its lines before anything is sent.
  */
 import { createHash, randomUUID } from "node:crypto";
 
@@ -75,8 +72,7 @@ const isSpace = (char: string): boolean =>
  * A word may start with a letter or `_`; `$` never starts one here. Postgres
  * counts every non-ASCII character as a letter in an unquoted identifier, so
  * `café` is one word and not `CAF` followed by a token the CTE walker cannot
- * place — refusing a readable query over its own name would be worse than any
- * message this classifier writes.
+ * place.
  */
 const isWordStart = (char: string): boolean =>
 	(char >= "a" && char <= "z") ||
@@ -472,14 +468,9 @@ const classifyWith = (
 				continue;
 			}
 			if (token.text === "(") {
-				// At this position the group can BE the main statement: the
-				// grammar is `with_clause select_clause`, and a `select_clause`
-				// may be `select_with_parens` — postgres runs both
-				// `with a as (…) (select 2)` and
-				// `with a as (…) (select 1) union (select 2)`. Classified as one
-				// rather than assumed to be one: a group that does not read is
-				// skipped exactly as before, which is what keeps a SEARCH or
-				// CYCLE column list — never a read — on the old path.
+				// At this position the group can be the main statement: postgres
+				// runs `with a as (…) (select 2)`. A group that does not read, such
+				// as a SEARCH or CYCLE column list, is skipped.
 				const group = classifyFrom(sql, token.start, depth + 1);
 				if (group !== "write") return group;
 				cursor = skipParens(sql, token.start);
@@ -509,12 +500,9 @@ export const leadingKeyword = (sql: string): string =>
 type DmlInfo = { kind: WriteKind; tables: string[] };
 
 /**
- * One identifier as a preview names it: a bare word lowercased — an
- * unquoted postgres name folds to lowercase however it was typed — or a
- * quoted identifier's own text minus its quotes, with a doubled quote
- * folded back to the one character it escapes. `nextToken` reports a
- * whole quoted run as one token, so the slice below cannot walk past the
- * name into what follows it.
+ * One identifier as a preview names it: a bare word lowercased, as postgres
+ * folds it, or a quoted identifier's own text minus its quotes, with a doubled
+ * quote folded back to the one character it escapes.
  */
 const identifierOf = (
 	sql: string,
@@ -591,14 +579,10 @@ const deleteInfo = (sql: string, at: number): DmlInfo | null => {
 };
 
 /**
- * Walk a `WITH` list to the statement it is attached to, and parse THAT:
- * the main statement is what the document does, so it — not the CTEs
- * feeding it — is what a preview names. A data-modifying CTE under a
- * reading main statement walks to a read and returns null, keeping
- * today's refusal: this phase confirms plain DML, not writes smuggled
- * through a CTE. A DML main statement with writing CTEs runs them with
- * it, and the statement's own text — which a preview shows verbatim —
- * stays the truth of what it does.
+ * Walk a `WITH` list to the statement it is attached to, and parse that: the
+ * main statement is what a preview names. A data-modifying CTE under a reading
+ * main statement returns null and stays refused. A DML main statement runs its
+ * writing CTEs with it, and its text, which the preview shows verbatim, says so.
  */
 const dmlInfoWith = (sql: string, at: number): DmlInfo | null => {
 	let cursor = at;
@@ -655,7 +639,7 @@ const dmlInfoWith = (sql: string, at: number): DmlInfo | null => {
 			if (token.text === "INSERT") return insertInfo(sql, token.end);
 			if (token.text === "UPDATE") return updateInfo(sql, token.end);
 			if (token.text === "DELETE") return deleteInfo(sql, token.end);
-			// A reading main statement, or `MERGE`: not DML this phase runs.
+			// A reading main statement, or `MERGE`: not DML the console runs.
 			if (MAIN_KEYWORDS.has(token.text)) return null;
 			cursor = token.end;
 		}
@@ -673,13 +657,10 @@ const dmlInfoFrom = (sql: string, at: number): DmlInfo | null => {
 };
 
 /**
- * What a write-classified statement is when it is DML this phase runs —
- * its kind and its target tables — or null when it is anything else: DDL,
- * transaction control, a locking read, EXPLAIN of a write. Those keep the
- * old refusal, so the run set and the refused set stay the two the spec
- * names. Parsed with the tokenizer rather than matched against text, for
- * the classifier's own reason: an `update` inside a string or a comment
- * is not a verb.
+ * What a write-classified statement is when it is DML the console runs (its
+ * kind and target tables), or null for anything else: DDL, transaction control,
+ * a locking read, EXPLAIN of a write. Parsed with the tokenizer so an `update`
+ * inside a string or a comment is not a verb.
  */
 export const dmlInfo = (sql: string): DmlInfo | null => dmlInfoFrom(sql, 0);
 
@@ -759,12 +740,9 @@ type EncodedPage = {
 /**
  * Encode driver rows, stopping at whichever cap bites first.
  *
- * Each row is PRICED from the driver's own values before any of it is built,
- * so a row that does not fit the budget is never encoded: that is what bounds
- * what the connector allocates, rather than reporting on it once the memory is
- * already spent. `limit` is the row cap where there is one — the text plan
- * below has none — and `rows` may hold the one row past it that proves more
- * existed, which is dropped and never counted.
+ * Each row is priced from the driver's own values before any of it is built,
+ * so a row that does not fit the budget is never encoded. `rows` may hold one
+ * row past `limit` that proves more existed; it is dropped and never counted.
  */
 const encodePage = (
 	rows: readonly (readonly unknown[])[],
@@ -787,20 +765,13 @@ const encodePage = (
 };
 
 /**
- * Rows come back through a cursor, not the bare statement.
- *
- * The cap has to bite without materializing the result: `select * from events`
- * would otherwise buffer every row in the connector before we threw them away.
- * The run is already inside a transaction, which is what `declare … cursor`
- * requires, so one `fetch forward <limit + 1>` reads at most one row past the
- * cap — and that row's existence IS how we know more rows existed. It is
- * dropped, never counted, and nothing beyond it is ever read.
+ * Rows come back through a cursor so the row cap bites without materializing
+ * the result: one `fetch forward <limit + 1>` reads at most one row past the
+ * cap, and that row's existence is how we know more rows existed.
  *
  * The statement text is interpolated because a cursor's query cannot be a bound
- * parameter. `splitStatements` has already stripped the trailing `;`, so the
- * interpolation cannot end the `declare`, and the text is the user's own SQL
- * running inside `begin read only` — there is nothing to inject that they could
- * not have typed directly.
+ * parameter. `splitStatements` has already stripped the trailing `;`, and the
+ * text is the user's own SQL running inside `begin read only`.
  */
 const rowsResult = async (input: {
 	statement: SqlStatement;
@@ -862,11 +833,9 @@ const explainResult = async (input: {
 			? result.rows[0]?.[0]
 			: undefined;
 	const at = locate(input.split, input.index);
-	// Priced before it is parsed, like every other value the run carries:
-	// `parseExplainJson` builds a normalized copy of whatever the plan column
-	// holds, and a plan too large to carry must not be copied first to find
-	// that out. A plan is one indivisible cell, so it is refused rather than
-	// truncated — half a plan is not a plan.
+	// Priced before it is parsed, so a plan too large to carry is never copied
+	// by `parseExplainJson`. A plan is one indivisible cell, so it is refused
+	// rather than truncated.
 	if (payload !== undefined && !input.ledger.take(cellCost(payload))) {
 		throw new StudioDatabaseError(
 			"query_failed",
@@ -874,36 +843,20 @@ const explainResult = async (input: {
 			at,
 		);
 	}
-	// The payload is whatever the driver put in the plan column, so it is
-	// decoded rather than asserted: `parseExplainJson` rejects anything that is
-	// not a plan, and `kind: "explain"` therefore always means the cell holds a
-	// validated node array.
+	// Decoded rather than asserted, so `kind: "explain"` always means the cell
+	// holds a validated node array.
 	let nodes: ExplainNode[];
 	try {
 		nodes = parseExplainJson(payload);
 	} catch (cause) {
-		// Only a payload proven not to be a plan becomes a rows page. Every
-		// other refusal — a plan nested past the depth the console reads above
-		// all — is the statement's error and has to reach the reader as one:
-		// downgrading it would answer a sentence about an unreadable plan with
-		// the unreadable plan, as one JSON cell in the results grid.
+		// Only a payload proven not to be a plan becomes a rows page; every other
+		// refusal, such as a plan nested too deep, is the statement's error.
 		if (!(cause instanceof ExplainNotAPlanError)) throw cause;
-		// Text-format EXPLAIN. Hand back the plan the way psql prints it rather
-		// than an error about a shape the user never asked for.
-		//
-		// Deliberately not capped at `rowLimit`, as a decision rather than an
-		// omission. The row cap exists because `select * from events` gives no
-		// signal of its size; a plan's length is set by the query the
-		// developer just wrote, not by the table's contents. A cap here would
-		// also bound only the format the console never generates — the EXPLAIN
-		// button asks for `format json`, whose entire plan is one cell — so the
-		// same plan would be refusable in one format and whole in the other.
-		// And a truncated text plan misleads in a way a truncated page of rows
-		// does not: the lines dropped are the trailing `Planning Time:` and
-		// `Execution Time:` ones people read first.
-		//
-		// The run's byte budget still applies, because that one bounds memory
-		// rather than length, and no format is exempt from it.
+		// Text-format EXPLAIN, handed back the way psql prints it. Deliberately
+		// not capped at `rowLimit`: a plan's length is set by the query, not the
+		// table, and truncating would drop the `Planning Time:` and
+		// `Execution Time:` lines people read first. The byte budget still
+		// applies.
 		const encoded = encodePage(result.rows, input.ledger, result.rows.length);
 		return {
 			...at,
@@ -970,18 +923,12 @@ const runStatement = async (input: {
 };
 
 /**
- * Cancel the run's own backend from a SECOND connection: the session's
- * connection is busy inside the statement being stopped, so the request has to
- * arrive out of band. `pg_cancel_backend` sends postgres' own cancel signal —
- * the statement ends with SQLSTATE 57014, the transaction rolls back, and the
- * pooled connection goes back usable.
- *
- * Destroying the client instead (data-peek's `release(true)`,
- * apps/desktop/src/main/query-tracker.ts:53-106) would also stop the statement,
- * but the pool belongs to the app Studio booted, not to Studio: dropping a
- * connection out from under it is a cost a read-only console has no right to
- * impose. The cancelling connection comes from that same pool, so it runs as
- * the same role and needs no `pg_signal_backend` grant.
+ * Cancel the run's own backend from a second connection, since the session's
+ * connection is busy inside the statement being stopped. `pg_cancel_backend`
+ * ends the statement with SQLSTATE 57014 and leaves the pooled connection
+ * usable, where destroying the client would drop a connection the app owns.
+ * The cancelling connection comes from the same pool, so it runs as the same
+ * role and needs no `pg_signal_backend` grant.
  */
 const cancelBackend = async (
 	executor: SqlExecutor,
@@ -993,20 +940,11 @@ const cancelBackend = async (
 	// caller, and `statement_timeout` is the backstop if this never lands.
 	await executor
 		.session(async (statement) => {
-			// Checked HERE, with the connection already in hand, because the
-			// acquisition is the part that blocks: it comes from the app's own
-			// pool, and a busy pool makes it wait exactly when a cancel is
-			// wanted. `pid` names a PHYSICAL connection, not a run — if the run
-			// has meanwhile timed out, rolled back and released, that backend
-			// belongs to the app again, and cancelling it would kill the app's
-			// own unrelated statement. On a pool of one it would be worse than
-			// that: the cancel would acquire the very connection the run just
-			// released and cancel itself.
-			//
-			// Awaiting the cancel inside the run's session instead would close
-			// the same window and deadlock doing it: the run cannot release its
-			// connection until its callback returns, and the callback would be
-			// waiting for a connection the pool cannot give it.
+			// Checked here, with the connection in hand, because acquiring it from
+			// a busy pool can wait: `pid` names a physical connection, and if the
+			// run has meanwhile released it, cancelling it would kill the app's own
+			// unrelated statement. Awaiting the cancel inside the run's session
+			// instead would deadlock on a pool that cannot give it a connection.
 			if (!live()) return;
 			await statement("select pg_cancel_backend($1)", [pid]);
 		})
@@ -1284,11 +1222,10 @@ export const runQuery = async (input: {
 		);
 	}
 
-	// A write the classifier names is DML this phase runs after a
-	// confirmation; everything else it calls a write keeps today's refusal.
-	// Both are still messages, not fences: the reads below run inside
-	// `begin read only`, so a write the classifier MISSES is refused by
-	// postgres there with SQLSTATE 25006 and rolled back.
+	// A write the classifier names runs as DML after a confirmation; anything
+	// else it calls a write is refused. Both are messages, not fences: a write
+	// the classifier misses is refused by postgres inside `begin read only`
+	// with SQLSTATE 25006.
 	const classes = statements.map((split) => classifyStatement(split.sql));
 	const writes = statements.flatMap((split, index) => {
 		if (classes[index] !== "write") return [];
@@ -1297,11 +1234,9 @@ export const runQuery = async (input: {
 	});
 	const refused = classes.indexOf("write");
 	if (refused !== -1) {
-		// Anything the parser cannot name — DDL, transaction control, a
-		// locking read, EXPLAIN of a write — keeps today's refusal. The
-		// statement it names is the first of THOSE, not the first write
-		// the classifier saw: a DML statement before it is one this phase
-		// previews and runs, and must not take its blame.
+		// Anything the parser cannot name (DDL, transaction control, a locking
+		// read, EXPLAIN of a write) is refused. The refusal names the first of
+		// those, not an earlier DML statement that would run.
 		const writeCount = classes.filter((kind) => kind === "write").length;
 		const [firstWrite] = writes;
 		if (firstWrite === undefined || writes.length !== writeCount) {
@@ -1384,9 +1319,8 @@ export const runQuery = async (input: {
 		}
 	}
 
-	// Confirmed writes execute here; a document with none of them never
-	// reached a handshake, so what follows is the read-only run it always
-	// was, plus the writes interleaved in their document positions.
+	// Confirmed writes execute here, interleaved in document position with
+	// the read-only segments.
 	const budget = Math.max(
 		1,
 		Math.floor(
@@ -1439,25 +1373,18 @@ export const runQuery = async (input: {
 	const writeInfo = new Map(writes.map(({ index, info }) => [index, info]));
 
 	/**
-	 * One maximal run of reads, inside one `begin read only` exactly as the
-	 * whole-document run always did. The results land in the shared array,
-	 * so a walk that dies mid-document still knows what finished.
+	 * One maximal run of reads, inside one `begin read only`. The results land
+	 * in the shared array, so a walk that dies mid-document still knows what
+	 * finished.
 	 */
 	const runReads = async (
 		pending: Array<{ split: SplitStatement; index: number }>,
 	): Promise<void> => {
 		if (pending.length === 0) return;
 		const own = await input.executor.session(async (statement) => {
-			// Before the `begin`, and before the `try` that rolls back: both
-			// orderings are the fix, not decoration. An app that returns a
-			// connection to its pool without committing leaves the next
-			// borrower inside its transaction, and `begin read only` does not
-			// rescue that — postgres warns and applies the read-only option to
-			// the transaction that is already open, so the run would be reading
-			// inside the app's transaction and its `commit` would end it.
-			// Refusing here leaves that transaction exactly as it was found:
-			// nothing sent to it but this one read, no `begin`, and no
-			// `rollback` of work that is not the run's to discard.
+			// Before `begin` and before the `try` that rolls back: on a connection
+			// the app left inside a transaction, `begin read only` would join it,
+			// and the run's `commit` or `rollback` would end the app's work.
 			const probe = await statement(SESSION_PROBE, []);
 			const fence = probeRow(probe);
 			if (!isOwnSession(fence)) return false;
@@ -1480,11 +1407,8 @@ export const runQuery = async (input: {
 					for (const { split, index } of pending) {
 						const at = locate(split, index);
 						if (input.signal.aborted) throw cancelledBefore(at);
-						// The run's ceiling re-expressed as this statement's, so
-						// the document cannot outlast it however its statements
-						// are shaped. Re-sent only when it actually changes:
-						// while the per-statement budget is the binding one, the
-						// segment sends exactly the one `set local` it always did.
+						// The run's ceiling re-expressed as this statement's, so the
+						// document cannot outlast it. Re-sent only when it changes.
 						const left = Math.floor(deadline - performance.now());
 						const kind = classes[index] ?? "empty";
 						if (left <= 0) throw budgetSpent(at);
@@ -1514,17 +1438,10 @@ export const runQuery = async (input: {
 						}
 					}
 				} finally {
-					// Removed here rather than after the commit, deliberately:
-					// the listener's whole job is `pg_cancel_backend`, and a
-					// commit is not a statement to cancel. Postgres may have
-					// committed by the time the signal lands, leaving the caller
-					// unable to tell which happened — harmless while the
-					// transaction is read-only, a lie the moment it writes.
-					//
-					// `live` goes down in the same breath, and for the same
-					// reason one statement further out: past this point the pid
-					// is on its way back to the app, so a cancel already in
-					// flight must not issue.
+					// Removed before the commit: a commit is not a statement to
+					// cancel, and postgres may commit before the signal lands,
+					// leaving the caller unable to tell which happened. `live`
+					// goes down too, since the pid is on its way back to the app.
 					live = false;
 					input.signal.removeEventListener("abort", onAbort);
 				}
@@ -1553,17 +1470,10 @@ export const runQuery = async (input: {
 				await statement("rollback", []).catch(() => undefined);
 				throw cause;
 			} finally {
-				// The segment's `set local` reverts with the transaction, but a
-				// read-classified statement can smuggle a SESSION-scope GUC
-				// through the fence — `select set_config('statement_timeout',
-				// '0', false)` classifies as rows and postgres allows GUC
-				// assignment inside `begin read only`, so the smuggled value
-				// would survive the commit and ride the pooled connection to
-				// every later borrower. After the commit or rollback, in
-				// autocommit, the reset restores the pooled default. Re-arming
-				// per statement is deliberately out of scope: a timeout defeated
-				// inside its own segment harms that segment alone, and the run
-				// deadline and /cancel still bound it.
+				// A read can smuggle a session-scope GUC through the fence
+				// (`select set_config('statement_timeout', '0', false)`), which
+				// would survive the commit on the pooled connection. The reset
+				// restores the pooled default.
 				await statement("reset statement_timeout", []).catch(() => undefined);
 			}
 		});
@@ -1594,11 +1504,8 @@ export const runQuery = async (input: {
 		const timeout = Math.min(budget, left);
 
 		const own = await input.executor.session(async (statement) => {
-			// The fence runs before a write too, for its own reason: a
-			// transaction an app left open on this connection would swallow
-			// the write into itself — one confirmed statement riding the
-			// app's commit-or-rollback is exactly what the probe exists to
-			// rule out.
+			// The probe runs before a write too: a transaction the app left open
+			// on this connection would swallow the write into itself.
 			const probe = await statement(SESSION_PROBE, []);
 			const fence = probeRow(probe);
 			if (!isOwnSession(fence)) return false;

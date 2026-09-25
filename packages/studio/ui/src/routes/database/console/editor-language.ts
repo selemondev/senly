@@ -7,11 +7,9 @@
  * the statement lookup and the token-to-class map are provable in a plain
  * node test, and `editor.tsx` is left holding only the wiring.
  *
- * Note what is absent: alias extraction. `schemaCompletionSource` already
- * walks the parse tree for `FROM x AS y`, so data-peek's regex
- * (`apps/desktop/src/renderer/src/components/sql-editor.tsx:203-235`) has
- * no counterpart here — the grammar does that job, and does it through
- * quoting and comments that a regex cannot see.
+ * There is no alias extraction: `schemaCompletionSource` already walks the
+ * parse tree for `FROM x AS y`, through quoting and comments a regex cannot
+ * see.
  */
 import type { Completion, CompletionSource } from "@codemirror/autocomplete";
 import { PostgreSQL } from "@codemirror/lang-sql";

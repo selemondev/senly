@@ -280,8 +280,7 @@ const productCreateDraft = (
  * What a product create sends. Without a price, or with a single-call model,
  * it is one atomic `products.create`. A tier table is a second call the SDK
  * cannot fold into `default_price_data`, so Graduated and Volume create the
- * product first and then the price, asked to become the default (spec
- * Ruling 5).
+ * product first and then the price, asked to become the default.
  */
 export type ProductCreatePlan =
 	| {
@@ -344,13 +343,10 @@ export const productCreatePlan = (
 };
 
 /**
- * Why a product create's first price failed, for the alert that already
- * says the product exists. A rejected body carries the API's own sentence,
- * and so does a refused tier table: its closing sentence says what became of
- * the price (archived, or left for the reader to archive), which no generic
- * copy knows. Anything else is said of the price alone, never the generic
- * write copy's "nothing was saved", which the product's own page would
- * contradict.
+ * Why a product create's first price failed, for the alert that already says
+ * the product exists. A rejected body or a refused tier table carries the
+ * API's own sentence; anything else is said of the price alone, never the
+ * generic "nothing was saved", which the product's own page would contradict.
  */
 export const firstPriceFailure = (error: Error): string => {
 	if (!(error instanceof DomainLaneError)) {
@@ -384,16 +380,10 @@ const defaultChanged = (
 ): boolean => chosenDefault !== null && chosenDefault !== defaultPriceId;
 
 /**
- * What the reader actually changed, in the SDK's vocabulary, measured against
- * `shown` — the values on screen when the sheet opened — for the customer
- * sheet's reason: a refetch under an open sheet must not turn every
- * externally changed field into a reversion.
- *
- * Tax is absent on purpose: `productUpdateRequestSchema` has no `tax`, so the
- * rate is fixed at creation and the edit sheet shows it read-only.
- *
- * Metadata is sent whole or not at all, as on the customer sheet: the column
- * is assigned rather than merged, so a partial bag deletes what it omits.
+ * What the reader changed, in the SDK's vocabulary, measured against `shown`
+ * as on the customer sheet. Tax is absent: `productUpdateRequestSchema` has
+ * no `tax`. Metadata is sent whole or not at all: the column is assigned
+ * rather than merged, so a partial bag deletes what it omits.
  */
 export const productUpdatePatch = (
 	shown: ProductFormValues,

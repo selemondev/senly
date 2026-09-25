@@ -7,7 +7,6 @@ import type { StreamState } from "../lib/queries";
 
 import "./domain.css";
 
-/** A live tail's connection state in the words its status shows. */
 const STATE_LABEL = {
 	connecting: "Connecting…",
 	open: "Live",
@@ -15,12 +14,9 @@ const STATE_LABEL = {
 } as const satisfies Record<StreamState, string>;
 
 /**
- * The one live-tail control every live surface shares — the events strip,
- * the webhooks queue, and the logs tail: an outline toggle whose icon swaps
- * between Pause and Play, and beside it a single status region holding the
- * dot and the state's word, so a screen reader hears one change per
- * transition. A paused tail reads "Paused". The control owns its own inner
- * spacing, so the pair reads the same in every row that hosts it.
+ * The live-tail control every live surface shares: a Pause/Play toggle beside
+ * one status region holding the dot and the state's word, so a screen reader
+ * hears one change per transition.
  */
 export const LiveControl = ({
 	live,

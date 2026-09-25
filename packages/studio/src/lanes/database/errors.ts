@@ -20,16 +20,12 @@ export class StudioDatabaseError extends Error {
 	readonly statement: StatementLocation | null;
 	/**
 	 * The preview a `confirmation_required` refusal carries, and no other
-	 * code does: the statements the token it issues would run, so the
-	 * caller can confirm what they wrote rather than a code that says
-	 * "confirm" and shows nothing.
+	 * code does: the statements the token it issues would run.
 	 */
 	readonly preview: WritePreview | null;
 	/**
-	 * The results a run that died mid-document leaves behind: every
-	 * statement that had already answered, reads and writes alike, in
-	 * document order. Set only by a confirmed run that stopped partway —
-	 * a refusal before any execution carries nothing.
+	 * The results a run that died mid-document leaves behind, in document
+	 * order. Set only by a confirmed run that stopped partway.
 	 */
 	readonly statements?: StatementResult[];
 
@@ -49,7 +45,6 @@ export class StudioDatabaseError extends Error {
 	}
 }
 
-/** HTTP status per lane error code. */
 export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	// The instance simply cannot serve raw reads: not the caller's mistake.
 	no_sql_access: 501,

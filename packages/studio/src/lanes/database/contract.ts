@@ -1,5 +1,5 @@
 /**
- * Wire contract for the database lane (Layer B): schema introspection and
+ * Wire contract for the database lane: schema introspection and
  * read-only row reads. Imported by BOTH the connector routes and the UI, so
  * this module must stay free of node/browser APIs — types and zod schemas
  * only.
@@ -75,11 +75,9 @@ export const schemaSnapshotSchema = z.object({
 	/** Server-side read-only lane state, mirrored from the connector flags. */
 	readOnly: z.boolean(),
 	/**
-	 * md5 over the snapshot's schema content (`dialect` and `tables`), as the
-	 * lane computes it. The anchor of the write-confirmation handshake: a
-	 * token issued under one hash is refused once the hash the connector
-	 * serves has moved, so a console holding a stale schema cannot confirm a
-	 * write against a schema that changed under it.
+	 * md5 over the snapshot's schema content (`dialect` and `tables`). A write
+	 * confirmation token issued under one hash is refused once it moves, so a
+	 * stale console cannot confirm a write against a changed schema.
 	 */
 	schemaHash: z.string().length(32),
 });
@@ -185,8 +183,7 @@ export const rowCountSchema = z.object({
 export type RowCount = z.infer<typeof rowCountSchema>;
 
 /**
- * The SQL console (Layer B, phase 8). Read-only this phase: the console runs
- * SELECT and EXPLAIN, and the fence is postgres' own `begin read only` on a
+ * The SQL console. The read fence is postgres' own `begin read only` on a
  * pinned connection (`executor.ts`), not the keyword check in `run.ts`.
  */
 export const QUERY_SQL_MAX_CHARS = 100_000;
@@ -196,36 +193,23 @@ export const QUERY_TIMEOUT_MS_DEFAULT = 10_000;
 export const QUERY_TIMEOUT_MS_MAX = 30_000;
 
 /**
- * How many console runs may be in flight at once, across every tab and every
- * caller holding the pairing token. Each run pins one connection of the app's
- * pool for its whole document, and that pool belongs to the app Studio booted,
- * not to Studio: a default `pg` pool is ten connections, and the client's
- * single-run guard is a `useRef` in one tab, so nothing below it stops a
- * second tab from doubling the hold. Two covers the honest two-tab case,
- * leaves the out-of-band cancel — which needs a connection of its own — room
- * to get one, and bounds the console's worst case at three of ten.
+ * How many console runs may be in flight at once, across every tab and caller.
+ * Each run pins a connection of the app's pool (ten by default for `pg`), and
+ * the out-of-band cancel needs one more of its own.
  */
 export const QUERY_RUNS_MAX = 2;
 
 /**
- * The whole-run ceiling. `timeoutMs` bounds ONE statement, so a document of
- * {@link QUERY_STATEMENTS_MAX} statements at {@link QUERY_TIMEOUT_MS_MAX} each
- * holds a pooled connection for five minutes — a bound so far above what a
- * console run means that it is not one. A minute is two full-length statements
- * or ten short ones; past it the run is over, and the connection goes back to
- * the app. It is a ceiling, not a budget: a run whose statements finish sooner
- * never meets it.
+ * The whole-run ceiling. `timeoutMs` bounds one statement, so without it a
+ * document of {@link QUERY_STATEMENTS_MAX} statements could hold a pooled
+ * connection for five minutes.
  */
 export const QUERY_RUN_TIMEOUT_MS = 60_000;
 
 /**
  * Bytes one run's whole {@link QueryResult} may carry, spent across every
- * statement in the document. {@link QUERY_ROWS_MAX} bounds the row COUNT, and
- * a single postgres value may be 1 GB: 500 rows of `bytea` is a payload with
- * no bound at all, and the console pays for it several times over — base64
- * inflates it by 4/3, `JSON.stringify` copies the lot again. Eight MiB is past
- * any grid a person reads and still an order of magnitude under the heap a
- * connector may spend answering one request.
+ * statement in the document. {@link QUERY_ROWS_MAX} bounds only the row count,
+ * and a single postgres value may be 1 GB.
  */
 export const QUERY_BYTES_MAX = 8 * 1024 * 1024;
 
@@ -265,9 +249,8 @@ export const cancelResultSchema = z.object({ cancelled: z.boolean() });
 export type CancelResult = z.infer<typeof cancelResultSchema>;
 
 /**
- * The DML kinds the console runs after a confirmation. The boundary of this
- * phase: everything else a statement could be is not DML, and stays refused
- * with `write_statement`.
+ * The DML kinds the console runs after a confirmation; every other statement
+ * is refused with `write_statement`.
  */
 export const writeKindSchema = z.enum(["insert", "update", "delete"]);
 export type WriteKind = z.infer<typeof writeKindSchema>;
@@ -318,14 +301,10 @@ export const statementResultSchema = statementLocationSchema.extend({
 	rowCount: z.number().int().nonnegative(),
 	truncated: z.boolean(),
 	/**
-	 * Which cap bit, absent when nothing did. The two mean different things to
-	 * a reader and are fixed by different edits: `rows` is
-	 * {@link QUERY_ROWS_MAX} — more rows existed and the page stops there, so
-	 * a narrower `where` or a smaller limit is the answer. `bytes` is
-	 * {@link QUERY_BYTES_MAX}, the run's byte budget: what came back was too
-	 * large to carry, the rows past the budget are not in `rowCount` either,
-	 * and the answer is a narrower projection — dropping the `bytea` column,
-	 * not asking for fewer rows.
+	 * Which cap bit, absent when none did. `rows` is {@link QUERY_ROWS_MAX}:
+	 * more rows existed, so narrow the `where`. `bytes` is
+	 * {@link QUERY_BYTES_MAX}: the rows past the budget are not in `rowCount`
+	 * either, so narrow the projection.
 	 */
 	truncatedBy: z.enum(["rows", "bytes"]).optional(),
 	tookMs: z.number().nonnegative(),
@@ -340,9 +319,8 @@ export type QueryResult = z.infer<typeof queryResultSchema>;
 
 /**
  * One write statement of the preview a `confirmation_required` reply carries:
- * its kind, its parsed target tables, and its exact text — parsed by the
- * classifier, never executed, so the reader confirms what they wrote and not
- * an estimate the planner would have had to run the statement to make.
+ * its kind, parsed target tables and exact text, parsed by the classifier and
+ * never executed.
  */
 export const writePreviewStatementSchema = z.object({
 	index: z.number().int().nonnegative(), // matches statementLocationSchema

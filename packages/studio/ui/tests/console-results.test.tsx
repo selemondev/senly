@@ -585,8 +585,8 @@ describe("the client's confirm round trip", () => {
 
 describe("the client's cancelled round trip", () => {
 	// The lane sends the partial statements on the error body for every
-	// mid-document death; the client is where they were dropped, and the
-	// console's re-wrap is where they must survive to reach the panel.
+	// mid-document death; the client and the console's re-wrap must both
+	// keep them for the panel to show.
 	it("keeps the statements the death carried on the rejection", async () => {
 		const original = globalThis.fetch;
 		globalThis.fetch = (async () =>

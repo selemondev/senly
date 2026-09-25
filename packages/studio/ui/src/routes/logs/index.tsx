@@ -38,7 +38,6 @@ const route = getRouteApi("/logs");
 /** The level filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
-/** What the level trigger shows for each value; the raw value is not a label. */
 const LEVEL_ITEMS = {
 	[ALL]: "All levels",
 	...Object.fromEntries(LOG_LEVELS.map((level) => [level, level])),

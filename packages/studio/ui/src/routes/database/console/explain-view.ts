@@ -309,8 +309,8 @@ export const explainView = (
 
 /**
  * The tree's keyboard model as a function of the visible rows, so it is
- * proven here rather than clicked at. It mirrors the grid's own switch
- * (components/data-grid.tsx:352-383) and the standard tree bindings.
+ * proven here rather than clicked at. It mirrors the grid's own key switch
+ * and the standard tree bindings.
  */
 export const treeKeyIntent = (
 	rows: ExplainRow[],

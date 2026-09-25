@@ -24,7 +24,6 @@ export const JsonCode = ({
 		{tokenizeJson(value).map((token, index) => {
 			if (token.kind === "plain") return token.text;
 			return (
-				// Tokens are positional: the index is the identity.
 				// biome-ignore lint/suspicious/noArrayIndexKey: positional tokens
 				<span key={index} className={`senly-json__${token.kind}`}>
 					{token.text}
