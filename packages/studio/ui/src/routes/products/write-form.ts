@@ -84,7 +84,8 @@ export const productFormFrom = (product: ProductFull): ProductFormValues => ({
 	description: product.description ?? "",
 	type: product.type ?? "service",
 	url: product.url ?? "",
-	tax: numberText(product.tax),
+	// A stored 0 means no VAT; the box shows it as empty, like the detail page.
+	tax: product.tax === 0 ? "" : numberText(product.tax),
 	shippable: product.shippable ?? false,
 	packageDimensions: {
 		height: numberText(product.packageDimensions?.height ?? null),
@@ -141,7 +142,7 @@ const issueErrors = (
 				errors.url ??= "Enter a full URL, starting with https://";
 				break;
 			case "tax":
-				errors.tax ??= "Enter a tax rate above 0";
+				errors.tax ??= "Enter a whole-number rate above 0, like 16";
 				break;
 			case "package_dimensions": {
 				if (!PACKAGE_DIMENSIONS.includes(part as PackageDimension)) break;
