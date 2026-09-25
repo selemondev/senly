@@ -665,12 +665,11 @@ describe("studio sql console routes", () => {
 	/**
 	 * Losing the client cancels the run; answering it does not.
 	 *
-	 * Both halves matter, and the first version of this route got the first
-	 * one wrong in the quietest possible way: it listened on the REQUEST, and
-	 * an `IncomingMessage` has already emitted `close` by the time the body
-	 * has been read — so the listener never fired and an abandoned run kept
-	 * its statement on the server. Nothing else in this file can see that,
-	 * because every other case lets the response finish.
+	 * The listener belongs on the response: an `IncomingMessage` has already
+	 * emitted `close` by the time its body has been read, so a listener on the
+	 * request never fires and an abandoned run keeps its statement on the
+	 * server. Nothing else in this file can see that, because every other
+	 * case lets the response finish.
 	 */
 	it("cancels a run the client abandoned, and only that one", async () => {
 		const kept = await post("/query", {
@@ -855,7 +854,6 @@ describe("studio sql console journal", () => {
 		expect(lines).toHaveLength(1);
 		const entry = JSON.parse(lines[0] ?? "{}");
 
-		// The op classifies through the existing path-based classifier.
 		expect(entry).toMatchObject({
 			lane: "database",
 			op: "database.query",
@@ -864,8 +862,8 @@ describe("studio sql console journal", () => {
 			outcome: "ok",
 			status: 200,
 		});
-		// The decision this phase took: a reader learns a run happened and how
-		// it ended, and cannot reconstruct what it read.
+		// A reader learns a run happened and how it ended, and cannot
+		// reconstruct what it read.
 		expect(lines.join("\n")).not.toContain("ada@example.com");
 		expect(lines.join("\n")).not.toContain("select");
 	});
@@ -877,8 +875,7 @@ describe("studio sql console journal", () => {
 	 * that starts a run and then drops its socket had its statement executed
 	 * against the developer's database and left nothing behind — omission at
 	 * the option of the party the journal exists to record, which is a
-	 * different thing from an audit trail that occasionally misses. The run
-	 * itself is already stopped on the same `close` this now records.
+	 * different thing from an audit trail that occasionally misses.
 	 */
 	it("records a run the client abandoned, as cancelled", async () => {
 		const served = await bootJournaled();
@@ -945,7 +942,7 @@ describe("studio sql console journal", () => {
 			writeCount: 1,
 		});
 		// The count is the whole fact recorded; the statement's text stays
-		// out of the line, exactly as the read-era decision promised.
+		// out of the line.
 		expect(lines.join("\n")).not.toContain("update customers");
 	});
 
@@ -964,9 +961,9 @@ describe("studio sql console journal", () => {
 
 		const lines = await journalLines(served.root);
 		expect(lines).toHaveLength(1);
-		// The exact bytes this route wrote before write progress existed —
-		// same keys in the same order, optional fields absent — pinned so a
-		// new field cannot arrive silently on a reader's parse.
+		// The exact bytes of a read run's line — same keys in the same order,
+		// optional fields absent — pinned so a new field cannot arrive
+		// silently on a reader's parse.
 		const at = JSON.parse(lines[0] ?? "{}").at;
 		expect(lines[0]).toBe(
 			`{"at":${JSON.stringify(at)},"lane":"database",` +

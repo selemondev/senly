@@ -179,7 +179,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		// The lane's payloads carry prefixed ids; the columns hold bare uuids.
 		const ownerUuid = ownerId.slice("cus_".length);
 
-		// Three live products and one soft-deleted one.
 		for (const [name, deleted] of [
 			["Starter", false],
 			["Growth", false],
@@ -194,7 +193,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			);
 		}
 
-		// Two ACTIVE subscriptions and one CANCELED.
 		for (const status of ["ACTIVE", "ACTIVE", "CANCELED"]) {
 			await kit.pool.query(
 				`insert into subscriptions
@@ -204,7 +202,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			);
 		}
 
-		// Two OPEN invoices and one PAID.
 		let invoiceNumber = 1000;
 		for (const status of ["OPEN", "OPEN", "PAID"]) {
 			invoiceNumber += 1;
@@ -442,8 +439,7 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		]);
 		expect(bare.data).toEqual(dialled.data);
 
-		// A partial number, which the exact filter this replaced could never
-		// answer.
+		// A partial number.
 		expect(
 			(await search("70000000")).data.map((customer) => customer.firstName),
 		).toHaveLength(7);
@@ -846,8 +842,7 @@ describe("domain lane write failures", () => {
 	});
 
 	it("still reports a read against a dead context as unavailable", () => {
-		// The default fallback is unchanged: a read must not start reporting
-		// itself as a failed write.
+		// A read must not start reporting itself as a failed write.
 		expect(toDomainError(new Error("connection refused")).code).toBe(
 			"domain_unavailable",
 		);
@@ -1364,10 +1359,7 @@ describe.skipIf(writeSkip !== null)(
 
 			// The durable half: the `events` row a webhook delivery is built
 			// from, written inside the same transaction as the customer.
-			//
-			// `object_id` holds the bare uuid, not the `cus_`-prefixed public id
-			// the api answers with — the prefix is a presentation affordance of
-			// the response schema, and the column stores the key.
+			// `object_id` holds the bare uuid, not the `cus_`-prefixed public id.
 			const rowIds = [created.id, overHttp.id].map((id) =>
 				id.replace(/^cus_/, ""),
 			);

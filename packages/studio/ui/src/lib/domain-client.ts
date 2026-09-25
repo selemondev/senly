@@ -377,9 +377,6 @@ export const createDomainClient = (
 				signal,
 				{ method: "DELETE" },
 			),
-		// The Phase 3 reads ride the same request loop as the customers pair:
-		// query encoded by the contract, id path-segment encoded, response
-		// parsed by the schema the lane's own routes answer through.
 		listPaymentIntents: (query, signal) => {
 			const encoded = encodePaymentIntentListQuery(query);
 			return request(

@@ -15,8 +15,9 @@ describe("relatedTarget", () => {
 	});
 
 	it("keeps the screenless tables pointed at the database explorer", () => {
-		// Subscriptions and invoices have no Phase 3 page, so their ids deep-link
-		// into the explorer on the physical uuid — the SDK prefix stripped off.
+		// Subscriptions and invoices have no page of their own, so their ids
+		// deep-link into the explorer on the physical uuid — the SDK prefix
+		// stripped off.
 		expect(relatedTarget("subscriptions", "sub_9-x")).toEqual({
 			kind: "explorer",
 			table: "subscriptions",

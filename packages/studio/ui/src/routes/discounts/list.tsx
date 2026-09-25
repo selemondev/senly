@@ -55,10 +55,6 @@ const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
 
-/**
- * What a reader scans discounts for: which code, what it takes off and for
- * how long, how much of it is spent, and whether it still redeems.
- */
 const HEADERS = [
 	{ label: "Code", amount: false },
 	{ label: "Name", amount: false },
@@ -69,7 +65,6 @@ const HEADERS = [
 	{ label: "Created", amount: false },
 ] as const;
 
-/** What each filter value reads as in the trigger; the raw value is not a label. */
 const ACTIVE_ITEMS: Record<DiscountActiveFilter, string> = {
 	all: "All discounts",
 	active: "Active",

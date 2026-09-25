@@ -1,8 +1,8 @@
 /**
- * The Phase 3 additions to the domain lane's wire contract, as pure zod:
- * the new id shapes, the list-query round-trips, and the one new write's
+ * The domain lane's wire contract for payments, events and webhooks, as pure
+ * zod: the id shapes, the list-query round-trips, and the delivery retry's
  * edges. No database sits behind these — they pin the shapes every route
- * and page compiles against, before any of those exists.
+ * and page compiles against.
  */
 import { describe, expect, it } from "vitest";
 
@@ -277,7 +277,7 @@ describe("phase 3 error codes and ops", () => {
 		expect(domainOpSchema.parse("webhook_deliveries.retry")).toBe(
 			"webhook_deliveries.retry",
 		);
-		// Phase 3 reads the money half; the retry is its only write.
+		// The money half is read-only; the retry is its only write.
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
 		);

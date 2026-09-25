@@ -1,12 +1,10 @@
 import * as z from "zod";
 
 /**
- * The System → Logs screen keeps its filters in the URL, so a shared link
- * reproduces the exact view and a reload does not reset it. Three of them are
- * the logger's own facets (level, domain, outcome) and cross to the stream
- * verbatim; `live` is the tail's own on/off switch and lives here so a paused
- * tail survives a reload. Every field self-heals with `.catch(...)`: a
- * hand-edited URL degrades to the default view rather than an error boundary.
+ * The System → Logs filters live in the URL, so a shared link or a reload
+ * reproduces the view; `live` is here too so a paused tail survives a reload.
+ * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to the
+ * default view rather than an error boundary.
  */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 

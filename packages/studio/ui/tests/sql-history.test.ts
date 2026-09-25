@@ -523,8 +523,7 @@ describe("the write marks a confirmed run leaves", () => {
 		expect(historyMeta(held)).toBe("update customers · 12 ms");
 	});
 
-	// Reads carry no writes field at all, so the meta a reader has always
-	// read for a read run reads exactly the same after this phase.
+	// Reads carry no writes field at all.
 	it("leaves a run that wrote nothing unmarked", () => {
 		const built = historyEntryFromRun({
 			id: "run-23",

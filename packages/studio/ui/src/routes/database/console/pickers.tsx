@@ -216,8 +216,7 @@ const SaveDialog = ({
 	// `open` runs, and nothing re-fires once the input finally attaches.
 	// `setInput` is also what keeps the identity stable — an inline ref
 	// callback re-attaches on every render, so selecting inside one re-selects
-	// after every keystroke and eats what the reader types (measured: typing
-	// "Nine hundred rows" into that version leaves the field holding "s").
+	// after every keystroke and eats what the reader types.
 	const [input, setInput] = useState<HTMLInputElement | null>(null);
 	const fieldId = useId();
 	const hintId = useId();
@@ -246,12 +245,10 @@ const SaveDialog = ({
 	 * alone finds no node; and writing a controlled input's value collapses
 	 * any selection already in it, so selecting before the seed lands is
 	 * undone a commit later. Waiting until the DOM actually holds the seed is
-	 * what makes both orders converge — today's order is attach-last, and the
-	 * check is what stops the other order becoming a silent regression.
+	 * what makes both orders converge.
 	 *
-	 * `pendingRef` is the guarantee from 9db861b, kept: armed only by an open
-	 * and disarmed by the first selection, so this can never reach in and eat
-	 * what the reader is typing.
+	 * `pendingRef` is armed only by an open and disarmed by the first
+	 * selection, so this can never reach in and eat what the reader is typing.
 	 */
 	useEffect(() => {
 		if (!pendingRef.current || input === null) return;

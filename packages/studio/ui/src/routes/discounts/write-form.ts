@@ -56,12 +56,8 @@ export type DiscountFormValues = {
 };
 
 /**
- * A function rather than a constant, so no caller can share its arrays.
- *
- * Every "applies to all" starts on: a discount the reader has not scoped is
- * one they mean for everything, and a form that opened on three empty
- * pickers would refuse its first submit for targets nobody asked for. The
- * per-customer limit shows the SDK's own default rather than hiding it.
+ * A function rather than a constant, so no caller can share its arrays. Every
+ * "applies to all" starts on, so an unscoped discount submits without targets.
  */
 export const emptyDiscountForm = (): DiscountFormValues => ({
 	code: "",
@@ -255,7 +251,6 @@ const sameCalendarDay = (text: string, ms: number): boolean => {
 	);
 };
 
-/** The value box, read by the type it is a value of. */
 const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 	const text = values.value.trim();
 	if (values.type === "PERCENTAGE") {

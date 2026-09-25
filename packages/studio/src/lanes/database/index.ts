@@ -50,14 +50,10 @@ export type ServedSchema = {
 };
 
 /**
- * The hash of the schema the lane is currently serving. Write confirmations
- * are issued under this value and re-checked against it, so the provider a
- * run hands to `runQuery` answers with the one thing drift needs to know:
- * what `/schema` is answering with right now.
- *
- * Throws when no capture has answered yet — a write document run against a
- * lane nobody has ever asked for a schema, which the console's own flow
- * cannot produce (its page loads `/schema` before anything runs).
+ * The hash of the schema the lane is currently serving; write confirmations are
+ * issued under it and re-checked against it. Throws when no capture has
+ * answered yet, which the console cannot produce: its page loads `/schema`
+ * before anything runs.
  */
 export const currentSchemaHash = (served: ServedSchema | null): string => {
 	if (served === null) {
@@ -69,14 +65,10 @@ export const currentSchemaHash = (served: ServedSchema | null): string => {
 };
 
 /**
- * md5 over the snapshot's schema content, which is the part a migration can
- * move. Two wire fields sit deliberately outside the hash: `capturedAt` is
- * the wall clock of the pass, and a refresh of an unchanged database is not
- * drift; `readOnly` is a connector flag whose flip the handshake refuses as
- * `read_only_connector`, not as schema movement. Key order needs no
- * canonicalizing pass — this module and `introspectPostgres` assemble the
- * snapshot from fixed object literals, so `JSON.stringify` walks the same
- * order on every build.
+ * md5 over the snapshot's schema content, the part a migration can move.
+ * `capturedAt` stays outside because a refresh of an unchanged database is not
+ * drift, and `readOnly` because its flip is refused as `read_only_connector`.
+ * Key order is stable because the snapshot is built from fixed object literals.
  */
 const schemaHashOf = (dialect: DatabaseDialect, tables: TableMeta[]): string =>
 	createHash("md5").update(JSON.stringify({ dialect, tables })).digest("hex");
@@ -122,22 +114,17 @@ export const createDatabaseLane = (input: {
 		));
 
 	/**
-	 * One controller per cancellable console run. This map is the only thing
-	 * that makes `/cancel` addressable, and an entry never outlives the window
-	 * in which a cancel can still stop the run: `runQuery` drops it when it
-	 * sends `commit`, and the `finally` covers every other way a run ends. So
-	 * a click that lands too late reports `cancelled: false` instead of
-	 * promising a cancellation nothing can deliver — or aborting the next run
-	 * that reuses the id.
+	 * One controller per cancellable console run, and the only thing that makes
+	 * `/cancel` addressable. `runQuery` drops an entry when it sends `commit`,
+	 * so a late click reports `cancelled: false` instead of aborting the next
+	 * run that reuses the id.
 	 */
 	const running = new Map<string, AbortController>();
 
 	/**
-	 * Write confirmations this lane has issued, keyed by token. Lane-owned,
-	 * not run-owned: the confirm is a second request, so a token must outlive
-	 * the preview that minted it — and never the lane, since a token from a
-	 * dead connector should confirm nothing. `createConfirmation` sweeps the
-	 * expired tail, so the map stays bounded by the TTL window.
+	 * Write confirmations this lane has issued, keyed by token. Lane-owned
+	 * because the confirm is a second request; `createConfirmation` sweeps the
+	 * expired tail.
 	 */
 	const confirmations: ConfirmationMap = new Map();
 
@@ -204,15 +191,10 @@ export const createDatabaseLane = (input: {
 					`a console run with id ${request.runId} is already in flight.`,
 				);
 			}
-			// Every run pins one connection of the app's pool for its whole
-			// document, and the client's single-run guard is a `useRef` in one
-			// tab: two tabs, or any script holding the pairing token, otherwise
-			// start runs until the app itself cannot get a connection — and the
-			// out-of-band cancel, which needs a connection of its own, is the
-			// first thing that stops working. Counted separately from
-			// `running`, which holds only the runs a cancel can still stop: a
-			// run that has reached its `commit` is no longer cancellable but is
-			// still holding the connection this cap is about.
+			// Every run pins a connection of the app's pool, and the client's
+			// single-run guard covers one tab only. Counted apart from `running`:
+			// a run past its `commit` can no longer be cancelled but still holds
+			// its connection.
 			if (inFlight >= QUERY_RUNS_MAX) {
 				throw new StudioDatabaseError(
 					"invalid_query",
@@ -222,11 +204,9 @@ export const createDatabaseLane = (input: {
 			const controller = new AbortController();
 			running.set(request.runId, controller);
 			inFlight += 1;
-			// Only ever this run's own entry. `onUncancellable` drops it before
-			// the commit, so a second run may legitimately claim the same id in
-			// the gap before this one settles, and a `finally` that deleted by
-			// id alone would take the second run's controller with it — leaving
-			// a run nothing can cancel and a `/cancel` that answers `false`.
+			// Only this run's own entry: once `onUncancellable` drops it, a second
+			// run may claim the same id, and deleting by id alone would take that
+			// run's controller with it.
 			const release = (): void => {
 				if (running.get(request.runId) === controller) {
 					running.delete(request.runId);
@@ -243,15 +223,9 @@ export const createDatabaseLane = (input: {
 					onUncancellable: release,
 					confirmations,
 					readOnly: input.readOnly,
-					// The hash of the schema the connector is serving right
-					// now — deliberately NOT awaited into existence here: a
-					// run must not pay an introspection pass (five
-					// connections of the app's pool) just to start, and the
-					// console's page always loads `/schema` before anything
-					// runs. A write document against a lane nobody ever
-					// asked for a schema makes the provider throw, which is
-					// the run's signal that there is no served schema to
-					// bind a confirmation to.
+					// Deliberately not awaited: a run must not pay an introspection
+					// pass just to start. With no served schema the provider throws,
+					// so no confirmation can bind to one.
 					schemaHashProvider: () => currentSchemaHash(served),
 				});
 			} finally {
