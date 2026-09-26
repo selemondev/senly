@@ -38,6 +38,16 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	InvoiceCreateInputDraft,
+	InvoiceDetail,
+	InvoiceLine,
+	InvoiceLineCreateInputDraft,
+	InvoiceLineDeleted,
+	InvoiceLineUpdateInput,
+	InvoiceList,
+	InvoiceListQueryInput,
+	InvoiceSummary,
+	InvoiceUpdateInput,
 	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
@@ -84,6 +94,7 @@ import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
+import { isStaleInvoiceWrite } from "./domain-errors";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
@@ -223,6 +234,18 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"discount",
+			id,
+		],
+		invoices: (clientId: string, query: InvoiceListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"invoices",
+			query,
+		],
+		invoice: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"invoice",
 			id,
 		],
 	},
@@ -841,6 +864,114 @@ export const useDeleteDiscount = (
 			}),
 	});
 };
+
+// Every invoice write drops the lane root: totals move on the list, the
+// customer's invoices card and the detail at once. A write refused because
+// the invoice moved on under the page drops it too, so the detail reloads
+// into what the invoice allows now.
+const useInvoiceWrite = <TData, TVariables>(
+	client: DomainClient,
+	mutationFn: (variables: TVariables) => Promise<TData>,
+): UseMutationResult<TData, Error, TVariables> => {
+	const queryClient = useQueryClient();
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	return useMutation({
+		mutationFn,
+		onSuccess: refresh,
+		onError: (error) => {
+			if (isStaleInvoiceWrite(error)) void refresh();
+		},
+	});
+};
+
+export const useInvoiceList = (
+	client: DomainClient,
+	query: InvoiceListQueryInput,
+): UseQueryResult<InvoiceList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.invoices(client.id, query),
+		queryFn: ({ signal }) => client.listInvoices(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useInvoice = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<InvoiceDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.invoice(client.id, id),
+		queryFn: ({ signal }) => client.getInvoice(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateInvoice = (
+	client: DomainClient,
+): UseMutationResult<InvoiceSummary, Error, InvoiceCreateInputDraft> =>
+	useInvoiceWrite<InvoiceSummary, InvoiceCreateInputDraft>(client, (input) =>
+		client.createInvoice(input),
+	);
+
+export const useUpdateInvoice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, InvoiceUpdateInput> =>
+	useInvoiceWrite<InvoiceSummary, InvoiceUpdateInput>(client, (patch) =>
+		client.updateInvoice(id, patch),
+	);
+
+export const useFinalizeInvoice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useInvoiceWrite<InvoiceSummary, void>(client, () =>
+		client.finalizeInvoice(id),
+	);
+
+export const useVoidInvoice = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useInvoiceWrite<InvoiceSummary, void>(client, () => client.voidInvoice(id));
+
+export const useMarkInvoiceUncollectible = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<InvoiceSummary, Error, void> =>
+	useInvoiceWrite<InvoiceSummary, void>(client, () =>
+		client.markInvoiceUncollectible(id),
+	);
+
+export const useCreateInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+): UseMutationResult<InvoiceLine, Error, InvoiceLineCreateInputDraft> =>
+	useInvoiceWrite<InvoiceLine, InvoiceLineCreateInputDraft>(client, (input) =>
+		client.createInvoiceLine(invoiceId, input),
+	);
+
+type LinePatch = { lineId: string; patch: InvoiceLineUpdateInput };
+
+export const useUpdateInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+): UseMutationResult<InvoiceLine, Error, LinePatch> =>
+	useInvoiceWrite<InvoiceLine, LinePatch>(client, ({ lineId, patch }) =>
+		client.updateInvoiceLine(invoiceId, lineId, patch),
+	);
+
+export const useDeleteInvoiceLine = (
+	client: DomainClient,
+	invoiceId: string,
+): UseMutationResult<InvoiceLineDeleted, Error, string> =>
+	useInvoiceWrite<InvoiceLineDeleted, string>(client, (lineId) =>
+		client.deleteInvoiceLine(invoiceId, lineId),
+	);
 
 // The system lane's live tails are streams, not queries: no cache and no
 // invalidation, just a buffer capped in place and a connection state the
