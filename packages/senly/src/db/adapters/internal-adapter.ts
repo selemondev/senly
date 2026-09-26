@@ -5990,9 +5990,21 @@ export const createInternalAdapter = (
 				payment_intent_id?: string;
 			},
 		) => {
-			// `days_until_due` belongs to subscriptions, not invoices: callers pass
-			// the whole update payload, so it is dropped rather than persisted.
-			const { days_until_due: _days_until_due, ...rest } = data;
+			const { days_until_due, ...rest } = data;
+			let dueDate: Date | undefined;
+			if (days_until_due !== undefined) {
+				const existing = await findOne("invoices", [
+					{ field: "id", value: invoiceId },
+				]);
+				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
+				// Anchored to created_at as createInvoice does, so due_date − created_at
+				// reads back as the days. Only SEND_INVOICE invoices carry a due date.
+				const collectionMethod =
+					data.collection_method ?? existing.collection_method;
+				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+					dueDate = addDaysToDate(existing.created_at, days_until_due);
+				}
+			}
 			const result = await update(
 				"invoices",
 				[{ field: "id", value: invoiceId }],
@@ -6002,6 +6014,7 @@ export const createInternalAdapter = (
 					collection_method: data.collection_method as
 						| CollectionMethod
 						| undefined,
+					due_date: dueDate,
 				},
 			);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
