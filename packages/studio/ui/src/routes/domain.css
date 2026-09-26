@@ -1630,3 +1630,12 @@
 	align-items: center;
 	gap: 4px;
 }
+
+/*
+ * The invoices toolbar's customer filter sits beside the number search and
+ * shrinks with it, so a narrow toolbar wraps controls rather than the page.
+ */
+.invoice-customer-filter {
+	flex: 0 1 240px;
+	min-width: 0;
+}
