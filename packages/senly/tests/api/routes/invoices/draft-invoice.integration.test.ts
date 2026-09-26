@@ -482,8 +482,9 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			quantity: 5,
 			unit_amount: 100,
 		});
-		// A metered line stores amount 0 whatever its quantity.
-		await storeLineMoney(line.id, { amount: 0, tax_amount: 0 });
+		// A metered line stores amount 0 whatever its quantity. Tax 7 matches no
+		// formula, so any re-tax on a rename would show.
+		await storeLineMoney(line.id, { amount: 0, tax_amount: 7 });
 
 		const renamed = await updateLine(line.id, {
 			description: "API calls, September",
@@ -493,14 +494,14 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			description: "API calls, September",
 			quantity: 5,
 			amount: 0,
-			tax_amount: 0,
+			tax_amount: 7,
 		});
 		expect(await totalsOf(invoice.id)).toEqual({
 			subtotal: 0,
-			tax: 0,
+			tax: 7,
 			discount: 0,
-			total: 0,
-			amount_due: 0,
+			total: 7,
+			amount_due: 7,
 		});
 	});
 
@@ -634,21 +635,28 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			const pending = updateLine(line.id, { quantity: 5 });
 			// The rival's change must land after the route started but before it
 			// holds the invoice lock, so wait until Postgres shows it blocked.
-			await vi.waitFor(async () => {
-				const { rows } = await kit.pool.query<{ waiting: number }>(
-					"select count(*)::int as waiting from pg_locks where not granted",
-				);
-				expect(rows[0]?.waiting).toBeGreaterThan(0);
-			});
+			await vi.waitFor(
+				async () => {
+					const { rows } = await kit.pool.query<{ waiting: number }>(
+						"select count(*)::int as waiting from pg_locks where not granted",
+					);
+					expect(rows[0]?.waiting).toBeGreaterThan(0);
+				},
+				{ timeout: 5_000 },
+			);
 			await rival.query(
 				"update invoice_line_items set quantity = 3, amount = 3000, tax_amount = 480 where id = $1",
 				[lineKey],
 			);
 			await rival.query("commit");
 			await pending;
-		} finally {
-			rival.release();
+		} catch (error) {
+			// Destroy the connection so an open transaction and its row lock do not
+			// go back into the pool.
+			rival.release(true);
+			throw error;
 		}
+		rival.release();
 
 		const { rows: events } = await kit.pool.query<{
 			data: { previous_attributes: Record<string, number> };
