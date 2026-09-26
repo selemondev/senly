@@ -1,0 +1,373 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	createInvoiceItem,
+	deleteInvoiceItem,
+	updateInvoiceItem,
+} from "@/core/api/routes/invoice-items/index";
+import type {
+	InvoiceItemDeleteResponse,
+	InvoiceItemsResponse,
+} from "@/core/schemas";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+	const emittedEvents: Array<{ type?: string }> = [];
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: {
+				emit: <T>(value: T) => {
+					emittedEvents.push(value as { type?: string });
+					return value;
+				},
+			},
+			requestId: "draft-invoice-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	const invoke = async <T>(
+		endpoint: unknown,
+		input: {
+			method: "POST" | "PUT" | "DELETE";
+			body?: Record<string, unknown>;
+			params?: Record<string, string>;
+		},
+	): Promise<T> => {
+		// Better Call's concrete endpoint type is erased by the endpoint tree;
+		// direct calls restore only its call shape.
+		const response = (await (endpoint as DirectEndpoint)({
+			...input,
+			context,
+			request: new Request("https://merchant.example.com", {
+				method: input.method,
+			}),
+			asResponse: true,
+		})) as Response;
+		return (await response.json()) as T;
+	};
+
+	let seq = 0;
+	const seedDraft = async (
+		terms: {
+			collection_method?: CollectionMethod;
+			days_until_due?: number;
+		} = {},
+	) => {
+		seq += 1;
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `draft-${Date.now()}-${seq}@example.com`,
+			first_name: "Wanjiru",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+		return kit.internalAdapter.createInvoice({
+			customer_id: customer.id,
+			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			...terms,
+		});
+	};
+
+	const seedPrice = async (vatRate: number, unitAmount: number) => {
+		seq += 1;
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Line product ${Date.now()}-${seq}`,
+				type: Product.SERVICE,
+				tax: vatRate,
+			}),
+		);
+		return kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: unitAmount,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			}),
+		);
+	};
+
+	const createLine = (body: Record<string, unknown>) =>
+		invoke<InvoiceItemsResponse>(createInvoiceItem(rateLimiters), {
+			method: "POST",
+			body,
+		});
+	const updateLine = (id: string, body: Record<string, unknown>) =>
+		invoke<InvoiceItemsResponse>(updateInvoiceItem(rateLimiters), {
+			method: "PUT",
+			params: { id },
+			body,
+		});
+	const deleteLine = (id: string) =>
+		invoke<InvoiceItemDeleteResponse>(deleteInvoiceItem(rateLimiters), {
+			method: "DELETE",
+			params: { id },
+		});
+
+	const totalsOf = async (invoiceId: string) => {
+		const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
+		if (!invoice) throw new Error(`invoice ${invoiceId} is gone`);
+		const { subtotal, tax, discount, total, amount_due } = invoice;
+		return { subtotal, tax, discount, total, amount_due };
+	};
+
+	test("taxes a price-linked line at its product's VAT rate, rounding down", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 999);
+
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 3,
+			unit_amount: 999,
+		});
+
+		// 2_997 × 16 / 100 = 479.52
+		expect(line).toMatchObject({
+			price_id: price.id,
+			amount: 2_997,
+			tax_amount: 479,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 2_997,
+			tax: 479,
+			discount: 0,
+			total: 3_476,
+			amount_due: 3_476,
+		});
+	});
+
+	test("adds a free-text line to the totals without VAT", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+
+		const freeText = await createLine({
+			invoice_id: invoice.id,
+			description: "Setup fee",
+			quantity: 2,
+			unit_amount: 2_500,
+		});
+
+		expect(freeText).toMatchObject({
+			price_id: null,
+			amount: 5_000,
+			tax_amount: 0,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 6_000,
+			tax: 160,
+			discount: 0,
+			total: 6_160,
+			amount_due: 6_160,
+		});
+	});
+
+	test("re-prices and re-taxes a line when its quantity changes", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+
+		const updated = await updateLine(line.id, { quantity: 4 });
+
+		expect(updated).toMatchObject({
+			quantity: 4,
+			amount: 4_000,
+			tax_amount: 640,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 4_000,
+			tax: 640,
+			discount: 0,
+			total: 4_640,
+			amount_due: 4_640,
+		});
+	});
+
+	test("re-taxes a line when its price changes and drops VAT when the price is cleared", async () => {
+		const invoice = await seedDraft();
+		const standard = await seedPrice(16, 1_000);
+		const reduced = await seedPrice(8, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: standard.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+
+		const repriced = await updateLine(line.id, { price_id: reduced.id });
+		expect(repriced.tax_amount).toBe(80);
+		expect((await totalsOf(invoice.id)).tax).toBe(80);
+
+		const cleared = await updateLine(line.id, { price_id: null });
+		expect(cleared).toMatchObject({
+			price_id: null,
+			amount: 1_000,
+			tax_amount: 0,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 1_000,
+			tax: 0,
+			discount: 0,
+			total: 1_000,
+			amount_due: 1_000,
+		});
+	});
+
+	test("takes a deleted line out of the totals", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const taxed = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		await createLine({
+			invoice_id: invoice.id,
+			description: "Setup fee",
+			quantity: 1,
+			unit_amount: 500,
+		});
+
+		const deleted = await deleteLine(taxed.id);
+
+		expect(deleted).toEqual({
+			id: taxed.id,
+			object: "invoice_item",
+			deleted: true,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 500,
+			tax: 0,
+			discount: 0,
+			total: 500,
+			amount_due: 500,
+		});
+	});
+
+	test("refuses line writes on an open invoice and leaves its totals alone", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		await kit.internalAdapter.finalizeInvoice(invoice.id);
+		const before = await totalsOf(invoice.id);
+		expect(before.total).toBe(1_160);
+
+		for (const write of [
+			() =>
+				createLine({
+					invoice_id: invoice.id,
+					description: "Late fee",
+					quantity: 1,
+					unit_amount: 700,
+				}),
+			() => updateLine(line.id, { quantity: 5 }),
+			() => deleteLine(line.id),
+		]) {
+			const error = await expectApiError(write);
+			expect(error.errorCode).toBe("INVOICE_NOT_DRAFT");
+			expect(Number(error.statusCode)).toBe(409);
+		}
+
+		expect(await totalsOf(invoice.id)).toEqual(before);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(line.id),
+		).toMatchObject({ quantity: 1, amount: 1_000, tax_amount: 160 });
+	});
+
+	test("rejects a line whose price does not exist", async () => {
+		const invoice = await seedDraft();
+
+		const error = await expectApiError(() =>
+			createLine({
+				invoice_id: invoice.id,
+				price_id: `price_${crypto.randomUUID()}`,
+				description: "Seats",
+				quantity: 1,
+				unit_amount: 1_000,
+			}),
+		);
+
+		expect(error.errorCode).toBe("PRICE_NOT_FOUND");
+		expect(Number(error.statusCode)).toBe(404);
+		expect(
+			await kit.internalAdapter.findInvoiceItemsByInvoice(invoice.id),
+		).toEqual([]);
+		expect((await totalsOf(invoice.id)).total).toBe(0);
+	});
+});
