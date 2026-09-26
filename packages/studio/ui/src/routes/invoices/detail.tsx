@@ -1,0 +1,468 @@
+import { Badge } from "@senly/ui/badge";
+import { Card } from "@senly/ui/card";
+import { Skeleton } from "@senly/ui/skeleton";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableFooter,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@senly/ui/table";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
+
+import type {
+	EventSummary,
+	InvoiceFull,
+	InvoiceLine,
+	InvoiceStatus,
+	PaymentIntentSummary,
+} from "../../../../src/lanes/domain/contract";
+import {
+	formatDate,
+	formatDateTime,
+	formatMoney,
+	orDash,
+	shortId,
+	statusTone,
+} from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
+import { useInvoice } from "../../lib/queries";
+import { useBackToList } from "../customers/back-to-list";
+import { useDomainClient } from "../customers/client";
+import { IdChip } from "../customers/copy";
+import { DomainErrorPanel } from "../customers/errors";
+
+import "../domain.css";
+import { initialInvoicesSearch } from "./search";
+import { COLLECTION_METHOD_LABELS } from "./write-form";
+
+const route = getRouteApi("/invoices/$id");
+
+const COUNT = new Intl.NumberFormat();
+
+/**
+ * The status the SDK stores, never a claim that money moved: Paid is set
+ * only after the provider confirms. Uncollectible is the one failure; Void
+ * is a decision, so it stays quiet. The badge always carries the word.
+ */
+export const INVOICE_STATUSES: Record<
+	InvoiceStatus,
+	{ label: string; tone: StatusTone }
+> = {
+	DRAFT: { label: "Draft", tone: "neutral" },
+	OPEN: { label: "Open", tone: "neutral" },
+	PAID: { label: "Paid", tone: "positive" },
+	VOID: { label: "Void", tone: "neutral" },
+	UNCOLLECTIBLE: { label: "Uncollectible", tone: "negative" },
+};
+
+export const InvoiceStatusBadge = ({
+	status,
+}: {
+	status: InvoiceStatus;
+}): ReactElement => (
+	<Badge
+		variant="secondary"
+		className="domain-status"
+		data-tone={INVOICE_STATUSES[status].tone}
+	>
+		{INVOICE_STATUSES[status].label}
+	</Badge>
+);
+
+/** A labelled value in a card. */
+const Field = ({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}): ReactElement => (
+	<div className="domain-field">
+		<span className="domain-field__label">{label}</span>
+		<span className="domain-field__value">{children}</span>
+	</div>
+);
+
+/** A lifecycle timestamp, shown only once the invoice reached it. */
+const StampField = ({
+	label,
+	at,
+}: {
+	label: string;
+	at: string | null;
+}): ReactElement | null =>
+	at === null ? null : (
+		<Field label={label}>
+			<span title={at}>{formatDateTime(at)}</span>
+		</Field>
+	);
+
+const periodLabel = (start: string | null, end: string | null): string =>
+	start === null && end === null
+		? "—"
+		: `${formatDate(start)}–${formatDate(end)}`;
+
+const InvoiceFields = ({ invoice }: { invoice: InvoiceFull }): ReactElement => (
+	<div className="domain-fields">
+		<Field label="Customer">
+			<Link
+				className="domain-field__link"
+				to="/customers/$id"
+				params={{ id: invoice.customerId }}
+				title={invoice.customerId}
+			>
+				{invoice.customerName ?? invoice.customerId}
+			</Link>
+		</Field>
+		<Field label="Collection method">
+			{COLLECTION_METHOD_LABELS[invoice.collectionMethod]}
+		</Field>
+		<Field label="Due date">
+			{invoice.dueDate === null ? (
+				"—"
+			) : (
+				<span title={invoice.dueDate}>{formatDate(invoice.dueDate)}</span>
+			)}
+		</Field>
+		{invoice.daysUntilDue === null ? null : (
+			<Field label="Days until due">{COUNT.format(invoice.daysUntilDue)}</Field>
+		)}
+		<Field label="Period">
+			{periodLabel(invoice.periodStart, invoice.periodEnd)}
+		</Field>
+		<Field label="Subscription">
+			{invoice.subscriptionId === null ? (
+				"—"
+			) : (
+				<span translate="no">{invoice.subscriptionId}</span>
+			)}
+		</Field>
+		<Field label="Description">{orDash(invoice.description)}</Field>
+		<StampField label="Finalized" at={invoice.finalizedAt} />
+		<StampField label="Paid" at={invoice.paidAt} />
+		<StampField label="Voided" at={invoice.voidedAt} />
+		<StampField
+			label="Marked uncollectible"
+			at={invoice.markedUncollectibleAt}
+		/>
+	</div>
+);
+
+/** The description leads; a priced line's price links beneath it. */
+const LineDescription = ({ line }: { line: InvoiceLine }): ReactElement => (
+	<div className="domain-cell__stack">
+		<span className="domain-cell__lead" title={line.description}>
+			{line.description}
+		</span>
+		{line.priceId === null ? null : (
+			<Link
+				to="/prices/$id"
+				params={{ id: line.priceId }}
+				className="domain-row-link"
+				title={`Open ${line.priceId}`}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(line.priceId)}
+				</span>
+			</Link>
+		)}
+	</div>
+);
+
+/**
+ * The invoice's totals as the SDK stored them, under the Amount column.
+ * `actions` adds the trailing cell a draft's row-actions column needs.
+ */
+const TotalsFooter = ({
+	invoice,
+	actions,
+}: {
+	invoice: InvoiceFull;
+	actions: boolean;
+}): ReactElement => {
+	const rows = [
+		{ label: "Subtotal", minor: invoice.subtotal },
+		{ label: "VAT", minor: invoice.tax },
+		// `-0` would print as "-KES 0.00".
+		{
+			label: "Discount",
+			minor: invoice.discount === 0 ? 0 : -invoice.discount,
+		},
+		{ label: "Total", minor: invoice.total },
+		{ label: "Amount paid", minor: invoice.amountPaid },
+		{ label: "Amount due", minor: invoice.amountDue },
+	];
+	return (
+		<TableFooter>
+			{rows.map((row) => (
+				<TableRow key={row.label}>
+					<TableCell colSpan={4} className="domain-cell--amount">
+						{row.label}
+					</TableCell>
+					<TableCell className="domain-cell--amount">
+						{formatMoney(row.minor, invoice.currency)}
+					</TableCell>
+					{actions ? <TableCell /> : null}
+				</TableRow>
+			))}
+		</TableFooter>
+	);
+};
+
+const LinesCard = ({
+	invoice,
+	lines,
+}: {
+	invoice: InvoiceFull;
+	lines: InvoiceLine[];
+}): ReactElement => {
+	const money = (minor: number): string => formatMoney(minor, invoice.currency);
+	return (
+		<Card className="domain-card">
+			<h2 className="domain-card__title">
+				Lines
+				<Badge variant="secondary">{lines.length}</Badge>
+			</h2>
+			{lines.length === 0 ? (
+				<p className="domain-panel__empty">
+					{invoice.status === "DRAFT"
+						? "No lines yet. A draft needs at least one line before it can be finalized."
+						: "This invoice has no lines."}
+				</p>
+			) : (
+				<Table className="domain-related-table">
+					<TableHeader>
+						<TableRow>
+							<TableHead>Description</TableHead>
+							<TableHead className="domain-cell--amount">Quantity</TableHead>
+							<TableHead className="domain-cell--amount">Unit amount</TableHead>
+							<TableHead className="domain-cell--amount">VAT</TableHead>
+							<TableHead className="domain-cell--amount">Amount</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{lines.map((line) => (
+							<TableRow key={line.id}>
+								<TableCell>
+									<LineDescription line={line} />
+								</TableCell>
+								<TableCell className="domain-cell--amount">
+									{COUNT.format(line.quantity)}
+								</TableCell>
+								<TableCell className="domain-cell--amount">
+									{money(line.unitAmount)}
+								</TableCell>
+								<TableCell className="domain-cell--amount">
+									{money(line.taxAmount)}
+								</TableCell>
+								<TableCell className="domain-cell--amount">
+									{money(line.amount)}
+								</TableCell>
+							</TableRow>
+						))}
+					</TableBody>
+					<TotalsFooter invoice={invoice} actions={false} />
+				</Table>
+			)}
+		</Card>
+	);
+};
+
+const PaymentIntentsCard = ({
+	intents,
+}: {
+	intents: PaymentIntentSummary[];
+}): ReactElement => (
+	<Card className="domain-card">
+		<h2 className="domain-card__title">
+			Payment intents
+			<Badge variant="secondary">{intents.length}</Badge>
+		</h2>
+		{intents.length === 0 ? (
+			<p className="domain-panel__empty">
+				No payment intents for this invoice yet.
+			</p>
+		) : (
+			<Table className="domain-related-table">
+				<TableHeader>
+					<TableRow>
+						<TableHead>Payment intent</TableHead>
+						<TableHead>Status</TableHead>
+						<TableHead className="domain-cell--amount">Amount</TableHead>
+						<TableHead>Created</TableHead>
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{intents.map((intent) => (
+						<TableRow key={intent.id}>
+							<TableCell>
+								<Link
+									to="/payment-intents/$id"
+									params={{ id: intent.id }}
+									className="domain-row-link"
+									title={`Open ${intent.id}`}
+								>
+									<span className="domain-row-link__id" translate="no">
+										{shortId(intent.id)}
+									</span>
+								</Link>
+							</TableCell>
+							<TableCell>
+								<Badge
+									variant="secondary"
+									className="domain-status"
+									data-tone={statusTone(intent.status)}
+								>
+									{intent.status}
+								</Badge>
+							</TableCell>
+							<TableCell className="domain-cell--amount">
+								{formatMoney(intent.amount, intent.currency)}
+							</TableCell>
+							<TableCell title={intent.createdAt}>
+								{formatDate(intent.createdAt)}
+							</TableCell>
+						</TableRow>
+					))}
+				</TableBody>
+			</Table>
+		)}
+	</Card>
+);
+
+const TimelineCard = ({ events }: { events: EventSummary[] }): ReactElement => (
+	<Card className="domain-card">
+		<h2 className="domain-card__title">
+			Timeline
+			<Badge variant="secondary">{events.length}</Badge>
+		</h2>
+		{events.length === 0 ? (
+			<p className="domain-panel__empty">
+				No events reference this invoice yet.
+			</p>
+		) : (
+			<Table className="domain-related-table">
+				<TableHeader>
+					<TableRow>
+						<TableHead>Event</TableHead>
+						<TableHead>Type</TableHead>
+						<TableHead className="domain-cell--amount">Attempts</TableHead>
+						<TableHead>Created</TableHead>
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{events.map((event) => (
+						<TableRow key={event.id}>
+							<TableCell>
+								<Link
+									to="/events/$id"
+									params={{ id: event.id }}
+									className="domain-row-link"
+									title={`Open ${event.id}`}
+								>
+									<span className="domain-row-link__id" translate="no">
+										{shortId(event.id)}
+									</span>
+								</Link>
+							</TableCell>
+							<TableCell className="domain-cell--muted">{event.type}</TableCell>
+							<TableCell
+								className="domain-cell--amount"
+								title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
+							>
+								{event.successfulDeliveries} / {event.failedDeliveries}
+							</TableCell>
+							<TableCell title={event.createdAt}>
+								{formatDateTime(event.createdAt)}
+							</TableCell>
+						</TableRow>
+					))}
+				</TableBody>
+			</Table>
+		)}
+	</Card>
+);
+
+export const InvoiceDetailPage = (): ReactElement => {
+	const { id } = route.useParams();
+	const client = useDomainClient();
+	const detail = useInvoice(client, id);
+	const backToList = useBackToList();
+
+	const back = (
+		<Link
+			to="/invoices"
+			search={initialInvoicesSearch}
+			className="domain-detail__back"
+			onClick={backToList}
+		>
+			<ArrowLeft size={14} aria-hidden="true" />
+			Invoices
+		</Link>
+	);
+
+	if (detail.error !== null) {
+		return (
+			<div className="domain-detail">
+				{back}
+				<DomainErrorPanel
+					error={detail.error}
+					onRetry={() => {
+						void detail.refetch();
+					}}
+				/>
+			</div>
+		);
+	}
+
+	if (detail.data === undefined) {
+		return (
+			<div className="domain-detail" aria-busy="true">
+				{back}
+				<div className="domain-detail__heading">
+					<Skeleton className="domain-line domain-line--title" />
+					<Skeleton className="domain-line domain-line--id" />
+				</div>
+				<Skeleton className="domain-detail__skeleton" />
+			</div>
+		);
+	}
+
+	const { invoice, lines, paymentIntents, timeline } = detail.data;
+
+	return (
+		<div className="domain-detail">
+			{back}
+
+			<div className="domain-detail__heading">
+				<div className="domain-detail__head">
+					<h1 className="domain-detail__title" translate="no">
+						{invoice.number}
+					</h1>
+				</div>
+				<div className="domain-detail__meta">
+					<InvoiceStatusBadge status={invoice.status} />
+					<IdChip id={invoice.id} label="Copy invoice id" />
+					<span
+						className="domain-detail__stamp"
+						title={invoice.createdAt}
+					>{`Created ${formatDate(invoice.createdAt)}`}</span>
+				</div>
+			</div>
+
+			<Card className="domain-card">
+				<h2 className="domain-card__title">Invoice</h2>
+				<InvoiceFields invoice={invoice} />
+			</Card>
+
+			<LinesCard invoice={invoice} lines={lines} />
+			<PaymentIntentsCard intents={paymentIntents} />
+			<TimelineCard events={timeline} />
+		</div>
+	);
+};

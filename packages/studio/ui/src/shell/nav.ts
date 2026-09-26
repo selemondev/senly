@@ -133,7 +133,12 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: RefreshCWIcon,
 				phase: 5,
 			},
-			{ id: "invoices", label: "Invoices", icon: FileTextIcon, phase: 5 },
+			{
+				id: "invoices",
+				label: "Invoices",
+				icon: FileTextIcon,
+				to: "/invoices",
+			},
 			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
 			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
 			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
