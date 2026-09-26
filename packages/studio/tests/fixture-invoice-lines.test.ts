@@ -1,14 +1,15 @@
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 /**
  * The studio fixture's invoices must agree with their seeded line items the
  * way the SDK computes them, or Studio's invoice detail shows totals that its
  * own lines contradict. Runs the real seed script against a throwaway
  * database.
  */
+
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
