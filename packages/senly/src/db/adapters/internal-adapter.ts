@@ -6305,6 +6305,9 @@ export const createInternalAdapter = (
 			return lineItemResponse(result);
 		},
 
+		lockInvoiceItem: async (itemId: string) =>
+			lineItemResponse((await lockInvoiceLine(itemId)).line),
+
 		updateInvoiceItem: async (itemId: string, data: InvoiceItemUpdateRequest) =>
 			runWithTransaction(adapter, async () => {
 				const { invoice, line: existing } = await lockInvoiceLine(itemId);
