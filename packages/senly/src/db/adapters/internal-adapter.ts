@@ -1910,7 +1910,8 @@ export const createInternalAdapter = (
 	};
 
 	// The subscription invoice rule (the product's VAT rate on the amount after
-	// discount), multiplied before dividing so integer rates stay exact.
+	// discount), multiplied before dividing so integer rates stay exact. A line
+	// repriced below its discount has nothing to tax, never a negative VAT.
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
@@ -1928,7 +1929,7 @@ export const createInternalAdapter = (
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = product?.tax ?? 0;
-		return rate > 0 ? Math.floor((taxableAmount * rate) / 100) : 0;
+		return rate > 0 ? Math.floor((Math.max(taxableAmount, 0) * rate) / 100) : 0;
 	};
 
 	const recalculateInvoiceTotals = async (
