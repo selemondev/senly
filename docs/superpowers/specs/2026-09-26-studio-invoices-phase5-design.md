@@ -1,0 +1,194 @@
+# Studio Invoices (Phase 5, part 1) — Design
+
+**Status:** Approved design (2026-09-26)
+**Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § E Domain vs database operations, roadmap row 5)
+**Pattern:** `docs/superpowers/specs/2026-09-23-studio-catalog-phase4-design.md`
+
+## Goal
+
+Invoices, read and written from Studio: a list, a detail with its line
+items, draft authoring (create, edit, add / edit / remove lines) and the
+status actions that do not move money (finalize, void, mark
+uncollectible).
+
+Phase 5 is five resources (subscriptions, invoices, checkout, usage,
+benefits). Invoices ship first because they are the only one with
+realistic fixture data (20 invoices across all five statuses) and three of
+their four actions only change a status. The others get their own specs.
+
+Reads go through the booted instance's typed `internalAdapter`; writes go
+through `senly.$api.invoices.*` and `senly.$api.invoiceItems.*`, so
+validation, durable `events` rows, audit rows and runtime events fire as
+they do for an API request.
+
+## Non-goals
+
+- **No Pay.** `invoices.pay` confirms a Daraja payment intent and calls
+  `initiateProviderPayment`, which sends an M-Pesa STK push to the
+  customer's phone (`routes/invoices/index.ts:1596`). Studio does not
+  charge customers.
+- **No send, mark paid or delete.** The SDK has no route for any of them.
+- **No invoice-level discounts on manual invoices.** Manual lines carry
+  `discount_amount` 0; discounts reach invoices through subscriptions.
+- **No `auto_advance` on finalize.** The route accepts it and the adapter
+  drops it (`internal-adapter.ts:6018`); Studio does not surface it, so the
+  fix waits for a caller.
+- **No subscription, checkout, usage or benefit pages.** Later Phase 5
+  specs.
+- **audit_logs actor gap stays out of scope** (parent spec § two gaps).
+
+## Rulings
+
+1. **Totals are the SDK's job, recalculated on every line write.** Today
+   `createInvoice` leaves the totals at 0 and item create, update and
+   delete touch only the line row, so an invoice built through the API
+   finalizes with `amount_due` 0. The fix lives in the SDK, not in Studio:
+   Studio never writes money columns, and every API client gets correct
+   drafts.
+2. **VAT follows the product.** A line linked to a price takes its
+   product's VAT rate with the rule subscription invoices already use
+   (`internal-adapter.ts:3962-3967`):
+   `tax_amount = floor((amount − discount_amount) × product.tax / 100)`.
+   A free-text line (no `price_id`) has no VAT.
+3. **Actions follow the invoice state machine**
+   (`packages/machines/src/invoice/invoice.machine.ts`). Draft: Edit, Add
+   line, Finalize, Void. Open: Void, Mark uncollectible. Paid, Void and
+   Uncollectible: none. Void and Mark uncollectible are confirmed because
+   they are final.
+4. **Status copy never claims money moved.** Studio shows the status the
+   SDK stores. Paid is set only by the worker after M-Pesa confirms.
+
+## SDK change (`packages/senly`)
+
+1. **Recalculation.** `createInvoiceItem`, `updateInvoiceItem` and
+   `deleteInvoiceItem` each run in one transaction that locks the invoice
+   row, checks it is still `DRAFT`, writes the line, then recalculates:
+   - line: `amount = quantity × unit_amount`; `tax_amount` per Ruling 2.
+   - invoice: `subtotal = Σ amount`, `tax = Σ tax_amount`,
+     `discount = Σ discount_amount`, `total = subtotal + tax − discount`,
+     `amount_due = total − amount_paid`.
+     A line whose `price_id` changes or is cleared is re-taxed.
+2. **Item writes become state changes.** The item routes move to
+   `atomicStateChange` and write `INVOICE_ITEM_CREATED`,
+   `INVOICE_ITEM_UPDATED` (with `previous_attributes`) and
+   `INVOICE_ITEM_DELETED` event rows plus audit rows, then emit the runtime
+   events after commit. The enum entries and payload types already exist
+   (`internal-adapter.ts:420-427`); nothing emits them today.
+3. **`update` keeps `days_until_due`.** The adapter drops it
+   (`internal-adapter.ts:5915-5917`); Studio's edit sheet sets it for
+   `SEND_INVOICE` drafts, so it must reach the row and set `due_date`.
+
+Tests (SDK integration): a price-linked line taxed at its product's rate;
+a free-text line untaxed; a quantity change; a price cleared from a line;
+a delete; a line write on an `OPEN` invoice rejected with
+`INVOICE_NOT_DRAFT` and the totals unchanged; the event and audit rows for
+each item write; `days_until_due` persisted by update.
+
+## Wire contract
+
+`packages/studio/src/lanes/domain/contract.ts` extends as Phases 2-4 did:
+zod schemas, inferred types, per-list encode/decode helpers.
+
+Ops: `invoices.list`, `invoices.get`, `invoices.create`, `invoices.update`,
+`invoices.finalize`, `invoices.void`, `invoices.markUncollectible`,
+`invoices.lines.create`, `invoices.lines.update`, `invoices.lines.delete`.
+
+- **List:** `{ data, hasMore }`, limit default 25, max 100, mutually
+  exclusive cursors, newest first (the adapter's only order). Filters are
+  the ones `listInvoices` supports: `status`, `customer`, `subscription`.
+  Search is an exact invoice number (`INV-…`) through
+  `findInvoiceByNumber`; a miss is an empty page.
+- **Detail:** header (number, status, collection method, due date,
+  period, customer id and display name), lines, totals, the invoice's
+  payment intents (`findPaymentIntentsByInvoice`) and its event timeline.
+- **Units:** SDK timestamps are unix seconds and become ISO strings; money
+  stays KES minor units; line ids are `il_<n>`, not uuids.
+- **Customer name:** read from the customer row, not the invoice's
+  snapshot columns, which API-created invoices leave empty.
+- **Writes:** journaled one line per rpc and refused in read-only mode, as
+  in Phase 4.
+
+## Surfaces (`packages/studio/ui`)
+
+### List (`/invoices`)
+
+Number (monospace), customer (link), status badge (Draft, Open, Paid,
+Void, Uncollectible), total, amount due, due date, created. Filters:
+status, customer picker. Number search uses the shared debounced search
+box. "New invoice" opens the create sheet.
+
+### Detail (`/invoices/:id`)
+
+- **Header card:** number, status, collection method, due date, customer
+  link, and the actions allowed by Ruling 3. Finalize is disabled with the
+  reason when the draft has no lines.
+- **Lines card:** description, quantity, unit amount, VAT, amount, with a
+  totals footer: subtotal, VAT, discount, total, amount paid, amount due.
+  Draft rows carry Edit and Remove; the card carries Add line.
+- **Payment intents card:** links to `/payment-intents/:id`.
+- **Timeline:** the invoice's events.
+
+### Sheets
+
+- **New invoice:** customer picker, collection method, days until due
+  (shown only for Send invoice), description. Saving creates a draft and
+  opens its detail.
+- **Edit invoice (draft):** description, collection method, days until
+  due.
+- **Line:** a price picker (optional) that fills description and unit
+  amount and shows the product's VAT rate, or a free-text description;
+  quantity and unit amount use the number boxes that reject letters.
+
+### Shell
+
+`shell/nav.ts`: Invoices drops `phase: 5` for `to: "/invoices"`;
+`router.tsx` registers the list and detail routes. Rows in the customer
+detail's invoices card link to the invoice.
+
+## Error handling
+
+New lane codes `unknown_invoice` and `unknown_invoice_line` (404;
+malformed and missing ids are the same verdict). The SDK's
+`INVOICE_NOT_DRAFT`, `INVOICE_NO_LINE_ITEMS` and
+`INVALID_STATUS_TRANSITION` map to lane codes with the two-sentence copy
+Phase 2 established; a stale detail (someone else finalized the draft)
+reloads rather than showing a dead form. `lib/domain-errors.ts` gains an
+entry per code, and `DomainErrorPanel`'s back-link switch gains
+`/invoices`.
+
+## Fixture data (`apps/studio-fixture`)
+
+Seed line items for all 20 invoices, adding up to each invoice's stored
+subtotal, tax and total, with taxed lines linked to seeded prices so the
+product VAT rule holds. `invoice_line_items` joins `SEEDED_TABLES`. The
+nested `lines[]` in each invoice's `metadata` become real rows and leave
+`metadata`, which the `Metadata` type does not allow. The two drafts get
+lines, so Finalize works on the fixture.
+
+## Testing strategy
+
+- **SDK:** the integration tests listed under SDK change.
+- **Contract:** list query encode/decode, cursor mutual exclusion, id
+  shapes, line input validation.
+- **Lane integration** (embedded SDK + test DB): list filters and number
+  search, detail with lines and totals, each action's status guard,
+  read-only mode refusing writes, the new error codes.
+- **Pure:** the action set offered for each status.
+- **UI:** no new browser test suite. Each page is verified by driving the
+  running Studio against the fixture: bounding boxes for the lines table
+  and totals footer, verbatim copy, both themes, and the server-side row
+  after each write.
+
+## Delivery
+
+One PR per unit to `dev`, each merged after green CI:
+
+- **A. SDK recalculation** — Ruling 1 and 2, item events and audit rows,
+  `days_until_due`.
+- **B. Fixture line items.**
+- **C. Server lane** — contract, reads, writes, routes, error codes.
+- **D. Pages and nav.**
+
+A, B and C run in parallel against this contract; C's write tests need A
+merged first. D follows C. Each PR updates an As-built block here and the
+parent spec's roadmap note.
