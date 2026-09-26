@@ -1,6 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -353,6 +353,17 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		).toMatchObject({ quantity: 1, amount: 1_000, tax_amount: 160 });
 	});
 
+	test("answers INVOICE_ITEM_NOT_FOUND when updating or deleting a line that does not exist", async () => {
+		for (const write of [
+			() => updateLine("il_999999", { quantity: 2 }),
+			() => deleteLine("il_999999"),
+		]) {
+			const error = await expectApiError(write);
+			expect(error.errorCode).toBe("INVOICE_ITEM_NOT_FOUND");
+			expect(Number(error.statusCode)).toBe(404);
+		}
+	});
+
 	test("rejects a line whose price does not exist", async () => {
 		const invoice = await seedDraft();
 
@@ -545,7 +556,10 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		const lineKey = stripPrefix(created.id);
 		const { rows: events } = await kit.pool.query<{
 			type: string;
-			data: Record<string, unknown>;
+			data: {
+				invoice_item: InvoiceItemsResponse | InvoiceItemDeleteResponse;
+				previous_attributes?: Partial<InvoiceItemsResponse>;
+			};
 		}>(
 			"select type, data from events where object_type = 'invoice_item' and object_id = $1",
 			[lineKey],
@@ -595,6 +609,64 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			"invoice_item.created",
 			"invoice_item.updated",
 			"invoice_item.deleted",
+		]);
+	});
+
+	test("diffs an update against the line another writer committed while it waited for the invoice lock", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		const lineKey = stripPrefix(line.id);
+
+		const rival = await kit.pool.connect();
+		try {
+			await rival.query("begin");
+			await rival.query(
+				"update invoices set updated_at = now() where id = $1",
+				[stripPrefix(invoice.id)],
+			);
+			const pending = updateLine(line.id, { quantity: 5 });
+			// The rival's change must land after the route started but before it
+			// holds the invoice lock, so wait until Postgres shows it blocked.
+			await vi.waitFor(async () => {
+				const { rows } = await kit.pool.query<{ waiting: number }>(
+					"select count(*)::int as waiting from pg_locks where not granted",
+				);
+				expect(rows[0]?.waiting).toBeGreaterThan(0);
+			});
+			await rival.query(
+				"update invoice_line_items set quantity = 3, amount = 3000, tax_amount = 480 where id = $1",
+				[lineKey],
+			);
+			await rival.query("commit");
+			await pending;
+		} finally {
+			rival.release();
+		}
+
+		const { rows: events } = await kit.pool.query<{
+			data: { previous_attributes: Record<string, number> };
+		}>(
+			"select data from events where type = 'invoice_item.updated' and object_id = $1",
+			[lineKey],
+		);
+		expect(events.map((row) => row.data.previous_attributes)).toEqual([
+			{ quantity: 3, amount: 3_000, tax_amount: 480 },
+		]);
+		const { rows: audits } = await kit.pool.query<{
+			changes: { before: Record<string, number> };
+		}>(
+			"select changes from audit_logs where action = 'UPDATE' and object_type = 'invoice_item' and object_id = $1",
+			[lineKey],
+		);
+		expect(audits.map((row) => row.changes.before)).toEqual([
+			{ quantity: 3, amount: 3_000, tax_amount: 480 },
 		]);
 	});
 });
