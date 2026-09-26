@@ -1070,6 +1070,16 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/discounts discounts.create`,
 			`PUT ${DOMAIN_LANE_BASE}/discounts/:id discounts.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/discounts/:id discounts.delete`,
+			`GET ${DOMAIN_LANE_BASE}/invoices invoices.list`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id invoices.get`,
+			`POST ${DOMAIN_LANE_BASE}/invoices invoices.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id invoices.update`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/finalize invoices.finalize`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/void invoices.void`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/mark_uncollectible invoices.mark_uncollectible`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/lines invoice_lines.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.delete`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a
