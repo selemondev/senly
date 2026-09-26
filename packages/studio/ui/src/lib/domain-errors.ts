@@ -46,6 +46,26 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such discount",
 		body: "This instance has no discount with that id; it may have been deleted, or belong to another environment. Check the id, or find the discount in the list.",
 	},
+	unknown_invoice: {
+		title: "No such invoice",
+		body: "This instance has no invoice with that id; it may have been deleted, or belong to another environment. Check the id, or find the invoice in the list.",
+	},
+	unknown_invoice_line: {
+		title: "No such invoice line",
+		body: "This invoice has no line with that id; it may have been removed. The invoice has been reloaded with its current lines.",
+	},
+	invoice_not_draft: {
+		title: "This invoice is no longer a draft",
+		body: "Only a draft invoice can be edited or have its lines changed, and this one has been finalized or voided. The invoice has been reloaded with its current status.",
+	},
+	invoice_has_no_lines: {
+		title: "This invoice has no lines",
+		body: "A draft needs at least one line before it can be finalized. Add a line, then finalize again.",
+	},
+	invoice_status_changed: {
+		title: "The invoice's status changed",
+		body: "Its status moved before this action reached the instance, so it no longer applies. The invoice has been reloaded with the actions it allows now.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
