@@ -1298,7 +1298,7 @@ see money moving, debug webhooks, tail logs.
 | 2     | Domain lane: overview counters, Customers list/detail/create/edit, events timeline component                   | vitest against embedded SDK + test DB                                               |
 | 3     | Payment Intents + Transactions + webhook deliveries (attempt view, retry) + SSE log/event tails                | same                                                                                |
 | 4     | Catalog: products/prices/discounts CRUD via SDK                                                                | same                                                                                |
-| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same                                                                                |
+| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same — invoices: server lane shipped (see the Phase 5 invoices spec's As built)     |
 | 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
 | 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
 | 8     | SQL console (timeouts, statement cap, EXPLAIN tree, history) — DML shipped 2026-09-14; cost gate deferred      | same                                                                                |
