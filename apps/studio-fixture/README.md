@@ -80,6 +80,7 @@ seeded rows
   subscriptions            10
   payment_intents          60
   invoices                 20
+  invoice_line_items       27
   discount_redemptions    100
   transactions             60
   refunds                   6
