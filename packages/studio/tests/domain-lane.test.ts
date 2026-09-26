@@ -934,6 +934,37 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no discount write under test here");
 				},
 			},
+			invoices: {
+				create: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				finalize: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				void: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				markUncollectible: async () => {
+					throw new Error("no invoice write under test here");
+				},
+			},
+			invoiceItems: {
+				create: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				retrieve: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				delete: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
