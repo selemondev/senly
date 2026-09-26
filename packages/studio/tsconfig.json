@@ -16,7 +16,8 @@
     "./tests/domain-reads-catalog.test.ts",
     "./tests/domain-routes-phase3.test.ts",
     "./tests/domain-writes-catalog.test.ts",
-    "./tests/fixture-event-deliveries.test.ts"
+    "./tests/fixture-event-deliveries.test.ts",
+    "./tests/fixture-invoice-lines.test.ts"
   ],
   "compilerOptions": {
     "paths": {
