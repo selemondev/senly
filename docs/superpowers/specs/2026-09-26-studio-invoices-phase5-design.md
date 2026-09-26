@@ -222,8 +222,11 @@ Shipped as designed in `packages/senly`:
   `invoice_item`, with the line's bare number as `object_id`.
 - `invoice_item.updated` carries `previous_attributes` diffed from the
   stored line, so it also lists the recalculated `amount` and `tax_amount`.
-  The `invoice_item.deleted` payload is
-  `{ id, object: "invoice_item", deleted: true }`.
+  Update and delete read that stored line through
+  `internalAdapter.lockInvoiceItem`, after taking the invoice lock, so the
+  event diff and the audit `before` describe the row this write replaced
+  even when another writer changed it first. The `invoice_item.deleted`
+  payload is `{ id, object: "invoice_item", deleted: true }`.
 - `update` turns `days_until_due` into `due_date = created_at + days`, for
   `SEND_INVOICE` only. A `collection_method` in the same request wins over
   the stored one.

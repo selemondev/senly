@@ -64,16 +64,20 @@ const TRACKED_ITEM_FIELDS = [
 	"metadata",
 ] as const satisfies ReadonlyArray<keyof InvoiceItemsResponse>;
 
+type TrackedItemAttributes = Partial<
+	Pick<InvoiceItemsResponse, (typeof TRACKED_ITEM_FIELDS)[number]>
+>;
+
 // Diffed from the stored line rather than echoed from the body, so the event
 // also reports the amount and VAT the SDK recalculated.
 const previousItemAttributes = (
 	before: InvoiceItemsResponse,
 	after: InvoiceItemsResponse,
-): Record<string, unknown> => {
-	const previous: Record<string, unknown> = {};
+) => {
+	const previous: TrackedItemAttributes = {};
 	for (const field of TRACKED_ITEM_FIELDS) {
 		if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) {
-			previous[field] = before[field];
+			Object.assign(previous, { [field]: before[field] });
 		}
 	}
 	return previous;
@@ -219,15 +223,10 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
+							// Read under the invoice lock so the diff and the audit row
+							// describe the line this write replaced, not an older copy.
 							const before =
-								await ctx.context.internalAdapter.findInvoiceItemById(id);
-							if (!before) {
-								throw new ApiError(
-									`Invoice item ${id} not found`,
-									"INVOICE_ITEM_NOT_FOUND",
-									404,
-								);
-							}
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
 							const item = await ctx.context.internalAdapter.updateInvoiceItem(
 								id,
 								{
@@ -323,14 +322,7 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 					{
 						execute: async () => {
 							const existing =
-								await ctx.context.internalAdapter.findInvoiceItemById(id);
-							if (!existing) {
-								throw new ApiError(
-									`Invoice item ${id} not found`,
-									"INVOICE_ITEM_NOT_FOUND",
-									404,
-								);
-							}
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
 							const deleted =
 								await ctx.context.internalAdapter.deleteInvoiceItem(id);
 							return { existing, deleted };
