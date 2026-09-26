@@ -439,6 +439,19 @@ describe("studio domain price update", () => {
 				tiers: { create: unexpected },
 			},
 			discounts: { create: unexpected, update: unexpected, delete: unexpected },
+			invoices: {
+				create: unexpected,
+				update: unexpected,
+				finalize: unexpected,
+				void: unexpected,
+				markUncollectible: unexpected,
+			},
+			invoiceItems: {
+				create: unexpected,
+				retrieve: unexpected,
+				update: unexpected,
+				delete: unexpected,
+			},
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
@@ -721,6 +734,19 @@ describe("studio domain discount state on the lane's clock", () => {
 			discounts: {
 				create: async () => sdkDiscount,
 				update: async () => sdkDiscount,
+				delete: unexpected,
+			},
+			invoices: {
+				create: unexpected,
+				update: unexpected,
+				finalize: unexpected,
+				void: unexpected,
+				markUncollectible: unexpected,
+			},
+			invoiceItems: {
+				create: unexpected,
+				retrieve: unexpected,
+				update: unexpected,
 				delete: unexpected,
 			},
 		};

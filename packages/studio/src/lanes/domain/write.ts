@@ -12,6 +12,12 @@ import {
 	customerUpdateInputSchema,
 	discountCreateInputSchema,
 	discountUpdateInputSchema,
+	invoiceCreateInputSchema,
+	invoiceIdSchema,
+	invoiceLineCreateInputSchema,
+	invoiceLineIdSchema,
+	invoiceLineUpdateInputSchema,
+	invoiceUpdateInputSchema,
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
@@ -28,6 +34,9 @@ import type {
 	DiscountDeleted,
 	DiscountSummary,
 	DomainErrorCode,
+	InvoiceLine,
+	InvoiceLineDeleted,
+	InvoiceSummary,
 	PriceArchived,
 	PriceCreateResult,
 	PriceSummary,
@@ -35,15 +44,28 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 } from "./contract";
-import { StudioDomainError, toDomainError } from "./errors";
+import {
+	StudioDomainError,
+	toDomainError,
+	toInvoiceDomainError,
+} from "./errors";
 import {
 	eventTypeFromPayload,
 	toCustomerSummary,
 	toDiscountSummary,
+	toInvoiceLine,
+	toInvoiceSummary,
 	toPriceSummary,
 	toProductSummary,
 } from "./read";
-import type { SdkCustomer, SdkDiscount, SdkPrice, SdkProduct } from "./read";
+import type {
+	SdkCustomer,
+	SdkDiscount,
+	SdkInvoice,
+	SdkInvoiceLine,
+	SdkPrice,
+	SdkProduct,
+} from "./read";
 
 /**
  * One callable as studio invokes it: better-call's `UserInputContext` narrowed
@@ -80,6 +102,19 @@ export type DomainWriteCallables = {
 	};
 	discounts: {
 		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		delete: DomainWriteCallable;
+	};
+	invoices: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		finalize: DomainWriteCallable;
+		void: DomainWriteCallable;
+		markUncollectible: DomainWriteCallable;
+	};
+	invoiceItems: {
+		create: DomainWriteCallable;
+		retrieve: DomainWriteCallable;
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 	};
@@ -689,5 +724,264 @@ export const deleteDiscount = async (
 			toDomainError(error, "write_failed"),
 			"unknown_discount",
 		);
+	}
+};
+
+/**
+ * Who an invoice answer names: the customer row's display name, never the
+ * invoice's snapshot columns, which api-created invoices leave empty.
+ */
+export type CustomerNameOf = (customerId: string) => Promise<string | null>;
+
+/** Guards against a route answering something that is not an invoice. */
+const invoiceFrom = (value: unknown): SdkInvoice => {
+	if (
+		!hasId(value) ||
+		!("number" in value) ||
+		typeof value.number !== "string"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered an invoice write with something that is not an invoice.",
+		);
+	}
+	// SAFETY: validated by the route against the version's invoice response
+	// schema before it was returned; `id` and `number` are checked above.
+	return value as unknown as SdkInvoice;
+};
+
+/** Guards against a route answering something that is not an invoice line. */
+const invoiceLineFrom = (value: unknown): SdkInvoiceLine => {
+	if (
+		!hasId(value) ||
+		!("invoice_id" in value) ||
+		typeof value.invoice_id !== "string"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered an invoice line write with something that is not a line.",
+		);
+	}
+	// SAFETY: validated by the route against the version's invoice item
+	// response schema; `id` and `invoice_id` are checked above.
+	return value as unknown as SdkInvoiceLine;
+};
+
+/**
+ * The invoice routes read `:id` unchecked, so a malformed id would reach a
+ * uuid comparison and read as the instance failing; it gets the verdict a
+ * missing invoice gets instead.
+ */
+const requireInvoiceId = (invoiceId: string): void => {
+	if (!invoiceIdSchema.safeParse(invoiceId).success) {
+		throw new StudioDomainError(
+			"unknown_invoice",
+			`"${invoiceId}" is not an invoice id.`,
+		);
+	}
+};
+
+const requireLineId = (lineId: string): void => {
+	if (!invoiceLineIdSchema.safeParse(lineId).success) {
+		throw new StudioDomainError(
+			"unknown_invoice_line",
+			`"${lineId}" is not an invoice line id.`,
+		);
+	}
+};
+
+/** Run one invoice callable and translate its refusal into the invoice codes. */
+const invoiceCall = async (
+	call: () => Promise<unknown>,
+): Promise<SdkInvoice> => {
+	try {
+		return invoiceFrom(await call());
+	} catch (error) {
+		throw toInvoiceDomainError(error);
+	}
+};
+
+/**
+ * Create a draft. The name is read before the write: once the draft exists,
+ * a failed read must not look like a failed create and invite a second one.
+ */
+export const createInvoice = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> => {
+	const parsed = invoiceCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const customerName = await nameOf(parsed.data.customer_id);
+	try {
+		return toInvoiceSummary(
+			invoiceFrom(await api.invoices.create({ body: parsed.data })),
+			customerName,
+		);
+	} catch (error) {
+		// Nothing addresses the invoice yet: a 404 is the customer or the
+		// subscription the payload named.
+		throw recodeNotFound(toInvoiceDomainError(error), "invalid_input");
+	}
+};
+
+/**
+ * Edit a draft's description, collection method or days until due. The name
+ * is read after the write, when the answer says whose invoice it is.
+ */
+export const updateInvoice = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	patch: unknown,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> => {
+	requireInvoiceId(invoiceId);
+	const parsed = invoiceUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const invoice = await invoiceCall(() =>
+		api.invoices.update({ params: { id: invoiceId }, body: parsed.data }),
+	);
+	return toInvoiceSummary(invoice, await nameOf(invoice.customer_id));
+};
+
+/**
+ * One status action. The body is `{}`, never absent: finalize's route
+ * validates an object (its `auto_advance`, which Studio leaves unset) and
+ * the other two ignore it.
+ */
+const invoiceAction = async (
+	callable: DomainWriteCallable,
+	invoiceId: string,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> => {
+	requireInvoiceId(invoiceId);
+	const invoice = await invoiceCall(() =>
+		callable({ params: { id: invoiceId }, body: {} }),
+	);
+	return toInvoiceSummary(invoice, await nameOf(invoice.customer_id));
+};
+
+/** DRAFT → OPEN. An empty draft is `invoice_has_no_lines`. */
+export const finalizeInvoice = (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> =>
+	invoiceAction(api.invoices.finalize, invoiceId, nameOf);
+
+/** DRAFT or OPEN → VOID, final. */
+export const voidInvoice = (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> =>
+	invoiceAction(api.invoices.void, invoiceId, nameOf);
+
+/** OPEN → UNCOLLECTIBLE, final. */
+export const markInvoiceUncollectible = (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	nameOf: CustomerNameOf,
+): Promise<InvoiceSummary> =>
+	invoiceAction(api.invoices.markUncollectible, invoiceId, nameOf);
+
+/** Add a line to a draft. The path's invoice id wins over any in the body. */
+export const createInvoiceLine = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	input: unknown,
+): Promise<InvoiceLine> => {
+	requireInvoiceId(invoiceId);
+	const parsed = invoiceLineCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toInvoiceLine(
+			invoiceLineFrom(
+				await api.invoiceItems.create({
+					body: { ...parsed.data, invoice_id: invoiceId },
+				}),
+			),
+		);
+	} catch (error) {
+		// The item route reports a missing invoice with its item code.
+		throw toInvoiceDomainError(error, {
+			INVOICE_ITEM_NOT_FOUND: "unknown_invoice",
+		});
+	}
+};
+
+/**
+ * The item routes address a line by its own id alone, so the lane checks
+ * that the line sits on the path's invoice first. Without the check, a stale
+ * url would change another invoice's line.
+ */
+const requireLineOnInvoice = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	lineId: string,
+): Promise<void> => {
+	let line: SdkInvoiceLine;
+	try {
+		line = invoiceLineFrom(
+			await api.invoiceItems.retrieve({ params: { id: lineId } }),
+		);
+	} catch (error) {
+		throw toInvoiceDomainError(error);
+	}
+	if (line.invoice_id.toLowerCase() !== invoiceId.toLowerCase()) {
+		throw new StudioDomainError(
+			"unknown_invoice_line",
+			`invoice "${invoiceId}" has no line "${lineId}".`,
+		);
+	}
+};
+
+/** Change a draft's line; the SDK re-taxes it and re-totals the invoice. */
+export const updateInvoiceLine = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	lineId: string,
+	patch: unknown,
+): Promise<InvoiceLine> => {
+	requireInvoiceId(invoiceId);
+	requireLineId(lineId);
+	const parsed = invoiceLineUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	await requireLineOnInvoice(api, invoiceId, lineId);
+
+	try {
+		return toInvoiceLine(
+			invoiceLineFrom(
+				await api.invoiceItems.update({
+					params: { id: lineId },
+					body: parsed.data,
+				}),
+			),
+		);
+	} catch (error) {
+		throw toInvoiceDomainError(error);
+	}
+};
+
+/** Remove a draft's line; the SDK re-totals the invoice. */
+export const deleteInvoiceLine = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+	lineId: string,
+): Promise<InvoiceLineDeleted> => {
+	requireInvoiceId(invoiceId);
+	requireLineId(lineId);
+	await requireLineOnInvoice(api, invoiceId, lineId);
+
+	try {
+		return deletedFrom(
+			await api.invoiceItems.delete({ params: { id: lineId } }),
+			"invoice line",
+		);
+	} catch (error) {
+		throw toInvoiceDomainError(error);
 	}
 };
