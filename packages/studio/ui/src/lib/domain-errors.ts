@@ -137,3 +137,17 @@ export const explainDomainError = (error: Error): LaneCopy => {
 	}
 	return { title: "Something went wrong", body: error.message };
 };
+
+/**
+ * An invoice write refused because the invoice moved on under the page: the
+ * API or another tab finalized, voided or edited it first. The page reloads
+ * the invoice rather than keep a form that can only fail again.
+ */
+const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	invoice_not_draft: true,
+	invoice_status_changed: true,
+	unknown_invoice_line: true,
+};
+
+export const isStaleInvoiceWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_INVOICE_CODES[error.code] === true;
