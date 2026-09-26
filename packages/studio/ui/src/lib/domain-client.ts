@@ -18,6 +18,7 @@ import {
 	encodeDeliveryListQuery,
 	encodeDiscountListQuery,
 	encodeEventListQuery,
+	encodeInvoiceListQuery,
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
@@ -25,6 +26,11 @@ import {
 	encodeWebhookEndpointListQuery,
 	eventDetailSchema,
 	eventListSchema,
+	invoiceDetailSchema,
+	invoiceLineDeletedSchema,
+	invoiceLineSchema,
+	invoiceListSchema,
+	invoiceSummarySchema,
 	meterListSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
@@ -66,6 +72,16 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	InvoiceCreateInputDraft,
+	InvoiceDetail,
+	InvoiceLine,
+	InvoiceLineCreateInputDraft,
+	InvoiceLineDeleted,
+	InvoiceLineUpdateInput,
+	InvoiceList,
+	InvoiceListQueryInput,
+	InvoiceSummary,
+	InvoiceUpdateInput,
 	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
@@ -239,6 +255,46 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<DiscountSummary>;
 	deleteDiscount(id: string, signal?: AbortSignal): Promise<DiscountDeleted>;
+	listInvoices(
+		query: InvoiceListQueryInput,
+		signal?: AbortSignal,
+	): Promise<InvoiceList>;
+	getInvoice(id: string, signal?: AbortSignal): Promise<InvoiceDetail>;
+	/** Always a draft with no lines: lines are added one at a time. */
+	createInvoice(
+		input: InvoiceCreateInputDraft,
+		signal?: AbortSignal,
+	): Promise<InvoiceSummary>;
+	updateInvoice(
+		id: string,
+		patch: InvoiceUpdateInput,
+		signal?: AbortSignal,
+	): Promise<InvoiceSummary>;
+	finalizeInvoice(id: string, signal?: AbortSignal): Promise<InvoiceSummary>;
+	/** Final: a voided invoice can't be reopened. */
+	voidInvoice(id: string, signal?: AbortSignal): Promise<InvoiceSummary>;
+	/** Final, and only from Open. */
+	markInvoiceUncollectible(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<InvoiceSummary>;
+	/** The SDK recalculates the invoice's totals in the same write. */
+	createInvoiceLine(
+		invoiceId: string,
+		input: InvoiceLineCreateInputDraft,
+		signal?: AbortSignal,
+	): Promise<InvoiceLine>;
+	updateInvoiceLine(
+		invoiceId: string,
+		lineId: string,
+		patch: InvoiceLineUpdateInput,
+		signal?: AbortSignal,
+	): Promise<InvoiceLine>;
+	deleteInvoiceLine(
+		invoiceId: string,
+		lineId: string,
+		signal?: AbortSignal,
+	): Promise<InvoiceLineDeleted>;
 };
 
 export const createDomainClient = (
@@ -339,6 +395,11 @@ export const createDomainClient = (
 		}
 		return parsed.data;
 	};
+
+	const invoicePath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/invoices/${encodeURIComponent(id)}`;
+	const linePath = (invoiceId: string, lineId: string): string =>
+		`${invoicePath(invoiceId)}/lines/${encodeURIComponent(lineId)}`;
 
 	return {
 		id: client.id,
@@ -575,5 +636,56 @@ export const createDomainClient = (
 				signal,
 				{ method: "DELETE" },
 			),
+		listInvoices: (query, signal) => {
+			const encoded = encodeInvoiceListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/invoices${encoded === "" ? "" : `?${encoded}`}`,
+				invoiceListSchema,
+				signal,
+			);
+		},
+		getInvoice: (id, signal) =>
+			request(invoicePath(id), invoiceDetailSchema, signal),
+		createInvoice: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/invoices`, invoiceSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateInvoice: (id, patch, signal) =>
+			request(invoicePath(id), invoiceSummarySchema, signal, {
+				method: "PUT",
+				body: patch,
+			}),
+		// Action paths without a body, as the products' archive: the lane
+		// journals each under the op the reader meant.
+		finalizeInvoice: (id, signal) =>
+			request(`${invoicePath(id)}/finalize`, invoiceSummarySchema, signal, {
+				method: "POST",
+			}),
+		voidInvoice: (id, signal) =>
+			request(`${invoicePath(id)}/void`, invoiceSummarySchema, signal, {
+				method: "POST",
+			}),
+		markInvoiceUncollectible: (id, signal) =>
+			request(
+				`${invoicePath(id)}/mark_uncollectible`,
+				invoiceSummarySchema,
+				signal,
+				{ method: "POST" },
+			),
+		createInvoiceLine: (invoiceId, input, signal) =>
+			request(`${invoicePath(invoiceId)}/lines`, invoiceLineSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateInvoiceLine: (invoiceId, lineId, patch, signal) =>
+			request(linePath(invoiceId, lineId), invoiceLineSchema, signal, {
+				method: "PUT",
+				body: patch,
+			}),
+		deleteInvoiceLine: (invoiceId, lineId, signal) =>
+			request(linePath(invoiceId, lineId), invoiceLineDeletedSchema, signal, {
+				method: "DELETE",
+			}),
 	};
 };
