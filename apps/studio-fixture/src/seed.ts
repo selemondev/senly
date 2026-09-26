@@ -1150,8 +1150,9 @@ type SeededInvoiceLine = {
 
 /**
  * A priced line bills its price's unit amount and takes its product's VAT by
- * the SDK's rule, `floor((amount - discount_amount) * tax / 100)`
- * (`internal-adapter.ts:3962-3967`); a free-text line has no VAT.
+ * the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as
+ * `lineTaxAmount` in the internal adapter's subscription invoice creation
+ * computes it; a free-text line has no VAT.
  */
 const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
 	if ("description" in spec) {
