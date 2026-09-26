@@ -373,6 +373,125 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		expect((await totalsOf(invoice.id)).total).toBe(0);
 	});
 
+	// No API sets discount_amount, and metered lines store an amount that is
+	// not quantity × unit_amount, so these rows are shaped in SQL.
+	const storeLineMoney = (
+		lineId: string,
+		money: { amount?: number; discount_amount?: number; tax_amount?: number },
+	) =>
+		kit.pool.query(
+			`update invoice_line_items
+			 set amount = coalesce($2, amount),
+			     discount_amount = coalesce($3, discount_amount),
+			     tax_amount = coalesce($4, tax_amount)
+			 where id = $1`,
+			[
+				lineId.replace(/^il_/, ""),
+				money.amount ?? null,
+				money.discount_amount ?? null,
+				money.tax_amount ?? null,
+			],
+		);
+
+	test("never taxes a discounted line below zero when it is repriced under its discount", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		await createLine({
+			invoice_id: invoice.id,
+			description: "Setup fee",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		// (1_000 − 300) × 16 / 100 = 112
+		await storeLineMoney(line.id, { discount_amount: 300, tax_amount: 112 });
+
+		const repriced = await updateLine(line.id, { unit_amount: 200 });
+
+		expect(repriced).toMatchObject({
+			amount: 200,
+			discount_amount: 300,
+			tax_amount: 0,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 1_200,
+			tax: 0,
+			discount: 300,
+			total: 900,
+			amount_due: 900,
+		});
+	});
+
+	test("rejects an update to a price that does not exist and leaves the line and totals alone", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		const before = await totalsOf(invoice.id);
+
+		const error = await expectApiError(() =>
+			updateLine(line.id, {
+				price_id: `price_${crypto.randomUUID()}`,
+				quantity: 3,
+			}),
+		);
+
+		expect(error.errorCode).toBe("PRICE_NOT_FOUND");
+		expect(Number(error.statusCode)).toBe(404);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(line.id),
+		).toMatchObject({
+			price_id: price.id,
+			quantity: 1,
+			amount: 1_000,
+			tax_amount: 160,
+		});
+		expect(await totalsOf(invoice.id)).toEqual(before);
+	});
+
+	test("keeps a line's money when only its description changes", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 100);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "API calls",
+			quantity: 5,
+			unit_amount: 100,
+		});
+		// A metered line stores amount 0 whatever its quantity.
+		await storeLineMoney(line.id, { amount: 0, tax_amount: 0 });
+
+		const renamed = await updateLine(line.id, {
+			description: "API calls, September",
+		});
+
+		expect(renamed).toMatchObject({
+			description: "API calls, September",
+			quantity: 5,
+			amount: 0,
+			tax_amount: 0,
+		});
+		expect(await totalsOf(invoice.id)).toEqual({
+			subtotal: 0,
+			tax: 0,
+			discount: 0,
+			total: 0,
+			amount_due: 0,
+		});
+	});
+
 	test("update turns days_until_due into a due date counted from creation", async () => {
 		const DAY = 24 * 60 * 60;
 		const sendInvoice = await seedDraft({
