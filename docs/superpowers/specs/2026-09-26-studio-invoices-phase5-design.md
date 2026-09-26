@@ -194,3 +194,40 @@ One PR per unit to `dev`, each merged after green CI:
 A, B and C run in parallel against this contract; C's write tests need A
 merged first. D follows C. Each PR updates an As-built block here and the
 parent spec's roadmap note.
+
+## As built
+
+### A. SDK
+
+Shipped as designed in `packages/senly`:
+
+- Every line write runs in one transaction that locks its invoice row with
+  an `updated_at` bump, checks `DRAFT`, writes the line and re-sums the
+  invoice from all its lines (`lockDraftInvoice`, `recalculateInvoiceTotals`
+  in `src/db/adapters/internal-adapter.ts`). The sum walks the lines in
+  batches of 100, because `findMany` caps unbounded reads at 100 rows.
+- Line VAT is `floor(max(amount − discount_amount, 0) × tax / 100)`,
+  multiplied before dividing so integer rates stay exact. A line repriced
+  below its discount gets 0 VAT, never a negative amount. A line without a
+  price gets 0. VAT is recomputed on create, and on update only when the
+  line's quantity, unit amount or price changes, so a description-only
+  update keeps a metered line's stored amount and VAT. An unknown
+  `price_id` on create or update answers `PRICE_NOT_FOUND` (404) and writes
+  nothing.
+- Line create, update and delete write an `invoice_item.created`,
+  `invoice_item.updated` or `invoice_item.deleted` event row and a
+  `CREATE`, `UPDATE` or `DELETE` audit row (`actor_type` `API`) in the same
+  transaction as the line (`atomicStateChange`), then emit the matching
+  runtime event after commit. Events and audit rows use `object_type`
+  `invoice_item`, with the line's bare number as `object_id`.
+- `invoice_item.updated` carries `previous_attributes` diffed from the
+  stored line, so it also lists the recalculated `amount` and `tax_amount`.
+  The `invoice_item.deleted` payload is
+  `{ id, object: "invoice_item", deleted: true }`.
+- `update` turns `days_until_due` into `due_date = created_at + days`, for
+  `SEND_INVOICE` only. A `collection_method` in the same request wins over
+  the stored one.
+
+Known gap, not changed here: `PUT /invoices/:id` with only `days_until_due`
+on a `CHARGE_AUTOMATICALLY` invoice has nothing to write and still answers
+500 `No values to set`.
