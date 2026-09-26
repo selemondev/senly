@@ -505,6 +505,83 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		});
 	});
 
+	test("refuses to reprice a discounted line below its discount and leaves the line and totals alone", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Plan",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		// A subscription draft line: (1_000 − 500) × 16 / 100 = 80
+		await storeLineMoney(line.id, { discount_amount: 500, tax_amount: 80 });
+		await updateLine(line.id, { description: "Plan, September" });
+		const before = await totalsOf(invoice.id);
+		expect(before).toEqual({
+			subtotal: 1_000,
+			tax: 80,
+			discount: 500,
+			total: 580,
+			amount_due: 580,
+		});
+
+		const error = await expectApiError(() =>
+			updateLine(line.id, { unit_amount: 400 }),
+		);
+
+		expect(error.errorCode).toBe("INVOICE_TOTAL_NEGATIVE");
+		expect(Number(error.statusCode)).toBe(400);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(line.id),
+		).toMatchObject({
+			unit_amount: 1_000,
+			amount: 1_000,
+			discount_amount: 500,
+			tax_amount: 80,
+		});
+		expect(await totalsOf(invoice.id)).toEqual(before);
+	});
+
+	test("refuses to delete the line that keeps a credit line's invoice above zero", async () => {
+		const invoice = await seedDraft();
+		const charge = await createLine({
+			invoice_id: invoice.id,
+			description: "Plan",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		const credit = await createLine({
+			invoice_id: invoice.id,
+			description: "Proration credit",
+			quantity: 1,
+			unit_amount: 1,
+		});
+		await storeLineMoney(credit.id, { amount: -300 });
+		await updateLine(credit.id, { description: "Proration credit, September" });
+		const before = await totalsOf(invoice.id);
+		expect(before).toMatchObject({
+			subtotal: 700,
+			total: 700,
+			amount_due: 700,
+		});
+
+		const error = await expectApiError(() => deleteLine(charge.id));
+
+		expect(error.errorCode).toBe("INVOICE_TOTAL_NEGATIVE");
+		expect(Number(error.statusCode)).toBe(400);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(charge.id),
+		).toMatchObject({ amount: 1_000 });
+		expect(await totalsOf(invoice.id)).toEqual(before);
+		const { rows } = await kit.pool.query(
+			"select 1 from events where type = 'invoice_item.deleted' and object_id = $1",
+			[stripPrefix(charge.id)],
+		);
+		expect(rows).toEqual([]);
+	});
+
 	test("update turns days_until_due into a due date counted from creation", async () => {
 		const DAY = 24 * 60 * 60;
 		const sendInvoice = await seedDraft({
