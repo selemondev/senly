@@ -8,9 +8,11 @@ import {
 	deleteInvoiceItem,
 	updateInvoiceItem,
 } from "@/core/api/routes/invoice-items/index";
+import { updateInvoice } from "@/core/api/routes/invoices/index";
 import type {
 	InvoiceItemDeleteResponse,
 	InvoiceItemsResponse,
+	InvoiceResponse,
 } from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -369,5 +371,39 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			await kit.internalAdapter.findInvoiceItemsByInvoice(invoice.id),
 		).toEqual([]);
 		expect((await totalsOf(invoice.id)).total).toBe(0);
+	});
+
+	test("update turns days_until_due into a due date counted from creation", async () => {
+		const DAY = 24 * 60 * 60;
+		const sendInvoice = await seedDraft({
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 30,
+		});
+
+		const shortened = await invoke<InvoiceResponse>(
+			updateInvoice(rateLimiters),
+			{
+				method: "PUT",
+				params: { id: sendInvoice.id },
+				body: { days_until_due: 7 },
+			},
+		);
+		expect(shortened.due_date).toBe(sendInvoice.created_at + 7 * DAY);
+
+		const autoInvoice = await seedDraft();
+		expect(autoInvoice.due_date).toBeNull();
+		const switched = await invoke<InvoiceResponse>(
+			updateInvoice(rateLimiters),
+			{
+				method: "PUT",
+				params: { id: autoInvoice.id },
+				body: {
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 14,
+				},
+			},
+		);
+		expect(switched.collection_method).toBe(CollectionMethod.SEND_INVOICE);
+		expect(switched.due_date).toBe(autoInvoice.created_at + 14 * DAY);
 	});
 });
