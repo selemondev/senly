@@ -3,7 +3,7 @@
  * where `daysUntilDue` comes from when the SDK stores only a due date, the
  * seconds-to-ISO edge, and which lane code each SDK refusal becomes.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toInvoiceDomainError } from "../src/lanes/domain/errors";
 import {
@@ -34,12 +34,12 @@ const draft: SdkInvoice = {
 	subscription_id: null,
 	collection_method: "SEND_INVOICE",
 	currency: "KES",
-	subtotal: 0,
-	tax: 0,
-	discount: 0,
-	total: 0,
-	amount_paid: 0,
-	amount_due: 0,
+	subtotal: 10_000,
+	tax: 1_520,
+	discount: 500,
+	total: 11_020,
+	amount_paid: 3_000,
+	amount_due: 8_020,
 	description: null,
 	period: { start: null, end: null },
 	due_date: CREATED + 14 * DAY,
@@ -60,6 +60,10 @@ const refusal = (
 		name: "ENDPOINT_ERROR",
 		cause: Object.assign(new Error(message), { statusCode, errorCode }),
 	});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 describe("customerDisplayName", () => {
 	it("prefers the name, then the email's local part, then the phone", () => {
@@ -92,24 +96,27 @@ describe("toInvoiceFull", () => {
 	it("reads a send-invoice draft's days until due back from its due date", () => {
 		expect(toInvoiceFull(draft, "Ada Lovelace")).toMatchObject({
 			customerName: "Ada Lovelace",
+			subtotal: 10_000,
+			tax: 1_520,
+			discount: 500,
+			total: 11_020,
+			amountPaid: 3_000,
+			amountDue: 8_020,
 			daysUntilDue: 14,
 			dueDate: "2023-11-28T22:13:20.000Z",
 			createdAt: "2023-11-14T22:13:20.000Z",
 		});
 	});
 
-	it("answers null once finalize may have moved the date, and without one", () => {
+	it("answers null days until due for anything but a send-invoice draft with a date", () => {
+		const daysUntilDue = (invoice: SdkInvoice) =>
+			toInvoiceFull(invoice, null).daysUntilDue;
 		expect(
-			toInvoiceFull(
-				{ ...draft, status: "OPEN", finalized_at: CREATED + DAY },
-				null,
-			).daysUntilDue,
+			daysUntilDue({ ...draft, collection_method: "CHARGE_AUTOMATICALLY" }),
 		).toBeNull();
+		expect(daysUntilDue({ ...draft, due_date: null })).toBeNull();
 		expect(
-			toInvoiceFull(
-				{ ...draft, collection_method: "CHARGE_AUTOMATICALLY", due_date: null },
-				null,
-			).daysUntilDue,
+			daysUntilDue({ ...draft, status: "OPEN", finalized_at: CREATED + DAY }),
 		).toBeNull();
 	});
 
@@ -142,8 +149,8 @@ describe("toInvoiceFull", () => {
 				quantity: 2,
 				unit_amount: 2_500,
 				amount: 5_000,
-				discount_amount: 0,
-				tax_amount: 0,
+				discount_amount: 250,
+				tax_amount: 760,
 				invoice_period_start: CREATED,
 				invoice_period_end: null,
 				created_at: CREATED,
@@ -154,8 +161,8 @@ describe("toInvoiceFull", () => {
 			quantity: 2,
 			unitAmount: 2_500,
 			amount: 5_000,
-			taxAmount: 0,
-			discountAmount: 0,
+			taxAmount: 760,
+			discountAmount: 250,
 			priceId: null,
 			periodStart: "2023-11-14T22:13:20.000Z",
 			periodEnd: null,
@@ -204,8 +211,10 @@ describe("toInvoiceDomainError", () => {
 				refusal(404, "CUSTOMER_NOT_FOUND", "No customer found with id: 'x'"),
 			).code,
 		).toBe("unknown_customer");
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		expect(toInvoiceDomainError(new Error("connection reset")).code).toBe(
 			"write_failed",
 		);
+		expect(log).toHaveBeenCalledWith("studio domain lane: connection reset");
 	});
 });
