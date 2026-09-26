@@ -26,6 +26,13 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_product: 404,
 	unknown_price: 404,
 	unknown_discount: 404,
+	unknown_invoice: 404,
+	unknown_invoice_line: 404,
+	// The invoice moved on under the caller: a conflict with its current
+	// state, not a verdict on the payload.
+	invoice_not_draft: 409,
+	invoice_status_changed: 409,
+	invoice_has_no_lines: 400,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
