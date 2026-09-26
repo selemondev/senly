@@ -90,8 +90,10 @@ each item write; `days_until_due` persisted by update.
 zod schemas, inferred types, per-list encode/decode helpers.
 
 Ops: `invoices.list`, `invoices.get`, `invoices.create`, `invoices.update`,
-`invoices.finalize`, `invoices.void`, `invoices.markUncollectible`,
-`invoices.lines.create`, `invoices.lines.update`, `invoices.lines.delete`.
+`invoices.finalize`, `invoices.void`, `invoices.mark_uncollectible`,
+`invoice_lines.create`, `invoice_lines.update`, `invoice_lines.delete`
+(snake_case two-part names, as `payment_intents.list` and
+`webhook_deliveries.retry` are).
 
 - **List:** `{ data, hasMore }`, limit default 25, max 100, mutually
   exclusive cursors, newest first (the adapter's only order). Filters are
