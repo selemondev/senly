@@ -16,6 +16,7 @@ import {
 	discountStateFrom,
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	eventIdSchema,
+	invoiceIdSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
@@ -50,8 +51,11 @@ import type {
 	EventListQuery,
 	EventSummary,
 	InvoiceCollectionMethod,
+	InvoiceDetail,
 	InvoiceFull,
 	InvoiceLine,
+	InvoiceList,
+	InvoiceListQuery,
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
@@ -418,6 +422,13 @@ export type SdkInvoiceLine = {
 /** A cursor page as every SDK list method returns it. */
 type SdkList<T> = { data: T[]; has_more: boolean };
 
+/** The filters the SDK's `listInvoices` accepts, all as public ids. */
+export type InvoiceFilter = {
+	customer_id?: string;
+	subscription_id?: string;
+	status?: string;
+};
+
 /**
  * The customer filter the SDK's `listCustomers` accepts. The lane sends none
  * of them: the explorer's one search term is a substring across four columns,
@@ -577,7 +588,7 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: CustomerOwnedFilter,
+			where?: InvoiceFilter,
 		): Promise<SdkList<SdkInvoice>>;
 		findPaymentIntentById(
 			intentId: string,
@@ -676,6 +687,12 @@ export type DomainContext = {
 			endingBefore?: string,
 			where?: { discount_id?: string },
 		): Promise<SdkList<SdkDiscountRedemption>>;
+		findInvoiceById(invoiceId: string): Promise<SdkInvoice | null>;
+		findInvoiceByNumber(number: string): Promise<SdkInvoice | null>;
+		findInvoiceItemsByInvoice(invoiceId: string): Promise<SdkInvoiceLine[]>;
+		findPaymentIntentsByInvoice(
+			invoiceId: string,
+		): Promise<SdkPaymentIntentFull[]>;
 	};
 };
 
@@ -2379,5 +2396,149 @@ export const readDiscountDetail = async (
 		targets,
 		redemptions: redemptions.data.map(toDiscountRedemption),
 		events: events.data.map(toEventSummary),
+	};
+};
+
+/** The SDK's invoice prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const INVOICE_ID_PREFIX = "in_";
+
+/** A line's row number: `il_<n>` counts up from the first line added. */
+const lineNumber = (lineId: string): number =>
+	Number(lineId.slice("il_".length));
+
+/** Public ids match whatever case the caller typed the uuid in. */
+const sameId = (stored: string | null, wanted: string): boolean =>
+	stored !== null && stored.toLowerCase() === wanted.toLowerCase();
+
+/** The customer's display name, or null when the row is gone. */
+export const readCustomerName = async (
+	ctx: DomainContext,
+	customerId: string,
+): Promise<string | null> => {
+	const customer = await ctx.internalAdapter.findCustomerById(customerId);
+	return customer === null ? null : customerDisplayName(customer);
+};
+
+/** A page of invoices with their customers named: one customer read a page. */
+const toInvoiceSummaries = async (
+	ctx: DomainContext,
+	invoices: SdkInvoice[],
+): Promise<InvoiceSummary[]> => {
+	const customerIds = [
+		...new Set(invoices.map((invoice) => invoice.customer_id)),
+	];
+	const customers =
+		customerIds.length === 0
+			? []
+			: await ctx.internalAdapter.findCustomersByIds(
+					customerIds.map((id) => id.slice(CUSTOMER_ID_PREFIX.length)),
+				);
+	const names = new Map(
+		customers.map((customer) => [customer.id, customerDisplayName(customer)]),
+	);
+	return invoices.map((invoice) =>
+		toInvoiceSummary(invoice, names.get(invoice.customer_id) ?? null),
+	);
+};
+
+/**
+ * The number search: one exact lookup, so at most one row and never a next
+ * page. The list's other filters still apply to that row, so a number under
+ * a filter it does not match is a miss like any other.
+ */
+const readInvoiceByNumber = async (
+	ctx: DomainContext,
+	query: InvoiceListQuery,
+	number: string,
+): Promise<InvoiceList> => {
+	const invoice = await ctx.internalAdapter.findInvoiceByNumber(number);
+	const matches =
+		invoice !== null &&
+		(query.status === undefined || invoice.status === query.status) &&
+		(query.customer === undefined ||
+			sameId(invoice.customer_id, query.customer)) &&
+		(query.subscription === undefined ||
+			sameId(invoice.subscription_id, query.subscription));
+	return {
+		data: matches ? await toInvoiceSummaries(ctx, [invoice]) : [],
+		hasMore: false,
+	};
+};
+
+/** One page of invoices, filtered and cursor-walked by the SDK. */
+export const readInvoices = async (
+	ctx: DomainContext,
+	query: InvoiceListQuery,
+): Promise<InvoiceList> => {
+	if (query.number !== undefined) {
+		return readInvoiceByNumber(ctx, query, query.number);
+	}
+
+	const where: InvoiceFilter = {};
+	if (query.status !== undefined) where.status = query.status;
+	if (query.customer !== undefined) where.customer_id = query.customer;
+	if (query.subscription !== undefined) {
+		where.subscription_id = query.subscription;
+	}
+
+	const page = await ctx.internalAdapter.listInvoices(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: await toInvoiceSummaries(ctx, page.data),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One invoice with every line, its newest payment intents and its timeline.
+ * Lines come from the item finder, not the invoice's embedded `lines`, which
+ * carry no VAT or discount.
+ */
+export const readInvoiceDetail = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceDetail> => {
+	if (!invoiceIdSchema.safeParse(invoiceId).success) {
+		throw new StudioDomainError(
+			"unknown_invoice",
+			`"${invoiceId}" is not an invoice id.`,
+		);
+	}
+
+	const physicalId = invoiceId.slice(INVOICE_ID_PREFIX.length);
+	const invoice = await ctx.internalAdapter.findInvoiceById(physicalId);
+	if (invoice === null) {
+		throw new StudioDomainError(
+			"unknown_invoice",
+			`no invoice "${invoiceId}" on this instance.`,
+		);
+	}
+
+	const [customerName, lines, intents, events] = await Promise.all([
+		readCustomerName(ctx, invoice.customer_id),
+		ctx.internalAdapter.findInvoiceItemsByInvoice(physicalId),
+		ctx.internalAdapter.findPaymentIntentsByInvoice(physicalId),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "invoice",
+			object_id: physicalId,
+		}),
+	]);
+
+	return {
+		invoice: toInvoiceFull(invoice, customerName),
+		// The finder answers in no stated order.
+		lines: [...lines]
+			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
+			.map(toInvoiceLine),
+		paymentIntents: [...intents]
+			.sort((a, b) => b.created_at - a.created_at)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toPaymentIntentSummary),
+		timeline: events.data.map(toEventSummary),
 	};
 };
