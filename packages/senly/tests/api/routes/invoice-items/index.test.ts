@@ -44,7 +44,8 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 		// Item writes run inside atomicStateChange; this runs the callback with no
 		// real transaction and answers its event and audit writes.
 		adapter: {
-			transaction: async (run: (trx: unknown) => unknown) => run({}),
+			transaction: async <R>(run: (trx: Record<string, never>) => Promise<R>) =>
+				run({}),
 		},
 		internalAdapter: {
 			createEvent: async (input: { type: string; api_version: string }) => ({
@@ -92,6 +93,10 @@ describe("invoice item routes", () => {
 			findInvoiceItemById: async (id) => {
 				expect(id).toBe("il_123");
 				return result as never;
+			},
+			lockInvoiceItem: async (id) => {
+				expect(id).toBe("il_123");
+				return result;
 			},
 			updateInvoiceItem: async (id, input) => {
 				updateId = id;
