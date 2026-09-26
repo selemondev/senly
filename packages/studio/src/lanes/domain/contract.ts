@@ -14,6 +14,10 @@ import {
 	customerUpdateSchema,
 	discountCreateRequestSchema,
 	discountUpdateRequestSchema,
+	invoiceCreateRequestSchema,
+	invoiceItemCreateSchema,
+	invoiceItemUpdateSchema,
+	invoiceUpdateRequestSchema,
 	priceCreateSchema,
 	priceTierCreateRequestSchema,
 	priceUpdateSchema,
@@ -54,9 +58,14 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
  * - `unknown_<resource>`: no such payment intent, transaction, event,
- *   webhook endpoint, webhook delivery, product, price or discount. A
- *   malformed id is the same verdict — a bad id is not that resource — so
- *   neither is distinguished from a row that is merely missing.
+ *   webhook endpoint, webhook delivery, product, price, discount, invoice or
+ *   invoice line. A malformed id is the same verdict — a bad id is not that
+ *   resource — so neither is distinguished from a row that is merely missing.
+ * - `invoice_not_draft`: the write edits a draft, and the invoice has left
+ *   DRAFT.
+ * - `invoice_has_no_lines`: a draft cannot be finalized without a line.
+ * - `invoice_status_changed`: the invoice's status no longer allows the
+ *   action, because someone moved it first.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -79,6 +88,11 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_product",
 	"unknown_price",
 	"unknown_discount",
+	"unknown_invoice",
+	"unknown_invoice_line",
+	"invoice_not_draft",
+	"invoice_has_no_lines",
+	"invoice_status_changed",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1705,6 +1719,238 @@ export const discountDeletedSchema = z.object({
 });
 export type DiscountDeleted = z.infer<typeof discountDeletedSchema>;
 
+// Invoices: drafts written through the SDK, statuses moved by its machine.
+
+/** An invoice's public id, {@link customerIdSchema}'s verdict for `in_`. */
+export const invoiceIdSchema = z
+	.string()
+	.regex(
+		/^in_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected an invoice id of the form in_<uuid>",
+	);
+
+/** A line's public id: the SDK's bigint row id behind `il_`, not a uuid. */
+export const invoiceLineIdSchema = z
+	.string()
+	.regex(
+		/^il_[1-9]\d*$/,
+		"Expected an invoice line id of the form il_<number>",
+	);
+
+/** A subscription's public id, {@link customerIdSchema}'s verdict for `sub_`. */
+export const subscriptionIdSchema = z
+	.string()
+	.regex(
+		/^sub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a subscription id of the form sub_<uuid>",
+	);
+
+/** `InvoiceStatus` in `@senly/shared`. */
+export const invoiceStatusSchema = z.enum([
+	"DRAFT",
+	"OPEN",
+	"PAID",
+	"VOID",
+	"UNCOLLECTIBLE",
+]);
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
+
+/** `CollectionMethod` in `@senly/shared`. */
+export const invoiceCollectionMethodSchema = z.enum([
+	"CHARGE_AUTOMATICALLY",
+	"SEND_INVOICE",
+]);
+export type InvoiceCollectionMethod = z.infer<
+	typeof invoiceCollectionMethodSchema
+>;
+
+/**
+ * An invoice as every invoice row shows it. `customerName` is read from the
+ * customer row, never the invoice's snapshot columns, which api-created
+ * invoices leave empty; null when the row is gone or names nobody.
+ */
+export const invoiceSummarySchema = z.object({
+	id: z.string(),
+	number: z.string(),
+	status: invoiceStatusSchema,
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	collectionMethod: invoiceCollectionMethodSchema,
+	currency: z.string(),
+	total: z.number().int(),
+	amountDue: z.number().int(),
+	dueDate: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
+
+/** What `GET …/invoices` answers. */
+export const invoiceListSchema = z.object({
+	data: z.array(invoiceSummarySchema),
+	hasMore: z.boolean(),
+});
+export type InvoiceList = z.infer<typeof invoiceListSchema>;
+
+/** One line of an invoice, in the invoice's currency. */
+export const invoiceLineSchema = z.object({
+	id: z.string(),
+	description: z.string(),
+	quantity: z.number().int(),
+	unitAmount: z.number().int(),
+	amount: z.number().int(),
+	taxAmount: z.number().int(),
+	discountAmount: z.number().int(),
+	priceId: z.string().nullable(),
+	periodStart: z.string().nullable(),
+	periodEnd: z.string().nullable(),
+});
+export type InvoiceLine = z.infer<typeof invoiceLineSchema>;
+
+/**
+ * An invoice as the detail route answers it. `daysUntilDue` is a draft's
+ * send-invoice setting; the SDK keeps only the due date it produced, so the
+ * lane reads the setting back from it and answers null once finalize may
+ * have moved that date.
+ */
+export const invoiceFullSchema = invoiceSummarySchema.extend({
+	description: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	subtotal: z.number().int(),
+	tax: z.number().int(),
+	discount: z.number().int(),
+	amountPaid: z.number().int(),
+	daysUntilDue: z.number().int().nullable(),
+	periodStart: z.string().nullable(),
+	periodEnd: z.string().nullable(),
+	finalizedAt: z.string().nullable(),
+	paidAt: z.string().nullable(),
+	voidedAt: z.string().nullable(),
+	markedUncollectibleAt: z.string().nullable(),
+});
+export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
+
+/**
+ * What `GET …/invoices/<id>` answers: the invoice, every line in the order
+ * it was added, and its newest payment intents and events, each capped at
+ * {@link DETAIL_RELATED_LIMIT}.
+ */
+export const invoiceDetailSchema = z.object({
+	invoice: invoiceFullSchema,
+	lines: z.array(invoiceLineSchema),
+	paymentIntents: z.array(paymentIntentSummarySchema),
+	timeline: z.array(eventSummarySchema),
+});
+export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
+
+/**
+ * The invoices list's query: the SDK list's three filters plus an exact
+ * number. Numbers are `INV-` and upper-case hex, so case is folded.
+ */
+export const invoiceListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: invoiceIdSchema.optional(),
+		endingBefore: invoiceIdSchema.optional(),
+		status: invoiceStatusSchema.optional(),
+		customer: customerIdSchema.optional(),
+		subscription: subscriptionIdSchema.optional(),
+		number: z.string().trim().toUpperCase().min(1).max(20).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type InvoiceListQueryInput = z.input<typeof invoiceListQuerySchema>;
+
+/** Serialize an invoices list query into the query string it accepts. */
+export const encodeInvoiceListQuery = (
+	query: InvoiceListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.subscription !== undefined) {
+		params.set("subscription", query.subscription);
+	}
+	if (query.number !== undefined) params.set("number", query.number);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeInvoiceListQuery}. */
+export const decodeInvoiceListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<InvoiceListQuery> => {
+	const limit = params.get("limit");
+	return invoiceListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		status: params.get("status") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		subscription: params.get("subscription") ?? undefined,
+		number: params.get("number") ?? undefined,
+	});
+};
+
+/**
+ * What an invoice form may send: the SDK's own request schemas, aliased for
+ * {@link customerUpdateInputSchema}'s reason.
+ */
+export const invoiceCreateInputSchema = invoiceCreateRequestSchema;
+/** The parsed create the lane runs: the SDK's defaults filled in. */
+export type InvoiceCreateInput = z.infer<typeof invoiceCreateInputSchema>;
+/** What a form supplies: the defaulted fields optional. */
+export type InvoiceCreateInputDraft = z.input<typeof invoiceCreateInputSchema>;
+
+export const invoiceUpdateInputSchema = invoiceUpdateRequestSchema;
+export type InvoiceUpdateInput = z.infer<typeof invoiceUpdateInputSchema>;
+
+// zod refuses `.omit()` on a refined object, so the shape is rebuilt without
+// `invoice_id`. The SDK's period refinement still runs: the item route
+// validates the full request the lane sends.
+const { invoice_id: _invoiceId, ...invoiceLineCreateShape } =
+	invoiceItemCreateSchema.shape;
+
+/** A line create without its invoice: the lane fills that in from the path. */
+export const invoiceLineCreateInputSchema = z.object(invoiceLineCreateShape);
+export type InvoiceLineCreateInput = z.infer<
+	typeof invoiceLineCreateInputSchema
+>;
+export type InvoiceLineCreateInputDraft = z.input<
+	typeof invoiceLineCreateInputSchema
+>;
+
+export const invoiceLineUpdateInputSchema = invoiceItemUpdateSchema;
+export type InvoiceLineUpdateInput = z.infer<
+	typeof invoiceLineUpdateInputSchema
+>;
+
+/** What a line delete answers, trimmed as {@link customerDeletedSchema}. */
+export const invoiceLineDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -1745,5 +1991,15 @@ export const domainOpSchema = z.enum([
 	"discounts.create",
 	"discounts.update",
 	"discounts.delete",
+	"invoices.list",
+	"invoices.get",
+	"invoices.create",
+	"invoices.update",
+	"invoices.finalize",
+	"invoices.void",
+	"invoices.mark_uncollectible",
+	"invoice_lines.create",
+	"invoice_lines.update",
+	"invoice_lines.delete",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;
