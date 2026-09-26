@@ -423,7 +423,7 @@ type EventDataMap = {
 		previous_attributes: UnknownRecord;
 	};
 	[EventsEnum.INVOICE_ITEM_DELETED]: {
-		invoice_item: { id: string; object: "line_item"; deleted: true };
+		invoice_item: { id: string; object: "invoice_item"; deleted: true };
 	};
 
 	[EventsEnum.CHECKOUT_SESSION_CREATED]: {
