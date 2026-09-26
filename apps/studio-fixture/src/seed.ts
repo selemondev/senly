@@ -64,6 +64,7 @@ const PRICE_TIER = 14;
 const DISCOUNT = 15;
 const DISCOUNT_REDEMPTION = 16;
 const DISCOUNT_PRODUCT = 17;
+const INVOICE_LINE = 18;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -79,6 +80,7 @@ const SEEDED_TABLES = [
 	"subscriptions",
 	"payment_intents",
 	"invoices",
+	"invoice_line_items",
 	"discount_redemptions",
 	"transactions",
 	"refunds",
@@ -239,6 +241,10 @@ const PRODUCT_NAMES = [
 	"Enterprise Plan",
 ];
 
+/** Hardware Reader is the one physical good and the only product with VAT. */
+const productTax = (index: number) =>
+	PRODUCT_NAMES[index] === "Hardware Reader" ? 16 : 0;
+
 const seedProducts = async () => {
 	const columns = [
 		"id",
@@ -291,7 +297,7 @@ const seedProducts = async () => {
 				sku: `SKU-${i + 1}`,
 			}),
 			false,
-			physical ? 16 : 0,
+			productTax(i),
 			iso(createdAt),
 			iso(createdAt + 30 * DAY_MS),
 		]);
@@ -1049,6 +1055,139 @@ const INVOICE_STATUSES = [
 	"PAID",
 ];
 
+/** `PRICE_SPECS` indexes the invoice lines bill. */
+const STARTER_MONTHLY = 0;
+const GROWTH_MONTHLY = 2;
+const SCALE_MONTHLY = 4;
+const READER_PRICE = 5;
+const SUPPORT_MONTHLY = 6;
+const USAGE_CREDITS = 7;
+const WORKSHOP_PRICE = 9;
+const ENTERPRISE_MONTHLY = 11;
+
+/** A line billed at a seeded price, or a free-text line with its own amount. */
+type InvoiceLineSpec =
+	| { price: number; quantity: number; discount?: number }
+	| { description: string; quantity: number; unitAmount: number };
+
+/**
+ * Each invoice's lines, indexed like `INVOICE_STATUSES`. Invoices 0-9 bill
+ * their subscription, the rest are manual. Discounts only reach subscription
+ * invoices and sit on untaxed plan lines; Hardware Reader lines carry the VAT.
+ */
+const INVOICE_LINE_SPECS: InvoiceLineSpec[][] = [
+	[{ price: STARTER_MONTHLY, quantity: 1, discount: 20_000 }],
+	[{ price: GROWTH_MONTHLY, quantity: 2 }],
+	[{ price: SCALE_MONTHLY, quantity: 3 }],
+	[
+		{ price: READER_PRICE, quantity: 1 },
+		{
+			description: "Courier delivery, Nairobi",
+			quantity: 1,
+			unitAmount: 35_000,
+		},
+	],
+	[{ price: SUPPORT_MONTHLY, quantity: 1, discount: 20_000 }],
+	[{ price: USAGE_CREDITS, quantity: 1_500 }],
+	[{ price: WORKSHOP_PRICE, quantity: 1 }],
+	[
+		{ price: ENTERPRISE_MONTHLY, quantity: 1 },
+		{ price: SUPPORT_MONTHLY, quantity: 1 },
+	],
+	[
+		{ price: STARTER_MONTHLY, quantity: 1, discount: 20_000 },
+		{ price: USAGE_CREDITS, quantity: 800 },
+	],
+	[{ price: GROWTH_MONTHLY, quantity: 2 }],
+	[
+		{ price: READER_PRICE, quantity: 2 },
+		{
+			description: "Courier delivery, Mombasa",
+			quantity: 1,
+			unitAmount: 60_000,
+		},
+	],
+	[
+		{ price: READER_PRICE, quantity: 1 },
+		{ description: "On-site installation", quantity: 1, unitAmount: 75_000 },
+	],
+	[{ price: READER_PRICE, quantity: 1 }],
+	[
+		{
+			description: "Integration support (hours)",
+			quantity: 6,
+			unitAmount: 45_000,
+		},
+	],
+	[{ price: READER_PRICE, quantity: 3 }],
+	[{ price: WORKSHOP_PRICE, quantity: 1 }],
+	[
+		{ price: READER_PRICE, quantity: 1 },
+		{
+			description: "Courier delivery, Kisumu",
+			quantity: 1,
+			unitAmount: 45_000,
+		},
+	],
+	[
+		{ price: USAGE_CREDITS, quantity: 2_500 },
+		{ price: READER_PRICE, quantity: 1 },
+	],
+	[{ price: READER_PRICE, quantity: 2 }],
+	[{ description: "Card reader repair", quantity: 1, unitAmount: 120_000 }],
+];
+
+type SeededInvoiceLine = {
+	price: number | null;
+	description: string;
+	quantity: number;
+	unitAmount: number;
+	amount: number;
+	discountAmount: number;
+	taxAmount: number;
+	recurring: boolean;
+};
+
+/**
+ * A priced line bills its price's unit amount and takes its product's VAT by
+ * the SDK's rule, `floor((amount - discount_amount) * tax / 100)`
+ * (`internal-adapter.ts:3962-3967`); a free-text line has no VAT.
+ */
+const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
+	if ("description" in spec) {
+		return {
+			price: null,
+			description: spec.description,
+			quantity: spec.quantity,
+			unitAmount: spec.unitAmount,
+			amount: spec.quantity * spec.unitAmount,
+			discountAmount: 0,
+			taxAmount: 0,
+			recurring: false,
+		};
+	}
+	const price = PRICE_SPECS[spec.price];
+	const name = PRODUCT_NAMES[price.product];
+	const amount = spec.quantity * price.amount;
+	const discountAmount = spec.discount ?? 0;
+	return {
+		price: spec.price,
+		// The SDK names subscription lines "Starter Plan (monthly)".
+		description:
+			price.interval === null
+				? name
+				: `${name} (${price.interval.toLowerCase()}ly)`,
+		quantity: spec.quantity,
+		unitAmount: price.amount,
+		amount,
+		discountAmount,
+		taxAmount: Math.floor(
+			((amount - discountAmount) * productTax(price.product)) / 100,
+		),
+		recurring: price.type === "RECURRING",
+	};
+};
+
 const seedInvoices = async () => {
 	const succeeded: number[] = [];
 	for (let i = 0; i < intentStatus.length; i += 1) {
@@ -1092,18 +1231,42 @@ const seedInvoices = async () => {
 		"updated_at",
 	];
 	const rows: unknown[][] = [];
+	const lineRows: unknown[][] = [];
 	for (let i = 0; i < INVOICE_STATUSES.length; i += 1) {
 		const status = INVOICE_STATUSES[i];
 		const customer = i < 10 ? i : (i * 3) % 40;
 		const first = FIRST_NAMES[customer % FIRST_NAMES.length];
 		const last = LAST_NAMES[(customer * 7) % LAST_NAMES.length];
-		const subtotal = 120_000 + i * 37_500;
-		const tax = Math.round(subtotal * 0.16);
-		const discount = i % 4 === 0 ? 20_000 : 0;
+		const periodStart = EPOCH - (30 - i) * DAY_MS;
+		const periodEnd = periodStart + 30 * DAY_MS;
+		let subtotal = 0;
+		let tax = 0;
+		let discount = 0;
+		for (const spec of INVOICE_LINE_SPECS[i]) {
+			const line = invoiceLine(spec);
+			subtotal += line.amount;
+			tax += line.taxAmount;
+			discount += line.discountAmount;
+			lineRows.push([
+				serialFor(INVOICE_LINE, lineRows.length),
+				uuidFor(INVOICE, i),
+				line.price === null ? null : uuidFor(PRICE, line.price),
+				line.description,
+				line.quantity,
+				line.unitAmount,
+				line.amount,
+				line.discountAmount,
+				line.taxAmount,
+				"KES",
+				line.recurring ? iso(periodStart) : null,
+				line.recurring ? iso(periodEnd) : null,
+				JSON.stringify({}),
+				iso(periodStart),
+			]);
+		}
 		const total = subtotal + tax - discount;
 		const paid = status === "PAID";
 		const amountPaid = paid ? total : 0;
-		const periodStart = EPOCH - (30 - i) * DAY_MS;
 		const intent = paid ? succeeded[i % succeeded.length] : null;
 		rows.push([
 			uuidFor(INVOICE, i),
@@ -1120,7 +1283,7 @@ const seedInvoices = async () => {
 			total - amountPaid,
 			"KES",
 			iso(periodStart),
-			iso(periodStart + 30 * DAY_MS),
+			iso(periodEnd),
 			iso(periodStart + 37 * DAY_MS),
 			i % 5 === 4 ? "SEND_INVOICE" : "CHARGE_AUTOMATICALLY",
 			status !== "DRAFT",
@@ -1133,10 +1296,6 @@ const seedInvoices = async () => {
 			`Invoice for billing period starting ${iso(periodStart).slice(0, 10)}`,
 			JSON.stringify({
 				billingReason: i < 10 ? "subscription_cycle" : "manual",
-				lines: [
-					{ label: "Subscription", amountMinor: subtotal },
-					{ label: "VAT (16%)", amountMinor: tax },
-				],
 				ledger: { code: `AR-${300 + i}`, currency: "KES" },
 			}),
 			status === "DRAFT" ? null : iso(periodStart + 30 * DAY_MS),
@@ -1148,6 +1307,26 @@ const seedInvoices = async () => {
 		]);
 	}
 	await insertRows("invoices", columns, rows);
+	await insertRows(
+		"invoice_line_items",
+		[
+			"id",
+			"invoice_id",
+			"price_id",
+			"description",
+			"quantity",
+			"unit_amount",
+			"amount",
+			"discount_amount",
+			"tax_amount",
+			"currency",
+			"period_start",
+			"period_end",
+			"metadata",
+			"created_at",
+		],
+		lineRows,
+	);
 };
 
 const TRANSACTION_STATUS_BY_INTENT = {
@@ -1720,7 +1899,11 @@ const main = async () => {
 	// These tables key on a database-generated id, but the seed writes fixed
 	// ones; move each sequence past them so the SDK's next insert through Studio
 	// cannot collide with a seeded row.
-	for (const table of ["price_tiers", "discount_products"]) {
+	for (const table of [
+		"price_tiers",
+		"discount_products",
+		"invoice_line_items",
+	]) {
 		await pool.query(
 			`select setval(pg_get_serial_sequence('"${table}"', 'id'), max("id")) from "${table}"`,
 		);
