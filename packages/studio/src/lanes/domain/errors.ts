@@ -215,3 +215,60 @@ export const toDomainError = (
 
 	return new StudioDomainError(fallback, FALLBACK[fallback]);
 };
+
+/**
+ * The SDK's own error code under a callable rejection, or null. Walked like
+ * {@link apiStatus}: the route's `ApiError` rides an `EndpointError`'s cause.
+ */
+const apiErrorCode = (cause: unknown): string | null => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 4; depth += 1) {
+		if (current === null || typeof current !== "object") return null;
+		// SAFETY: `current` is a non-null object on this line; both members
+		// are optional and `unknown`, and each is checked before it is used.
+		const candidate = current as { errorCode?: unknown; cause?: unknown };
+		if (typeof candidate.errorCode === "string") return candidate.errorCode;
+		current = candidate.cause;
+	}
+	return null;
+};
+
+/**
+ * The lane code each SDK code an invoice or line write answers becomes. The
+ * status verdicts all tell the reader one thing, that the invoice moved on
+ * before the action arrived, whether the machine refused the transition
+ * (400) or the conditional update lost a race (409).
+ */
+const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	INVOICE_NOT_FOUND: "unknown_invoice",
+	INVOICE_ITEM_NOT_FOUND: "unknown_invoice_line",
+	INVOICE_NOT_DRAFT: "invoice_not_draft",
+	INVOICE_NO_LINE_ITEMS: "invoice_has_no_lines",
+	INVALID_STATUS_TRANSITION: "invoice_status_changed",
+	INVOICE_ALREADY_FINALIZED: "invoice_status_changed",
+	INVOICE_ALREADY_PAID: "invoice_status_changed",
+	INVOICE_ALREADY_VOIDED: "invoice_status_changed",
+	INVOICE_ALREADY_UNCOLLECTIBLE: "invoice_status_changed",
+	INVOICE_NOT_FINALIZED: "invoice_status_changed",
+	// The price a line named, not the line: the payload's fault.
+	PRICE_NOT_FOUND: "invalid_input",
+};
+
+/**
+ * Translate an invoice or line write's rejection: {@link toDomainError}'s
+ * sentence, re-coded by the SDK's own error code. `overrides` lets one call
+ * site read a code differently, such as the item create, which reports a
+ * missing invoice as a missing item.
+ */
+export const toInvoiceDomainError = (
+	cause: unknown,
+	overrides: Readonly<Record<string, DomainErrorCode>> = {},
+): StudioDomainError => {
+	const translated = toDomainError(cause, "write_failed");
+	const sdkCode = apiErrorCode(cause);
+	if (sdkCode === null) return translated;
+	const code = overrides[sdkCode] ?? INVOICE_ERROR_CODES[sdkCode];
+	return code === undefined
+		? translated
+		: new StudioDomainError(code, translated.message);
+};

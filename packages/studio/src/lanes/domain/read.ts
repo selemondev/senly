@@ -49,6 +49,11 @@ import type {
 	EventList,
 	EventListQuery,
 	EventSummary,
+	InvoiceCollectionMethod,
+	InvoiceFull,
+	InvoiceLine,
+	InvoiceStatus,
+	InvoiceSummary,
 	LedgerEntry,
 	MeterList,
 	MeterSummary,
@@ -365,14 +370,48 @@ type SdkPaymentIntent = {
 	created_at: number;
 };
 
-type SdkInvoice = {
+/**
+ * An invoice as the SDK returns it, from the adapter and from `$api` alike
+ * (the api's response schema keeps `period`, not the adapter's flat
+ * `period_start`). Timestamps are unix seconds.
+ */
+export type SdkInvoice = {
 	id: string;
 	number: string;
 	status: string;
-	total: number;
-	amount_due: number;
+	customer_id: string;
+	subscription_id: string | null;
+	collection_method: string;
 	currency: string;
+	subtotal: number;
+	tax: number;
+	discount: number;
+	total: number;
+	amount_paid: number;
+	amount_due: number;
+	description: string | null;
+	period: { start: number | null; end: number | null };
 	due_date: number | null;
+	finalized_at: number | null;
+	paid_at: number | null;
+	voided_at: number | null;
+	marked_uncollectible_at: number | null;
+	created_at: number;
+};
+
+/** An invoice line as the item finders and routes return it. Unix seconds. */
+export type SdkInvoiceLine = {
+	id: string;
+	invoice_id: string;
+	price_id: string | null;
+	description: string;
+	quantity: number;
+	unit_amount: number;
+	amount: number;
+	discount_amount: number;
+	tax_amount: number;
+	invoice_period_start: number | null;
+	invoice_period_end: number | null;
 	created_at: number;
 };
 
@@ -655,6 +694,9 @@ const STATUS = {
 /** Unix seconds (what the SDK returns) to the wire's ISO 8601 string. */
 const isoFromUnix = (seconds: number): string =>
 	new Date(seconds * 1000).toISOString();
+
+const isoOrNull = (seconds: number | null): string | null =>
+	seconds === null ? null : isoFromUnix(seconds);
 
 export const toCustomerSummary = (customer: SdkCustomer): CustomerSummary => ({
 	id: customer.id,
@@ -962,6 +1004,92 @@ const toDiscountRedemption = (
 	customerId: redemption.customer_id,
 	discountAmount: redemption.discount_amount,
 	createdAt: isoFromUnix(redemption.created_at),
+});
+
+/**
+ * What to call a customer on an invoice row: the customers list's own order
+ * (name, then the email's local part, then the phone), less its id
+ * fallback, since the row already carries the id. Null when there is none.
+ */
+export const customerDisplayName = (customer: SdkCustomer): string | null => {
+	const name = [customer.first_name, customer.last_name]
+		.filter((part): part is string => part !== null && part !== "")
+		.join(" ");
+	if (name !== "") return name;
+	if (customer.email !== null && customer.email !== "") {
+		const at = customer.email.indexOf("@");
+		return at === -1 ? customer.email : customer.email.slice(0, at);
+	}
+	return customer.phone_number === "" ? null : customer.phone_number;
+};
+
+const SECONDS_PER_DAY = 86_400;
+
+/**
+ * The SDK keeps no `days_until_due` on an invoice. Create and update turn it
+ * into `due_date = created_at + days`, and finalize reads the interval back
+ * the same way before it may re-anchor the date to its own time. Only a
+ * draft still holds the setting, so every other invoice answers null.
+ */
+const daysUntilDueOf = (invoice: SdkInvoice): number | null =>
+	invoice.status === "DRAFT" &&
+	invoice.collection_method === "SEND_INVOICE" &&
+	invoice.due_date !== null
+		? Math.round((invoice.due_date - invoice.created_at) / SECONDS_PER_DAY)
+		: null;
+
+/**
+ * Status and collection method arrive as the Postgres enum labels, which the
+ * columns constrain, so the casts only re-attach the wire's unions.
+ */
+export const toInvoiceSummary = (
+	invoice: SdkInvoice,
+	customerName: string | null,
+): InvoiceSummary => ({
+	id: invoice.id,
+	number: invoice.number,
+	status: invoice.status as InvoiceStatus,
+	customerId: invoice.customer_id,
+	customerName,
+	collectionMethod: invoice.collection_method as InvoiceCollectionMethod,
+	currency: invoice.currency,
+	total: invoice.total,
+	amountDue: invoice.amount_due,
+	dueDate: isoOrNull(invoice.due_date),
+	createdAt: isoFromUnix(invoice.created_at),
+});
+
+export const toInvoiceFull = (
+	invoice: SdkInvoice,
+	customerName: string | null,
+): InvoiceFull => ({
+	...toInvoiceSummary(invoice, customerName),
+	description: invoice.description,
+	subscriptionId: invoice.subscription_id,
+	subtotal: invoice.subtotal,
+	tax: invoice.tax,
+	discount: invoice.discount,
+	amountPaid: invoice.amount_paid,
+	daysUntilDue: daysUntilDueOf(invoice),
+	periodStart: isoOrNull(invoice.period.start),
+	periodEnd: isoOrNull(invoice.period.end),
+	finalizedAt: isoOrNull(invoice.finalized_at),
+	paidAt: isoOrNull(invoice.paid_at),
+	voidedAt: isoOrNull(invoice.voided_at),
+	markedUncollectibleAt: isoOrNull(invoice.marked_uncollectible_at),
+});
+
+export const toInvoiceLine = (line: SdkInvoiceLine): InvoiceLine => ({
+	id: line.id,
+	description: line.description,
+	quantity: line.quantity,
+	unitAmount: line.unit_amount,
+	amount: line.amount,
+	taxAmount: line.tax_amount,
+	discountAmount: line.discount_amount,
+	priceId: line.price_id,
+	periodStart: isoOrNull(line.invoice_period_start),
+	periodEnd: isoOrNull(line.invoice_period_end),
 });
 
 /**
