@@ -9,6 +9,7 @@ import {
 	updateInvoiceItem,
 } from "@/core/api/routes/invoice-items/index";
 import { updateInvoice } from "@/core/api/routes/invoices/index";
+import { stripPrefix } from "@/core/db/utils";
 import type {
 	InvoiceItemDeleteResponse,
 	InvoiceItemsResponse,
@@ -524,5 +525,76 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		);
 		expect(switched.collection_method).toBe(CollectionMethod.SEND_INVOICE);
 		expect(switched.due_date).toBe(autoInvoice.created_at + 14 * DAY);
+	});
+
+	test("records an event, an audit row and a runtime event for each line write", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		emittedEvents.length = 0;
+
+		const created = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Seats",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		await updateLine(created.id, { quantity: 2 });
+		await deleteLine(created.id);
+
+		const lineKey = stripPrefix(created.id);
+		const { rows: events } = await kit.pool.query<{
+			type: string;
+			data: Record<string, unknown>;
+		}>(
+			"select type, data from events where object_type = 'invoice_item' and object_id = $1",
+			[lineKey],
+		);
+		const byType = new Map(events.map((row) => [row.type, row.data]));
+		expect([...byType.keys()].sort()).toEqual([
+			"invoice_item.created",
+			"invoice_item.deleted",
+			"invoice_item.updated",
+		]);
+		expect(byType.get("invoice_item.created")?.invoice_item).toMatchObject({
+			id: created.id,
+			tax_amount: 160,
+		});
+		expect(byType.get("invoice_item.updated")?.previous_attributes).toEqual({
+			quantity: 1,
+			amount: 1_000,
+			tax_amount: 160,
+		});
+		expect(byType.get("invoice_item.deleted")?.invoice_item).toEqual({
+			id: created.id,
+			object: "invoice_item",
+			deleted: true,
+		});
+
+		const { rows: audits } = await kit.pool.query<{
+			action: string;
+			actor_type: string;
+		}>(
+			"select action, actor_type from audit_logs where object_type = 'invoice_item' and object_id = $1",
+			[lineKey],
+		);
+		expect(audits.map((row) => row.action).sort()).toEqual([
+			"CREATE",
+			"DELETE",
+			"UPDATE",
+		]);
+		expect(new Set(audits.map((row) => row.actor_type))).toEqual(
+			new Set(["API"]),
+		);
+
+		expect(
+			emittedEvents.flatMap(({ type }) =>
+				type?.startsWith("invoice_item.") ? [type] : [],
+			),
+		).toEqual([
+			"invoice_item.created",
+			"invoice_item.updated",
+			"invoice_item.deleted",
+		]);
 	});
 });
