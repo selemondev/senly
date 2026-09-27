@@ -423,7 +423,7 @@ type EventDataMap = {
 		previous_attributes: UnknownRecord;
 	};
 	[EventsEnum.INVOICE_ITEM_DELETED]: {
-		invoice_item: { id: string; object: "line_item"; deleted: true };
+		invoice_item: { id: string; object: "invoice_item"; deleted: true };
 	};
 
 	[EventsEnum.CHECKOUT_SESSION_CREATED]: {
@@ -1875,7 +1875,16 @@ export const createInternalAdapter = (
 			);
 		}
 	};
-	const requireDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
+	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
+	const INVOICE_LINE_BATCH = 100;
+
+	// Every line write bumps its invoice row first. The bump only takes the row
+	// lock, so line writes and finalize on one invoice serialize, and the totals
+	// are summed from lines no other transaction is changing.
+	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
+		await update("invoices", [{ field: "id", value: invoiceId }], {
+			updated_at: new Date(),
+		});
 		const invoice = await findOne("invoices", [
 			{ field: "id", value: invoiceId },
 		]);
@@ -1884,6 +1893,86 @@ export const createInternalAdapter = (
 			throw new Error(`Invoice ${invoiceId} is not a draft`);
 		}
 		return invoice;
+	};
+
+	// The first read only finds which invoice to lock. The line is read again
+	// under that lock, because another writer may have changed or removed it.
+	const lockInvoiceLine = async (
+		itemId: string,
+	): Promise<{ invoice: DbInvoice; line: DbInvoiceLineItem }> => {
+		const where: Where[] = [{ field: "id", value: itemId }];
+		const unlocked = await findOne("invoice_line_items", where);
+		if (!unlocked) throw new Error(`Invoice line item ${itemId} not found`);
+		const invoice = await lockDraftInvoice(unlocked.invoice_id);
+		const line = await findOne("invoice_line_items", where);
+		if (!line) throw new Error(`Invoice line item ${itemId} not found`);
+		return { invoice, line };
+	};
+
+	// The subscription invoice rule (the product's VAT rate on the amount after
+	// discount), multiplied before dividing so integer rates stay exact. A line
+	// repriced below its discount has nothing to tax, never a negative VAT.
+	const lineTaxAmount = async (
+		priceId: string | null | undefined,
+		taxableAmount: number,
+	): Promise<number> => {
+		if (!priceId) return 0;
+		const price = await findOne("prices", [{ field: "id", value: priceId }]);
+		if (!price) {
+			throw new ApiError(
+				`Price '${addPrefix("prices", priceId)}' not found`,
+				"PRICE_NOT_FOUND",
+				404,
+			);
+		}
+		const product = await findOne("products", [
+			{ field: "id", value: price.product_id },
+		]);
+		const rate = product?.tax ?? 0;
+		return rate > 0 ? Math.floor((Math.max(taxableAmount, 0) * rate) / 100) : 0;
+	};
+
+	const recalculateInvoiceTotals = async (
+		invoice: DbInvoice,
+	): Promise<void> => {
+		let subtotal = 0;
+		let tax = 0;
+		let discount = 0;
+		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
+			const lines = await findMany(
+				"invoice_line_items",
+				[{ field: "invoice_id", value: invoice.id }],
+				{
+					limit: INVOICE_LINE_BATCH,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			for (const line of lines) {
+				subtotal += line.amount;
+				tax += line.tax_amount;
+				discount += line.discount_amount;
+			}
+			if (lines.length < INVOICE_LINE_BATCH) break;
+		}
+		const total = subtotal + tax - discount;
+		const amountDue = total - invoice.amount_paid;
+		// The invoices CHECK constraints reject negative totals; refusing here keeps
+		// the line write from surfacing as a raw 500 and never rewrites money.
+		if (subtotal < 0 || total < 0 || amountDue < 0) {
+			throw new ApiError(
+				"This change would make the invoice total negative.",
+				"INVOICE_TOTAL_NEGATIVE",
+				400,
+			);
+		}
+		await update("invoices", [{ field: "id", value: invoice.id }], {
+			subtotal,
+			tax,
+			discount,
+			total,
+			amount_due: amountDue,
+		});
 	};
 	return {
 		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
@@ -5912,9 +6001,21 @@ export const createInternalAdapter = (
 				payment_intent_id?: string;
 			},
 		) => {
-			// `days_until_due` belongs to subscriptions, not invoices: callers pass
-			// the whole update payload, so it is dropped rather than persisted.
-			const { days_until_due: _days_until_due, ...rest } = data;
+			const { days_until_due, ...rest } = data;
+			let dueDate: Date | undefined;
+			if (days_until_due !== undefined) {
+				const existing = await findOne("invoices", [
+					{ field: "id", value: invoiceId },
+				]);
+				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
+				// Anchored to created_at as createInvoice does, so due_date − created_at
+				// reads back as the days. Only SEND_INVOICE invoices carry a due date.
+				const collectionMethod =
+					data.collection_method ?? existing.collection_method;
+				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+					dueDate = addDaysToDate(existing.created_at, days_until_due);
+				}
+			}
 			const result = await update(
 				"invoices",
 				[{ field: "id", value: invoiceId }],
@@ -5924,6 +6025,7 @@ export const createInternalAdapter = (
 					collection_method: data.collection_method as
 						| CollectionMethod
 						| undefined,
+					due_date: dueDate,
 				},
 			);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
@@ -6184,22 +6286,26 @@ export const createInternalAdapter = (
 			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
-		createInvoiceItem: async (item: InvoiceItemCreateRequest) => {
-			await requireDraftInvoice(item.invoice_id);
-			const result = await create("invoice_line_items", {
-				invoice_id: item.invoice_id,
-				description: item.description,
-				quantity: item.quantity,
-				unit_amount: item.unit_amount,
-				amount: item.quantity * item.unit_amount,
-				currency: item.currency,
-				price_id: item.price_id,
-				period_start: item.invoice_period_start,
-				period_end: item.invoice_period_end,
-				metadata: item.metadata ?? {},
-			});
-			return lineItemResponse(result);
-		},
+		createInvoiceItem: async (item: InvoiceItemCreateRequest) =>
+			runWithTransaction(adapter, async () => {
+				const invoice = await lockDraftInvoice(item.invoice_id);
+				const amount = item.quantity * item.unit_amount;
+				const result = await create("invoice_line_items", {
+					invoice_id: item.invoice_id,
+					description: item.description,
+					quantity: item.quantity,
+					unit_amount: item.unit_amount,
+					amount,
+					tax_amount: await lineTaxAmount(item.price_id, amount),
+					currency: item.currency,
+					price_id: item.price_id,
+					period_start: item.invoice_period_start,
+					period_end: item.invoice_period_end,
+					metadata: item.metadata ?? {},
+				});
+				await recalculateInvoiceTotals(invoice);
+				return lineItemResponse(result);
+			}),
 
 		findInvoiceItemById: async (itemId: string) => {
 			const result = await findOne("invoice_line_items", [
@@ -6209,35 +6315,26 @@ export const createInternalAdapter = (
 			return lineItemResponse(result);
 		},
 
-		updateInvoiceItem: async (
-			itemId: string,
-			data: InvoiceItemUpdateRequest,
-		) => {
-			const normalizedItemId = stripPrefix(itemId);
-			return runWithTransaction(adapter, async () => {
-				// This write path owns the amount identity (no portable CHECK), so serialize
-				// read→compute→write on the line row: concurrent quantity and unit-amount
-				// updates must not each compute from a stale copy of the other field.
-				await update(
-					"invoice_line_items",
-					[{ field: "id", value: normalizedItemId }],
-					{
-						id: BigInt(normalizedItemId),
-					},
-				);
-				const existing = await findOne("invoice_line_items", [
-					{ field: "id", value: normalizedItemId },
-				]);
-				if (!existing) throw new Error(`Invoice line item ${itemId} not found`);
-				await requireDraftInvoice(existing.invoice_id);
+		lockInvoiceItem: async (itemId: string) =>
+			lineItemResponse((await lockInvoiceLine(itemId)).line),
 
-				const quantity = data.quantity ?? existing.quantity;
-				const unitAmount = data.unit_amount ?? existing.unit_amount;
+		updateInvoiceItem: async (itemId: string, data: InvoiceItemUpdateRequest) =>
+			runWithTransaction(adapter, async () => {
+				const { invoice, line: existing } = await lockInvoiceLine(itemId);
+
 				const amountChanged =
 					data.quantity !== undefined || data.unit_amount !== undefined;
+				const amount = amountChanged
+					? (data.quantity ?? existing.quantity) *
+						(data.unit_amount ?? existing.unit_amount)
+					: existing.amount;
+				const priceId =
+					data.price_id !== undefined ? data.price_id : existing.price_id;
+				const retax = amountChanged || data.price_id !== undefined;
+
 				const result = await update(
 					"invoice_line_items",
-					[{ field: "id", value: normalizedItemId }],
+					[{ field: "id", value: itemId }],
 					{
 						description: data.description,
 						quantity: data.quantity,
@@ -6247,27 +6344,28 @@ export const createInternalAdapter = (
 						period_start: data.invoice_period_start,
 						period_end: data.invoice_period_end,
 						metadata: data.metadata,
-						...(amountChanged ? { amount: quantity * unitAmount } : {}),
+						amount: amountChanged ? amount : undefined,
+						tax_amount: retax
+							? await lineTaxAmount(priceId, amount - existing.discount_amount)
+							: undefined,
 					},
 				);
 				if (!result) throw new Error(`Invoice line item ${itemId} not found`);
+				await recalculateInvoiceTotals(invoice);
 				return lineItemResponse(result);
-			});
-		},
+			}),
 
-		deleteInvoiceItem: async (itemId: string) => {
-			const existing = await findOne("invoice_line_items", [
-				{ field: "id", value: itemId },
-			]);
-			if (!existing) throw new Error(`Invoice line item ${itemId} not found`);
-			await requireDraftInvoice(existing.invoice_id);
-			await remove("invoice_line_items", [{ field: "id", value: itemId }]);
-			return {
-				id: addPrefix("invoice_line_items", itemId),
-				object: "invoice_item" as const,
-				deleted: true as const,
-			};
-		},
+		deleteInvoiceItem: async (itemId: string) =>
+			runWithTransaction(adapter, async () => {
+				const { invoice } = await lockInvoiceLine(itemId);
+				await remove("invoice_line_items", [{ field: "id", value: itemId }]);
+				await recalculateInvoiceTotals(invoice);
+				return {
+					id: addPrefix("invoice_line_items", itemId),
+					object: "invoice_item" as const,
+					deleted: true as const,
+				};
+			}),
 		listInvoiceItems: async (
 			limit: number | undefined,
 			starting_after: string | undefined,

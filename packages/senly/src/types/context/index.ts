@@ -698,6 +698,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		item: InvoiceItemCreateRequest,
 	): Promise<InvoiceItemsResponse>;
 	findInvoiceItemById(item_id: string): Promise<InvoiceItemsResponse | null>;
+	/** Locks the line's draft invoice and reads the line under that lock; call inside a transaction. */
+	lockInvoiceItem(item_id: string): Promise<InvoiceItemsResponse>;
 	updateInvoiceItem(
 		item_id: string,
 		data: InvoiceItemUpdateRequest,
