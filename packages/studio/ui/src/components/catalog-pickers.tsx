@@ -21,7 +21,7 @@ import type {
 } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
 import { useCustomerList, usePriceList, useProductList } from "../lib/queries";
-import { useSearchTerm } from "../lib/search-term";
+import { searchComboboxInput, useSearchTerm } from "../lib/search-term";
 import type { SearchTermActions } from "../lib/search-term";
 import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
@@ -441,13 +441,14 @@ export const CustomerSelect = ({
 				value={value}
 				disabled={disabled}
 				filter={null}
-				itemToStringLabel={(id: unknown) =>
-					byId.get(String(id))?.label ?? labels[String(id)] ?? String(id)
+				itemToStringLabel={(id: string) =>
+					byId.get(id)?.label ?? labels[id] ?? id
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
-				onInputValueChange={(next: string) => search.change(next)}
-				onValueChange={(next: unknown) => {
-					const id = typeof next === "string" ? next : null;
+				onInputValueChange={(next: string, details: { reason: string }) =>
+					searchComboboxInput(search, next, details.reason)
+				}
+				onValueChange={(id: string | null) => {
 					const option = id === null ? undefined : byId.get(id);
 					if (id !== null && option !== undefined) {
 						setLabels((known) => ({ ...known, [id]: option.label }));

@@ -34,6 +34,7 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
+import type { InvoiceStatus } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, formatMoney, shortId } from "../../lib/domain-format";
@@ -67,14 +68,13 @@ const HEADERS = [
 ] as const;
 
 /** "all" sends no filter; every other key is a status the lane filters on. */
-const STATUS_ITEMS: Record<string, string> = {
+const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
 	all: "All statuses",
-	...Object.fromEntries(
-		invoiceStatusSchema.options.map((status) => [
-			status,
-			INVOICE_STATUSES[status].label,
-		]),
-	),
+	DRAFT: INVOICE_STATUSES.DRAFT.label,
+	OPEN: INVOICE_STATUSES.OPEN.label,
+	PAID: INVOICE_STATUSES.PAID.label,
+	VOID: INVOICE_STATUSES.VOID.label,
+	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
 };
 
 /** The lane's cap on a number; a longer term is an invalid query. */
