@@ -41,7 +41,23 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 		options: { version: "2026-08-27" },
 		version: "2026-08-27",
 		baseURL: "https://example.test",
-		internalAdapter: methods,
+		// Item writes run inside atomicStateChange; this runs the callback with no
+		// real transaction and answers its event and audit writes.
+		adapter: {
+			transaction: async <R>(run: (trx: Record<string, never>) => Promise<R>) =>
+				run({}),
+		},
+		internalAdapter: {
+			createEvent: async (input: { type: string; api_version: string }) => ({
+				id: "evt_1",
+				object_type: null,
+				object_id: null,
+				...input,
+			}),
+			createAuditLog: async () => ({}),
+			findWebhookDeliveriesByEvent: async () => [],
+			...methods,
+		},
 		runtimeEvents: { emit: () => undefined },
 	}) as unknown as PaymentContext;
 
@@ -77,6 +93,10 @@ describe("invoice item routes", () => {
 			findInvoiceItemById: async (id) => {
 				expect(id).toBe("il_123");
 				return result as never;
+			},
+			lockInvoiceItem: async (id) => {
+				expect(id).toBe("il_123");
+				return result;
 			},
 			updateInvoiceItem: async (id, input) => {
 				updateId = id;
