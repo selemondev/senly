@@ -716,5 +716,33 @@ describe.skipIf(writeSkip !== null)(
 			);
 			expect(rows.rows).toEqual([{ quantity: 1 }]);
 		});
+
+		it("answers every write to an invoice that does not exist with unknown_invoice", async () => {
+			const missing = "in_00000000-0000-4000-8000-000000000000";
+
+			for (const [name, write] of [
+				[
+					"update",
+					() =>
+						updateInvoice(senly.$api, missing, { description: "x" }, nameOf),
+				],
+				["finalize", () => finalizeInvoice(senly.$api, missing, nameOf)],
+				["void", () => voidInvoice(senly.$api, missing, nameOf)],
+				[
+					"mark_uncollectible",
+					() => markInvoiceUncollectible(senly.$api, missing, nameOf),
+				],
+				[
+					"line create",
+					() =>
+						createInvoiceLine(senly.$api, missing, {
+							description: "Ghost",
+							unit_amount: 100,
+						}),
+				],
+			] as const) {
+				expect((await rejection(write())).code, name).toBe("unknown_invoice");
+			}
+		});
 	},
 );
