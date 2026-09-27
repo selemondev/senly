@@ -190,6 +190,19 @@ const recorder = (answer: DomainWriteCallable) => {
 			tiers: { create: refuse },
 		},
 		discounts: { create: refuse, update: refuse, delete: refuse },
+		invoices: {
+			create: refuse,
+			update: refuse,
+			finalize: refuse,
+			void: refuse,
+			markUncollectible: refuse,
+		},
+		invoiceItems: {
+			create: refuse,
+			retrieve: refuse,
+			update: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls };
 };
@@ -235,6 +248,19 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			tiers: { create: record("prices.tiers.create") },
 		},
 		discounts: { create: refuse, update: refuse, delete: refuse },
+		invoices: {
+			create: refuse,
+			update: refuse,
+			finalize: refuse,
+			void: refuse,
+			markUncollectible: refuse,
+		},
+		invoiceItems: {
+			create: refuse,
+			retrieve: refuse,
+			update: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
@@ -262,6 +288,19 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 			create: record("create"),
 			update: record("update"),
 			delete: record("delete"),
+		},
+		invoices: {
+			create: refuse,
+			update: refuse,
+			finalize: refuse,
+			void: refuse,
+			markUncollectible: refuse,
+		},
+		invoiceItems: {
+			create: refuse,
+			retrieve: refuse,
+			update: refuse,
+			delete: refuse,
 		},
 	};
 	return { api, calls };
