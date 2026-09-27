@@ -53,6 +53,28 @@ export const searchTermActions = (
 	};
 };
 
+/** Base UI's `onInputValueChange` reasons that carry the reader's own input. */
+const READER_INPUT = {
+	"input-change": true,
+	"input-paste": true,
+	"input-clear": true,
+} satisfies Record<string, true>;
+
+/**
+ * A combobox's `onInputValueChange`. Base UI also fills the input itself
+ * with the picked item's label (`item-press`, `none`); searching that label
+ * would ask for a term the lane may never match and leave the reopened list
+ * empty, so those fills drop the search instead.
+ */
+export const searchComboboxInput = (
+	actions: SearchTermActions,
+	next: string,
+	reason: string,
+): void => {
+	if (Object.hasOwn(READER_INPUT, reason)) actions.change(next);
+	else actions.clear();
+};
+
 /**
  * A search box over `applied`, the term a query reads (often a URL param).
  * The box shows every keystroke; `onApply` receives a term once typing

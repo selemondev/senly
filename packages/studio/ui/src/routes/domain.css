@@ -407,6 +407,14 @@
 }
 
 /*
+ * A detail page moves focus to its title after a status change, like the
+ * frame on a route change: a reading position, not a control, so no ring.
+ */
+.domain-detail__title:focus {
+	outline: none;
+}
+
+/*
  * The headline figure is the page's h1, set in the title row's type rather
  * than the browser's heading size; money reads straighter in tabular figures.
  */
@@ -1629,4 +1637,13 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+}
+
+/*
+ * The invoices toolbar's customer filter sits beside the number search and
+ * shrinks with it, so a narrow toolbar wraps controls rather than the page.
+ */
+.invoice-customer-filter {
+	flex: 0 1 240px;
+	min-width: 0;
 }
