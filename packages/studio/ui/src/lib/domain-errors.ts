@@ -60,7 +60,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	invoice_has_no_lines: {
 		title: "This invoice has no lines",
-		body: "A draft needs at least one line before it can be finalized. Add a line, then finalize again.",
+		body: "A draft needs at least one line before it can be finalized, and this one's lines were removed. The invoice has been reloaded; add a line, then finalize again.",
 	},
 	invoice_status_changed: {
 		title: "The invoice's status changed",
@@ -141,9 +141,11 @@ export const explainDomainError = (error: Error): LaneCopy => {
 /**
  * An invoice write refused because the invoice moved on under the page: the
  * API or another tab finalized, voided or edited it first. The page reloads
- * the invoice rather than keep a form that can only fail again.
+ * the invoice rather than keep a form that can only fail again. No lines
+ * belongs here too: Finalize is disabled on a draft the page shows as empty.
  */
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	invoice_has_no_lines: true,
 	invoice_not_draft: true,
 	invoice_status_changed: true,
 	unknown_invoice_line: true,
