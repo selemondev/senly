@@ -332,6 +332,7 @@ const LinesCard = ({
 												variant="ghost"
 												size="icon-sm"
 												disabled={readOnly}
+												focusableWhenDisabled
 												aria-label={rowLabel("Edit", line)}
 												title={rowLabel("Edit", line)}
 												onClick={() => onEdit(line)}
@@ -342,6 +343,7 @@ const LinesCard = ({
 												variant="ghost"
 												size="icon-sm"
 												disabled={readOnly}
+												focusableWhenDisabled
 												aria-label={rowLabel("Remove", line)}
 												title={rowLabel("Remove", line)}
 												onClick={() => onRemove(line)}
