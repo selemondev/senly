@@ -1298,7 +1298,7 @@ see money moving, debug webhooks, tail logs.
 | 2     | Domain lane: overview counters, Customers list/detail/create/edit, events timeline component                   | vitest against embedded SDK + test DB                                               |
 | 3     | Payment Intents + Transactions + webhook deliveries (attempt view, retry) + SSE log/event tails                | same                                                                                |
 | 4     | Catalog: products/prices/discounts CRUD via SDK                                                                | same                                                                                |
-| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same — invoices: server lane shipped (see the Phase 5 invoices spec's As built)     |
+| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same — invoices shipped (see the Phase 5 invoices spec's As built)                  |
 | 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
 | 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
 | 8     | SQL console (timeouts, statement cap, EXPLAIN tree, history) — DML shipped 2026-09-14; cost gate deferred      | same                                                                                |
@@ -1377,11 +1377,14 @@ shipped in full** across PRs #29-#35: the fixture seed (#29), Products
 way — generated ids for the link tables and bigints read as numbers (#30),
 and every list paging on the key it sorts by (#33) — and CI's job timeout
 raised for the new integration suites (#32).
-**Phases 5-6** — the billing and jobs pages — are not built; the nav
-renders them as disabled entries carrying their phase number. Phase 5
-starts with Invoices, designed in
-`docs/superpowers/specs/2026-09-26-studio-invoices-phase5-design.md`;
-subscriptions, checkout, usage and benefits get their own specs. The
+**Phase 5** has started: Invoices shipped — list, detail, draft authoring
+and the status actions that move no money — as designed in
+`docs/superpowers/specs/2026-09-26-studio-invoices-phase5-design.md`,
+across PRs #44-#47: the fixture's line items (#44), draft totals
+recalculated on every line write (#45), the domain lane's invoice routes
+(#46) and the pages (#47). Subscriptions, checkout, usage and benefits get
+their own specs and stay disabled nav entries carrying their phase number,
+as does **Phase 6**, the jobs page. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
