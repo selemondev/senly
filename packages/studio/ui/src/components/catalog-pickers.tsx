@@ -9,6 +9,7 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@senly/ui/combobox";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
@@ -24,6 +25,7 @@ import { useSearchTerm } from "../lib/search-term";
 import type { SearchTermActions } from "../lib/search-term";
 import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
+import type { PickedPrice } from "../routes/invoices/write-form";
 import { formatBilling, formatPriceAmount } from "../routes/products/detail";
 
 /** How many matches a search offers; typing narrows it. */
@@ -746,6 +748,228 @@ export const PricePicker = ({
 				returnFocus={input}
 				onRemove={(id) => onValueChange(value.filter((kept) => kept !== id))}
 			/>
+			<Announcer text={announcement} />
+		</div>
+	);
+};
+
+/**
+ * A product's active prices that bill one unit amount, as radios. A line
+ * bills quantity × unit amount, so a tiered or volume price has nothing to
+ * put in the box and is left out.
+ */
+const LinePriceChoices = ({
+	product,
+	value,
+	disabled,
+	onChoose,
+	onAnnounce,
+}: {
+	product: { id: string; name: string };
+	value: string | null;
+	disabled: boolean;
+	onChoose: (price: PriceSummary) => void;
+	onAnnounce: (text: string) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const prices = usePriceList(client, {
+		product: product.id,
+		status: "active",
+		limit: DOMAIN_LIST_LIMIT_MAX,
+	});
+	// Placeholder data is another product's prices, as in PriceChecklist.
+	const rows = prices.isPlaceholderData
+		? undefined
+		: prices.data?.data.filter((price) => price.unitAmount !== null);
+	const settled = !prices.isFetching && rows !== undefined;
+	const count = rows?.length ?? 0;
+	const sentence =
+		count === 0
+			? `${product.name} has no active price with a single unit amount.`
+			: count === 1
+				? `1 price for ${product.name}.`
+				: `${count} prices for ${product.name}.`;
+
+	useEffect(() => {
+		if (settled) onAnnounce(sentence);
+	}, [settled, sentence, onAnnounce]);
+
+	if (prices.error !== null) {
+		return (
+			<LoadFailed
+				message={`Couldn't load the prices of ${product.name}.`}
+				onRetry={() => {
+					void prices.refetch();
+				}}
+			/>
+		);
+	}
+	if (rows === undefined) {
+		return (
+			<p className="price-sheet__notice" aria-busy="true">
+				Loading prices…
+			</p>
+		);
+	}
+	if (rows.length === 0) {
+		return <p className="price-sheet__notice">{sentence}</p>;
+	}
+	return (
+		<RadioGroup
+			className="catalog-picker__checklist"
+			aria-label={`Prices of ${product.name}`}
+			value={value}
+			disabled={disabled}
+			onValueChange={(next: unknown) => {
+				const price = rows.find((row) => row.id === next);
+				if (price !== undefined) onChoose(price);
+			}}
+		>
+			{rows.map((price) => (
+				<label key={price.id} className="price-sheet__check">
+					<RadioGroupItem value={price.id} />
+					<span className="catalog-picker__check-label">
+						{priceLabel(price)}
+					</span>
+				</label>
+			))}
+		</RadioGroup>
+	);
+};
+
+/**
+ * A line's optional price: search a product, then choose one of its prices.
+ * Choosing hands the sheet the price and the product's name; Unlink price
+ * turns the line back into free text and leaves the boxes as they are.
+ */
+export const LinePricePicker = ({
+	name,
+	priceId,
+	disabled,
+	onPick,
+}: {
+	name: string;
+	/** The price the line is linked to now, chosen here or saved before. */
+	priceId: string | null;
+	disabled: boolean;
+	onPick: (pick: PickedPrice | null) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const [applied, setApplied] = useState("");
+	const search = useSearchTerm(applied, setApplied);
+	const settled = applied.trim();
+	const [open, setOpen] = useState(false);
+	const [product, setProduct] = useState<{ id: string; name: string } | null>(
+		null,
+	);
+	const [linkedLabel, setLinkedLabel] = useState<string | null>(null);
+	const [pricesAnnouncement, setPricesAnnouncement] = useState("");
+
+	const results = useProductList(client, {
+		limit: PICKER_LIMIT,
+		search: settled === "" ? undefined : settled,
+	});
+	const products = results.data?.data ?? [];
+	const names = new Map(products.map((row) => [row.id, row.name]));
+	const searchSettled = !results.isFetching && results.data !== undefined;
+
+	let announcement = "";
+	if (open && searchSettled) {
+		announcement =
+			products.length === 0
+				? PRODUCT_WORDING.none(settled)
+				: PRODUCT_WORDING.found(
+						products.length,
+						results.data?.hasMore ?? false,
+					);
+	} else if (!open && product !== null) {
+		announcement = pricesAnnouncement;
+	}
+
+	return (
+		<div className="catalog-picker">
+			{results.error === null ? null : (
+				<LoadFailed
+					message={PRODUCT_WORDING.failed}
+					onRetry={() => {
+						void results.refetch();
+					}}
+				/>
+			)}
+			<Combobox
+				items={products.map((row) => row.id)}
+				value={product?.id ?? null}
+				disabled={disabled}
+				filter={null}
+				itemToStringLabel={(id: unknown) =>
+					names.get(String(id)) ??
+					(product !== null && product.id === id ? product.name : String(id))
+				}
+				onOpenChange={(next: boolean) => setOpen(next)}
+				onInputValueChange={(next: string) => search.change(next)}
+				onValueChange={(next: unknown) => {
+					const id = typeof next === "string" ? next : null;
+					setPricesAnnouncement("");
+					setProduct(id === null ? null : { id, name: names.get(id) ?? id });
+				}}
+			>
+				<ComboboxInput
+					name={name}
+					aria-label="Product whose price the line bills"
+					placeholder="Search products by name"
+					autoComplete="off"
+					spellCheck={false}
+					maxLength={SEARCH_MAX_LENGTH}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") search.submit();
+					}}
+				/>
+				<ComboboxContent aria-busy={results.isFetching}>
+					<ComboboxEmpty>
+						{results.isFetching
+							? PRODUCT_WORDING.searching
+							: PRODUCT_WORDING.none(settled)}
+					</ComboboxEmpty>
+					<ComboboxList>
+						{(id: string) => (
+							<ComboboxItem key={id} value={id}>
+								{names.get(id) ?? id}
+							</ComboboxItem>
+						)}
+					</ComboboxList>
+				</ComboboxContent>
+			</Combobox>
+			{product === null ? null : (
+				<LinePriceChoices
+					key={product.id}
+					product={product}
+					value={priceId}
+					disabled={disabled}
+					onChoose={(price) => {
+						setLinkedLabel(`${product.name} · ${priceLabel(price)}`);
+						onPick({ price, productName: product.name });
+					}}
+					onAnnounce={setPricesAnnouncement}
+				/>
+			)}
+			{priceId === null ? null : (
+				<div className="price-sheet__notice">
+					<span translate={linkedLabel === null ? "no" : undefined}>
+						{`Linked to ${linkedLabel ?? shortId(priceId)}`}
+					</span>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={disabled}
+						onClick={() => {
+							setLinkedLabel(null);
+							onPick(null);
+						}}
+					>
+						Unlink price
+					</Button>
+				</div>
+			)}
 			<Announcer text={announcement} />
 		</div>
 	);
