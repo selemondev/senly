@@ -48,12 +48,6 @@ const positiveWhole = (text: string): number | null => {
 	return count >= 1 && count <= INTEGER_MAX ? count : null;
 };
 
-/** Both sides are built with the same key order, so this is a deep compare. */
-const sameValues = <Values extends InvoiceEditValues | LineFormValues>(
-	a: Values,
-	b: Values,
-): boolean => JSON.stringify(a) === JSON.stringify(b);
-
 export type InvoiceEditValues = {
 	collectionMethod: InvoiceCollectionMethod;
 	/** Kept while hidden so switching back restores it; sent only for Send invoice. */
@@ -83,8 +77,27 @@ export const emptyInvoiceForm = (): InvoiceFormValues => ({
 	customerId: null,
 });
 
+const numberOrText = (parsed: number | null, text: string): number | string =>
+	parsed ?? text.trim();
+
+/**
+ * What a save could send, as comparable text: trimmed, the days a number
+ * when they parse, and left out unless Send invoice uses them.
+ */
+const invoiceTrace = (values: InvoiceEditValues): string =>
+	JSON.stringify([
+		values.collectionMethod,
+		values.collectionMethod === "SEND_INVOICE"
+			? numberOrText(positiveWhole(values.daysUntilDue), values.daysUntilDue)
+			: null,
+		values.description.trim(),
+	]);
+
+const EMPTY_INVOICE_TRACE = invoiceTrace(emptyInvoiceForm());
+
+/** Whether closing the sheet would throw work away. */
 export const invoiceCreateDirty = (values: InvoiceFormValues): boolean =>
-	!sameValues(values, emptyInvoiceForm());
+	values.customerId !== null || invoiceTrace(values) !== EMPTY_INVOICE_TRACE;
 
 /** A blank description is left out rather than sent as `""`. */
 export const validateInvoiceCreate = (
@@ -153,7 +166,7 @@ export const invoiceUpdatePatch = (
 export const invoiceEditDirty = (
 	shown: InvoiceEditValues,
 	values: InvoiceEditValues,
-): boolean => !sameValues(shown, values);
+): boolean => invoiceTrace(values) !== invoiceTrace(shown);
 
 /** What choosing a line's price hands the sheet: the price and whose it is. */
 export type PickedPrice = { price: PriceSummary; productName: string };
@@ -216,10 +229,18 @@ export const withPickedPrice = (
 	};
 };
 
+const lineTrace = (values: LineFormValues): string =>
+	JSON.stringify([
+		values.priceId,
+		values.description.trim(),
+		numberOrText(positiveWhole(values.quantity), values.quantity),
+		numberOrText(toMinorUnits(values.unitAmount.trim()), values.unitAmount),
+	]);
+
 export const lineFormDirty = (
 	shown: LineFormValues,
 	values: LineFormValues,
-): boolean => !sameValues(shown, values);
+): boolean => lineTrace(values) !== lineTrace(shown);
 
 type ParsedAmount =
 	| { ok: true; value: number }
