@@ -9,6 +9,7 @@ import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
+import { initialInvoicesSearch } from "../invoices/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
@@ -98,6 +99,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to discounts
+				</Link>
+			);
+		case "unknown_invoice":
+			return (
+				<Link
+					to="/invoices"
+					search={initialInvoicesSearch}
+					className={LINK_CLASS}
+				>
+					Back to invoices
 				</Link>
 			);
 		default:

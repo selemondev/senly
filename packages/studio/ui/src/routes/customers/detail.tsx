@@ -66,8 +66,8 @@ const physicalId = (id: string): string => {
 
 /**
  * Where a related record's id points: records with their own screen navigate
- * to it; subscriptions and invoices deep-link into the database explorer,
- * filtered to the one physical row.
+ * to it; subscriptions deep-link into the database explorer, filtered to the
+ * one physical row.
  */
 export type RelatedTarget =
 	| {
@@ -76,7 +76,8 @@ export type RelatedTarget =
 				| "/products/$id"
 				| "/prices/$id"
 				| "/payment-intents/$id"
-				| "/transactions/$id";
+				| "/transactions/$id"
+				| "/invoices/$id";
 	  }
 	| { kind: "explorer"; table: string; rowId: string };
 
@@ -92,6 +93,9 @@ export const relatedTarget = (table: string, id: string): RelatedTarget => {
 	}
 	if (table === "transactions") {
 		return { kind: "route", to: "/transactions/$id" };
+	}
+	if (table === "invoices") {
+		return { kind: "route", to: "/invoices/$id" };
 	}
 	return { kind: "explorer", table, rowId: physicalId(id) };
 };
@@ -151,6 +155,17 @@ const RowLink = ({
 				return (
 					<Link
 						to="/payment-intents/$id"
+						params={{ id }}
+						className="domain-row-link"
+						title={`Open ${id}`}
+					>
+						{label}
+					</Link>
+				);
+			case "/invoices/$id":
+				return (
+					<Link
+						to="/invoices/$id"
 						params={{ id }}
 						className="domain-row-link"
 						title={`Open ${id}`}
