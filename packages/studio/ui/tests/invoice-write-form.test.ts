@@ -7,7 +7,10 @@ import type {
 import {
 	emptyInvoiceForm,
 	emptyLineForm,
+	invoiceCreateDirty,
+	invoiceEditDirty,
 	invoiceUpdatePatch,
+	lineFormDirty,
 	lineFormFrom,
 	lineUpdatePatch,
 	validateInvoiceCreate,
@@ -274,5 +277,49 @@ describe("lineUpdatePatch", () => {
 		expect(
 			lineUpdatePatch(shown, { ...shown, unitAmount: "8,500.00" }),
 		).toEqual({ state: "unchanged" });
+	});
+});
+
+describe("discarding an invoice or line sheet", () => {
+	const shown = lineFormFrom(HARDWARE_LINE);
+
+	it("does not ask when saving would send nothing", () => {
+		expect(
+			invoiceCreateDirty({ ...emptyInvoiceForm(), description: "  " }),
+		).toBe(false);
+		expect(
+			invoiceEditDirty(SEND, { ...SEND, description: " September " }),
+		).toBe(false);
+		expect(invoiceEditDirty(CHARGE, { ...CHARGE, daysUntilDue: "45" })).toBe(
+			false,
+		);
+		expect(
+			lineFormDirty(
+				{ ...shown, unitAmount: "8500" },
+				{ ...shown, unitAmount: "8,500.00" },
+			),
+		).toBe(false);
+		expect(lineFormDirty(shown, { ...shown, quantity: " 1 " })).toBe(false);
+		expect(
+			lineFormDirty(emptyLineForm(), { ...emptyLineForm(), description: " " }),
+		).toBe(false);
+	});
+
+	it("asks once something saving would send was typed or picked", () => {
+		expect(
+			invoiceCreateDirty({ ...emptyInvoiceForm(), customerId: CUSTOMER }),
+		).toBe(true);
+		expect(
+			invoiceCreateDirty({
+				...emptyInvoiceForm(),
+				collectionMethod: "SEND_INVOICE",
+			}),
+		).toBe(true);
+		expect(invoiceEditDirty(SEND, { ...SEND, daysUntilDue: "2.5" })).toBe(true);
+		expect(lineFormDirty(shown, { ...shown, unitAmount: "8,500.01" })).toBe(
+			true,
+		);
+		expect(lineFormDirty(shown, { ...shown, quantity: "abc" })).toBe(true);
+		expect(lineFormDirty(shown, withPickedPrice(shown, null))).toBe(true);
 	});
 });
