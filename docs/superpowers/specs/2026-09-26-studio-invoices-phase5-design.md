@@ -214,6 +214,12 @@ Shipped as designed in `packages/senly`:
   update keeps a metered line's stored amount and VAT. An unknown
   `price_id` on create or update answers `PRICE_NOT_FOUND` (404) and writes
   nothing.
+- A line write whose re-sum would leave `subtotal`, `total` or `amount_due`
+  below 0 (a line repriced under its discount, or a proration credit left
+  after its charge is deleted or cheapened) is refused with
+  `INVOICE_TOTAL_NEGATIVE` (400), "This change would make the invoice total
+  negative.", and the whole write rolls back. Money is never adjusted to
+  fit.
 - Line create, update and delete write an `invoice_item.created`,
   `invoice_item.updated` or `invoice_item.deleted` event row and a
   `CREATE`, `UPDATE` or `DELETE` audit row (`actor_type` `API`) in the same
@@ -231,9 +237,19 @@ Shipped as designed in `packages/senly`:
   `SEND_INVOICE` only. A `collection_method` in the same request wins over
   the stored one.
 
-Known gap, not changed here: `PUT /invoices/:id` with only `days_until_due`
-on a `CHARGE_AUTOMATICALLY` invoice has nothing to write and still answers
-500 `No values to set`.
+Known gaps, not changed here:
+
+- `PUT /invoices/:id` with only `days_until_due` on a `CHARGE_AUTOMATICALLY`
+  invoice has nothing to write and still answers 500 `No values to set`.
+- Subscription drafts with several items store the invoice discount unsplit
+  while each line holds a floored share, so the first line write on such a
+  draft re-sums discount and tax and can move its totals by a few minor
+  units.
+- `updateSubscription` and `cancelSubscription` read the pending draft for
+  proration credits without the invoice lock and write its totals
+  incrementally, so a concurrent line write can be overwritten.
+- There is no backfill: drafts built through the API before this change keep
+  zero totals and untaxed price lines until their next line write.
 
 ### C. Server lane
 
