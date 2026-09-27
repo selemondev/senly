@@ -482,8 +482,9 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			quantity: 5,
 			unit_amount: 100,
 		});
-		// A metered line stores amount 0 whatever its quantity.
-		await storeLineMoney(line.id, { amount: 0, tax_amount: 0 });
+		// A metered line stores amount 0 whatever its quantity. Tax 7 matches no
+		// formula, so any re-tax on a rename would show.
+		await storeLineMoney(line.id, { amount: 0, tax_amount: 7 });
 
 		const renamed = await updateLine(line.id, {
 			description: "API calls, September",
@@ -493,15 +494,92 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			description: "API calls, September",
 			quantity: 5,
 			amount: 0,
-			tax_amount: 0,
+			tax_amount: 7,
 		});
 		expect(await totalsOf(invoice.id)).toEqual({
 			subtotal: 0,
-			tax: 0,
+			tax: 7,
 			discount: 0,
-			total: 0,
-			amount_due: 0,
+			total: 7,
+			amount_due: 7,
 		});
+	});
+
+	test("refuses to reprice a discounted line below its discount and leaves the line and totals alone", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 1_000);
+		const line = await createLine({
+			invoice_id: invoice.id,
+			price_id: price.id,
+			description: "Plan",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		// A subscription draft line: (1_000 − 500) × 16 / 100 = 80
+		await storeLineMoney(line.id, { discount_amount: 500, tax_amount: 80 });
+		await updateLine(line.id, { description: "Plan, September" });
+		const before = await totalsOf(invoice.id);
+		expect(before).toEqual({
+			subtotal: 1_000,
+			tax: 80,
+			discount: 500,
+			total: 580,
+			amount_due: 580,
+		});
+
+		const error = await expectApiError(() =>
+			updateLine(line.id, { unit_amount: 400 }),
+		);
+
+		expect(error.errorCode).toBe("INVOICE_TOTAL_NEGATIVE");
+		expect(Number(error.statusCode)).toBe(400);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(line.id),
+		).toMatchObject({
+			unit_amount: 1_000,
+			amount: 1_000,
+			discount_amount: 500,
+			tax_amount: 80,
+		});
+		expect(await totalsOf(invoice.id)).toEqual(before);
+	});
+
+	test("refuses to delete the line that keeps a credit line's invoice above zero", async () => {
+		const invoice = await seedDraft();
+		const charge = await createLine({
+			invoice_id: invoice.id,
+			description: "Plan",
+			quantity: 1,
+			unit_amount: 1_000,
+		});
+		const credit = await createLine({
+			invoice_id: invoice.id,
+			description: "Proration credit",
+			quantity: 1,
+			unit_amount: 1,
+		});
+		await storeLineMoney(credit.id, { amount: -300 });
+		await updateLine(credit.id, { description: "Proration credit, September" });
+		const before = await totalsOf(invoice.id);
+		expect(before).toMatchObject({
+			subtotal: 700,
+			total: 700,
+			amount_due: 700,
+		});
+
+		const error = await expectApiError(() => deleteLine(charge.id));
+
+		expect(error.errorCode).toBe("INVOICE_TOTAL_NEGATIVE");
+		expect(Number(error.statusCode)).toBe(400);
+		expect(
+			await kit.internalAdapter.findInvoiceItemById(charge.id),
+		).toMatchObject({ amount: 1_000 });
+		expect(await totalsOf(invoice.id)).toEqual(before);
+		const { rows } = await kit.pool.query(
+			"select 1 from events where type = 'invoice_item.deleted' and object_id = $1",
+			[stripPrefix(charge.id)],
+		);
+		expect(rows).toEqual([]);
 	});
 
 	test("update turns days_until_due into a due date counted from creation", async () => {
@@ -634,21 +712,28 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			const pending = updateLine(line.id, { quantity: 5 });
 			// The rival's change must land after the route started but before it
 			// holds the invoice lock, so wait until Postgres shows it blocked.
-			await vi.waitFor(async () => {
-				const { rows } = await kit.pool.query<{ waiting: number }>(
-					"select count(*)::int as waiting from pg_locks where not granted",
-				);
-				expect(rows[0]?.waiting).toBeGreaterThan(0);
-			});
+			await vi.waitFor(
+				async () => {
+					const { rows } = await kit.pool.query<{ waiting: number }>(
+						"select count(*)::int as waiting from pg_locks where not granted",
+					);
+					expect(rows[0]?.waiting).toBeGreaterThan(0);
+				},
+				{ timeout: 5_000 },
+			);
 			await rival.query(
 				"update invoice_line_items set quantity = 3, amount = 3000, tax_amount = 480 where id = $1",
 				[lineKey],
 			);
 			await rival.query("commit");
 			await pending;
-		} finally {
-			rival.release();
+		} catch (error) {
+			// Destroy the connection so an open transaction and its row lock do not
+			// go back into the pool.
+			rival.release(true);
+			throw error;
 		}
+		rival.release();
 
 		const { rows: events } = await kit.pool.query<{
 			data: { previous_attributes: Record<string, number> };
