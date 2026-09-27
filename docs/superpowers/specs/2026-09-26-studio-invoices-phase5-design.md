@@ -1,6 +1,6 @@
 # Studio Invoices (Phase 5, part 1) — Design
 
-**Status:** Approved design (2026-09-26)
+**Status:** Implemented (2026-09-27)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § E Domain vs database operations, roadmap row 5)
 **Pattern:** `docs/superpowers/specs/2026-09-23-studio-catalog-phase4-design.md`
 
@@ -298,3 +298,70 @@ Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
   null when none exist. The list, the detail and every write answer resolve
   it through the same finder, which keeps a soft-deleted customer's name.
   `InvoiceSummary` carries `currency`.
+
+### D. Pages
+
+Shipped as designed in `packages/studio/ui`: the Invoices list and detail,
+the new, edit and line sheets, Finalize, Void and Mark uncollectible, with
+no Pay action. The nav's Invoices entry is live and a customer's invoices
+card links each row to its invoice. These are the deviations, the code
+winning over the design:
+
+- **The lane copy shipped with the lane.** The five invoice entries in
+  `LANE_COPY` (`lib/domain-errors.ts`) landed in PR C, because `LANE_COPY`
+  is exhaustive over `DomainErrorCode` and the UI type-check runs in C's
+  CI. This PR adds only `isStaleInvoiceWrite` there.
+- **A stale write reloads the page.** `isStaleInvoiceWrite` treats
+  `invoice_not_draft`, `invoice_status_changed` and `unknown_invoice_line`
+  as "the invoice moved on": every invoice mutation hook (`lib/queries.ts`)
+  then invalidates the lane root, and the open sheet or dialog closes
+  without the discard guard.
+- **Actions carry their reason.** `invoiceActionsFor(status, lineCount)`
+  (`routes/invoices/actions.ts`) returns `{ action, disabledReason }[]`; an
+  empty draft's Finalize is disabled and named
+  `Finalize — add a line first`. On a read-only connector every write
+  control (Create invoice, Edit, Void, Finalize, Mark uncollectible, Add
+  line and each line's Edit and Remove) stays in the tab order with
+  `focusableWhenDisabled` and is named
+  `<action> — unavailable, this connector is read-only`.
+- **Two single-choice pickers.** `CustomerSelect` (the new-invoice sheet
+  and the list's customer filter) and `LinePricePicker` (the line sheet)
+  sit beside the discount pickers in `components/catalog-pickers.tsx`. The
+  line picker lists only active prices with one unit amount; tiered and
+  volume prices have none to fill the box with.
+- **A pick is not a search.** Base UI fills a combobox's input with the
+  picked label and calls `onInputValueChange` for it, which searched for
+  that label and left a reopened picker with one option or none. Both
+  pickers go through `searchComboboxInput` (`lib/search-term.ts`), which
+  searches only typed or pasted input and clears the search on any other
+  fill, so a reopened picker lists the first page again.
+- **Typed picker callbacks.** The `@senly/ui` `Combobox` and `Select`
+  wrappers (`packages/ui/src/components/combobox.tsx`, `select.tsx`) now
+  pass the primitive's `Value` and `Multiple` generics through, so the
+  pickers and the collection-method select type their callbacks instead of
+  narrowing `unknown`. The `RadioGroup` wrapper is a `forwardRef` and still
+  hands `unknown` to the line sheet's price choice.
+- **The discard guard asks only when a save would change something.**
+  `routes/invoices/write-form.ts` compares what a save would send (trimmed
+  text, parsed quantity and amount, days only under Send invoice), not the
+  raw box text, so `' 1 '` against `1` or `8,500.00` against `8500` reads
+  as clean.
+- **The list's button reads "Create invoice"** like the other lists'
+  verb-first buttons; the sheet it opens is titled "New invoice".
+
+Known gaps, not changed here:
+
+- A toast can sit over a sheet's footer buttons until it expires; toast
+  placement is shared.
+- After a mouse pick in the `@senly/ui` Select, re-picking the value already
+  selected leaves focus on the portalled option, and the next Tab leaves the
+  sheet.
+- Escape in a combobox with a value picked clears the pick (Base UI), so a
+  second Escape closes a sheet that is clean again without the guard.
+- The customer lane matches one column at a time, so the customer filter
+  and picker find `Barasa` but not `David Barasa`.
+- Reopening an existing priced line shows `Linked to price_…` (the short
+  price id), since a line carries only its `priceId`; the product name
+  appears after a pick in the same sheet.
+- The line sheet's number boxes drop `-`, so `INVOICE_TOTAL_NEGATIVE` cannot
+  be reached from the UI.
