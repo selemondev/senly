@@ -29,7 +29,7 @@ import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderCircle } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type {
@@ -749,11 +749,14 @@ const FINAL_ACTIONS: Record<
 export const InvoiceFinalActionDialog = ({
 	invoice,
 	action,
+	landing,
 	open,
 	onOpenChange,
 }: {
 	invoice: InvoiceFull;
 	action: FinalAction;
+	/** Where focus lands once the status moved: the button that opened it is gone. */
+	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
@@ -762,20 +765,33 @@ export const InvoiceFinalActionDialog = ({
 	const markUncollectible = useMarkInvoiceUncollectible(client, invoice.id);
 	const mutation = action === "void" ? voidInvoice : markUncollectible;
 	const copy = FINAL_ACTIONS[action];
+	const moved = useRef(false);
+
+	useEffect(() => {
+		if (open) moved.current = false;
+	}, [open]);
 
 	const submit = (): void => {
 		mutation.mutate(undefined, {
 			onSuccess: () => {
 				toast({ title: copy.done, description: invoice.number });
+				moved.current = true;
 				onOpenChange(false);
 			},
-			onError: closeIfStale(onOpenChange),
+			onError: (error) => {
+				if (!isStaleInvoiceWrite(error)) return;
+				moved.current = true;
+				onOpenChange(false);
+			},
 		});
 	};
 
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write">
+			<AlertDialogContent
+				className="domain-write"
+				finalFocus={() => (moved.current ? landing.current : true)}
+			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{copy.title}</AlertDialogTitle>
 					<AlertDialogDescription>
