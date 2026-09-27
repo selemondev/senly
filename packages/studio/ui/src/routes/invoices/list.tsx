@@ -22,8 +22,15 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
-import { useMemo, useRef } from "react";
+import {
+	ChevronLeft,
+	ChevronRight,
+	Plus,
+	RefreshCw,
+	Search,
+	X,
+} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
@@ -32,6 +39,7 @@ import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatDate, formatMoney, shortId } from "../../lib/domain-format";
 import { useInvoiceList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -39,6 +47,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
 import { invoiceQueryFromSearch, PAGE_SIZES } from "./search";
 import type { InvoicesSearch } from "./search";
+import { InvoiceCreateSheet } from "./write";
 
 const route = getRouteApi("/invoices/");
 
@@ -75,6 +84,8 @@ export const InvoicesListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const [creating, setCreating] = useState(false);
 
 	const query = useMemo(() => invoiceQueryFromSearch(search), [search]);
 	const list = useInvoiceList(client, query);
@@ -236,6 +247,21 @@ export const InvoicesListPage = (): ReactElement => {
 						}}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
+					</Button>
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						// Disabled, never hidden, with the reason where a screen reader
+						// finds it.
+						aria-label={
+							handshake.readOnly
+								? "Create invoice — unavailable, this connector is read-only"
+								: "Create invoice"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create invoice
 					</Button>
 				</div>
 			</div>
@@ -439,6 +465,7 @@ export const InvoicesListPage = (): ReactElement => {
 					</div>
 				</>
 			)}
+			<InvoiceCreateSheet open={creating} onOpenChange={setCreating} />
 		</div>
 	);
 };
