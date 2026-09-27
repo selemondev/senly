@@ -360,8 +360,5 @@ Known gaps, not changed here:
   second Escape closes a sheet that is clean again without the guard.
 - The customer lane matches one column at a time, so the customer filter
   and picker find `Barasa` but not `David Barasa`.
-- Reopening an existing priced line shows `Linked to price_…` (the short
-  price id), since a line carries only its `priceId`; the product name
-  appears after a pick in the same sheet.
 - The line sheet's number boxes drop `-`, so `INVOICE_TOTAL_NEGATIVE` cannot
   be reached from the UI.

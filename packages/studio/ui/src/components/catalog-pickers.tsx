@@ -20,7 +20,12 @@ import type {
 	PriceSummary,
 } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
-import { useCustomerList, usePriceList, useProductList } from "../lib/queries";
+import {
+	useCustomerList,
+	usePrice,
+	usePriceList,
+	useProductList,
+} from "../lib/queries";
 import { searchComboboxInput, useSearchTerm } from "../lib/search-term";
 import type { SearchTermActions } from "../lib/search-term";
 import { useDomainClient } from "../routes/customers/client";
@@ -839,6 +844,26 @@ const LinePriceChoices = ({
 };
 
 /**
+ * A saved line's price, named the way choosing one names it. The line's VAT
+ * note reads the same price, so this shares its request.
+ */
+const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
+	const client = useDomainClient();
+	const detail = usePrice(client, priceId);
+	if (detail.data === undefined) {
+		return <span translate="no">{`Linked to ${shortId(priceId)}`}</span>;
+	}
+	const { price, product } = detail.data;
+	return (
+		<span>
+			{product === null
+				? `Linked to ${priceLabel(price)}`
+				: `Linked to ${product.name} · ${priceLabel(price)}`}
+		</span>
+	);
+};
+
+/**
  * A line's optional price: search a product, then choose one of its prices.
  * Choosing hands the sheet the price and the product's name; Unlink price
  * turns the line back into free text and leaves the boxes as they are.
@@ -955,9 +980,11 @@ export const LinePricePicker = ({
 			)}
 			{priceId === null ? null : (
 				<div className="price-sheet__notice">
-					<span translate={linkedLabel === null ? "no" : undefined}>
-						{`Linked to ${linkedLabel ?? shortId(priceId)}`}
-					</span>
+					{linkedLabel === null ? (
+						<LinkedPrice priceId={priceId} />
+					) : (
+						<span>{`Linked to ${linkedLabel}`}</span>
+					)}
 					<Button
 						variant="outline"
 						size="sm"
