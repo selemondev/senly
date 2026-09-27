@@ -186,6 +186,7 @@ describe("toInvoiceDomainError", () => {
 			[400, "INVOICE_ALREADY_UNCOLLECTIBLE", "invoice_status_changed"],
 			[400, "INVOICE_NOT_FINALIZED", "invoice_status_changed"],
 			[404, "PRICE_NOT_FOUND", "invalid_input"],
+			[400, "INVOICE_TOTAL_NEGATIVE", "invalid_input"],
 		];
 		for (const [status, sdkCode, laneCode] of cases) {
 			const error = toInvoiceDomainError(
