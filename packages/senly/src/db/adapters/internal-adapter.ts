@@ -1956,12 +1956,22 @@ export const createInternalAdapter = (
 			if (lines.length < INVOICE_LINE_BATCH) break;
 		}
 		const total = subtotal + tax - discount;
+		const amountDue = total - invoice.amount_paid;
+		// The invoices CHECK constraints reject negative totals; refusing here keeps
+		// the line write from surfacing as a raw 500 and never rewrites money.
+		if (subtotal < 0 || total < 0 || amountDue < 0) {
+			throw new ApiError(
+				"This change would make the invoice total negative.",
+				"INVOICE_TOTAL_NEGATIVE",
+				400,
+			);
+		}
 		await update("invoices", [{ field: "id", value: invoice.id }], {
 			subtotal,
 			tax,
 			discount,
 			total,
-			amount_due: total - invoice.amount_paid,
+			amount_due: amountDue,
 		});
 	};
 	return {
