@@ -90,7 +90,7 @@ describe("invoicesSearchSchema", () => {
 			invoicesSearchSchema.parse({
 				limit: "7",
 				status: "SENT",
-				customer: "",
+				customer: "abc",
 				number: `INV-${"9".repeat(17)}`,
 			}),
 		).toEqual(initialInvoicesSearch);

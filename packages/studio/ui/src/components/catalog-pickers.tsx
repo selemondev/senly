@@ -902,14 +902,14 @@ export const LinePricePicker = ({
 				value={product?.id ?? null}
 				disabled={disabled}
 				filter={null}
-				itemToStringLabel={(id: unknown) =>
-					names.get(String(id)) ??
-					(product !== null && product.id === id ? product.name : String(id))
+				itemToStringLabel={(id: string) =>
+					names.get(id) ?? (product?.id === id ? product.name : id)
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
-				onInputValueChange={(next: string) => search.change(next)}
-				onValueChange={(next: unknown) => {
-					const id = typeof next === "string" ? next : null;
+				onInputValueChange={(next: string, details: { reason: string }) =>
+					searchComboboxInput(search, next, details.reason)
+				}
+				onValueChange={(id: string | null) => {
 					setPricesAnnouncement("");
 					setProduct(id === null ? null : { id, name: names.get(id) ?? id });
 				}}
