@@ -388,5 +388,27 @@ describe.skipIf(skip !== null)(
 				expect(failure.code, id).toBe("unknown_invoice");
 			}
 		});
+
+		it("names a soft-deleted customer's invoice alike in the list and the detail", async () => {
+			const cleo = (
+				await kit.internalAdapter.createCustomer({
+					email: "cleo@example.com",
+					first_name: "Cleo",
+					last_name: "Patra",
+				})
+			).id;
+			const created = (await senly.$api.invoices.create({
+				body: { customer_id: cleo },
+			})) as Created;
+			await kit.internalAdapter.deleteCustomer(cleo);
+
+			const listed = await list({ number: created.number });
+			const detail = await readInvoiceDetail(ctx, created.id);
+
+			expect(listed.data.map((row) => row.customerName)).toEqual([
+				"Cleo Patra",
+			]);
+			expect(detail.invoice.customerName).toBe("Cleo Patra");
+		});
 	},
 );
