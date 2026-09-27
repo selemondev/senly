@@ -251,6 +251,7 @@ export const InvoicesListPage = (): ReactElement => {
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
+						focusableWhenDisabled
 						// Disabled, never hidden, with the reason where a screen reader
 						// finds it.
 						aria-label={
