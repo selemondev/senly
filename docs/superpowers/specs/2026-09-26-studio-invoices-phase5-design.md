@@ -214,6 +214,12 @@ Shipped as designed in `packages/senly`:
   update keeps a metered line's stored amount and VAT. An unknown
   `price_id` on create or update answers `PRICE_NOT_FOUND` (404) and writes
   nothing.
+- A line write whose re-sum would leave `subtotal`, `total` or `amount_due`
+  below 0 (a line repriced under its discount, or a proration credit left
+  after its charge is deleted or cheapened) is refused with
+  `INVOICE_TOTAL_NEGATIVE` (400), "This change would make the invoice total
+  negative.", and the whole write rolls back. Money is never adjusted to
+  fit.
 - Line create, update and delete write an `invoice_item.created`,
   `invoice_item.updated` or `invoice_item.deleted` event row and a
   `CREATE`, `UPDATE` or `DELETE` audit row (`actor_type` `API`) in the same
@@ -231,6 +237,64 @@ Shipped as designed in `packages/senly`:
   `SEND_INVOICE` only. A `collection_method` in the same request wins over
   the stored one.
 
-Known gap, not changed here: `PUT /invoices/:id` with only `days_until_due`
-on a `CHARGE_AUTOMATICALLY` invoice has nothing to write and still answers
-500 `No values to set`.
+Known gaps, not changed here:
+
+- `PUT /invoices/:id` with only `days_until_due` on a `CHARGE_AUTOMATICALLY`
+  invoice has nothing to write and still answers 500 `No values to set`.
+- Subscription drafts with several items store the invoice discount unsplit
+  while each line holds a floored share, so the first line write on such a
+  draft re-sums discount and tax and can move its totals by a few minor
+  units.
+- `updateSubscription` and `cancelSubscription` read the pending draft for
+  proration credits without the invoice lock and write its totals
+  incrementally, so a concurrent line write can be overwritten.
+- There is no backfill: drafts built through the API before this change keep
+  zero totals and untaxed price lines until their next line write.
+
+### C. Server lane
+
+Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
+`read.ts`, `write.ts`, `index.ts`):
+
+- Routes under `/api/studio/domain`: `GET|POST /invoices`,
+  `GET|PUT /invoices/:id`, `POST /invoices/:id/finalize|void|mark_uncollectible`,
+  `POST /invoices/:id/lines`, `PUT|DELETE /invoices/:id/lines/:lineId`.
+  Creates answer 201, everything else 200; a line delete answers
+  `{ id, deleted: true }`. There is no pay route: `/invoices/:id/pay` answers
+  404 `unknown_route` and journals as op `unknown`.
+- Ops `invoices.list|get|create|update|finalize|void|mark_uncollectible` and
+  `invoice_lines.create|update|delete`, journaled one line per rpc like every
+  domain rpc and refused with 403 `read_only` on a read-only connector.
+- Reads go through the internal adapter. The list filters by `status`,
+  `customer` and `subscription`; `number` is trimmed and upper-cased by the
+  query schema, then looked up with `findInvoiceByNumber` and checked against
+  the other filters, so a miss is an empty page. The detail carries the
+  invoice, its lines, its payment intents and its event timeline.
+- Writes go through the SDK's routes. The lane parses each payload with the
+  SDK's own request schema and sends the parsed data, so zod defaults apply
+  (`collection_method` `CHARGE_AUTOMATICALLY` on create, a line's
+  `quantity` 1 and `currency` `KES`). A line create takes its invoice from
+  the path, never the body. Status actions send the body `{}`.
+- Line update and delete first read the line through
+  `invoiceItems.retrieve` and refuse with `unknown_invoice_line` unless it
+  belongs to the path's invoice, since the SDK addresses a line by its own
+  id alone.
+- Codes: `unknown_invoice` and `unknown_invoice_line` (404, also for
+  malformed `in_` and `il_` ids), `invoice_not_draft` and
+  `invoice_status_changed` (409), `invoice_has_no_lines` (400). The SDK's
+  `INVALID_STATUS_TRANSITION` and every `INVOICE_ALREADY_*` /
+  `INVOICE_NOT_FINALIZED` verdict map to `invoice_status_changed`.
+  `INVOICE_ITEM_NOT_FOUND` on a line create means the invoice is missing and
+  maps to `unknown_invoice`. `PRICE_NOT_FOUND` maps to `invalid_input`, and
+  so does a missing customer or subscription on an invoice create.
+  `INVOICE_TOTAL_NEGATIVE` has no entry of its own and reaches
+  `invalid_input` through the shared 400 translation. The message is the
+  SDK's own sentence.
+- `daysUntilDue` is read back as `round((due_date − created_at) / 1 day)` for
+  a `DRAFT` `SEND_INVOICE` invoice and is null otherwise: the SDK stores only
+  the due date, and finalize may re-anchor it.
+- `customerName` is read from the customer row with the customers list's
+  rule (first and last name, then the email's local part, then the phone),
+  null when none exist. The list, the detail and every write answer resolve
+  it through the same finder, which keeps a soft-deleted customer's name.
+  `InvoiceSummary` carries `currency`.
