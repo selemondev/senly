@@ -46,7 +46,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
-import { invoiceQueryFromSearch, PAGE_SIZES } from "./search";
+import { invoiceQueryFromSearch, NUMBER_TERM_MAX, PAGE_SIZES } from "./search";
 import type { InvoicesSearch } from "./search";
 import { InvoiceCreateSheet } from "./write";
 
@@ -76,9 +76,6 @@ const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
 	VOID: INVOICE_STATUSES.VOID.label,
 	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
 };
-
-/** The lane's cap on a number; a longer term is an invalid query. */
-const NUMBER_MAX_LENGTH = 20;
 
 export const InvoicesListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -211,7 +208,7 @@ export const InvoicesListPage = (): ReactElement => {
 							autoComplete="off"
 							spellCheck={false}
 							translate="no"
-							maxLength={NUMBER_MAX_LENGTH}
+							maxLength={NUMBER_TERM_MAX}
 							onChange={(event) => box.change(event.target.value)}
 							onKeyDown={(event) => {
 								if (event.key === "Enter") box.submit();

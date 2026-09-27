@@ -267,6 +267,7 @@ describe("domain client invoices", () => {
 describe("isStaleInvoiceWrite", () => {
 	it("reloads for a write the invoice's new state refused", () => {
 		for (const code of [
+			"invoice_has_no_lines",
 			"invoice_not_draft",
 			"invoice_status_changed",
 			"unknown_invoice_line",
@@ -280,12 +281,6 @@ describe("isStaleInvoiceWrite", () => {
 	it("leaves every other failure to the toast alone", () => {
 		expect(
 			isStaleInvoiceWrite(new DomainLaneError("invalid_input", "x", 400)),
-		).toBe(false);
-		// No lines is the reader's to fix on the same page, not a stale page.
-		expect(
-			isStaleInvoiceWrite(
-				new DomainLaneError("invoice_has_no_lines", "x", 400),
-			),
 		).toBe(false);
 		expect(isStaleInvoiceWrite(new ConnectorError("unreachable", "x"))).toBe(
 			false,

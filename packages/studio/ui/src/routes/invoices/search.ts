@@ -3,6 +3,7 @@ import * as z from "zod";
 import {
 	customerIdSchema,
 	DOMAIN_LIST_LIMIT_DEFAULT,
+	invoiceListQuerySchema,
 	invoiceStatusSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { InvoiceListQuery } from "../../../../src/lanes/domain/contract";
@@ -19,8 +20,12 @@ export const PAGE_SIZES = [25, 50, 100] as const;
 const isPageSize = (value: number): boolean =>
 	PAGE_SIZES.some((size) => size === value);
 
-/** `invoiceListQuerySchema`'s own cap on `number`, measured after trimming. */
-const NUMBER_TERM_MAX = 20;
+/**
+ * The lane's cap on an invoice number, measured after trimming; read off its
+ * schema so the box and the URL cannot drift from it. No cap there, none here.
+ */
+export const NUMBER_TERM_MAX =
+	invoiceListQuerySchema.shape.number.unwrap().maxLength ?? Infinity;
 
 export const invoicesSearchSchema = z.object({
 	// Held to the picker's sizes, not the lane's range: a limit the select
