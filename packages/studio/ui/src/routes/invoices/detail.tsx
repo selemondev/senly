@@ -14,7 +14,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -24,6 +24,7 @@ import type {
 	InvoiceStatus,
 	PaymentIntentSummary,
 } from "../../../../src/lanes/domain/contract";
+import { isStaleInvoiceWrite } from "../../lib/domain-errors";
 import {
 	formatDate,
 	formatDateTime,
@@ -501,6 +502,9 @@ export const InvoiceDetailPage = (): ReactElement => {
 		open: boolean;
 		action: FinalAction;
 	}>({ open: false, action: "void" });
+	// A status change unmounts the button that made it; focus lands here
+	// rather than falling to the document.
+	const heading = useRef<HTMLHeadingElement>(null);
 
 	const back = (
 		<Link
@@ -559,8 +563,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 
 	const runFinalize = (): void => {
 		finalize.mutate(undefined, {
-			onSuccess: (saved) =>
-				toast({ title: "Invoice finalized", description: saved.number }),
+			onSuccess: (saved) => {
+				toast({ title: "Invoice finalized", description: saved.number });
+				heading.current?.focus();
+			},
+			onError: (error) => {
+				if (isStaleInvoiceWrite(error)) heading.current?.focus();
+			},
 		});
 	};
 
@@ -570,7 +579,12 @@ export const InvoiceDetailPage = (): ReactElement => {
 
 			<div className="domain-detail__heading">
 				<div className="domain-detail__head">
-					<h1 className="domain-detail__title" translate="no">
+					<h1
+						ref={heading}
+						className="domain-detail__title"
+						translate="no"
+						tabIndex={-1}
+					>
 						{invoice.number}
 					</h1>
 					<div className="domain-detail__actions">
@@ -699,6 +713,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			<InvoiceFinalActionDialog
 				invoice={invoice}
 				action={finalAction.action}
+				landing={heading}
 				open={finalAction.open}
 				onOpenChange={(open) =>
 					setFinalAction((current) => ({ ...current, open }))
