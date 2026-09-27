@@ -1,7 +1,11 @@
 import { Debouncer } from "@tanstack/react-pacer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SEARCH_WAIT_MS, searchTermActions } from "../src/lib/search-term";
+import {
+	SEARCH_WAIT_MS,
+	searchComboboxInput,
+	searchTermActions,
+} from "../src/lib/search-term";
 import type { SearchTermActions } from "../src/lib/search-term";
 
 /**
@@ -90,5 +94,25 @@ describe("search term", () => {
 		expect(applied).toEqual([""]);
 		vi.runAllTimers();
 		expect(applied).toEqual([""]);
+	});
+
+	it("searches what the reader types or pastes into a combobox", () => {
+		const { actions, applied } = box();
+		searchComboboxInput(actions, "bar", "input-change");
+		vi.runAllTimers();
+		searchComboboxInput(actions, "otieno", "input-paste");
+		vi.runAllTimers();
+		expect(applied).toEqual(["bar", "otieno"]);
+	});
+
+	it("drops the search when the combobox fills its input with a pick", () => {
+		const { actions, applied } = box();
+		type(actions, "bara");
+		searchComboboxInput(actions, "David Barasa", "item-press");
+		vi.runAllTimers();
+		expect(applied).toEqual([""]);
+		searchComboboxInput(actions, "cus_40010000", "none");
+		vi.runAllTimers();
+		expect(applied).toEqual(["", ""]);
 	});
 });
