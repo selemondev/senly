@@ -215,7 +215,7 @@ export const toMinorUnits = (major: string): number | null => {
 };
 
 /** The inverse of {@link toMinorUnits}, without a grouping to retype. */
-const majorText = (minor: number): string => {
+export const majorText = (minor: number): string => {
 	const cents = minor % 100;
 	const whole = (minor - cents) / 100;
 	return cents === 0
@@ -243,9 +243,9 @@ const COUNT_FORMAT = new Intl.NumberFormat("en-US");
  * days. The SDK checks none against the column, so a larger one reaches the
  * insert and fails there as a 500.
  */
-const INTEGER_MAX = 2_147_483_647;
+export const INTEGER_MAX = 2_147_483_647;
 const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
-const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
+export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
 	"en-US",
 	{ minimumFractionDigits: 2 },
 ).format(INTEGER_MAX / 100)}`;

@@ -116,3 +116,24 @@ describe("phase 4 discounts wiring", () => {
 		}
 	});
 });
+
+describe("phase 5 invoices wiring", () => {
+	it("makes the Invoices item a live link", () => {
+		const invoices = itemById("invoices");
+		expect(invoices.to).toBe("/invoices");
+		expect(invoices.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(invoices);
+	});
+
+	it("lights the Invoices row while an invoice is open", () => {
+		expect(activeNavTo("/invoices")).toBe("/invoices");
+		expect(activeNavTo("/invoices/in_40060000")).toBe("/invoices");
+	});
+
+	it("sends a customer's related invoice to its own page", () => {
+		expect(relatedTarget("invoices", "in_1")).toEqual({
+			kind: "route",
+			to: "/invoices/$id",
+		});
+	});
+});

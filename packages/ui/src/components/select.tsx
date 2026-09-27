@@ -34,9 +34,16 @@ function CheckIcon() {
 	);
 }
 
-type SelectProps = ComponentPropsWithoutRef<typeof SelectPrimitive.Root>;
+type SelectProps<
+	Value = unknown,
+	Multiple extends boolean | undefined = false,
+> = SelectPrimitive.Root.Props<Value, Multiple>;
 
-function Select(props: SelectProps) {
+// Generic like the primitive, so callers' callbacks receive the value type
+// their `value` carries rather than `unknown`.
+function Select<Value, Multiple extends boolean | undefined = false>(
+	props: SelectProps<Value, Multiple>,
+) {
 	return <SelectPrimitive.Root {...props} />;
 }
 
