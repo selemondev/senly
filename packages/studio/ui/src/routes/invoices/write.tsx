@@ -101,9 +101,6 @@ const focusFirstInvalid = (
 	body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 };
 
-const isCollectionMethod = (value: unknown): value is InvoiceCollectionMethod =>
-	value === "CHARGE_AUTOMATICALLY" || value === "SEND_INVOICE";
-
 /** A number box: letters never land, a stray `.` reaches validation. */
 const NumberField = ({
 	name,
@@ -193,8 +190,8 @@ const MethodFields = ({
 				items={COLLECTION_METHOD_LABELS}
 				value={values.collectionMethod}
 				disabled={disabled}
-				onValueChange={(next: unknown) => {
-					if (isCollectionMethod(next)) onChange({ collectionMethod: next });
+				onValueChange={(next: InvoiceCollectionMethod | null) => {
+					if (next !== null) onChange({ collectionMethod: next });
 				}}
 			>
 				<SelectTrigger aria-label="Collection method">
