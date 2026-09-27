@@ -934,6 +934,37 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no discount write under test here");
 				},
 			},
+			invoices: {
+				create: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				finalize: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				void: async () => {
+					throw new Error("no invoice write under test here");
+				},
+				markUncollectible: async () => {
+					throw new Error("no invoice write under test here");
+				},
+			},
+			invoiceItems: {
+				create: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				retrieve: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				update: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+				delete: async () => {
+					throw new Error("no invoice line write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1039,6 +1070,16 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/discounts discounts.create`,
 			`PUT ${DOMAIN_LANE_BASE}/discounts/:id discounts.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/discounts/:id discounts.delete`,
+			`GET ${DOMAIN_LANE_BASE}/invoices invoices.list`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id invoices.get`,
+			`POST ${DOMAIN_LANE_BASE}/invoices invoices.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id invoices.update`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/finalize invoices.finalize`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/void invoices.void`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/mark_uncollectible invoices.mark_uncollectible`,
+			`POST ${DOMAIN_LANE_BASE}/invoices/:id/lines invoice_lines.create`,
+			`PUT ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.delete`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a
