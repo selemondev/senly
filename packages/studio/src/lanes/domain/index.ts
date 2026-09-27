@@ -32,6 +32,8 @@ import {
 	productListQuerySchema,
 	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
+	decodeInvoiceListQuery,
+	invoiceListQuerySchema,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -52,6 +54,12 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	InvoiceDetail,
+	InvoiceLine,
+	InvoiceLineDeleted,
+	InvoiceList,
+	InvoiceListQueryInput,
+	InvoiceSummary,
 	MeterList,
 	PaymentIntentDetail,
 	PaymentIntentList,
@@ -84,6 +92,9 @@ import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
 	readCounters,
+	readCustomerName,
+	readInvoiceDetail,
+	readInvoices,
 	readCustomerDetail,
 	readDiscountDetail,
 	readDiscounts,
@@ -109,18 +120,26 @@ import {
 	archivePrice,
 	createDiscount,
 	createCustomer,
+	createInvoice,
+	createInvoiceLine,
 	createPrice,
 	createProduct,
 	deleteDiscount,
+	deleteInvoiceLine,
+	finalizeInvoice,
 	deleteCustomer,
 	deleteProduct,
 	invalidInput,
+	markInvoiceUncollectible,
 	retryWebhookDelivery,
 	updateDiscount,
 	setProductActive,
 	updateCustomer,
 	updatePrice,
 	updateProduct,
+	updateInvoice,
+	updateInvoiceLine,
+	voidInvoice,
 } from "./write";
 import type { DomainWriteCallables } from "./write";
 
@@ -280,6 +299,32 @@ export type DomainLane = {
 	updateDiscount(discountId: string, input: unknown): Promise<DiscountSummary>;
 	/** Rejects with `unknown_discount` when the id resolves to nothing. */
 	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listInvoices(query: InvoiceListQueryInput): Promise<InvoiceList>;
+	/** Rejects with `unknown_invoice` when the id resolves to nothing. */
+	getInvoice(invoiceId: string): Promise<InvoiceDetail>;
+	/** Creates a draft through `POST /invoices`. */
+	createInvoice(input: unknown): Promise<InvoiceSummary>;
+	/** Edits a draft; `invoice_not_draft` once it has left DRAFT. */
+	updateInvoice(invoiceId: string, input: unknown): Promise<InvoiceSummary>;
+	/** `invoice_has_no_lines` for an empty draft. */
+	finalizeInvoice(invoiceId: string): Promise<InvoiceSummary>;
+	/** Final. `invoice_status_changed` unless DRAFT or OPEN. */
+	voidInvoice(invoiceId: string): Promise<InvoiceSummary>;
+	/** Final. `invoice_status_changed` unless OPEN. */
+	markInvoiceUncollectible(invoiceId: string): Promise<InvoiceSummary>;
+	/** Adds a line to a draft; the SDK re-totals it. */
+	createInvoiceLine(invoiceId: string, input: unknown): Promise<InvoiceLine>;
+	/** `unknown_invoice_line` when the line is not on this invoice. */
+	updateInvoiceLine(
+		invoiceId: string,
+		lineId: string,
+		input: unknown,
+	): Promise<InvoiceLine>;
+	deleteInvoiceLine(
+		invoiceId: string,
+		lineId: string,
+	): Promise<InvoiceLineDeleted>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -403,6 +448,9 @@ export const createDomainLane = (input: {
 		}
 		return input.api;
 	};
+
+	const customerNameOf = (customerId: string): Promise<string | null> =>
+		run((ctx) => readCustomerName(ctx, customerId));
 
 	return {
 		overview: async () => {
@@ -559,6 +607,32 @@ export const createDomainLane = (input: {
 			updateDiscount(callables(), discountId, payload, now()),
 		deleteDiscount: async (discountId) =>
 			deleteDiscount(callables(), discountId),
+		listInvoices: (query) => {
+			const parsed = invoiceListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the invoice query could not be parsed."),
+				);
+			}
+			return run((ctx) => readInvoices(ctx, parsed.data));
+		},
+		getInvoice: (invoiceId) => run((ctx) => readInvoiceDetail(ctx, invoiceId)),
+		createInvoice: async (payload) =>
+			createInvoice(callables(), payload, customerNameOf),
+		updateInvoice: async (invoiceId, payload) =>
+			updateInvoice(callables(), invoiceId, payload, customerNameOf),
+		finalizeInvoice: async (invoiceId) =>
+			finalizeInvoice(callables(), invoiceId, customerNameOf),
+		voidInvoice: async (invoiceId) =>
+			voidInvoice(callables(), invoiceId, customerNameOf),
+		markInvoiceUncollectible: async (invoiceId) =>
+			markInvoiceUncollectible(callables(), invoiceId, customerNameOf),
+		createInvoiceLine: async (invoiceId, payload) =>
+			createInvoiceLine(callables(), invoiceId, payload),
+		updateInvoiceLine: async (invoiceId, lineId, payload) =>
+			updateInvoiceLine(callables(), invoiceId, lineId, payload),
+		deleteInvoiceLine: async (invoiceId, lineId) =>
+			deleteInvoiceLine(callables(), invoiceId, lineId),
 	};
 };
 
@@ -625,6 +699,14 @@ const PRICE_ARCHIVE_PATH = `${PRICE_DETAIL_PATH}/archive`;
 const METERS_PATH = `${DOMAIN_LANE_BASE}/meters`;
 const DISCOUNTS_PATH = `${DOMAIN_LANE_BASE}/discounts`;
 const DISCOUNT_DETAIL_PATH = `${DISCOUNTS_PATH}/${ID_SEGMENT}`;
+const INVOICES_PATH = `${DOMAIN_LANE_BASE}/invoices`;
+const INVOICE_DETAIL_PATH = `${INVOICES_PATH}/${ID_SEGMENT}`;
+const INVOICE_FINALIZE_PATH = `${INVOICE_DETAIL_PATH}/finalize`;
+const INVOICE_VOID_PATH = `${INVOICE_DETAIL_PATH}/void`;
+const INVOICE_MARK_UNCOLLECTIBLE_PATH = `${INVOICE_DETAIL_PATH}/mark_uncollectible`;
+const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
+// Two `:id` placeholders: `pathMatches` treats each one as its own segment.
+const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -675,6 +757,7 @@ const byId = (
 	noun: string,
 	read: (id: string) => Promise<unknown>,
 	action?: string,
+	status = 200,
 ): Promise<DomainRouteResult> => {
 	const id = idFrom(base, url.pathname, action);
 	if (id === null) {
@@ -687,7 +770,29 @@ const byId = (
 			),
 		);
 	}
-	return answer(() => read(id));
+	return answer(() => read(id), status);
+};
+
+/**
+ * A line route: pull `<id>` and `<lineId>` from
+ * `${INVOICES_PATH}/<id>/lines/<lineId>`, or answer `invalid_query`.
+ */
+const byLine = (
+	url: URL,
+	read: (invoiceId: string, lineId: string) => Promise<unknown>,
+): Promise<DomainRouteResult> => {
+	const ids = lineIdsFrom(url.pathname);
+	if (ids === null) {
+		return Promise.resolve(
+			failure(
+				new StudioDomainError(
+					"invalid_query",
+					"an invoice id and a line id are required in the path.",
+				),
+			),
+		);
+	}
+	return answer(() => read(ids.invoiceId, ids.lineId));
 };
 
 /**
@@ -1022,6 +1127,106 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(DISCOUNTS_PATH, url, "discount", (id) => lane.deleteDiscount(id)),
 	},
+	{
+		method: "GET",
+		op: "invoices.list",
+		path: INVOICES_PATH,
+		handle: (url) =>
+			listing(
+				decodeInvoiceListQuery,
+				url,
+				"the invoice query could not be parsed.",
+				(query) => lane.listInvoices(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "invoices.get",
+		path: INVOICE_DETAIL_PATH,
+		handle: (url) =>
+			byId(INVOICES_PATH, url, "invoice", (id) => lane.getInvoice(id)),
+	},
+	{
+		method: "POST",
+		op: "invoices.create",
+		path: INVOICES_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /invoices`
+		// answers.
+		handle: (_url, body) => answer(() => lane.createInvoice(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "invoices.update",
+		path: INVOICE_DETAIL_PATH,
+		// PUT like every sibling update; the SDK's own route is POST.
+		handle: (url, body) =>
+			byId(INVOICES_PATH, url, "invoice", (id) => lane.updateInvoice(id, body)),
+	},
+	{
+		method: "POST",
+		op: "invoices.finalize",
+		path: INVOICE_FINALIZE_PATH,
+		handle: (url) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.finalizeInvoice(id),
+				"finalize",
+			),
+	},
+	{
+		method: "POST",
+		op: "invoices.void",
+		path: INVOICE_VOID_PATH,
+		handle: (url) =>
+			byId(INVOICES_PATH, url, "invoice", (id) => lane.voidInvoice(id), "void"),
+	},
+	{
+		method: "POST",
+		op: "invoices.mark_uncollectible",
+		path: INVOICE_MARK_UNCOLLECTIBLE_PATH,
+		handle: (url) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.markInvoiceUncollectible(id),
+				"mark_uncollectible",
+			),
+	},
+	{
+		method: "POST",
+		op: "invoice_lines.create",
+		path: INVOICE_LINES_PATH,
+		handle: (url, body) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.createInvoiceLine(id, body),
+				"lines",
+				201,
+			),
+	},
+	{
+		method: "PUT",
+		op: "invoice_lines.update",
+		path: INVOICE_LINE_DETAIL_PATH,
+		handle: (url, body) =>
+			byLine(url, (invoiceId, lineId) =>
+				lane.updateInvoiceLine(invoiceId, lineId, body),
+			),
+	},
+	{
+		method: "DELETE",
+		op: "invoice_lines.delete",
+		path: INVOICE_LINE_DETAIL_PATH,
+		handle: (url) =>
+			byLine(url, (invoiceId, lineId) =>
+				lane.deleteInvoiceLine(invoiceId, lineId),
+			),
+	},
 ];
 
 /**
@@ -1041,6 +1246,34 @@ const idFrom = (
 	// id with a slash in it.
 	if (rest === "" || rest.includes("/")) return null;
 	return decodeURIComponent(rest);
+};
+
+/**
+ * The `<id>` and `<lineId>` of `${INVOICES_PATH}/<id>/lines/<lineId>`, or
+ * null if the path is not exactly that shape.
+ */
+const lineIdsFrom = (
+	pathname: string,
+): { invoiceId: string; lineId: string } | null => {
+	const prefix = `${INVOICES_PATH}/`;
+	if (!pathname.startsWith(prefix)) return null;
+	const [invoiceId, lines, lineId, ...rest] = pathname
+		.slice(prefix.length)
+		.split("/");
+	if (
+		invoiceId === undefined ||
+		invoiceId === "" ||
+		lines !== "lines" ||
+		lineId === undefined ||
+		lineId === "" ||
+		rest.length > 0
+	) {
+		return null;
+	}
+	return {
+		invoiceId: decodeURIComponent(invoiceId),
+		lineId: decodeURIComponent(lineId),
+	};
 };
 
 /**
