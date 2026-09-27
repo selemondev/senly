@@ -16,6 +16,7 @@ import {
 	discountStateFrom,
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	eventIdSchema,
+	invoiceIdSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
@@ -49,6 +50,14 @@ import type {
 	EventList,
 	EventListQuery,
 	EventSummary,
+	InvoiceCollectionMethod,
+	InvoiceDetail,
+	InvoiceFull,
+	InvoiceLine,
+	InvoiceList,
+	InvoiceListQuery,
+	InvoiceStatus,
+	InvoiceSummary,
 	LedgerEntry,
 	MeterList,
 	MeterSummary,
@@ -365,19 +374,60 @@ type SdkPaymentIntent = {
 	created_at: number;
 };
 
-type SdkInvoice = {
+/**
+ * An invoice as the SDK returns it, from the adapter and from `$api` alike
+ * (the api's response schema keeps `period`, not the adapter's flat
+ * `period_start`). Timestamps are unix seconds.
+ */
+export type SdkInvoice = {
 	id: string;
 	number: string;
 	status: string;
-	total: number;
-	amount_due: number;
+	customer_id: string;
+	subscription_id: string | null;
+	collection_method: string;
 	currency: string;
+	subtotal: number;
+	tax: number;
+	discount: number;
+	total: number;
+	amount_paid: number;
+	amount_due: number;
+	description: string | null;
+	period: { start: number | null; end: number | null };
 	due_date: number | null;
+	finalized_at: number | null;
+	paid_at: number | null;
+	voided_at: number | null;
+	marked_uncollectible_at: number | null;
+	created_at: number;
+};
+
+/** An invoice line as the item finders and routes return it. Unix seconds. */
+export type SdkInvoiceLine = {
+	id: string;
+	invoice_id: string;
+	price_id: string | null;
+	description: string;
+	quantity: number;
+	unit_amount: number;
+	amount: number;
+	discount_amount: number;
+	tax_amount: number;
+	invoice_period_start: number | null;
+	invoice_period_end: number | null;
 	created_at: number;
 };
 
 /** A cursor page as every SDK list method returns it. */
 type SdkList<T> = { data: T[]; has_more: boolean };
+
+/** The filters the SDK's `listInvoices` accepts, all as public ids. */
+export type InvoiceFilter = {
+	customer_id?: string;
+	subscription_id?: string;
+	status?: string;
+};
 
 /**
  * The customer filter the SDK's `listCustomers` accepts. The lane sends none
@@ -538,7 +588,7 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: CustomerOwnedFilter,
+			where?: InvoiceFilter,
 		): Promise<SdkList<SdkInvoice>>;
 		findPaymentIntentById(
 			intentId: string,
@@ -637,6 +687,12 @@ export type DomainContext = {
 			endingBefore?: string,
 			where?: { discount_id?: string },
 		): Promise<SdkList<SdkDiscountRedemption>>;
+		findInvoiceById(invoiceId: string): Promise<SdkInvoice | null>;
+		findInvoiceByNumber(number: string): Promise<SdkInvoice | null>;
+		findInvoiceItemsByInvoice(invoiceId: string): Promise<SdkInvoiceLine[]>;
+		findPaymentIntentsByInvoice(
+			invoiceId: string,
+		): Promise<SdkPaymentIntentFull[]>;
 	};
 };
 
@@ -655,6 +711,9 @@ const STATUS = {
 /** Unix seconds (what the SDK returns) to the wire's ISO 8601 string. */
 const isoFromUnix = (seconds: number): string =>
 	new Date(seconds * 1000).toISOString();
+
+const isoOrNull = (seconds: number | null): string | null =>
+	seconds === null ? null : isoFromUnix(seconds);
 
 export const toCustomerSummary = (customer: SdkCustomer): CustomerSummary => ({
 	id: customer.id,
@@ -962,6 +1021,92 @@ const toDiscountRedemption = (
 	customerId: redemption.customer_id,
 	discountAmount: redemption.discount_amount,
 	createdAt: isoFromUnix(redemption.created_at),
+});
+
+/**
+ * What to call a customer on an invoice row: the customers list's own order
+ * (name, then the email's local part, then the phone), less its id
+ * fallback, since the row already carries the id. Null when there is none.
+ */
+export const customerDisplayName = (customer: SdkCustomer): string | null => {
+	const name = [customer.first_name, customer.last_name]
+		.filter((part): part is string => part !== null && part !== "")
+		.join(" ");
+	if (name !== "") return name;
+	if (customer.email !== null && customer.email !== "") {
+		const at = customer.email.indexOf("@");
+		return at === -1 ? customer.email : customer.email.slice(0, at);
+	}
+	return customer.phone_number === "" ? null : customer.phone_number;
+};
+
+const SECONDS_PER_DAY = 86_400;
+
+/**
+ * The SDK keeps no `days_until_due` on an invoice. Create and update turn it
+ * into `due_date = created_at + days`, and finalize reads the interval back
+ * the same way before it may re-anchor the date to its own time. Only a
+ * draft still holds the setting, so every other invoice answers null.
+ */
+const daysUntilDueOf = (invoice: SdkInvoice): number | null =>
+	invoice.status === "DRAFT" &&
+	invoice.collection_method === "SEND_INVOICE" &&
+	invoice.due_date !== null
+		? Math.round((invoice.due_date - invoice.created_at) / SECONDS_PER_DAY)
+		: null;
+
+/**
+ * Status and collection method arrive as the Postgres enum labels, which the
+ * columns constrain, so the casts only re-attach the wire's unions.
+ */
+export const toInvoiceSummary = (
+	invoice: SdkInvoice,
+	customerName: string | null,
+): InvoiceSummary => ({
+	id: invoice.id,
+	number: invoice.number,
+	status: invoice.status as InvoiceStatus,
+	customerId: invoice.customer_id,
+	customerName,
+	collectionMethod: invoice.collection_method as InvoiceCollectionMethod,
+	currency: invoice.currency,
+	total: invoice.total,
+	amountDue: invoice.amount_due,
+	dueDate: isoOrNull(invoice.due_date),
+	createdAt: isoFromUnix(invoice.created_at),
+});
+
+export const toInvoiceFull = (
+	invoice: SdkInvoice,
+	customerName: string | null,
+): InvoiceFull => ({
+	...toInvoiceSummary(invoice, customerName),
+	description: invoice.description,
+	subscriptionId: invoice.subscription_id,
+	subtotal: invoice.subtotal,
+	tax: invoice.tax,
+	discount: invoice.discount,
+	amountPaid: invoice.amount_paid,
+	daysUntilDue: daysUntilDueOf(invoice),
+	periodStart: isoOrNull(invoice.period.start),
+	periodEnd: isoOrNull(invoice.period.end),
+	finalizedAt: isoOrNull(invoice.finalized_at),
+	paidAt: isoOrNull(invoice.paid_at),
+	voidedAt: isoOrNull(invoice.voided_at),
+	markedUncollectibleAt: isoOrNull(invoice.marked_uncollectible_at),
+});
+
+export const toInvoiceLine = (line: SdkInvoiceLine): InvoiceLine => ({
+	id: line.id,
+	description: line.description,
+	quantity: line.quantity,
+	unitAmount: line.unit_amount,
+	amount: line.amount,
+	taxAmount: line.tax_amount,
+	discountAmount: line.discount_amount,
+	priceId: line.price_id,
+	periodStart: isoOrNull(line.invoice_period_start),
+	periodEnd: isoOrNull(line.invoice_period_end),
 });
 
 /**
@@ -2251,5 +2396,155 @@ export const readDiscountDetail = async (
 		targets,
 		redemptions: redemptions.data.map(toDiscountRedemption),
 		events: events.data.map(toEventSummary),
+	};
+};
+
+/** The SDK's invoice prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const INVOICE_ID_PREFIX = "in_";
+
+/** A line's row number: `il_<n>` counts up from the first line added. */
+const lineNumber = (lineId: string): number =>
+	Number(lineId.slice("il_".length));
+
+/** Public ids match whatever case the caller typed the uuid in. */
+const sameId = (stored: string | null, wanted: string): boolean =>
+	stored !== null && stored.toLowerCase() === wanted.toLowerCase();
+
+/**
+ * The customer's display name, or null when no row exists. Reads through the
+ * list's finder, so a soft-deleted customer is named on the detail as it is
+ * in the list.
+ */
+export const readCustomerName = async (
+	ctx: DomainContext,
+	customerId: string,
+): Promise<string | null> => {
+	const [customer] = await ctx.internalAdapter.findCustomersByIds([
+		customerId.slice(CUSTOMER_ID_PREFIX.length),
+	]);
+	return customer === undefined ? null : customerDisplayName(customer);
+};
+
+/** A page of invoices with their customers named: one customer read a page. */
+const toInvoiceSummaries = async (
+	ctx: DomainContext,
+	invoices: SdkInvoice[],
+): Promise<InvoiceSummary[]> => {
+	const customerIds = [
+		...new Set(invoices.map((invoice) => invoice.customer_id)),
+	];
+	const customers =
+		customerIds.length === 0
+			? []
+			: await ctx.internalAdapter.findCustomersByIds(
+					customerIds.map((id) => id.slice(CUSTOMER_ID_PREFIX.length)),
+				);
+	const names = new Map(
+		customers.map((customer) => [customer.id, customerDisplayName(customer)]),
+	);
+	return invoices.map((invoice) =>
+		toInvoiceSummary(invoice, names.get(invoice.customer_id) ?? null),
+	);
+};
+
+/**
+ * The number search: one exact lookup, so at most one row and never a next
+ * page. The list's other filters still apply to that row, so a number under
+ * a filter it does not match is a miss like any other.
+ */
+const readInvoiceByNumber = async (
+	ctx: DomainContext,
+	query: InvoiceListQuery,
+	number: string,
+): Promise<InvoiceList> => {
+	const invoice = await ctx.internalAdapter.findInvoiceByNumber(number);
+	const matches =
+		invoice !== null &&
+		(query.status === undefined || invoice.status === query.status) &&
+		(query.customer === undefined ||
+			sameId(invoice.customer_id, query.customer)) &&
+		(query.subscription === undefined ||
+			sameId(invoice.subscription_id, query.subscription));
+	return {
+		data: matches ? await toInvoiceSummaries(ctx, [invoice]) : [],
+		hasMore: false,
+	};
+};
+
+/** One page of invoices, filtered and cursor-walked by the SDK. */
+export const readInvoices = async (
+	ctx: DomainContext,
+	query: InvoiceListQuery,
+): Promise<InvoiceList> => {
+	if (query.number !== undefined) {
+		return readInvoiceByNumber(ctx, query, query.number);
+	}
+
+	const where: InvoiceFilter = {};
+	if (query.status !== undefined) where.status = query.status;
+	if (query.customer !== undefined) where.customer_id = query.customer;
+	if (query.subscription !== undefined) {
+		where.subscription_id = query.subscription;
+	}
+
+	const page = await ctx.internalAdapter.listInvoices(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: await toInvoiceSummaries(ctx, page.data),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * One invoice with every line, its newest payment intents and its timeline.
+ * Lines come from the item finder, not the invoice's embedded `lines`, which
+ * carry no VAT or discount.
+ */
+export const readInvoiceDetail = async (
+	ctx: DomainContext,
+	invoiceId: string,
+): Promise<InvoiceDetail> => {
+	if (!invoiceIdSchema.safeParse(invoiceId).success) {
+		throw new StudioDomainError(
+			"unknown_invoice",
+			`"${invoiceId}" is not an invoice id.`,
+		);
+	}
+
+	const physicalId = invoiceId.slice(INVOICE_ID_PREFIX.length);
+	const invoice = await ctx.internalAdapter.findInvoiceById(physicalId);
+	if (invoice === null) {
+		throw new StudioDomainError(
+			"unknown_invoice",
+			`no invoice "${invoiceId}" on this instance.`,
+		);
+	}
+
+	const [customerName, lines, intents, events] = await Promise.all([
+		readCustomerName(ctx, invoice.customer_id),
+		ctx.internalAdapter.findInvoiceItemsByInvoice(physicalId),
+		ctx.internalAdapter.findPaymentIntentsByInvoice(physicalId),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "invoice",
+			object_id: physicalId,
+		}),
+	]);
+
+	return {
+		invoice: toInvoiceFull(invoice, customerName),
+		// The finder answers in no stated order.
+		lines: [...lines]
+			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
+			.map(toInvoiceLine),
+		paymentIntents: [...intents]
+			.sort((a, b) => b.created_at - a.created_at)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toPaymentIntentSummary),
+		timeline: events.data.map(toEventSummary),
 	};
 };
