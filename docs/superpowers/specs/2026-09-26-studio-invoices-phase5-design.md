@@ -286,11 +286,15 @@ Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
   `INVOICE_NOT_FINALIZED` verdict map to `invoice_status_changed`.
   `INVOICE_ITEM_NOT_FOUND` on a line create means the invoice is missing and
   maps to `unknown_invoice`. `PRICE_NOT_FOUND` maps to `invalid_input`, and
-  so does a missing customer or subscription on an invoice create. The
-  message is the SDK's own sentence.
+  so does a missing customer or subscription on an invoice create.
+  `INVOICE_TOTAL_NEGATIVE` has no entry of its own and reaches
+  `invalid_input` through the shared 400 translation. The message is the
+  SDK's own sentence.
 - `daysUntilDue` is read back as `round((due_date − created_at) / 1 day)` for
   a `DRAFT` `SEND_INVOICE` invoice and is null otherwise: the SDK stores only
   the due date, and finalize may re-anchor it.
 - `customerName` is read from the customer row with the customers list's
   rule (first and last name, then the email's local part, then the phone),
-  null when none exist. `InvoiceSummary` carries `currency`.
+  null when none exist. The list, the detail and every write answer resolve
+  it through the same finder, which keeps a soft-deleted customer's name.
+  `InvoiceSummary` carries `currency`.
