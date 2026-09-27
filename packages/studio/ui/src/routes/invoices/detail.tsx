@@ -1,4 +1,5 @@
 import { Badge } from "@senly/ui/badge";
+import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import {
@@ -10,8 +11,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
+import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -30,14 +33,24 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
-import { useInvoice } from "../../lib/queries";
+import { useFinalizeInvoice, useInvoice } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
 import { IdChip } from "../customers/copy";
 import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
+import { invoiceActionsFor } from "./actions";
+import type { InvoiceAction } from "./actions";
 import { initialInvoicesSearch } from "./search";
+import {
+	InvoiceEditSheet,
+	InvoiceFinalActionDialog,
+	InvoiceLineRemoveDialog,
+	InvoiceLineSheet,
+} from "./write";
+import type { FinalAction } from "./write";
 import { COLLECTION_METHOD_LABELS } from "./write-form";
 
 const route = getRouteApi("/invoices/$id");
@@ -217,17 +230,58 @@ const TotalsFooter = ({
 const LinesCard = ({
 	invoice,
 	lines,
+	editable,
+	readOnly,
+	onAdd,
+	onEdit,
+	onRemove,
 }: {
 	invoice: InvoiceFull;
 	lines: InvoiceLine[];
+	/** A draft: the card carries Add line, each row Edit and Remove. */
+	editable: boolean;
+	readOnly: boolean;
+	onAdd: () => void;
+	onEdit: (line: InvoiceLine) => void;
+	onRemove: (line: InvoiceLine) => void;
 }): ReactElement => {
 	const money = (minor: number): string => formatMoney(minor, invoice.currency);
+	const rowLabel = (action: string, line: InvoiceLine): string =>
+		readOnly
+			? `${action} "${line.description}" — unavailable, this connector is read-only`
+			: `${action} "${line.description}"`;
+	const title = (
+		<h2 className="domain-card__title">
+			Lines
+			<Badge variant="secondary">{lines.length}</Badge>
+		</h2>
+	);
 	return (
 		<Card className="domain-card">
-			<h2 className="domain-card__title">
-				Lines
-				<Badge variant="secondary">{lines.length}</Badge>
-			</h2>
+			{/* The head row pushes its last child to the trailing edge, so a
+			    card without Add line keeps its title bare. */}
+			{editable ? (
+				<div className="domain-card__head">
+					{title}
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={readOnly}
+						focusableWhenDisabled
+						aria-label={
+							readOnly
+								? "Add line — unavailable, this connector is read-only"
+								: "Add line"
+						}
+						onClick={onAdd}
+					>
+						<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+						Add line
+					</Button>
+				</div>
+			) : (
+				title
+			)}
 			{lines.length === 0 ? (
 				<p className="domain-panel__empty">
 					{invoice.status === "DRAFT"
@@ -243,6 +297,14 @@ const LinesCard = ({
 							<TableHead className="domain-cell--amount">Unit amount</TableHead>
 							<TableHead className="domain-cell--amount">VAT</TableHead>
 							<TableHead className="domain-cell--amount">Amount</TableHead>
+							{editable ? (
+								// Named, not captioned: an absolutely placed hidden label
+								// escapes the table's scroll box and widens the page.
+								<TableHead
+									className="domain-cell--actions"
+									aria-label="Actions"
+								/>
+							) : null}
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -263,10 +325,36 @@ const LinesCard = ({
 								<TableCell className="domain-cell--amount">
 									{money(line.amount)}
 								</TableCell>
+								{editable ? (
+									<TableCell className="domain-cell--actions">
+										<span className="domain-cell__actions">
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												disabled={readOnly}
+												aria-label={rowLabel("Edit", line)}
+												title={rowLabel("Edit", line)}
+												onClick={() => onEdit(line)}
+											>
+												<Pencil aria-hidden="true" />
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												disabled={readOnly}
+												aria-label={rowLabel("Remove", line)}
+												title={rowLabel("Remove", line)}
+												onClick={() => onRemove(line)}
+											>
+												<Trash2 aria-hidden="true" />
+											</Button>
+										</span>
+									</TableCell>
+								) : null}
 							</TableRow>
 						))}
 					</TableBody>
-					<TotalsFooter invoice={invoice} actions={false} />
+					<TotalsFooter invoice={invoice} actions={editable} />
 				</Table>
 			)}
 		</Card>
@@ -388,11 +476,29 @@ const TimelineCard = ({ events }: { events: EventSummary[] }): ReactElement => (
 	</Card>
 );
 
+type LineTarget = { open: boolean; line: InvoiceLine | null };
+
 export const InvoiceDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
 	const detail = useInvoice(client, id);
+	const finalize = useFinalizeInvoice(client, id);
 	const backToList = useBackToList();
+	const [editing, setEditing] = useState(false);
+	// Each keeps its line while closing, so the exit never shows another title.
+	const [lineSheet, setLineSheet] = useState<LineTarget>({
+		open: false,
+		line: null,
+	});
+	const [removing, setRemoving] = useState<LineTarget>({
+		open: false,
+		line: null,
+	});
+	const [finalAction, setFinalAction] = useState<{
+		open: boolean;
+		action: FinalAction;
+	}>({ open: false, action: "void" });
 
 	const back = (
 		<Link
@@ -434,6 +540,27 @@ export const InvoiceDetailPage = (): ReactElement => {
 	}
 
 	const { invoice, lines, paymentIntents, timeline } = detail.data;
+	const offers = invoiceActionsFor(invoice.status, lines.length);
+	const offer = (action: InvoiceAction) =>
+		offers.find((entry) => entry.action === action);
+	const edit = offer("edit");
+	const addLine = offer("add_line");
+	const finalizeOffer = offer("finalize");
+	const voidOffer = offer("void");
+	const uncollectible = offer("mark_uncollectible");
+	const writeLabel = (action: string, reason: string | null = null): string => {
+		if (handshake.readOnly) {
+			return `${action} — unavailable, this connector is read-only`;
+		}
+		return reason === null ? action : `${action} — ${reason}`;
+	};
+
+	const runFinalize = (): void => {
+		finalize.mutate(undefined, {
+			onSuccess: (saved) =>
+				toast({ title: "Invoice finalized", description: saved.number }),
+		});
+	};
 
 	return (
 		<div className="domain-detail">
@@ -444,6 +571,78 @@ export const InvoiceDetailPage = (): ReactElement => {
 					<h1 className="domain-detail__title" translate="no">
 						{invoice.number}
 					</h1>
+					<div className="domain-detail__actions">
+						{edit === undefined ? null : (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={handshake.readOnly}
+								focusableWhenDisabled
+								aria-label={writeLabel("Edit")}
+								onClick={() => setEditing(true)}
+							>
+								<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+								Edit
+							</Button>
+						)}
+						{voidOffer === undefined ? null : (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={handshake.readOnly}
+								focusableWhenDisabled
+								aria-label={writeLabel("Void")}
+								onClick={() => setFinalAction({ open: true, action: "void" })}
+							>
+								Void
+							</Button>
+						)}
+						{uncollectible === undefined ? null : (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={handshake.readOnly}
+								focusableWhenDisabled
+								aria-label={writeLabel("Mark uncollectible")}
+								onClick={() =>
+									setFinalAction({ open: true, action: "mark_uncollectible" })
+								}
+							>
+								Mark uncollectible
+							</Button>
+						)}
+						{finalizeOffer === undefined ? null : (
+							<Button
+								size="sm"
+								disabled={
+									handshake.readOnly ||
+									finalizeOffer.disabledReason !== null ||
+									finalize.isPending
+								}
+								focusableWhenDisabled
+								aria-busy={finalize.isPending}
+								aria-label={writeLabel(
+									"Finalize",
+									finalizeOffer.disabledReason,
+								)}
+								title={
+									finalizeOffer.disabledReason === null
+										? undefined
+										: writeLabel("Finalize", finalizeOffer.disabledReason)
+								}
+								onClick={runFinalize}
+							>
+								{finalize.isPending ? (
+									<LoaderCircle
+										className="domain-spin"
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
+								) : null}
+								Finalize
+							</Button>
+						)}
+					</div>
 				</div>
 				<div className="domain-detail__meta">
 					<InvoiceStatusBadge status={invoice.status} />
@@ -460,9 +659,49 @@ export const InvoiceDetailPage = (): ReactElement => {
 				<InvoiceFields invoice={invoice} />
 			</Card>
 
-			<LinesCard invoice={invoice} lines={lines} />
+			<LinesCard
+				invoice={invoice}
+				lines={lines}
+				editable={addLine !== undefined}
+				readOnly={handshake.readOnly}
+				onAdd={() => setLineSheet({ open: true, line: null })}
+				onEdit={(line) => setLineSheet({ open: true, line })}
+				onRemove={(line) => setRemoving({ open: true, line })}
+			/>
 			<PaymentIntentsCard intents={paymentIntents} />
 			<TimelineCard events={timeline} />
+
+			<InvoiceEditSheet
+				invoice={invoice}
+				open={editing}
+				onOpenChange={setEditing}
+			/>
+			<InvoiceLineSheet
+				invoice={invoice}
+				line={lineSheet.line}
+				open={lineSheet.open}
+				onOpenChange={(open) =>
+					setLineSheet((current) => ({ ...current, open }))
+				}
+			/>
+			{removing.line === null ? null : (
+				<InvoiceLineRemoveDialog
+					invoice={invoice}
+					line={removing.line}
+					open={removing.open}
+					onOpenChange={(open) =>
+						setRemoving((current) => ({ ...current, open }))
+					}
+				/>
+			)}
+			<InvoiceFinalActionDialog
+				invoice={invoice}
+				action={finalAction.action}
+				open={finalAction.open}
+				onOpenChange={(open) =>
+					setFinalAction((current) => ({ ...current, open }))
+				}
+			/>
 		</div>
 	);
 };
