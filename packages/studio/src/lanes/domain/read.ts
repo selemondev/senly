@@ -2410,13 +2410,19 @@ const lineNumber = (lineId: string): number =>
 const sameId = (stored: string | null, wanted: string): boolean =>
 	stored !== null && stored.toLowerCase() === wanted.toLowerCase();
 
-/** The customer's display name, or null when the row is gone. */
+/**
+ * The customer's display name, or null when no row exists. Reads through the
+ * list's finder, so a soft-deleted customer is named on the detail as it is
+ * in the list.
+ */
 export const readCustomerName = async (
 	ctx: DomainContext,
 	customerId: string,
 ): Promise<string | null> => {
-	const customer = await ctx.internalAdapter.findCustomerById(customerId);
-	return customer === null ? null : customerDisplayName(customer);
+	const [customer] = await ctx.internalAdapter.findCustomersByIds([
+		customerId.slice(CUSTOMER_ID_PREFIX.length),
+	]);
+	return customer === undefined ? null : customerDisplayName(customer);
 };
 
 /** A page of invoices with their customers named: one customer read a page. */
