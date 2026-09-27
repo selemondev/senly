@@ -1,18 +1,25 @@
 import { ApiError } from "@senly/errors";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemListRequest,
+	InvoiceItemsResponse,
 	InvoiceItemUpdateRequest,
 } from "@/core/schemas";
 import {
@@ -33,6 +40,7 @@ const responses = (success: string, status = "200") => ({
 	"503": serviceUnavailableResponse,
 });
 const mapInvoiceItemError = (cause: unknown): never => {
+	if (cause instanceof ApiError) throw cause;
 	if (cause instanceof Error && cause.message.includes("not found")) {
 		throw new ApiError(cause.message, "INVOICE_ITEM_NOT_FOUND", 404);
 	}
@@ -40,6 +48,39 @@ const mapInvoiceItemError = (cause: unknown): never => {
 		throw new ApiError(cause.message, "INVOICE_NOT_DRAFT", 409);
 	}
 	throw cause;
+};
+
+const TRACKED_ITEM_FIELDS = [
+	"price_id",
+	"description",
+	"quantity",
+	"unit_amount",
+	"amount",
+	"discount_amount",
+	"tax_amount",
+	"currency",
+	"invoice_period_start",
+	"invoice_period_end",
+	"metadata",
+] as const satisfies ReadonlyArray<keyof InvoiceItemsResponse>;
+
+type TrackedItemAttributes = Partial<
+	Pick<InvoiceItemsResponse, (typeof TRACKED_ITEM_FIELDS)[number]>
+>;
+
+// Diffed from the stored line rather than echoed from the body, so the event
+// also reports the amount and VAT the SDK recalculated.
+const previousItemAttributes = (
+	before: InvoiceItemsResponse,
+	after: InvoiceItemsResponse,
+) => {
+	const previous: TrackedItemAttributes = {};
+	for (const field of TRACKED_ITEM_FIELDS) {
+		if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) {
+			Object.assign(previous, { [field]: before[field] });
+		}
+	}
+	return previous;
 };
 
 export const createInvoiceItem = (rateLimiter: RateLimiters) =>
@@ -63,11 +104,58 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			try {
 				const { invoice_id, price_id, ...rest } = ctx.body;
-				const result = await ctx.context.internalAdapter.createInvoiceItem({
-					...rest,
-					invoice_id: stripPrefix(invoice_id),
-					...(price_id ? { price_id: stripPrefix(price_id) } : {}),
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.createInvoiceItem({
+								...rest,
+								invoice_id: stripPrefix(invoice_id),
+								...(price_id ? { price_id: stripPrefix(price_id) } : {}),
+							}),
+						event: (item) => ({
+							type: EventsEnum.INVOICE_ITEM_CREATED,
+							data: { invoice_item: item },
+							object_type: "invoice_item",
+							object_id: item.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_ITEM_CREATED,
+								item.id,
+							),
+						}),
+						afterEvent: async ({ result: item, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.CREATE,
+								actor_type: AuditActor.API,
+								object_type: "invoice_item",
+								object_id: item.id,
+								changes: { after: item },
+								api_version: event.api_version,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.created",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "created",
+								resource: result,
+								apiEvent: getApiEventMeta(event),
+							}),
+						});
+					},
 				});
+
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				return mapInvoiceItemError(error);
@@ -128,17 +216,80 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			try {
+				const { id } = ctx.params;
 				const { price_id, ...rest } = ctx.body;
-				const result = await ctx.context.internalAdapter.updateInvoiceItem(
-					ctx.params.id,
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
 					{
-						...rest,
-						...(price_id !== undefined
-							? { price_id: price_id ? stripPrefix(price_id) : null }
-							: {}),
+						execute: async () => {
+							// Read under the invoice lock so the diff and the audit row
+							// describe the line this write replaced, not an older copy.
+							const before =
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
+							const item = await ctx.context.internalAdapter.updateInvoiceItem(
+								id,
+								{
+									...rest,
+									...(price_id !== undefined
+										? { price_id: price_id ? stripPrefix(price_id) : null }
+										: {}),
+								},
+							);
+							return {
+								item,
+								previous_attributes: previousItemAttributes(before, item),
+							};
+						},
+						event: ({ item, previous_attributes }) => ({
+							type: EventsEnum.INVOICE_ITEM_UPDATED,
+							data: { invoice_item: item, previous_attributes },
+							object_type: "invoice_item",
+							object_id: item.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_ITEM_UPDATED,
+								item.id,
+							),
+						}),
+						afterEvent: async ({
+							result: { item, previous_attributes },
+							event,
+						}) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.UPDATE,
+								actor_type: AuditActor.API,
+								object_type: "invoice_item",
+								object_id: item.id,
+								changes: { before: previous_attributes, after: item },
+								api_version: event.api_version,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
 					},
 				);
-				return ctx.json(result, { status: 200 });
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.updated",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "updated",
+								resource: result.item,
+								apiEvent: getApiEventMeta(event),
+								details: {
+									previousAttributes: result.previous_attributes,
+								},
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result.item, { status: 200 });
 			} catch (error) {
 				return mapInvoiceItemError(error);
 			}
@@ -164,10 +315,62 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			try {
-				return ctx.json(
-					await ctx.context.internalAdapter.deleteInvoiceItem(ctx.params.id),
-					{ status: 200 },
+				const { id } = ctx.params;
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: async () => {
+							const existing =
+								await ctx.context.internalAdapter.lockInvoiceItem(id);
+							const deleted =
+								await ctx.context.internalAdapter.deleteInvoiceItem(id);
+							return { existing, deleted };
+						},
+						event: ({ deleted }) => ({
+							type: EventsEnum.INVOICE_ITEM_DELETED,
+							data: { invoice_item: deleted },
+							object_type: "invoice_item",
+							object_id: deleted.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_ITEM_DELETED,
+								deleted.id,
+							),
+						}),
+						afterEvent: async ({ result: { existing, deleted }, event }) => {
+							await ctx.context.internalAdapter.createAuditLog({
+								action: AuditAction.DELETE,
+								actor_type: AuditActor.API,
+								object_type: "invoice_item",
+								object_id: deleted.id,
+								changes: { before: existing },
+								api_version: event.api_version,
+								metadata: { request_id: ctx.context.requestId },
+							});
+						},
+					},
 				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "invoice_item.delete",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "invoice_item.deleted",
+							data: buildEventData({
+								domain: "invoice_item",
+								action: "deleted",
+								resource: result.deleted,
+								apiEvent: getApiEventMeta(event),
+								details: { previous: result.existing },
+							}),
+						});
+					},
+				});
+
+				return ctx.json(result.deleted, { status: 200 });
 			} catch (error) {
 				return mapInvoiceItemError(error);
 			}

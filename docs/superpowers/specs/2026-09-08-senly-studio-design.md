@@ -1378,7 +1378,10 @@ way — generated ids for the link tables and bigints read as numbers (#30),
 and every list paging on the key it sorts by (#33) — and CI's job timeout
 raised for the new integration suites (#32).
 **Phases 5-6** — the billing and jobs pages — are not built; the nav
-renders them as disabled entries carrying their phase number. The
+renders them as disabled entries carrying their phase number. Phase 5
+starts with Invoices, designed in
+`docs/superpowers/specs/2026-09-26-studio-invoices-phase5-design.md`;
+subscriptions, checkout, usage and benefits get their own specs. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.
