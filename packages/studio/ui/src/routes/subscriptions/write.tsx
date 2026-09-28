@@ -9,7 +9,6 @@ import {
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
-import { Field, FieldLabel } from "@senly/ui/field";
 import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import { toast } from "@senly/ui/toast";
 import { LoaderCircle, TriangleAlert } from "lucide-react";
@@ -235,8 +234,10 @@ export const SubscriptionCancelDialog = ({
 			onConfirm={submit}
 		>
 			{immediateOnly ? null : (
-				<Field name="when">
-					<FieldLabel id={whenLabel}>Ends</FieldLabel>
+				<div className="domain-write__choice">
+					<span id={whenLabel} className="domain-write__choice-label">
+						Ends
+					</span>
 					<RadioGroup
 						aria-labelledby={whenLabel}
 						value={when}
@@ -254,7 +255,7 @@ export const SubscriptionCancelDialog = ({
 							Now
 						</label>
 					</RadioGroup>
-				</Field>
+				</div>
 			)}
 			{now ? (
 				<Check
@@ -379,8 +380,10 @@ export const SubscriptionPauseDialog = ({
 			mutation={pause}
 			onConfirm={submit}
 		>
-			<Field name="invoices">
-				<FieldLabel id={invoicesLabel}>Invoices while paused</FieldLabel>
+			<div className="domain-write__choice">
+				<span id={invoicesLabel} className="domain-write__choice-label">
+					Invoices while paused
+				</span>
 				<RadioGroup
 					aria-labelledby={invoicesLabel}
 					aria-describedby={warning === null ? undefined : warningId}
@@ -397,7 +400,7 @@ export const SubscriptionPauseDialog = ({
 						</label>
 					))}
 				</RadioGroup>
-			</Field>
+			</div>
 			{warning === null ? null : (
 				<p id={warningId} className="price-sheet__notice">
 					<TriangleAlert size={13} aria-hidden="true" />
