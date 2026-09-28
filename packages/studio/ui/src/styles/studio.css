@@ -437,9 +437,6 @@ body {
 }
 
 .studio-settings__facts dd {
-	display: flex;
-	align-items: center;
-	gap: 6px;
 	margin: 0;
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
@@ -675,6 +672,12 @@ body {
 .studio-env-banner[data-environment="test"] {
 	background: var(--senly-color-warning);
 	color: var(--senly-color-warning-foreground);
+}
+
+/* Development shows a banner only to say it is read-only: news, not a warning. */
+.studio-env-banner[data-environment="development"] {
+	background: var(--senly-color-secondary);
+	color: var(--senly-color-secondary-foreground);
 }
 
 /*
