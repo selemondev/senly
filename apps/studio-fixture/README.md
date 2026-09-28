@@ -78,6 +78,8 @@ seeded rows
   discounts                 6
   discount_products         2
   subscriptions            10
+  subscription_items       10
+  subscription_seats        6
   payment_intents          60
   invoices                 20
   invoice_line_items       27
