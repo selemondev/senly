@@ -5,6 +5,7 @@ import {
 	AuditActor,
 	EventsEnum,
 	InvoiceStatus,
+	PauseBehavior,
 	PaymentIntentStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -66,11 +67,20 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
+import {
+	requeueHeldCollection,
+	resumeSubscriptionInTransaction,
+	startRestartedPeriod,
+} from "@/core/subscriptions/resume";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	markSubscriptionInvoicesUncollectibleInTransaction,
+	runUncollectibleInvoiceEffects,
+} from "./pause-invoices";
 
 type SubscriptionRouteContext = {
 	context: PaymentContext & {
@@ -1957,14 +1967,14 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 										resumes_at: {
 											type: "integer",
 											description:
-												"Unix timestamp when the subscription should automatically resume. If omitted, the subscription stays paused until manually resumed.",
+												"Unix timestamp, in the future, when the subscription resumes on its own, without proration. If omitted, the subscription stays paused until manually resumed.",
 										},
 										pause_behavior: {
 											type: "string",
 											enum: ["KEEP_AS_DRAFT", "VOID", "MARK_UNCOLLECTIBLE"],
 											default: "KEEP_AS_DRAFT",
 											description:
-												"What to do with pending draft/open invoices when pausing the subscription.",
+												"KEEP_AS_DRAFT leaves invoices as they are and holds their finalization and collection until the subscription resumes. VOID voids draft and open invoices and cancels their live payment intents. MARK_UNCOLLECTIBLE marks open invoices uncollectible.",
 										},
 									},
 								},
@@ -2002,6 +2012,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_ALREADY_PAUSED",
+										"RESUMES_AT_IN_PAST",
 									]),
 								},
 							},
@@ -2013,6 +2024,19 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The subscription changed concurrently, or a payment for one of its invoices is in progress",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
+										"PAYMENT_IN_PROGRESS",
 									]),
 								},
 							},
@@ -2042,11 +2066,26 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				if (
+					resumes_at !== undefined &&
+					resumes_at <= Math.floor(Date.now() / 1000)
+				) {
+					throw new ApiError(
+						"resumes_at must be in the future",
+						"RESUMES_AT_IN_PAST",
+						400,
+					);
+				}
+
 				transitionSubscription(existing.status as SubscriptionStatus, {
 					type: "PAUSE",
 				});
 
-				const { result, event } = await atomicStateChange(
+				const {
+					result,
+					event,
+					afterEvent: invoiceChanges,
+				} = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
@@ -2054,7 +2093,6 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							const subscription =
 								await ctx.context.internalAdapter.pauseSubscription(id, {
 									resumes_at,
-									pause_behavior,
 								});
 
 							if (!subscription) {
@@ -2099,6 +2137,33 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								},
 								...getSubscriptionAuditContext(ctx, event.api_version),
 							});
+
+							const writer = {
+								apiVersion: event.api_version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...getSubscriptionAuditContext(ctx, event.api_version),
+								},
+							};
+							return {
+								voided:
+									pause_behavior === PauseBehavior.VOID
+										? await voidSubscriptionInvoicesInTransaction(
+												ctx.context.internalAdapter,
+												id,
+												writer,
+											)
+										: [],
+								uncollectible:
+									pause_behavior === PauseBehavior.MARK_UNCOLLECTIBLE
+										? await markSubscriptionInvoicesUncollectibleInTransaction(
+												ctx.context.internalAdapter,
+												id,
+												writer,
+											)
+										: [],
+							};
 						},
 					},
 				);
@@ -2128,6 +2193,13 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
+
+				for (const voided of invoiceChanges?.voided ?? []) {
+					await runVoidedInvoiceEffects(ctx.context, voided);
+				}
+				for (const marked of invoiceChanges?.uncollectible ?? []) {
+					await runUncollectibleInvoiceEffects(ctx.context, marked);
+				}
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
@@ -2258,17 +2330,26 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					type: "RESUME",
 				});
 
-				const { result, event } = await atomicStateChange(
+				const { result: resumed, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							const subscription =
-								await ctx.context.internalAdapter.resumeSubscription(id, {
-									proration_behavior,
-								});
+							const outcome = await resumeSubscriptionInTransaction(
+								ctx.context.internalAdapter,
+								id,
+								proration_behavior,
+								{
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										...getSubscriptionAuditContext(ctx, ctx.context.version),
+									},
+								},
+							);
 
-							if (!subscription) {
+							if (!outcome) {
 								throw new ApiError(
 									`Subscription '${id}' changed status concurrently and can no longer be resumed`,
 									"INVALID_STATUS_TRANSITION",
@@ -2276,9 +2357,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							return subscription;
+							return outcome;
 						},
-						event: (subscription) => ({
+						event: ({ subscription }) => ({
 							type: EventsEnum.SUBSCRIPTION_RESUMED,
 							data: { subscription },
 							object_type: "subscription",
@@ -2290,7 +2371,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								id,
 							),
 						}),
-						afterEvent: async ({ result: subscription, event }) => {
+						afterEvent: async ({ result: { subscription }, event }) => {
 							await ctx.context.internalAdapter.createAuditLog({
 								action: AuditAction.UPDATE,
 								actor_type: AuditActor.API,
@@ -2313,6 +2394,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						},
 					},
 				);
+				const result = resumed.subscription;
 
 				const apiEvent = requireSubscriptionApiEvent(
 					getSubscriptionApiEventMeta(event),
@@ -2347,6 +2429,20 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								},
 							}),
 						});
+					},
+				});
+
+				await runPostCommitEffects(ctx, {
+					scope: "subscription.resume.billing",
+					task: async () => {
+						const queues = requireSubscriptionQueues(ctx);
+						await startRestartedPeriod(ctx.context, queues, resumed);
+						await requeueHeldCollection(
+							ctx.context.internalAdapter,
+							queues,
+							result.id,
+							apiEvent.id,
+						);
 					},
 				});
 

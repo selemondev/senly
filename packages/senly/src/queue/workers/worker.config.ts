@@ -62,6 +62,7 @@ import {
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
 import {
+	enqueueDueSubscriptionResumes,
 	enqueueProviderPaymentResult,
 	handleBenefitFulfillmentSweep,
 	handleInvoiceAutoCharge,
@@ -212,6 +213,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						deps.context,
 						job,
 						internalAdapter,
+						queues,
 						adapter,
 						apiVersion,
 					);
@@ -243,6 +245,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					}
 					return { due: expiring.length, enqueued: batch.length };
 				}
+				case "resume_check":
+					return enqueueDueSubscriptionResumes(
+						internalAdapter,
+						queues,
+						SCHEDULED_CHECK_BATCH_LIMIT,
+					);
 				case "dunning_check": {
 					// Recover dunning chains lost to a crash before scheduleNextDunningAttempt.
 					// The attempt reached is not persisted, so this re-drives from
