@@ -43,7 +43,7 @@ export const EMPTY_CUSTOMER_FORM: CustomerFormValues = {
  * Derived from the rows rather than `crypto.randomUUID()`, so this module
  * stays pure and its output can be asserted against and hydrated.
  */
-const nextRowId = (rows: readonly MetadataRow[]): string => {
+export const nextRowId = (rows: readonly { id: string }[]): string => {
 	let highest = -1;
 	for (const row of rows) {
 		const seen = Number.parseInt(row.id, 10);
