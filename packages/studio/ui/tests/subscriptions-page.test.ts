@@ -4,6 +4,8 @@ import type { ConnectorClient } from "../src/lib/connector";
 import { ConnectorError } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { isStaleSubscriptionWrite } from "../src/lib/domain-errors";
+import { formatMoney } from "../src/lib/domain-format";
+import { formatBilledPrice } from "../src/routes/subscriptions/format";
 
 const PAIRING = { token: "tok-abcdef0123456789", port: 4983 };
 
@@ -202,5 +204,35 @@ describe("isStaleSubscriptionWrite", () => {
 		expect(
 			isStaleSubscriptionWrite(new ConnectorError("unreachable", "x")),
 		).toBe(false);
+	});
+});
+
+describe("formatBilledPrice", () => {
+	const monthly = {
+		unitAmount: 150_000,
+		currency: "KES",
+		interval: "MONTH",
+		intervalCount: 1,
+	};
+	// Intl separates the currency with a no-break space.
+	const amount = formatMoney(150_000, "KES");
+
+	it("names the amount and how often it bills", () => {
+		expect(formatBilledPrice(monthly)).toBe(`${amount} · Every month`);
+		expect(formatBilledPrice({ ...monthly, intervalCount: 3 })).toBe(
+			`${amount} · Every 3 months`,
+		);
+	});
+
+	it("names a tiered price instead of pricing it", () => {
+		expect(formatBilledPrice({ ...monthly, unitAmount: null })).toBe(
+			"Tiered · Every month",
+		);
+	});
+
+	it("drops the cadence of a price that does not recur", () => {
+		expect(
+			formatBilledPrice({ ...monthly, interval: null, intervalCount: null }),
+		).toBe(amount);
 	});
 });
