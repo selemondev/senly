@@ -1,6 +1,9 @@
 import type * as z from "zod";
 
 import {
+	checkoutSessionDetailSchema,
+	checkoutSessionListSchema,
+	checkoutSessionSummarySchema,
 	customerDeletedSchema,
 	customerDetailSchema,
 	customerListSchema,
@@ -14,6 +17,7 @@ import {
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
+	encodeCheckoutSessionListQuery,
 	encodeCustomerListQuery,
 	encodeDeliveryListQuery,
 	encodeDiscountListQuery,
@@ -55,6 +59,11 @@ import {
 	webhookEndpointListSchema,
 } from "../../../src/lanes/domain/contract";
 import type {
+	CheckoutSessionCreateInput,
+	CheckoutSessionDetail,
+	CheckoutSessionList,
+	CheckoutSessionListQueryInput,
+	CheckoutSessionSummary,
 	CustomerCreateInput,
 	CustomerDeleted,
 	CustomerDetail,
@@ -337,6 +346,23 @@ export type DomainClient = {
 		input: SubscriptionResumeInput,
 		signal?: AbortSignal,
 	): Promise<SubscriptionSummary>;
+	listCheckoutSessions(
+		query: CheckoutSessionListQueryInput,
+		signal?: AbortSignal,
+	): Promise<CheckoutSessionList>;
+	getCheckoutSession(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<CheckoutSessionDetail>;
+	/** Always a payment-mode session; `idempotencyKey` makes a resubmit a replay. */
+	createCheckoutSession(
+		input: CheckoutSessionCreateInput,
+		signal?: AbortSignal,
+	): Promise<CheckoutSessionSummary>;
+	expireCheckoutSession(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<CheckoutSessionSummary>;
 };
 
 export const createDomainClient = (
@@ -444,6 +470,8 @@ export const createDomainClient = (
 		`${invoicePath(invoiceId)}/lines/${encodeURIComponent(lineId)}`;
 	const subscriptionPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/subscriptions/${encodeURIComponent(id)}`;
+	const checkoutSessionPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/checkout-sessions/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -771,6 +799,30 @@ export const createDomainClient = (
 				subscriptionSummarySchema,
 				signal,
 				{ method: "POST", body: input },
+			),
+		listCheckoutSessions: (query, signal) => {
+			const encoded = encodeCheckoutSessionListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/checkout-sessions${encoded === "" ? "" : `?${encoded}`}`,
+				checkoutSessionListSchema,
+				signal,
+			);
+		},
+		getCheckoutSession: (id, signal) =>
+			request(checkoutSessionPath(id), checkoutSessionDetailSchema, signal),
+		createCheckoutSession: (input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/checkout-sessions`,
+				checkoutSessionSummarySchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		expireCheckoutSession: (id, signal) =>
+			request(
+				`${checkoutSessionPath(id)}/expire`,
+				checkoutSessionSummarySchema,
+				signal,
+				{ method: "POST", body: {} },
 			),
 	};
 };
