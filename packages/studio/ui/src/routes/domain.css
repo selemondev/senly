@@ -1102,6 +1102,52 @@
 }
 
 /*
+ * A checkout line: its title and remove on one row, then price and
+ * quantity. Lines sit twice as far apart as the boxes inside one.
+ */
+.checkout-sheet__line {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.checkout-sheet__line + .checkout-sheet__line {
+	margin-top: 10px;
+}
+
+.checkout-sheet__line-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.checkout-sheet__line-title {
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+/* A session's status badge, its past-expiry note and its mode, wrapping. */
+.checkout-status-cell {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+/* The shareable link and its Copy button; the link wraps anywhere. */
+.checkout-link {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+/*
  * A checkbox and its label as one hit area on one centre line, at least
  * 24px tall so the 16px box is not the whole target.
  */
