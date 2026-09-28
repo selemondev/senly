@@ -22,6 +22,10 @@ import {
 	priceUpdateInputSchema,
 	productCreateInputSchema,
 	productUpdateInputSchema,
+	subscriptionCancelInputSchema,
+	subscriptionIdSchema,
+	subscriptionPauseInputSchema,
+	subscriptionResumeInputSchema,
 	TIERS_REFUSED_ARCHIVED,
 	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
@@ -43,11 +47,16 @@ import type {
 	ProductDeleted,
 	ProductSummary,
 	ProductUpdateInput,
+	SubscriptionCancelResult,
+	SubscriptionCredit,
+	SubscriptionPauseInput,
+	SubscriptionSummary,
 } from "./contract";
 import {
 	StudioDomainError,
 	toDomainError,
 	toInvoiceDomainError,
+	toSubscriptionDomainError,
 } from "./errors";
 import {
 	eventTypeFromPayload,
@@ -117,6 +126,12 @@ export type DomainWriteCallables = {
 		retrieve: DomainWriteCallable;
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
+	};
+	subscriptions: {
+		update: DomainWriteCallable;
+		cancel: DomainWriteCallable;
+		pause: DomainWriteCallable;
+		resume: DomainWriteCallable;
 	};
 };
 
@@ -984,4 +999,180 @@ export const deleteInvoiceLine = async (
 	} catch (error) {
 		throw toInvoiceDomainError(error);
 	}
+};
+
+/**
+ * The row a subscription action answers with, read after the write: the
+ * cancel callable answers a fraction of the row, and none of the callables
+ * name the customer or the product.
+ */
+export type SubscriptionSummaryOf = (
+	subscriptionId: string,
+) => Promise<SubscriptionSummary>;
+
+/**
+ * The subscription routes read `:id` unchecked, so a malformed id would reach
+ * a uuid comparison and read as the instance failing; it gets the verdict a
+ * missing subscription gets instead.
+ */
+const requireSubscriptionId = (subscriptionId: string): void => {
+	if (!subscriptionIdSchema.safeParse(subscriptionId).success) {
+		throw new StudioDomainError(
+			"unknown_subscription",
+			`"${subscriptionId}" is not a subscription id.`,
+		);
+	}
+};
+
+/**
+ * Run one subscription callable, translate its refusal into the subscription
+ * codes, and check the answer names a subscription before the row is read.
+ */
+const subscriptionCall = async (
+	call: () => Promise<unknown>,
+): Promise<{ id: string }> => {
+	let answer: unknown;
+	try {
+		answer = await call();
+	} catch (error) {
+		throw toSubscriptionDomainError(error);
+	}
+	if (!hasId(answer)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a subscription action with something that is not a subscription.",
+		);
+	}
+	return answer;
+};
+
+/**
+ * The credit an immediate cancel wrote, as the cancel answer carries it. An
+ * SDK release from before the answer carried it leaves the field out, which
+ * reads as no credit.
+ */
+type SdkProrationCredit = {
+	invoice_id: string;
+	invoice_number: string | null;
+	amount: number;
+	currency: string;
+};
+
+const creditFrom = (answer: {
+	proration_credit?: SdkProrationCredit | null;
+}): SubscriptionCredit | null => {
+	const credit = answer.proration_credit;
+	return credit === undefined || credit === null
+		? null
+		: {
+				invoiceId: credit.invoice_id,
+				invoiceNumber: credit.invoice_number,
+				amount: credit.amount,
+				currency: credit.currency,
+			};
+};
+
+/**
+ * Cancel at period end or now. A period-end cancel never asks for a credit:
+ * nothing of the period is left unused when it ends.
+ */
+export const cancelSubscription = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	input: unknown,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionCancelResult> => {
+	requireSubscriptionId(subscriptionId);
+	const parsed = subscriptionCancelInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { atPeriodEnd, prorate } = parsed.data;
+
+	const answer = await subscriptionCall(() =>
+		api.subscriptions.cancel({
+			params: { id: subscriptionId },
+			body: {
+				cancel_at_period_end: atPeriodEnd,
+				prorate: atPeriodEnd ? false : prorate,
+			},
+		}),
+	);
+	return {
+		subscription: await summaryOf(subscriptionId),
+		// SAFETY: validated by the route against the version's cancel response
+		// schema, which types `proration_credit` as the credit or null.
+		credit: creditFrom(
+			answer as { proration_credit?: SdkProrationCredit | null },
+		),
+	};
+};
+
+/** Clear a scheduled cancel through the update route, and change nothing else. */
+export const keepSubscription = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionSummary> => {
+	requireSubscriptionId(subscriptionId);
+	await subscriptionCall(() =>
+		api.subscriptions.update({
+			params: { id: subscriptionId },
+			body: { cancel_at_period_end: false },
+		}),
+	);
+	return summaryOf(subscriptionId);
+};
+
+const PAUSE_BEHAVIOR: Record<SubscriptionPauseInput["invoices"], string> = {
+	draft: "KEEP_AS_DRAFT",
+	void: "VOID",
+	uncollectible: "MARK_UNCOLLECTIBLE",
+};
+
+/**
+ * ACTIVE → PAUSED. No `resumes_at`: the SDK stores it but nothing resumes a
+ * subscription when it passes.
+ */
+export const pauseSubscription = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	input: unknown,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionSummary> => {
+	requireSubscriptionId(subscriptionId);
+	const parsed = subscriptionPauseInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	await subscriptionCall(() =>
+		api.subscriptions.pause({
+			params: { id: subscriptionId },
+			body: { pause_behavior: PAUSE_BEHAVIOR[parsed.data.invoices] },
+		}),
+	);
+	return summaryOf(subscriptionId);
+};
+
+/**
+ * PAUSED → ACTIVE. The rest of the period goes onto the next invoice only
+ * when asked; `ALWAYS_INVOICE` is never sent, because it can charge the
+ * customer at once.
+ */
+export const resumeSubscription = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	input: unknown,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionSummary> => {
+	requireSubscriptionId(subscriptionId);
+	const parsed = subscriptionResumeInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	await subscriptionCall(() =>
+		api.subscriptions.resume({
+			params: { id: subscriptionId },
+			body: parsed.data.billRestOfPeriod
+				? { proration_behavior: "CREATE_PRORATIONS" }
+				: {},
+		}),
+	);
+	return summaryOf(subscriptionId);
 };

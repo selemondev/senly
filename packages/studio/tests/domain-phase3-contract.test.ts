@@ -348,6 +348,12 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 					update: refuse,
 					delete: refuse,
 				},
+				subscriptions: {
+					update: refuse,
+					cancel: refuse,
+					pause: refuse,
+					resume: refuse,
+				},
 			},
 			contexts,
 		};
