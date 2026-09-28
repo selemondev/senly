@@ -238,6 +238,22 @@ const apiErrorCode = (cause: unknown): string | null => {
 };
 
 /**
+ * {@link toDomainError}'s sentence, re-coded by the SDK's own error code
+ * through `codes`; a code `codes` does not name keeps the shared translation.
+ */
+const recodeBySdkCode = (
+	cause: unknown,
+	codes: Readonly<Record<string, DomainErrorCode>>,
+): StudioDomainError => {
+	const translated = toDomainError(cause, "write_failed");
+	const sdkCode = apiErrorCode(cause);
+	const code = sdkCode === null ? undefined : codes[sdkCode];
+	return code === undefined
+		? translated
+		: new StudioDomainError(code, translated.message);
+};
+
+/**
  * The lane code each SDK code an invoice or line write answers becomes. The
  * status verdicts all tell the reader one thing, that the invoice moved on
  * before the action arrived, whether the machine refused the transition
@@ -259,23 +275,15 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 };
 
 /**
- * Translate an invoice or line write's rejection: {@link toDomainError}'s
- * sentence, re-coded by the SDK's own error code. `overrides` lets one call
+ * Translate an invoice or line write's rejection. `overrides` lets one call
  * site read a code differently, such as the item create, which reports a
  * missing invoice as a missing item.
  */
 export const toInvoiceDomainError = (
 	cause: unknown,
 	overrides: Readonly<Record<string, DomainErrorCode>> = {},
-): StudioDomainError => {
-	const translated = toDomainError(cause, "write_failed");
-	const sdkCode = apiErrorCode(cause);
-	if (sdkCode === null) return translated;
-	const code = overrides[sdkCode] ?? INVOICE_ERROR_CODES[sdkCode];
-	return code === undefined
-		? translated
-		: new StudioDomainError(code, translated.message);
-};
+): StudioDomainError =>
+	recodeBySdkCode(cause, { ...INVOICE_ERROR_CODES, ...overrides });
 
 /**
  * The lane code each SDK code a subscription action answers becomes. The
@@ -296,20 +304,6 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
 };
 
-/**
- * Translate a subscription action's rejection: {@link toDomainError}'s
- * sentence, re-coded by the SDK's own error code, as
- * {@link toInvoiceDomainError} does for invoices.
- */
-export const toSubscriptionDomainError = (
-	cause: unknown,
-	overrides: Readonly<Record<string, DomainErrorCode>> = {},
-): StudioDomainError => {
-	const translated = toDomainError(cause, "write_failed");
-	const sdkCode = apiErrorCode(cause);
-	if (sdkCode === null) return translated;
-	const code = overrides[sdkCode] ?? SUBSCRIPTION_ERROR_CODES[sdkCode];
-	return code === undefined
-		? translated
-		: new StudioDomainError(code, translated.message);
-};
+/** Translate a subscription action's rejection into the subscription codes. */
+export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
