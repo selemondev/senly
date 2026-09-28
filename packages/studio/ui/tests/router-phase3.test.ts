@@ -134,3 +134,21 @@ describe("phase 5 subscriptions wiring", () => {
 		expect(activeNavTo("/subscriptions/sub_40050000")).toBe("/subscriptions");
 	});
 });
+
+describe("phase 5 checkout wiring", () => {
+	it("makes the Checkout item a live link on G then O", () => {
+		const checkout = itemById("checkout");
+		expect([checkout.to, checkout.goKey, checkout.phase]).toEqual([
+			"/checkout-sessions",
+			"O",
+			undefined,
+		]);
+		expect(routableNavItems()).toContain(checkout);
+	});
+
+	it("lights the Checkout row while a session is open", () => {
+		expect(activeNavTo("/checkout-sessions/cs_40090000")).toBe(
+			"/checkout-sessions",
+		);
+	});
+});
