@@ -466,4 +466,48 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			expect(Number(error.statusCode)).toBe(400);
 		});
 	});
+
+	describe("cancel now", () => {
+		test("credits nothing for a trial, so prorate does not refuse it", async () => {
+			const subscription = await seedSubscription({ trialDays: 14 });
+			expect(subscription.status).toBe(SubscriptionStatus.TRIALING);
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: true,
+			});
+
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			expect(answer.proration_credit).toBeNull();
+			expect((await rowOf(subscription.id)).status).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+		});
+
+		test("the adapter writes no credit line for a trial", async () => {
+			const subscription = await seedSubscription({ trialDays: 14 });
+			const { rows } = await kit.pool.query<{ id: string }>(
+				`insert into invoices (id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
+				 values ($1, $2, $3, $4, 'OPEN', 90000, 90000, 90000, 'SEND_INVOICE', now()) returning id`,
+				[
+					randomUUID(),
+					`INV-T${Date.now().toString(36).toUpperCase()}`,
+					stripPrefix(subscription.customer_id),
+					stripPrefix(subscription.id),
+				],
+			);
+
+			const answer = await kit.internalAdapter.cancelSubscription(
+				subscription.id,
+				{ cancel_at_period_end: false, prorate: true },
+			);
+
+			expect(answer?.proration_credit).toBeNull();
+			const { rows: lines } = await kit.pool.query(
+				"select 1 from invoice_line_items where invoice_id = $1",
+				[rows[0]?.id],
+			);
+			expect(lines).toEqual([]);
+		});
+	});
 });
