@@ -1,4 +1,4 @@
-import { createProviderError } from "@senly/errors";
+import { ApiError, createProviderError } from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -20,10 +20,11 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
 
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -38,6 +39,11 @@ import { queueAfterTransactionHook } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type { VoidedInvoice } from "@/core/invoices/void-invoice";
+import {
+	runVoidedInvoiceEffects,
+	voidSubscriptionInvoicesInTransaction,
+} from "@/core/invoices/void-invoice";
 import {
 	captureTaxPortion,
 	getVatBasis,
@@ -3101,6 +3107,8 @@ export const handleSubscriptionCancel = async (
 	if (!subscription) return;
 	if (subscription.status === "CANCELED") return;
 
+	const requestId = `job:${job.id}`;
+	let voidedInvoices: VoidedInvoice[] = [];
 	const subscriptionCanceled = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -3116,6 +3124,22 @@ export const handleSubscriptionCancel = async (
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				// An incomplete subscription was never paid for, so ending it
+				// withdraws the invoice and payment it was waiting on.
+				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
+					voidedInvoices = await voidSubscriptionInvoicesInTransaction(
+						internalAdapter,
+						data.subscription_id,
+						{
+							apiVersion,
+							requestId,
+							audit: {
+								actor_type: AuditActor.SYSTEM,
+								...getWorkerAuditMetadata(requestId),
+							},
+						},
+					);
+				}
 				return sub;
 			},
 			event: (sub) =>
@@ -3126,7 +3150,7 @@ export const handleSubscriptionCancel = async (
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
-							request_id: `job:${job.id}`,
+							request_id: requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.SUBSCRIPTION_CANCELED,
 								data.subscription_id,
@@ -3137,7 +3161,37 @@ export const handleSubscriptionCancel = async (
 	);
 
 	const canceledSubscription = subscriptionCanceled.result;
-	if (!canceledSubscription) return;
+	if (!canceledSubscription) {
+		const current = await internalAdapter.findSubscriptionById(
+			data.subscription_id,
+		);
+		// Another writer ended it first; there is nothing left to cancel.
+		if (!current || current.status === SubscriptionStatus.CANCELED) return;
+
+		// The cancel route answers this status with a 400; a retry would only
+		// repeat the refusal.
+		const refusal = new ApiError(
+			`Subscription '${data.subscription_id}' is '${current.status}' and cannot be canceled ${data.cancel_at_period_end ? "at period end" : "now"}`,
+			"INVALID_STATUS_TRANSITION",
+			400,
+		);
+		emitEvent(context, {
+			type: "subscription.cancel_failed",
+			data: buildEventData({
+				domain: "subscription",
+				action: "cancel_failed",
+				outcome: "failed",
+				resource: { id: data.subscription_id },
+				details: {
+					status: current.status,
+					cancelAtPeriodEnd: data.cancel_at_period_end,
+					reason: data.reason,
+				},
+				error: getErrorMeta(refusal),
+			}),
+		});
+		throw new UnrecoverableError(refusal.message);
+	}
 
 	await runWorkerResourceTransitionEffects({
 		context,
@@ -3151,6 +3205,10 @@ export const handleSubscriptionCancel = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	for (const voided of voidedInvoices) {
+		await runVoidedInvoiceEffects(context, voided);
+	}
 
 	// Revoke subscription-scoped benefits only on a terminal cancel (status now
 	// CANCELED); cancel_at_period_end keeps the subscription ACTIVE.
