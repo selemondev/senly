@@ -4745,67 +4745,30 @@ export const createInternalAdapter = (
 
 		pauseSubscription: async (
 			subscriptionId: string,
-			data?: SubscriptionPauseRequest,
+			data?: Partial<SubscriptionPauseRequest>,
 		) => {
-			const pauseBehavior =
-				(data?.pause_behavior as PauseBehavior | undefined) ??
-				PauseBehavior.KEEP_AS_DRAFT;
-			const pendingInvoices = await findMany("invoices", [
-				{ field: "subscription_id", value: subscriptionId },
-				{
-					field: "status",
-					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-					operator: "in",
-				},
-			]);
+			const pendingInvoices =
+				(data?.pause_behavior ?? PauseBehavior.KEEP_AS_DRAFT) ===
+				PauseBehavior.KEEP_AS_DRAFT
+					? await findMany("invoices", [
+							{ field: "subscription_id", value: subscriptionId },
+							{ field: "status", value: InvoiceStatus.OPEN },
+						])
+					: [];
 
-			if (pauseBehavior === PauseBehavior.KEEP_AS_DRAFT) {
-				for (const invoice of pendingInvoices) {
-					if (invoice.status === InvoiceStatus.OPEN) {
-						await update(
-							"invoices",
-							[
-								{ field: "id", value: invoice.id },
-								{ field: "status", value: InvoiceStatus.OPEN },
-							],
-							{
-								status: InvoiceStatus.DRAFT,
-								finalized_at: null,
-								next_payment_attempt: null,
-							},
-						);
-					}
-				}
-			} else if (pauseBehavior === PauseBehavior.VOID) {
-				for (const invoice of pendingInvoices) {
-					await update(
-						"invoices",
-						[
-							{ field: "id", value: invoice.id },
-							{ field: "status", value: invoice.status },
-						],
-						{
-							status: InvoiceStatus.VOID,
-							voided_at: new Date(),
-						},
-					);
-				}
-			} else if (pauseBehavior === PauseBehavior.MARK_UNCOLLECTIBLE) {
-				for (const invoice of pendingInvoices) {
-					if (invoice.status === InvoiceStatus.OPEN) {
-						await update(
-							"invoices",
-							[
-								{ field: "id", value: invoice.id },
-								{ field: "status", value: InvoiceStatus.OPEN },
-							],
-							{
-								status: InvoiceStatus.UNCOLLECTIBLE,
-								marked_uncollectible_at: new Date(),
-							},
-						);
-					}
-				}
+			for (const invoice of pendingInvoices) {
+				await update(
+					"invoices",
+					[
+						{ field: "id", value: invoice.id },
+						{ field: "status", value: InvoiceStatus.OPEN },
+					],
+					{
+						status: InvoiceStatus.DRAFT,
+						finalized_at: null,
+						next_payment_attempt: null,
+					},
+				);
 			}
 
 			const result = await update(
@@ -5621,6 +5584,22 @@ export const createInternalAdapter = (
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
 				return subscriptionResponse(sub, subItems, prices);
 			});
+		},
+
+		findPendingSubscriptionInvoices: async (subscriptionId) => {
+			const invoices = await findMany(
+				"invoices",
+				[
+					{ field: "subscription_id", value: subscriptionId },
+					{
+						field: "status",
+						value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+						operator: "in",
+					},
+				],
+				{ sortBy: { field: "created_at", direction: "asc" } },
+			);
+			return buildInvoiceResponsesWithLines(invoices, findMany);
 		},
 
 		updateSubscriptionStatus: async (
