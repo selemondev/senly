@@ -43,6 +43,7 @@ import type {
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
 	SubscriptionPauseRequest,
+	SubscriptionProrationCredit,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionUpdateRequest,
@@ -1652,32 +1653,20 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										type: "object",
-										properties: {
-											id: { type: "string", format: "uuid" },
-											object: { type: "string", enum: ["subscription"] },
-											status: {
-												type: "string",
-												enum: ["ACTIVE", "CANCELED", "TRIALING"],
-											},
-											cancel_at_period_end: { type: "boolean" },
-											canceled_at: { type: "integer", nullable: true },
-											cancel_at: { type: "integer", nullable: true },
-										},
-										required: [
-											"id",
-											"object",
-											"status",
-											"cancel_at_period_end",
-										],
+										$ref: "#/components/schemas/SubscriptionCancelResponse",
 									},
 									example: {
-										id: "sub_01923f3a-7c2e-7000-8000-000000000030",
-										object: "subscription",
-										status: "ACTIVE",
-										cancel_at_period_end: true,
-										canceled_at: null,
-										cancel_at: 1758968400,
+										...subscriptionExample,
+										status: "CANCELED",
+										canceled_at: 1757500000,
+										ended_at: 1757500000,
+										updated_at: 1757500000,
+										proration_credit: {
+											invoice_id: "in_01923f3a-7c2e-7000-8000-000000000040",
+											invoice_number: "INV-0F081716",
+											amount: 120000,
+											currency: "KES",
+										},
 									},
 								},
 							},
@@ -1764,18 +1753,22 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					prorate,
 				});
 
+				// The credit belongs to this answer, not to the subscription resource
+				// that the event row, audit and runtime event describe.
+				let prorationCredit: SubscriptionProrationCredit | null = null;
+
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							const subscription =
+							const canceled =
 								await ctx.context.internalAdapter.cancelSubscription(id, {
 									cancel_at_period_end,
 									prorate,
 								});
 
-							if (!subscription) {
+							if (!canceled) {
 								throw new ApiError(
 									`Subscription '${id}' changed status concurrently and can no longer be canceled`,
 									"INVALID_STATUS_TRANSITION",
@@ -1783,6 +1776,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
+							const { proration_credit, ...subscription } = canceled;
+							prorationCredit = proration_credit;
 							return subscription;
 						},
 
@@ -1855,7 +1850,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					{ ...result, proration_credit: prorationCredit },
+					{ status: 200 },
+				);
 			} catch (error) {
 				const normalizedError = mapSubscriptionRouteError(error);
 

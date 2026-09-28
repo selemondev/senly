@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { cancelSubscription } from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
+import type { SubscriptionCancelResponse } from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -56,6 +57,10 @@ const expectApiError = async (operation: () => Promise<unknown>) => {
 describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let context: PaymentContext;
+	const emittedEvents: Array<{
+		type?: string;
+		data?: { resource?: Record<string, unknown> | null };
+	}> = [];
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
@@ -67,7 +72,12 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
-			runtimeEvents: { emit: <T>(value: T) => value },
+			runtimeEvents: {
+				emit: <T>(value: T) => {
+					emittedEvents.push(value as (typeof emittedEvents)[number]);
+					return value;
+				},
+			},
 			requestId: "subscription-actions-test",
 			plugins: [],
 			pluginEvents: {},
@@ -262,6 +272,73 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			expect((await rowOf(subscription.id)).canceled_at?.getTime()).toBe(
 				canceledAt.getTime(),
 			);
+		});
+	});
+
+	describe("cancel answer", () => {
+		const midPeriod = async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, {
+				current_period_start: new Date(Date.now() - 10 * DAY_MS),
+				current_period_end: new Date(Date.now() + 20 * DAY_MS),
+			});
+			const { rows } = await kit.pool.query<{ id: string; number: string }>(
+				"update invoices set status = 'OPEN', finalized_at = now() where subscription_id = $1 returning id, number",
+				[stripPrefix(subscription.id)],
+			);
+			const invoice = rows[0];
+			if (!invoice) throw new Error("the subscription has no invoice");
+			return { subscription, invoice };
+		};
+
+		test("names the invoice an immediate cancel credited", async () => {
+			const { subscription, invoice } = await midPeriod();
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: true,
+			});
+
+			const { rows: lines } = await kit.pool.query<{ amount: number }>(
+				"select amount from invoice_line_items where invoice_id = $1 and description = 'Cancellation proration credit'",
+				[invoice.id],
+			);
+			expect(lines).toHaveLength(1);
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			expect(answer.proration_credit).toEqual({
+				invoice_id: `in_${invoice.id}`,
+				invoice_number: invoice.number,
+				amount: -(lines[0]?.amount ?? 0),
+				currency: Currency.KES,
+			});
+			expect(answer.proration_credit?.amount).toBeGreaterThan(0);
+
+			const runtime = emittedEvents.findLast(
+				(event) => event.type === "subscription.canceled",
+			);
+			expect(runtime?.data?.resource).toMatchObject({ id: subscription.id });
+			expect(runtime?.data?.resource).not.toHaveProperty("proration_credit");
+			const { rows: stored } = await kit.pool.query<{
+				data: { subscription: Record<string, unknown> };
+			}>(
+				"select data from events where type = 'subscription.canceled' and object_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(stored[0]?.data.subscription).not.toHaveProperty(
+				"proration_credit",
+			);
+		});
+
+		test("carries no credit for a period-end cancel", async () => {
+			const { subscription } = await midPeriod();
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: true,
+				prorate: true,
+			});
+
+			expect(answer.cancel_at_period_end).toBe(true);
+			expect(answer.proration_credit).toBeNull();
 		});
 	});
 });
