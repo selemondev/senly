@@ -267,7 +267,7 @@ const PaymentIntentCard = ({
 	<Card className="domain-card">
 		<h2 className="domain-card__title">Payment intent</h2>
 		<div className="domain-fields">
-			<Field label="Payment intent">
+			<Field label="ID">
 				<Link
 					className="domain-field__link"
 					to="/payment-intents/$id"
@@ -285,9 +285,6 @@ const PaymentIntentCard = ({
 				>
 					{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
 				</Badge>
-			</Field>
-			<Field label="Amount">
-				{formatMoney(intent.amount, intent.currency)}
 			</Field>
 		</div>
 	</Card>
