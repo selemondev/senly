@@ -29,6 +29,7 @@ import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
+import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { paymentIntentStatusLabel } from "../payment-intents/format";
 import { useBackToList } from "./back-to-list";
@@ -435,6 +436,13 @@ export const CustomerDetailPage = (): ReactElement => {
 						className="domain-detail__stamp"
 						title={customer.createdAt}
 					>{`Customer since ${formatDate(customer.createdAt)}`}</span>
+					<Link
+						to="/checkout-sessions"
+						search={{ ...initialCheckoutSessionsSearch, customer: customer.id }}
+						className="domain-field__link"
+					>
+						Checkout sessions
+					</Link>
 				</div>
 			</div>
 
