@@ -147,11 +147,12 @@ const getSubscriptionErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 // one, and otherwise returns the caught value unchanged for the caller to
 // rethrow — a JS throwable has no type to name on either side.
 const mapSubscriptionRouteError = (cause: unknown): unknown => {
-	if (
-		cause instanceof CodedError &&
-		cause.code === "PRORATION_CREDIT_NOT_SUPPORTED"
-	) {
-		return new ApiError(cause.message, "PRORATION_CREDIT_NOT_SUPPORTED", 400);
+	if (cause instanceof CodedError) {
+		switch (cause.code) {
+			case "PRORATION_CREDIT_NOT_SUPPORTED":
+			case "SUBSCRIPTION_ALREADY_CANCELED":
+				return new ApiError(cause.message, cause.code, 400);
+		}
 	}
 
 	return cause;
@@ -1224,6 +1225,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"DISCOUNT_NOT_ACTIVE",
 										"DAYS_UNTIL_DUE_REQUIRED",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
 								},
 							},
@@ -1595,15 +1597,17 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(subscription, { status: 200 });
 			} catch (error) {
+				const normalizedError = mapSubscriptionRouteError(error);
+
 				emitSubscriptionFailure(ctx, {
 					type: "subscription.update_failed",
 					route,
 					startedAt,
-					error,
+					error: normalizedError,
 					subscriptionId: id,
 					input: ctx.body,
 				});
-				throw error;
+				throw normalizedError;
 			}
 		},
 	);
