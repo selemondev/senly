@@ -8,6 +8,8 @@
 import * as z from "zod";
 
 import {
+	checkoutSessionCreateInputSchema,
+	checkoutSessionIdSchema,
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
 	discountCreateInputSchema,
@@ -30,6 +32,7 @@ import {
 	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
 import type {
+	CheckoutSessionSummary,
 	CustomerDeleted,
 	CustomerSummary,
 	DeliveryStatus,
@@ -54,6 +57,7 @@ import type {
 } from "./contract";
 import {
 	StudioDomainError,
+	toCheckoutSessionDomainError,
 	toDomainError,
 	toInvoiceDomainError,
 	toSubscriptionDomainError,
@@ -79,12 +83,13 @@ import type {
 
 /**
  * One callable as studio invokes it: better-call's `UserInputContext` narrowed
- * to the two members a customer write supplies. Structural, so an app whose
+ * to the members a studio write supplies. Structural, so an app whose
  * `@senly/core` is a different release than studio's still type-checks.
  */
 export type DomainWriteCallable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
+	headers?: Record<string, string>;
 }) => Promise<unknown>;
 
 /** The slice of `senly.$api` this lane reaches. */
@@ -133,6 +138,12 @@ export type DomainWriteCallables = {
 		cancel: DomainWriteCallable;
 		pause: DomainWriteCallable;
 		resume: DomainWriteCallable;
+	};
+	checkout: {
+		sessions: {
+			create: DomainWriteCallable;
+			expire: DomainWriteCallable;
+		};
 	};
 };
 
@@ -1270,4 +1281,100 @@ export const resumeSubscription = async (
 		}),
 	);
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
+};
+
+/**
+ * The row a checkout session write answers with, read after the write:
+ * neither callable names the customer or prices the lines.
+ */
+export type CheckoutSessionSummaryOf = (
+	sessionId: string,
+) => Promise<CheckoutSessionSummary>;
+
+/**
+ * The checkout routes read `:id` unchecked, so a malformed id gets the
+ * verdict a missing session gets rather than reaching a uuid comparison.
+ */
+const requireCheckoutSessionId = (sessionId: string): void => {
+	if (!checkoutSessionIdSchema.safeParse(sessionId).success) {
+		throw new StudioDomainError(
+			"unknown_checkout_session",
+			`"${sessionId}" is not a checkout session id.`,
+		);
+	}
+};
+
+/**
+ * Run one checkout callable, translate its refusal into the checkout codes,
+ * and check the answer names a session before the row is read.
+ */
+const checkoutCall = async (
+	call: () => Promise<unknown>,
+): Promise<{ id: string }> => {
+	let answer: unknown;
+	try {
+		answer = await call();
+	} catch (error) {
+		throw toCheckoutSessionDomainError(error);
+	}
+	if (!hasId(answer)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a checkout session write with something that is not a checkout session.",
+		);
+	}
+	return answer;
+};
+
+/**
+ * Create a payment-mode session, the only mode whose sessions can complete.
+ * The form's idempotency key rides as the header, so a double submit makes
+ * one session. The read after has no fallback: a retry is safe, because the
+ * same key replays the same session.
+ */
+export const createCheckoutSession = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	summaryOf: CheckoutSessionSummaryOf,
+): Promise<CheckoutSessionSummary> => {
+	const parsed = checkoutSessionCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { customerId, lineItems, successPath, cancelPath, linkBaseUrl } =
+		parsed.data;
+
+	const answer = await checkoutCall(() =>
+		api.checkout.sessions.create({
+			body: {
+				mode: "PAYMENT",
+				customer_id: customerId,
+				line_items: lineItems.map((line) => ({
+					price_id: line.priceId,
+					quantity: line.quantity,
+				})),
+				success_url: successPath,
+				cancel_url: cancelPath,
+				...(linkBaseUrl === undefined
+					? {}
+					: { checkout: { base_url: linkBaseUrl } }),
+			},
+			headers: { "idempotency-key": parsed.data.idempotencyKey },
+		}),
+	);
+	return summaryOf(answer.id);
+};
+
+/**
+ * OPEN → EXPIRED. The read after has no fallback: a retry answers
+ * `checkout_session_not_open`.
+ */
+export const expireCheckoutSession = async (
+	api: DomainWriteCallables,
+	sessionId: string,
+	summaryOf: CheckoutSessionSummaryOf,
+): Promise<CheckoutSessionSummary> => {
+	requireCheckoutSessionId(sessionId);
+	const answer = await checkoutCall(() =>
+		api.checkout.sessions.expire({ params: { id: sessionId } }),
+	);
+	return summaryOf(answer.id);
 };

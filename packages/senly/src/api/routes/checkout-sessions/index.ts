@@ -1,6 +1,11 @@
 import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import type { CheckoutSessionStatus } from "@senly/shared";
-import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	CheckoutSessionMode,
+	EventsEnum,
+} from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -134,9 +139,9 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 									properties: {
 										mode: {
 											type: "string",
-											enum: ["payment", "subscription"],
+											enum: ["PAYMENT", "SUBSCRIPTION"],
 											description:
-												"The mode of the checkout session. 'payment' for one-time purchases, 'subscription' for recurring billing.",
+												"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
 										},
 										customer_id: {
 											type: "string",
@@ -403,20 +408,20 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 				productIds.add(price.product_id);
 
-				if (mode === "payment" && price.type !== "ONE_TIME") {
+				if (mode === CheckoutSessionMode.PAYMENT && price.type !== "ONE_TIME") {
 					throw new ApiError(
-						`Price '${item.price_id}' is recurring but session mode is 'payment'. Use mode 'subscription' for recurring prices.`,
+						`Price '${item.price_id}' is recurring but session mode is 'PAYMENT'. Use mode 'SUBSCRIPTION' for recurring prices.`,
 						"PRICE_TYPE_MISMATCH",
 						400,
 					);
 				}
 
 				if (
-					mode === "subscription" &&
+					mode === CheckoutSessionMode.SUBSCRIPTION &&
 					!["RECURRING", "METERED"].includes(price.type)
 				) {
 					throw new ApiError(
-						`Price '${item.price_id}' has no recurring billing cadence. Use mode 'payment' for one-time prices.`,
+						`Price '${item.price_id}' has no recurring billing cadence. Use mode 'PAYMENT' for one-time prices.`,
 						"PRICE_TYPE_MISMATCH",
 						400,
 					);
@@ -446,8 +451,13 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 			}
 
+			// toPaymentEndpoints always sets a `headers` key, so better-call's getHeader never
+			// falls back to a passed Request's headers on its own.
 			const idempotencyKey =
-				ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+				(
+					ctx.getHeader("idempotency-key") ??
+					ctx.request?.headers.get("idempotency-key")
+				)?.trim() ?? "";
 			const idempotencyScope = `checkout_session.create:${customer_id}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
@@ -483,7 +493,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				{
 					execute: async () => {
 						const purchaseBenefits =
-							mode === "payment"
+							mode === CheckoutSessionMode.PAYMENT
 								? await ctx.context.internalAdapter.findBenefitsForProducts([
 										...productIds,
 									])
