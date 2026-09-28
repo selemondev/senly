@@ -28,10 +28,13 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_discount: 404,
 	unknown_invoice: 404,
 	unknown_invoice_line: 404,
-	// The invoice moved on under the caller: a conflict with its current
-	// state, not a verdict on the payload.
+	unknown_subscription: 404,
+	// The invoice or subscription moved on under the caller: a conflict with
+	// its current state, not a verdict on the payload.
 	invoice_not_draft: 409,
 	invoice_status_changed: 409,
+	subscription_status_changed: 409,
+	subscription_already_canceled: 409,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
@@ -41,6 +44,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	read_only: 403,
 	invalid_input: 400,
 	invoice_has_no_lines: 400,
+	proration_credit_not_supported: 400,
 	// The callable ran and the write did not happen. The caller cannot fix it
 	// from here, so it is the connector's fault until proven otherwise.
 	write_failed: 500,
