@@ -43,6 +43,7 @@ import type {
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
 	SubscriptionPauseRequest,
+	SubscriptionProrationCredit,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionUpdateRequest,
@@ -146,11 +147,12 @@ const getSubscriptionErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 // one, and otherwise returns the caught value unchanged for the caller to
 // rethrow — a JS throwable has no type to name on either side.
 const mapSubscriptionRouteError = (cause: unknown): unknown => {
-	if (
-		cause instanceof CodedError &&
-		cause.code === "PRORATION_CREDIT_NOT_SUPPORTED"
-	) {
-		return new ApiError(cause.message, "PRORATION_CREDIT_NOT_SUPPORTED", 400);
+	if (cause instanceof CodedError) {
+		switch (cause.code) {
+			case "PRORATION_CREDIT_NOT_SUPPORTED":
+			case "SUBSCRIPTION_ALREADY_CANCELED":
+				return new ApiError(cause.message, cause.code, 400);
+		}
 	}
 
 	return cause;
@@ -451,6 +453,11 @@ const calculateSubscriptionProrationCredit = (
 	subscription: SubscriptionResponse,
 	nowMs: number,
 ): number => {
+	// A trial has not been billed, so ending it now leaves nothing to credit.
+	if (subscription.status === SubscriptionStatus.TRIALING) {
+		return 0;
+	}
+
 	const subtotal = subscription.items.reduce((sum, item) => {
 		return sum + (item.price.unit_amount ?? 0) * item.quantity;
 	}, 0);
@@ -1223,6 +1230,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"DISCOUNT_NOT_ACTIVE",
 										"DAYS_UNTIL_DUE_REQUIRED",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
 								},
 							},
@@ -1438,11 +1446,18 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 				const effectiveCollectionMethod =
 					collection_method ?? existing.collection_method;
-				const effectivePaymentMethodId =
-					payment_method_id ??
-					existing.payment_method_id ??
-					customer.default_payment_method ??
-					undefined;
+				// Only an update that changes how the subscription is paid resolves and
+				// requires a payment method; anything else keeps the row's method as is.
+				const changesPaymentTerms =
+					payment_method_id !== undefined ||
+					collection_method !== undefined ||
+					items !== undefined;
+				const effectivePaymentMethodId = changesPaymentTerms
+					? (payment_method_id ??
+						existing.payment_method_id ??
+						customer.default_payment_method ??
+						undefined)
+					: undefined;
 				const effectiveDaysUntilDue =
 					days_until_due ?? existing.days_until_due ?? undefined;
 
@@ -1458,6 +1473,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 
 				if (
+					changesPaymentTerms &&
 					effectiveCollectionMethod === "CHARGE_AUTOMATICALLY" &&
 					!effectivePaymentMethodId
 				) {
@@ -1472,7 +1488,12 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					previousAttributes.cancel_at_period_end =
 						existing.cancel_at_period_end;
 				}
+				if (cancel_at_period_end === false) {
+					previousAttributes.canceled_at = existing.canceled_at;
+					previousAttributes.cancel_at = existing.cancel_at;
+				}
 				if (
+					changesPaymentTerms &&
 					payment_method_id === undefined &&
 					existing.payment_method_id !== effectivePaymentMethodId &&
 					effectiveCollectionMethod === "CHARGE_AUTOMATICALLY"
@@ -1581,15 +1602,17 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(subscription, { status: 200 });
 			} catch (error) {
+				const normalizedError = mapSubscriptionRouteError(error);
+
 				emitSubscriptionFailure(ctx, {
 					type: "subscription.update_failed",
 					route,
 					startedAt,
-					error,
+					error: normalizedError,
 					subscriptionId: id,
 					input: ctx.body,
 				});
-				throw error;
+				throw normalizedError;
 			}
 		},
 	);
@@ -1652,32 +1675,20 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										type: "object",
-										properties: {
-											id: { type: "string", format: "uuid" },
-											object: { type: "string", enum: ["subscription"] },
-											status: {
-												type: "string",
-												enum: ["ACTIVE", "CANCELED", "TRIALING"],
-											},
-											cancel_at_period_end: { type: "boolean" },
-											canceled_at: { type: "integer", nullable: true },
-											cancel_at: { type: "integer", nullable: true },
-										},
-										required: [
-											"id",
-											"object",
-											"status",
-											"cancel_at_period_end",
-										],
+										$ref: "#/components/schemas/SubscriptionCancelResponse",
 									},
 									example: {
-										id: "sub_01923f3a-7c2e-7000-8000-000000000030",
-										object: "subscription",
-										status: "ACTIVE",
-										cancel_at_period_end: true,
-										canceled_at: null,
-										cancel_at: 1758968400,
+										...subscriptionExample,
+										status: "CANCELED",
+										canceled_at: 1757500000,
+										ended_at: 1757500000,
+										updated_at: 1757500000,
+										proration_credit: {
+											invoice_id: "in_01923f3a-7c2e-7000-8000-000000000040",
+											invoice_number: "INV-0F081716",
+											amount: 120000,
+											currency: "KES",
+										},
 									},
 								},
 							},
@@ -1691,6 +1702,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"PRORATION_CREDIT_NOT_SUPPORTED",
+										"INVALID_STATUS_TRANSITION",
 									]),
 								},
 							},
@@ -1702,6 +1714,18 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Subscription changed status while it was being canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
 									]),
 								},
 							},
@@ -1734,23 +1758,39 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					type: "CANCEL",
 				});
 
+				if (
+					cancel_at_period_end &&
+					existing.status !== SubscriptionStatus.ACTIVE &&
+					existing.status !== SubscriptionStatus.TRIALING
+				) {
+					throw new ApiError(
+						`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,
+						"INVALID_STATUS_TRANSITION",
+						400,
+					);
+				}
+
 				await ensureCancellationProrationCreditSupported(ctx, existing, {
 					cancelAtPeriodEnd: cancel_at_period_end,
 					prorate,
 				});
+
+				// The credit belongs to this answer, not to the subscription resource
+				// that the event row, audit and runtime event describe.
+				let prorationCredit: SubscriptionProrationCredit | null = null;
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							const subscription =
+							const canceled =
 								await ctx.context.internalAdapter.cancelSubscription(id, {
 									cancel_at_period_end,
 									prorate,
 								});
 
-							if (!subscription) {
+							if (!canceled) {
 								throw new ApiError(
 									`Subscription '${id}' changed status concurrently and can no longer be canceled`,
 									"INVALID_STATUS_TRANSITION",
@@ -1758,6 +1798,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
+							const { proration_credit, ...subscription } = canceled;
+							prorationCredit = proration_credit;
 							return subscription;
 						},
 
@@ -1830,7 +1872,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				return ctx.json(result, { status: 200 });
+				return ctx.json(
+					{ ...result, proration_credit: prorationCredit },
+					{ status: 200 },
+				);
 			} catch (error) {
 				const normalizedError = mapSubscriptionRouteError(error);
 
