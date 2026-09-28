@@ -14,12 +14,18 @@ describe("relatedTarget", () => {
 		});
 	});
 
-	it("keeps the screenless tables pointed at the database explorer", () => {
-		// Subscriptions have no page of their own, so their ids deep-link into
-		// the explorer on the physical uuid — the SDK prefix stripped off.
-		expect(relatedTarget("subscriptions", "sub_9-x")).toEqual({
+	it("sends subscriptions to their own screen", () => {
+		expect(relatedTarget("subscriptions", "sub_1")).toEqual({
+			kind: "route",
+			to: "/subscriptions/$id",
+		});
+	});
+
+	it("points a table without a screen at the database explorer", () => {
+		// The explorer filters the physical uuid, so the SDK prefix comes off.
+		expect(relatedTarget("payment_receipts", "rcpt_9-x")).toEqual({
 			kind: "explorer",
-			table: "subscriptions",
+			table: "payment_receipts",
 			rowId: "9-x",
 		});
 	});
