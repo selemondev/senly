@@ -150,6 +150,7 @@ export type SubscriptionJobData =
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
 	| { type: "renewal_check" }
 	| { type: "trial_end_check" }
+	| { type: "resume_check" }
 	| { type: "dunning_check" }
 	| { type: "benefit_fulfillment_sweep" };
 
