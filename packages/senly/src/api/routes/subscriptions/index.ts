@@ -1996,6 +1996,19 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"The subscription changed concurrently, or a payment for one of its invoices is in progress",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
+										"PAYMENT_IN_PROGRESS",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
