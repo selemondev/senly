@@ -161,7 +161,7 @@ export const launchStudio = async (input: {
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
 	// Resolved once, here: the handshake is what every consumer reads the
-	// value from (the shell badge, the banner, and the connector's own
+	// value from (the shell banner, the bug report, and the connector's own
 	// mutation gate via `ctx.handshake.readOnly`), so the raw flag must not
 	// reach any of them.
 	const environment = resolveEnvironment(input.env.NODE_ENV);
