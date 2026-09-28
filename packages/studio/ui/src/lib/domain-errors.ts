@@ -82,6 +82,18 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This subscription cannot be credited",
 		body: "The instance cannot credit the unused part of the period for this subscription. Untick the credit and try again.",
 	},
+	unknown_checkout_session: {
+		title: "No such checkout session",
+		body: "This instance has no checkout session with that id; it may belong to another environment. Check the id, or find the session in the list.",
+	},
+	checkout_session_not_open: {
+		title: "This session is no longer open",
+		body: "It completed or expired before this action reached the instance, so it can no longer change. The session has been reloaded with its current status.",
+	},
+	checkout_create_in_progress: {
+		title: "This session is still being created",
+		body: "The first attempt with these details is still running on the instance. Wait a moment, then submit again: the same request answers that session instead of creating a second one.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
