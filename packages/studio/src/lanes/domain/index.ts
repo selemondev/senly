@@ -11,6 +11,7 @@
 import type * as z from "zod";
 
 import {
+	checkoutSessionListQuerySchema,
 	customerListQuerySchema,
 	decodeCustomerListQuery,
 	decodeDeliveryListQuery,
@@ -38,6 +39,9 @@ import {
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
+	CheckoutSessionDetail,
+	CheckoutSessionList,
+	CheckoutSessionListQueryInput,
 	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
@@ -98,6 +102,8 @@ import {
 import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
+	readCheckoutSessionDetail,
+	readCheckoutSessions,
 	readCounters,
 	readCustomerName,
 	readInvoiceDetail,
@@ -365,6 +371,12 @@ export type DomainLane = {
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionSummary>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listCheckoutSessions(
+		query: CheckoutSessionListQueryInput,
+	): Promise<CheckoutSessionList>;
+	/** Rejects with `unknown_checkout_session` when the id resolves to nothing. */
+	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -715,6 +727,20 @@ export const createDomainLane = (input: {
 				payload,
 				subscriptionSummaryOf,
 			),
+		listCheckoutSessions: (query) => {
+			const parsed = checkoutSessionListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the checkout session query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readCheckoutSessions(ctx, parsed.data, now()));
+		},
+		getCheckoutSession: (sessionId) =>
+			run((ctx) => readCheckoutSessionDetail(ctx, sessionId, now())),
 	};
 };
 
