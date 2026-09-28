@@ -180,6 +180,12 @@ const invoiceApi = (
 			update: record("invoiceItems.update"),
 			delete: record("invoiceItems.delete"),
 		},
+		subscriptions: {
+			update: refuse,
+			cancel: refuse,
+			pause: refuse,
+			resume: refuse,
+		},
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
