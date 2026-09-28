@@ -4831,6 +4831,17 @@ export const createInternalAdapter = (
 					: [];
 			const priceMap = new Map(prices.map((price) => [price.id, price]));
 
+			const now = new Date();
+			const firstPrice = items[0] ? priceMap.get(items[0].price_id) : undefined;
+			// Resuming at or after period end starts a new period from now, so the
+			// renewal job never bills the periods spent paused. A period-end cancel is
+			// left for the renewal job, which ends the subscription instead.
+			const restartPeriod =
+				current.current_period_end !== null &&
+				current.current_period_end.getTime() <= now.getTime() &&
+				!current.cancel_at_period_end &&
+				firstPrice !== undefined;
+
 			const result = await update(
 				"subscriptions",
 				[
@@ -4841,6 +4852,16 @@ export const createInternalAdapter = (
 					status: SubscriptionStatus.ACTIVE,
 					paused_at: null,
 					resumes_at: null,
+					...(restartPeriod && firstPrice
+						? {
+								current_period_start: now,
+								current_period_end: calculatePeriodEnd(
+									now,
+									firstPrice.billing_interval ?? "MONTH",
+									firstPrice.billing_interval_count ?? 1,
+								),
+							}
+						: {}),
 				},
 			);
 			if (!result) return null;
@@ -4850,7 +4871,7 @@ export const createInternalAdapter = (
 			// a long pause would mark them uncollectible without a reminder.
 			// CHARGE_AUTOMATICALLY invoices are charged on resume and keep theirs.
 			if (current.paused_at) {
-				const pausedMs = Date.now() - current.paused_at.getTime();
+				const pausedMs = now.getTime() - current.paused_at.getTime();
 				const shift = (at: Date | null) =>
 					at ? new Date(at.getTime() + pausedMs) : null;
 				for (const invoice of await findMany("invoices", [
@@ -4872,9 +4893,56 @@ export const createInternalAdapter = (
 				}
 			}
 
+			if (restartPeriod) {
+				// A trial period is never billed for its usage, as at trial end.
+				const periodWasTrial =
+					current.trial_end !== null &&
+					current.current_period_start !== null &&
+					current.trial_end.getTime() > current.current_period_start.getTime();
+				return {
+					subscription: subscriptionResponse(result, items, prices),
+					period_restarted: true,
+					unbilled_usage_period: periodWasTrial
+						? null
+						: { start: current.current_period_start ?? now, end: now },
+				};
+			}
+
+			// The rest of the period is billed once: not when its cycle invoice
+			// (DRAFT, OPEN or PAID) covers the whole period, nor when an earlier resume
+			// in this period already invoiced it or added it to the next invoice.
+			const periodEndMs = current.current_period_end?.getTime() ?? null;
+			const billedInvoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN, InvoiceStatus.PAID],
+					operator: "in",
+				},
+			]);
+			const periodBilled =
+				billedInvoices.some((invoice) => {
+					const purpose = (invoice.metadata as Metadata | null)?.[
+						SUBSCRIPTION_PRORATION_PURPOSE_KEY
+					];
+					if (!purpose) {
+						return (
+							invoice.period_start?.getTime() ===
+							current.current_period_start?.getTime()
+						);
+					}
+					return (
+						purpose === SUBSCRIPTION_PRORATION_RESUME_PURPOSE &&
+						invoice.period_end?.getTime() === periodEndMs
+					);
+				}) ||
+				(periodEndMs !== null &&
+					current.resume_prorated_period_end?.getTime() === periodEndMs);
+
 			if (
 				data?.proration_behavior &&
-				data.proration_behavior !== ProrationBehavior.NONE
+				data.proration_behavior !== ProrationBehavior.NONE &&
+				!periodBilled
 			) {
 				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
 				const ratio = calculateRemainingPeriodRatio(
@@ -4888,6 +4956,13 @@ export const createInternalAdapter = (
 						result.pending_proration_adjustment = await adjustPendingProration(
 							subscriptionId,
 							prorationAmount,
+						);
+						// Deferred prorations leave no invoice to find, so the period they
+						// covered is recorded on the subscription for the next resume.
+						await update(
+							"subscriptions",
+							[{ field: "id", value: subscriptionId }],
+							{ resume_prorated_period_end: current.current_period_end },
 						);
 					} else {
 						const customer = await findOne("customers", [
@@ -4910,7 +4985,7 @@ export const createInternalAdapter = (
 							total: prorationAmount,
 							amount_paid: 0,
 							amount_due: prorationAmount,
-							period_start: current.current_period_start,
+							period_start: now,
 							period_end: current.current_period_end,
 							due_date:
 								result.collection_method === CollectionMethod.SEND_INVOICE &&
@@ -4945,7 +5020,7 @@ export const createInternalAdapter = (
 							amount: prorationAmount,
 							discount_amount: 0,
 							tax_amount: 0,
-							period_start: current.current_period_start,
+							period_start: now,
 							period_end: current.current_period_end,
 							metadata: {
 								proration_behavior: data.proration_behavior,
@@ -4992,7 +5067,11 @@ export const createInternalAdapter = (
 				}
 			}
 
-			return subscriptionResponse(result, items, prices);
+			return {
+				subscription: subscriptionResponse(result, items, prices),
+				period_restarted: false,
+				unbilled_usage_period: null,
+			};
 		},
 
 		advanceSubscriptionPeriod: async (
@@ -5000,6 +5079,8 @@ export const createInternalAdapter = (
 			options?: {
 				expectedStatus?: SubscriptionStatus;
 				newStatus?: SubscriptionStatus;
+				/** Unix seconds; a period that no longer ends here is left alone. */
+				expectedPeriodEnd?: number;
 			},
 		) => {
 			const subscription = await findOne("subscriptions", [
@@ -5014,6 +5095,14 @@ export const createInternalAdapter = (
 				throw new Error(
 					`Subscription ${subscriptionId} has no current_period_end`,
 				);
+			}
+			// The CAS below compares against the value read here, so a period moved
+			// after this read is caught there and one moved before it is caught here.
+			if (
+				options?.expectedPeriodEnd !== undefined &&
+				Math.floor(periodEnd.getTime() / 1000) !== options.expectedPeriodEnd
+			) {
+				return null;
 			}
 
 			const items = await findMany("subscription_items", [
