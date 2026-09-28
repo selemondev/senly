@@ -87,48 +87,50 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 			<div className="domain-list__head">
 				{head}
 				<div className="domain-list__tools">
-					<Select
-						items={FILTER_LABELS}
-						value={filterValue}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								active:
-									value === ACTIVE
-										? true
-										: value === INACTIVE
-											? false
-											: undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter endpoints by status"
+					<div className="domain-list__group">
+						<Select
+							items={FILTER_LABELS}
+							value={filterValue}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									active:
+										value === ACTIVE
+											? true
+											: value === INACTIVE
+												? false
+												: undefined,
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{FILTER_LABELS[ALL]}</SelectItem>
-							<SelectItem value={ACTIVE}>{FILTER_LABELS[ACTIVE]}</SelectItem>
-							<SelectItem value={INACTIVE}>
-								{FILTER_LABELS[INACTIVE]}
-							</SelectItem>
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter endpoints by status"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>{FILTER_LABELS[ALL]}</SelectItem>
+								<SelectItem value={ACTIVE}>{FILTER_LABELS[ACTIVE]}</SelectItem>
+								<SelectItem value={INACTIVE}>
+									{FILTER_LABELS[INACTIVE]}
+								</SelectItem>
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
