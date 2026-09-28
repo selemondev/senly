@@ -158,6 +158,7 @@ New lane codes:
 | `subscription_status_changed`    | 409  | `INVALID_STATUS_TRANSITION`, `SUBSCRIPTION_ALREADY_PAUSED`, `SUBSCRIPTION_NOT_PAUSED`, `SUBSCRIPTION_NOT_ACTIVE` |
 | `subscription_already_canceled`  | 409  | `SUBSCRIPTION_ALREADY_CANCELED`                                                                                  |
 | `proration_credit_not_supported` | 400  | `PRORATION_CREDIT_NOT_SUPPORTED`                                                                                 |
+| `payment_in_progress`            | 409  | `PAYMENT_IN_PROGRESS` (added in § E)                                                                             |
 
 `subscription_status_changed` and `subscription_already_canceled` are stale
 writes: the UI reloads the detail as invoices do. The credit error's copy
@@ -371,7 +372,8 @@ Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
   `subscription_status_changed` (409) from `INVALID_STATUS_TRANSITION`,
   `SUBSCRIPTION_ALREADY_PAUSED`, `SUBSCRIPTION_NOT_PAUSED` and
   `SUBSCRIPTION_NOT_ACTIVE`; `subscription_already_canceled` (409);
-  `proration_credit_not_supported` (400). `toInvoiceDomainError` and
+  `proration_credit_not_supported` (400); `payment_in_progress` (409) from
+  `PAYMENT_IN_PROGRESS`. `toInvoiceDomainError` and
   `toSubscriptionDomainError` share one recode over their own tables. A
   bad body is `invalid_input` and never reaches the SDK.
 - Tests: `domain-subscriptions-mapping`, `domain-reads-subscriptions`
@@ -384,16 +386,10 @@ Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
 
 Known gaps, not changed here:
 
-- Keep on a `CANCELED` subscription answers `subscription_status_changed`,
-  not `subscription_already_canceled`: the update route's
-  `ensureSubscriptionModifiable` refuses anything but `ACTIVE` and
-  `TRIALING` with `SUBSCRIPTION_NOT_ACTIVE` before the adapter's check runs.
-  The adapter's code only answers a lost race. Both are stale writes to the
-  page.
-- The SDK's 409 `PAYMENT_IN_PROGRESS` (§ E) has no lane code of its own; it
-  reaches the page as `invalid_input` with the SDK's sentence.
 - The fixture's periods ended in January 2026, so a cancel now against it
   credits nothing; the credit path is covered by the Docker test only.
+
+The other gaps recorded here at launch are closed in § E.
 
 ### D. Pages
 
@@ -485,6 +481,16 @@ The gaps shared with the invoice pages at launch are closed in § E.
   list toolbars keep icon buttons on a row with a control and line up with
   the table on phones; a read-only connector says so in the shell banner;
   payment intent statuses use the payment intents pages' labels everywhere.
+- **Keep on a canceled subscription.** The update route's
+  `ensureSubscriptionModifiable` answers 400 `SUBSCRIPTION_ALREADY_CANCELED`
+  for a `CANCELED` row, so the lane answers `subscription_already_canceled`
+  instead of `subscription_status_changed`. Other statuses outside `ACTIVE`
+  and `TRIALING` still answer `SUBSCRIPTION_NOT_ACTIVE`.
+- **`payment_in_progress` (409)** is the lane code for the SDK's
+  `PAYMENT_IN_PROGRESS`, which reached the page as `invalid_input`. It is a
+  stale write: an in-flight first payment can turn an `INCOMPLETE`
+  subscription `ACTIVE`, so the page closes the dialog and reloads rather
+  than invite the same action again.
 - **`@senly/ui`:** checkbox, radio, switch, slider thumb and text-entry
   controls draw a 3:1 edge (`border-strong`); an invalid text field adds a
   1px destructive ring; disabled checkbox, radio and switch dim.
