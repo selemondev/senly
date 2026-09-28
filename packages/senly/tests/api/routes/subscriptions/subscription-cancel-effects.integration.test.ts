@@ -636,9 +636,6 @@ describe.skipIf(skip !== null)(
 				await update(subscription.id, {
 					items: [{ price_id: pricier.id, quantity: 1 }],
 					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
-					// An update that writes no subscription column fails on its own
-					// ("No values to set"), so this one also sets metadata.
-					metadata: { plan: "pro" },
 				});
 
 				const { rows } = await kit.pool.query<{
@@ -664,5 +661,39 @@ describe.skipIf(skip !== null)(
 				expect(proration?.period_end).toEqual(periodEnd);
 			},
 		);
+
+		test("an update that only changes items succeeds without a payment method", async () => {
+			const subscription = await seedInvoicedSubscription();
+			const before = await kit.pool.query<{ updated_at: Date }>(
+				"select updated_at from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			const other = await seedPlan(45_000);
+
+			const answer = await update<SubscriptionResponse>(subscription.id, {
+				items: [{ price_id: other.id, quantity: 2 }],
+				proration_behavior: ProrationBehavior.NONE,
+			});
+
+			expect(answer.payment_method_id).toBeNull();
+			expect(
+				answer.items.map((item) => [item.price.id, item.quantity]),
+			).toEqual([[other.id, 2]]);
+			const { rows } = await kit.pool.query<{
+				price_id: string;
+				quantity: number;
+			}>(
+				"select price_id, quantity from subscription_items where subscription_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows).toEqual([{ price_id: stripPrefix(other.id), quantity: 2 }]);
+			const after = await kit.pool.query<{ updated_at: Date }>(
+				"select updated_at from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(after.rows[0]?.updated_at.getTime()).toBeGreaterThan(
+				before.rows[0]?.updated_at.getTime() ?? 0,
+			);
+		});
 	},
 );
