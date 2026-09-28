@@ -453,6 +453,11 @@ const calculateSubscriptionProrationCredit = (
 	subscription: SubscriptionResponse,
 	nowMs: number,
 ): number => {
+	// A trial has not been billed, so ending it now leaves nothing to credit.
+	if (subscription.status === SubscriptionStatus.TRIALING) {
+		return 0;
+	}
+
 	const subtotal = subscription.items.reduce((sum, item) => {
 		return sum + (item.price.unit_amount ?? 0) * item.quantity;
 	}, 0);
