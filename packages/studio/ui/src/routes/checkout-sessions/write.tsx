@@ -96,31 +96,35 @@ const TextField = ({
 	</Field>
 );
 
-/** Every box an invalid submit can flag, by the name it renders under. */
-const flatErrors = (
+/** Every box an invalid submit can flag, in reading order, with its message. */
+const invalidBoxes = (
+	lines: readonly CheckoutLineValues[],
 	errors: CheckoutFormErrors,
-): Record<string, string | undefined> => {
-	const flat: Record<string, string | undefined> = {
-		customer: errors.customer,
-		successPath: errors.successPath,
-		cancelPath: errors.cancelPath,
-		linkBaseUrl: errors.linkBaseUrl,
-	};
-	errors.lines?.forEach((line, index) => {
-		flat[`price-${index}`] = line.price;
-		flat[`quantity-${index}`] = line.quantity;
-	});
-	return flat;
-};
-
-/** Reading order of the boxes an invalid submit can land in. */
-const createOrder = (lines: readonly CheckoutLineValues[]): string[] => [
-	"customer",
-	...lines.flatMap((_, index) => [`price-${index}`, `quantity-${index}`]),
-	"successPath",
-	"cancelPath",
-	"linkBaseUrl",
+): [name: string, error: string | undefined][] => [
+	["customer", errors.customer],
+	...lines.flatMap((_, index): [string, string | undefined][] => [
+		[`price-${index}`, errors.lines?.[index]?.price],
+		[`quantity-${index}`, errors.lines?.[index]?.quantity],
+	]),
+	["successPath", errors.successPath],
+	["cancelPath", errors.cancelPath],
+	["linkBaseUrl", errors.linkBaseUrl],
 ];
+
+/**
+ * The toast's action runs after the sheet has closed and the page has moved
+ * to the new session, so the copy reports its outcome in a toast of its own.
+ */
+const copyLink = async (linkUrl: string): Promise<void> => {
+	if (await writeClipboard(linkUrl)) {
+		toast({ title: "Link copied" });
+		return;
+	}
+	toast({
+		title: "Couldn't copy the link",
+		description: "Open the session and use Copy beside the link.",
+	});
+};
 
 /**
  * Always a payment-mode session. A failed write leaves the sheet open with
@@ -185,10 +189,11 @@ export const CheckoutSessionCreateSheet = ({
 		const verdict = validateCheckoutCreate(values, idempotencyKey);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
+			const boxes = invalidBoxes(values.lines, verdict.errors);
 			focusFirstInvalid(
 				body,
-				createOrder(values.lines),
-				flatErrors(verdict.errors),
+				boxes.map(([name]) => name),
+				Object.fromEntries(boxes),
 			);
 			return;
 		}
@@ -204,7 +209,7 @@ export const CheckoutSessionCreateSheet = ({
 							? undefined
 							: {
 									children: "Copy link",
-									onClick: () => void writeClipboard(linkUrl),
+									onClick: () => void copyLink(linkUrl),
 								},
 				});
 				setValues(emptyCheckoutForm());
