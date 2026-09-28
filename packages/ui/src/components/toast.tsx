@@ -3,6 +3,8 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import type { ComponentPropsWithoutRef } from "react";
 
+import { Button } from "./button";
+
 const toastManager = ToastPrimitive.createToastManager();
 
 type ToastOptions = Parameters<typeof toastManager.add>[0];
@@ -36,6 +38,10 @@ function ToastList() {
 			<div className="senly-toast__body">
 				<ToastPrimitive.Title className="senly-toast__title" />
 				<ToastPrimitive.Description className="senly-toast__description" />
+				<ToastPrimitive.Action
+					className="senly-toast__action"
+					render={<Button variant="outline" size="xs" />}
+				/>
 			</div>
 			<ToastPrimitive.Close className="senly-toast__close" aria-label="Close">
 				<XIcon />

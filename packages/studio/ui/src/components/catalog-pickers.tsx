@@ -18,6 +18,7 @@ import { DOMAIN_LIST_LIMIT_MAX } from "../../../src/lanes/domain/contract";
 import type {
 	CustomerSummary,
 	PriceSummary,
+	PriceType,
 } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
 import {
@@ -810,12 +811,14 @@ export const PricePicker = ({
 const LinePriceChoices = ({
 	product,
 	value,
+	priceType,
 	disabled,
 	onChoose,
 	onAnnounce,
 }: {
 	product: { id: string; name: string };
 	value: string | null;
+	priceType: PriceType | undefined;
 	disabled: boolean;
 	onChoose: (price: PriceSummary) => void;
 	onAnnounce: (text: string) => void;
@@ -824,6 +827,7 @@ const LinePriceChoices = ({
 	const prices = usePriceList(client, {
 		product: product.id,
 		status: "active",
+		type: priceType,
 		limit: DOMAIN_LIST_LIMIT_MAX,
 	});
 	// Placeholder data is another product's prices, as in PriceChecklist.
@@ -834,7 +838,7 @@ const LinePriceChoices = ({
 	const count = rows?.length ?? 0;
 	const sentence =
 		count === 0
-			? `${product.name} has no active price with a single unit amount.`
+			? `${product.name} has no active ${priceType === "ONE_TIME" ? "one-time " : ""}price with a single unit amount.`
 			: count === 1
 				? `1 price for ${product.name}.`
 				: `${count} prices for ${product.name}.`;
@@ -914,12 +918,15 @@ const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
 export const LinePricePicker = ({
 	name,
 	priceId,
+	priceType,
 	disabled,
 	onPick,
 }: {
 	name: string;
 	/** The price the line is linked to now, chosen here or saved before. */
 	priceId: string | null;
+	/** Only prices of this type; omitted lists every type. */
+	priceType?: PriceType;
 	disabled: boolean;
 	onPick: (pick: PickedPrice | null) => void;
 }): ReactElement => {
@@ -1013,6 +1020,7 @@ export const LinePricePicker = ({
 					key={product.id}
 					product={product}
 					value={priceId}
+					priceType={priceType}
 					disabled={disabled}
 					onChoose={(price) => {
 						setLinkedLabel(`${product.name} · ${priceLabel(price)}`);
