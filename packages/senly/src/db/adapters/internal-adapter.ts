@@ -99,6 +99,7 @@ import type {
 	SubscriptionItemResponse,
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
+	SubscriptionProrationCredit,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionScheduleResponse,
@@ -4649,6 +4650,8 @@ export const createInternalAdapter = (
 				if (!result) return null;
 			}
 
+			let prorationCredit: SubscriptionProrationCredit | null = null;
+
 			if (!data?.cancel_at_period_end && data?.prorate) {
 				const priceMap = new Map(prices.map((price) => [price.id, price]));
 				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
@@ -4710,6 +4713,12 @@ export const createInternalAdapter = (
 						);
 
 						remainingCredit -= appliedCredit;
+						prorationCredit = {
+							invoice_id: addPrefix("invoices", pendingInvoice.id),
+							invoice_number: pendingInvoice.number,
+							amount: appliedCredit,
+							currency: pendingInvoice.currency,
+						};
 					}
 
 					if (remainingCredit > 0) {
@@ -4721,7 +4730,10 @@ export const createInternalAdapter = (
 				}
 			}
 
-			return subscriptionResponse(result, items, prices);
+			return {
+				...subscriptionResponse(result, items, prices),
+				proration_credit: prorationCredit,
+			};
 		},
 
 		pauseSubscription: async (
