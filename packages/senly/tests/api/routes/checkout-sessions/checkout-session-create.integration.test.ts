@@ -72,8 +72,7 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		// The key rides on a Request, which both the old and new header reads see,
-		// so these cases fail only on the mode checks.
+		// The key rides on a Request so these cases exercise only the mode checks.
 		const createOverHttp = async (body: Record<string, unknown>) => {
 			const response = (await (
 				createCheckoutSession(rateLimiters) as unknown as DirectEndpoint
@@ -144,6 +143,7 @@ describe.skipIf(skip !== null)(
 				createOverHttp(bodyFor("SUBSCRIPTION", customer.id, price.id)),
 			);
 			expect(error.errorCode).toBe("PRICE_TYPE_MISMATCH");
+			expect(error.statusCode).toBe(400);
 		});
 
 		test("a PAYMENT session records the product's benefits for the worker", async () => {
@@ -187,6 +187,28 @@ describe.skipIf(skip !== null)(
 
 			expect(first.id).toMatch(/^cs_/);
 			expect(replay.id).toBe(first.id);
+		});
+
+		test("a callable create still reads the key from a passed request", async () => {
+			const api = toPaymentEndpoints(
+				{
+					checkout: {
+						sessions: { create: createCheckoutSession(rateLimiters) },
+					},
+				},
+				context,
+			);
+			const { customer, price } = await seed(Price.ONE_TIME);
+
+			const session = (await api.checkout.sessions.create({
+				body: bodyFor("PAYMENT", customer.id, price.id),
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": `request-${randomUUID()}` },
+				}),
+			})) as CheckoutSessionResponse;
+
+			expect(session.id).toMatch(/^cs_/);
 		});
 	},
 );
