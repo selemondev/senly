@@ -965,6 +965,20 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no invoice line write under test here");
 				},
 			},
+			subscriptions: {
+				update: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				cancel: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				pause: async () => {
+					throw new Error("no subscription write under test here");
+				},
+				resume: async () => {
+					throw new Error("no subscription write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
