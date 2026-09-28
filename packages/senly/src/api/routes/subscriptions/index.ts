@@ -66,7 +66,11 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
-import { requeueHeldCollection } from "@/core/subscriptions/resume";
+import {
+	requeueHeldCollection,
+	resumeSubscriptionInTransaction,
+	startRestartedPeriod,
+} from "@/core/subscriptions/resume";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -2298,17 +2302,26 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					type: "RESUME",
 				});
 
-				const { result, event } = await atomicStateChange(
+				const { result: resumed, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							const subscription =
-								await ctx.context.internalAdapter.resumeSubscription(id, {
-									proration_behavior,
-								});
+							const outcome = await resumeSubscriptionInTransaction(
+								ctx.context.internalAdapter,
+								id,
+								proration_behavior,
+								{
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										...getSubscriptionAuditContext(ctx, ctx.context.version),
+									},
+								},
+							);
 
-							if (!subscription) {
+							if (!outcome) {
 								throw new ApiError(
 									`Subscription '${id}' changed status concurrently and can no longer be resumed`,
 									"INVALID_STATUS_TRANSITION",
@@ -2316,9 +2329,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							return subscription;
+							return outcome;
 						},
-						event: (subscription) => ({
+						event: ({ subscription }) => ({
 							type: EventsEnum.SUBSCRIPTION_RESUMED,
 							data: { subscription },
 							object_type: "subscription",
@@ -2330,7 +2343,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								id,
 							),
 						}),
-						afterEvent: async ({ result: subscription, event }) => {
+						afterEvent: async ({ result: { subscription }, event }) => {
 							await ctx.context.internalAdapter.createAuditLog({
 								action: AuditAction.UPDATE,
 								actor_type: AuditActor.API,
@@ -2353,6 +2366,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						},
 					},
 				);
+				const result = resumed.subscription;
 
 				const apiEvent = requireSubscriptionApiEvent(
 					getSubscriptionApiEventMeta(event),
@@ -2391,14 +2405,17 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 				});
 
 				await runPostCommitEffects(ctx, {
-					scope: "subscription.resume.collection",
-					task: () =>
-						requeueHeldCollection(
+					scope: "subscription.resume.billing",
+					task: async () => {
+						const queues = requireSubscriptionQueues(ctx);
+						await startRestartedPeriod(ctx.context, queues, resumed);
+						await requeueHeldCollection(
 							ctx.context.internalAdapter,
-							requireSubscriptionQueues(ctx),
+							queues,
 							result.id,
 							apiEvent.id,
-						),
+						);
+					},
 				});
 
 				return ctx.json(result, { status: 200 });
