@@ -8,6 +8,7 @@ import {
 	PaymentIntentStatus,
 	Price,
 	Product,
+	ProrationBehavior,
 	SubscriptionStatus,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -475,6 +476,140 @@ describe.skipIf(skip !== null)(
 			expect(events[0]?.data.previous_attributes).toEqual({
 				cancel_at_period_end: false,
 				canceled_at: null,
+			});
+		});
+
+		describe("proration credit racing a line write on the same invoice", () => {
+			const waitForInvoiceLockWaiters = async (count: number) => {
+				const deadline = Date.now() + 10_000;
+				for (;;) {
+					const { rows } = await kit.pool.query<{ waiting: number }>(
+						"select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+					);
+					if ((rows[0]?.waiting ?? 0) >= count) return;
+					if (Date.now() > deadline) {
+						throw new Error(`expected ${count} writers waiting on the invoice`);
+					}
+					await new Promise((resolve) => setTimeout(resolve, 20));
+				}
+			};
+
+			// A held row lock queues the line write first and the credit second, so
+			// the line write commits after the credit started but before it writes.
+			const creditBehindLineWrite = async (
+				invoiceId: string,
+				credit: () => Promise<unknown>,
+			) => {
+				const holder = await kit.pool.connect();
+				try {
+					await holder.query("begin");
+					await holder.query(
+						"update invoices set updated_at = now() where id = $1",
+						[invoiceId],
+					);
+					const lineWrite = kit.internalAdapter.createInvoiceItem({
+						invoice_id: invoiceId,
+						description: "Extra seat",
+						quantity: 1,
+						unit_amount: 5_000,
+						currency: Currency.KES,
+					});
+					await waitForInvoiceLockWaiters(1);
+					const credited = credit();
+					await waitForInvoiceLockWaiters(2);
+					await holder.query("commit");
+					await Promise.all([lineWrite, credited]);
+				} finally {
+					holder.release();
+				}
+			};
+
+			const totalsAndLineSums = async (invoiceId: string) => {
+				const { rows: invoices } = await kit.pool.query<{
+					subtotal: number;
+					tax: number;
+					discount: number;
+					total: number;
+					amount_due: number;
+				}>(
+					"select subtotal, tax, discount, total, amount_due from invoices where id = $1",
+					[invoiceId],
+				);
+				const { rows: sums } = await kit.pool.query<{
+					subtotal: number;
+					tax: number;
+					discount: number;
+					lines: number;
+				}>(
+					"select sum(amount)::int as subtotal, sum(tax_amount)::int as tax, sum(discount_amount)::int as discount, count(*)::int as lines from invoice_line_items where invoice_id = $1",
+					[invoiceId],
+				);
+				return { invoice: invoices[0], sums: sums[0] };
+			};
+
+			const midPeriodDraft = async () => {
+				const subscription = await seedInvoicedSubscription();
+				await kit.pool.query(
+					"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+					[
+						stripPrefix(subscription.id),
+						new Date(Date.now() - 10 * DAY_MS),
+						new Date(Date.now() + 20 * DAY_MS),
+					],
+				);
+				const [invoice] = await invoicesOf(subscription.id);
+				if (invoice?.status !== InvoiceStatus.DRAFT) {
+					throw new Error("the subscription has no draft invoice");
+				}
+				return { subscription, invoiceId: invoice.id };
+			};
+
+			test("a cancel credit keeps the line written before it", async () => {
+				const { subscription, invoiceId } = await midPeriodDraft();
+
+				await creditBehindLineWrite(invoiceId, () =>
+					cancel(subscription.id, {
+						cancel_at_period_end: false,
+						prorate: true,
+					}),
+				);
+
+				const { invoice, sums } = await totalsAndLineSums(invoiceId);
+				expect(sums?.lines).toBe(3);
+				expect(invoice).toEqual({
+					subtotal: sums?.subtotal,
+					tax: sums?.tax,
+					discount: sums?.discount,
+					total:
+						(sums?.subtotal ?? 0) + (sums?.tax ?? 0) - (sums?.discount ?? 0),
+					amount_due:
+						(sums?.subtotal ?? 0) + (sums?.tax ?? 0) - (sums?.discount ?? 0),
+				});
+			});
+
+			test("an update credit keeps the line written before it", async () => {
+				const { subscription, invoiceId } = await midPeriodDraft();
+				const cheaper = await seedPlan(10_000);
+
+				await creditBehindLineWrite(invoiceId, () =>
+					kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: cheaper.id, quantity: 1 }],
+						proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+						metadata: { plan: "basic" },
+					}),
+				);
+
+				const { invoice, sums } = await totalsAndLineSums(invoiceId);
+				expect(sums?.lines).toBe(3);
+				expect(invoice).toEqual({
+					subtotal: sums?.subtotal,
+					tax: sums?.tax,
+					discount: sums?.discount,
+					total:
+						(sums?.subtotal ?? 0) + (sums?.tax ?? 0) - (sums?.discount ?? 0),
+					amount_due:
+						(sums?.subtotal ?? 0) + (sums?.tax ?? 0) - (sums?.discount ?? 0),
+				});
 			});
 		});
 	},
