@@ -42,6 +42,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { DiscountStateBadge, redemptionsLabel } from "./detail";
 import { discountQueryFromSearch, PAGE_SIZES } from "./search";
 import type { DiscountActiveFilter, DiscountsSearch } from "./search";
@@ -106,6 +107,14 @@ export const DiscountsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "discounts",
+		search: { ref: searchInput, label: "Search discounts" },
+		hasRows: list.error === null && rows.length > 0,
+		create: handshake.readOnly
+			? undefined
+			: { label: "Create discount", run: () => setCreating(true) },
+	});
 	const filtered = search.active !== "all" || committed !== "";
 	// Full sentences per case rather than fragments glued together. The lane
 	// matches a whole code in any case, so the empty search says that.
@@ -249,6 +258,7 @@ export const DiscountsListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}
