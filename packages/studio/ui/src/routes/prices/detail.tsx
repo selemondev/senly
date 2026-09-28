@@ -172,29 +172,49 @@ export const PriceDetailPage = (): ReactElement => {
 		detail.data !== undefined &&
 		detail.data.price.archivedAt === null &&
 		!handshake.readOnly;
-	const actions = useMemo<StudioAction[]>(
-		() =>
-			changeable
-				? [
-						{
-							id: "price.edit",
-							label: "Edit price",
-							group: "This page",
-							hotkey: EDIT_HOTKEY,
-							keywords: ["update", "change"],
-							run: () => setEditing(true),
-						},
-						{
-							id: "price.archive",
-							label: "Archive price…",
-							group: "This page",
-							keywords: ["deactivate", "retire"],
-							run: () => setArchiving(true),
-						},
-					]
-				: [],
-		[changeable],
-	);
+	// Duplicate stays on an archived price; it needs only a surviving product.
+	const duplicateSource =
+		detail.error === null &&
+		detail.data !== undefined &&
+		detail.data.product !== null &&
+		!handshake.readOnly
+			? detail.data
+			: undefined;
+	const actions = useMemo<StudioAction[]>(() => {
+		const pageActions: StudioAction[] = [];
+		if (changeable) {
+			pageActions.push({
+				id: "price.edit",
+				label: "Edit price",
+				group: "This page",
+				hotkey: EDIT_HOTKEY,
+				keywords: ["update", "change"],
+				run: () => setEditing(true),
+			});
+		}
+		if (duplicateSource !== undefined) {
+			pageActions.push({
+				id: "price.duplicate",
+				label: "Duplicate price",
+				group: "This page",
+				keywords: ["copy", "clone"],
+				run: () => {
+					setPrefill(duplicatePriceForm(duplicateSource));
+					setDuplicating(true);
+				},
+			});
+		}
+		if (changeable) {
+			pageActions.push({
+				id: "price.archive",
+				label: "Archive price…",
+				group: "This page",
+				keywords: ["deactivate", "retire"],
+				run: () => setArchiving(true),
+			});
+		}
+		return pageActions;
+	}, [changeable, duplicateSource]);
 	useRegisterActions(actions);
 
 	const back = (
