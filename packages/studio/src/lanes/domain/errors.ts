@@ -41,6 +41,8 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	// A replay of a create whose first attempt is still running: retrying
 	// later answers the session, so it is a conflict, not a bad payload.
 	checkout_create_in_progress: 409,
+	// A payment has not settled yet, and its result can move the status on.
+	payment_in_progress: 409,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
@@ -312,6 +314,7 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	SUBSCRIPTION_NOT_ACTIVE: "subscription_status_changed",
 	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
 	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
+	PAYMENT_IN_PROGRESS: "payment_in_progress",
 };
 
 /** Translate a subscription action's rejection into the subscription codes. */
