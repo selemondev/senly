@@ -2642,11 +2642,16 @@ const endScheduledCancellation = async (options: {
 		options.adapter,
 		internalAdapter,
 		{
-			execute: () =>
-				internalAdapter.cancelSubscription(subscriptionId, {
-					cancel_at_period_end: false,
-					prorate: false,
-				}),
+			// prorate is off, so the answer never carries a credit.
+			execute: async () => {
+				const canceled = await internalAdapter.cancelSubscription(
+					subscriptionId,
+					{ cancel_at_period_end: false, prorate: false },
+				);
+				if (!canceled) return null;
+				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				return sub;
+			},
 			event: (sub) =>
 				sub
 					? {
@@ -3100,11 +3105,18 @@ export const handleSubscriptionCancel = async (
 		adapter,
 		internalAdapter,
 		{
-			execute: () => {
-				return internalAdapter.cancelSubscription(data.subscription_id, {
-					cancel_at_period_end: data.cancel_at_period_end,
-					prorate: false,
-				});
+			// prorate is off, so the answer never carries a credit.
+			execute: async () => {
+				const canceled = await internalAdapter.cancelSubscription(
+					data.subscription_id,
+					{
+						cancel_at_period_end: data.cancel_at_period_end,
+						prorate: false,
+					},
+				);
+				if (!canceled) return null;
+				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				return sub;
 			},
 			event: (sub) =>
 				sub
