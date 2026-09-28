@@ -11,7 +11,7 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -160,6 +160,71 @@ const subscriptionApi = (
 };
 
 const answer = async () => answered;
+
+const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000023";
+
+/** A whole row as every action callable answers it since the cancel answer carried one. */
+const answeredRow = {
+	...answered,
+	customer_id: summary.customerId,
+	status: "CANCELED",
+	items: [
+		{
+			id: "si_0199a0a0-0000-7000-8000-000000000024",
+			object: "subscription_item",
+			subscription_id: SUBSCRIPTION_ID,
+			price: {
+				id: "price_0199a0a0-0000-7000-8000-000000000025",
+				object: "price",
+				product_id: PRODUCT_ID,
+				unit_amount: 2_500,
+				currency: "KES",
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			},
+			quantity: 1,
+			created_at: 1_700_000_000,
+		},
+	],
+	collection_method: "CHARGE_AUTOMATICALLY",
+	cancel_at_period_end: false,
+	canceled_at: 1_701_000_000,
+	current_period_start: 1_700_000_000,
+	current_period_end: 1_702_592_000,
+	trial_start: null,
+	trial_end: null,
+	ended_at: 1_701_000_000,
+	paused_at: null,
+	resumes_at: null,
+	days_until_due: null,
+	created_at: 1_700_000_000,
+};
+
+/** The summary {@link answeredRow} gives when no read names its customer or product. */
+const summaryFromAnswer: SubscriptionSummary = {
+	id: SUBSCRIPTION_ID,
+	customerId: summary.customerId,
+	customerName: null,
+	status: "CANCELED",
+	plan: {
+		productName: PRODUCT_ID,
+		unitAmount: 2_500,
+		currency: "KES",
+		interval: "MONTH",
+		intervalCount: 1,
+	},
+	collectionMethod: "CHARGE_AUTOMATICALLY",
+	cancelAtPeriodEnd: false,
+	canceledAt: "2023-11-26T12:00:00.000Z",
+	currentPeriodStart: "2023-11-14T22:13:20.000Z",
+	currentPeriodEnd: "2023-12-14T22:13:20.000Z",
+	trialEnd: null,
+	createdAt: "2023-11-14T22:13:20.000Z",
+};
+
+const unreadable: SubscriptionSummaryOf = async () => {
+	throw new StudioDomainError("domain_unavailable", "the row read failed");
+};
 
 describe("subscription writes without an instance", () => {
 	it("cancels at period end with no credit asked, whatever the body says", async () => {
@@ -472,6 +537,125 @@ describe("subscription writes without an instance", () => {
 			expect((await rejection(pending)).code).toBe("write_failed");
 		}
 		expect(ops()).not.toContain("summary");
+	});
+
+	it("answers an action that happened from its own answer when the row read fails", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const credit = {
+			invoice_id: INVOICE_ID,
+			invoice_number: "INV-0000ABCD",
+			amount: 1_250,
+			currency: "KES",
+		};
+		const { api } = subscriptionApi({
+			"subscriptions.cancel": async () => ({
+				...answeredRow,
+				proration_credit: credit,
+			}),
+			"subscriptions.update": async () => answeredRow,
+			"subscriptions.pause": async () => answeredRow,
+			"subscriptions.resume": async () => answeredRow,
+		});
+
+		try {
+			expect(
+				await cancelSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ atPeriodEnd: false, prorate: true },
+					unreadable,
+				),
+			).toEqual({
+				subscription: summaryFromAnswer,
+				credit: {
+					invoiceId: INVOICE_ID,
+					invoiceNumber: "INV-0000ABCD",
+					amount: 1_250,
+					currency: "KES",
+				},
+			});
+			for (const [action, run] of [
+				["keep", () => keepSubscription(api, SUBSCRIPTION_ID, unreadable)],
+				[
+					"pause",
+					() =>
+						pauseSubscription(
+							api,
+							SUBSCRIPTION_ID,
+							{ invoices: "draft" },
+							unreadable,
+						),
+				],
+				[
+					"resume",
+					() =>
+						resumeSubscription(
+							api,
+							SUBSCRIPTION_ID,
+							{ billRestOfPeriod: false },
+							unreadable,
+						),
+				],
+			] as const) {
+				expect(await run(), action).toEqual(summaryFromAnswer);
+			}
+			expect(logged).toHaveBeenCalledWith(
+				expect.stringContaining("the row read failed"),
+			);
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
+	it("leaves the plan out of that answer when an item's price does not carry one", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { api } = subscriptionApi({
+			"subscriptions.pause": async () => ({
+				...answeredRow,
+				items: [{ ...answeredRow.items[0], price: "price_1" }],
+			}),
+		});
+
+		try {
+			expect(
+				await pauseSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ invoices: "draft" },
+					unreadable,
+				),
+			).toEqual({ ...summaryFromAnswer, plan: null });
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
+	it("keeps the row read's error when the answer is too thin to stand in for the row", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		// What a cancel answered before it carried the whole row.
+		const { api } = subscriptionApi({
+			"subscriptions.cancel": async () => ({
+				...answered,
+				status: "CANCELED",
+				cancel_at_period_end: false,
+				canceled_at: 1_701_000_000,
+				cancel_at: null,
+			}),
+		});
+
+		try {
+			const error = await rejection(
+				cancelSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ atPeriodEnd: false, prorate: false },
+					unreadable,
+				),
+			);
+			expect(error.message).toBe("the row read failed");
+		} finally {
+			logged.mockRestore();
+		}
 	});
 });
 
