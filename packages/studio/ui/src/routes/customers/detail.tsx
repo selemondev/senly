@@ -30,6 +30,7 @@ import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { encodeFilter, initialTableSearch } from "../database/search";
+import { paymentIntentStatusLabel } from "../payment-intents/format";
 import { useBackToList } from "./back-to-list";
 import { useDomainClient } from "./client";
 import { CopyIcon, IdChip, useCopy } from "./copy";
@@ -532,7 +533,7 @@ export const CustomerDetailPage = (): ReactElement => {
 								className="domain-status"
 								data-tone={statusTone(intent.status)}
 							>
-								{intent.status}
+								{paymentIntentStatusLabel(intent.status)}
 							</Badge>
 						</TableCell>
 						<TableCell className="domain-cell--muted">

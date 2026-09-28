@@ -29,7 +29,7 @@ import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -49,8 +49,6 @@ import type { EventsSearch } from "./search";
 const route = getRouteApi("/events/");
 
 const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
-
 /**
  * The counters count attempts, not delivery rows: one delivery retried five
  * times is five attempts.
@@ -218,50 +216,52 @@ export const EventsListPage = (): ReactElement => {
 				<h1 className="domain-list__title">Events</h1>
 
 				<div className="domain-list__tools">
-					<InputGroup className="domain-search">
-						<InputGroupInput
-							ref={typeInput}
-							value={box.term}
-							placeholder="Filter by event type"
-							aria-label="Filter events by type"
-							autoComplete="off"
-							spellCheck={false}
-							onChange={(event) => box.change(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") box.submit();
-							}}
-						/>
-						<InputGroupAddon>
-							<Search aria-hidden="true" />
-						</InputGroupAddon>
-						{box.term === "" ? null : (
-							<InputGroupAddon align="inline-end">
-								<InputGroupButton
-									size="icon-xs"
-									aria-label="Clear type filter"
-									onClick={() => {
-										box.clear();
-										// The button leaves with the term; the reader keeps typing.
-										typeInput.current?.focus();
-									}}
-								>
-									<X aria-hidden="true" />
-								</InputGroupButton>
+					<div className="domain-list__group">
+						<InputGroup className="domain-search">
+							<InputGroupInput
+								ref={typeInput}
+								value={box.term}
+								placeholder="Filter by event type"
+								aria-label="Filter events by type"
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event) => box.change(event.target.value)}
+								onKeyDown={(event) => {
+									if (event.key === "Enter") box.submit();
+								}}
+							/>
+							<InputGroupAddon>
+								<Search aria-hidden="true" />
 							</InputGroupAddon>
-						)}
-					</InputGroup>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							{box.term === "" ? null : (
+								<InputGroupAddon align="inline-end">
+									<InputGroupButton
+										size="icon-xs"
+										aria-label="Clear type filter"
+										onClick={() => {
+											box.clear();
+											// The button leaves with the term; the reader keeps typing.
+											typeInput.current?.focus();
+										}}
+									>
+										<X aria-hidden="true" />
+									</InputGroupButton>
+								</InputGroupAddon>
+							)}
+						</InputGroup>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
@@ -478,11 +478,7 @@ export const EventsListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select

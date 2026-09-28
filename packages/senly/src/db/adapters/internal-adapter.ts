@@ -20,7 +20,6 @@ import {
 	CollectionMethod,
 	InvoiceStatus,
 	Model,
-	PauseBehavior,
 	PaymentIntentStatus,
 	PaymentProviders,
 	ProrationBehavior,
@@ -1678,6 +1677,34 @@ export const createInternalAdapter = (
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
 
+	// Collection is suspended while a subscription is PAUSED, so the collection
+	// sweeps drop its invoices; invoices without a subscription stay in. Only the
+	// batch's own subscriptions are looked up, so the cost follows the batch.
+	const withoutPausedSubscriptions = async (
+		invoices: DbInvoice[],
+	): Promise<DbInvoice[]> => {
+		const subscriptionIds = [
+			...new Set(
+				invoices.flatMap((invoice) =>
+					invoice.subscription_id ? [invoice.subscription_id] : [],
+				),
+			),
+		];
+		if (subscriptionIds.length === 0) return invoices;
+		const paused = new Set(
+			(
+				await findMany("subscriptions", [
+					{ field: "id", value: subscriptionIds, operator: "in" },
+					{ field: "status", value: SubscriptionStatus.PAUSED },
+				])
+			).map((subscription) => subscription.id),
+		);
+		return invoices.filter(
+			(invoice) =>
+				!invoice.subscription_id || !paused.has(invoice.subscription_id),
+		);
+	};
+
 	// Atomically shift `pending_proration_adjustment` (KES minor units) by a delta.
 	// `update` cannot express `SET col = col + :delta`, so this is a compare-and-set
 	// on the value read, retried on a lost race; because callers only ever apply their
@@ -1974,6 +2001,68 @@ export const createInternalAdapter = (
 			total,
 			amount_due: amountDue,
 		});
+	};
+
+	// Credits the subscription's latest DRAFT or OPEN invoice under the same row
+	// lock line writes take, then re-sums it, so a line written concurrently
+	// stays in its totals. Applies at most the invoice's amount due.
+	const creditPendingInvoice = async (
+		subscriptionId: string,
+		requestedCredit: number,
+		line: {
+			description: string;
+			period_start: Date;
+			period_end: Date;
+			metadata: Metadata;
+		},
+	): Promise<{ invoice: DbInvoice; applied: number } | null> => {
+		const [latest] = await findMany(
+			"invoices",
+			[
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+					operator: "in",
+				},
+			],
+			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+		);
+		if (!latest) return null;
+
+		await update("invoices", [{ field: "id", value: latest.id }], {
+			updated_at: new Date(),
+		});
+		const invoice = await findOne("invoices", [
+			{ field: "id", value: latest.id },
+		]);
+		if (
+			!invoice ||
+			(invoice.status !== InvoiceStatus.DRAFT &&
+				invoice.status !== InvoiceStatus.OPEN) ||
+			invoice.amount_due <= 0
+		) {
+			return null;
+		}
+
+		const applied = Math.min(requestedCredit, invoice.amount_due);
+		await create("invoice_line_items", {
+			invoice_id: invoice.id,
+			subscription_item_id: null,
+			price_id: null,
+			discount_id: null,
+			description: line.description,
+			quantity: 1,
+			unit_amount: -applied,
+			amount: -applied,
+			discount_amount: 0,
+			tax_amount: 0,
+			period_start: line.period_start,
+			period_end: line.period_end,
+			metadata: line.metadata,
+		});
+		await recalculateInvoiceTotals(invoice);
+		return { invoice, applied };
 	};
 	return {
 		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
@@ -4313,6 +4402,9 @@ export const createInternalAdapter = (
 						...(data.cancel_at_period_end !== undefined && {
 							cancel_at_period_end: data.cancel_at_period_end,
 						}),
+						...(data.cancel_at_period_end === true && {
+							canceled_at: new Date(),
+						}),
 						...(data.cancel_at_period_end === false && {
 							canceled_at: null,
 							cancel_at: null,
@@ -4324,6 +4416,9 @@ export const createInternalAdapter = (
 							days_until_due: data.days_until_due,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
+						// Replacing the items changes the subscription even when no column
+						// of its own does, and the write must not be empty.
+						...(data.items !== undefined && { updated_at: new Date() }),
 					},
 				);
 
@@ -4379,6 +4474,10 @@ export const createInternalAdapter = (
 								throw new Error(`Customer ${updated.customer_id} not found`);
 							}
 
+							// The proration covers the rest of the period from this change. Starting
+							// it at the period start would collide with the cycle invoice on
+							// invoices_subscription_period_idx.
+							const changedAt = new Date();
 							const invoiceTimestamps = createTimestampPair();
 							const invoice = await create("invoices", {
 								number: generateInvoiceNumber(),
@@ -4392,7 +4491,7 @@ export const createInternalAdapter = (
 								total: prorationAmount,
 								amount_paid: 0,
 								amount_due: prorationAmount,
-								period_start: current.current_period_start,
+								period_start: changedAt,
 								period_end: current.current_period_end,
 								due_date:
 									effectiveCollectionMethod === CollectionMethod.SEND_INVOICE &&
@@ -4429,7 +4528,7 @@ export const createInternalAdapter = (
 								amount: prorationAmount,
 								discount_amount: 0,
 								tax_amount: 0,
-								period_start: current.current_period_start,
+								period_start: changedAt,
 								period_end: current.current_period_end,
 								metadata: {
 									proration_behavior: data.proration_behavior,
@@ -4475,61 +4574,21 @@ export const createInternalAdapter = (
 								}
 							}
 						} else {
-							const pendingInvoices = await findMany(
-								"invoices",
-								[
-									{ field: "subscription_id", value: subscriptionId },
-									{
-										field: "status",
-										value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-										operator: "in",
-									},
-								],
-								{
-									sortBy: { field: "created_at", direction: "desc" },
-									limit: 1,
-								},
-							);
-							const pendingInvoice = pendingInvoices[0];
 							const requestedCredit = Math.abs(prorationAmount);
-							let remainingCredit = requestedCredit;
-
-							if (pendingInvoice && pendingInvoice.amount_due > 0) {
-								const appliedCredit = Math.min(
-									requestedCredit,
-									pendingInvoice.amount_due,
-								);
-
-								await create("invoice_line_items", {
-									invoice_id: pendingInvoice.id,
-									subscription_item_id: null,
-									price_id: null,
-									discount_id: null,
+							const credited = await creditPendingInvoice(
+								subscriptionId,
+								requestedCredit,
+								{
 									description: "Proration credit",
-									quantity: 1,
-									unit_amount: -appliedCredit,
-									amount: -appliedCredit,
-									discount_amount: 0,
-									tax_amount: 0,
 									period_start: current.current_period_start,
 									period_end: current.current_period_end,
 									metadata: {
 										proration_behavior: data.proration_behavior,
 									},
-								});
-
-								await update(
-									"invoices",
-									[{ field: "id", value: pendingInvoice.id }],
-									{
-										subtotal: pendingInvoice.subtotal - appliedCredit,
-										total: pendingInvoice.total - appliedCredit,
-										amount_due: pendingInvoice.amount_due - appliedCredit,
-									},
-								);
-
-								remainingCredit -= appliedCredit;
-							}
+								},
+							);
+							const remainingCredit =
+								requestedCredit - (credited?.applied ?? 0);
 
 							if (remainingCredit > 0) {
 								updated.pending_proration_adjustment =
@@ -4569,11 +4628,13 @@ export const createInternalAdapter = (
 						])
 					: [];
 
-			// A trial has not been billed, so ending it now leaves nothing to credit.
+			// A trial or an incomplete first period was never paid, so ending it now
+			// leaves nothing to credit.
 			const requestedCredit =
 				!data?.cancel_at_period_end &&
 				data?.prorate &&
-				current.status !== SubscriptionStatus.TRIALING
+				current.status !== SubscriptionStatus.TRIALING &&
+				current.status !== SubscriptionStatus.INCOMPLETE
 					? Math.round(
 							calculateDbSubscriptionItemsSubtotal(
 								items,
@@ -4670,71 +4731,29 @@ export const createInternalAdapter = (
 			let prorationCredit: SubscriptionProrationCredit | null = null;
 
 			if (requestedCredit > 0) {
-				const pendingInvoices = await findMany(
-					"invoices",
-					[
-						{ field: "subscription_id", value: subscriptionId },
-						{
-							field: "status",
-							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-							operator: "in",
-						},
-					],
-					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
-				);
-
-				const pendingInvoice = pendingInvoices[0];
-				let remainingCredit = requestedCredit;
-
-				if (pendingInvoice && pendingInvoice.amount_due > 0) {
-					const appliedCredit = Math.min(
-						requestedCredit,
-						pendingInvoice.amount_due,
-					);
-
-					await create("invoice_line_items", {
-						invoice_id: pendingInvoice.id,
-						subscription_item_id: null,
-						price_id: null,
-						discount_id: null,
+				const credited = await creditPendingInvoice(
+					subscriptionId,
+					requestedCredit,
+					{
 						description: "Cancellation proration credit",
-						quantity: 1,
-						unit_amount: -appliedCredit,
-						amount: -appliedCredit,
-						discount_amount: 0,
-						tax_amount: 0,
 						period_start: current.current_period_start,
 						period_end: current.current_period_end,
-						metadata: {
-							cancel_proration: true,
-						},
-					});
+						metadata: { cancel_proration: true },
+					},
+				);
 
-					await update(
-						"invoices",
-						[{ field: "id", value: pendingInvoice.id }],
-						{
-							subtotal: pendingInvoice.subtotal - appliedCredit,
-							total: pendingInvoice.total - appliedCredit,
-							amount_due: pendingInvoice.amount_due - appliedCredit,
-						},
-					);
-
-					remainingCredit -= appliedCredit;
-					prorationCredit = {
-						invoice_id: addPrefix("invoices", pendingInvoice.id),
-						invoice_number: pendingInvoice.number,
-						amount: appliedCredit,
-						currency: pendingInvoice.currency,
-					};
-				}
-
-				if (remainingCredit > 0) {
+				if (!credited || credited.applied < requestedCredit) {
 					throw new CodedError(
 						"Failed to apply the full cancellation proration credit",
 						"PRORATION_CREDIT_NOT_SUPPORTED",
 					);
 				}
+				prorationCredit = {
+					invoice_id: addPrefix("invoices", credited.invoice.id),
+					invoice_number: credited.invoice.number,
+					amount: credited.applied,
+					currency: credited.invoice.currency,
+				};
 			}
 
 			return {
@@ -4745,69 +4764,8 @@ export const createInternalAdapter = (
 
 		pauseSubscription: async (
 			subscriptionId: string,
-			data?: SubscriptionPauseRequest,
+			data?: Pick<SubscriptionPauseRequest, "resumes_at">,
 		) => {
-			const pauseBehavior =
-				(data?.pause_behavior as PauseBehavior | undefined) ??
-				PauseBehavior.KEEP_AS_DRAFT;
-			const pendingInvoices = await findMany("invoices", [
-				{ field: "subscription_id", value: subscriptionId },
-				{
-					field: "status",
-					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-					operator: "in",
-				},
-			]);
-
-			if (pauseBehavior === PauseBehavior.KEEP_AS_DRAFT) {
-				for (const invoice of pendingInvoices) {
-					if (invoice.status === InvoiceStatus.OPEN) {
-						await update(
-							"invoices",
-							[
-								{ field: "id", value: invoice.id },
-								{ field: "status", value: InvoiceStatus.OPEN },
-							],
-							{
-								status: InvoiceStatus.DRAFT,
-								finalized_at: null,
-								next_payment_attempt: null,
-							},
-						);
-					}
-				}
-			} else if (pauseBehavior === PauseBehavior.VOID) {
-				for (const invoice of pendingInvoices) {
-					await update(
-						"invoices",
-						[
-							{ field: "id", value: invoice.id },
-							{ field: "status", value: invoice.status },
-						],
-						{
-							status: InvoiceStatus.VOID,
-							voided_at: new Date(),
-						},
-					);
-				}
-			} else if (pauseBehavior === PauseBehavior.MARK_UNCOLLECTIBLE) {
-				for (const invoice of pendingInvoices) {
-					if (invoice.status === InvoiceStatus.OPEN) {
-						await update(
-							"invoices",
-							[
-								{ field: "id", value: invoice.id },
-								{ field: "status", value: InvoiceStatus.OPEN },
-							],
-							{
-								status: InvoiceStatus.UNCOLLECTIBLE,
-								marked_uncollectible_at: new Date(),
-							},
-						);
-					}
-				}
-			}
-
 			const result = await update(
 				"subscriptions",
 				[
@@ -4865,6 +4823,17 @@ export const createInternalAdapter = (
 					: [];
 			const priceMap = new Map(prices.map((price) => [price.id, price]));
 
+			const now = new Date();
+			const firstPrice = items[0] ? priceMap.get(items[0].price_id) : undefined;
+			// Resuming at or after period end starts a new period from now, so the
+			// renewal job never bills the periods spent paused. A period-end cancel is
+			// left for the renewal job, which ends the subscription instead.
+			const restartPeriod =
+				current.current_period_end !== null &&
+				current.current_period_end.getTime() <= now.getTime() &&
+				!current.cancel_at_period_end &&
+				firstPrice !== undefined;
+
 			const result = await update(
 				"subscriptions",
 				[
@@ -4875,13 +4844,97 @@ export const createInternalAdapter = (
 					status: SubscriptionStatus.ACTIVE,
 					paused_at: null,
 					resumes_at: null,
+					...(restartPeriod && firstPrice
+						? {
+								current_period_start: now,
+								current_period_end: calculatePeriodEnd(
+									now,
+									firstPrice.billing_interval ?? "MONTH",
+									firstPrice.billing_interval_count ?? 1,
+								),
+							}
+						: {}),
 				},
 			);
 			if (!result) return null;
 
+			// Dunning is suspended while paused, so held SEND_INVOICE invoices get
+			// their deadlines moved by the paused time; otherwise the first sweep after
+			// a long pause would mark them uncollectible without a reminder.
+			// CHARGE_AUTOMATICALLY invoices are charged on resume and keep theirs.
+			if (current.paused_at) {
+				const pausedMs = now.getTime() - current.paused_at.getTime();
+				const shift = (at: Date | null) =>
+					at ? new Date(at.getTime() + pausedMs) : null;
+				for (const invoice of await findMany("invoices", [
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
+				])) {
+					await update(
+						"invoices",
+						[
+							{ field: "id", value: invoice.id },
+							{ field: "status", value: InvoiceStatus.OPEN },
+						],
+						{
+							due_date: shift(invoice.due_date),
+							next_payment_attempt: shift(invoice.next_payment_attempt),
+						},
+					);
+				}
+			}
+
+			if (restartPeriod) {
+				// A trial period is never billed for its usage, as at trial end.
+				const periodWasTrial =
+					current.trial_end !== null &&
+					current.current_period_start !== null &&
+					current.trial_end.getTime() > current.current_period_start.getTime();
+				return {
+					subscription: subscriptionResponse(result, items, prices),
+					period_restarted: true,
+					unbilled_usage_period: periodWasTrial
+						? null
+						: { start: current.current_period_start ?? now, end: now },
+				};
+			}
+
+			// The rest of the period is billed once: not when its cycle invoice
+			// (DRAFT, OPEN or PAID) covers the whole period, nor when an earlier resume
+			// in this period already invoiced it or added it to the next invoice.
+			const periodEndMs = current.current_period_end?.getTime() ?? null;
+			const billedInvoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN, InvoiceStatus.PAID],
+					operator: "in",
+				},
+			]);
+			const periodBilled =
+				billedInvoices.some((invoice) => {
+					const purpose = (invoice.metadata as Metadata | null)?.[
+						SUBSCRIPTION_PRORATION_PURPOSE_KEY
+					];
+					if (!purpose) {
+						return (
+							invoice.period_start?.getTime() ===
+							current.current_period_start?.getTime()
+						);
+					}
+					return (
+						purpose === SUBSCRIPTION_PRORATION_RESUME_PURPOSE &&
+						invoice.period_end?.getTime() === periodEndMs
+					);
+				}) ||
+				(periodEndMs !== null &&
+					current.resume_prorated_period_end?.getTime() === periodEndMs);
+
 			if (
 				data?.proration_behavior &&
-				data.proration_behavior !== ProrationBehavior.NONE
+				data.proration_behavior !== ProrationBehavior.NONE &&
+				!periodBilled
 			) {
 				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
 				const ratio = calculateRemainingPeriodRatio(
@@ -4895,6 +4948,13 @@ export const createInternalAdapter = (
 						result.pending_proration_adjustment = await adjustPendingProration(
 							subscriptionId,
 							prorationAmount,
+						);
+						// Deferred prorations leave no invoice to find, so the period they
+						// covered is recorded on the subscription for the next resume.
+						await update(
+							"subscriptions",
+							[{ field: "id", value: subscriptionId }],
+							{ resume_prorated_period_end: current.current_period_end },
 						);
 					} else {
 						const customer = await findOne("customers", [
@@ -4917,7 +4977,7 @@ export const createInternalAdapter = (
 							total: prorationAmount,
 							amount_paid: 0,
 							amount_due: prorationAmount,
-							period_start: current.current_period_start,
+							period_start: now,
 							period_end: current.current_period_end,
 							due_date:
 								result.collection_method === CollectionMethod.SEND_INVOICE &&
@@ -4952,7 +5012,7 @@ export const createInternalAdapter = (
 							amount: prorationAmount,
 							discount_amount: 0,
 							tax_amount: 0,
-							period_start: current.current_period_start,
+							period_start: now,
 							period_end: current.current_period_end,
 							metadata: {
 								proration_behavior: data.proration_behavior,
@@ -4999,7 +5059,11 @@ export const createInternalAdapter = (
 				}
 			}
 
-			return subscriptionResponse(result, items, prices);
+			return {
+				subscription: subscriptionResponse(result, items, prices),
+				period_restarted: false,
+				unbilled_usage_period: null,
+			};
 		},
 
 		advanceSubscriptionPeriod: async (
@@ -5007,6 +5071,8 @@ export const createInternalAdapter = (
 			options?: {
 				expectedStatus?: SubscriptionStatus;
 				newStatus?: SubscriptionStatus;
+				/** Unix seconds; a period that no longer ends here is left alone. */
+				expectedPeriodEnd?: number;
 			},
 		) => {
 			const subscription = await findOne("subscriptions", [
@@ -5021,6 +5087,14 @@ export const createInternalAdapter = (
 				throw new Error(
 					`Subscription ${subscriptionId} has no current_period_end`,
 				);
+			}
+			// The CAS below compares against the value read here, so a period moved
+			// after this read is caught there and one moved before it is caught here.
+			if (
+				options?.expectedPeriodEnd !== undefined &&
+				Math.floor(periodEnd.getTime() / 1000) !== options.expectedPeriodEnd
+			) {
+				return null;
 			}
 
 			const items = await findMany("subscription_items", [
@@ -5623,6 +5697,56 @@ export const createInternalAdapter = (
 			});
 		},
 
+		findPendingSubscriptionInvoices: async (subscriptionId) => {
+			const invoices = await findMany(
+				"invoices",
+				[
+					{ field: "subscription_id", value: subscriptionId },
+					{
+						field: "status",
+						value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+						operator: "in",
+					},
+				],
+				{ sortBy: { field: "created_at", direction: "asc" } },
+			);
+			return buildInvoiceResponsesWithLines(invoices, findMany);
+		},
+
+		findHeldSubscriptionCollection: async (subscriptionId, before) => {
+			// One read, so a draft finalized meanwhile is never also counted as an
+			// open invoice to charge: its finalize queues that charge itself.
+			const invoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+					operator: "in",
+				},
+			]);
+			const dueDrafts = invoices.filter(
+				(invoice) =>
+					invoice.status === InvoiceStatus.DRAFT &&
+					invoice.auto_advance &&
+					[invoice.next_payment_attempt, invoice.period_end].some(
+						(at) => at !== null && at.getTime() <= before.getTime(),
+					),
+			);
+			const openCharges = invoices.filter(
+				(invoice) =>
+					invoice.status === InvoiceStatus.OPEN &&
+					invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+					invoice.amount_due > 0,
+			);
+			return {
+				due_drafts: await buildInvoiceResponsesWithLines(dueDrafts, findMany),
+				open_charges: await buildInvoiceResponsesWithLines(
+					openCharges,
+					findMany,
+				),
+			};
+		},
+
 		updateSubscriptionStatus: async (
 			subscriptionId: string,
 			data: {
@@ -6104,19 +6228,38 @@ export const createInternalAdapter = (
 			// OPEN, SEND_INVOICE invoices due at or before `before` (callers widen it by the
 			// earliest reminder lead). Ordered oldest-due-first and bounded so a backlog
 			// larger than one batch drains FIFO instead of starving later invoices.
-			const results = await findMany(
-				"invoices",
-				[
-					{ field: "due_date", value: before, operator: "lte" },
-					{ field: "status", value: "OPEN" },
+			// Pages are read until the batch holds `limit` collectable invoices, so a
+			// head of paused-subscription invoices cannot starve the rest.
+			const collectable: DbInvoice[] = [];
+			for (let offset = 0; collectable.length < limit; offset += limit) {
+				const page = await findMany(
+					"invoices",
+					[
+						{ field: "due_date", value: before, operator: "lte" },
+						{ field: "status", value: "OPEN" },
+						{
+							field: "collection_method",
+							value: CollectionMethod.SEND_INVOICE,
+						},
+					],
 					{
-						field: "collection_method",
-						value: CollectionMethod.SEND_INVOICE,
+						limit,
+						offset,
+						sortBy: { field: "due_date", direction: "asc" },
 					},
-				],
-				{ limit, sortBy: { field: "due_date", direction: "asc" } },
+				);
+				// Rows sharing a due_date can shift between pages; keep each once.
+				for (const invoice of await withoutPausedSubscriptions(page)) {
+					if (!collectable.some((kept) => kept.id === invoice.id)) {
+						collectable.push(invoice);
+					}
+				}
+				if (page.length < limit) break;
+			}
+			return buildInvoiceResponsesWithLines(
+				collectable.slice(0, limit),
+				findMany,
 			);
-			return buildInvoiceResponsesWithLines(results, findMany);
 		},
 
 		findInvoicesDueForAutoFinalize: async (before) => {
@@ -6141,7 +6284,10 @@ export const createInternalAdapter = (
 				]),
 			);
 
-			return buildInvoiceResponsesWithLines([...merged.values()], findMany);
+			return buildInvoiceResponsesWithLines(
+				await withoutPausedSubscriptions([...merged.values()]),
+				findMany,
+			);
 		},
 
 		finalizeInvoice: async (invoiceId: string) => {

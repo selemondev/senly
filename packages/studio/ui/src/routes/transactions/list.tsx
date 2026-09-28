@@ -25,7 +25,7 @@ import {
 	transactionStatusSchema,
 	transactionTypeSchema,
 } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import {
 	formatDate,
 	formatMoney,
@@ -44,8 +44,6 @@ import type { TransactionsSearch } from "./search";
 const route = getRouteApi("/transactions/");
 
 const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
-
 const HEADERS = [
 	"Transaction",
 	"Type",
@@ -145,47 +143,49 @@ export const TransactionsListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								status:
-									value === ALL
-										? undefined
-										: transactionStatusSchema.parse(value),
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by status"
+					<div className="domain-list__group">
+						<Select
+							items={STATUS_ITEMS}
+							value={search.status ?? ALL}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									status:
+										value === ALL
+											? undefined
+											: transactionStatusSchema.parse(value),
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All statuses</SelectItem>
-							{transactionStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{status}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by status"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>All statuses</SelectItem>
+								{transactionStatusSchema.options.map((status) => (
+									<SelectItem key={status} value={status}>
+										{status}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
@@ -371,11 +371,7 @@ export const TransactionsListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select

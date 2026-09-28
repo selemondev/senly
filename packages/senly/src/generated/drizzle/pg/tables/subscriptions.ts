@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash subscriptions: sha256:3907018c4a7b5345 */
+/* source-hash subscriptions: sha256:b292d929eec5c420 */
 
 import { sql } from "drizzle-orm";
 import {
@@ -96,6 +96,11 @@ export const subscriptionSchema: any = pgTable(
 			mode: "date",
 		}),
 		resumesAt: timestamp("resumes_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		resumeProratedPeriodEnd: timestamp("resume_prorated_period_end", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
