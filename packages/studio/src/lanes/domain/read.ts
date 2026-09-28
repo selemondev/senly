@@ -9,12 +9,14 @@
  * an app on a different `@senly/core` release still type-checks.
  */
 import {
+	checkoutSessionIdSchema,
 	CUSTOMER_DETAIL_RELATED_LIMIT,
 	customerIdSchema,
 	DETAIL_RELATED_LIMIT,
 	discountIdSchema,
 	discountStateFrom,
 	DOMAIN_LIST_LIMIT_DEFAULT,
+	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
 	subscriptionIdSchema,
@@ -28,6 +30,13 @@ import {
 	webhookEndpointIdSchema,
 } from "./contract";
 import type {
+	CheckoutSessionDetail,
+	CheckoutSessionLineItem,
+	CheckoutSessionList,
+	CheckoutSessionListQuery,
+	CheckoutSessionMode,
+	CheckoutSessionStatus,
+	CheckoutSessionSummary,
 	CustomerDetail,
 	CustomerInvoice,
 	CustomerList,
@@ -168,6 +177,44 @@ export type SdkSubscription = {
 	resumes_at: number | null;
 	days_until_due: number | null;
 	created_at: number;
+};
+
+/** A checkout session's line as the SDK returns it. `id` is a serial. */
+export type SdkCheckoutSessionLineItem = {
+	id: number;
+	price_id: string;
+	quantity: number;
+	created_at: number;
+};
+
+/**
+ * A checkout session as the SDK returns it. Timestamps are unix seconds;
+ * `mode` and `status` are the Postgres enum labels.
+ */
+export type SdkCheckoutSession = {
+	id: string;
+	mode: string;
+	customer_id: string;
+	customer_email: string;
+	status: string;
+	url: string | null;
+	success_url: string | null;
+	cancel_url: string | null;
+	payment_intent_id: string | null;
+	subscription_id: string | null;
+	line_items: SdkCheckoutSessionLineItem[];
+	expires_at: number;
+	completed_at: number | null;
+	metadata?: unknown;
+	created_at: number;
+};
+
+/** What a checkout line needs from its price, keyed by the price's public id. */
+export type CheckoutPrice = {
+	productId: string;
+	productName: string;
+	unitAmount: number;
+	currency: string;
 };
 
 /** A subscription seat as the SDK returns it. Timestamps are unix seconds. */
@@ -746,6 +793,21 @@ export type DomainContext = {
 		findPaymentIntentsByInvoice(
 			invoiceId: string,
 		): Promise<SdkPaymentIntentFull[]>;
+		listCheckoutSessions(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { customer_id?: string; status?: string },
+		): Promise<SdkList<SdkCheckoutSession>>;
+		findCheckoutSessionById(
+			sessionId: string,
+		): Promise<SdkCheckoutSession | null>;
+		findCheckoutSessionLineItemsBySession(
+			sessionId: string,
+			limit?: number,
+			startingAfter?: number,
+			endingBefore?: number,
+		): Promise<SdkList<SdkCheckoutSessionLineItem>>;
 	};
 };
 
@@ -2930,6 +2992,256 @@ export const readSubscriptionDetail = async (
 			.sort((a, b) => b.created_at - a.created_at)
 			.slice(0, DETAIL_RELATED_LIMIT)
 			.map(toPaymentIntentSummary),
+		timeline: events.data.map(toEventSummary),
+	};
+};
+
+/** The SDK's checkout session prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const CHECKOUT_SESSION_ID_PREFIX = "cs_";
+
+/** Lines in the order they were added: the first names the currency. */
+const linesInOrder = (session: {
+	line_items: SdkCheckoutSessionLineItem[];
+}): SdkCheckoutSessionLineItem[] =>
+	[...session.line_items].sort((a, b) => a.id - b.id);
+
+/**
+ * A checkout session as its list row and both writes' answers show it. A
+ * line whose price is absent counts 0, which the foreign key rules out.
+ * Mode and status are the Postgres enum labels, so the casts only re-attach
+ * the wire's unions.
+ */
+export const toCheckoutSessionSummary = (
+	session: SdkCheckoutSession,
+	customerName: string | null,
+	prices: ReadonlyMap<string, CheckoutPrice>,
+	now: Date,
+): CheckoutSessionSummary => {
+	const lines = linesInOrder(session);
+	const [first] = lines;
+	return {
+		id: session.id,
+		customerId: session.customer_id,
+		customerName,
+		customerEmail: session.customer_email,
+		mode: session.mode as CheckoutSessionMode,
+		status: session.status as CheckoutSessionStatus,
+		pastExpiry:
+			session.status === "OPEN" && session.expires_at * 1000 < now.getTime(),
+		amount: lines.reduce(
+			(total, line) =>
+				total + (prices.get(line.price_id)?.unitAmount ?? 0) * line.quantity,
+			0,
+		),
+		currency:
+			first === undefined
+				? null
+				: (prices.get(first.price_id)?.currency ?? null),
+		itemCount: lines.length,
+		linkUrl: session.url,
+		paymentIntentId: session.payment_intent_id,
+		subscriptionId: session.subscription_id,
+		expiresAt: isoFromUnix(session.expires_at),
+		completedAt: isoOrNull(session.completed_at),
+		createdAt: isoFromUnix(session.created_at),
+	};
+};
+
+/**
+ * The sessions' prices by public id, one read for all of them. Read from
+ * the rows rather than through `findPricesByIds`, which leaves archived
+ * prices out: a session keeps its totals after its price is archived.
+ */
+const readCheckoutPrices = async (
+	ctx: DomainContext,
+	sessions: SdkCheckoutSession[],
+): Promise<Map<string, CheckoutPrice>> => {
+	const unique = [
+		...new Set(
+			sessions.flatMap((session) =>
+				session.line_items.map((line) => line.price_id),
+			),
+		),
+	];
+	if (unique.length === 0) return new Map();
+	const found = await ctx.adapter.findMany({
+		model: "prices",
+		where: [
+			{
+				field: "id",
+				value: unique.map((id) => id.slice(PRICE_ID_PREFIX.length)),
+				operator: "in",
+			},
+		],
+		limit: unique.length,
+	});
+	// SAFETY: `prices` columns as the Senly schema declares them; the
+	// narrowing only re-attaches what the generated row types erase (see
+	// {@link PriceRow}).
+	const rows = found as PriceRow[];
+	const productNames = await readProductNames(
+		ctx,
+		rows.map((row) => `${PRODUCT_ID_PREFIX}${row.product_id}`),
+	);
+	return new Map(
+		rows.map((row) => {
+			const productId = `${PRODUCT_ID_PREFIX}${row.product_id}`;
+			return [
+				`${PRICE_ID_PREFIX}${row.id}`,
+				{
+					productId,
+					productName: productNameOf({ product_id: productId }, productNames),
+					unitAmount: row.unit_amount,
+					currency: row.currency,
+				},
+			] as const;
+		}),
+	);
+};
+
+/** One page of checkout sessions, filtered and cursor-walked by the SDK. */
+export const readCheckoutSessions = async (
+	ctx: DomainContext,
+	query: CheckoutSessionListQuery,
+	now: Date,
+): Promise<CheckoutSessionList> => {
+	const where: { customer_id?: string; status?: string } = {};
+	if (query.status !== undefined) where.status = query.status;
+	if (query.customer !== undefined) where.customer_id = query.customer;
+
+	const page = await ctx.internalAdapter.listCheckoutSessions(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+	const [names, prices] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			page.data.map((session) => session.customer_id),
+		),
+		readCheckoutPrices(ctx, page.data),
+	]);
+
+	return {
+		data: page.data.map((session) =>
+			toCheckoutSessionSummary(
+				session,
+				names.get(session.customer_id) ?? null,
+				prices,
+				now,
+			),
+		),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * The checkout session `sessionId` names, with its lines. A malformed id is
+ * refused here, as {@link findSubscription} does. The finder answers no
+ * lines, so they are read beside it, every page of them: a session may carry
+ * more lines than one page, and the list's rows embed them all.
+ */
+const findCheckoutSession = async (
+	ctx: DomainContext,
+	sessionId: string,
+): Promise<SdkCheckoutSession> => {
+	if (!checkoutSessionIdSchema.safeParse(sessionId).success) {
+		throw new StudioDomainError(
+			"unknown_checkout_session",
+			`"${sessionId}" is not a checkout session id.`,
+		);
+	}
+	const physicalId = sessionId.slice(CHECKOUT_SESSION_ID_PREFIX.length);
+	const session = await ctx.internalAdapter.findCheckoutSessionById(physicalId);
+	if (session === null) {
+		throw new StudioDomainError(
+			"unknown_checkout_session",
+			`no checkout session "${sessionId}" on this instance.`,
+		);
+	}
+	const lines: SdkCheckoutSessionLineItem[] = [];
+	let cursor: number | undefined;
+	for (;;) {
+		const page =
+			await ctx.internalAdapter.findCheckoutSessionLineItemsBySession(
+				physicalId,
+				DOMAIN_LIST_LIMIT_MAX,
+				cursor,
+			);
+		lines.push(...page.data);
+		const last = page.data.at(-1);
+		if (!page.has_more || last === undefined) break;
+		cursor = last.id;
+	}
+	return { ...session, line_items: linesInOrder({ line_items: lines }) };
+};
+
+/** One checkout session as its list row shows it, for a write's answer. */
+export const readCheckoutSessionSummary = async (
+	ctx: DomainContext,
+	sessionId: string,
+	now: Date,
+): Promise<CheckoutSessionSummary> => {
+	const session = await findCheckoutSession(ctx, sessionId);
+	const [customerName, prices] = await Promise.all([
+		readCustomerName(ctx, session.customer_id),
+		readCheckoutPrices(ctx, [session]),
+	]);
+	return toCheckoutSessionSummary(session, customerName, prices, now);
+};
+
+/**
+ * One checkout session with its priced lines, the payment intent it made
+ * and its newest events.
+ */
+export const readCheckoutSessionDetail = async (
+	ctx: DomainContext,
+	sessionId: string,
+	now: Date,
+): Promise<CheckoutSessionDetail> => {
+	const session = await findCheckoutSession(ctx, sessionId);
+	const physicalId = sessionId.slice(CHECKOUT_SESSION_ID_PREFIX.length);
+	const intentId = session.payment_intent_id;
+
+	const [customerName, prices, intent, events] = await Promise.all([
+		readCustomerName(ctx, session.customer_id),
+		readCheckoutPrices(ctx, [session]),
+		intentId === null
+			? null
+			: ctx.internalAdapter.findPaymentIntentById(
+					intentId.slice(INTENT_ID_PREFIX.length),
+				),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "checkout_session",
+			object_id: physicalId,
+		}),
+	]);
+
+	return {
+		session: toCheckoutSessionSummary(session, customerName, prices, now),
+		successPath: session.success_url,
+		cancelPath: session.cancel_url,
+		metadata: session.metadata ?? null,
+		// A line whose price is absent is left out, which the foreign key
+		// rules out.
+		lineItems: session.line_items.flatMap((line): CheckoutSessionLineItem[] => {
+			const price = prices.get(line.price_id);
+			return price === undefined
+				? []
+				: [
+						{
+							priceId: line.price_id,
+							productId: price.productId,
+							productName: price.productName,
+							unitAmount: price.unitAmount,
+							currency: price.currency,
+							quantity: line.quantity,
+							amount: price.unitAmount * line.quantity,
+						},
+					];
+		}),
+		paymentIntent: intent === null ? null : toPaymentIntentSummary(intent),
 		timeline: events.data.map(toEventSummary),
 	};
 };

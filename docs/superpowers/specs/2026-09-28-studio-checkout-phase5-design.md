@@ -239,15 +239,80 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 
 ### A. SDK
 
-Not started.
+`createCheckoutSession` compares `mode` with `CheckoutSessionMode`, so the
+`PRICE_TYPE_MISMATCH` checks run, `PAYMENT` sessions store `_senly_benefit_ids`,
+and the OpenAPI `mode` enum is uppercase. It reads the idempotency key with
+`ctx.getHeader`, so `$api.checkout.sessions.create` with `headers` works and
+replays by key. Four Docker-gated tests in `checkout-session-create.integration.test.ts`.
+The same `ctx.request` header read in payment-intents and refunds create is left as is.
 
 ### B. Fixture
 
-Not started.
+Branch `chore/fixture-checkout-sessions`. `seed.ts` writes 12
+`checkout_sessions` and 14 `checkout_session_line_items`; both tables join
+`SEEDED_TABLES` after `payment_intents`, and the README summary shows the new
+counts.
+
+- `PAYMENT` `OPEN`, `expires_at` in the future: 5 (3 with a link, 2 without).
+  "Future" is a fixed 2099-01-05, so these sessions stay open for decades.
+- `PAYMENT` `OPEN` past `expires_at`: 2 (one with a link, one without).
+- `PAYMENT` `EXPIRED`: 2 (one with a link, one without).
+- `PAYMENT` `COMPLETE`: 2, on `SUCCEEDED` intents 57 and 56. Each session takes
+  its intent's customer, and its `completed_at` is the intent's
+  `completed_at`. Neither intent pays an invoice, has a refund or belongs to
+  a subscription.
+- `SUBSCRIPTION` `OPEN`: 1, on `GROWTH_MONTHLY` (recurring), for display only.
+
+`PAYMENT` lines use only the two active `ONE_TIME` prices, `READER_PRICE`
+(850,000) and `WORKSHOP_PRICE` (2,500,000). Linked sessions carry
+`cs_pub_<id hex>`, `/checkout/<token>` and `https://pay.acme.test<path>`.
+`agent_order_id` and `subscription_id` stay null. Each `customer_email`
+matches its customer's email through a shared `customerEmail` helper, which
+`seedCustomers` now uses too. The line-item id sequence is moved past the
+seeded ids. `packages/studio/tests/fixture-checkout-sessions.test.ts` covers
+the status/expiry/link mix, the COMPLETE-to-intent links, the price types,
+the emails and the sequence.
+
+Known gap: a COMPLETE session's total does not equal its intent's amount.
+Both sessions bill one `READER_PRICE` (850,000). Intent 57 is 987,500 and
+intent 56 is 950,000. The only free-standing `SUCCEEDED` intent at 850,000
+is 22, and it pays INV-1009.
 
 ### C. Server lane
 
-Not started.
+Branch `feat/studio-checkout-lane`, with A and B merged in. `contract.ts` has
+the checkout shapes, the four `checkout_sessions.*` ops and three new codes:
+`unknown_checkout_session` (404), `checkout_session_not_open` (409) and
+`checkout_create_in_progress` (409). Each code has its `LANE_COPY` entry.
+`toCheckoutSessionDomainError` maps SDK codes to lane codes. A replay whose
+first attempt is still running (`IDEMPOTENCY_IN_PROGRESS`) becomes the in-progress
+code. Customer and price refusals become `invalid_input`.
+
+Reads go through `internalAdapter`. Prices come from one
+`adapter.findMany` on `prices` per page, archived rows included, so a
+session keeps its totals after its price is archived. `pastExpiry` is
+computed with the lane clock. The detail adds the priced lines, the linked
+payment intent and the `checkout_session` events. The single-session finder
+returns no lines, so they are read beside it and ordered by id.
+
+Writes go through `$api.checkout.sessions.create|expire`. Create always
+sends `mode: "PAYMENT"` and the form's key as the `idempotency-key` header.
+It adds `checkout.base_url` only when a link base is given. Both writes
+answer with the row read back after the write, with no fallback: a retry
+replays the same session, or answers `checkout_session_not_open`.
+`DomainWriteCallable` accepts `headers`. Routes: `GET`/`POST
+/checkout-sessions` (create answers 201), `GET /checkout-sessions/:id` and
+`POST /checkout-sessions/:id/expire`. There is no complete route.
+
+Tests: `domain-checkout-contract`, `domain-checkout-mapping`,
+`domain-routes-checkout`, and `domain-writes-checkout`. The last has a
+pure half and a Docker half, which fails against the SDK as it was before
+A. `domain-writes-checkout` and B's `fixture-checkout-sessions` import
+the shared Postgres harness, so both are left out of the composite
+`tsconfig.json`, as the other harness suites are. The live smoke against
+the fixture passed every step: replay by key, expire and its events, 409
+on a closed session, `SUCCEEDED` on a complete session's intent, and 400 on
+a recurring price.
 
 ### D. Pages
 

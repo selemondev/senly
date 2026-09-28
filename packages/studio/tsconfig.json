@@ -18,8 +18,10 @@
     "./tests/domain-reads-subscriptions.test.ts",
     "./tests/domain-routes-phase3.test.ts",
     "./tests/domain-writes-catalog.test.ts",
+    "./tests/domain-writes-checkout.test.ts",
     "./tests/domain-writes-invoices.test.ts",
     "./tests/domain-writes-subscriptions.test.ts",
+    "./tests/fixture-checkout-sessions.test.ts",
     "./tests/fixture-event-deliveries.test.ts",
     "./tests/fixture-invoice-lines.test.ts",
     "./tests/fixture-subscription-items.test.ts"
