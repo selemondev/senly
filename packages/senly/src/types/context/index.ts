@@ -300,6 +300,17 @@ export interface SenlyGlobal {
 	context: Record<string, AsyncLocalStorage<unknown>>;
 }
 
+export interface SubscriptionResumeResult {
+	subscription: SubscriptionResponse;
+	/**
+	 * True when the resume came at or after period end and started a new period
+	 * from now; that period is not billed yet.
+	 */
+	period_restarted: boolean;
+	/** Metered usage of the old period still unbilled; null after a trial period. */
+	unbilled_usage_period: { start: Date; end: Date } | null;
+}
+
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
@@ -1299,7 +1310,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	resumeSubscription(
 		subscription_id: string,
 		data?: SubscriptionResumeRequest,
-	): Promise<SubscriptionResponse | null>;
+	): Promise<SubscriptionResumeResult | null>;
 	listSubscriptions(
 		limit?: number,
 		starting_after?: string,
@@ -1372,6 +1383,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		options?: {
 			expectedStatus?: SubscriptionStatus;
 			newStatus?: SubscriptionStatus;
+			/** Unix seconds; a period that no longer ends here is left alone (null). */
+			expectedPeriodEnd?: number;
 		},
 	): Promise<{
 		current_period_start: number;
