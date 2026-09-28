@@ -16,18 +16,19 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
-	EventSummary,
 	InvoiceSummary,
-	PaymentIntentSummary,
 	SubscriptionFull,
 	SubscriptionItem,
 	SubscriptionStatus,
 } from "../../../../src/lanes/domain/contract";
 import {
+	PaymentIntentsCard,
+	TimelineCard,
+} from "../../components/related-cards";
+import {
 	formatDate,
 	formatDateTime,
 	formatMoney,
-	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
@@ -328,121 +329,6 @@ const InvoicesCard = ({
 	</Card>
 );
 
-const PaymentIntentsCard = ({
-	intents,
-}: {
-	intents: PaymentIntentSummary[];
-}): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">
-			Payment intents
-			<Badge variant="secondary">{intents.length}</Badge>
-		</h2>
-		{intents.length === 0 ? (
-			<p className="domain-panel__empty">
-				No payment intents for this subscription yet.
-			</p>
-		) : (
-			<Table className="domain-related-table">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Payment intent</TableHead>
-						<TableHead>Status</TableHead>
-						<TableHead className="domain-cell--amount">Amount</TableHead>
-						<TableHead>Created</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{intents.map((intent) => (
-						<TableRow key={intent.id}>
-							<TableCell>
-								<Link
-									to="/payment-intents/$id"
-									params={{ id: intent.id }}
-									className="domain-row-link"
-									title={`Open ${intent.id}`}
-								>
-									<span className="domain-row-link__id" translate="no">
-										{shortId(intent.id)}
-									</span>
-								</Link>
-							</TableCell>
-							<TableCell>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(intent.status)}
-								>
-									{intent.status}
-								</Badge>
-							</TableCell>
-							<TableCell className="domain-cell--amount">
-								{formatMoney(intent.amount, intent.currency)}
-							</TableCell>
-							<TableCell title={intent.createdAt}>
-								{formatDate(intent.createdAt)}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
-
-const TimelineCard = ({ events }: { events: EventSummary[] }): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">
-			Timeline
-			<Badge variant="secondary">{events.length}</Badge>
-		</h2>
-		{events.length === 0 ? (
-			<p className="domain-panel__empty">
-				No events reference this subscription yet.
-			</p>
-		) : (
-			<Table className="domain-related-table">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Event</TableHead>
-						<TableHead>Type</TableHead>
-						<TableHead className="domain-cell--amount">Attempts</TableHead>
-						<TableHead>Created</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{events.map((event) => (
-						<TableRow key={event.id}>
-							<TableCell>
-								<Link
-									to="/events/$id"
-									params={{ id: event.id }}
-									className="domain-row-link"
-									title={`Open ${event.id}`}
-								>
-									<span className="domain-row-link__id" translate="no">
-										{shortId(event.id)}
-									</span>
-								</Link>
-							</TableCell>
-							<TableCell className="domain-cell--muted">{event.type}</TableCell>
-							<TableCell
-								className="domain-cell--amount"
-								title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-							>
-								{event.successfulDeliveries} / {event.failedDeliveries}
-							</TableCell>
-							<TableCell title={event.createdAt}>
-								{formatDateTime(event.createdAt)}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
-
 export const SubscriptionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
@@ -588,8 +474,8 @@ export const SubscriptionDetailPage = (): ReactElement => {
 			<ItemsCard items={items} />
 			<SeatsCard items={items} />
 			<InvoicesCard invoices={invoices} />
-			<PaymentIntentsCard intents={paymentIntents} />
-			<TimelineCard events={timeline} />
+			<PaymentIntentsCard intents={paymentIntents} record="subscription" />
+			<TimelineCard events={timeline} record="subscription" />
 
 			{dialog.action === "cancel" || dialog.action === "cancel_now" ? (
 				<SubscriptionCancelDialog
