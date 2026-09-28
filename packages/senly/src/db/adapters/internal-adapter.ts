@@ -4569,11 +4569,13 @@ export const createInternalAdapter = (
 						])
 					: [];
 
-			// A trial has not been billed, so ending it now leaves nothing to credit.
+			// A trial or an incomplete first period was never paid, so ending it now
+			// leaves nothing to credit.
 			const requestedCredit =
 				!data?.cancel_at_period_end &&
 				data?.prorate &&
-				current.status !== SubscriptionStatus.TRIALING
+				current.status !== SubscriptionStatus.TRIALING &&
+				current.status !== SubscriptionStatus.INCOMPLETE
 					? Math.round(
 							calculateDbSubscriptionItemsSubtotal(
 								items,
