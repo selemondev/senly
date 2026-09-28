@@ -42,6 +42,7 @@ import type {
 	CheckoutSessionDetail,
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
+	CheckoutSessionSummary,
 	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
@@ -104,6 +105,7 @@ import {
 	PRODUCT_ID_PREFIX,
 	readCheckoutSessionDetail,
 	readCheckoutSessions,
+	readCheckoutSessionSummary,
 	readCounters,
 	readCustomerName,
 	readInvoiceDetail,
@@ -135,6 +137,7 @@ import type { DomainContext } from "./read";
 import {
 	archivePrice,
 	cancelSubscription,
+	createCheckoutSession,
 	createDiscount,
 	createCustomer,
 	createInvoice,
@@ -147,6 +150,7 @@ import {
 	finalizeInvoice,
 	deleteCustomer,
 	deleteProduct,
+	expireCheckoutSession,
 	invalidInput,
 	markInvoiceUncollectible,
 	pauseSubscription,
@@ -377,6 +381,13 @@ export type DomainLane = {
 	): Promise<CheckoutSessionList>;
 	/** Rejects with `unknown_checkout_session` when the id resolves to nothing. */
 	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
+	/**
+	 * Always payment mode. The input's idempotency key rides as the header,
+	 * so a replay answers the session the first attempt made.
+	 */
+	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
+	/** OPEN → EXPIRED; `checkout_session_not_open` from any other status. */
+	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -508,6 +519,11 @@ export const createDomainLane = (input: {
 		subscriptionId: string,
 	): Promise<SubscriptionSummary> =>
 		run((ctx) => readSubscriptionSummary(ctx, subscriptionId));
+
+	const checkoutSessionSummaryOf = (
+		sessionId: string,
+	): Promise<CheckoutSessionSummary> =>
+		run((ctx) => readCheckoutSessionSummary(ctx, sessionId, now()));
 
 	return {
 		overview: async () => {
@@ -741,6 +757,10 @@ export const createDomainLane = (input: {
 		},
 		getCheckoutSession: (sessionId) =>
 			run((ctx) => readCheckoutSessionDetail(ctx, sessionId, now())),
+		createCheckoutSession: async (payload) =>
+			createCheckoutSession(callables(), payload, checkoutSessionSummaryOf),
+		expireCheckoutSession: async (sessionId) =>
+			expireCheckoutSession(callables(), sessionId, checkoutSessionSummaryOf),
 	};
 };
 

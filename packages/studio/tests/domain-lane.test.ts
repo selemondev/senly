@@ -979,6 +979,16 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no subscription write under test here");
 				},
 			},
+			checkout: {
+				sessions: {
+					create: async () => {
+						throw new Error("no checkout write under test here");
+					},
+					expire: async () => {
+						throw new Error("no checkout write under test here");
+					},
+				},
+			},
 		};
 		return { api, calls };
 	};
