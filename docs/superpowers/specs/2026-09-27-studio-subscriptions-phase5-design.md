@@ -1,6 +1,6 @@
 # Studio Subscriptions (Phase 5, part 2) — Design
 
-**Status:** Approved (2026-09-27)
+**Status:** Implemented (2026-09-27)
 **Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, roadmap row 5)
 **Pattern:** `docs/superpowers/specs/2026-09-26-studio-invoices-phase5-design.md`
 
@@ -405,3 +405,52 @@ Known gaps, not changed here:
   credits nothing; the credit path is covered by the Docker test only.
 
 ### D. Pages
+
+Shipped as designed in `packages/studio/ui`: the Subscriptions list and
+detail and the Cancel, Cancel now, Keep subscription, Pause and Resume
+dialogs. The nav's Subscriptions entry is live, and a customer's
+subscriptions card and an invoice's Subscription field link to the detail.
+These are the deviations, the code winning over the design:
+
+- **One write hook for invoices and subscriptions.** `useDomainWrite`
+  (`lib/queries.ts`) takes the stale check: `isStaleSubscriptionWrite`
+  treats `subscription_status_changed` and `subscription_already_canceled`
+  as "the subscription moved on", so the lane root is invalidated and the
+  dialog closes. `proration_credit_not_supported` keeps the dialog open with
+  the credit still ticked. After a success or a stale refusal, focus lands
+  on the page heading (the subscription id).
+- **Actions sit in the Subscription card's header**, the card they act on,
+  rather than beside the page heading as on invoices. On a read-only
+  connector each stays focusable and is named
+  `<action> — unavailable, this connector is read-only`.
+- **Every dialog dismisses with "Close"**: beside "Cancel subscription",
+  "Cancel" would read as the action itself. The confirm button stays
+  focusable while the write runs.
+- **Cursors are held to the `sub_` id shape.** A URL carrying both cursors
+  heals to `starting_after` in the search schema, so the pager and the
+  query read the same one. Invoices check neither.
+- **No resume date is shown.** `resumesAt` is left off the detail because
+  nothing resumes a subscription on it. `canceledAt` reads "Cancel
+  requested", since a scheduled cancel stamps it too.
+- **The period-end note follows the status.** `cancelsAtPeriodEnd`
+  (`routes/subscriptions/actions.ts`) hides "Cancels at period end" on a
+  `CANCELED` or `INCOMPLETE_EXPIRED` subscription, where the SDK leaves the
+  flag set.
+- **Shared cards.** The Payment intents and Timeline cards moved to
+  `components/related-cards.tsx`, used by the invoice and subscription
+  details. A customer's related rows all have their own screen now, so the
+  database-explorer fallback in `customers/detail.tsx` is gone.
+- Status badges use the shared `statusTone`, so Canceled reads in the
+  destructive tone, as on the customer's subscriptions card.
+
+Known gaps, shared with the invoice pages and not changed here:
+
+- After a reload, the customer filter shows the raw customer id rather
+  than the name.
+- A hand-edited cursor URL can show a "Showing" range that does not match
+  the rows on screen.
+- At 360px the filter toolbar wraps raggedly.
+- Unchecked radio and checkbox borders in `@senly/ui` fall short of 3:1
+  contrast.
+- A read-only connector's reason is in the action's `aria-label` only;
+  nothing on screen says why the buttons are disabled.

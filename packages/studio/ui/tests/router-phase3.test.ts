@@ -67,13 +67,6 @@ describe("phase 4 products wiring", () => {
 		expect(activeNavTo("/products")).toBe("/products");
 		expect(activeNavTo("/products/prod_40010000")).toBe("/products");
 	});
-
-	it("sends a customer's related product to its own page", () => {
-		expect(relatedTarget("products", "prod_1")).toEqual({
-			kind: "route",
-			to: "/products/$id",
-		});
-	});
 });
 
 describe("phase 4 prices wiring", () => {
@@ -87,13 +80,6 @@ describe("phase 4 prices wiring", () => {
 	it("lights the Prices row while a price is open", () => {
 		expect(activeNavTo("/prices")).toBe("/prices");
 		expect(activeNavTo("/prices/price_40010000")).toBe("/prices");
-	});
-
-	it("sends a customer's related price to its own page", () => {
-		expect(relatedTarget("prices", "price_1")).toEqual({
-			kind: "route",
-			to: "/prices/$id",
-		});
 	});
 });
 
@@ -131,9 +117,20 @@ describe("phase 5 invoices wiring", () => {
 	});
 
 	it("sends a customer's related invoice to its own page", () => {
-		expect(relatedTarget("invoices", "in_1")).toEqual({
-			kind: "route",
-			to: "/invoices/$id",
-		});
+		expect(relatedTarget("invoices")).toBe("/invoices/$id");
+	});
+});
+
+describe("phase 5 subscriptions wiring", () => {
+	it("makes the Subscriptions item a live link", () => {
+		const subscriptions = itemById("subscriptions");
+		expect(subscriptions.to).toBe("/subscriptions");
+		expect(subscriptions.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(subscriptions);
+	});
+
+	it("lights the Subscriptions row while a subscription is open", () => {
+		expect(activeNavTo("/subscriptions")).toBe("/subscriptions");
+		expect(activeNavTo("/subscriptions/sub_40050000")).toBe("/subscriptions");
 	});
 });
