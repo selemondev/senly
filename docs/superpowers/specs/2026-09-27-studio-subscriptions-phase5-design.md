@@ -18,14 +18,14 @@ audit rows and runtime events fire as they do for an API request.
 
 - **No create, item edits, discount or payment-method changes.** Studio
   offers only the four status actions.
-- **No resume date on Pause.** The SDK stores `resumes_at` but nothing acts
-  on it (`findPausedSubscriptionsToResume` has no caller, no resume sweep),
-  so offering it would promise an automatic resume that never happens.
+- **No resume date on Pause.** The SDK resumes a subscription on its
+  `resumes_at` since the follow-up fixes (§ E), but Studio's Pause dialog
+  still offers no date.
 - **No seat assign or revoke.** Seats are read-only here.
 - **No immediate invoicing on Resume.** `ALWAYS_INVOICE` is never sent; it
   can charge the customer straight away.
-- **Pause's invoice side effects stay as they are** (no invoice events,
-  linked payment intents untouched). Recorded as a known gap.
+- **Pause's invoice side effects** were a known gap at launch and are
+  closed in § E.
 - **audit_logs actor gap stays out of scope** (parent spec § two gaps).
 
 ## Rulings
@@ -190,7 +190,7 @@ the loading skeleton are copied from invoices. The row links to the detail.
   carries `credit`.
 - **Cancel now** (`cancel_now`): immediate only, same credit checkbox.
 - **Keep subscription**: confirms clearing the scheduled cancel.
-- **Pause**: radio "Keep open invoices as drafts" (default) / "Void open
+- **Pause**: radio "Hold open invoices until resumed" (default) / "Void open
   invoices" / "Mark open invoices uncollectible". Void and uncollectible
   each show a one-line warning that the change cannot be undone.
 - **Resume**: checkbox "Add the rest of this period to the next invoice",
@@ -301,17 +301,8 @@ Known gaps, not changed here:
   until the subscription became `ACTIVE` again, when the next renewal ended
   it. A caller who wants that now has to wait for the recovery, or cancel
   immediately.
-- Cancelling now never touches the subscription's open invoices or payment
-  intents. An `INCOMPLETE` subscription cancelled now keeps its `OPEN` first
-  invoice and its `REQUIRES_CONFIRMATION` payment intent.
-- The subscription cancel job (`handleSubscriptionCancel`) passes
-  `cancel_at_period_end` through; on a status other than `ACTIVE` or
-  `TRIALING` the adapter now returns `null` and the job ends without a write
-  or an email.
-- `PUT /subscriptions/:id` with `cancel_at_period_end: true` still sets the
-  flag without stamping `canceled_at`, unlike the cancel route.
-- The credit read of the pending invoice still runs without the invoice
-  lock (the invoice spec's known gap).
+
+The other gaps recorded here at launch are closed in § E.
 
 ### B. Fixture
 
@@ -399,8 +390,8 @@ Known gaps, not changed here:
   `TRIALING` with `SUBSCRIPTION_NOT_ACTIVE` before the adapter's check runs.
   The adapter's code only answers a lost race. Both are stale writes to the
   page.
-- An action that succeeded is still answered with `domain_unavailable` if
-  the read after it fails. The write stands; a reload shows it.
+- The SDK's 409 `PAYMENT_IN_PROGRESS` (§ E) has no lane code of its own; it
+  reaches the page as `invalid_input` with the SDK's sentence.
 - The fixture's periods ended in January 2026, so a cancel now against it
   credits nothing; the credit path is covered by the Docker test only.
 
@@ -443,14 +434,57 @@ These are the deviations, the code winning over the design:
 - Status badges use the shared `statusTone`, so Canceled reads in the
   destructive tone, as on the customer's subscriptions card.
 
-Known gaps, shared with the invoice pages and not changed here:
+The gaps shared with the invoice pages at launch are closed in § E.
 
-- After a reload, the customer filter shows the raw customer id rather
-  than the name.
-- A hand-edited cursor URL can show a "Showing" range that does not match
-  the rows on screen.
-- At 360px the filter toolbar wraps raggedly.
-- Unchecked radio and checkbox borders in `@senly/ui` fall short of 3:1
-  contrast.
-- A read-only connector's reason is in the action's `aria-label` only;
-  nothing on screen says why the buttons are disabled.
+### E. Follow-up fixes
+
+- **Cancel now on an incomplete subscription** voids its `DRAFT` and `OPEN`
+  invoices through the invoice void logic (`invoice.voided` events, audit
+  rows) and cancels their `REQUIRES_CONFIRMATION` and `FAILED` payment
+  intents in the same transaction. While an intent is `PROCESSING` or
+  `REQUIRES_ACTION` it answers 409 `PAYMENT_IN_PROGRESS` and writes nothing,
+  because a late M-Pesa success on a cancelled intent would go unrecorded;
+  the cancel job retries in that case. Such a cancel credits nothing, like a
+  trial.
+- **`PUT /subscriptions/:id` with `cancel_at_period_end: true`** stamps
+  `canceled_at` like the cancel route.
+- **The subscription cancel job** fails (no retry) instead of finishing
+  silently when the status refuses the cancel.
+- **The proration credit** takes the invoice row lock and re-sums the
+  invoice, so a concurrent line write cannot overwrite its totals.
+- **Pause with Void or Mark uncollectible** changes invoices through the
+  invoice logic, with events and audit rows; Void cancels unconfirmed
+  payment intents and answers 409 `PAYMENT_IN_PROGRESS` while one is in
+  flight.
+- **Pause with Hold** (`KEEP_AS_DRAFT`) leaves invoices as they are. Finalize,
+  auto-charge and the dunning and auto-finalize sweeps skip invoices of a
+  `PAUSED` subscription. On resume, open `SEND_INVOICE` invoices have their
+  due date and next attempt moved forward by the time spent paused, and
+  collection is re-queued from one read of the invoices.
+- **`resumes_at` is acted on.** Pause refuses a date in the past, and a
+  resume sweep resumes due subscriptions (`SYSTEM` audit, no proration).
+- **Resume billing.** A resume before `current_period_end` bills the rest of
+  the period only when neither the period's cycle invoice nor an earlier
+  resume proration already covers it. A resume at or after
+  `current_period_end` starts a new period `[now, now + interval)` and bills
+  it through the renewal path, including the metered usage since the old
+  period start (none for a paused trial); a renewal job queued for the old
+  period end no longer advances it again.
+- **Repeat resumes.** A resume that adds the rest of the period to the next
+  invoice records that period in the internal column
+  `subscriptions.resume_prorated_period_end` (never in the API or merchant
+  metadata), so a later resume in the same period adds nothing.
+- **Update proration.** An always-invoice proration invoice from
+  `PUT /subscriptions/:id` covers from the time of the change to the period
+  end, so it no longer collides with the period's cycle invoice; an update
+  that only replaces items works on a subscription with no payment method.
+- **Lane:** a write whose read-back fails answers from the SDK's own response
+  instead of `domain_unavailable`.
+- **Pages:** the customer filter shows the customer's name after a reload;
+  a cursor URL without a page number shows only the count ("Showing 5");
+  list toolbars keep icon buttons on a row with a control and line up with
+  the table on phones; a read-only connector says so in the shell banner;
+  payment intent statuses use the payment intents pages' labels everywhere.
+- **`@senly/ui`:** checkbox, radio, switch, slider thumb and text-entry
+  controls draw a 3:1 edge (`border-strong`); an invalid text field adds a
+  1px destructive ring; disabled checkbox, radio and switch dim.

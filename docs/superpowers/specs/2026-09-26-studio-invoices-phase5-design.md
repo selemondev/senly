@@ -245,9 +245,9 @@ Known gaps, not changed here:
   while each line holds a floored share, so the first line write on such a
   draft re-sums discount and tax and can move its totals by a few minor
   units.
-- `updateSubscription` and `cancelSubscription` read the pending draft for
-  proration credits without the invoice lock and write its totals
-  incrementally, so a concurrent line write can be overwritten.
+- (Closed later: the subscription spec's § E.) `updateSubscription` and
+  `cancelSubscription` read the pending draft for proration credits without
+  the invoice lock; they now take it and re-sum the invoice.
 - There is no backfill: drafts built through the API before this change keep
   zero totals and untaxed price lines until their next line write.
 
