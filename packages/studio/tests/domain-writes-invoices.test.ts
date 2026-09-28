@@ -186,6 +186,7 @@ const invoiceApi = (
 			pause: refuse,
 			resume: refuse,
 		},
+		checkout: { sessions: { create: refuse, expire: refuse } },
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
