@@ -67,6 +67,14 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	SubscriptionCancelInput,
+	SubscriptionCancelResult,
+	SubscriptionDetail,
+	SubscriptionList,
+	SubscriptionListQueryInput,
+	SubscriptionPauseInput,
+	SubscriptionResumeInput,
+	SubscriptionSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -94,7 +102,7 @@ import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
-import { isStaleInvoiceWrite } from "./domain-errors";
+import { isStaleInvoiceWrite, isStaleSubscriptionWrite } from "./domain-errors";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
@@ -246,6 +254,16 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"invoice",
+			id,
+		],
+		subscriptions: (
+			clientId: string,
+			query: SubscriptionListQueryInput,
+		): unknown[] => ["domain", clientId, "subscriptions", query],
+		subscription: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"subscription",
 			id,
 		],
 	},
@@ -971,6 +989,90 @@ export const useDeleteInvoiceLine = (
 ): UseMutationResult<InvoiceLineDeleted, Error, string> =>
 	useInvoiceWrite<InvoiceLineDeleted, string>(client, (lineId) =>
 		client.deleteInvoiceLine(invoiceId, lineId),
+	);
+
+// A status action moves the list row, the customer's subscriptions card and
+// the detail at once, and a cancel can credit an invoice, so every write
+// drops the lane root. A write refused because the subscription moved on
+// under the page drops it too, so the detail reloads into what it allows now.
+const useSubscriptionWrite = <TData, TVariables>(
+	client: DomainClient,
+	mutationFn: (variables: TVariables) => Promise<TData>,
+): UseMutationResult<TData, Error, TVariables> => {
+	const queryClient = useQueryClient();
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	return useMutation({
+		mutationFn,
+		onSuccess: refresh,
+		onError: (error) => {
+			if (isStaleSubscriptionWrite(error)) void refresh();
+		},
+	});
+};
+
+export const useSubscriptionList = (
+	client: DomainClient,
+	query: SubscriptionListQueryInput,
+): UseQueryResult<SubscriptionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.subscriptions(client.id, query),
+		queryFn: ({ signal }) => client.listSubscriptions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useSubscription = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<SubscriptionDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.subscription(client.id, id),
+		queryFn: ({ signal }) => client.getSubscription(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCancelSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionCancelResult,
+	Error,
+	SubscriptionCancelInput
+> =>
+	useSubscriptionWrite<SubscriptionCancelResult, SubscriptionCancelInput>(
+		client,
+		(input) => client.cancelSubscription(id, input),
+	);
+
+export const useKeepSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, void> =>
+	useSubscriptionWrite<SubscriptionSummary, void>(client, () =>
+		client.keepSubscription(id),
+	);
+
+export const usePauseSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, SubscriptionPauseInput> =>
+	useSubscriptionWrite<SubscriptionSummary, SubscriptionPauseInput>(
+		client,
+		(input) => client.pauseSubscription(id, input),
+	);
+
+export const useResumeSubscription = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<SubscriptionSummary, Error, SubscriptionResumeInput> =>
+	useSubscriptionWrite<SubscriptionSummary, SubscriptionResumeInput>(
+		client,
+		(input) => client.resumeSubscription(id, input),
 	);
 
 // The system lane's live tails are streams, not queries: no cache and no
