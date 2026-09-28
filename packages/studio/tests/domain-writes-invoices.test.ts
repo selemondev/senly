@@ -13,7 +13,7 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -404,6 +404,48 @@ describe("invoice writes without an instance", () => {
 			}),
 		]) {
 			expect((await rejection(pending)).code).toBe("write_failed");
+		}
+	});
+
+	it("answers a write that happened even when naming its customer fails", async () => {
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { api } = invoiceApi({
+			"invoices.update": async () => sdkInvoice,
+			"invoices.finalize": async () => sdkInvoice,
+			"invoices.void": async () => sdkInvoice,
+			"invoices.markUncollectible": async () => sdkInvoice,
+		});
+		const nameOf: CustomerNameOf = async () => {
+			throw new StudioDomainError(
+				"domain_unavailable",
+				"the customer read failed",
+			);
+		};
+
+		try {
+			for (const [action, run] of [
+				[
+					"update",
+					() => updateInvoice(api, INVOICE_ID, { description: "x" }, nameOf),
+				],
+				["finalize", () => finalizeInvoice(api, INVOICE_ID, nameOf)],
+				["void", () => voidInvoice(api, INVOICE_ID, nameOf)],
+				[
+					"mark_uncollectible",
+					() => markInvoiceUncollectible(api, INVOICE_ID, nameOf),
+				],
+			] as const) {
+				expect(await run(), action).toMatchObject({
+					id: INVOICE_ID,
+					status: "DRAFT",
+					customerName: null,
+				});
+			}
+			expect(logged).toHaveBeenCalledWith(
+				expect.stringContaining("the customer read failed"),
+			);
+		} finally {
+			logged.mockRestore();
 		}
 	});
 });
