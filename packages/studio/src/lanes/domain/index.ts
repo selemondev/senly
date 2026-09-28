@@ -13,6 +13,7 @@ import type * as z from "zod";
 import {
 	checkoutSessionListQuerySchema,
 	customerListQuerySchema,
+	decodeCheckoutSessionListQuery,
 	decodeCustomerListQuery,
 	decodeDeliveryListQuery,
 	decodeDiscountListQuery,
@@ -837,6 +838,8 @@ const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
+const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
+const CHECKOUT_SESSION_DETAIL_PATH = `${CHECKOUT_SESSIONS_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -1430,6 +1433,50 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"subscription",
 				(id) => lane.resumeSubscription(id, body),
 				"resume",
+			),
+	},
+	{
+		method: "GET",
+		op: "checkout_sessions.list",
+		path: CHECKOUT_SESSIONS_PATH,
+		handle: (url) =>
+			listing(
+				decodeCheckoutSessionListQuery,
+				url,
+				"the checkout session query could not be parsed.",
+				(query) => lane.listCheckoutSessions(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "checkout_sessions.get",
+		path: CHECKOUT_SESSION_DETAIL_PATH,
+		handle: (url) =>
+			byId(CHECKOUT_SESSIONS_PATH, url, "checkout session", (id) =>
+				lane.getCheckoutSession(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "checkout_sessions.create",
+		path: CHECKOUT_SESSIONS_PATH,
+		// 201, for `customers.create`'s reason: it is what
+		// `POST /checkout/sessions` answers.
+		handle: (_url, body) => answer(() => lane.createCheckoutSession(body), 201),
+	},
+	{
+		method: "POST",
+		op: "checkout_sessions.expire",
+		path: `${CHECKOUT_SESSION_DETAIL_PATH}/expire`,
+		// The body is `{}`: expiring names its session in the path and
+		// carries nothing else.
+		handle: (url) =>
+			byId(
+				CHECKOUT_SESSIONS_PATH,
+				url,
+				"checkout session",
+				(id) => lane.expireCheckoutSession(id),
+				"expire",
 			),
 	},
 ];
