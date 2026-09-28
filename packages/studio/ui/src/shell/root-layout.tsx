@@ -53,7 +53,11 @@ import type { Handshake } from "../lib/connector";
 import { useHandshake } from "../lib/queries";
 import { useTheme } from "../lib/theme";
 import type { Theme } from "../lib/theme";
-import { ActionHotkeys, useRegisterActions } from "./action-registry";
+import {
+	ActionHotkeys,
+	isModalOpen,
+	useRegisterActions,
+} from "./action-registry";
 import type { StudioAction } from "./action-registry";
 import { CommandPalette } from "./command-palette";
 import { ConnectionContext } from "./connection";
@@ -69,20 +73,6 @@ import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
-
-// Hotkeys use the object form: the library's type-safe string union is too
-// large for TypeScript to carry through our own action types.
-const NAV_HOTKEYS: RawHotkey[] = [
-	{ key: "1", alt: true },
-	{ key: "2", alt: true },
-	{ key: "3", alt: true },
-	{ key: "4", alt: true },
-	{ key: "5", alt: true },
-	{ key: "6", alt: true },
-	{ key: "7", alt: true },
-	{ key: "8", alt: true },
-	{ key: "9", alt: true },
-];
 
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
@@ -540,7 +530,11 @@ const ConnectedShell = ({
 				group: "Studio",
 				hotkey: PALETTE_HOTKEY,
 				keywords: ["command", "search"],
-				run: () => setPaletteOpen(true),
+				run: () => {
+					// Palette actions act on the page behind a modal: they would
+					// stack a second sheet or navigate past its discard prompt.
+					if (!isModalOpen()) setPaletteOpen(true);
+				},
 			},
 			{
 				id: "theme.toggle",
@@ -570,16 +564,14 @@ const ConnectedShell = ({
 			},
 		];
 
-		const routable = routableNavItems();
-		for (let index = 0; index < routable.length; index++) {
-			const item = routable[index];
-			if (item?.to === undefined) continue;
-			const to = item.to;
+		for (const item of routableNavItems()) {
+			const { to, goKey } = item;
+			if (to === undefined) continue;
 			list.push({
 				id: `nav.${item.id}`,
 				label: `Go to ${item.label}`,
 				group: "Navigation",
-				hotkey: NAV_HOTKEYS[index],
+				sequence: goKey === undefined ? undefined : ["G", goKey],
 				run: () => {
 					void navigate({ to });
 				},

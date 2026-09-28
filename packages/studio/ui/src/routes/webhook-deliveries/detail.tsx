@@ -22,12 +22,14 @@ import {
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, RotateCw } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
 import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
 import { useDelivery, useRetryDelivery } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { IdChip } from "../customers/copy";
@@ -91,6 +93,24 @@ const RetryDeliveryButton = ({
 	const client = useDomainClient();
 	const retry = useRetryDelivery(client);
 	const [open, setOpen] = useState(false);
+	// Not idempotent, so no single key: the palette opens the same confirm.
+	const retryable = !readOnly && !retry.isPending;
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			retryable
+				? [
+						{
+							id: "delivery.retry",
+							label: "Retry delivery…",
+							group: "This page",
+							keywords: ["resend", "redeliver", "requeue"],
+							run: () => setOpen(true),
+						},
+					]
+				: [],
+		[retryable],
+	);
+	useRegisterActions(actions);
 
 	const submit = (): void => {
 		retry.mutate(deliveryId, {

@@ -45,6 +45,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
 import { invoiceQueryFromSearch, NUMBER_TERM_MAX, PAGE_SIZES } from "./search";
 import type { InvoicesSearch } from "./search";
@@ -108,6 +109,14 @@ export const InvoicesListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "invoices",
+		search: { ref: searchInput, label: "Search invoices" },
+		hasRows: list.error === null && rows.length > 0,
+		create: handshake.readOnly
+			? undefined
+			: { label: "Create invoice", run: () => setCreating(true) },
+	});
 	const filtered =
 		search.status !== undefined ||
 		search.customer !== undefined ||
@@ -280,6 +289,7 @@ export const InvoicesListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}

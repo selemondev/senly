@@ -12,7 +12,7 @@ import {
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -32,6 +32,8 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -78,6 +80,41 @@ const ACTION_LABELS: Record<SubscriptionAction, string> = {
 	keep: "Keep subscription",
 	pause: "Pause",
 	resume: "Resume",
+};
+
+/**
+ * Every action changes what the customer is billed, so each is palette-only
+ * and opens the same confirmation its button does.
+ */
+const PALETTE_ACTIONS: Record<
+	SubscriptionAction,
+	Pick<StudioAction, "id" | "label" | "keywords">
+> = {
+	cancel: {
+		id: "subscription.cancel",
+		label: "Cancel subscription…",
+		keywords: ["end", "stop", "period end"],
+	},
+	cancel_now: {
+		id: "subscription.cancel_now",
+		label: "Cancel subscription now…",
+		keywords: ["end", "stop", "immediately"],
+	},
+	keep: {
+		id: "subscription.keep",
+		label: "Keep subscription…",
+		keywords: ["undo cancel", "renew", "reactivate"],
+	},
+	pause: {
+		id: "subscription.pause",
+		label: "Pause subscription…",
+		keywords: ["hold", "suspend"],
+	},
+	resume: {
+		id: "subscription.resume",
+		label: "Resume subscription…",
+		keywords: ["unpause", "restart"],
+	},
 };
 
 /** A labelled value in a card. */
@@ -343,6 +380,21 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	// A status change unmounts the button that made it; focus lands here
 	// rather than falling to the document.
 	const heading = useRef<HTMLHeadingElement>(null);
+	const loaded =
+		detail.error === null && !handshake.readOnly ? detail.data : undefined;
+	const status = loaded?.subscription.status;
+	const cancelAtPeriodEnd = loaded?.subscription.cancelAtPeriodEnd;
+	const actions = useMemo<StudioAction[]>(() => {
+		if (status === undefined || cancelAtPeriodEnd === undefined) return [];
+		return subscriptionActionsFor(status, cancelAtPeriodEnd)
+			.filter((offer) => offer.disabledReason === null)
+			.map((offer) => ({
+				...PALETTE_ACTIONS[offer.action],
+				group: "This page",
+				run: () => setDialog({ open: true, action: offer.action }),
+			}));
+	}, [status, cancelAtPeriodEnd]);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link
