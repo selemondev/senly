@@ -243,7 +243,35 @@ Not started.
 
 ### B. Fixture
 
-Not started.
+Branch `chore/fixture-checkout-sessions`. `seed.ts` writes 12
+`checkout_sessions` and 14 `checkout_session_line_items`; both tables join
+`SEEDED_TABLES` after `payment_intents`, and the README summary shows the new
+counts.
+
+- `PAYMENT` `OPEN`, `expires_at` in the future: 5 (3 with a link, 2 without).
+  "Future" is a fixed 2031-01-05, because the seed clock sits in January 2026.
+- `PAYMENT` `OPEN` past `expires_at`: 2 (one with a link, one without).
+- `PAYMENT` `EXPIRED`: 2 (one with a link, one without).
+- `PAYMENT` `COMPLETE`: 2, on `SUCCEEDED` intents 57 and 56. Each session takes
+  its intent's customer, and its `completed_at` is the intent's
+  `completed_at`. Neither intent pays an invoice, has a refund or belongs to
+  a subscription.
+- `SUBSCRIPTION` `OPEN`: 1, on `GROWTH_MONTHLY` (recurring), for display only.
+
+`PAYMENT` lines use only the two active `ONE_TIME` prices, `READER_PRICE`
+(850,000) and `WORKSHOP_PRICE` (2,500,000). Linked sessions carry
+`cs_pub_<id hex>`, `/checkout/<token>` and `https://pay.acme.test<path>`.
+`agent_order_id` and `subscription_id` stay null. Each `customer_email`
+matches its customer's email through a shared `customerEmail` helper, which
+`seedCustomers` now uses too. The line-item id sequence is moved past the
+seeded ids. `packages/studio/tests/fixture-checkout-sessions.test.ts` covers
+the status/expiry/link mix, the COMPLETE-to-intent links, the price types,
+the emails and the sequence.
+
+Known gap: a COMPLETE session's total does not equal its intent's amount.
+Both sessions bill one `READER_PRICE` (850,000). Intent 57 is 987,500 and
+intent 56 is 950,000. The only free-standing `SUCCEEDED` intent at 850,000
+is 22, and it pays INV-1009.
 
 ### C. Server lane
 
