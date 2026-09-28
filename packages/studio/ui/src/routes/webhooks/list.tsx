@@ -22,7 +22,7 @@ import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate, orDash } from "../../lib/domain-format";
 import { useWebhookEndpointList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -37,8 +37,6 @@ import type { WebhooksSearch } from "./search";
 const route = getRouteApi("/webhooks/");
 
 const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
-
 /**
  * The events column shows the subscription's shape, not a count: the
  * enabled-events list itself is one click away on the detail.
@@ -94,48 +92,50 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 			<div className="domain-list__head">
 				{head}
 				<div className="domain-list__tools">
-					<Select
-						items={FILTER_LABELS}
-						value={filterValue}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								active:
-									value === ACTIVE
-										? true
-										: value === INACTIVE
-											? false
-											: undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter endpoints by status"
+					<div className="domain-list__group">
+						<Select
+							items={FILTER_LABELS}
+							value={filterValue}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									active:
+										value === ACTIVE
+											? true
+											: value === INACTIVE
+												? false
+												: undefined,
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{FILTER_LABELS[ALL]}</SelectItem>
-							<SelectItem value={ACTIVE}>{FILTER_LABELS[ACTIVE]}</SelectItem>
-							<SelectItem value={INACTIVE}>
-								{FILTER_LABELS[INACTIVE]}
-							</SelectItem>
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter endpoints by status"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>{FILTER_LABELS[ALL]}</SelectItem>
+								<SelectItem value={ACTIVE}>{FILTER_LABELS[ACTIVE]}</SelectItem>
+								<SelectItem value={INACTIVE}>
+									{FILTER_LABELS[INACTIVE]}
+								</SelectItem>
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
@@ -262,11 +262,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select

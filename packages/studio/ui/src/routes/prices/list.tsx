@@ -33,7 +33,7 @@ import type {
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate, shortId, statusTone } from "../../lib/domain-format";
 import { useProduct, usePriceList, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -60,8 +60,6 @@ const route = getRouteApi("/prices/");
 
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
-
-const COUNT = new Intl.NumberFormat();
 
 const HEADERS = ["Price", "Product", "Model", "Billing", "Status", "Created"];
 
@@ -296,42 +294,44 @@ export const PricesListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<Select
-						items={MODEL_ITEMS}
-						value={search.model}
-						onValueChange={(next: unknown) => {
-							const model = Object.keys(MODEL_ITEMS).find(
-								(key): key is PricingModel | "all" => key === next,
-							);
-							setSearch({ model: model ?? "all", ...firstPage });
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by model"
+					<div className="domain-list__group">
+						<Select
+							items={MODEL_ITEMS}
+							value={search.model}
+							onValueChange={(next: unknown) => {
+								const model = Object.keys(MODEL_ITEMS).find(
+									(key): key is PricingModel | "all" => key === next,
+								);
+								setSearch({ model: model ?? "all", ...firstPage });
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(MODEL_ITEMS).map(([model, label]) => (
-								<SelectItem key={model} value={model}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by model"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{Object.entries(MODEL_ITEMS).map(([model, label]) => (
+									<SelectItem key={model} value={model}>
+										{label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
@@ -474,11 +474,7 @@ export const PricesListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select

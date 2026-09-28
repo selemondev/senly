@@ -112,15 +112,53 @@
 }
 
 /*
- * Phone width: the search grows to fill its row and keeps the icon buttons
- * that act on it (refresh) beside it, so no control is left alone on a line;
- * only what cannot fit (a labelled primary action) wraps below, still at the
- * trailing edge.
+ * The customer filter (invoices, subscriptions) sits beside the other filters
+ * and shrinks with them, so a narrow toolbar wraps controls rather than the
+ * page. Like the search, its group sizes it on its basis, not its content.
+ */
+.invoice-customer-filter {
+	flex: 0 1 240px;
+	min-width: 0;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 240px;
+}
+
+/*
+ * Flexbox wraps each item on its own, so an icon button (refresh, clear)
+ * with nothing after it could land on a row alone, away from the control it
+ * acts beside. Grouped with that control, it wraps with it instead.
+ */
+.domain-list__group {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+/*
+ * Phone width: the tools take a row of their own under the title and every
+ * wrapped row starts on the table's leading edge; right-aligned, each row
+ * hung off the trailing edge at its own offset. Text fields grow to fill
+ * their row and keep the icon buttons that act on them (refresh) beside them.
  */
 @media (max-width: 40rem) {
+	.domain-list__tools {
+		flex-basis: 100%;
+		justify-content: flex-start;
+	}
+
 	.domain-search {
 		flex: 1 1 12rem;
 		contain-intrinsic-inline-size: 12rem;
+	}
+
+	.invoice-customer-filter {
+		flex: 1 1 12rem;
+	}
+
+	.domain-list__group {
+		flex: 1 1 auto;
 	}
 
 	/*
@@ -135,16 +173,23 @@
 	}
 
 	/*
-	 * Beside a search the filter stays at its label's width and the search
-	 * takes the rest, on a basis that still fits beside it at 320px.
+	 * Beside a text field the filter stays at its label's width and the field
+	 * takes the rest, on a basis that still fits beside it and refresh at
+	 * 320px.
 	 */
-	.domain-list__tools:has(> .domain-search) > .domain-filter {
+	.domain-list__tools:has(.domain-search, .invoice-customer-filter)
+		.domain-filter {
 		flex: none;
 	}
 
-	.domain-list__tools:has(> .domain-filter) > .domain-search {
-		flex-basis: 8rem;
-		contain-intrinsic-inline-size: 8rem;
+	.domain-list__tools:has(.domain-filter) .invoice-customer-filter {
+		flex-basis: 7.5rem;
+		contain-intrinsic-inline-size: 7.5rem;
+	}
+
+	.domain-list__tools:has(.domain-filter) .domain-search {
+		flex-basis: 7.5rem;
+		contain-intrinsic-inline-size: 7.5rem;
 	}
 }
 
@@ -1663,13 +1708,4 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-}
-
-/*
- * The invoices toolbar's customer filter sits beside the number search and
- * shrinks with it, so a narrow toolbar wraps controls rather than the page.
- */
-.invoice-customer-filter {
-	flex: 0 1 240px;
-	min-width: 0;
 }
