@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import type { AuditActor } from "@senly/shared";
 import {
 	AuditAction,
@@ -19,13 +20,26 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
-// Every status the payment intent machine can still CANCEL from.
-const LIVE_PAYMENT_INTENT_STATUSES = [
+// Intents that have not reached the provider, so cancelling them withdraws nothing
+// the customer can still pay.
+const CANCELABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
-	PaymentIntentStatus.PROCESSING,
-	PaymentIntentStatus.REQUIRES_ACTION,
 	PaymentIntentStatus.FAILED,
 ];
+
+// An STK push is on the customer's phone; a success arriving after a cancel is
+// ignored by the callback, so the customer would be charged with nothing recorded.
+const IN_FLIGHT_PAYMENT_INTENT_STATUSES = [
+	PaymentIntentStatus.PROCESSING,
+	PaymentIntentStatus.REQUIRES_ACTION,
+];
+
+const paymentInProgress = (invoiceId: string) =>
+	new ApiError(
+		`A payment for invoice '${invoiceId}' is in progress; try again once it settles.`,
+		"PAYMENT_IN_PROGRESS",
+		409,
+	);
 
 export interface VoidInvoiceWriter {
 	apiVersion: string;
@@ -52,9 +66,12 @@ export interface VoidedInvoice {
 }
 
 /**
- * Voids a DRAFT or OPEN invoice and cancels its live payment intents, writing
- * the event and audit rows the void and cancel routes write. Call it inside the
- * caller's transaction; returns null when the invoice was no longer voidable.
+ * Voids a DRAFT or OPEN invoice and cancels its REQUIRES_CONFIRMATION and FAILED
+ * payment intents, writing the event and audit rows the void and cancel routes
+ * write. Call it inside the caller's transaction; returns null when the invoice
+ * was no longer voidable. Throws ApiError 409 PAYMENT_IN_PROGRESS, before voiding,
+ * when an intent is PROCESSING or REQUIRES_ACTION; the caller must let its
+ * transaction roll back.
  */
 export const voidInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
@@ -63,6 +80,15 @@ export const voidInvoiceInTransaction = async (
 ): Promise<VoidedInvoice | null> => {
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
+
+	const linked = await internalAdapter.findPaymentIntentsByInvoice(invoiceId);
+	if (
+		linked.some((intent) =>
+			IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
+		)
+	) {
+		throw paymentInProgress(before.id);
+	}
 
 	const invoice = await internalAdapter.voidInvoice(invoiceId);
 	if (!invoice) return null;
@@ -93,11 +119,9 @@ export const voidInvoiceInTransaction = async (
 	});
 
 	const paymentIntents: CanceledInvoicePaymentIntent[] = [];
-	for (const live of await internalAdapter.findPaymentIntentsByInvoice(
-		invoice.id,
-	)) {
+	for (const live of linked) {
 		const previousStatus = live.status;
-		if (!LIVE_PAYMENT_INTENT_STATUSES.includes(previousStatus)) continue;
+		if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(previousStatus)) continue;
 
 		const paymentIntent =
 			await internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -113,8 +137,8 @@ export const voidInvoiceInTransaction = async (
 					},
 				},
 			);
-		// A provider result landed first; that intent is no longer ours to cancel.
-		if (!paymentIntent) continue;
+		// It was confirmed or settled after the read above.
+		if (!paymentIntent) throw paymentInProgress(before.id);
 
 		const paymentIntentEvent = await internalAdapter.createEvent({
 			type: EventsEnum.PAYMENT_INTENT_CANCELED,
