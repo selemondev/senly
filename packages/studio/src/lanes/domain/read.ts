@@ -3139,7 +3139,8 @@ export const readCheckoutSessions = async (
 /**
  * The checkout session `sessionId` names, with its lines. A malformed id is
  * refused here, as {@link findSubscription} does. The finder answers no
- * lines, so they are read beside it.
+ * lines, so they are read beside it, every page of them: a session may carry
+ * more lines than one page, and the list's rows embed them all.
  */
 const findCheckoutSession = async (
 	ctx: DomainContext,
@@ -3159,11 +3160,21 @@ const findCheckoutSession = async (
 			`no checkout session "${sessionId}" on this instance.`,
 		);
 	}
-	const lines = await ctx.internalAdapter.findCheckoutSessionLineItemsBySession(
-		physicalId,
-		DOMAIN_LIST_LIMIT_MAX,
-	);
-	return { ...session, line_items: linesInOrder({ line_items: lines.data }) };
+	const lines: SdkCheckoutSessionLineItem[] = [];
+	let cursor: number | undefined;
+	for (;;) {
+		const page =
+			await ctx.internalAdapter.findCheckoutSessionLineItemsBySession(
+				physicalId,
+				DOMAIN_LIST_LIMIT_MAX,
+				cursor,
+			);
+		lines.push(...page.data);
+		const last = page.data.at(-1);
+		if (!page.has_more || last === undefined) break;
+		cursor = last.id;
+	}
+	return { ...session, line_items: linesInOrder({ line_items: lines }) };
 };
 
 /** One checkout session as its list row shows it, for a write's answer. */
