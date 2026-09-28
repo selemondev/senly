@@ -1149,8 +1149,8 @@ type CheckoutSessionSpec = {
 );
 
 const CHECKOUT_BASE_URL = "https://pay.acme.test";
-/** The seed clock is in the past, so an OPEN session that must still read as open expires years after it. */
-const LIVE_EXPIRES_AT = Date.UTC(2031, 0, 5, 9, 0, 0);
+/** The seed clock is in the past, so an OPEN session that must still read as open expires decades after it. */
+const LIVE_EXPIRES_AT = Date.UTC(2099, 0, 5, 9, 0, 0);
 const reader = (quantity: number) => ({ price: READER_PRICE, quantity });
 const workshop = (quantity: number) => ({ price: WORKSHOP_PRICE, quantity });
 
