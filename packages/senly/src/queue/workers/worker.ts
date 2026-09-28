@@ -16,6 +16,7 @@ import {
 	LedgerDirection,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProrationBehavior,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -76,7 +77,11 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
-import { requeueHeldCollection } from "@/core/subscriptions/resume";
+import {
+	requeueHeldCollection,
+	resumeSubscriptionInTransaction,
+	startRestartedPeriod,
+} from "@/core/subscriptions/resume";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -2736,6 +2741,10 @@ export const handleSubscriptionRenewal = async (
 	if (!subscription) return;
 
 	if (subscription.status !== "ACTIVE") return;
+	// A job queued for a period that has since moved (a resume after period end
+	// starts a new one) belongs to no period any more.
+	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
+	if (subscription.current_period_end !== jobPeriodEnd) return;
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
@@ -2760,7 +2769,10 @@ export const handleSubscriptionRenewal = async (
 		execute: async () => {
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
-				{ expectedStatus: SubscriptionStatus.ACTIVE },
+				{
+					expectedStatus: SubscriptionStatus.ACTIVE,
+					expectedPeriodEnd: jobPeriodEnd,
+				},
 			);
 			if (!period) return null;
 			renewedPeriodEnd = period.current_period_end;
@@ -3299,12 +3311,24 @@ export const handleSubscriptionResume = async (
 		internalAdapter,
 		{
 			execute: () =>
-				internalAdapter.resumeSubscription(data.subscription_id, {}),
-			event: (sub) =>
-				sub
+				resumeSubscriptionInTransaction(
+					internalAdapter,
+					data.subscription_id,
+					ProrationBehavior.NONE,
+					{
+						apiVersion,
+						requestId: `job:${job.id}`,
+						audit: {
+							actor_type: AuditActor.SYSTEM,
+							...getWorkerAuditMetadata(`job:${job.id}`),
+						},
+					},
+				),
+			event: (resumed) =>
+				resumed
 					? {
 							type: EventsEnum.SUBSCRIPTION_RESUMED,
-							data: { subscription: sub },
+							data: { subscription: resumed.subscription },
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
@@ -3318,13 +3342,13 @@ export const handleSubscriptionResume = async (
 		},
 	);
 
-	const resumedSubscription = subscriptionResumed.result;
-	if (!resumedSubscription) return;
+	const resumed = subscriptionResumed.result;
+	if (!resumed) return;
 
 	await runWorkerResourceTransitionEffects({
 		context,
 		internalAdapter,
-		change: { result: resumedSubscription, event: subscriptionResumed.event },
+		change: { result: resumed.subscription, event: subscriptionResumed.event },
 		scope: "subscription.resumed",
 		runtimeType: "subscription.resumed",
 		domain: "subscription",
@@ -3334,6 +3358,7 @@ export const handleSubscriptionResume = async (
 		before: subscription,
 	});
 
+	await startRestartedPeriod(context, queues, resumed);
 	if (subscriptionResumed.event) {
 		await requeueHeldCollection(
 			internalAdapter,
