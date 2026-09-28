@@ -58,14 +58,22 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * Errors the lane reports with a stable code so the UI can explain them:
  * - `unknown_customer`: no such customer on this instance (or it is deleted).
  * - `unknown_<resource>`: no such payment intent, transaction, event,
- *   webhook endpoint, webhook delivery, product, price, discount, invoice or
- *   invoice line. A malformed id is the same verdict — a bad id is not that
- *   resource — so neither is distinguished from a row that is merely missing.
+ *   webhook endpoint, webhook delivery, product, price, discount, invoice,
+ *   invoice line or subscription. A malformed id is the same verdict — a bad
+ *   id is not that resource — so neither is distinguished from a row that is
+ *   merely missing.
  * - `invoice_not_draft`: the write edits a draft, and the invoice has left
  *   DRAFT.
  * - `invoice_has_no_lines`: a draft cannot be finalized without a line.
  * - `invoice_status_changed`: the invoice's status no longer allows the
  *   action, because someone moved it first.
+ * - `subscription_status_changed`: the subscription's status no longer allows
+ *   the action, because someone moved it first.
+ * - `subscription_already_canceled`: the subscription was canceled before
+ *   the write reached it.
+ * - `proration_credit_not_supported`: the instance cannot credit the unused
+ *   part of the period for this subscription, so an immediate cancel must be
+ *   sent without the credit.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -93,6 +101,10 @@ export const domainErrorCodeSchema = z.enum([
 	"invoice_not_draft",
 	"invoice_has_no_lines",
 	"invoice_status_changed",
+	"unknown_subscription",
+	"subscription_status_changed",
+	"subscription_already_canceled",
+	"proration_credit_not_supported",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1951,6 +1963,232 @@ export const invoiceLineDeletedSchema = z.object({
 });
 export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
 
+// Subscriptions: read, and moved between statuses through the SDK's actions.
+
+/** `SubscriptionStatus` in `@senly/shared`. */
+export const subscriptionStatusSchema = z.enum([
+	"INCOMPLETE",
+	"INCOMPLETE_EXPIRED",
+	"TRIALING",
+	"ACTIVE",
+	"PAST_DUE",
+	"CANCELED",
+	"UNPAID",
+	"PAUSED",
+]);
+export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
+
+/**
+ * What a subscription bills, read from its first item's price and product.
+ * `unitAmount` is null for a tiered price; the interval pair for a price
+ * that does not recur.
+ */
+export const subscriptionPlanSchema = z.object({
+	productName: z.string(),
+	unitAmount: z.number().int().nullable(),
+	currency: z.string(),
+	interval: z.string().nullable(),
+	intervalCount: z.number().int().nullable(),
+});
+export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
+
+/**
+ * A subscription as the list row and every action's answer show it.
+ * `customerName` is read from the customer row, as invoices do; `plan` is
+ * null for a subscription without items.
+ */
+export const subscriptionSummarySchema = z.object({
+	id: subscriptionIdSchema,
+	customerId: customerIdSchema,
+	customerName: z.string().nullable(),
+	status: subscriptionStatusSchema,
+	plan: subscriptionPlanSchema.nullable(),
+	collectionMethod: invoiceCollectionMethodSchema,
+	cancelAtPeriodEnd: z.boolean(),
+	canceledAt: z.string().nullable(),
+	currentPeriodStart: z.string().nullable(),
+	currentPeriodEnd: z.string().nullable(),
+	trialEnd: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type SubscriptionSummary = z.infer<typeof subscriptionSummarySchema>;
+
+/** A subscription as the detail route answers it. */
+export const subscriptionFullSchema = subscriptionSummarySchema.extend({
+	trialStart: z.string().nullable(),
+	endedAt: z.string().nullable(),
+	pausedAt: z.string().nullable(),
+	resumesAt: z.string().nullable(),
+	daysUntilDue: z.number().int().nullable(),
+});
+export type SubscriptionFull = z.infer<typeof subscriptionFullSchema>;
+
+/** An assigned seat on a subscription item. */
+export const seatSummarySchema = z.object({
+	id: z.string(),
+	externalSeatId: z.string(),
+	assignedAt: z.string(),
+});
+export type SeatSummary = z.infer<typeof seatSummarySchema>;
+
+/**
+ * One item of a subscription with its price and product. `seats.assigned`
+ * counts every assigned seat; `seats.list` holds the first
+ * {@link DETAIL_RELATED_LIMIT} of them.
+ */
+export const subscriptionItemSchema = z.object({
+	id: z.string(),
+	priceId: z.string(),
+	productId: z.string(),
+	productName: z.string(),
+	unitAmount: z.number().int().nullable(),
+	currency: z.string(),
+	interval: z.string().nullable(),
+	intervalCount: z.number().int().nullable(),
+	quantity: z.number().int(),
+	seats: z.object({
+		assigned: z.number().int(),
+		list: z.array(seatSummarySchema),
+	}),
+});
+export type SubscriptionItem = z.infer<typeof subscriptionItemSchema>;
+
+/**
+ * What `GET …/subscriptions/<id>` answers: the subscription, every item, and
+ * its newest invoices, payment intents and events.
+ */
+export const subscriptionDetailSchema = z.object({
+	subscription: subscriptionFullSchema,
+	items: z.array(subscriptionItemSchema),
+	invoices: z.array(invoiceSummarySchema),
+	paymentIntents: z.array(paymentIntentSummarySchema),
+	timeline: z.array(eventSummarySchema),
+});
+export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
+
+/** What `GET …/subscriptions` answers. */
+export const subscriptionListSchema = z.object({
+	data: z.array(subscriptionSummarySchema),
+	hasMore: z.boolean(),
+});
+export type SubscriptionList = z.infer<typeof subscriptionListSchema>;
+
+/** The subscriptions list's query: the adapter's only two filters. */
+export const subscriptionListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: subscriptionIdSchema.optional(),
+		endingBefore: subscriptionIdSchema.optional(),
+		status: subscriptionStatusSchema.optional(),
+		customer: customerIdSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type SubscriptionListQuery = z.infer<typeof subscriptionListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type SubscriptionListQueryInput = z.input<
+	typeof subscriptionListQuerySchema
+>;
+
+/** Serialize a subscriptions list query into the query string it accepts. */
+export const encodeSubscriptionListQuery = (
+	query: SubscriptionListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeSubscriptionListQuery}. */
+export const decodeSubscriptionListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<SubscriptionListQuery> => {
+	const limit = params.get("limit");
+	return subscriptionListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		status: params.get("status") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+	});
+};
+
+/**
+ * Cancel's body. `prorate` asks for the unused part of the period as a
+ * credit; the lane drops it for a period-end cancel, which has nothing
+ * unused to credit.
+ */
+export const subscriptionCancelInputSchema = z.object({
+	atPeriodEnd: z.boolean(),
+	prorate: z.boolean(),
+});
+export type SubscriptionCancelInput = z.infer<
+	typeof subscriptionCancelInputSchema
+>;
+
+/**
+ * Pause's body: what happens to the invoices the subscription raises while
+ * paused. No resume date: the SDK stores one but nothing acts on it.
+ */
+export const subscriptionPauseInputSchema = z.object({
+	invoices: z.enum(["draft", "void", "uncollectible"]),
+});
+export type SubscriptionPauseInput = z.infer<
+	typeof subscriptionPauseInputSchema
+>;
+
+/**
+ * Resume's body. `billRestOfPeriod` prorates the rest of the period onto the
+ * next invoice; it never invoices at once.
+ */
+export const subscriptionResumeInputSchema = z.object({
+	billRestOfPeriod: z.boolean(),
+});
+export type SubscriptionResumeInput = z.infer<
+	typeof subscriptionResumeInputSchema
+>;
+
+/**
+ * The credit an immediate cancel wrote: a positive amount in minor units, on
+ * the invoice that absorbed it.
+ */
+export const subscriptionCreditSchema = z.object({
+	invoiceId: invoiceIdSchema,
+	invoiceNumber: z.string().nullable(),
+	amount: z.number().int(),
+	currency: z.string(),
+});
+export type SubscriptionCredit = z.infer<typeof subscriptionCreditSchema>;
+
+/** What a cancel answers: `credit` is null when nothing was credited. */
+export const subscriptionCancelResultSchema = z.object({
+	subscription: subscriptionSummarySchema,
+	credit: subscriptionCreditSchema.nullable(),
+});
+export type SubscriptionCancelResult = z.infer<
+	typeof subscriptionCancelResultSchema
+>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -2001,5 +2239,11 @@ export const domainOpSchema = z.enum([
 	"invoice_lines.create",
 	"invoice_lines.update",
 	"invoice_lines.delete",
+	"subscriptions.list",
+	"subscriptions.get",
+	"subscriptions.cancel",
+	"subscriptions.keep",
+	"subscriptions.pause",
+	"subscriptions.resume",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;

@@ -54,6 +54,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such invoice line",
 		body: "This invoice has no line with that id; it may have been removed. The invoice has been reloaded with its current lines.",
 	},
+	unknown_subscription: {
+		title: "No such subscription",
+		body: "This instance has no subscription with that id; it may belong to another environment. Check the id, or find the subscription in the list.",
+	},
 	invoice_not_draft: {
 		title: "This invoice is no longer a draft",
 		body: "Only a draft invoice can be edited or have its lines changed, and this one has been finalized or voided. The invoice has been reloaded with its current status.",
@@ -65,6 +69,18 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	invoice_status_changed: {
 		title: "The invoice's status changed",
 		body: "Its status moved before this action reached the instance, so it no longer applies. The invoice has been reloaded with the actions it allows now.",
+	},
+	subscription_status_changed: {
+		title: "The subscription's status changed",
+		body: "Its status moved before this action reached the instance, so it no longer applies. The subscription has been reloaded with the actions it allows now.",
+	},
+	subscription_already_canceled: {
+		title: "This subscription is already canceled",
+		body: "It was canceled before this action reached the instance, so nothing else can change. The subscription has been reloaded with its current status.",
+	},
+	proration_credit_not_supported: {
+		title: "This subscription cannot be credited",
+		body: "The instance cannot credit the unused part of the period for this subscription. Untick the credit and try again.",
 	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
