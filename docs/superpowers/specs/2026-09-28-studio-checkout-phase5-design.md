@@ -239,7 +239,12 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 
 ### A. SDK
 
-Not started.
+`createCheckoutSession` compares `mode` with `CheckoutSessionMode`, so the
+`PRICE_TYPE_MISMATCH` checks run, `PAYMENT` sessions store `_senly_benefit_ids`,
+and the OpenAPI `mode` enum is uppercase. It reads the idempotency key with
+`ctx.getHeader`, so `$api.checkout.sessions.create` with `headers` works and
+replays by key. Four Docker-gated tests in `checkout-session-create.integration.test.ts`.
+The same `ctx.request` header read in payment-intents and refunds create is left as is.
 
 ### B. Fixture
 
