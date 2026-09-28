@@ -16,6 +16,7 @@ import {
 	LedgerDirection,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProrationBehavior,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -82,6 +83,11 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import {
+	requeueHeldCollection,
+	resumeSubscriptionInTransaction,
+	startRestartedPeriod,
+} from "@/core/subscriptions/resume";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -104,6 +110,7 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
 	scheduleSubscriptionRenewal,
@@ -337,6 +344,18 @@ const requireCustomer = async (
 	}
 
 	return customer;
+};
+
+// Collection is suspended while the invoice's subscription is PAUSED: the job
+// completes without work, and resuming re-queues what was held.
+const isCollectionSuspended = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string | null,
+) => {
+	if (!subscriptionId) return false;
+	const subscription =
+		await internalAdapter.findSubscriptionById(subscriptionId);
+	return subscription?.status === SubscriptionStatus.PAUSED;
 };
 
 export const handlePaymentInitiation = async (
@@ -1956,6 +1975,9 @@ export const handleInvoiceFinalize = async (
 	}
 
 	if (invoice.status !== "DRAFT") return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		execute: () => {
@@ -2060,6 +2082,9 @@ export const handleInvoiceAutoCharge = async (
 
 	if (invoice.status !== "OPEN") return;
 	if (invoice.amount_due <= 0) return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
 	if (!customer.phone_number) {
@@ -2722,6 +2747,10 @@ export const handleSubscriptionRenewal = async (
 	if (!subscription) return;
 
 	if (subscription.status !== "ACTIVE") return;
+	// A job queued for a period that has since moved (a resume after period end
+	// starts a new one) belongs to no period any more.
+	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
+	if (subscription.current_period_end !== jobPeriodEnd) return;
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
@@ -2746,7 +2775,10 @@ export const handleSubscriptionRenewal = async (
 		execute: async () => {
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
-				{ expectedStatus: SubscriptionStatus.ACTIVE },
+				{
+					expectedStatus: SubscriptionStatus.ACTIVE,
+					expectedPeriodEnd: jobPeriodEnd,
+				},
 			);
 			if (!period) return null;
 			renewedPeriodEnd = period.current_period_end;
@@ -3286,10 +3318,33 @@ export const handleSubscriptionPause = async (
 	});
 };
 
+/**
+ * Queues a resume for each paused subscription whose `resumes_at` has passed,
+ * at most `limit` per run. The job id carries the resume date, so a later pause
+ * of the same subscription is not deduplicated against this one.
+ */
+export const enqueueDueSubscriptionResumes = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const due = await internalAdapter.findPausedSubscriptionsToResume(new Date());
+	const batch = due.slice(0, limit);
+	for (const subscription of batch) {
+		await enqueueSubscriptionResume(
+			queues,
+			{ subscription_id: subscription.id },
+			{ jobId: `sub-resume-${subscription.id}-${subscription.resumes_at}` },
+		);
+	}
+	return { due: due.length, enqueued: batch.length };
+};
+
 export const handleSubscriptionResume = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
 	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ) => {
@@ -3300,18 +3355,38 @@ export const handleSubscriptionResume = async (
 	);
 	if (!subscription) return;
 	if (subscription.status !== "PAUSED") return;
+	// Resume jobs come from the resume sweep; a pause that moved the date later
+	// since the job was queued wins.
+	if (
+		subscription.resumes_at === null ||
+		subscription.resumes_at > getCurrentUnixTimestamp()
+	) {
+		return;
+	}
 
 	const subscriptionResumed = await atomicStateChange(
 		adapter,
 		internalAdapter,
 		{
 			execute: () =>
-				internalAdapter.resumeSubscription(data.subscription_id, {}),
-			event: (sub) =>
-				sub
+				resumeSubscriptionInTransaction(
+					internalAdapter,
+					data.subscription_id,
+					ProrationBehavior.NONE,
+					{
+						apiVersion,
+						requestId: `job:${job.id}`,
+						audit: {
+							actor_type: AuditActor.SYSTEM,
+							...getWorkerAuditMetadata(`job:${job.id}`),
+						},
+					},
+				),
+			event: (resumed) =>
+				resumed
 					? {
 							type: EventsEnum.SUBSCRIPTION_RESUMED,
-							data: { subscription: sub },
+							data: { subscription: resumed.subscription },
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
@@ -3325,13 +3400,13 @@ export const handleSubscriptionResume = async (
 		},
 	);
 
-	const resumedSubscription = subscriptionResumed.result;
-	if (!resumedSubscription) return;
+	const resumed = subscriptionResumed.result;
+	if (!resumed) return;
 
 	await runWorkerResourceTransitionEffects({
 		context,
 		internalAdapter,
-		change: { result: resumedSubscription, event: subscriptionResumed.event },
+		change: { result: resumed.subscription, event: subscriptionResumed.event },
 		scope: "subscription.resumed",
 		runtimeType: "subscription.resumed",
 		domain: "subscription",
@@ -3340,4 +3415,14 @@ export const handleSubscriptionResume = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	await startRestartedPeriod(context, queues, resumed);
+	if (subscriptionResumed.event) {
+		await requeueHeldCollection(
+			internalAdapter,
+			queues,
+			data.subscription_id,
+			subscriptionResumed.event.id,
+		);
+	}
 };
