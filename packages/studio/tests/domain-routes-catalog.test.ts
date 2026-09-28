@@ -452,6 +452,12 @@ describe("studio domain price update", () => {
 				update: unexpected,
 				delete: unexpected,
 			},
+			subscriptions: {
+				update: unexpected,
+				cancel: unexpected,
+				pause: unexpected,
+				resume: unexpected,
+			},
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
@@ -748,6 +754,12 @@ describe("studio domain discount state on the lane's clock", () => {
 				retrieve: unexpected,
 				update: unexpected,
 				delete: unexpected,
+			},
+			subscriptions: {
+				update: unexpected,
+				cancel: unexpected,
+				pause: unexpected,
+				resume: unexpected,
 			},
 		};
 		// SAFETY: the discount reads call these finders and nothing else.

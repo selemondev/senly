@@ -203,6 +203,12 @@ const recorder = (answer: DomainWriteCallable) => {
 			update: refuse,
 			delete: refuse,
 		},
+		subscriptions: {
+			update: refuse,
+			cancel: refuse,
+			pause: refuse,
+			resume: refuse,
+		},
 	};
 	return { api, calls };
 };
@@ -261,6 +267,12 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			update: refuse,
 			delete: refuse,
 		},
+		subscriptions: {
+			update: refuse,
+			cancel: refuse,
+			pause: refuse,
+			resume: refuse,
+		},
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
@@ -301,6 +313,12 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 			retrieve: refuse,
 			update: refuse,
 			delete: refuse,
+		},
+		subscriptions: {
+			update: refuse,
+			cancel: refuse,
+			pause: refuse,
+			resume: refuse,
 		},
 	};
 	return { api, calls };

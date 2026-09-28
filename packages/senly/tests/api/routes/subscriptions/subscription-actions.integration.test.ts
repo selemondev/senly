@@ -1,0 +1,529 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, CodedError, EndpointError } from "@senly/errors";
+import {
+	CollectionMethod,
+	Currency,
+	Price,
+	Product,
+	SubscriptionStatus,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	cancelSubscription,
+	updateSubscription,
+} from "@/core/api/routes/subscriptions/index";
+import { stripPrefix } from "@/core/db/utils";
+import type {
+	SubscriptionCancelResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+type SubscriptionRow = {
+	status: string;
+	cancel_at_period_end: boolean;
+	canceled_at: Date | null;
+	cancel_at: Date | null;
+	ended_at: Date | null;
+	payment_method_id: string | null;
+};
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+	const emittedEvents: Array<{
+		type?: string;
+		data?: { resource?: Record<string, unknown> | null };
+	}> = [];
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: {
+				emit: <T>(value: T) => {
+					emittedEvents.push(value as (typeof emittedEvents)[number]);
+					return value;
+				},
+			},
+			requestId: "subscription-actions-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	const invoke = async <T>(
+		endpoint: unknown,
+		input: {
+			method: "POST" | "PUT";
+			body?: Record<string, unknown>;
+			params?: Record<string, string>;
+		},
+		ctx: PaymentContext = context,
+	): Promise<T> => {
+		// Better Call's concrete endpoint type is erased by the endpoint tree;
+		// direct calls restore only its call shape.
+		const response = (await (endpoint as DirectEndpoint)({
+			...input,
+			context: ctx,
+			request: new Request("https://merchant.example.com", {
+				method: input.method,
+			}),
+			asResponse: true,
+		})) as Response;
+		return (await response.json()) as T;
+	};
+
+	const cancel = <T>(id: string, body: Record<string, unknown>) =>
+		invoke<T>(cancelSubscription(rateLimiters), {
+			method: "POST",
+			params: { id },
+			body,
+		});
+
+	let seq = 0;
+	const seedSubscription = async (
+		options: { trialDays?: number; unitAmount?: number } = {},
+	) => {
+		seq += 1;
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `subscription-${Date.now()}-${seq}@example.com`,
+			first_name: "Achieng",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Plan ${Date.now()}-${seq}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: options.unitAmount ?? 30_000,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+		return kit.internalAdapter.createSubscription({
+			customer_id: customer.id,
+			items: [{ price_id: price.id, quantity: 1 }],
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+			cancel_at_period_end: false,
+			...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
+		});
+	};
+
+	const setRow = async (id: string, fields: Record<string, unknown>) => {
+		const entries = Object.entries(fields);
+		const assignments = entries
+			.map(([column], index) => `"${column}" = $${index + 2}`)
+			.join(", ");
+		await kit.pool.query(
+			`update subscriptions set ${assignments} where id = $1`,
+			[stripPrefix(id), ...entries.map(([, value]) => value)],
+		);
+	};
+
+	const rowOf = async (id: string) => {
+		const { rows } = await kit.pool.query<SubscriptionRow>(
+			"select status, cancel_at_period_end, canceled_at, cancel_at, ended_at, payment_method_id from subscriptions where id = $1",
+			[stripPrefix(id)],
+		);
+		const row = rows[0];
+		if (!row) throw new Error(`subscription ${id} is gone`);
+		return row;
+	};
+
+	const canceledEventCount = async (id: string) => {
+		const { rows } = await kit.pool.query(
+			"select 1 from events where type = 'subscription.canceled' and object_id = $1",
+			[stripPrefix(id)],
+		);
+		return rows.length;
+	};
+
+	describe("period-end cancel", () => {
+		test("refuses a status that no job would ever end", async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, { status: SubscriptionStatus.PAST_DUE });
+			const before = await rowOf(subscription.id);
+
+			const error = await expectApiError(() =>
+				cancel(subscription.id, { cancel_at_period_end: true }),
+			);
+
+			expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+			expect(Number(error.statusCode)).toBe(400);
+			expect(await rowOf(subscription.id)).toEqual(before);
+			expect(await canceledEventCount(subscription.id)).toBe(0);
+		});
+
+		test("the adapter write misses a row that stopped being active", async () => {
+			const subscription = await seedSubscription();
+			const canceledAt = new Date(Date.now() - DAY_MS);
+			await setRow(subscription.id, {
+				status: SubscriptionStatus.CANCELED,
+				canceled_at: canceledAt,
+				ended_at: canceledAt,
+			});
+
+			for (const data of [
+				{ cancel_at_period_end: true, prorate: false },
+				{
+					cancel_at_period_end: false,
+					prorate: false,
+					cancel_at: Math.floor((Date.now() + DAY_MS) / 1000),
+				},
+			]) {
+				expect(
+					await kit.internalAdapter.cancelSubscription(subscription.id, data),
+				).toBeNull();
+			}
+
+			const row = await rowOf(subscription.id);
+			expect(row).toMatchObject({
+				status: SubscriptionStatus.CANCELED,
+				cancel_at_period_end: false,
+				cancel_at: null,
+			});
+			expect(row.canceled_at?.getTime()).toBe(canceledAt.getTime());
+		});
+
+		test("a lost race answers 409 without a second canceled event", async () => {
+			const subscription = await seedSubscription();
+			const canceledAt = new Date(Date.now() - DAY_MS);
+			await setRow(subscription.id, {
+				status: SubscriptionStatus.CANCELED,
+				canceled_at: canceledAt,
+				ended_at: canceledAt,
+			});
+			const staleRead = {
+				...context,
+				internalAdapter: {
+					...kit.internalAdapter,
+					findSubscriptionById: async () => ({
+						...subscription,
+						status: SubscriptionStatus.ACTIVE,
+					}),
+				},
+			} as unknown as PaymentContext;
+
+			const error = await expectApiError(() =>
+				invoke(
+					cancelSubscription(rateLimiters),
+					{
+						method: "POST",
+						params: { id: subscription.id },
+						body: { cancel_at_period_end: true },
+					},
+					staleRead,
+				),
+			);
+
+			expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+			expect(Number(error.statusCode)).toBe(409);
+			expect(await canceledEventCount(subscription.id)).toBe(0);
+			expect((await rowOf(subscription.id)).canceled_at?.getTime()).toBe(
+				canceledAt.getTime(),
+			);
+		});
+	});
+
+	describe("cancel answer", () => {
+		const midPeriod = async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, {
+				current_period_start: new Date(Date.now() - 10 * DAY_MS),
+				current_period_end: new Date(Date.now() + 20 * DAY_MS),
+			});
+			const { rows } = await kit.pool.query<{ id: string; number: string }>(
+				"update invoices set status = 'OPEN', finalized_at = now() where subscription_id = $1 returning id, number",
+				[stripPrefix(subscription.id)],
+			);
+			const invoice = rows[0];
+			if (!invoice) throw new Error("the subscription has no invoice");
+			return { subscription, invoice };
+		};
+
+		test("names the invoice an immediate cancel credited", async () => {
+			const { subscription, invoice } = await midPeriod();
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: true,
+			});
+
+			const { rows: lines } = await kit.pool.query<{ amount: number }>(
+				"select amount from invoice_line_items where invoice_id = $1 and description = 'Cancellation proration credit'",
+				[invoice.id],
+			);
+			expect(lines).toHaveLength(1);
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			expect(answer.proration_credit).toEqual({
+				invoice_id: `in_${invoice.id}`,
+				invoice_number: invoice.number,
+				amount: -(lines[0]?.amount ?? 0),
+				currency: Currency.KES,
+			});
+			expect(answer.proration_credit?.amount).toBeGreaterThan(0);
+
+			const runtime = emittedEvents.findLast(
+				(event) => event.type === "subscription.canceled",
+			);
+			expect(runtime?.data?.resource).toMatchObject({ id: subscription.id });
+			expect(runtime?.data?.resource).not.toHaveProperty("proration_credit");
+			const { rows: stored } = await kit.pool.query<{
+				data: { subscription: Record<string, unknown> };
+			}>(
+				"select data from events where type = 'subscription.canceled' and object_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(stored[0]?.data.subscription).not.toHaveProperty(
+				"proration_credit",
+			);
+		});
+
+		test("carries no credit for a period-end cancel", async () => {
+			const { subscription } = await midPeriod();
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: true,
+				prorate: true,
+			});
+
+			expect(answer.cancel_at_period_end).toBe(true);
+			expect(answer.proration_credit).toBeNull();
+		});
+	});
+
+	describe("keep", () => {
+		const keep = (id: string) =>
+			invoke<SubscriptionResponse>(updateSubscription(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: { cancel_at_period_end: false },
+			});
+
+		const scheduledWithoutMethod = async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, {
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				days_until_due: null,
+				payment_method_id: null,
+				cancel_at_period_end: true,
+				canceled_at: new Date(Date.now() - DAY_MS),
+				cancel_at: new Date(Date.now() + 10 * DAY_MS),
+			});
+			return subscription;
+		};
+
+		test("clears the scheduled cancel on a subscription with no payment method", async () => {
+			const subscription = await scheduledWithoutMethod();
+
+			const answer = await keep(subscription.id);
+
+			expect(answer).toMatchObject({
+				cancel_at_period_end: false,
+				canceled_at: null,
+				cancel_at: null,
+				payment_method_id: null,
+			});
+			expect(await rowOf(subscription.id)).toMatchObject({
+				status: SubscriptionStatus.ACTIVE,
+				cancel_at_period_end: false,
+				canceled_at: null,
+				cancel_at: null,
+				payment_method_id: null,
+			});
+		});
+
+		test("does not copy the customer's default method onto the subscription", async () => {
+			const subscription = await scheduledWithoutMethod();
+			const methodId = randomUUID();
+			await kit.pool.query(
+				"insert into payment_methods (id, customer_id, phone_number, is_default, updated_at) values ($1, $2, '+254700000009', true, now())",
+				[methodId, stripPrefix(subscription.customer_id)],
+			);
+			await kit.pool.query(
+				"update customers set payment_method_id = $1 where id = $2",
+				[methodId, stripPrefix(subscription.customer_id)],
+			);
+
+			await keep(subscription.id);
+
+			expect((await rowOf(subscription.id)).payment_method_id).toBeNull();
+		});
+	});
+
+	describe("update on a canceled subscription", () => {
+		const canceledRow = async () => {
+			const subscription = await seedSubscription();
+			const canceledAt = new Date(Date.now() - DAY_MS);
+			await setRow(subscription.id, {
+				status: SubscriptionStatus.CANCELED,
+				canceled_at: canceledAt,
+				ended_at: canceledAt,
+			});
+			return subscription;
+		};
+
+		test("the adapter refuses with a coded error", async () => {
+			const subscription = await canceledRow();
+
+			const failure = await kit.internalAdapter
+				.updateSubscription(subscription.id, { metadata: { note: "late" } })
+				.then(
+					() => null,
+					(error: unknown) => error,
+				);
+
+			expect(failure).toBeInstanceOf(CodedError);
+			expect((failure as CodedError).code).toBe(
+				"SUBSCRIPTION_ALREADY_CANCELED",
+			);
+		});
+
+		test("the route answers 400 when the row was canceled after it read it", async () => {
+			const subscription = await canceledRow();
+			const staleRead = {
+				...context,
+				internalAdapter: {
+					...kit.internalAdapter,
+					findSubscriptionById: async () => ({
+						...subscription,
+						status: SubscriptionStatus.ACTIVE,
+					}),
+				},
+			} as unknown as PaymentContext;
+
+			const error = await expectApiError(() =>
+				invoke(
+					updateSubscription(rateLimiters),
+					{
+						method: "PUT",
+						params: { id: subscription.id },
+						body: { cancel_at_period_end: false },
+					},
+					staleRead,
+				),
+			);
+
+			expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
+			expect(Number(error.statusCode)).toBe(400);
+		});
+	});
+
+	describe("cancel now", () => {
+		test("credits nothing for a trial, so prorate does not refuse it", async () => {
+			const subscription = await seedSubscription({ trialDays: 14 });
+			expect(subscription.status).toBe(SubscriptionStatus.TRIALING);
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: true,
+			});
+
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			expect(answer.proration_credit).toBeNull();
+			expect((await rowOf(subscription.id)).status).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+		});
+
+		test("the adapter writes no credit line for a trial", async () => {
+			const subscription = await seedSubscription({ trialDays: 14 });
+			const { rows } = await kit.pool.query<{ id: string }>(
+				`insert into invoices (id, number, customer_id, subscription_id, status, subtotal, total, amount_due, collection_method, updated_at)
+				 values ($1, $2, $3, $4, 'OPEN', 90000, 90000, 90000, 'SEND_INVOICE', now()) returning id`,
+				[
+					randomUUID(),
+					`INV-T${Date.now().toString(36).toUpperCase()}`,
+					stripPrefix(subscription.customer_id),
+					stripPrefix(subscription.id),
+				],
+			);
+
+			const answer = await kit.internalAdapter.cancelSubscription(
+				subscription.id,
+				{ cancel_at_period_end: false, prorate: true },
+			);
+
+			expect(answer?.proration_credit).toBeNull();
+			const { rows: lines } = await kit.pool.query(
+				"select 1 from invoice_line_items where invoice_id = $1",
+				[rows[0]?.id],
+			);
+			expect(lines).toEqual([]);
+		});
+
+		test("cancels an incomplete subscription", async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, { status: SubscriptionStatus.INCOMPLETE });
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: false,
+			});
+
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			const row = await rowOf(subscription.id);
+			expect(row.status).toBe(SubscriptionStatus.CANCELED);
+			expect(row.ended_at).toBeInstanceOf(Date);
+			expect(await canceledEventCount(subscription.id)).toBe(1);
+		});
+	});
+});
