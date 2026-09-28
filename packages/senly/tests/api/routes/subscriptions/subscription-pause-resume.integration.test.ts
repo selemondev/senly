@@ -10,7 +10,10 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { pauseSubscription } from "@/core/api/routes/subscriptions/index";
+import {
+	pauseSubscription,
+	resumeSubscription,
+} from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -29,6 +32,8 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
@@ -354,6 +359,145 @@ describe.skipIf(skip !== null)(
 				expect(await subscriptionStatus(subscription.id)).toBe(
 					SubscriptionStatus.ACTIVE,
 				);
+			});
+		});
+
+		describe("resume before the period ends", () => {
+			// Paused ten days into a thirty-day period, with the cycle invoice in
+			// `cycleStatus`.
+			const pausedMidPeriod = async (cycleStatus: string) => {
+				const { subscription, invoiceId } = await seedBilledSubscription();
+				const periodStart = new Date(Date.now() - 10 * DAY_MS);
+				await kit.pool.query(
+					"update subscriptions set status = 'PAUSED', paused_at = now(), current_period_start = $2, current_period_end = $3 where id = $1",
+					[
+						stripPrefix(subscription.id),
+						periodStart,
+						new Date(Date.now() + 20 * DAY_MS),
+					],
+				);
+				await kit.pool.query(
+					"update payment_intents set status = 'CANCELED', canceled_at = now() where invoice_id = $1 and status <> 'CANCELED'",
+					[invoiceId],
+				);
+				const now = new Date();
+				await kit.pool.query(
+					`update invoices set period_start = $2, status = $3, voided_at = $4,
+					 marked_uncollectible_at = $5, paid_at = $6,
+					 amount_paid = case when $6::timestamptz is null then 0 else total end,
+					 amount_due = case when $6::timestamptz is null then total else 0 end
+					 where id = $1`,
+					[
+						invoiceId,
+						periodStart,
+						cycleStatus,
+						cycleStatus === "VOID" ? now : null,
+						cycleStatus === "UNCOLLECTIBLE" ? now : null,
+						cycleStatus === "PAID" ? now : null,
+					],
+				);
+				return subscription;
+			};
+
+			const resume = (id: string, body: Record<string, unknown>) =>
+				invoke(resumeSubscription(rateLimiters), { params: { id }, body });
+
+			const pendingProration = async (id: string) => {
+				const { rows } = await kit.pool.query<{
+					pending_proration_adjustment: number;
+				}>(
+					"select pending_proration_adjustment from subscriptions where id = $1",
+					[stripPrefix(id)],
+				);
+				return Number(rows[0]?.pending_proration_adjustment ?? 0);
+			};
+
+			test("adds nothing when the period's invoice is already issued", async () => {
+				for (const cycleStatus of ["OPEN", "PAID"]) {
+					const subscription = await pausedMidPeriod(cycleStatus);
+
+					const answer = await resume(subscription.id, {
+						proration_behavior: "CREATE_PRORATIONS",
+					});
+
+					expect(answer.status).toBe(200);
+					expect(await pendingProration(subscription.id)).toBe(0);
+				}
+			});
+
+			test("adds the rest of the period when the period's invoice was voided", async () => {
+				const subscription = await pausedMidPeriod("VOID");
+
+				await resume(subscription.id, {
+					proration_behavior: "CREATE_PRORATIONS",
+				});
+
+				// Two thirds of 30,000, give or take the seconds the test takes.
+				expect(await pendingProration(subscription.id)).toBeGreaterThan(19_900);
+				expect(await pendingProration(subscription.id)).toBeLessThanOrEqual(
+					20_000,
+				);
+			});
+
+			const pauseAgain = (id: string) =>
+				kit.pool.query(
+					"update subscriptions set status = 'PAUSED', paused_at = now() where id = $1",
+					[stripPrefix(id)],
+				);
+
+			test("a second resume in the period invoices the rest only once", async () => {
+				const subscription = await pausedMidPeriod("VOID");
+
+				await resume(subscription.id, { proration_behavior: "ALWAYS_INVOICE" });
+				await pauseAgain(subscription.id);
+				await resume(subscription.id, { proration_behavior: "ALWAYS_INVOICE" });
+
+				const { rows } = await kit.pool.query(
+					"select 1 from invoices where subscription_id = $1 and description = 'Proration adjustment on resume'",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows).toHaveLength(1);
+			});
+
+			test("a second resume in the period adds the rest only once", async () => {
+				const subscription = await pausedMidPeriod("VOID");
+
+				const first = await resume(subscription.id, {
+					proration_behavior: "CREATE_PRORATIONS",
+				});
+				const once = await pendingProration(subscription.id);
+				// A caller replacing the metadata must not re-open the period.
+				await kit.pool.query(
+					'update subscriptions set metadata = \'{"plan":"gold"}\' where id = $1',
+					[stripPrefix(subscription.id)],
+				);
+				await pauseAgain(subscription.id);
+				await resume(subscription.id, {
+					proration_behavior: "CREATE_PRORATIONS",
+				});
+
+				expect(once).toBeGreaterThan(19_900);
+				expect(await pendingProration(subscription.id)).toBe(once);
+				expect(first.body).not.toHaveProperty("resume_prorated_period_end");
+				expect(JSON.stringify(first.body.metadata ?? {})).not.toContain(
+					"resume",
+				);
+			});
+
+			test("invoices the rest of the period beside an uncollectible invoice", async () => {
+				const subscription = await pausedMidPeriod("UNCOLLECTIBLE");
+
+				const answer = await resume(subscription.id, {
+					proration_behavior: "ALWAYS_INVOICE",
+				});
+
+				expect(answer.status).toBe(200);
+				const { rows } = await kit.pool.query<{ total: number }>(
+					"select total from invoices where subscription_id = $1 and description = 'Proration adjustment on resume'",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows).toHaveLength(1);
+				expect(Number(rows[0]?.total)).toBeGreaterThan(19_900);
 			});
 		});
 	},
