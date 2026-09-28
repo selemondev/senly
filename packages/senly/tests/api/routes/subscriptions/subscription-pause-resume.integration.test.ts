@@ -1,3 +1,4 @@
+import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -298,6 +299,32 @@ describe.skipIf(skip !== null)(
 					"subscription.paused",
 				);
 				expect(await eventTypes(invoiceId)).not.toContain("invoice.voided");
+			});
+		});
+
+		describe("resume date", () => {
+			test("a resumes_at that is not in the future is refused", async () => {
+				const { subscription } = await seedBilledSubscription();
+
+				for (const resumesAt of [
+					Math.floor(Date.now() / 1000) - 60,
+					Math.floor(Date.now() / 1000),
+				]) {
+					const failure = await pause(subscription.id, {
+						resumes_at: resumesAt,
+					}).then(
+						() => null,
+						(error: unknown) =>
+							error instanceof EndpointError ? error.cause : error,
+					);
+
+					expect(failure).toBeInstanceOf(ApiError);
+					expect((failure as ApiError).errorCode).toBe("RESUMES_AT_IN_PAST");
+					expect(Number((failure as ApiError).statusCode)).toBe(400);
+				}
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.ACTIVE,
+				);
 			});
 		});
 	},
