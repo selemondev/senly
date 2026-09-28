@@ -22,6 +22,7 @@ import {
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
+	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	eventDetailSchema,
@@ -43,6 +44,10 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	subscriptionCancelResultSchema,
+	subscriptionDetailSchema,
+	subscriptionListSchema,
+	subscriptionSummarySchema,
 	transactionDetailSchema,
 	transactionListSchema,
 	webhookDeliveryDetailSchema,
@@ -101,6 +106,14 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	SubscriptionCancelInput,
+	SubscriptionCancelResult,
+	SubscriptionDetail,
+	SubscriptionList,
+	SubscriptionListQueryInput,
+	SubscriptionPauseInput,
+	SubscriptionResumeInput,
+	SubscriptionSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -295,6 +308,35 @@ export type DomainClient = {
 		lineId: string,
 		signal?: AbortSignal,
 	): Promise<InvoiceLineDeleted>;
+	listSubscriptions(
+		query: SubscriptionListQueryInput,
+		signal?: AbortSignal,
+	): Promise<SubscriptionList>;
+	getSubscription(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<SubscriptionDetail>;
+	/** `credit` names the invoice an immediate, prorated cancel credited. */
+	cancelSubscription(
+		id: string,
+		input: SubscriptionCancelInput,
+		signal?: AbortSignal,
+	): Promise<SubscriptionCancelResult>;
+	/** Clears a scheduled cancel. */
+	keepSubscription(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<SubscriptionSummary>;
+	pauseSubscription(
+		id: string,
+		input: SubscriptionPauseInput,
+		signal?: AbortSignal,
+	): Promise<SubscriptionSummary>;
+	resumeSubscription(
+		id: string,
+		input: SubscriptionResumeInput,
+		signal?: AbortSignal,
+	): Promise<SubscriptionSummary>;
 };
 
 export const createDomainClient = (
@@ -400,6 +442,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/invoices/${encodeURIComponent(id)}`;
 	const linePath = (invoiceId: string, lineId: string): string =>
 		`${invoicePath(invoiceId)}/lines/${encodeURIComponent(lineId)}`;
+	const subscriptionPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/subscriptions/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -687,5 +731,46 @@ export const createDomainClient = (
 			request(linePath(invoiceId, lineId), invoiceLineDeletedSchema, signal, {
 				method: "DELETE",
 			}),
+		listSubscriptions: (query, signal) => {
+			const encoded = encodeSubscriptionListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/subscriptions${encoded === "" ? "" : `?${encoded}`}`,
+				subscriptionListSchema,
+				signal,
+			);
+		},
+		getSubscription: (id, signal) =>
+			request(subscriptionPath(id), subscriptionDetailSchema, signal),
+		cancelSubscription: (id, input, signal) =>
+			request(
+				`${subscriptionPath(id)}/cancel`,
+				subscriptionCancelResultSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		keepSubscription: (id, signal) =>
+			request(
+				`${subscriptionPath(id)}/keep`,
+				subscriptionSummarySchema,
+				signal,
+				{
+					method: "POST",
+					body: {},
+				},
+			),
+		pauseSubscription: (id, input, signal) =>
+			request(
+				`${subscriptionPath(id)}/pause`,
+				subscriptionSummarySchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		resumeSubscription: (id, input, signal) =>
+			request(
+				`${subscriptionPath(id)}/resume`,
+				subscriptionSummarySchema,
+				signal,
+				{ method: "POST", body: input },
+			),
 	};
 };
