@@ -29,6 +29,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { WebhookQueue } from "./queue";
 import { hostOf, PAGE_SIZES, webhookEndpointQueryFromSearch } from "./search";
 import type { WebhooksSearch } from "./search";
@@ -74,6 +75,10 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "webhooks",
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	const filterValue =
 		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
@@ -143,7 +148,11 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 				/>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
+					<div
+						ref={rowsRef}
+						className="domain-rows"
+						data-busy={list.isFetching}
+					>
 						<Table className="domain-rows__table">
 							<TableHeader>
 								<TableRow>
