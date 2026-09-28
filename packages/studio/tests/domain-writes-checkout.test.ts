@@ -1,12 +1,34 @@
 /**
- * The checkout session writes. The lane's own edges, pure: the exact body
- * and header create sends, the path alone for expire, and what each refuses
- * before any callable.
+ * The checkout session writes.
+ *
+ * The pure half pins the lane's own edges: the exact body and header create
+ * sends, the path alone for expire, and what each refuses before any
+ * callable. The Docker half runs the app's real `$api` against PostgreSQL
+ * and Redis and checks the rows and events each write leaves behind.
  */
-import { describe, expect, it } from "vitest";
+import { createSenly } from "@senly/core";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import {
+	createTestRedis,
+	redisUnavailableReason,
+} from "@/test-support/redis-harness";
 
 import type { CheckoutSessionSummary } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
+import {
+	readCheckoutSessionDetail,
+	readCheckoutSessionSummary,
+} from "../src/lanes/domain/read";
+import type { DomainContext } from "../src/lanes/domain/read";
 import {
 	createCheckoutSession,
 	expireCheckoutSession,
@@ -197,3 +219,196 @@ describe("checkout session writes", () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+const writeSkip = integrationUnavailableReason() ?? redisUnavailableReason();
+
+describe.skipIf(writeSkip !== null)(
+	"checkout session writes (real PostgreSQL + Redis)",
+	() => {
+		let kit: TestDatabase;
+		let cache: TestRedis;
+		let client: Redis;
+		/**
+		 * The app's own instance, booted as a user's would be: the statuses
+		 * and refusals asserted below are the SDK's, not the lane's.
+		 */
+		let senly: {
+			$context: Promise<DomainContext>;
+			$api: DomainWriteCallables;
+			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
+		};
+		let ctx: DomainContext;
+		let summaryOf: CheckoutSessionSummaryOf;
+		let ada = "";
+		let oneTimePriceId = "";
+		let recurringPriceId = "";
+		let sessionId = "";
+
+		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
+
+		const sessionCount = async () =>
+			(
+				await kit.pool.query<{ count: number }>(
+					"select count(*)::int as count from checkout_sessions where customer_id = $1",
+					[rowId(ada)],
+				)
+			).rows[0]?.count;
+
+		const createBody = (priceId: string, idempotencyKey: string) => ({
+			customerId: ada,
+			lineItems: [{ priceId, quantity: 2 }],
+			successPath: "/checkout/success",
+			cancelPath: "/checkout/cancel",
+			linkBaseUrl: "https://pay.example.co.ke",
+			idempotencyKey,
+		});
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			cache = await createTestRedis();
+			process.env.SENLY_STUDIO = "1";
+			process.env.NODE_ENV = "development";
+			client = new Redis({ host: cache.host, port: cache.port });
+
+			// SAFETY: the instance's public type is `Payment`, which studio
+			// never imports; the suite reaches the members it needs
+			// structurally, as the lane and the connector do.
+			senly = createSenly({
+				appName: "studio-checkout-writes-test",
+				baseURL: "http://127.0.0.1:4983",
+				secret: "studio-checkout-writes-test-secret",
+				database: kit.pool,
+				// SAFETY: bridge ioredis' overloaded signatures onto the
+				// adapter's structural client surface, as the core suites do.
+				redis: ioRedisAdapter({ client: client as never }),
+			} as never) as never;
+
+			ctx = await senly.$context;
+			summaryOf = (id) => readCheckoutSessionSummary(ctx, id, new Date());
+
+			ada = (
+				await kit.internalAdapter.createCustomer({
+					email: "ada@example.com",
+					first_name: "Ada",
+					last_name: "Lovelace",
+				})
+			).id;
+			// SAFETY: the create callables answer the created row, which
+			// carries its public id.
+			const setup = (await senly.$api.products.create({
+				body: { name: "Setup" },
+			})) as { id: string };
+			const growth = (await senly.$api.products.create({
+				body: { name: "Growth" },
+			})) as { id: string };
+			oneTimePriceId = (
+				(await senly.$api.prices.create({
+					body: { product_id: setup.id, type: "ONE_TIME", unit_amount: 1_500 },
+				})) as { id: string }
+			).id;
+			recurringPriceId = (
+				(await senly.$api.prices.create({
+					body: {
+						product_id: growth.id,
+						type: "RECURRING",
+						unit_amount: 2_500,
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					},
+				})) as { id: string }
+			).id;
+		}, 240_000);
+
+		afterAll(async () => {
+			const queues = await senly?.$queues;
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			client?.disconnect();
+			await cache?.teardown();
+			await kit?.teardown();
+		});
+
+		it("creates one payment session per idempotency key, linked under the given base", async () => {
+			const created = await createCheckoutSession(
+				senly.$api,
+				createBody(oneTimePriceId, "k1"),
+				summaryOf,
+			);
+			expect(created).toMatchObject({
+				mode: "PAYMENT",
+				status: "OPEN",
+				amount: 3_000,
+				itemCount: 1,
+				customerName: "Ada Lovelace",
+				pastExpiry: false,
+			});
+			expect(created.linkUrl?.startsWith("https://pay.example.co.ke/")).toBe(
+				true,
+			);
+			sessionId = created.id;
+
+			const replayed = await createCheckoutSession(
+				senly.$api,
+				createBody(oneTimePriceId, "k1"),
+				summaryOf,
+			);
+			expect(replayed.id).toBe(sessionId);
+			expect(await sessionCount()).toBe(1);
+		});
+
+		it("reads the session's priced lines, its created event and no payment intent", async () => {
+			const detail = await readCheckoutSessionDetail(
+				ctx,
+				sessionId,
+				new Date(),
+			);
+			expect(detail.lineItems).toMatchObject([
+				{ productName: "Setup", unitAmount: 1_500, quantity: 2, amount: 3_000 },
+			]);
+			expect(detail.timeline.map((event) => event.type)).toEqual([
+				"checkout_session.created",
+			]);
+			expect(detail.paymentIntent).toBe(null);
+		});
+
+		it("expires an open session once, and refuses the second expire", async () => {
+			const expired = await expireCheckoutSession(
+				senly.$api,
+				sessionId,
+				summaryOf,
+			);
+			expect(expired.status).toBe("EXPIRED");
+			const row = await kit.pool.query<{ status: string }>(
+				"select status from checkout_sessions where id = $1",
+				[rowId(sessionId)],
+			);
+			expect(row.rows[0]?.status).toBe("EXPIRED");
+			const events = await kit.pool.query<{ type: string }>(
+				`select "type" from "events" where "object_id" = $1 order by "created_at"`,
+				[rowId(sessionId)],
+			);
+			expect(events.rows.map((event) => event.type)).toEqual([
+				"checkout_session.created",
+				"checkout_session.expired",
+			]);
+
+			const again = await rejection(
+				expireCheckoutSession(senly.$api, sessionId, summaryOf),
+			);
+			expect(again.code).toBe("checkout_session_not_open");
+		});
+
+		it("refuses a recurring price in payment mode without making a session", async () => {
+			const refused = await rejection(
+				createCheckoutSession(
+					senly.$api,
+					createBody(recurringPriceId, "k2"),
+					summaryOf,
+				),
+			);
+			expect(refused.code).toBe("invalid_input");
+			expect(await sessionCount()).toBe(1);
+		});
+	},
+);
