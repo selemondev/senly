@@ -1,6 +1,6 @@
 /**
- * The checkout session lane's own decisions, pure: which lane code each SDK
- * refusal becomes.
+ * The checkout session lane's own decisions, pure: totals, the past-expiry
+ * edge, one price read a page, and which lane code each SDK refusal becomes.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,167 @@ import {
 	DOMAIN_ERROR_STATUS,
 	toCheckoutSessionDomainError,
 } from "../src/lanes/domain/errors";
+import {
+	readCheckoutSessions,
+	toCheckoutSessionSummary,
+} from "../src/lanes/domain/read";
+import type {
+	CheckoutPrice,
+	DomainContext,
+	SdkCheckoutSession,
+} from "../src/lanes/domain/read";
+
+const CREATED = 1_700_000_000;
+const NOW = new Date((CREATED + 3_600) * 1000);
+const PRICE_A = "price_0199a0a0-0000-7000-8000-00000000000a";
+const PRICE_B = "price_0199a0a0-0000-7000-8000-00000000000b";
+const session: SdkCheckoutSession = {
+	id: "cs_0199a0a0-0000-7000-8000-000000000001",
+	mode: "PAYMENT",
+	customer_id: "cus_0199a0a0-0000-7000-8000-000000000002",
+	customer_email: "ada@example.com",
+	status: "OPEN",
+	url: "https://pay.example.co.ke/checkout/cs_pub_abc",
+	success_url: "/checkout/success",
+	cancel_url: "/checkout/cancel",
+	payment_intent_id: null,
+	subscription_id: null,
+	line_items: [
+		{ id: 1, price_id: PRICE_A, quantity: 2, created_at: CREATED },
+		{ id: 2, price_id: PRICE_B, quantity: 1, created_at: CREATED },
+	],
+	expires_at: CREATED + 7_200,
+	completed_at: null,
+	metadata: {},
+	created_at: CREATED,
+};
+const prices = new Map<string, CheckoutPrice>([
+	[
+		PRICE_A,
+		{
+			productId: "prod_a",
+			productName: "Setup",
+			unitAmount: 1_500,
+			currency: "KES",
+		},
+	],
+	[
+		PRICE_B,
+		{
+			productId: "prod_b",
+			productName: "Onboarding",
+			unitAmount: 4_000,
+			currency: "KES",
+		},
+	],
+]);
+const at = (seconds: number) => new Date(seconds * 1000);
+
+describe("toCheckoutSessionSummary", () => {
+	it("totals unit amount times quantity and turns seconds into ISO strings", () => {
+		expect(
+			toCheckoutSessionSummary(session, "Ada Lovelace", prices, NOW),
+		).toEqual({
+			id: session.id,
+			customerId: session.customer_id,
+			customerName: "Ada Lovelace",
+			customerEmail: "ada@example.com",
+			mode: "PAYMENT",
+			status: "OPEN",
+			pastExpiry: false,
+			amount: 7_000,
+			currency: "KES",
+			itemCount: 2,
+			linkUrl: "https://pay.example.co.ke/checkout/cs_pub_abc",
+			paymentIntentId: null,
+			subscriptionId: null,
+			expiresAt: "2023-11-15T00:13:20.000Z",
+			completedAt: null,
+			createdAt: "2023-11-14T22:13:20.000Z",
+		});
+	});
+
+	it("marks an open session past its expiry by the lane's clock, and never a closed one", () => {
+		expect(
+			toCheckoutSessionSummary(session, null, prices, at(CREATED + 7_200))
+				.pastExpiry,
+		).toBe(false);
+		expect(
+			toCheckoutSessionSummary(session, null, prices, at(CREATED + 7_201))
+				.pastExpiry,
+		).toBe(true);
+		for (const status of ["EXPIRED", "COMPLETE"]) {
+			expect(
+				toCheckoutSessionSummary(
+					{ ...session, status },
+					null,
+					prices,
+					at(CREATED + 7_201),
+				).pastExpiry,
+				status,
+			).toBe(false);
+		}
+	});
+});
+
+describe("readCheckoutSessions", () => {
+	it("reads each distinct price once for the page, archived or not", async () => {
+		const priceReads: unknown[] = [];
+		const priceRow = (id: string, amount: number) => ({
+			id,
+			product_id: "0199a0a0-0000-7000-8000-00000000000c",
+			unit_amount: amount,
+			currency: "KES",
+			type: "ONE_TIME",
+			model: "FLAT",
+			billing_interval: null,
+			billing_interval_count: null,
+			active: false,
+			archived_at: new Date(),
+			created_at: new Date(),
+		});
+		// SAFETY: readCheckoutSessions reaches only these members.
+		const ctx = {
+			adapter: {
+				findMany: async (query: {
+					model: string;
+					where: Array<{ value: unknown }>;
+				}) => {
+					if (query.model !== "prices")
+						return [
+							{ id: "0199a0a0-0000-7000-8000-00000000000c", name: "Setup" },
+						];
+					priceReads.push(query.where[0]?.value);
+					return [
+						priceRow(PRICE_A.slice(6), 1_500),
+						priceRow(PRICE_B.slice(6), 4_000),
+					];
+				},
+			},
+			internalAdapter: {
+				listCheckoutSessions: async () => ({
+					data: [
+						session,
+						{
+							...session,
+							id: "cs_0199a0a0-0000-7000-8000-000000000003",
+							line_items: [session.line_items[0]],
+						},
+					],
+					has_more: true,
+				}),
+				findCustomersByIds: async () => [],
+			},
+		} as unknown as DomainContext;
+		const page = await readCheckoutSessions(ctx, { limit: 2 }, NOW);
+		expect(priceReads).toEqual([[PRICE_A.slice(6), PRICE_B.slice(6)]]);
+		expect(page.data.map((row) => [row.amount, row.itemCount])).toEqual([
+			[7_000, 2],
+			[3_000, 1],
+		]);
+		expect(page.hasMore).toBe(true);
+	});
+});
 
 /** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
