@@ -34,7 +34,7 @@ import {
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate } from "../../lib/domain-format";
 import { useDomainOverview, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -361,11 +361,7 @@ export const ProductsListPage = (): ReactElement => {
 
 					<div className="domain-pager">
 						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: !filtered && total !== undefined
-									? `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)} of ${COUNT.format(total)}`
-									: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
+							{showingLabel(pager, filtered ? undefined : total)}
 						</span>
 
 						<div className="domain-pager__controls">
