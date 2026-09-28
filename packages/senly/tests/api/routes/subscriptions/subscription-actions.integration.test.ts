@@ -509,5 +509,21 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			);
 			expect(lines).toEqual([]);
 		});
+
+		test("cancels an incomplete subscription", async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, { status: SubscriptionStatus.INCOMPLETE });
+
+			const answer = await cancel<SubscriptionCancelResponse>(subscription.id, {
+				cancel_at_period_end: false,
+				prorate: false,
+			});
+
+			expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+			const row = await rowOf(subscription.id);
+			expect(row.status).toBe(SubscriptionStatus.CANCELED);
+			expect(row.ended_at).toBeInstanceOf(Date);
+			expect(await canceledEventCount(subscription.id)).toBe(1);
+		});
 	});
 });

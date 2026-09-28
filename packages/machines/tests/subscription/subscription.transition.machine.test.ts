@@ -24,6 +24,12 @@ describe("transitionSubscription", () => {
 		).toBe(SubscriptionStatus.INCOMPLETE);
 	});
 
+	it("cancels an incomplete subscription", () => {
+		expect(
+			transitionSubscription(SubscriptionStatus.INCOMPLETE, { type: "CANCEL" }),
+		).toBe(SubscriptionStatus.CANCELED);
+	});
+
 	it("throws the mapped error code for an invalid transition", () => {
 		try {
 			transitionSubscription(SubscriptionStatus.CANCELED, { type: "CANCEL" });
