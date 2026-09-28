@@ -137,3 +137,17 @@ describe("phase 5 invoices wiring", () => {
 		});
 	});
 });
+
+describe("phase 5 subscriptions wiring", () => {
+	it("makes the Subscriptions item a live link", () => {
+		const subscriptions = itemById("subscriptions");
+		expect(subscriptions.to).toBe("/subscriptions");
+		expect(subscriptions.phase).toBeUndefined();
+		expect(routableNavItems()).toContain(subscriptions);
+	});
+
+	it("lights the Subscriptions row while a subscription is open", () => {
+		expect(activeNavTo("/subscriptions")).toBe("/subscriptions");
+		expect(activeNavTo("/subscriptions/sub_40050000")).toBe("/subscriptions");
+	});
+});

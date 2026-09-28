@@ -13,6 +13,7 @@ import { initialInvoicesSearch } from "../invoices/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
+import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { initialWebhooksSearch } from "../webhooks/search";
 import { initialCustomersSearch } from "./search";
@@ -109,6 +110,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to invoices
+				</Link>
+			);
+		case "unknown_subscription":
+			return (
+				<Link
+					to="/subscriptions"
+					search={initialSubscriptionsSearch}
+					className={LINK_CLASS}
+				>
+					Back to subscriptions
 				</Link>
 			);
 		default:
