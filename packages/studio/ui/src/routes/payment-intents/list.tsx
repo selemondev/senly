@@ -34,6 +34,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { PAGE_SIZES, paymentIntentQueryFromSearch } from "./search";
 import type { PaymentIntentsSearch } from "./search";
 
@@ -54,9 +55,7 @@ const ALL = "__all";
 
 const STATUS_ITEMS: Record<string, string> = {
 	[ALL]: "All statuses",
-	...Object.fromEntries(
-		paymentIntentStatusSchema.options.map((status) => [status, status]),
-	),
+	...PAYMENT_INTENT_STATUS_LABELS,
 };
 
 export const PaymentIntentsListPage = (): ReactElement => {
@@ -85,7 +84,11 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 	// What the view is narrowed by, named in the empty state that it explains.
 	const filters: string[] = [];
-	if (search.status !== undefined) filters.push(`status ${search.status}`);
+	if (search.status !== undefined) {
+		filters.push(
+			`status ${PAYMENT_INTENT_STATUS_LABELS[search.status].toLowerCase()}`,
+		);
+	}
 	if (search.customer !== undefined) {
 		filters.push(`customer ${search.customer}`);
 	}
@@ -96,47 +99,49 @@ export const PaymentIntentsListPage = (): ReactElement => {
 				<h1 className="domain-list__title">Payment intents</h1>
 
 				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								status:
-									value === ALL
-										? undefined
-										: paymentIntentStatusSchema.parse(value),
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by status"
+					<div className="domain-list__group">
+						<Select
+							items={STATUS_ITEMS}
+							value={search.status ?? ALL}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									status:
+										value === ALL
+											? undefined
+											: paymentIntentStatusSchema.parse(value),
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All statuses</SelectItem>
-							{paymentIntentStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{status}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by status"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>All statuses</SelectItem>
+								{paymentIntentStatusSchema.options.map((status) => (
+									<SelectItem key={status} value={status}>
+										{PAYMENT_INTENT_STATUS_LABELS[status]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
@@ -272,7 +277,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 													className="domain-status"
 													data-tone={statusTone(intent.status)}
 												>
-													{intent.status}
+													{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
 												</Badge>
 											</TableCell>
 											<TableCell

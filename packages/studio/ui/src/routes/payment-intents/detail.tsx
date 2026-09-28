@@ -26,9 +26,10 @@ import { usePaymentIntent } from "../../lib/queries";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
 import { IdChip } from "../customers/copy";
+import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
-import { DomainErrorPanel } from "../customers/errors";
+import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
@@ -109,7 +110,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									className="domain-status"
 									data-tone={statusTone(intent.status)}
 								>
-									{intent.status}
+									{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
 								</Badge>
 								<IdChip id={intent.id} label="Copy payment intent id" />
 							</div>

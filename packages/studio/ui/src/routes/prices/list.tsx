@@ -283,42 +283,44 @@ export const PricesListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<Select
-						items={MODEL_ITEMS}
-						value={search.model}
-						onValueChange={(next: unknown) => {
-							const model = Object.keys(MODEL_ITEMS).find(
-								(key): key is PricingModel | "all" => key === next,
-							);
-							setSearch({ model: model ?? "all", ...firstPage });
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by model"
+					<div className="domain-list__group">
+						<Select
+							items={MODEL_ITEMS}
+							value={search.model}
+							onValueChange={(next: unknown) => {
+								const model = Object.keys(MODEL_ITEMS).find(
+									(key): key is PricingModel | "all" => key === next,
+								);
+								setSearch({ model: model ?? "all", ...firstPage });
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(MODEL_ITEMS).map(([model, label]) => (
-								<SelectItem key={model} value={model}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by model"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{Object.entries(MODEL_ITEMS).map(([model, label]) => (
+									<SelectItem key={model} value={model}>
+										{label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
