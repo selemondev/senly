@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, EndpointError } from "@senly/errors";
+import { ApiError, CodedError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -406,6 +406,64 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			await keep(subscription.id);
 
 			expect((await rowOf(subscription.id)).payment_method_id).toBeNull();
+		});
+	});
+
+	describe("update on a canceled subscription", () => {
+		const canceledRow = async () => {
+			const subscription = await seedSubscription();
+			const canceledAt = new Date(Date.now() - DAY_MS);
+			await setRow(subscription.id, {
+				status: SubscriptionStatus.CANCELED,
+				canceled_at: canceledAt,
+				ended_at: canceledAt,
+			});
+			return subscription;
+		};
+
+		test("the adapter refuses with a coded error", async () => {
+			const subscription = await canceledRow();
+
+			const failure = await kit.internalAdapter
+				.updateSubscription(subscription.id, { metadata: { note: "late" } })
+				.then(
+					() => null,
+					(error: unknown) => error,
+				);
+
+			expect(failure).toBeInstanceOf(CodedError);
+			expect((failure as CodedError).code).toBe(
+				"SUBSCRIPTION_ALREADY_CANCELED",
+			);
+		});
+
+		test("the route answers 400 when the row was canceled after it read it", async () => {
+			const subscription = await canceledRow();
+			const staleRead = {
+				...context,
+				internalAdapter: {
+					...kit.internalAdapter,
+					findSubscriptionById: async () => ({
+						...subscription,
+						status: SubscriptionStatus.ACTIVE,
+					}),
+				},
+			} as unknown as PaymentContext;
+
+			const error = await expectApiError(() =>
+				invoke(
+					updateSubscription(rateLimiters),
+					{
+						method: "PUT",
+						params: { id: subscription.id },
+						body: { cancel_at_period_end: false },
+					},
+					staleRead,
+				),
+			);
+
+			expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
+			expect(Number(error.statusCode)).toBe(400);
 		});
 	});
 });
