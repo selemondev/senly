@@ -11,6 +11,7 @@ export const subscriptionMachine = createMachine({
 				TRIAL_START: SubscriptionStatus.TRIALING,
 				PAYMENT_FAILED: SubscriptionStatus.INCOMPLETE,
 				EXPIRE: SubscriptionStatus.INCOMPLETE_EXPIRED,
+				CANCEL: SubscriptionStatus.CANCELED,
 			},
 		},
 		[SubscriptionStatus.INCOMPLETE_EXPIRED]: {
