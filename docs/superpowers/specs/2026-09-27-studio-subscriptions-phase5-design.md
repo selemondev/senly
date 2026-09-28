@@ -315,6 +315,32 @@ Known gaps, not changed here:
 
 ### B. Fixture
 
+Shipped as designed in `apps/studio-fixture/src/seed.ts`:
+
+- `subscription_items`: one row per subscription (uuid family 19), price
+  from `SUBSCRIPTION_ITEM_PRICES` — Starter, Growth, Scale, Support,
+  Support, Usage credits, Scale, Enterprise, Starter, Growth monthly for
+  subs 0–9. Every one is `RECURRING`, `MONTH`, interval 1; `quantity` is
+  `metadata.seats` (`1 + i % 4`); `meter_id` is null because no seeded
+  price is `METERED`. `created_at`/`updated_at` match the subscription's.
+- `subscription_seats`: subs 0–2 have every seat `ASSIGNED` (1, 2 and 3
+  rows, uuid family 20), `external_seat_id` `user_<i>_<n>`, `assigned_at`
+  one day apart from the subscription's creation.
+- `invoice_line_items.subscription_item_id` points at the item when the
+  line bills the item's price and quantity on that subscription's invoice,
+  as the SDK writes item lines: 6 lines, on INV-1001, 1002, 1003, 1005,
+  1009 and 1010. INV-1004 (Hardware Reader) and INV-1007 (Onboarding
+  Workshop) bill one-time prices; INV-1006 (Usage ×1,500 against 2) and
+  INV-1008 (Enterprise ×1 against 4) differ in quantity; they and the
+  second lines on INV-1008 and INV-1009 stay unlinked.
+- Both tables join `SEEDED_TABLES` after `subscriptions`; the seed prints
+  10 items and 6 seats and the README counts match.
+- `packages/studio/tests/fixture-subscription-items.test.ts` runs the seed
+  and checks the counts, one monthly recurring item per subscription sized
+  to its seats, assigned seats never above quantity, and that every linked
+  line points at its own subscription's item at the item's price and
+  quantity.
+
 ### C. Server lane
 
 ### D. Pages
