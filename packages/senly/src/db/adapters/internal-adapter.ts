@@ -4444,6 +4444,10 @@ export const createInternalAdapter = (
 								throw new Error(`Customer ${updated.customer_id} not found`);
 							}
 
+							// The proration covers the rest of the period from this change. Starting
+							// it at the period start would collide with the cycle invoice on
+							// invoices_subscription_period_idx.
+							const changedAt = new Date();
 							const invoiceTimestamps = createTimestampPair();
 							const invoice = await create("invoices", {
 								number: generateInvoiceNumber(),
@@ -4457,7 +4461,7 @@ export const createInternalAdapter = (
 								total: prorationAmount,
 								amount_paid: 0,
 								amount_due: prorationAmount,
-								period_start: current.current_period_start,
+								period_start: changedAt,
 								period_end: current.current_period_end,
 								due_date:
 									effectiveCollectionMethod === CollectionMethod.SEND_INVOICE &&
@@ -4494,7 +4498,7 @@ export const createInternalAdapter = (
 								amount: prorationAmount,
 								discount_amount: 0,
 								tax_amount: 0,
-								period_start: current.current_period_start,
+								period_start: changedAt,
 								period_end: current.current_period_end,
 								metadata: {
 									proration_behavior: data.proration_behavior,
