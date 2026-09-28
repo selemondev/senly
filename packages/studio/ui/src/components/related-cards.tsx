@@ -22,6 +22,7 @@ import {
 	shortId,
 	statusTone,
 } from "../lib/domain-format";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../routes/payment-intents/format";
 
 /**
  * A detail page's payment intents. `record` names what the page shows
@@ -74,7 +75,7 @@ export const PaymentIntentsCard = ({
 									className="domain-status"
 									data-tone={statusTone(intent.status)}
 								>
-									{intent.status}
+									{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
 								</Badge>
 							</TableCell>
 							<TableCell className="domain-cell--amount">
