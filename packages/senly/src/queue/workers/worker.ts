@@ -1,4 +1,4 @@
-import { createProviderError } from "@senly/errors";
+import { ApiError, createProviderError } from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -16,14 +16,16 @@ import {
 	LedgerDirection,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProrationBehavior,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
 
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -38,6 +40,11 @@ import { queueAfterTransactionHook } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type { VoidedInvoice } from "@/core/invoices/void-invoice";
+import {
+	runVoidedInvoiceEffects,
+	voidSubscriptionInvoicesInTransaction,
+} from "@/core/invoices/void-invoice";
 import {
 	captureTaxPortion,
 	getVatBasis,
@@ -76,6 +83,11 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import {
+	requeueHeldCollection,
+	resumeSubscriptionInTransaction,
+	startRestartedPeriod,
+} from "@/core/subscriptions/resume";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -98,6 +110,7 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
 	scheduleSubscriptionRenewal,
@@ -331,6 +344,18 @@ const requireCustomer = async (
 	}
 
 	return customer;
+};
+
+// Collection is suspended while the invoice's subscription is PAUSED: the job
+// completes without work, and resuming re-queues what was held.
+const isCollectionSuspended = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string | null,
+) => {
+	if (!subscriptionId) return false;
+	const subscription =
+		await internalAdapter.findSubscriptionById(subscriptionId);
+	return subscription?.status === SubscriptionStatus.PAUSED;
 };
 
 export const handlePaymentInitiation = async (
@@ -1950,6 +1975,9 @@ export const handleInvoiceFinalize = async (
 	}
 
 	if (invoice.status !== "DRAFT") return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		execute: () => {
@@ -2054,6 +2082,9 @@ export const handleInvoiceAutoCharge = async (
 
 	if (invoice.status !== "OPEN") return;
 	if (invoice.amount_due <= 0) return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
 	if (!customer.phone_number) {
@@ -2716,6 +2747,10 @@ export const handleSubscriptionRenewal = async (
 	if (!subscription) return;
 
 	if (subscription.status !== "ACTIVE") return;
+	// A job queued for a period that has since moved (a resume after period end
+	// starts a new one) belongs to no period any more.
+	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
+	if (subscription.current_period_end !== jobPeriodEnd) return;
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
@@ -2740,7 +2775,10 @@ export const handleSubscriptionRenewal = async (
 		execute: async () => {
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
-				{ expectedStatus: SubscriptionStatus.ACTIVE },
+				{
+					expectedStatus: SubscriptionStatus.ACTIVE,
+					expectedPeriodEnd: jobPeriodEnd,
+				},
 			);
 			if (!period) return null;
 			renewedPeriodEnd = period.current_period_end;
@@ -3101,6 +3139,8 @@ export const handleSubscriptionCancel = async (
 	if (!subscription) return;
 	if (subscription.status === "CANCELED") return;
 
+	const requestId = `job:${job.id}`;
+	let voidedInvoices: VoidedInvoice[] = [];
 	const subscriptionCanceled = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -3116,6 +3156,22 @@ export const handleSubscriptionCancel = async (
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				// An incomplete subscription was never paid for, so ending it
+				// withdraws the invoice and payment it was waiting on.
+				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
+					voidedInvoices = await voidSubscriptionInvoicesInTransaction(
+						internalAdapter,
+						data.subscription_id,
+						{
+							apiVersion,
+							requestId,
+							audit: {
+								actor_type: AuditActor.SYSTEM,
+								...getWorkerAuditMetadata(requestId),
+							},
+						},
+					);
+				}
 				return sub;
 			},
 			event: (sub) =>
@@ -3126,7 +3182,7 @@ export const handleSubscriptionCancel = async (
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
-							request_id: `job:${job.id}`,
+							request_id: requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.SUBSCRIPTION_CANCELED,
 								data.subscription_id,
@@ -3137,7 +3193,37 @@ export const handleSubscriptionCancel = async (
 	);
 
 	const canceledSubscription = subscriptionCanceled.result;
-	if (!canceledSubscription) return;
+	if (!canceledSubscription) {
+		const current = await internalAdapter.findSubscriptionById(
+			data.subscription_id,
+		);
+		// Another writer ended it first; there is nothing left to cancel.
+		if (!current || current.status === SubscriptionStatus.CANCELED) return;
+
+		// The cancel route answers this status with a 400; a retry would only
+		// repeat the refusal.
+		const refusal = new ApiError(
+			`Subscription '${data.subscription_id}' is '${current.status}' and cannot be canceled ${data.cancel_at_period_end ? "at period end" : "now"}`,
+			"INVALID_STATUS_TRANSITION",
+			400,
+		);
+		emitEvent(context, {
+			type: "subscription.cancel_failed",
+			data: buildEventData({
+				domain: "subscription",
+				action: "cancel_failed",
+				outcome: "failed",
+				resource: { id: data.subscription_id },
+				details: {
+					status: current.status,
+					cancelAtPeriodEnd: data.cancel_at_period_end,
+					reason: data.reason,
+				},
+				error: getErrorMeta(refusal),
+			}),
+		});
+		throw new UnrecoverableError(refusal.message);
+	}
 
 	await runWorkerResourceTransitionEffects({
 		context,
@@ -3151,6 +3237,10 @@ export const handleSubscriptionCancel = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	for (const voided of voidedInvoices) {
+		await runVoidedInvoiceEffects(context, voided);
+	}
 
 	// Revoke subscription-scoped benefits only on a terminal cancel (status now
 	// CANCELED); cancel_at_period_end keeps the subscription ACTIVE.
@@ -3228,10 +3318,33 @@ export const handleSubscriptionPause = async (
 	});
 };
 
+/**
+ * Queues a resume for each paused subscription whose `resumes_at` has passed,
+ * at most `limit` per run. The job id carries the resume date, so a later pause
+ * of the same subscription is not deduplicated against this one.
+ */
+export const enqueueDueSubscriptionResumes = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const due = await internalAdapter.findPausedSubscriptionsToResume(new Date());
+	const batch = due.slice(0, limit);
+	for (const subscription of batch) {
+		await enqueueSubscriptionResume(
+			queues,
+			{ subscription_id: subscription.id },
+			{ jobId: `sub-resume-${subscription.id}-${subscription.resumes_at}` },
+		);
+	}
+	return { due: due.length, enqueued: batch.length };
+};
+
 export const handleSubscriptionResume = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
 	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ) => {
@@ -3242,18 +3355,38 @@ export const handleSubscriptionResume = async (
 	);
 	if (!subscription) return;
 	if (subscription.status !== "PAUSED") return;
+	// Resume jobs come from the resume sweep; a pause that moved the date later
+	// since the job was queued wins.
+	if (
+		subscription.resumes_at === null ||
+		subscription.resumes_at > getCurrentUnixTimestamp()
+	) {
+		return;
+	}
 
 	const subscriptionResumed = await atomicStateChange(
 		adapter,
 		internalAdapter,
 		{
 			execute: () =>
-				internalAdapter.resumeSubscription(data.subscription_id, {}),
-			event: (sub) =>
-				sub
+				resumeSubscriptionInTransaction(
+					internalAdapter,
+					data.subscription_id,
+					ProrationBehavior.NONE,
+					{
+						apiVersion,
+						requestId: `job:${job.id}`,
+						audit: {
+							actor_type: AuditActor.SYSTEM,
+							...getWorkerAuditMetadata(`job:${job.id}`),
+						},
+					},
+				),
+			event: (resumed) =>
+				resumed
 					? {
 							type: EventsEnum.SUBSCRIPTION_RESUMED,
-							data: { subscription: sub },
+							data: { subscription: resumed.subscription },
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
@@ -3267,13 +3400,13 @@ export const handleSubscriptionResume = async (
 		},
 	);
 
-	const resumedSubscription = subscriptionResumed.result;
-	if (!resumedSubscription) return;
+	const resumed = subscriptionResumed.result;
+	if (!resumed) return;
 
 	await runWorkerResourceTransitionEffects({
 		context,
 		internalAdapter,
-		change: { result: resumedSubscription, event: subscriptionResumed.event },
+		change: { result: resumed.subscription, event: subscriptionResumed.event },
 		scope: "subscription.resumed",
 		runtimeType: "subscription.resumed",
 		domain: "subscription",
@@ -3282,4 +3415,14 @@ export const handleSubscriptionResume = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	await startRestartedPeriod(context, queues, resumed);
+	if (subscriptionResumed.event) {
+		await requeueHeldCollection(
+			internalAdapter,
+			queues,
+			data.subscription_id,
+			subscriptionResumed.event.id,
+		);
+	}
 };

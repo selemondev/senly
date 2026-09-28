@@ -21,6 +21,7 @@ import type {
 } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
 import {
+	useCustomer,
 	useCustomerList,
 	usePrice,
 	usePriceList,
@@ -385,11 +386,35 @@ export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 	);
 };
 
+/** Where the customer box's value stands in resolving to a customer. */
+export type CustomerLookup = {
+	customer: CustomerSummary | undefined;
+	pending: boolean;
+};
+
+/**
+ * What the customer box shows for `id`: the name a search result or a pick
+ * gave it, else the looked-up customer's, named as the lists name it. Blank
+ * while that lookup runs, so a reload does not flash the id the name is
+ * about to replace; the id itself when the lookup finds nobody, as the list
+ * keeps filtering on it. `lookup` is null for an id that is not the value.
+ */
+export const customerSelectLabel = (
+	id: string,
+	known: string | undefined,
+	lookup: CustomerLookup | null,
+): string => {
+	if (known !== undefined) return known;
+	if (lookup === null) return id;
+	if (lookup.customer !== undefined) return customerName(lookup.customer);
+	return lookup.pending ? "" : id;
+};
+
 /**
  * One customer, searched by name, email or phone: the invoice sheet's
- * customer and the invoices list's filter. A pick keeps its name after the
- * search moves on; an id that arrived in the URL shows as the id until the
- * reader picks again.
+ * customer and the invoice and subscription lists' filter. A pick keeps its
+ * name after the search moves on; an id that arrived in the URL is looked up
+ * for its name.
  */
 export const CustomerSelect = ({
 	name,
@@ -424,6 +449,12 @@ export const CustomerSelect = ({
 	const options = results.data?.data.map(customerOption) ?? [];
 	const byId = new Map(options.map((option) => [option.id, option]));
 	const searchSettled = !results.isFetching && results.data !== undefined;
+	const knownLabel = (id: string): string | undefined =>
+		byId.get(id)?.label ?? labels[id];
+	// Gated on picks only, not the search results, so typing a new search
+	// does not toggle the lookup on and off.
+	const unpicked = value !== null && labels[value] === undefined;
+	const lookup = useCustomer(client, value ?? "", unpicked);
 
 	return (
 		<div
@@ -446,8 +477,20 @@ export const CustomerSelect = ({
 				value={value}
 				disabled={disabled}
 				filter={null}
+				// Base UI re-fills the input from this whenever `items` changes
+				// identity, which it does every render, so a lookup that lands
+				// later still reaches the box.
 				itemToStringLabel={(id: string) =>
-					byId.get(id)?.label ?? labels[id] ?? id
+					customerSelectLabel(
+						id,
+						knownLabel(id),
+						id === value
+							? {
+									customer: lookup.data?.customer,
+									pending: lookup.isPending,
+								}
+							: null,
+					)
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
 				onInputValueChange={(next: string, details: { reason: string }) =>
