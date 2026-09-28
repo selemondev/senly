@@ -20,7 +20,7 @@
 	);
 }
 
-:where(.senly-switch:hover:not(:disabled, [data-checked])) {
+:where(.senly-switch:hover:not(:disabled, [data-disabled], [data-checked])) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 }
 
@@ -40,8 +40,9 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-switch:disabled) {
+/* Disabled: opacity only, never a fill change. Base UI renders a <span> and
+ * marks it `data-disabled`, so `:disabled` alone never matches. */
+:where(.senly-switch:disabled, .senly-switch[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 }
