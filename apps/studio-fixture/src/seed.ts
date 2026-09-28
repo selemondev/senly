@@ -65,6 +65,8 @@ const DISCOUNT = 15;
 const DISCOUNT_REDEMPTION = 16;
 const DISCOUNT_PRODUCT = 17;
 const INVOICE_LINE = 18;
+const SUBSCRIPTION_ITEM = 19;
+const SUBSCRIPTION_SEAT = 20;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -78,6 +80,8 @@ const SEEDED_TABLES = [
 	"discounts",
 	"discount_products",
 	"subscriptions",
+	"subscription_items",
+	"subscription_seats",
 	"payment_intents",
 	"invoices",
 	"invoice_line_items",
@@ -860,6 +864,40 @@ const seedDiscountRedemptions = async () => {
 	);
 };
 
+/** `PRICE_SPECS` indexes the subscription items and invoice lines bill. */
+const STARTER_MONTHLY = 0;
+const GROWTH_MONTHLY = 2;
+const SCALE_MONTHLY = 4;
+const READER_PRICE = 5;
+const SUPPORT_MONTHLY = 6;
+const USAGE_CREDITS = 7;
+const WORKSHOP_PRICE = 9;
+const ENTERPRISE_MONTHLY = 11;
+
+/**
+ * Each subscription's one item price, indexed like `SUBSCRIPTION_STATUSES`.
+ * Subs 3 and 6 bill one-time products on their invoices, but an item needs a
+ * recurring price, so they carry Support and Scale monthly instead.
+ */
+const SUBSCRIPTION_ITEM_PRICES = [
+	STARTER_MONTHLY,
+	GROWTH_MONTHLY,
+	SCALE_MONTHLY,
+	SUPPORT_MONTHLY,
+	SUPPORT_MONTHLY,
+	USAGE_CREDITS,
+	SCALE_MONTHLY,
+	ENTERPRISE_MONTHLY,
+	STARTER_MONTHLY,
+	GROWTH_MONTHLY,
+];
+
+/** A subscription's `metadata.seats`, which is also its item's quantity. */
+const subscriptionSeats = (subscription: number) => 1 + (subscription % 4);
+
+/** Subscriptions whose every seat is assigned; the rest have none. */
+const SEATED_SUBSCRIPTIONS = 3;
+
 const SUBSCRIPTION_STATUSES = [
 	"ACTIVE",
 	"ACTIVE",
@@ -895,6 +933,8 @@ const seedSubscriptions = async () => {
 		"resumes_at",
 	];
 	const rows: unknown[][] = [];
+	const itemRows: unknown[][] = [];
+	const seatRows: unknown[][] = [];
 	for (let i = 0; i < SUBSCRIPTION_STATUSES.length; i += 1) {
 		const status = SUBSCRIPTION_STATUSES[i];
 		const periodStart = EPOCH - (20 - i) * DAY_MS;
@@ -902,6 +942,9 @@ const seedSubscriptions = async () => {
 		const sendInvoice = i % 5 === 4;
 		const canceled = status === "CANCELED";
 		const paused = status === "PAUSED";
+		const seats = subscriptionSeats(i);
+		const createdAt = periodStart - 60 * DAY_MS;
+		const updatedAt = periodStart + 2 * DAY_MS;
 		rows.push([
 			uuidFor(SUBSCRIPTION, i),
 			uuidFor(CUSTOMER, i),
@@ -918,19 +961,71 @@ const seedSubscriptions = async () => {
 			i === 3 ? 45_000 : 0,
 			JSON.stringify({
 				plan: PRODUCT_NAMES[i % PRODUCT_NAMES.length],
-				seats: 1 + (i % 4),
+				seats,
 				dunning: {
 					attempts: i === 3 ? 2 : 0,
 					nextStep: i === 3 ? "retry" : null,
 				},
 			}),
-			iso(periodStart - 60 * DAY_MS),
-			iso(periodStart + 2 * DAY_MS),
+			iso(createdAt),
+			iso(updatedAt),
 			paused ? iso(periodStart + 6 * DAY_MS) : null,
 			paused ? iso(periodEnd + 10 * DAY_MS) : null,
 		]);
+		itemRows.push([
+			uuidFor(SUBSCRIPTION_ITEM, i),
+			uuidFor(SUBSCRIPTION, i),
+			uuidFor(PRICE, SUBSCRIPTION_ITEM_PRICES[i]),
+			seats,
+			JSON.stringify({}),
+			iso(createdAt),
+			iso(updatedAt),
+		]);
+		if (i < SEATED_SUBSCRIPTIONS) {
+			for (let n = 0; n < seats; n += 1) {
+				const assignedAt = iso(createdAt + (n + 1) * DAY_MS);
+				seatRows.push([
+					uuidFor(SUBSCRIPTION_SEAT, seatRows.length),
+					uuidFor(SUBSCRIPTION_ITEM, i),
+					`user_${i}_${n}`,
+					"ASSIGNED",
+					assignedAt,
+					JSON.stringify({}),
+					assignedAt,
+					assignedAt,
+				]);
+			}
+		}
 	}
 	await insertRows("subscriptions", columns, rows);
+	// No seeded price is METERED, so every item's `meter_id` stays null.
+	await insertRows(
+		"subscription_items",
+		[
+			"id",
+			"subscription_id",
+			"price_id",
+			"quantity",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		itemRows,
+	);
+	await insertRows(
+		"subscription_seats",
+		[
+			"id",
+			"subscription_item_id",
+			"external_seat_id",
+			"status",
+			"assigned_at",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		seatRows,
+	);
 };
 
 /** The `payment_intent_status` enum values this fixture exercises. */
@@ -1054,16 +1149,6 @@ const INVOICE_STATUSES = [
 	"UNCOLLECTIBLE",
 	"PAID",
 ];
-
-/** `PRICE_SPECS` indexes the invoice lines bill. */
-const STARTER_MONTHLY = 0;
-const GROWTH_MONTHLY = 2;
-const SCALE_MONTHLY = 4;
-const READER_PRICE = 5;
-const SUPPORT_MONTHLY = 6;
-const USAGE_CREDITS = 7;
-const WORKSHOP_PRICE = 9;
-const ENTERPRISE_MONTHLY = 11;
 
 /** A line billed at a seeded price, or a free-text line with its own amount. */
 type InvoiceLineSpec =
@@ -1248,9 +1333,15 @@ const seedInvoices = async () => {
 			subtotal += line.amount;
 			tax += line.taxAmount;
 			discount += line.discountAmount;
+			// The SDK bills an item's line at the item's own price and quantity.
+			const itemLine =
+				i < SUBSCRIPTION_ITEM_PRICES.length &&
+				line.price === SUBSCRIPTION_ITEM_PRICES[i] &&
+				line.quantity === subscriptionSeats(i);
 			lineRows.push([
 				serialFor(INVOICE_LINE, lineRows.length),
 				uuidFor(INVOICE, i),
+				itemLine ? uuidFor(SUBSCRIPTION_ITEM, i) : null,
 				line.price === null ? null : uuidFor(PRICE, line.price),
 				line.description,
 				line.quantity,
@@ -1313,6 +1404,7 @@ const seedInvoices = async () => {
 		[
 			"id",
 			"invoice_id",
+			"subscription_item_id",
 			"price_id",
 			"description",
 			"quantity",
