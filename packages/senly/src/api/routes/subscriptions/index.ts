@@ -1935,14 +1935,14 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 										resumes_at: {
 											type: "integer",
 											description:
-												"Unix timestamp when the subscription should automatically resume. If omitted, the subscription stays paused until manually resumed.",
+												"Unix timestamp, in the future, when the subscription resumes on its own, without proration. If omitted, the subscription stays paused until manually resumed.",
 										},
 										pause_behavior: {
 											type: "string",
 											enum: ["KEEP_AS_DRAFT", "VOID", "MARK_UNCOLLECTIBLE"],
 											default: "KEEP_AS_DRAFT",
 											description:
-												"What to do with pending draft/open invoices when pausing the subscription.",
+												"KEEP_AS_DRAFT leaves invoices as they are and holds their finalization and collection until the subscription resumes. VOID voids draft and open invoices and cancels their live payment intents. MARK_UNCOLLECTIBLE marks open invoices uncollectible.",
 										},
 									},
 								},
@@ -1980,6 +1980,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_ALREADY_PAUSED",
+										"RESUMES_AT_IN_PAST",
 									]),
 								},
 							},
@@ -2017,6 +2018,17 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 						`No subscription found with id: '${id}'`,
 						"SUBSCRIPTION_NOT_FOUND",
 						404,
+					);
+				}
+
+				if (
+					resumes_at !== undefined &&
+					resumes_at <= Math.floor(Date.now() / 1000)
+				) {
+					throw new ApiError(
+						"resumes_at must be in the future",
+						"RESUMES_AT_IN_PAST",
+						400,
 					);
 				}
 

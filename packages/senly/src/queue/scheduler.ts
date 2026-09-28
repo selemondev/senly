@@ -51,6 +51,21 @@ export const registerScheduledJobs = async (
 		},
 	);
 
+	await queues.subscription.upsertJobScheduler(
+		"subscription-resume-check",
+		{
+			every: 60_000,
+		},
+		{
+			name: "check-resumes",
+			data: { type: "resume_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
 	await queues.invoice.upsertJobScheduler(
 		"invoice-auto-finalize-check",
 		{
@@ -182,6 +197,7 @@ export const removeScheduledJobs = async (
 	await queues.webhook.removeJobScheduler("webhook-reconcile-pending");
 	await queues.subscription.removeJobScheduler("subscription-renewal-check");
 	await queues.subscription.removeJobScheduler("subscription-trial-end-check");
+	await queues.subscription.removeJobScheduler("subscription-resume-check");
 	await queues.subscription.removeJobScheduler("dunning-retry-check");
 	await queues.subscription.removeJobScheduler("benefit-fulfillment-sweep");
 	await queues.invoice.removeJobScheduler("invoice-auto-finalize-check");
