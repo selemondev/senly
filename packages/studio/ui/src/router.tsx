@@ -1,6 +1,9 @@
 import { createRoute, createRouter, redirect } from "@tanstack/react-router";
 
 import { rootRoute } from "./router-root";
+import { CheckoutSessionDetailPage } from "./routes/checkout-sessions/detail";
+import { CheckoutSessionsListPage } from "./routes/checkout-sessions/list";
+import { checkoutSessionsSearchSchema } from "./routes/checkout-sessions/search";
 import { CustomerDetailPage } from "./routes/customers/detail";
 import { CustomersListPage } from "./routes/customers/list";
 import { customersSearchSchema } from "./routes/customers/search";
@@ -208,6 +211,25 @@ const subscriptionDetailRoute = createRoute({
 	component: SubscriptionDetailPage,
 });
 
+const checkoutSessionsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/checkout-sessions",
+});
+
+const checkoutSessionsListRoute = createRoute({
+	getParentRoute: () => checkoutSessionsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		checkoutSessionsSearchSchema.parse(input),
+	component: CheckoutSessionsListPage,
+});
+
+const checkoutSessionDetailRoute = createRoute({
+	getParentRoute: () => checkoutSessionsRoute,
+	path: "$id",
+	component: CheckoutSessionDetailPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -323,6 +345,10 @@ const routeTree = rootRoute.addChildren([
 	subscriptionsRoute.addChildren([
 		subscriptionsListRoute,
 		subscriptionDetailRoute,
+	]),
+	checkoutSessionsRoute.addChildren([
+		checkoutSessionsListRoute,
+		checkoutSessionDetailRoute,
 	]),
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,

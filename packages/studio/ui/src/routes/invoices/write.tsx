@@ -91,7 +91,7 @@ const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
  * customer sheets' `useInvalidFocus` also walks metadata rows, which these
  * forms don't have and its error type requires.
  */
-const focusFirstInvalid = (
+export const focusFirstInvalid = (
 	body: RefObject<HTMLDivElement | null>,
 	order: readonly string[],
 	errors: Readonly<Record<string, string | undefined>>,
@@ -102,7 +102,7 @@ const focusFirstInvalid = (
 };
 
 /** A number box: letters never land, a stray `.` reaches validation. */
-const NumberField = ({
+export const NumberField = ({
 	name,
 	label,
 	value,
