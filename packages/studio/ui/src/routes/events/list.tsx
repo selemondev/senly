@@ -29,7 +29,7 @@ import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate, shortId } from "../../lib/domain-format";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -48,8 +48,6 @@ import type { EventsSearch } from "./search";
 const route = getRouteApi("/events/");
 
 const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
-
 /**
  * The counters count attempts, not delivery rows: one delivery retried five
  * times is five attempts.
@@ -468,11 +466,7 @@ export const EventsListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select

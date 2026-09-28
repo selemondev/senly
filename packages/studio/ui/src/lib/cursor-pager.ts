@@ -11,7 +11,9 @@ import * as z from "zod";
  * Cursor paging has no offset, so the row-range label ("Showing 26–50")
  * takes the page's position from `page`: the 1-based index the pager counts
  * as it steps. The lane never sees it, and it is absent on the first page so
- * a list's own URL stays clean.
+ * a list's own URL stays clean. A cursor without `page` — a hand-edited or
+ * shared URL — has no knowable position, so the label counts the rows on
+ * screen instead of guessing a range, and steps from it stay unnumbered.
  *
  * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
  * the newest page rather than an error boundary.
@@ -44,9 +46,13 @@ export const firstPage: CursorSearch = {
 };
 
 export type CursorPager = {
-	/** 1-based position of the first and last row on screen. */
-	from: number;
-	to: number;
+	/**
+	 * 1-based position of the first and last row on screen, or null when the
+	 * URL carries a cursor but not the page it lands on.
+	 */
+	range: { from: number; to: number } | null;
+	/** Rows on screen. */
+	shown: number;
 	/** The search patch that steps to the newer page, or null at the top. */
 	previous: CursorSearch | null;
 	/** The search patch that steps to the older page, or null at the end. */
@@ -86,30 +92,54 @@ export const cursorPager = (
 	const older = backward || hasMore;
 
 	// A page with nothing newer is the first one, whatever count led here.
-	const index = newer ? (search.page ?? 2) : 1;
-	const offset = (index - 1) * limit;
+	const index = newer ? search.page : 1;
+	const offset = index === undefined ? undefined : (index - 1) * limit;
 
 	return {
-		from: offset + 1,
-		to: offset + rows.length,
+		range:
+			offset === undefined
+				? null
+				: { from: offset + 1, to: offset + rows.length },
+		shown: rows.length,
 		previous: stranded
 			? firstPage
 			: newer && first !== undefined
-				? index > 2
+				? index === undefined || index > 2
 					? {
 							ending_before: first.id,
 							starting_after: undefined,
-							page: index - 1,
+							page: index === undefined ? undefined : index - 1,
 						}
 					: firstPage
 				: null,
+		// Only a full page ends where the next one's numbering begins; a short
+		// head reached by stepping back from an unknown position does not.
 		next:
 			older && last !== undefined
 				? {
 						starting_after: last.id,
 						ending_before: undefined,
-						page: index + 1,
+						page:
+							index === undefined || rows.length < limit
+								? undefined
+								: index + 1,
 					}
 				: null,
 	};
+};
+
+const COUNT = new Intl.NumberFormat();
+
+/**
+ * The pager's row label: the range on screen, or just the row count when the
+ * page's position is unknown. `total` is appended to a known range only.
+ */
+export const showingLabel = (
+	pager: CursorPager,
+	total?: number,
+): string | null => {
+	if (pager.shown === 0) return null;
+	if (pager.range === null) return `Showing ${COUNT.format(pager.shown)}`;
+	const range = `Showing ${COUNT.format(pager.range.from)}–${COUNT.format(pager.range.to)}`;
+	return total === undefined ? range : `${range} of ${COUNT.format(total)}`;
 };
