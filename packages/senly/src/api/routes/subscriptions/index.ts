@@ -39,6 +39,7 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
@@ -467,8 +468,12 @@ const calculateSubscriptionProrationCredit = (
 	subscription: SubscriptionResponse,
 	nowMs: number,
 ): number => {
-	// A trial has not been billed, so ending it now leaves nothing to credit.
-	if (subscription.status === SubscriptionStatus.TRIALING) {
+	// A trial or an incomplete first period was never paid, so ending it now
+	// leaves nothing to credit.
+	if (
+		subscription.status === SubscriptionStatus.TRIALING ||
+		subscription.status === SubscriptionStatus.INCOMPLETE
+	) {
 		return 0;
 	}
 
@@ -1501,9 +1506,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				if (cancel_at_period_end !== undefined) {
 					previousAttributes.cancel_at_period_end =
 						existing.cancel_at_period_end;
+					previousAttributes.canceled_at = existing.canceled_at;
 				}
 				if (cancel_at_period_end === false) {
-					previousAttributes.canceled_at = existing.canceled_at;
 					previousAttributes.cancel_at = existing.cancel_at;
 				}
 				if (
@@ -1734,12 +1739,13 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Subscription changed status while it was being canceled",
+								"Subscription changed status while it was being canceled, or its unpaid invoice has a payment in progress",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_STATUS_TRANSITION",
+										"PAYMENT_IN_PROGRESS",
 									]),
 								},
 							},
@@ -1792,6 +1798,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 				// The credit belongs to this answer, not to the subscription resource
 				// that the event row, audit and runtime event describe.
 				let prorationCredit: SubscriptionProrationCredit | null = null;
+				let voidedInvoices: VoidedInvoice[] = [];
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -1814,6 +1821,23 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 							const { proration_credit, ...subscription } = canceled;
 							prorationCredit = proration_credit;
+
+							// An incomplete subscription was never paid for, so ending it
+							// withdraws the invoice and payment it was waiting on.
+							if (existing.status === SubscriptionStatus.INCOMPLETE) {
+								voidedInvoices = await voidSubscriptionInvoicesInTransaction(
+									ctx.context.internalAdapter,
+									id,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getSubscriptionAuditContext(ctx, ctx.context.version),
+										},
+									},
+								);
+							}
 							return subscription;
 						},
 
@@ -1876,6 +1900,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
+
+				for (const voided of voidedInvoices) {
+					await runVoidedInvoiceEffects(ctx.context, voided);
+				}
 
 				// Only a truly terminal cancel (status now CANCELED) revokes benefits.
 				// `cancel_at_period_end` keeps the subscription ACTIVE, so no revoke.

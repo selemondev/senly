@@ -25,11 +25,14 @@
  *    primary fills use `shadow-raised`; floating surfaces use `shadow-floating`;
  *    `border-strong` is the opaque edge (≥3:1 on muted, raised, card,
  *    popover, background) for an edge that alone identifies a control or
- *    state: the selected tab, and the rest boundary of checkbox, radio,
- *    switch and slider thumb. `input` stays subtle for text-field edges.
+ *    state: the selected tab, and the rest boundary of text fields, selects,
+ *    number fields, date pickers, OTP slots, checkbox, radio, switch and
+ *    slider thumb. `input` stays subtle for controls that also carry a label
+ *    or icon: outline buttons, toggles, calendar, carousel, sidebar trigger.
  *  - States: hover steps the background one level up the ramp, focus is a 2px
  *    `ring` outline offset 2px (≥3:1 on every surface), disabled is opacity
- *    only, selected is `raised` + weight 500.
+ *    only, selected is `raised` + weight 500, and an invalid text field
+ *    doubles its edge in `destructive` (border plus a 1px ring).
  *
  * Components also carry light-value fallbacks, so they still render (in light)
  * without this file — but importing it is what enables the font, theming and
