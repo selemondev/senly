@@ -36,7 +36,7 @@ import type { ReactElement } from "react";
 import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { InvoiceStatus } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate, formatMoney, shortId } from "../../lib/domain-format";
 import { useInvoiceList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -54,8 +54,6 @@ const route = getRouteApi("/invoices/");
 
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
-
-const COUNT = new Intl.NumberFormat();
 
 const HEADERS = [
 	{ label: "Number", amount: false },
@@ -401,11 +399,7 @@ export const InvoicesListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select
