@@ -99,6 +99,7 @@ import type {
 	SubscriptionItemResponse,
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
+	SubscriptionProrationCredit,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionScheduleResponse,
@@ -4145,7 +4146,10 @@ export const createInternalAdapter = (
 					throw new Error("Subscription not found");
 				}
 				if (current.status === "CANCELED" || current.ended_at) {
-					throw new Error("Cannot update a canceled subscription");
+					throw new CodedError(
+						"Cannot update a canceled subscription",
+						"SUBSCRIPTION_ALREADY_CANCELED",
+					);
 				}
 				if (
 					data.collection_method === "SEND_INVOICE" &&
@@ -4178,6 +4182,9 @@ export const createInternalAdapter = (
 					data.payment_method_id ?? current.payment_method_id;
 
 				if (
+					(data.payment_method_id !== undefined ||
+						data.collection_method !== undefined ||
+						data.items !== undefined) &&
 					effectiveCollectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
 					!effectivePaymentMethodId
 				) {
@@ -4305,6 +4312,10 @@ export const createInternalAdapter = (
 						}),
 						...(data.cancel_at_period_end !== undefined && {
 							cancel_at_period_end: data.cancel_at_period_end,
+						}),
+						...(data.cancel_at_period_end === false && {
+							canceled_at: null,
+							cancel_at: null,
 						}),
 						...(data.collection_method !== undefined && {
 							collection_method: data.collection_method as CollectionMethod,
@@ -4558,60 +4569,77 @@ export const createInternalAdapter = (
 						])
 					: [];
 
-			if (!data?.cancel_at_period_end && data?.prorate) {
-				const priceMap = new Map(prices.map((price) => [price.id, price]));
-				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
-				const ratio = calculateRemainingPeriodRatio(
-					current.current_period_start,
-					current.current_period_end,
+			// A trial has not been billed, so ending it now leaves nothing to credit.
+			const requestedCredit =
+				!data?.cancel_at_period_end &&
+				data?.prorate &&
+				current.status !== SubscriptionStatus.TRIALING
+					? Math.round(
+							calculateDbSubscriptionItemsSubtotal(
+								items,
+								new Map(prices.map((price) => [price.id, price])),
+							) *
+								calculateRemainingPeriodRatio(
+									current.current_period_start,
+									current.current_period_end,
+								),
+						)
+					: 0;
+
+			if (requestedCredit > 0) {
+				const pendingInvoices = await findMany(
+					"invoices",
+					[
+						{ field: "subscription_id", value: subscriptionId },
+						{
+							field: "status",
+							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+							operator: "in",
+						},
+					],
+					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 				);
-				const requestedCredit = Math.round(subtotal * ratio);
 
-				if (requestedCredit > 0) {
-					const pendingInvoices = await findMany(
-						"invoices",
-						[
-							{ field: "subscription_id", value: subscriptionId },
-							{
-								field: "status",
-								value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-								operator: "in",
-							},
-						],
-						{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+				const availableCreditSink = pendingInvoices[0]?.amount_due ?? 0;
+
+				if (requestedCredit > availableCreditSink) {
+					throw new CodedError(
+						"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit",
+						"PRORATION_CREDIT_NOT_SUPPORTED",
 					);
-
-					const availableCreditSink = pendingInvoices[0]?.amount_due ?? 0;
-
-					if (requestedCredit > availableCreditSink) {
-						throw new CodedError(
-							"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit",
-							"PRORATION_CREDIT_NOT_SUPPORTED",
-						);
-					}
 				}
 			}
 
 			let result: DbSubscription | null;
 
+			// Only the renewal and trial-end jobs end a subscription scheduled to
+			// cancel, and they handle only ACTIVE and TRIALING rows.
+			const scheduledCancelStatus = {
+				field: "status",
+				value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+				operator: "in" as const,
+			};
+
 			if (data?.cancel_at_period_end) {
 				result = await update(
 					"subscriptions",
-					[{ field: "id", value: subscriptionId }],
+					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
 						canceled_at: new Date(),
 						cancel_at_period_end: true,
 					},
 				);
+				if (!result) return null;
 			} else if (data?.cancel_at) {
 				result = await update(
 					"subscriptions",
-					[{ field: "id", value: subscriptionId }],
+					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
 						canceled_at: new Date(),
 						cancel_at: new Date(data.cancel_at * 1000),
 					},
 				);
+				if (!result) return null;
 			} else {
 				result = await update(
 					"subscriptions",
@@ -4639,81 +4667,80 @@ export const createInternalAdapter = (
 				if (!result) return null;
 			}
 
-			if (!result) throw new Error(`Subscription ${subscriptionId} not found`);
+			let prorationCredit: SubscriptionProrationCredit | null = null;
 
-			if (!data?.cancel_at_period_end && data?.prorate) {
-				const priceMap = new Map(prices.map((price) => [price.id, price]));
-				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
-				const ratio = calculateRemainingPeriodRatio(
-					current.current_period_start,
-					current.current_period_end,
+			if (requestedCredit > 0) {
+				const pendingInvoices = await findMany(
+					"invoices",
+					[
+						{ field: "subscription_id", value: subscriptionId },
+						{
+							field: "status",
+							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+							operator: "in",
+						},
+					],
+					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 				);
-				const requestedCredit = Math.round(subtotal * ratio);
 
-				if (requestedCredit > 0) {
-					const pendingInvoices = await findMany(
-						"invoices",
-						[
-							{ field: "subscription_id", value: subscriptionId },
-							{
-								field: "status",
-								value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-								operator: "in",
-							},
-						],
-						{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+				const pendingInvoice = pendingInvoices[0];
+				let remainingCredit = requestedCredit;
+
+				if (pendingInvoice && pendingInvoice.amount_due > 0) {
+					const appliedCredit = Math.min(
+						requestedCredit,
+						pendingInvoice.amount_due,
 					);
 
-					const pendingInvoice = pendingInvoices[0];
-					let remainingCredit = requestedCredit;
+					await create("invoice_line_items", {
+						invoice_id: pendingInvoice.id,
+						subscription_item_id: null,
+						price_id: null,
+						discount_id: null,
+						description: "Cancellation proration credit",
+						quantity: 1,
+						unit_amount: -appliedCredit,
+						amount: -appliedCredit,
+						discount_amount: 0,
+						tax_amount: 0,
+						period_start: current.current_period_start,
+						period_end: current.current_period_end,
+						metadata: {
+							cancel_proration: true,
+						},
+					});
 
-					if (pendingInvoice && pendingInvoice.amount_due > 0) {
-						const appliedCredit = Math.min(
-							requestedCredit,
-							pendingInvoice.amount_due,
-						);
+					await update(
+						"invoices",
+						[{ field: "id", value: pendingInvoice.id }],
+						{
+							subtotal: pendingInvoice.subtotal - appliedCredit,
+							total: pendingInvoice.total - appliedCredit,
+							amount_due: pendingInvoice.amount_due - appliedCredit,
+						},
+					);
 
-						await create("invoice_line_items", {
-							invoice_id: pendingInvoice.id,
-							subscription_item_id: null,
-							price_id: null,
-							discount_id: null,
-							description: "Cancellation proration credit",
-							quantity: 1,
-							unit_amount: -appliedCredit,
-							amount: -appliedCredit,
-							discount_amount: 0,
-							tax_amount: 0,
-							period_start: current.current_period_start,
-							period_end: current.current_period_end,
-							metadata: {
-								cancel_proration: true,
-							},
-						});
+					remainingCredit -= appliedCredit;
+					prorationCredit = {
+						invoice_id: addPrefix("invoices", pendingInvoice.id),
+						invoice_number: pendingInvoice.number,
+						amount: appliedCredit,
+						currency: pendingInvoice.currency,
+					};
+				}
 
-						await update(
-							"invoices",
-							[{ field: "id", value: pendingInvoice.id }],
-							{
-								subtotal: pendingInvoice.subtotal - appliedCredit,
-								total: pendingInvoice.total - appliedCredit,
-								amount_due: pendingInvoice.amount_due - appliedCredit,
-							},
-						);
-
-						remainingCredit -= appliedCredit;
-					}
-
-					if (remainingCredit > 0) {
-						throw new CodedError(
-							"Failed to apply the full cancellation proration credit",
-							"PRORATION_CREDIT_NOT_SUPPORTED",
-						);
-					}
+				if (remainingCredit > 0) {
+					throw new CodedError(
+						"Failed to apply the full cancellation proration credit",
+						"PRORATION_CREDIT_NOT_SUPPORTED",
+					);
 				}
 			}
 
-			return subscriptionResponse(result, items, prices);
+			return {
+				...subscriptionResponse(result, items, prices),
+				proration_credit: prorationCredit,
+			};
 		},
 
 		pauseSubscription: async (
