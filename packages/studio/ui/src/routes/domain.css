@@ -930,6 +930,23 @@
 }
 
 /*
+ * A dialog's labelled radio group. The label names the group only, so each
+ * radio keeps its own label as its accessible name.
+ */
+.domain-write__choice {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.domain-write__choice-label {
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
+}
+
+/*
  * A right-side sheet, because the form grows downwards. The sheet primitive
  * owns position, padding, animation and z-index; this sets its width and
  * makes the body the one scrollport between the stock header and footer, so
