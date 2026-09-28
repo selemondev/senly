@@ -1,0 +1,320 @@
+# Studio Subscriptions (Phase 5, part 2) — Design
+
+**Status:** Approved (2026-09-27)
+**Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, roadmap row 5)
+**Pattern:** `docs/superpowers/specs/2026-09-26-studio-invoices-phase5-design.md`
+
+## Goal
+
+Subscriptions, read and changed from Studio: a list, a detail with its
+items, seats, invoices, payment intents and timeline, and the status
+actions Cancel, Keep subscription, Pause and Resume.
+
+Reads go through the booted instance's typed `internalAdapter`; writes go
+through `senly.$api.subscriptions.*`, so validation, durable `events` rows,
+audit rows and runtime events fire as they do for an API request.
+
+## Non-goals
+
+- **No create, item edits, discount or payment-method changes.** Studio
+  offers only the four status actions.
+- **No resume date on Pause.** The SDK stores `resumes_at` but nothing acts
+  on it (`findPausedSubscriptionsToResume` has no caller, no resume sweep),
+  so offering it would promise an automatic resume that never happens.
+- **No seat assign or revoke.** Seats are read-only here.
+- **No immediate invoicing on Resume.** `ALWAYS_INVOICE` is never sent; it
+  can charge the customer straight away.
+- **Pause's invoice side effects stay as they are** (no invoice events,
+  linked payment intents untouched). Recorded as a known gap.
+- **audit_logs actor gap stays out of scope** (parent spec § two gaps).
+
+## Rulings
+
+1. **No Pause on a trial.** The SDK machine allows `PAUSE` only from
+   `ACTIVE`; Studio does not offer it on `TRIALING`.
+2. **Cancel at period end only for `ACTIVE` and `TRIALING`.** Only the
+   renewal job (and, after SDK fix 2, the trial-end job) ends a subscription
+   marked this way, and they handle only those statuses. On any other status
+   the subscription would never end. The SDK enforces this (SDK fix 1).
+3. **One module decides the actions.** `routes/subscriptions/actions.ts`
+   exports `subscriptionActionsFor(status, cancelAtPeriodEnd)` returning
+   `{ action, disabledReason }[]`, the shape invoices use.
+4. **Copy never claims money moved.** "Credited to INV-…" appears only when
+   the SDK's cancel answer carries a proration credit.
+
+### Actions per status
+
+| Status                             | `cancelAtPeriodEnd` false            | `cancelAtPeriodEnd` true |
+| ---------------------------------- | ------------------------------------ | ------------------------ |
+| `ACTIVE`                           | Cancel (at period end or now), Pause | Keep subscription, Pause |
+| `TRIALING`                         | Cancel (at period end or now)        | Keep subscription        |
+| `PAUSED`                           | Resume, Cancel now                   | Resume, Cancel now       |
+| `PAST_DUE`, `UNPAID`, `INCOMPLETE` | Cancel now                           | Cancel now               |
+| `CANCELED`, `INCOMPLETE_EXPIRED`   | none                                 | none                     |
+
+Action names: `cancel` (dialog with both modes), `cancel_now` (immediate
+only), `keep`, `pause`, `resume`.
+
+## SDK change (`packages/senly`, `packages/machines`) — PR A
+
+Seven fixes. Each gets a Docker-gated integration test that fails before
+the fix and passes after.
+
+1. **Period-end cancel checks status.** `cancelSubscription`'s
+   `cancel_at_period_end` and `cancel_at` writes
+   (`internal-adapter.ts:4597-4614`) gain a status predicate
+   `status in (ACTIVE, TRIALING)` and return `null` on a miss, which the
+   route turns into 409 `INVALID_STATUS_TRANSITION` like the immediate path.
+   The cancel route refuses `cancel_at_period_end: true` on any other status
+   with 400 `INVALID_STATUS_TRANSITION` before writing.
+2. **Trial end honours `cancel_at_period_end`.** `handleSubscriptionTrialEnd`
+   (`worker.ts:2770`) ends a `TRIALING` subscription marked to cancel at
+   period end (status `CANCELED`, `ended_at`, `subscription.canceled` event,
+   benefits revoked, as the renewal job does at `worker.ts:2642`) instead of
+   activating it, invoicing and charging a period the customer cancelled.
+   The test proves a trial marked to cancel ends when the trial is over and
+   no renewal invoice is created.
+3. **Cancel answers with its credit.** The cancel answer gains
+   `proration_credit: { invoice_id, invoice_number, amount, currency } | null`,
+   set when the immediate-cancel path wrote a
+   "Cancellation proration credit" line. The adapter returns it; the response
+   schema documents it; `null` for period-end cancels and zero credits.
+4. **Keep works.** An update with `cancel_at_period_end: false` also clears
+   `canceled_at` and `cancel_at`. An update that sets none of
+   `payment_method_id`, `collection_method` or `items` neither resolves nor
+   requires a payment method (today it fails `PAYMENT_METHOD_REQUIRED` on a
+   `CHARGE_AUTOMATICALLY` subscription with no method and otherwise copies the
+   customer's default method onto the row).
+5. **Update on a canceled subscription is a coded error.**
+   `updateSubscription`'s in-transaction check (`internal-adapter.ts:4147`)
+   throws `CodedError` `SUBSCRIPTION_ALREADY_CANCELED`, which the update
+   route maps to 400 instead of a 500.
+6. **A trial cancelled now credits nothing.** The route check
+   (`ensureCancellationProrationCreditSupported`) and the adapter compute a
+   zero credit for a `TRIALING` subscription, so "Cancel now" on a trial
+   with `prorate: true` succeeds instead of failing
+   `PRORATION_CREDIT_NOT_SUPPORTED`.
+7. **An incomplete subscription can be cancelled.** The machine gains
+   `INCOMPLETE → CANCEL → CANCELED`; the adapter CAS already lists
+   `INCOMPLETE`.
+
+## Wire contract — PR C
+
+`packages/studio/src/lanes/domain/contract.ts` extends as invoices did.
+
+Ops: `subscriptions.list`, `subscriptions.get`, `subscriptions.cancel`,
+`subscriptions.keep`, `subscriptions.pause`, `subscriptions.resume`.
+
+Routes under `/api/studio/domain`:
+
+- `GET /subscriptions`
+- `GET /subscriptions/:id`
+- `POST /subscriptions/:id/cancel`, body `{ atPeriodEnd: boolean, prorate: boolean }`
+- `POST /subscriptions/:id/keep`, body `{}`
+- `POST /subscriptions/:id/pause`, body `{ invoices: "draft" | "void" | "uncollectible" }`
+- `POST /subscriptions/:id/resume`, body `{ billRestOfPeriod: boolean }`
+
+SDK mapping:
+
+- cancel → `subscriptions.cancel` with `{ cancel_at_period_end: atPeriodEnd, prorate: atPeriodEnd ? false : prorate }`.
+- keep → `subscriptions.update` with `{ cancel_at_period_end: false }`.
+- pause → `subscriptions.pause` with `pause_behavior` `KEEP_AS_DRAFT` / `VOID` / `MARK_UNCOLLECTIBLE`; never `resumes_at`.
+- resume → `subscriptions.resume` with `{ proration_behavior: "CREATE_PRORATIONS" }` when `billRestOfPeriod`, else `{}`; never `ALWAYS_INVOICE`.
+
+Shapes:
+
+- **`SubscriptionSummary`** (list row and write answer): `id`,
+  `customerId`, `customerName` (customer row, the customers list's rule),
+  `status`, `plan` (first item: `productName`, `unitAmount`, `currency`,
+  `interval`, `intervalCount`; `null` without items), `collectionMethod`,
+  `cancelAtPeriodEnd`, `canceledAt`, `currentPeriodStart`,
+  `currentPeriodEnd`, `trialEnd`, `createdAt`.
+- **`SubscriptionFull`**: summary plus `trialStart`, `endedAt`, `pausedAt`,
+  `resumesAt`, `daysUntilDue`.
+- **`SubscriptionDetail`**: `{ subscription, items, invoices, paymentIntents, timeline }`.
+  - `items[]`: `id`, `priceId`, `productId`, `productName`, `unitAmount`,
+    `currency`, `interval`, `intervalCount`, `quantity`, `seats`
+    `{ assigned: number, list: SeatSummary[] }` (assigned seats, first
+    `DETAIL_RELATED_LIMIT`).
+  - `invoices`: `InvoiceSummary[]` from `listInvoices` by `subscription_id`,
+    first `DETAIL_RELATED_LIMIT`, newest first.
+  - `paymentIntents`: `findPaymentIntentsBySubscription`, sorted newest first.
+  - `timeline`: `listEvents` for `object_type: "subscription"`.
+- **Cancel answer**: `{ subscription: SubscriptionSummary, credit: { invoiceId, invoiceNumber, amount, currency } | null }`.
+  Keep, pause and resume answer `SubscriptionSummary`.
+- **List:** `{ data, hasMore }`, limit default 25, max 100, mutually
+  exclusive cursors, newest first. Filters: `status`, `customer` (the
+  adapter's only two).
+- **Units:** unix seconds become ISO strings; money stays minor units.
+- **Writes:** journaled one line per rpc and refused in read-only mode.
+
+## Error handling
+
+New lane codes:
+
+| Code                             | HTTP | From SDK                                                                                                         |
+| -------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------- |
+| `unknown_subscription`           | 404  | `SUBSCRIPTION_NOT_FOUND`, malformed `sub_` ids                                                                   |
+| `subscription_status_changed`    | 409  | `INVALID_STATUS_TRANSITION`, `SUBSCRIPTION_ALREADY_PAUSED`, `SUBSCRIPTION_NOT_PAUSED`, `SUBSCRIPTION_NOT_ACTIVE` |
+| `subscription_already_canceled`  | 409  | `SUBSCRIPTION_ALREADY_CANCELED`                                                                                  |
+| `proration_credit_not_supported` | 400  | `PRORATION_CREDIT_NOT_SUPPORTED`                                                                                 |
+
+`subscription_status_changed` and `subscription_already_canceled` are stale
+writes: the UI reloads the detail as invoices do. The credit error's copy
+ends "Untick the credit and try again." `lib/domain-errors.ts` gains an
+entry per code; `DomainErrorPanel`'s back-link switch gains `/subscriptions`.
+
+## Surfaces (`packages/studio/ui`) — PR D
+
+### List (`/subscriptions`)
+
+Columns: customer (link), plan (product and price), status badge, current
+period end, and a "Cancels at period end" note when set. Filters: status
+and customer, kept in the URL with self-healing search params that fall
+back to defaults on invalid hand-edited values. Page sizes 25, 50, 100 and
+the loading skeleton are copied from invoices. The row links to the detail.
+
+### Detail (`/subscriptions/:id`)
+
+- **Heading:** the subscription id, `tabIndex={-1}`; focus lands on it after
+  any action (success or stale error), as the invoice heading does.
+- **Cards:** Subscription (status, customer link, collection method,
+  period, trial, cancel/pause stamps, actions), Items, Seats, Invoices
+  (links to `/invoices/$id`), Payment intents, Timeline.
+
+### Dialogs
+
+- **Cancel** (`cancel`): radio "At period end" (default) / "Now". "Now"
+  shows the checkbox "Credit unused time to the latest unpaid invoice",
+  unticked. Success toast names the credited invoice only when the answer
+  carries `credit`.
+- **Cancel now** (`cancel_now`): immediate only, same credit checkbox.
+- **Keep subscription**: confirms clearing the scheduled cancel.
+- **Pause**: radio "Keep open invoices as drafts" (default) / "Void open
+  invoices" / "Mark open invoices uncollectible". Void and uncollectible
+  each show a one-line warning that the change cannot be undone.
+- **Resume**: checkbox "Add the rest of this period to the next invoice",
+  unticked.
+
+### Links and shell
+
+- The customer detail's Subscriptions rows and the invoice detail's
+  Subscription field link to `/subscriptions/$id`.
+- `ui/tests/customer-detail-phase3.test.ts:17-25`, which pins the explorer
+  link, is rewritten for the route.
+- `shell/nav.ts`: Subscriptions drops `phase: 5` for `to: "/subscriptions"`;
+  `router.tsx` registers the list and detail routes.
+
+## Fixture data (`apps/studio-fixture`) — PR B
+
+- One `subscription_items` row per subscription on a recurring monthly
+  price. Subs 3 (Hardware Reader) and 6 (Onboarding Workshop) have one-time
+  products; their items use recurring monthly prices instead (Support
+  monthly for 3, Scale monthly for 6). `metadata` is left as it is.
+- Quantity is `metadata.seats`.
+- Assigned `subscription_seats` on subs 0–2, never more than the item's
+  quantity.
+- `subscription_items` and `subscription_seats` join `SEEDED_TABLES`; the
+  README counts update.
+- A seed test checks the counts, that every item's price is `RECURRING`,
+  and that assigned seats never exceed quantity.
+
+## Testing strategy
+
+- **SDK (A):** one Docker-gated test per fix, failing before, passing after.
+- **Fixture (B):** the seed test above.
+- **Lane (C):** contract (ids, query encode/decode, bodies), mapping (SDK
+  error codes, body translation, summary mapping), routes (recording lane,
+  read-only refusal, journal). A live smoke run against the fixture drives
+  every action on a status that allows it and checks the row with psql.
+- **Pages (D):** pure tests for `subscriptionActionsFor` and the search
+  schema. The UI is checked by driving the running Studio in the browser
+  (no new browser suite): bounding boxes, verbatim copy, both themes, and the
+  server-side row after each write.
+
+## Delivery
+
+One PR per unit to `dev`:
+
+- **A. SDK fixes.**
+- **B. Fixture items and seats.**
+- **C. Server lane.** Write tests and the live smoke need A and B.
+- **D. Pages, links and nav.** Follows C.
+
+Each PR fills its As-built block here and the parent spec's roadmap note.
+
+## As built
+
+### A. SDK
+
+Shipped as designed in `packages/senly` and `packages/machines`, one
+commit per fix, each with a Docker-gated test that failed before it
+(`tests/api/routes/subscriptions/subscription-actions.integration.test.ts`,
+`tests/queue/subscription-trial-end.integration.test.ts`, and the machine
+test in `packages/machines/tests/subscription`):
+
+- **Period-end cancel checks status.** `POST /subscriptions/:id/cancel` with
+  `cancel_at_period_end: true` (the default) on anything but `ACTIVE` or
+  `TRIALING` answers 400 `INVALID_STATUS_TRANSITION` and writes nothing. A
+  `CANCELED` row still answers `SUBSCRIPTION_ALREADY_CANCELED` first, from
+  the machine. The adapter's `cancel_at_period_end` and `cancel_at` writes
+  carry `status in (ACTIVE, TRIALING)` and return `null` on a miss, which
+  the route answers with 409 `INVALID_STATUS_TRANSITION` and no event row.
+- **Trial end honours the mark.** `handleSubscriptionTrialEnd` hands a
+  `TRIALING` row with `cancel_at_period_end` to `endScheduledCancellation`
+  in `src/queue/workers/worker.ts`, the helper the renewal job now uses too:
+  immediate cancel (`CANCELED`, `ended_at`), a `subscription.canceled`
+  event row, audit and runtime event, and subscription benefits revoked. No
+  period rollover, no invoice, no renewal scheduled, no email.
+- **Cancel answers with its credit.** The adapter returns
+  `SubscriptionResponse & { proration_credit }`; `proration_credit` is
+  `{ invoice_id: "in_…", invoice_number, amount, currency }` with `amount`
+  the positive minor units written on the "Cancellation proration credit"
+  line, and `null` for period-end cancels, `prorate: false` and zero
+  credits. `subscriptionCancelResponseSchema` (2026-08-27) is now the full
+  subscription plus `proration_credit`, and the cancel route's 200 points at
+  it (`$ref: SubscriptionCancelResponse`), so the answer is parsed through
+  it like other `$ref` answers. Only the HTTP answer carries the field: the
+  route and the workers strip it before the `subscription.canceled` event
+  row, the audit row and the runtime event, which describe the plain
+  subscription.
+- **Keep works.** `PUT /subscriptions/:id` with `cancel_at_period_end: false`
+  also writes `canceled_at` and `cancel_at` to `null` and lists both in
+  `previous_attributes`. Only an update that sets `payment_method_id`,
+  `collection_method` or `items` resolves a payment method (explicit, then
+  the row's, then the customer's default) and can fail
+  `PAYMENT_METHOD_REQUIRED`; the route and the adapter check the same rule.
+- **Update on a canceled row is coded.** The adapter throws `CodedError`
+  `SUBSCRIPTION_ALREADY_CANCELED`; `mapSubscriptionRouteError` maps it to
+  400, and the update route now rethrows the mapped error as cancel does.
+- **A trial cancelled now credits nothing.** The route's
+  `calculateSubscriptionProrationCredit` and the adapter's single
+  `requestedCredit` are 0 for `TRIALING`, so `prorate: true` succeeds, writes
+  no credit line and answers `proration_credit: null`.
+- **Incomplete can be cancelled.** The machine has `INCOMPLETE → CANCEL →
+CANCELED`; cancel now on an `INCOMPLETE` row ends it.
+
+Known gaps, not changed here:
+
+- A period-end cancel is refused (400) on `PAST_DUE`, `UNPAID`, `PAUSED`
+  and `INCOMPLETE`. Before, the mark stayed on the row and did nothing
+  until the subscription became `ACTIVE` again, when the next renewal ended
+  it. A caller who wants that now has to wait for the recovery, or cancel
+  immediately.
+- Cancelling now never touches the subscription's open invoices or payment
+  intents. An `INCOMPLETE` subscription cancelled now keeps its `OPEN` first
+  invoice and its `REQUIRES_CONFIRMATION` payment intent.
+- The subscription cancel job (`handleSubscriptionCancel`) passes
+  `cancel_at_period_end` through; on a status other than `ACTIVE` or
+  `TRIALING` the adapter now returns `null` and the job ends without a write
+  or an email.
+- `PUT /subscriptions/:id` with `cancel_at_period_end: true` still sets the
+  flag without stamping `canceled_at`, unlike the cancel route.
+- The credit read of the pending invoice still runs without the invoice
+  lock (the invoice spec's known gap).
+
+### B. Fixture
+
+### C. Server lane
+
+### D. Pages
