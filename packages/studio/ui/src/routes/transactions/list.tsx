@@ -37,6 +37,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { PAGE_SIZES, transactionQueryFromSearch } from "./search";
 import type { TransactionsSearch } from "./search";
 
@@ -87,6 +88,10 @@ export const TransactionsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "transactions",
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	const openTransaction = (id: string): void => {
 		// Return to this exact filtered page from the detail.
@@ -216,6 +221,7 @@ export const TransactionsListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}
