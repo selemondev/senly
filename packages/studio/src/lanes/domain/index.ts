@@ -34,6 +34,8 @@ import {
 	webhookEndpointListQuerySchema,
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
+	decodeSubscriptionListQuery,
+	subscriptionListQuerySchema,
 } from "./contract";
 import type {
 	CustomerDeleted,
@@ -75,6 +77,11 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
+	SubscriptionCancelResult,
+	SubscriptionDetail,
+	SubscriptionList,
+	SubscriptionListQueryInput,
+	SubscriptionSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -108,6 +115,9 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
+	readSubscriptionDetail,
+	readSubscriptions,
+	readSubscriptionSummary,
 	readTransactionDetail,
 	readTransactions,
 	readWebhookDeliveries,
@@ -118,6 +128,7 @@ import {
 import type { DomainContext } from "./read";
 import {
 	archivePrice,
+	cancelSubscription,
 	createDiscount,
 	createCustomer,
 	createInvoice,
@@ -126,11 +137,14 @@ import {
 	createProduct,
 	deleteDiscount,
 	deleteInvoiceLine,
+	keepSubscription,
 	finalizeInvoice,
 	deleteCustomer,
 	deleteProduct,
 	invalidInput,
 	markInvoiceUncollectible,
+	pauseSubscription,
+	resumeSubscription,
 	retryWebhookDelivery,
 	updateDiscount,
 	setProductActive,
@@ -325,6 +339,32 @@ export type DomainLane = {
 		invoiceId: string,
 		lineId: string,
 	): Promise<InvoiceLineDeleted>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listSubscriptions(
+		query: SubscriptionListQueryInput,
+	): Promise<SubscriptionList>;
+	/** Rejects with `unknown_subscription` when the id resolves to nothing. */
+	getSubscription(subscriptionId: string): Promise<SubscriptionDetail>;
+	/**
+	 * At period end (ACTIVE and TRIALING only) or now. `credit` names the
+	 * invoice an immediate cancel credited, when it credited one.
+	 */
+	cancelSubscription(
+		subscriptionId: string,
+		input: unknown,
+	): Promise<SubscriptionCancelResult>;
+	/** Clears a scheduled cancel. */
+	keepSubscription(subscriptionId: string): Promise<SubscriptionSummary>;
+	/** ACTIVE → PAUSED; `subscription_status_changed` from any other status. */
+	pauseSubscription(
+		subscriptionId: string,
+		input: unknown,
+	): Promise<SubscriptionSummary>;
+	/** PAUSED → ACTIVE; `subscription_status_changed` unless PAUSED. */
+	resumeSubscription(
+		subscriptionId: string,
+		input: unknown,
+	): Promise<SubscriptionSummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -451,6 +491,11 @@ export const createDomainLane = (input: {
 
 	const customerNameOf = (customerId: string): Promise<string | null> =>
 		run((ctx) => readCustomerName(ctx, customerId));
+
+	const subscriptionSummaryOf = (
+		subscriptionId: string,
+	): Promise<SubscriptionSummary> =>
+		run((ctx) => readSubscriptionSummary(ctx, subscriptionId));
 
 	return {
 		overview: async () => {
@@ -633,6 +678,43 @@ export const createDomainLane = (input: {
 			updateInvoiceLine(callables(), invoiceId, lineId, payload),
 		deleteInvoiceLine: async (invoiceId, lineId) =>
 			deleteInvoiceLine(callables(), invoiceId, lineId),
+		listSubscriptions: (query) => {
+			const parsed = subscriptionListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the subscription query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readSubscriptions(ctx, parsed.data));
+		},
+		getSubscription: (subscriptionId) =>
+			run((ctx) => readSubscriptionDetail(ctx, subscriptionId)),
+		cancelSubscription: async (subscriptionId, payload) =>
+			cancelSubscription(
+				callables(),
+				subscriptionId,
+				payload,
+				subscriptionSummaryOf,
+			),
+		keepSubscription: async (subscriptionId) =>
+			keepSubscription(callables(), subscriptionId, subscriptionSummaryOf),
+		pauseSubscription: async (subscriptionId, payload) =>
+			pauseSubscription(
+				callables(),
+				subscriptionId,
+				payload,
+				subscriptionSummaryOf,
+			),
+		resumeSubscription: async (subscriptionId, payload) =>
+			resumeSubscription(
+				callables(),
+				subscriptionId,
+				payload,
+				subscriptionSummaryOf,
+			),
 	};
 };
 
@@ -707,6 +789,8 @@ const INVOICE_MARK_UNCOLLECTIBLE_PATH = `${INVOICE_DETAIL_PATH}/mark_uncollectib
 const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
 // Two `:id` placeholders: `pathMatches` treats each one as its own segment.
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
+const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
+const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -1225,6 +1309,81 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byLine(url, (invoiceId, lineId) =>
 				lane.deleteInvoiceLine(invoiceId, lineId),
+			),
+	},
+	{
+		method: "GET",
+		op: "subscriptions.list",
+		path: SUBSCRIPTIONS_PATH,
+		handle: (url) =>
+			listing(
+				decodeSubscriptionListQuery,
+				url,
+				"the subscription query could not be parsed.",
+				(query) => lane.listSubscriptions(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "subscriptions.get",
+		path: SUBSCRIPTION_DETAIL_PATH,
+		handle: (url) =>
+			byId(SUBSCRIPTIONS_PATH, url, "subscription", (id) =>
+				lane.getSubscription(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.cancel",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/cancel`,
+		handle: (url, body) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.cancelSubscription(id, body),
+				"cancel",
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.keep",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/keep`,
+		// The body is `{}`: keeping names its subscription in the path and
+		// carries nothing else.
+		handle: (url) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.keepSubscription(id),
+				"keep",
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.pause",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/pause`,
+		handle: (url, body) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.pauseSubscription(id, body),
+				"pause",
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.resume",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/resume`,
+		handle: (url, body) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.resumeSubscription(id, body),
+				"resume",
 			),
 	},
 ];

@@ -343,4 +343,65 @@ Shipped as designed in `apps/studio-fixture/src/seed.ts`:
 
 ### C. Server lane
 
+Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
+`read.ts`, `write.ts`, `index.ts`):
+
+- Routes under `/api/studio/domain`: `GET /subscriptions`,
+  `GET /subscriptions/:id` and
+  `POST /subscriptions/:id/cancel|keep|pause|resume`, every one answering 200.
+  No create, update or item route. Ops `subscriptions.list|get|cancel|keep|pause|resume`
+  are journaled one line per rpc, and a read-only connector refuses each
+  action with 403 `read_only`.
+- Reads go through the internal adapter. The list forwards `status` and
+  `customer` to `listSubscriptions`. The plan is the first item by
+  `created_at` (then id), because the finders answer items in no stated
+  order. Customer names use the invoices' finder and rule. Product names are
+  read from the `products` rows (`DomainWhere` gained `in`), not through
+  `findProductsByIds`, so a product soft-deleted after the sale is still
+  named. The detail adds every item in the same order with its price. Each
+  item carries `seats.assigned` from `countAssignedSubscriptionSeats` and
+  its newest `DETAIL_RELATED_LIMIT` `ASSIGNED` seats. It also carries the
+  subscription's newest invoices (`listInvoices` by `subscription_id`), its
+  payment intents sorted newest first and capped, and its `subscription`
+  events.
+- Writes go through `$api.subscriptions.cancel|update|pause|resume`. Bodies
+  are parsed with the contract's input schemas and rebuilt, so only these
+  are sent. Cancel sends `{ cancel_at_period_end, prorate }` with
+  `prorate: false` whenever `atPeriodEnd`. Keep sends `update` with
+  `{ cancel_at_period_end: false }`. Pause sends only `pause_behavior`, and
+  resume sends `{ proration_behavior: "CREATE_PRORATIONS" }` or `{}`. A
+  body field outside the schema, such as `resumes_at` or `ALWAYS_INVOICE`,
+  is dropped. Every answer is the row read again after the write
+  (`readSubscriptionSummary`), because the callables do not name the
+  customer or the product. Cancel's `credit` is `proration_credit` in
+  camelCase, or null when the SDK answers null or leaves the field out.
+- Codes: `unknown_subscription` (404, also for malformed `sub_` ids, before
+  any callable) from `SUBSCRIPTION_NOT_FOUND`;
+  `subscription_status_changed` (409) from `INVALID_STATUS_TRANSITION`,
+  `SUBSCRIPTION_ALREADY_PAUSED`, `SUBSCRIPTION_NOT_PAUSED` and
+  `SUBSCRIPTION_NOT_ACTIVE`; `subscription_already_canceled` (409);
+  `proration_credit_not_supported` (400). `toInvoiceDomainError` and
+  `toSubscriptionDomainError` share one recode over their own tables. A
+  bad body is `invalid_input` and never reaches the SDK.
+- Tests: `domain-subscriptions-mapping`, `domain-reads-subscriptions`
+  (Docker), `domain-writes-subscriptions` (exact SDK bodies with fake
+  callables, plus every action against a real instance through Docker) and
+  `domain-routes-subscriptions`. The Docker cases for the credit, keep
+  without a payment method, cancel now on `INCOMPLETE` and on a trial with
+  `prorate`, and period-end cancel on `PAST_DUE` fail against the SDK before
+  PR A.
+
+Known gaps, not changed here:
+
+- Keep on a `CANCELED` subscription answers `subscription_status_changed`,
+  not `subscription_already_canceled`: the update route's
+  `ensureSubscriptionModifiable` refuses anything but `ACTIVE` and
+  `TRIALING` with `SUBSCRIPTION_NOT_ACTIVE` before the adapter's check runs.
+  The adapter's code only answers a lost race. Both are stale writes to the
+  page.
+- An action that succeeded is still answered with `domain_unavailable` if
+  the read after it fails. The write stands; a reload shows it.
+- The fixture's periods ended in January 2026, so a cancel now against it
+  credits nothing; the credit path is covered by the Docker test only.
+
 ### D. Pages
