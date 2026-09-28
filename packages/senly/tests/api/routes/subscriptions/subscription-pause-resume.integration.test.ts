@@ -268,6 +268,35 @@ describe.skipIf(skip !== null)(
 				);
 			});
 
+			test("VOID refuses while a payment for the invoice is in progress", async () => {
+				const { subscription, invoiceId, liveIntent } =
+					await seedBilledSubscription();
+				await kit.pool.query(
+					"update payment_intents set status = 'PROCESSING' where id = $1",
+					[liveIntent],
+				);
+
+				const failure = await pause(subscription.id, {
+					pause_behavior: "VOID",
+				}).then(
+					() => null,
+					(error: unknown) =>
+						error instanceof EndpointError ? error.cause : error,
+				);
+
+				expect(failure).toBeInstanceOf(ApiError);
+				expect((failure as ApiError).errorCode).toBe("PAYMENT_IN_PROGRESS");
+				expect(Number((failure as ApiError).statusCode)).toBe(409);
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.ACTIVE,
+				);
+				expect(await invoiceStatus(invoiceId)).toBe("OPEN");
+				expect(await intentStatus(liveIntent)).toBe("PROCESSING");
+				expect(await eventTypes(subscription.id)).not.toContain(
+					"subscription.paused",
+				);
+			});
+
 			test("an invoice write that fails rolls the pause back", async () => {
 				const { subscription, invoiceId, liveIntent } =
 					await seedBilledSubscription();
