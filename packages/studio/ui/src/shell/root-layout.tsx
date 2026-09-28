@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Button, buttonVariants } from "@senly/ui/button";
 import {
 	Collapsible,
@@ -58,6 +57,7 @@ import { ActionHotkeys, useRegisterActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
 import { CommandPalette } from "./command-palette";
 import { ConnectionContext } from "./connection";
+import { connectionBanner } from "./connection-banner";
 import {
 	ConnectorErrorState,
 	ConnectorLoading,
@@ -422,20 +422,15 @@ const SettingsMenu = ({
 
 				<Separator />
 
-				{/* The instance is the sidebar's own header, the environment has a
-			    banner on anything but development, and the connector address
+				{/* The instance is the sidebar's own header, the environment and a
+			    read-only connector have the banner, and the connector address
 			    and its version numbers ride on a bug report. What is left is
 			    the one version a reader quotes: the API contract they build
 			    against. */}
 				<dl className="studio-settings__facts">
 					<div>
 						<dt>API version</dt>
-						<dd>
-							{handshake.apiVersion}
-							{handshake.readOnly ? (
-								<Badge variant="secondary">read-only</Badge>
-							) : null}
-						</dd>
+						<dd>{handshake.apiVersion}</dd>
 					</div>
 				</dl>
 
@@ -808,21 +803,19 @@ const ConnectedShell = ({
 };
 
 /**
- * Non-development environments get a persistent bar, not a badge: a
- * mislabelled environment is how someone edits production believing it is
- * local.
+ * A persistent bar, not a badge: a mislabelled environment is how someone
+ * edits production believing it is local.
  */
 const EnvironmentBanner = ({ handshake }: { handshake: Handshake }) => {
-	if (handshake.environment === "development") return null;
+	const text = connectionBanner(handshake);
+	if (text === null) return null;
 	return (
 		<div
 			className="studio-env-banner"
 			data-environment={handshake.environment}
 			role="status"
 		>
-			{handshake.environment === "production"
-				? `Connected to PRODUCTION — ${handshake.appName}`
-				: `Connected to a test environment — ${handshake.appName}`}
+			{text}
 		</div>
 	);
 };
