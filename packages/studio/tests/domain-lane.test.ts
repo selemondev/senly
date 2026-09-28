@@ -1094,6 +1094,12 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/lines invoice_lines.create`,
 			`PUT ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.delete`,
+			`GET ${DOMAIN_LANE_BASE}/subscriptions subscriptions.list`,
+			`GET ${DOMAIN_LANE_BASE}/subscriptions/:id subscriptions.get`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel subscriptions.cancel`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/keep subscriptions.keep`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/pause subscriptions.pause`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/resume subscriptions.resume`,
 		]);
 
 		// A path that exists under another verb is not the same answer as a
