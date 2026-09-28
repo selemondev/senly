@@ -67,6 +67,8 @@ const DISCOUNT_PRODUCT = 17;
 const INVOICE_LINE = 18;
 const SUBSCRIPTION_ITEM = 19;
 const SUBSCRIPTION_SEAT = 20;
+const CHECKOUT_SESSION = 21;
+const CHECKOUT_LINE = 22;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -83,6 +85,8 @@ const SEEDED_TABLES = [
 	"subscription_items",
 	"subscription_seats",
 	"payment_intents",
+	"checkout_sessions",
+	"checkout_session_line_items",
 	"invoices",
 	"invoice_line_items",
 	"discount_redemptions",
@@ -176,6 +180,9 @@ const EMAIL_DOMAINS = [
 	"jamiipay.test",
 ];
 
+const customerEmail = (index: number) =>
+	`${FIRST_NAMES[index % FIRST_NAMES.length].toLowerCase()}.${LAST_NAMES[(index * 7) % LAST_NAMES.length].toLowerCase()}${index}@${EMAIL_DOMAINS[index % EMAIL_DOMAINS.length]}`;
+
 /** Shared so a customer's later activity never predates the customer. */
 const customerCreatedAt = (index: number) =>
 	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
@@ -207,7 +214,7 @@ const seedCustomers = async () => {
 			`+2547${(10_000_000 + i * 137_021).toString()}`,
 			first,
 			i % 9 === 8 ? null : last,
-			`${first.toLowerCase()}.${last.toLowerCase()}${i}@${EMAIL_DOMAINS[i % EMAIL_DOMAINS.length]}`,
+			customerEmail(i),
 			JSON.stringify({
 				source: i % 3 === 0 ? "checkout" : "dashboard",
 				lifetimeValueMinor: 25_000 + i * 4_150,
@@ -1127,6 +1134,183 @@ const seedPaymentIntents = async () => {
 	await insertRows("payment_intents", columns, rows);
 };
 
+type CheckoutSessionSpec = {
+	lines: Array<{ price: number; quantity: number }>;
+	link: boolean;
+} & (
+	| {
+			status: "OPEN" | "EXPIRED";
+			customer: number;
+			hoursAgo: number;
+			live?: true;
+			mode?: "SUBSCRIPTION";
+	  }
+	| { status: "COMPLETE"; intent: number }
+);
+
+const CHECKOUT_BASE_URL = "https://pay.acme.test";
+/** The seed clock is in the past, so an OPEN session that must still read as open expires years after it. */
+const LIVE_EXPIRES_AT = Date.UTC(2031, 0, 5, 9, 0, 0);
+const reader = (quantity: number) => ({ price: READER_PRICE, quantity });
+const workshop = (quantity: number) => ({ price: WORKSHOP_PRICE, quantity });
+
+const CHECKOUT_SESSION_SPECS: CheckoutSessionSpec[] = [
+	{
+		status: "OPEN",
+		customer: 11,
+		hoursAgo: 2,
+		live: true,
+		link: true,
+		lines: [reader(1)],
+	},
+	{
+		status: "OPEN",
+		customer: 14,
+		hoursAgo: 5,
+		live: true,
+		link: true,
+		lines: [reader(2)],
+	},
+	{
+		status: "OPEN",
+		customer: 20,
+		hoursAgo: 9,
+		live: true,
+		link: true,
+		lines: [reader(4)],
+	},
+	{
+		status: "OPEN",
+		customer: 21,
+		hoursAgo: 20,
+		live: true,
+		link: false,
+		lines: [reader(2)],
+	},
+	{
+		status: "OPEN",
+		customer: 27,
+		hoursAgo: 30,
+		live: true,
+		link: false,
+		lines: [reader(3)],
+	},
+	// Nothing sweeps OPEN sessions, so real data keeps some past their expiry.
+	{
+		status: "OPEN",
+		customer: 29,
+		hoursAgo: 96,
+		link: true,
+		lines: [reader(1), workshop(1)],
+	},
+	{
+		status: "OPEN",
+		customer: 30,
+		hoursAgo: 144,
+		link: false,
+		lines: [workshop(1)],
+	},
+	{
+		status: "EXPIRED",
+		customer: 33,
+		hoursAgo: 192,
+		link: true,
+		lines: [reader(1)],
+	},
+	{
+		status: "EXPIRED",
+		customer: 35,
+		hoursAgo: 216,
+		link: false,
+		lines: [reader(1), workshop(2)],
+	},
+	{ status: "COMPLETE", intent: 57, link: true, lines: [reader(1)] },
+	{ status: "COMPLETE", intent: 56, link: false, lines: [reader(1)] },
+	{
+		status: "OPEN",
+		mode: "SUBSCRIPTION",
+		customer: 36,
+		hoursAgo: 3,
+		live: true,
+		link: true,
+		lines: [{ price: GROWTH_MONTHLY, quantity: 1 }],
+	},
+];
+
+const seedCheckoutSessions = async () => {
+	const rows: unknown[][] = [];
+	const lineRows: unknown[][] = [];
+	for (let i = 0; i < CHECKOUT_SESSION_SPECS.length; i += 1) {
+		const spec = CHECKOUT_SESSION_SPECS[i];
+		const id = uuidFor(CHECKOUT_SESSION, i);
+		const complete = spec.status === "COMPLETE";
+		const customer = complete ? intentCustomer[spec.intent] : spec.customer;
+		const createdAt = complete
+			? intentCreatedAt[spec.intent] - 10 * 60_000
+			: EPOCH - spec.hoursAgo * HOUR_MS;
+		const completedAt = complete ? intentCreatedAt[spec.intent] + 90_000 : null;
+		// The SDK opens a session for 24 hours.
+		const expiresAt =
+			!complete && spec.live ? LIVE_EXPIRES_AT : createdAt + DAY_MS;
+		const token = spec.link ? `cs_pub_${id.replaceAll("-", "")}` : null;
+		const path = token === null ? null : `/checkout/${token}`;
+		rows.push([
+			id,
+			uuidFor(CUSTOMER, customer),
+			customerEmail(customer),
+			!complete && spec.mode === "SUBSCRIPTION" ? "SUBSCRIPTION" : "PAYMENT",
+			spec.status,
+			"/checkout/success",
+			"/checkout/cancel",
+			token,
+			path,
+			path === null ? null : `${CHECKOUT_BASE_URL}${path}`,
+			complete ? uuidFor(PAYMENT_INTENT, spec.intent) : null,
+			iso(expiresAt),
+			completedAt === null ? null : iso(completedAt),
+			JSON.stringify({ orderRef: `CO-${2_001 + i}` }),
+			iso(createdAt),
+			iso(completedAt ?? (spec.status === "EXPIRED" ? expiresAt : createdAt)),
+		]);
+		for (const line of spec.lines) {
+			lineRows.push([
+				serialFor(CHECKOUT_LINE, lineRows.length),
+				id,
+				uuidFor(PRICE, line.price),
+				line.quantity,
+				iso(createdAt),
+			]);
+		}
+	}
+	await insertRows(
+		"checkout_sessions",
+		[
+			"id",
+			"customer_id",
+			"customer_email",
+			"mode",
+			"status",
+			"success_url",
+			"cancel_url",
+			"public_token",
+			"checkout_path",
+			"checkout_url",
+			"payment_intent_id",
+			"expires_at",
+			"completed_at",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		rows,
+	);
+	await insertRows(
+		"checkout_session_line_items",
+		["id", "session_id", "price_id", "quantity", "created_at"],
+		lineRows,
+	);
+};
+
 const INVOICE_STATUSES = [
 	"PAID",
 	"PAID",
@@ -1980,6 +2164,7 @@ const main = async () => {
 	await seedDiscounts();
 	await seedSubscriptions();
 	await seedPaymentIntents();
+	await seedCheckoutSessions();
 	await seedInvoices();
 	await seedDiscountRedemptions();
 	await seedTransactions();
@@ -1996,6 +2181,7 @@ const main = async () => {
 		"price_tiers",
 		"discount_products",
 		"invoice_line_items",
+		"checkout_session_line_items",
 	]) {
 		await pool.query(
 			`select setval(pg_get_serial_sequence('"${table}"', 'id'), max("id")) from "${table}"`,
@@ -2013,7 +2199,7 @@ const main = async () => {
 			`select count(*)::int as total from "${table}"`,
 		);
 		const total = counted.rows[0]?.total ?? 0;
-		console.log(`  ${table.padEnd(22)}${total.toString().padStart(5)}`);
+		console.log(`  ${table.padEnd(28)}${total.toString().padStart(5)}`);
 	}
 
 	await pool.end();
