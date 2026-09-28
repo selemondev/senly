@@ -181,9 +181,12 @@ describe("domain client subscriptions", () => {
 
 describe("isStaleSubscriptionWrite", () => {
 	it("reloads for a write the subscription's new status refused", () => {
+		// A payment in flight can still change the status, so the page
+		// reloads rather than invite the same action again.
 		for (const code of [
 			"subscription_status_changed",
 			"subscription_already_canceled",
+			"payment_in_progress",
 		] as const) {
 			expect(
 				isStaleSubscriptionWrite(new DomainLaneError(code, "x", 409)),
@@ -194,13 +197,13 @@ describe("isStaleSubscriptionWrite", () => {
 	it("leaves every other failure to the toast alone", () => {
 		// A refused credit leaves the subscription as it was: the reader
 		// unticks the credit and sends the same dialog again.
-		for (const code of [
-			"proration_credit_not_supported",
-			"invoice_status_changed",
-			"invalid_input",
+		for (const [code, status] of [
+			["proration_credit_not_supported", 400],
+			["invoice_status_changed", 409],
+			["invalid_input", 400],
 		] as const) {
 			expect(
-				isStaleSubscriptionWrite(new DomainLaneError(code, "x", 400)),
+				isStaleSubscriptionWrite(new DomainLaneError(code, "x", status)),
 			).toBe(false);
 		}
 		expect(
