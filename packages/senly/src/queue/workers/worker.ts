@@ -71,7 +71,11 @@ import {
 	serializeProviderPayload,
 } from "@/core/providers/provider-events";
 import { withDuplicateWorkGuard } from "@/core/redis";
-import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import type {
+	BenefitGrantResponse,
+	BenefitResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -2619,6 +2623,80 @@ export const handleBenefitFulfillmentSweep = async (
 	};
 };
 
+// Ends a subscription whose scheduled cancel falls due at this period boundary,
+// instead of rolling it into a period the customer already cancelled.
+const endScheduledCancellation = async (options: {
+	context: PaymentContext;
+	job: Job<SubscriptionJobData>;
+	internalAdapter: InternalAdapter;
+	adapter: DBAdapter;
+	apiVersion: ApiVersion;
+	subscriptionId: string;
+	subscription: SubscriptionResponse;
+	scope: string;
+}) => {
+	const { context, job, internalAdapter, subscriptionId, subscription } =
+		options;
+
+	const subscriptionCanceled = await atomicStateChange(
+		options.adapter,
+		internalAdapter,
+		{
+			// prorate is off, so the answer never carries a credit.
+			execute: async () => {
+				const canceled = await internalAdapter.cancelSubscription(
+					subscriptionId,
+					{ cancel_at_period_end: false, prorate: false },
+				);
+				if (!canceled) return null;
+				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				return sub;
+			},
+			event: (sub) =>
+				sub
+					? {
+							type: EventsEnum.SUBSCRIPTION_CANCELED,
+							data: { subscription: sub },
+							object_type: "subscription",
+							object_id: subscriptionId,
+							api_version: options.apiVersion,
+							request_id: `job:${job.id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_CANCELED,
+								subscriptionId,
+							),
+						}
+					: null,
+		},
+	);
+
+	const canceledSubscription = subscriptionCanceled.result;
+	if (!canceledSubscription) return;
+
+	await runWorkerResourceTransitionEffects({
+		context,
+		internalAdapter,
+		change: {
+			result: canceledSubscription,
+			event: subscriptionCanceled.event,
+		},
+		scope: options.scope,
+		runtimeType: "subscription.canceled",
+		domain: "subscription",
+		action: "canceled",
+		objectType: "subscription",
+		objectId: subscriptionId,
+		before: subscription,
+	});
+
+	if (canceledSubscription.status === "CANCELED") {
+		await revokeBenefitsForScope(context, {
+			customerId: subscription.customer_id,
+			subscriptionId,
+		});
+	}
+};
+
 export const handleSubscriptionRenewal = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
@@ -2640,59 +2718,16 @@ export const handleSubscriptionRenewal = async (
 	if (subscription.status !== "ACTIVE") return;
 
 	if (subscription.cancel_at_period_end) {
-		const subscriptionCanceled = await atomicStateChange(
-			adapter,
-			internalAdapter,
-			{
-				execute: () =>
-					internalAdapter.cancelSubscription(data.subscription_id, {
-						cancel_at_period_end: false,
-						prorate: false,
-					}),
-				event: (sub) =>
-					sub
-						? {
-								type: EventsEnum.SUBSCRIPTION_CANCELED,
-								data: { subscription: sub },
-								object_type: "subscription",
-								object_id: data.subscription_id,
-								api_version: apiVersion,
-								request_id: `job:${job.id}`,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_CANCELED,
-									data.subscription_id,
-								),
-							}
-						: null,
-			},
-		);
-
-		const canceledSubscription = subscriptionCanceled.result;
-		if (!canceledSubscription) return;
-
-		await runWorkerResourceTransitionEffects({
+		await endScheduledCancellation({
 			context,
+			job,
 			internalAdapter,
-			change: {
-				result: canceledSubscription,
-				event: subscriptionCanceled.event,
-			},
+			adapter,
+			apiVersion,
+			subscriptionId: data.subscription_id,
+			subscription,
 			scope: "subscription.canceled.renewal",
-			runtimeType: "subscription.canceled",
-			domain: "subscription",
-			action: "canceled",
-			objectType: "subscription",
-			objectId: data.subscription_id,
-			before: subscription,
 		});
-
-		// Scheduled end-of-period cancel is now terminal: revoke benefits.
-		if (canceledSubscription.status === "CANCELED") {
-			await revokeBenefitsForScope(context, {
-				customerId: subscription.customer_id,
-				subscriptionId: data.subscription_id,
-			});
-		}
 		return;
 	}
 
@@ -2785,6 +2820,20 @@ export const handleSubscriptionTrialEnd = async (
 	);
 	if (!subscription) return;
 	if (subscription.status !== "TRIALING") return;
+
+	if (subscription.cancel_at_period_end) {
+		await endScheduledCancellation({
+			context,
+			job,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			subscriptionId: data.subscription_id,
+			subscription,
+			scope: "subscription.canceled.trial_end",
+		});
+		return;
+	}
 
 	// Single transaction: CAS rollover + status TRIALING→ACTIVE + renewal
 	// invoice. A replayed/concurrent trial-end job loses the CAS (status or
@@ -3056,11 +3105,18 @@ export const handleSubscriptionCancel = async (
 		adapter,
 		internalAdapter,
 		{
-			execute: () => {
-				return internalAdapter.cancelSubscription(data.subscription_id, {
-					cancel_at_period_end: data.cancel_at_period_end,
-					prorate: false,
-				});
+			// prorate is off, so the answer never carries a credit.
+			execute: async () => {
+				const canceled = await internalAdapter.cancelSubscription(
+					data.subscription_id,
+					{
+						cancel_at_period_end: data.cancel_at_period_end,
+						prorate: false,
+					},
+				);
+				if (!canceled) return null;
+				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				return sub;
 			},
 			event: (sub) =>
 				sub
