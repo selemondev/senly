@@ -1,0 +1,246 @@
+import type { AuditActor } from "@senly/shared";
+import {
+	AuditAction,
+	EventsEnum,
+	InvoiceStatus,
+	PaymentIntentStatus,
+} from "@senly/shared";
+
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { stripPrefix } from "@/core/db/utils";
+import type {
+	EventResponse,
+	InvoiceResponse,
+	PaymentIntentResponse,
+} from "@/core/schemas";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { Metadata } from "@/core/utils/metadata";
+
+// Every status the payment intent machine can still CANCEL from.
+const LIVE_PAYMENT_INTENT_STATUSES = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+	PaymentIntentStatus.PROCESSING,
+	PaymentIntentStatus.REQUIRES_ACTION,
+	PaymentIntentStatus.FAILED,
+];
+
+export interface VoidInvoiceWriter {
+	apiVersion: string;
+	requestId?: string | null;
+	audit: {
+		actor_type: AuditActor;
+		ip_address?: string;
+		user_agent?: string;
+		metadata?: Metadata;
+	};
+}
+
+export interface CanceledInvoicePaymentIntent {
+	paymentIntent: PaymentIntentResponse;
+	previousStatus: PaymentIntentStatus;
+	event: EventResponse;
+}
+
+export interface VoidedInvoice {
+	invoice: InvoiceResponse;
+	previousStatus: InvoiceResponse["status"];
+	event: EventResponse;
+	paymentIntents: CanceledInvoicePaymentIntent[];
+}
+
+/**
+ * Voids a DRAFT or OPEN invoice and cancels its live payment intents, writing
+ * the event and audit rows the void and cancel routes write. Call it inside the
+ * caller's transaction; returns null when the invoice was no longer voidable.
+ */
+export const voidInvoiceInTransaction = async (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	writer: VoidInvoiceWriter,
+): Promise<VoidedInvoice | null> => {
+	const before = await internalAdapter.findInvoiceById(invoiceId);
+	if (!before) return null;
+
+	const invoice = await internalAdapter.voidInvoice(invoiceId);
+	if (!invoice) return null;
+
+	const requestId = writer.requestId ?? undefined;
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.INVOICE_VOIDED,
+		data: { invoice },
+		object_type: "invoice",
+		object_id: stripPrefix(invoice.id),
+		api_version: writer.apiVersion,
+		request_id: requestId,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.INVOICE_VOIDED,
+			invoice.id,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		object_type: "invoice",
+		object_id: stripPrefix(invoice.id),
+		changes: {
+			before: { status: before.status },
+			after: { status: invoice.status, voided_at: invoice.voided_at },
+		},
+		api_version: writer.apiVersion,
+		...writer.audit,
+	});
+
+	const paymentIntents: CanceledInvoicePaymentIntent[] = [];
+	for (const live of await internalAdapter.findPaymentIntentsByInvoice(
+		invoice.id,
+	)) {
+		const previousStatus = live.status;
+		if (!LIVE_PAYMENT_INTENT_STATUSES.includes(previousStatus)) continue;
+
+		const paymentIntent =
+			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+				live.id,
+				[previousStatus],
+				{
+					status: PaymentIntentStatus.CANCELED,
+					canceled_at: new Date(),
+					metadata: {
+						...live.metadata,
+						canceled_from_status: previousStatus,
+						cancellation_reason: "invoice_voided",
+					},
+				},
+			);
+		// A provider result landed first; that intent is no longer ours to cancel.
+		if (!paymentIntent) continue;
+
+		const paymentIntentEvent = await internalAdapter.createEvent({
+			type: EventsEnum.PAYMENT_INTENT_CANCELED,
+			data: { payment_intent: paymentIntent },
+			object_type: "payment_intent",
+			object_id: stripPrefix(paymentIntent.id),
+			api_version: writer.apiVersion,
+			request_id: requestId,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.PAYMENT_INTENT_CANCELED,
+				paymentIntent.id,
+			),
+		});
+		await internalAdapter.createAuditLog({
+			action: AuditAction.CANCEL,
+			object_type: "payment_intent",
+			object_id: stripPrefix(paymentIntent.id),
+			changes: {
+				before: { status: previousStatus },
+				after: {
+					status: PaymentIntentStatus.CANCELED,
+					cancellation_reason: "invoice_voided",
+				},
+			},
+			api_version: writer.apiVersion,
+			...writer.audit,
+		});
+		paymentIntents.push({
+			paymentIntent,
+			previousStatus,
+			event: paymentIntentEvent,
+		});
+	}
+
+	return {
+		invoice,
+		previousStatus: before.status,
+		event,
+		paymentIntents,
+	};
+};
+
+const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
+const INVOICE_PAGE = 100;
+
+/** Voids every DRAFT and OPEN invoice of a subscription inside the caller's transaction. */
+export const voidSubscriptionInvoicesInTransaction = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string,
+	writer: VoidInvoiceWriter,
+): Promise<VoidedInvoice[]> => {
+	const voided: VoidedInvoice[] = [];
+	for (const status of VOIDABLE_INVOICE_STATUSES) {
+		// Each void drops its invoice out of the filter, so every pass reads the
+		// first page again rather than following a cursor over moving rows.
+		for (;;) {
+			const page = await internalAdapter.listInvoices(
+				INVOICE_PAGE,
+				undefined,
+				undefined,
+				{ subscription_id: subscriptionId, status },
+			);
+			let progressed = false;
+			for (const invoice of page.data) {
+				const result = await voidInvoiceInTransaction(
+					internalAdapter,
+					invoice.id,
+					writer,
+				);
+				if (!result) continue;
+				voided.push(result);
+				progressed = true;
+			}
+			if (!page.has_more || !progressed) break;
+		}
+	}
+	return voided;
+};
+
+/** After commit: webhooks and runtime events for each voided invoice and canceled intent. */
+export const runVoidedInvoiceEffects = async (
+	context: PaymentContext & { requestId?: string },
+	voided: VoidedInvoice,
+) => {
+	await runPostCommitEffects(
+		{ context },
+		{
+			event: voided.event,
+			scope: "invoice.void",
+			task: async () => {
+				emitEvent(context, {
+					type: "invoice.voided",
+					data: buildEventData({
+						domain: "invoice",
+						action: "voided",
+						resource: voided.invoice,
+						apiEvent: getApiEventMeta(voided.event),
+						details: { previousStatus: voided.previousStatus },
+					}),
+				});
+			},
+		},
+	);
+
+	for (const canceled of voided.paymentIntents) {
+		await runPostCommitEffects(
+			{ context },
+			{
+				event: canceled.event,
+				scope: "payment_intent.cancel",
+				task: async () => {
+					emitEvent(context, {
+						type: "payment_intent.canceled",
+						data: buildEventData({
+							domain: "payment_intent",
+							action: "canceled",
+							resource: canceled.paymentIntent,
+							apiEvent: getApiEventMeta(canceled.event),
+							details: {
+								previousStatus: canceled.previousStatus,
+								cancellation_reason: "invoice_voided",
+							},
+						}),
+					});
+				},
+			},
+		);
+	}
+};

@@ -1291,9 +1291,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		subscription_id: string,
 		data?: SubscriptionCancelRequest,
 	): Promise<SubscriptionCancelResponse | null>;
+	/** Null when the row is no longer ACTIVE; VOID and MARK_UNCOLLECTIBLE are left to the caller. */
 	pauseSubscription(
 		subscription_id: string,
-		data?: SubscriptionPauseRequest,
+		data?: Partial<SubscriptionPauseRequest>,
 	): Promise<SubscriptionResponse | null>;
 	resumeSubscription(
 		subscription_id: string,
@@ -1327,6 +1328,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPausedSubscriptionsToResume(
 		before: Date,
 	): Promise<SubscriptionResponse[]>;
+	/** DRAFT and OPEN invoices of a subscription, oldest first. */
+	findPendingSubscriptionInvoices(
+		subscription_id: string,
+	): Promise<InvoiceResponse[]>;
 	findSubscriptionsDueForDunning(limit: number): Promise<
 		{
 			subscription_id: string;
