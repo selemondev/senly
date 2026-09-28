@@ -15,6 +15,7 @@
     "./tests/domain-reads-phase3.test.ts",
     "./tests/domain-reads-catalog.test.ts",
     "./tests/domain-reads-invoices.test.ts",
+    "./tests/domain-reads-subscriptions.test.ts",
     "./tests/domain-routes-phase3.test.ts",
     "./tests/domain-writes-catalog.test.ts",
     "./tests/domain-writes-invoices.test.ts",
