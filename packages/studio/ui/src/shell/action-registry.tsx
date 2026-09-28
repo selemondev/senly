@@ -225,9 +225,11 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 	return target instanceof HTMLElement && target.isContentEditable;
 };
 
-// A bare key pressed inside an open dialog or menu is meant for it, not for
-// the page underneath.
-const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+// A bare key pressed inside an open dialog, menu or listbox is meant for it,
+// not for the page underneath. A Select popup keeps focus on its options and
+// does not stop the keydown, so its listbox has to be matched here.
+const OVERLAY_SELECTOR =
+	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 // Matched on the @senly/ui slots rather than on focus: a modal can lose focus
 // to <body> (a click on its padding), and the page behind it is still inert.

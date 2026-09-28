@@ -26,7 +26,7 @@ import {
 	Trash2,
 	TriangleAlert,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -322,6 +322,18 @@ export const ProductDetailPage = (): ReactElement => {
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const writable = loaded !== undefined;
 	const archivable = loaded?.product.active === true;
+	const unarchivable = loaded?.product.active === false && !unarchive.isPending;
+	const { mutate: unarchiveProduct } = unarchive;
+	const restore = useCallback((): void => {
+		unarchiveProduct(undefined, {
+			onSuccess: () => {
+				toast({
+					title: "Product unarchived",
+					description: "Its prices stay inactive until you activate them.",
+				});
+			},
+		});
+	}, [unarchiveProduct]);
 	// Delete is disabled until every price is inactive.
 	const deletable =
 		loaded !== undefined && loaded.prices.every((price) => !price.active);
@@ -357,6 +369,15 @@ export const ProductDetailPage = (): ReactElement => {
 				run: () => setArchiving(true),
 			});
 		}
+		if (unarchivable) {
+			pageActions.push({
+				id: "product.unarchive",
+				label: "Unarchive product",
+				group: "This page",
+				keywords: ["restore", "reactivate"],
+				run: restore,
+			});
+		}
 		if (deletable) {
 			pageActions.push({
 				id: "product.delete",
@@ -367,7 +388,7 @@ export const ProductDetailPage = (): ReactElement => {
 			});
 		}
 		return pageActions;
-	}, [writable, archivable, deletable]);
+	}, [writable, archivable, unarchivable, restore, deletable]);
 	useRegisterActions(actions);
 
 	const back = (
@@ -423,17 +444,6 @@ export const ProductDetailPage = (): ReactElement => {
 			: // A product create's first price always asked to be the default.
 				{ partial: landing.pricePartial, makeDefault: true };
 	const shownPartial = partial ?? landingPartial;
-
-	const restore = (): void => {
-		unarchive.mutate(undefined, {
-			onSuccess: () => {
-				toast({
-					title: "Product unarchived",
-					description: "Its prices stay inactive until you activate them.",
-				});
-			},
-		});
-	};
 
 	/** Replaced rather than pushed: a settled alert is not a place to go Back to. */
 	const settleLanding = (key: "priceError" | "pricePartial"): void => {
