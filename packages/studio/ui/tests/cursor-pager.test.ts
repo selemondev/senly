@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cursorPager } from "../src/lib/cursor-pager";
+import { cursorPager, showingLabel } from "../src/lib/cursor-pager";
 
 const rows = (...ids: string[]): Array<{ id: string }> =>
 	ids.map((id) => ({ id }));
@@ -9,8 +9,8 @@ describe("cursorPager", () => {
 	it("offers only Next on the newest page", () => {
 		const pager = cursorPager({}, 2, { data: rows("d", "c"), hasMore: true });
 		expect(pager).toEqual({
-			from: 1,
-			to: 2,
+			range: { from: 1, to: 2 },
+			shown: 2,
 			previous: null,
 			next: { starting_after: "c", ending_before: undefined, page: 2 },
 		});
@@ -22,8 +22,8 @@ describe("cursorPager", () => {
 			hasMore: false,
 		});
 		expect(pager).toEqual({
-			from: 5,
-			to: 6,
+			range: { from: 5, to: 6 },
+			shown: 2,
 			previous: { ending_before: "b", starting_after: undefined, page: 2 },
 			next: null,
 		});
@@ -34,7 +34,7 @@ describe("cursorPager", () => {
 			data: rows("d", "c"),
 			hasMore: true,
 		});
-		expect(middle.from).toBe(5);
+		expect(middle.range).toEqual({ from: 5, to: 6 });
 		expect(middle.previous).toEqual({
 			ending_before: "d",
 			starting_after: undefined,
@@ -70,7 +70,7 @@ describe("cursorPager", () => {
 			data: rows("e", "d"),
 			hasMore: false,
 		});
-		expect(top.from).toBe(1);
+		expect(top.range).toEqual({ from: 1, to: 2 });
 		expect(top.previous).toBeNull();
 		expect(top.next?.page).toBe(2);
 	});
@@ -88,5 +88,63 @@ describe("cursorPager", () => {
 			});
 			expect(empty.next).toBeNull();
 		}
+	});
+
+	it("reports no range for a cursor URL that does not say its page", () => {
+		for (const search of [{ starting_after: "x" }, { ending_before: "x" }]) {
+			const unknown = cursorPager(search, 2, {
+				data: rows("d", "c"),
+				hasMore: true,
+			});
+			expect(unknown.range).toBeNull();
+			expect(unknown.shown).toBe(2);
+		}
+	});
+
+	it("steps both ways from an unknown position without numbering the page", () => {
+		const unknown = cursorPager({ starting_after: "x" }, 2, {
+			data: rows("d", "c"),
+			hasMore: true,
+		});
+		expect(unknown.next).toEqual({
+			starting_after: "c",
+			ending_before: undefined,
+			page: undefined,
+		});
+		// Page 1 is only reached when a backward read finds nothing newer.
+		expect(unknown.previous).toEqual({
+			ending_before: "d",
+			starting_after: undefined,
+			page: undefined,
+		});
+	});
+
+	it("numbers the head again once stepping back from an unknown position reaches it", () => {
+		const head = cursorPager({ ending_before: "c" }, 3, {
+			data: rows("e", "d"),
+			hasMore: false,
+		});
+		expect(head.range).toEqual({ from: 1, to: 2 });
+		expect(head.previous).toBeNull();
+		// A short head does not end where page 2 begins, so Next stays unnumbered.
+		expect(head.next?.page).toBeUndefined();
+	});
+});
+
+describe("showingLabel", () => {
+	it("counts the rows on screen without the total when the position is unknown", () => {
+		const unknown = cursorPager({ starting_after: "x" }, 25, {
+			data: rows("e", "d", "c", "b", "a"),
+			hasMore: false,
+		});
+		expect(showingLabel(unknown, 37)).toBe("Showing 5");
+	});
+
+	it("appends the total to a known range", () => {
+		const second = cursorPager({ starting_after: "x", page: 2 }, 2, {
+			data: rows("d", "c"),
+			hasMore: true,
+		});
+		expect(showingLabel(second, 37)).toBe("Showing 3–4 of 37");
 	});
 });
