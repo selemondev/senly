@@ -11,6 +11,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
 import {
 	afterAll,
 	beforeAll,
@@ -168,6 +169,51 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
+
+		test("fails a refused period-end cancel without retries or writes", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+			await kit.pool.query(
+				"update subscriptions set status = 'PAST_DUE' where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+
+			const failure = await runCancel(subscription.id, true).then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+			expect(failure).toBeInstanceOf(UnrecoverableError);
+			const refused = emittedEvents.find(
+				(event) => event.type === "subscription.cancel_failed",
+			);
+			expect(refused?.data).toMatchObject({
+				outcome: "failed",
+				resource: { id: subscription.id },
+				error: { code: "INVALID_STATUS_TRANSITION" },
+			});
+			const { rows } = await kit.pool.query<{
+				status: string;
+				cancel_at_period_end: boolean;
+				canceled_at: Date | null;
+			}>(
+				"select status, cancel_at_period_end, canceled_at from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows[0]).toEqual({
+				status: SubscriptionStatus.PAST_DUE,
+				cancel_at_period_end: false,
+				canceled_at: null,
+			});
+			const { rows: events } = await kit.pool.query(
+				"select 1 from events where type = 'subscription.canceled' and object_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(events).toEqual([]);
+			const emailJobs = await queues.email?.getJobCounts();
+			expect(Object.values(emailJobs ?? {}).every((n) => n === 0)).toBe(true);
+		});
 
 		test("cancel now of an incomplete subscription voids its invoice and payment intent", async () => {
 			const subscription = await seedSubscription(
