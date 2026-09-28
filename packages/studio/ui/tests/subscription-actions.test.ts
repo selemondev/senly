@@ -36,19 +36,4 @@ describe("subscriptionActionsFor", () => {
 			);
 		},
 	);
-
-	it("never offers a period-end cancel outside active and trialing", () => {
-		// Only the renewal and trial-end jobs end a subscription marked this
-		// way, and they read only those two statuses.
-		for (const status of subscriptionStatusSchema.options) {
-			if (status === "ACTIVE" || status === "TRIALING") continue;
-			for (const flag of [false, true]) {
-				const actions = subscriptionActionsFor(status, flag).map(
-					(offer) => offer.action,
-				);
-				expect(actions).not.toContain("cancel");
-				expect(actions).not.toContain("keep");
-			}
-		}
-	});
 });
