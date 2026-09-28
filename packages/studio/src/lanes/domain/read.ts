@@ -17,6 +17,7 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	eventIdSchema,
 	invoiceIdSchema,
+	subscriptionIdSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
@@ -78,6 +79,14 @@ import type {
 	ProductListQuery,
 	ProductSummary,
 	RefundSummary,
+	SeatSummary,
+	SubscriptionDetail,
+	SubscriptionFull,
+	SubscriptionItem,
+	SubscriptionList,
+	SubscriptionListQuery,
+	SubscriptionStatus,
+	SubscriptionSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQuery,
@@ -110,8 +119,8 @@ export type CountableModel =
  */
 export type DomainWhere = {
 	field: string;
-	value: string | boolean | Date;
-	operator?: "eq" | "gte" | "gt" | "lt" | "contains" | undefined;
+	value: string | boolean | Date | string[];
+	operator?: "eq" | "gte" | "gt" | "lt" | "contains" | "in" | undefined;
 	connector?: "AND" | "OR" | undefined;
 };
 
@@ -127,15 +136,45 @@ export type SdkCustomer = {
 	created_at: number;
 };
 
-type SdkSubscription = {
+/**
+ * A subscription item as the subscription finders embed it, with its whole
+ * price. Timestamps are unix seconds.
+ */
+export type SdkSubscriptionItem = {
 	id: string;
+	price: SdkPrice;
+	quantity: number;
+	created_at: number;
+};
+
+/**
+ * A subscription as the SDK returns it, items included. Timestamps are unix
+ * seconds; `status` and `collection_method` are the Postgres enum labels.
+ */
+export type SdkSubscription = {
+	id: string;
+	customer_id: string;
 	status: string;
+	items: SdkSubscriptionItem[];
 	collection_method: string;
 	cancel_at_period_end: boolean;
 	canceled_at: number | null;
 	current_period_start: number;
 	current_period_end: number;
+	trial_start: number | null;
+	trial_end: number | null;
+	ended_at: number | null;
+	paused_at: number | null;
+	resumes_at: number | null;
+	days_until_due: number | null;
 	created_at: number;
+};
+
+/** A subscription seat as the SDK returns it. Timestamps are unix seconds. */
+type SdkSeat = {
+	id: string;
+	external_seat_id: string;
+	assigned_at: number;
 };
 
 /**
@@ -576,8 +615,22 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: CustomerOwnedFilter,
+			where?: { customer_id?: string; status?: string },
 		): Promise<SdkList<SdkSubscription>>;
+		findSubscriptionById(
+			subscriptionId: string,
+		): Promise<SdkSubscription | null>;
+		findPaymentIntentsBySubscription(
+			subscriptionId: string,
+		): Promise<SdkPaymentIntentFull[]>;
+		countAssignedSubscriptionSeats(subscriptionItemId: string): Promise<number>;
+		listSubscriptionSeats(
+			subscriptionItemId: string,
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: { status?: "ASSIGNED" | "REVOKED" },
+		): Promise<SdkList<SdkSeat>>;
 		listPaymentIntents(
 			limit?: number,
 			startingAfter?: string,
@@ -2425,22 +2478,34 @@ export const readCustomerName = async (
 	return customer === undefined ? null : customerDisplayName(customer);
 };
 
+/**
+ * Customers' display names by public id, read in one batch through the
+ * list's finder, so soft-deleted customers are named as in the list.
+ */
+const readCustomerNames = async (
+	ctx: DomainContext,
+	customerIds: string[],
+): Promise<Map<string, string | null>> => {
+	const unique = [...new Set(customerIds)];
+	const customers =
+		unique.length === 0
+			? []
+			: await ctx.internalAdapter.findCustomersByIds(
+					unique.map((id) => id.slice(CUSTOMER_ID_PREFIX.length)),
+				);
+	return new Map(
+		customers.map((customer) => [customer.id, customerDisplayName(customer)]),
+	);
+};
+
 /** A page of invoices with their customers named: one customer read a page. */
 const toInvoiceSummaries = async (
 	ctx: DomainContext,
 	invoices: SdkInvoice[],
 ): Promise<InvoiceSummary[]> => {
-	const customerIds = [
-		...new Set(invoices.map((invoice) => invoice.customer_id)),
-	];
-	const customers =
-		customerIds.length === 0
-			? []
-			: await ctx.internalAdapter.findCustomersByIds(
-					customerIds.map((id) => id.slice(CUSTOMER_ID_PREFIX.length)),
-				);
-	const names = new Map(
-		customers.map((customer) => [customer.id, customerDisplayName(customer)]),
+	const names = await readCustomerNames(
+		ctx,
+		invoices.map((invoice) => invoice.customer_id),
 	);
 	return invoices.map((invoice) =>
 		toInvoiceSummary(invoice, names.get(invoice.customer_id) ?? null),
@@ -2541,6 +2606,292 @@ export const readInvoiceDetail = async (
 		lines: [...lines]
 			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
 			.map(toInvoiceLine),
+		paymentIntents: [...intents]
+			.sort((a, b) => b.created_at - a.created_at)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toPaymentIntentSummary),
+		timeline: events.data.map(toEventSummary),
+	};
+};
+
+/** The SDK's subscription prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
+const SUBSCRIPTION_ID_PREFIX = "sub_";
+const SUBSCRIPTION_ITEM_ID_PREFIX = "si_";
+
+/**
+ * A subscription's items in the order they were added. The finders answer
+ * in no stated order, and the plan a row shows is the first item's.
+ */
+const itemsInOrder = (subscription: SdkSubscription): SdkSubscriptionItem[] =>
+	[...subscription.items].sort(
+		(a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
+	);
+
+/**
+ * The product a price bills, named from the batch read beside it. The names
+ * come from the rows themselves, so a product soft-deleted after the
+ * subscription began is still named; the id stands in only for a row the
+ * foreign key says cannot be missing.
+ */
+const productNameOf = (
+	price: SdkPrice,
+	productNames: ReadonlyMap<string, string>,
+): string => productNames.get(price.product_id) ?? price.product_id;
+
+/**
+ * A subscription as the list row and every action's answer show it. Status
+ * and collection method arrive as the Postgres enum labels, which the columns
+ * constrain, so the casts only re-attach the wire's unions.
+ */
+export const toSubscriptionSummary = (
+	subscription: SdkSubscription,
+	customerName: string | null,
+	productNames: ReadonlyMap<string, string>,
+): SubscriptionSummary => {
+	const [first] = itemsInOrder(subscription);
+	return {
+		id: subscription.id,
+		customerId: subscription.customer_id,
+		customerName,
+		status: subscription.status as SubscriptionStatus,
+		plan:
+			first === undefined
+				? null
+				: {
+						productName: productNameOf(first.price, productNames),
+						unitAmount: first.price.unit_amount,
+						currency: first.price.currency,
+						interval: first.price.billing_interval,
+						intervalCount: first.price.billing_interval_count,
+					},
+		collectionMethod: subscription.collection_method as InvoiceCollectionMethod,
+		cancelAtPeriodEnd: subscription.cancel_at_period_end,
+		canceledAt: isoOrNull(subscription.canceled_at),
+		currentPeriodStart: isoFromUnix(subscription.current_period_start),
+		currentPeriodEnd: isoFromUnix(subscription.current_period_end),
+		trialEnd: isoOrNull(subscription.trial_end),
+		createdAt: isoFromUnix(subscription.created_at),
+	};
+};
+
+/**
+ * Product names by public id. Read from the rows rather than through
+ * `findProductsByIds`, which leaves soft-deleted products out: a
+ * subscription keeps billing the product it was sold, deleted or not.
+ */
+const readProductNames = async (
+	ctx: DomainContext,
+	productIds: string[],
+): Promise<Map<string, string>> => {
+	const unique = [...new Set(productIds)];
+	if (unique.length === 0) return new Map();
+	const rows = await ctx.adapter.findMany({
+		model: "products",
+		where: [
+			{
+				field: "id",
+				value: unique.map((id) => id.slice(PRODUCT_ID_PREFIX.length)),
+				operator: "in",
+			},
+		],
+		limit: unique.length,
+	});
+	return new Map(
+		rows.flatMap((row) =>
+			row.id === undefined || row.name === undefined
+				? []
+				: [[`${PRODUCT_ID_PREFIX}${row.id}`, row.name] as const],
+		),
+	);
+};
+
+/** Subscriptions as list rows: one customer read and one product read a page. */
+const toSubscriptionSummaries = async (
+	ctx: DomainContext,
+	subscriptions: SdkSubscription[],
+): Promise<SubscriptionSummary[]> => {
+	const [names, productNames] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			subscriptions.map((subscription) => subscription.customer_id),
+		),
+		readProductNames(
+			ctx,
+			subscriptions.flatMap((subscription) => {
+				const [first] = itemsInOrder(subscription);
+				return first === undefined ? [] : [first.price.product_id];
+			}),
+		),
+	]);
+	return subscriptions.map((subscription) =>
+		toSubscriptionSummary(
+			subscription,
+			names.get(subscription.customer_id) ?? null,
+			productNames,
+		),
+	);
+};
+
+/** One page of subscriptions, filtered and cursor-walked by the SDK. */
+export const readSubscriptions = async (
+	ctx: DomainContext,
+	query: SubscriptionListQuery,
+): Promise<SubscriptionList> => {
+	const where: { customer_id?: string; status?: string } = {};
+	if (query.status !== undefined) where.status = query.status;
+	if (query.customer !== undefined) where.customer_id = query.customer;
+
+	const page = await ctx.internalAdapter.listSubscriptions(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+
+	return {
+		data: await toSubscriptionSummaries(ctx, page.data),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * The subscription `subscriptionId` names. A malformed id is refused here:
+ * it would otherwise reach a uuid comparison and read as the instance
+ * failing rather than as no such subscription.
+ */
+const findSubscription = async (
+	ctx: DomainContext,
+	subscriptionId: string,
+): Promise<SdkSubscription> => {
+	if (!subscriptionIdSchema.safeParse(subscriptionId).success) {
+		throw new StudioDomainError(
+			"unknown_subscription",
+			`"${subscriptionId}" is not a subscription id.`,
+		);
+	}
+	const subscription = await ctx.internalAdapter.findSubscriptionById(
+		subscriptionId.slice(SUBSCRIPTION_ID_PREFIX.length),
+	);
+	if (subscription === null) {
+		throw new StudioDomainError(
+			"unknown_subscription",
+			`no subscription "${subscriptionId}" on this instance.`,
+		);
+	}
+	return subscription;
+};
+
+/**
+ * One subscription as its list row shows it, for an action's answer: the
+ * cancel callable answers a fraction of the row, and none of them name the
+ * customer or the product.
+ */
+export const readSubscriptionSummary = async (
+	ctx: DomainContext,
+	subscriptionId: string,
+): Promise<SubscriptionSummary> => {
+	const subscription = await findSubscription(ctx, subscriptionId);
+	const [first] = itemsInOrder(subscription);
+	const [customerName, productNames] = await Promise.all([
+		readCustomerName(ctx, subscription.customer_id),
+		readProductNames(ctx, first === undefined ? [] : [first.price.product_id]),
+	]);
+	return toSubscriptionSummary(subscription, customerName, productNames);
+};
+
+/** An item's assigned seats: all of them counted, the newest listed. */
+const readSeats = async (
+	ctx: DomainContext,
+	itemId: string,
+): Promise<SubscriptionItem["seats"]> => {
+	const physicalId = itemId.slice(SUBSCRIPTION_ITEM_ID_PREFIX.length);
+	const [assigned, page] = await Promise.all([
+		ctx.internalAdapter.countAssignedSubscriptionSeats(physicalId),
+		ctx.internalAdapter.listSubscriptionSeats(
+			physicalId,
+			DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			{ status: "ASSIGNED" },
+		),
+	]);
+	return {
+		assigned,
+		list: page.data.map((seat): SeatSummary => ({
+			id: seat.id,
+			externalSeatId: seat.external_seat_id,
+			assignedAt: isoFromUnix(seat.assigned_at),
+		})),
+	};
+};
+
+const toSubscriptionFull = (
+	subscription: SdkSubscription,
+	customerName: string | null,
+	productNames: ReadonlyMap<string, string>,
+): SubscriptionFull => ({
+	...toSubscriptionSummary(subscription, customerName, productNames),
+	trialStart: isoOrNull(subscription.trial_start),
+	endedAt: isoOrNull(subscription.ended_at),
+	pausedAt: isoOrNull(subscription.paused_at),
+	resumesAt: isoOrNull(subscription.resumes_at),
+	daysUntilDue: subscription.days_until_due,
+});
+
+/**
+ * One subscription with every item and its seats, and its newest invoices,
+ * payment intents and events.
+ */
+export const readSubscriptionDetail = async (
+	ctx: DomainContext,
+	subscriptionId: string,
+): Promise<SubscriptionDetail> => {
+	const subscription = await findSubscription(ctx, subscriptionId);
+	const physicalId = subscriptionId.slice(SUBSCRIPTION_ID_PREFIX.length);
+
+	const [customerName, productNames, items, invoices, intents, events] =
+		await Promise.all([
+			readCustomerName(ctx, subscription.customer_id),
+			readProductNames(
+				ctx,
+				subscription.items.map((item) => item.price.product_id),
+			),
+			Promise.all(
+				itemsInOrder(subscription).map(async (item) => ({
+					item,
+					seats: await readSeats(ctx, item.id),
+				})),
+			),
+			ctx.internalAdapter.listInvoices(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{ subscription_id: subscription.id },
+			),
+			ctx.internalAdapter.findPaymentIntentsBySubscription(physicalId),
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{ object_type: "subscription", object_id: physicalId },
+			),
+		]);
+
+	return {
+		subscription: toSubscriptionFull(subscription, customerName, productNames),
+		items: items.map(({ item, seats }): SubscriptionItem => ({
+			id: item.id,
+			priceId: item.price.id,
+			productId: item.price.product_id,
+			productName: productNameOf(item.price, productNames),
+			unitAmount: item.price.unit_amount,
+			currency: item.price.currency,
+			interval: item.price.billing_interval,
+			intervalCount: item.price.billing_interval_count,
+			quantity: item.quantity,
+			seats,
+		})),
+		invoices: await toInvoiceSummaries(ctx, invoices.data),
 		paymentIntents: [...intents]
 			.sort((a, b) => b.created_at - a.created_at)
 			.slice(0, DETAIL_RELATED_LIMIT)
