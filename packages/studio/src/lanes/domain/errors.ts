@@ -276,3 +276,40 @@ export const toInvoiceDomainError = (
 		? translated
 		: new StudioDomainError(code, translated.message);
 };
+
+/**
+ * The lane code each SDK code a subscription action answers becomes. The
+ * status verdicts all say the subscription moved on before the action
+ * arrived, whether the machine refused the transition or the conditional
+ * write lost a race. A canceled subscription gets its own code: it is final,
+ * so the page has nothing left to offer rather than something to retry.
+ */
+export const SUBSCRIPTION_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	SUBSCRIPTION_NOT_FOUND: "unknown_subscription",
+	INVALID_STATUS_TRANSITION: "subscription_status_changed",
+	SUBSCRIPTION_ALREADY_PAUSED: "subscription_status_changed",
+	SUBSCRIPTION_NOT_PAUSED: "subscription_status_changed",
+	SUBSCRIPTION_NOT_ACTIVE: "subscription_status_changed",
+	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
+	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
+};
+
+/**
+ * Translate a subscription action's rejection: {@link toDomainError}'s
+ * sentence, re-coded by the SDK's own error code, as
+ * {@link toInvoiceDomainError} does for invoices.
+ */
+export const toSubscriptionDomainError = (
+	cause: unknown,
+	overrides: Readonly<Record<string, DomainErrorCode>> = {},
+): StudioDomainError => {
+	const translated = toDomainError(cause, "write_failed");
+	const sdkCode = apiErrorCode(cause);
+	if (sdkCode === null) return translated;
+	const code = overrides[sdkCode] ?? SUBSCRIPTION_ERROR_CODES[sdkCode];
+	return code === undefined
+		? translated
+		: new StudioDomainError(code, translated.message);
+};
