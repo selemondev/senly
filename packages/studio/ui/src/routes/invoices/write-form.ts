@@ -27,7 +27,7 @@ const DEFAULT_DAYS_UNTIL_DUE = "30";
 const CUSTOMER_REQUIRED = "Choose a customer";
 const DAYS = "Enter a whole number of days, 1 or more";
 const DESCRIPTION_REQUIRED = "Enter a description";
-const QUANTITY = "Enter a whole quantity, 1 or more";
+export const QUANTITY = "Enter a whole quantity, 1 or more";
 const AMOUNT_REQUIRED = "Enter an amount";
 const AMOUNT_FORMAT =
 	"Enter an amount with at most two decimals, like 1,500.50";
@@ -41,7 +41,7 @@ const WHOLE = /^\d+$/u;
  * for anything else. The number box lets `1.5` through so it earns this
  * message rather than quietly becoming `15`.
  */
-const positiveWhole = (text: string): number | null => {
+export const positiveWhole = (text: string): number | null => {
 	const trimmed = text.trim();
 	if (!WHOLE.test(trimmed)) return null;
 	const count = Number(trimmed);
