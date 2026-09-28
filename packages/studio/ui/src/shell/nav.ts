@@ -152,7 +152,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/invoices",
 				goKey: "I",
 			},
-			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
+			{
+				id: "checkout",
+				label: "Checkout",
+				icon: CartIcon,
+				to: "/checkout-sessions",
+				goKey: "O",
+			},
 			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
 			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
 			{
