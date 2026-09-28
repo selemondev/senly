@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { subscriptionListQuerySchema } from "../../src/lanes/domain/contract";
+import { cursorPager } from "../src/lib/cursor-pager";
 import {
 	initialSubscriptionsSearch,
 	subscriptionQueryFromSearch,
@@ -42,6 +43,29 @@ describe("subscriptionsSearchSchema", () => {
 			customer: CUSTOMER,
 		});
 	});
+
+	it("keeps only the older-page cursor when a url carries both", () => {
+		// The pager and the query must read the same cursor: with both, the
+		// pager would treat a forward page as a backward one.
+		const search = subscriptionsSearchSchema.parse({
+			starting_after: ID,
+			ending_before: OLDER,
+			page: "3",
+		});
+		expect(search).toEqual({ limit: 25, starting_after: ID, page: 3 });
+
+		const pager = cursorPager(search, search.limit, {
+			data: [{ id: OLDER }],
+			hasMore: false,
+		});
+		expect(pager.previous).not.toBeNull();
+		expect(pager.next).toBeNull();
+
+		const query = subscriptionQueryFromSearch(search);
+		expect(subscriptionListQuerySchema.safeParse(query).success).toBe(true);
+		expect(query).toMatchObject({ startingAfter: ID });
+		expect(query.endingBefore).toBeUndefined();
+	});
 });
 
 describe("subscriptionQueryFromSearch", () => {
@@ -56,18 +80,5 @@ describe("subscriptionQueryFromSearch", () => {
 				customer: CUSTOMER,
 			}),
 		).toMatchObject({ status: "PAUSED", customer: CUSTOMER });
-	});
-
-	it("never sends both cursors, which the lane refuses", () => {
-		const query = subscriptionQueryFromSearch({
-			...initialSubscriptionsSearch,
-			...subscriptionsSearchSchema.parse({
-				starting_after: ID,
-				ending_before: OLDER,
-			}),
-		});
-		expect(subscriptionListQuerySchema.safeParse(query).success).toBe(true);
-		expect(query).toMatchObject({ startingAfter: ID });
-		expect(query.endingBefore).toBeUndefined();
 	});
 });
