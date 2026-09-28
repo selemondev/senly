@@ -162,5 +162,31 @@ describe.skipIf(skip !== null)(
 
 			expect(session.metadata._senly_benefit_ids).toEqual([benefit.id]);
 		});
+
+		test("a callable create reads the key from headers and replays by it", async () => {
+			const api = toPaymentEndpoints(
+				{
+					checkout: {
+						sessions: { create: createCheckoutSession(rateLimiters) },
+					},
+				},
+				context,
+			);
+			const { customer, price } = await seed(Price.ONE_TIME);
+			const call = {
+				body: bodyFor("PAYMENT", customer.id, price.id),
+				headers: { "idempotency-key": `studio-${randomUUID()}` },
+			};
+
+			const first = (await api.checkout.sessions.create(
+				call,
+			)) as CheckoutSessionResponse;
+			const replay = (await api.checkout.sessions.create(
+				call,
+			)) as CheckoutSessionResponse;
+
+			expect(first.id).toMatch(/^cs_/);
+			expect(replay.id).toBe(first.id);
+		});
 	},
 );
