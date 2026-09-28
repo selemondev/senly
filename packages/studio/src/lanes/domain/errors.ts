@@ -312,3 +312,22 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 /** Translate a subscription action's rejection into the subscription codes. */
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
+
+/** Create's customer and price refusals are the payload's fault, not a missing session. */
+export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	CHECKOUT_SESSION_NOT_FOUND: "unknown_checkout_session",
+	SESSION_NOT_OPEN: "checkout_session_not_open",
+	// IdempotencyInProgressError, packages/errors/src/index.ts:88: the same key is still running.
+	IDEMPOTENCY_IN_PROGRESS: "checkout_create_in_progress",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	PRICE_NOT_FOUND: "invalid_input",
+	PRICE_NOT_ACTIVE: "invalid_input",
+	PRICE_TYPE_MISMATCH: "invalid_input",
+};
+
+/** Translate a checkout session write's rejection into the checkout codes. */
+export const toCheckoutSessionDomainError = (
+	cause: unknown,
+): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
