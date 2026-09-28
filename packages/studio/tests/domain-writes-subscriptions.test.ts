@@ -539,8 +539,9 @@ describe.skipIf(writeSkip !== null)(
 					cancel_at_period_end: boolean;
 					canceled_at: Date | null;
 					paused_at: Date | null;
+					payment_method_id: string | null;
 				}>(
-					`select status, cancel_at_period_end, canceled_at, paused_at
+					`select status, cancel_at_period_end, canceled_at, paused_at, payment_method_id
 					 from subscriptions where id = $1`,
 					[rowId(subscriptionId)],
 				)
@@ -553,6 +554,28 @@ describe.skipIf(writeSkip !== null)(
 					[rowId(subscriptionId)],
 				)
 			).rows.map((event) => event.type);
+
+		/** An OPEN invoice on the subscription with one line of `amount`. */
+		const openInvoice = async (subscriptionId: string, amount: number) => {
+			// SAFETY: the invoice callables answer the invoice row, which
+			// carries its public id and number.
+			const invoice = (await senly.$api.invoices.create({
+				body: { customer_id: ada, subscription_id: subscriptionId },
+			})) as { id: string; number: string };
+			await senly.$api.invoiceItems.create({
+				body: {
+					invoice_id: invoice.id,
+					description: "Growth",
+					quantity: 1,
+					unit_amount: amount,
+				},
+			});
+			await senly.$api.invoices.finalize({
+				params: { id: invoice.id },
+				body: {},
+			});
+			return invoice;
+		};
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -681,8 +704,8 @@ describe.skipIf(writeSkip !== null)(
 			]);
 		});
 
-		it("keeps a send-invoice subscription scheduled to cancel", async () => {
-			const id = await seed("ACTIVE", "SEND_INVOICE");
+		it("keeps a subscription that is charged automatically and has no payment method", async () => {
+			const id = await seed("ACTIVE");
 			await cancelSubscription(
 				senly.$api,
 				id,
@@ -692,14 +715,85 @@ describe.skipIf(writeSkip !== null)(
 
 			const kept = await keepSubscription(senly.$api, id, summaryOf);
 
-			expect(kept.cancelAtPeriodEnd).toBe(false);
-			expect((await row(id))?.cancel_at_period_end).toBe(false);
+			expect(kept).toMatchObject({
+				status: "ACTIVE",
+				collectionMethod: "CHARGE_AUTOMATICALLY",
+				cancelAtPeriodEnd: false,
+				canceledAt: null,
+			});
+			expect(await row(id)).toMatchObject({
+				cancel_at_period_end: false,
+				canceled_at: null,
+				payment_method_id: null,
+			});
 		});
 
-		it("reports the machine's refusals as stale writes", async () => {
+		it("cancels now with a credit on the open invoice, and names that invoice", async () => {
+			const id = await seed("ACTIVE");
+			const invoice = await openInvoice(id, 2_500);
+
+			const result = await cancelSubscription(
+				senly.$api,
+				id,
+				{ atPeriodEnd: false, prorate: true },
+				summaryOf,
+			);
+
+			const lines = await kit.pool.query<{ amount: number }>(
+				`select amount from invoice_line_items
+				 where invoice_id = $1 and description = 'Cancellation proration credit'`,
+				[rowId(invoice.id)],
+			);
+			expect(lines.rows).toHaveLength(1);
+			expect(result.subscription.status).toBe("CANCELED");
+			expect(result.credit).toEqual({
+				invoiceId: invoice.id,
+				invoiceNumber: invoice.number,
+				amount: -(lines.rows[0]?.amount ?? 0),
+				currency: "KES",
+			});
+			expect(result.credit?.amount).toBeGreaterThan(0);
+		});
+
+		it("cancels an incomplete subscription now", async () => {
+			const id = await seed("INCOMPLETE");
+
+			const result = await cancelSubscription(
+				senly.$api,
+				id,
+				{ atPeriodEnd: false, prorate: false },
+				summaryOf,
+			);
+
+			expect(result.subscription.status).toBe("CANCELED");
+			expect((await row(id))?.status).toBe("CANCELED");
+		});
+
+		it("cancels a trial now with the credit asked for, crediting nothing", async () => {
+			const id = await seed("TRIALING");
+
+			const result = await cancelSubscription(
+				senly.$api,
+				id,
+				{ atPeriodEnd: false, prorate: true },
+				summaryOf,
+			);
+
+			expect(result).toMatchObject({
+				subscription: { status: "CANCELED" },
+				credit: null,
+			});
+			expect((await row(id))?.status).toBe("CANCELED");
+		});
+
+		it("reports each SDK refusal in the lane's code, leaving the rows as they were", async () => {
 			const canceled = await seed("CANCELED");
 			const active = await seed("ACTIVE");
 			const trialing = await seed("TRIALING");
+			const pastDue = await seed("PAST_DUE");
+			const underpaid = await seed("ACTIVE");
+			// Less than the ~two thirds of 2 500 a cancel now would credit.
+			await openInvoice(underpaid, 1_000);
 
 			const cases: Array<[() => Promise<unknown>, string]> = [
 				[
@@ -752,10 +846,40 @@ describe.skipIf(writeSkip !== null)(
 						),
 					"unknown_subscription",
 				],
+				[
+					() =>
+						cancelSubscription(
+							senly.$api,
+							pastDue,
+							{ atPeriodEnd: true, prorate: false },
+							summaryOf,
+						),
+					"subscription_status_changed",
+				],
+				[
+					// The update route refuses anything but ACTIVE or TRIALING with
+					// SUBSCRIPTION_NOT_ACTIVE before it writes; the adapter's
+					// SUBSCRIPTION_ALREADY_CANCELED only answers a lost race.
+					() => keepSubscription(senly.$api, canceled, summaryOf),
+					"subscription_status_changed",
+				],
+				[
+					() =>
+						cancelSubscription(
+							senly.$api,
+							underpaid,
+							{ atPeriodEnd: false, prorate: true },
+							summaryOf,
+						),
+					"proration_credit_not_supported",
+				],
 			];
-			for (const [run, code] of cases) {
-				expect((await rejection(run())).code).toBe(code);
+			for (const [index, [run, code]] of cases.entries()) {
+				const error = await rejection(run());
+				expect(error.code, `case ${index}: ${error.message}`).toBe(code);
 			}
+			expect((await row(pastDue))?.cancel_at_period_end).toBe(false);
+			expect((await row(underpaid))?.status).toBe("ACTIVE");
 			expect((await row(canceled))?.status).toBe("CANCELED");
 			expect((await row(trialing))?.status).toBe("TRIALING");
 		});
