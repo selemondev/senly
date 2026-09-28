@@ -1691,6 +1691,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"PRORATION_CREDIT_NOT_SUPPORTED",
+										"INVALID_STATUS_TRANSITION",
 									]),
 								},
 							},
@@ -1702,6 +1703,18 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Subscription changed status while it was being canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
 									]),
 								},
 							},
@@ -1733,6 +1746,18 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 				transitionSubscription(existing.status as SubscriptionStatus, {
 					type: "CANCEL",
 				});
+
+				if (
+					cancel_at_period_end &&
+					existing.status !== SubscriptionStatus.ACTIVE &&
+					existing.status !== SubscriptionStatus.TRIALING
+				) {
+					throw new ApiError(
+						`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,
+						"INVALID_STATUS_TRANSITION",
+						400,
+					);
+				}
 
 				await ensureCancellationProrationCreditSupported(ctx, existing, {
 					cancelAtPeriodEnd: cancel_at_period_end,
