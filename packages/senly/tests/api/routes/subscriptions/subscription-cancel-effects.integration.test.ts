@@ -612,5 +612,57 @@ describe.skipIf(skip !== null)(
 				});
 			});
 		});
+
+		test.each([InvoiceStatus.OPEN, InvoiceStatus.PAID])(
+			"an always-invoice upgrade bills the rest of a period whose invoice is %s",
+			async (cycleStatus) => {
+				const subscription = await seedInvoicedSubscription();
+				const periodStart = new Date(Date.now() - 10 * DAY_MS);
+				const periodEnd = new Date(Date.now() + 20 * DAY_MS);
+				await kit.pool.query(
+					"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+					[stripPrefix(subscription.id), periodStart, periodEnd],
+				);
+				await kit.pool.query(
+					`update invoices set status = $2::invoice_status, period_start = $3, period_end = $4, finalized_at = now(),
+					   amount_paid = case when $2::text = 'PAID' then total else 0 end,
+					   amount_due = case when $2::text = 'PAID' then 0 else total end
+					 where subscription_id = $1`,
+					[stripPrefix(subscription.id), cycleStatus, periodStart, periodEnd],
+				);
+				const pricier = await seedPlan(60_000);
+				const changedAfter = Date.now();
+
+				await update(subscription.id, {
+					items: [{ price_id: pricier.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+					// An update that writes no subscription column fails on its own
+					// ("No values to set"), so this one also sets metadata.
+					metadata: { plan: "pro" },
+				});
+
+				const { rows } = await kit.pool.query<{
+					status: string;
+					period_start: Date;
+					period_end: Date;
+					total: number;
+				}>(
+					"select status, period_start, period_end, total from invoices where subscription_id = $1 order by created_at",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows).toHaveLength(2);
+				expect(rows[0]).toMatchObject({
+					status: cycleStatus,
+					period_start: periodStart,
+				});
+				const proration = rows[1];
+				expect(proration?.status).toBe(InvoiceStatus.DRAFT);
+				expect(proration?.total).toBeGreaterThan(0);
+				expect(proration?.period_start.getTime()).toBeGreaterThanOrEqual(
+					changedAfter,
+				);
+				expect(proration?.period_end).toEqual(periodEnd);
+			},
+		);
 	},
 );
