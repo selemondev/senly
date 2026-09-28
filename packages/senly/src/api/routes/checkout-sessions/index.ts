@@ -451,8 +451,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 			}
 
-			const idempotencyKey =
-				ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+			const idempotencyKey = ctx.getHeader("idempotency-key")?.trim() ?? "";
 			const idempotencyScope = `checkout_session.create:${customer_id}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
