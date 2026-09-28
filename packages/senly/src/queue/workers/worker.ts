@@ -1,4 +1,4 @@
-import { createProviderError } from "@senly/errors";
+import { ApiError, createProviderError } from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -20,10 +20,11 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
 
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -3160,7 +3161,37 @@ export const handleSubscriptionCancel = async (
 	);
 
 	const canceledSubscription = subscriptionCanceled.result;
-	if (!canceledSubscription) return;
+	if (!canceledSubscription) {
+		const current = await internalAdapter.findSubscriptionById(
+			data.subscription_id,
+		);
+		// Another writer ended it first; there is nothing left to cancel.
+		if (!current || current.status === SubscriptionStatus.CANCELED) return;
+
+		// The cancel route answers this status with a 400; a retry would only
+		// repeat the refusal.
+		const refusal = new ApiError(
+			`Subscription '${data.subscription_id}' is '${current.status}' and cannot be canceled ${data.cancel_at_period_end ? "at period end" : "now"}`,
+			"INVALID_STATUS_TRANSITION",
+			400,
+		);
+		emitEvent(context, {
+			type: "subscription.cancel_failed",
+			data: buildEventData({
+				domain: "subscription",
+				action: "cancel_failed",
+				outcome: "failed",
+				resource: { id: data.subscription_id },
+				details: {
+					status: current.status,
+					cancelAtPeriodEnd: data.cancel_at_period_end,
+					reason: data.reason,
+				},
+				error: getErrorMeta(refusal),
+			}),
+		});
+		throw new UnrecoverableError(refusal.message);
+	}
 
 	await runWorkerResourceTransitionEffects({
 		context,
