@@ -153,7 +153,15 @@ const InvoiceFields = ({ invoice }: { invoice: InvoiceFull }): ReactElement => (
 			{invoice.subscriptionId === null ? (
 				"—"
 			) : (
-				<span translate="no">{invoice.subscriptionId}</span>
+				<Link
+					className="domain-field__link"
+					to="/subscriptions/$id"
+					params={{ id: invoice.subscriptionId }}
+					title={invoice.subscriptionId}
+					translate="no"
+				>
+					{invoice.subscriptionId}
+				</Link>
 			)}
 		</Field>
 		<Field label="Description">{orDash(invoice.description)}</Field>
