@@ -4389,6 +4389,9 @@ export const createInternalAdapter = (
 							days_until_due: data.days_until_due,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
+						// Replacing the items changes the subscription even when no column
+						// of its own does, and the write must not be empty.
+						...(data.items !== undefined && { updated_at: new Date() }),
 					},
 				);
 
