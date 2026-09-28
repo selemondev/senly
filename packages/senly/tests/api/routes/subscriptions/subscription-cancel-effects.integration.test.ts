@@ -13,9 +13,15 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { cancelSubscription } from "@/core/api/routes/subscriptions/index";
+import {
+	cancelSubscription,
+	updateSubscription,
+} from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
-import type { SubscriptionCancelResponse } from "@/core/schemas";
+import type {
+	SubscriptionCancelResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -102,6 +108,13 @@ describe.skipIf(skip !== null)(
 		const cancel = <T>(id: string, body: Record<string, unknown>) =>
 			invoke<T>(cancelSubscription(rateLimiters), {
 				method: "POST",
+				params: { id },
+				body,
+			});
+
+		const update = <T>(id: string, body: Record<string, unknown>) =>
+			invoke<T>(updateSubscription(rateLimiters), {
+				method: "PUT",
 				params: { id },
 				body,
 			});
@@ -434,6 +447,35 @@ describe.skipIf(skip !== null)(
 			const [invoice] = await invoicesOf(subscription.id);
 			expect(invoice?.status).toBe(InvoiceStatus.OPEN);
 			expect(await eventTypesFor(invoice?.id ?? "")).toEqual([]);
+		});
+
+		test("scheduling a period-end cancel through update stamps canceled_at", async () => {
+			const subscription = await seedInvoicedSubscription();
+			const requestedAt = Math.floor(Date.now() / 1000);
+
+			const answer = await update<SubscriptionResponse>(subscription.id, {
+				cancel_at_period_end: true,
+			});
+
+			expect(answer.cancel_at_period_end).toBe(true);
+			expect(answer.canceled_at).toBeGreaterThanOrEqual(requestedAt);
+			const { rows } = await kit.pool.query<{ canceled_at: Date | null }>(
+				"select canceled_at from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(Math.floor((rows[0]?.canceled_at?.getTime() ?? 0) / 1000)).toBe(
+				answer.canceled_at,
+			);
+			const { rows: events } = await kit.pool.query<{
+				data: { previous_attributes: Record<string, unknown> };
+			}>(
+				"select data from events where type = 'subscription.updated' and object_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(events[0]?.data.previous_attributes).toEqual({
+				cancel_at_period_end: false,
+				canceled_at: null,
+			});
 		});
 	},
 );

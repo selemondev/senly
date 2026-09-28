@@ -4313,6 +4313,9 @@ export const createInternalAdapter = (
 						...(data.cancel_at_period_end !== undefined && {
 							cancel_at_period_end: data.cancel_at_period_end,
 						}),
+						...(data.cancel_at_period_end === true && {
+							canceled_at: new Date(),
+						}),
 						...(data.cancel_at_period_end === false && {
 							canceled_at: null,
 							cancel_at: null,
