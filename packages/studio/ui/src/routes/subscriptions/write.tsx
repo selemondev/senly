@@ -86,6 +86,9 @@ const ActionDialog = ({
 					variant={destructive ? "destructive" : "default"}
 					size="sm"
 					disabled={mutation.isPending}
+					// Focus stays on the button while the write runs, and after a
+					// refusal that keeps the dialog open.
+					focusableWhenDisabled
 					aria-busy={mutation.isPending}
 					onClick={onConfirm}
 				>
