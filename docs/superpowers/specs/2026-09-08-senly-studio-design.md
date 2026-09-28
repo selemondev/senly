@@ -1031,8 +1031,14 @@ Boundary rules:
   (routing), Table (grids), Virtual (large lists), Form (forms), Store
   (state), and **`@tanstack/hotkeys`** for the keyboard layer.
 - **Hotkeys-first UX**: every surfaced action has a binding (⌘K palette,
-  ⌥1-9 navigation, per-view shortcuts); TanStack Hotkeys' devtools and
-  cheatsheet utilities ship in dev builds.
+  G-then-letter navigation, per-view shortcuts); TanStack Hotkeys' devtools
+  and cheatsheet utilities ship in dev builds.
+  - **As built:** ⌥1-9 was replaced by `G` then a letter (`G` `I` →
+    Invoices), one unique letter per routable nav item in `shell/nav.ts`
+    (`goKey`), listed in ⌘K as "G then I". While a `G` is pending the next
+    key only finishes the sequence, so a page's single-key action (`E` edit)
+    never fires with it; bare keys also stand down inside an open dialog or
+    menu. Dev builds `console.error` any two actions sharing a binding.
 - Any UX/DX improvement with clear value (command palette, keyboard
   shortcuts, optimistic updates, skeleton states, shareable URLs) defaults
   to in-scope when its phase touches that surface.

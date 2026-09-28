@@ -34,6 +34,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { PAGE_SIZES, paymentIntentQueryFromSearch } from "./search";
 import type { PaymentIntentsSearch } from "./search";
@@ -72,6 +73,10 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "payment_intents",
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	const openIntent = (id: string): void => {
 		// Return to this exact filtered page from the detail.
@@ -177,6 +182,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}

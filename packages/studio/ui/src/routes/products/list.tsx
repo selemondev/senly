@@ -43,6 +43,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { formatBilling, formatPriceAmount } from "./detail";
 import { PAGE_SIZES, productQueryFromSearch } from "./search";
 import type { ProductsSearch, ProductStatusFilter } from "./search";
@@ -103,6 +104,14 @@ export const ProductsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "products",
+		search: { ref: searchInput, label: "Search products" },
+		hasRows: list.error === null && rows.length > 0,
+		create: handshake.readOnly
+			? undefined
+			: { label: "Create product", run: () => setCreating(true) },
+	});
 	const filtered = search.status !== "all" || committed !== "";
 	// Full sentences per case rather than fragments glued together.
 	const statusWord = search.status === "all" ? "" : `${search.status} `;
@@ -248,6 +257,7 @@ export const ProductsListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}
