@@ -1,0 +1,166 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import { BenefitType, Currency, Price, Product } from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { toPaymentEndpoints } from "@/core/api/payment-endpoints";
+import { createCheckoutSession } from "@/core/api/routes/checkout-sessions/index";
+import type { CheckoutSessionResponse } from "@/core/schemas";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)(
+	"checkout session create (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "checkout-create-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		// The key rides on a Request, which both the old and new header reads see,
+		// so these cases fail only on the mode checks.
+		const createOverHttp = async (body: Record<string, unknown>) => {
+			const response = (await (
+				createCheckoutSession(rateLimiters) as unknown as DirectEndpoint
+			)({
+				body,
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
+				}),
+				asResponse: true,
+			})) as Response;
+			return (await response.json()) as CheckoutSessionResponse;
+		};
+
+		let seq = 0;
+		const seed = async (
+			type: typeof Price.ONE_TIME | typeof Price.RECURRING,
+		) => {
+			seq += 1;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `checkout-${Date.now()}-${seq}@example.com`,
+				first_name: "Wanjiku",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Course ${Date.now()}-${seq}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const cadence =
+				type === Price.RECURRING
+					? { billing_interval: "MONTH", billing_interval_count: 1 }
+					: {};
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 30_000,
+					currency: Currency.KES,
+					type,
+					...cadence,
+				}),
+			);
+			return { customer, product, price };
+		};
+
+		const bodyFor = (mode: string, customerId: string, priceId: string) => ({
+			mode,
+			customer_id: customerId,
+			success_url: "/billing/success",
+			cancel_url: "/billing/cancel",
+			line_items: [{ price_id: priceId, quantity: 1 }],
+		});
+
+		test("a PAYMENT session refuses a recurring price", async () => {
+			const { customer, price } = await seed(Price.RECURRING);
+			const error = await expectApiError(() =>
+				createOverHttp(bodyFor("PAYMENT", customer.id, price.id)),
+			);
+			expect(error.errorCode).toBe("PRICE_TYPE_MISMATCH");
+			expect(error.statusCode).toBe(400);
+		});
+
+		test("a SUBSCRIPTION session refuses a one-time price", async () => {
+			const { customer, price } = await seed(Price.ONE_TIME);
+			const error = await expectApiError(() =>
+				createOverHttp(bodyFor("SUBSCRIPTION", customer.id, price.id)),
+			);
+			expect(error.errorCode).toBe("PRICE_TYPE_MISMATCH");
+		});
+
+		test("a PAYMENT session records the product's benefits for the worker", async () => {
+			const { customer, product, price } = await seed(Price.ONE_TIME);
+			const benefit = await kit.internalAdapter.createBenefit({
+				type: BenefitType.CUSTOM,
+				name: `Course access ${Date.now()}`,
+				slug: `course-access-${Date.now()}`,
+				properties: {},
+			});
+			await kit.internalAdapter.attachProductBenefit(product.id, benefit.id);
+
+			const session = await createOverHttp(
+				bodyFor("PAYMENT", customer.id, price.id),
+			);
+
+			expect(session.metadata._senly_benefit_ids).toEqual([benefit.id]);
+		});
+	},
+);
