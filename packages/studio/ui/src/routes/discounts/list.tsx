@@ -33,7 +33,7 @@ import {
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import { formatDate } from "../../lib/domain-format";
 import { useDiscountList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -52,8 +52,6 @@ const route = getRouteApi("/discounts/");
 
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
-
-const COUNT = new Intl.NumberFormat();
 
 const HEADERS = [
 	{ label: "Code", amount: false },
@@ -376,11 +374,7 @@ export const DiscountsListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select
