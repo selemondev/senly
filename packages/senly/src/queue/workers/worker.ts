@@ -38,6 +38,11 @@ import { queueAfterTransactionHook } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type { VoidedInvoice } from "@/core/invoices/void-invoice";
+import {
+	runVoidedInvoiceEffects,
+	voidSubscriptionInvoicesInTransaction,
+} from "@/core/invoices/void-invoice";
 import {
 	captureTaxPortion,
 	getVatBasis,
@@ -3101,6 +3106,8 @@ export const handleSubscriptionCancel = async (
 	if (!subscription) return;
 	if (subscription.status === "CANCELED") return;
 
+	const requestId = `job:${job.id}`;
+	let voidedInvoices: VoidedInvoice[] = [];
 	const subscriptionCanceled = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -3116,6 +3123,22 @@ export const handleSubscriptionCancel = async (
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				// An incomplete subscription was never paid for, so ending it
+				// withdraws the invoice and payment it was waiting on.
+				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
+					voidedInvoices = await voidSubscriptionInvoicesInTransaction(
+						internalAdapter,
+						data.subscription_id,
+						{
+							apiVersion,
+							requestId,
+							audit: {
+								actor_type: AuditActor.SYSTEM,
+								...getWorkerAuditMetadata(requestId),
+							},
+						},
+					);
+				}
 				return sub;
 			},
 			event: (sub) =>
@@ -3126,7 +3149,7 @@ export const handleSubscriptionCancel = async (
 							object_type: "subscription",
 							object_id: data.subscription_id,
 							api_version: apiVersion,
-							request_id: `job:${job.id}`,
+							request_id: requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.SUBSCRIPTION_CANCELED,
 								data.subscription_id,
@@ -3151,6 +3174,10 @@ export const handleSubscriptionCancel = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	for (const voided of voidedInvoices) {
+		await runVoidedInvoiceEffects(context, voided);
+	}
 
 	// Revoke subscription-scoped benefits only on a terminal cancel (status now
 	// CANCELED); cancel_at_period_end keeps the subscription ACTIVE.
