@@ -169,3 +169,17 @@ const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 
 export const isStaleInvoiceWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_INVOICE_CODES[error.code] === true;
+
+/**
+ * A subscription action refused because the subscription moved on under the
+ * page: the API, a renewal job or another tab changed its status first. The
+ * page reloads it so the actions match what it allows now.
+ */
+const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
+	subscription_already_canceled: true,
+	subscription_status_changed: true,
+};
+
+export const isStaleSubscriptionWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_SUBSCRIPTION_CODES[error.code] === true;

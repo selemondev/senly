@@ -415,6 +415,15 @@
 }
 
 /*
+ * A title that is a raw id: monospace, and broken anywhere so a 40-character
+ * `sub_<uuid>` fits a 320px frame instead of widening the page.
+ */
+.domain-detail__title--id {
+	font-family: var(--senly-font-mono);
+	overflow-wrap: anywhere;
+}
+
+/*
  * The headline figure is the page's h1, set in the title row's type rather
  * than the browser's heading size; money reads straighter in tabular figures.
  */
@@ -918,6 +927,23 @@
 	flex-direction: column;
 	gap: 14px;
 	width: min(30rem, calc(100vw - 32px));
+}
+
+/*
+ * A dialog's labelled radio group. The label names the group only, so each
+ * radio keeps its own label as its accessible name.
+ */
+.domain-write__choice {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.domain-write__choice-label {
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
 }
 
 /*

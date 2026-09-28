@@ -64,40 +64,30 @@ const physicalId = (id: string): string => {
 	return underscore === -1 ? id : id.slice(underscore + 1);
 };
 
-/**
- * Where a related record's id points: records with their own screen navigate
- * to it; subscriptions deep-link into the database explorer, filtered to the
- * one physical row.
- */
-export type RelatedTarget =
-	| {
-			kind: "route";
-			to:
-				| "/products/$id"
-				| "/prices/$id"
-				| "/payment-intents/$id"
-				| "/transactions/$id"
-				| "/invoices/$id";
-	  }
-	| { kind: "explorer"; table: string; rowId: string };
+/** The tables whose rows the related cards list, each with its own screen. */
+type RelatedTable =
+	| "subscriptions"
+	| "payment_intents"
+	| "transactions"
+	| "invoices";
 
-export const relatedTarget = (table: string, id: string): RelatedTarget => {
-	if (table === "products") {
-		return { kind: "route", to: "/products/$id" };
+export const relatedTarget = (
+	table: RelatedTable,
+):
+	| "/subscriptions/$id"
+	| "/payment-intents/$id"
+	| "/transactions/$id"
+	| "/invoices/$id" => {
+	switch (table) {
+		case "subscriptions":
+			return "/subscriptions/$id";
+		case "payment_intents":
+			return "/payment-intents/$id";
+		case "transactions":
+			return "/transactions/$id";
+		case "invoices":
+			return "/invoices/$id";
 	}
-	if (table === "prices") {
-		return { kind: "route", to: "/prices/$id" };
-	}
-	if (table === "payment_intents") {
-		return { kind: "route", to: "/payment-intents/$id" };
-	}
-	if (table === "transactions") {
-		return { kind: "route", to: "/transactions/$id" };
-	}
-	if (table === "invoices") {
-		return { kind: "route", to: "/invoices/$id" };
-	}
-	return { kind: "explorer", table, rowId: physicalId(id) };
 };
 
 /** A related record's id, labelled with the public id the reader knows. */
@@ -105,95 +95,62 @@ const RowLink = ({
 	table,
 	id,
 }: {
-	table: string;
+	table: RelatedTable;
 	id: string;
 }): ReactElement => {
-	const target = relatedTarget(table, id);
-	if (target.kind === "route") {
-		const label = (
-			<span className="domain-row-link__id" translate="no">
-				{shortId(id)}
-			</span>
-		);
-		// A concrete `to` per branch: TanStack derives the params shape from the
-		// literal route, and all of these carry the same `$id`.
-		switch (target.to) {
-			case "/products/$id":
-				return (
-					<Link
-						to="/products/$id"
-						params={{ id }}
-						className="domain-row-link"
-						title={`Open ${id}`}
-					>
-						{label}
-					</Link>
-				);
-			case "/prices/$id":
-				return (
-					<Link
-						to="/prices/$id"
-						params={{ id }}
-						className="domain-row-link"
-						title={`Open ${id}`}
-					>
-						{label}
-					</Link>
-				);
-			case "/transactions/$id":
-				return (
-					<Link
-						to="/transactions/$id"
-						params={{ id }}
-						className="domain-row-link"
-						title={`Open ${id}`}
-					>
-						{label}
-					</Link>
-				);
-			case "/payment-intents/$id":
-				return (
-					<Link
-						to="/payment-intents/$id"
-						params={{ id }}
-						className="domain-row-link"
-						title={`Open ${id}`}
-					>
-						{label}
-					</Link>
-				);
-			case "/invoices/$id":
-				return (
-					<Link
-						to="/invoices/$id"
-						params={{ id }}
-						className="domain-row-link"
-						title={`Open ${id}`}
-					>
-						{label}
-					</Link>
-				);
-		}
-	}
-	return (
-		<Link
-			to="/database/$table"
-			params={{ table: target.table }}
-			search={{
-				...initialTableSearch("public"),
-				filter: [
-					encodeFilter({ column: "id", operator: "eq", value: target.rowId }),
-				],
-			}}
-			className="domain-row-link"
-			title={`Open ${target.table} row ${target.rowId}`}
-		>
-			<span className="domain-row-link__id" translate="no">
-				{shortId(id)}
-			</span>
-			<ExternalLink size={11} aria-hidden="true" />
-		</Link>
+	const label = (
+		<span className="domain-row-link__id" translate="no">
+			{shortId(id)}
+		</span>
 	);
+	// A concrete `to` per branch: TanStack derives the params shape from the
+	// literal route, and all of these carry the same `$id`.
+	switch (relatedTarget(table)) {
+		case "/transactions/$id":
+			return (
+				<Link
+					to="/transactions/$id"
+					params={{ id }}
+					className="domain-row-link"
+					title={`Open ${id}`}
+				>
+					{label}
+				</Link>
+			);
+		case "/payment-intents/$id":
+			return (
+				<Link
+					to="/payment-intents/$id"
+					params={{ id }}
+					className="domain-row-link"
+					title={`Open ${id}`}
+				>
+					{label}
+				</Link>
+			);
+		case "/invoices/$id":
+			return (
+				<Link
+					to="/invoices/$id"
+					params={{ id }}
+					className="domain-row-link"
+					title={`Open ${id}`}
+				>
+					{label}
+				</Link>
+			);
+		case "/subscriptions/$id":
+			return (
+				<Link
+					to="/subscriptions/$id"
+					params={{ id }}
+					className="domain-row-link"
+					title={`Open ${id}`}
+				>
+					{label}
+				</Link>
+			);
+	}
 };
 
 /**
