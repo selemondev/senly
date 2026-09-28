@@ -4146,7 +4146,10 @@ export const createInternalAdapter = (
 					throw new Error("Subscription not found");
 				}
 				if (current.status === "CANCELED" || current.ended_at) {
-					throw new Error("Cannot update a canceled subscription");
+					throw new CodedError(
+						"Cannot update a canceled subscription",
+						"SUBSCRIPTION_ALREADY_CANCELED",
+					);
 				}
 				if (
 					data.collection_method === "SEND_INVOICE" &&
