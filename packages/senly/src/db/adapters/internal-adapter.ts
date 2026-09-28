@@ -4179,6 +4179,9 @@ export const createInternalAdapter = (
 					data.payment_method_id ?? current.payment_method_id;
 
 				if (
+					(data.payment_method_id !== undefined ||
+						data.collection_method !== undefined ||
+						data.items !== undefined) &&
 					effectiveCollectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
 					!effectivePaymentMethodId
 				) {
@@ -4306,6 +4309,10 @@ export const createInternalAdapter = (
 						}),
 						...(data.cancel_at_period_end !== undefined && {
 							cancel_at_period_end: data.cancel_at_period_end,
+						}),
+						...(data.cancel_at_period_end === false && {
+							canceled_at: null,
+							cancel_at: null,
 						}),
 						...(data.collection_method !== undefined && {
 							collection_method: data.collection_method as CollectionMethod,
