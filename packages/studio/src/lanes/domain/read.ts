@@ -2622,7 +2622,11 @@ const SUBSCRIPTION_ITEM_ID_PREFIX = "si_";
  * A subscription's items in the order they were added. The finders answer
  * in no stated order, and the plan a row shows is the first item's.
  */
-const itemsInOrder = (subscription: SdkSubscription): SdkSubscriptionItem[] =>
+const itemsInOrder = <
+	Item extends { id: string; created_at: number },
+>(subscription: {
+	items: Item[];
+}): Item[] =>
 	[...subscription.items].sort(
 		(a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
 	);
@@ -2634,9 +2638,40 @@ const itemsInOrder = (subscription: SdkSubscription): SdkSubscriptionItem[] =>
  * foreign key says cannot be missing.
  */
 const productNameOf = (
-	price: SdkPrice,
+	price: { product_id: string },
 	productNames: ReadonlyMap<string, string>,
 ): string => productNames.get(price.product_id) ?? price.product_id;
+
+/**
+ * What a subscription's list row is built from: the finders' row carries
+ * it, and so does every action callable's answer.
+ */
+export type SdkSubscriptionRow = Pick<
+	SdkSubscription,
+	| "id"
+	| "customer_id"
+	| "status"
+	| "collection_method"
+	| "cancel_at_period_end"
+	| "canceled_at"
+	| "current_period_start"
+	| "current_period_end"
+	| "trial_end"
+	| "created_at"
+> & {
+	items: Array<
+		Pick<SdkSubscriptionItem, "id" | "created_at"> & {
+			price: Pick<
+				SdkPrice,
+				| "product_id"
+				| "unit_amount"
+				| "currency"
+				| "billing_interval"
+				| "billing_interval_count"
+			>;
+		}
+	>;
+};
 
 /**
  * A subscription as the list row and every action's answer show it. Status
@@ -2644,7 +2679,7 @@ const productNameOf = (
  * constrain, so the casts only re-attach the wire's unions.
  */
 export const toSubscriptionSummary = (
-	subscription: SdkSubscription,
+	subscription: SdkSubscriptionRow,
 	customerName: string | null,
 	productNames: ReadonlyMap<string, string>,
 ): SubscriptionSummary => {
@@ -2782,9 +2817,8 @@ const findSubscription = async (
 };
 
 /**
- * One subscription as its list row shows it, for an action's answer: the
- * cancel callable answers a fraction of the row, and none of them name the
- * customer or the product.
+ * One subscription as its list row shows it, for an action's answer: none
+ * of the action callables name the customer or the product.
  */
 export const readSubscriptionSummary = async (
 	ctx: DomainContext,
