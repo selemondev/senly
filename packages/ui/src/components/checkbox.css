@@ -23,7 +23,12 @@
 }
 
 :where(
-	.senly-checkbox:hover:not(:disabled, [data-checked], [data-indeterminate])
+	.senly-checkbox:hover:not(
+			:disabled,
+			[data-disabled],
+			[data-checked],
+			[data-indeterminate]
+		)
 ) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
@@ -49,8 +54,9 @@
 	border-color: var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-checkbox:disabled) {
+/* Disabled: opacity only, never a fill change. Base UI renders a <span> and
+ * marks it `data-disabled`, so `:disabled` alone never matches. */
+:where(.senly-checkbox:disabled, .senly-checkbox[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 }
