@@ -12,9 +12,10 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { toast } from "@senly/ui/toast";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -36,6 +37,8 @@ import {
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useFinalizeInvoice, useInvoice } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -56,6 +59,9 @@ import type { FinalAction } from "./write";
 import { COLLECTION_METHOD_LABELS } from "./write-form";
 
 const route = getRouteApi("/invoices/$id");
+
+const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const ADD_LINE_HOTKEY: RawHotkey = { key: "A" };
 
 const COUNT = new Intl.NumberFormat();
 
@@ -399,6 +405,85 @@ export const InvoiceDetailPage = (): ReactElement => {
 	// A status change unmounts the button that made it; focus lands here
 	// rather than falling to the document.
 	const heading = useRef<HTMLHeadingElement>(null);
+	const finalizeInvoice = finalize.mutate;
+	const runFinalize = useCallback((): void => {
+		finalizeInvoice(undefined, {
+			onSuccess: (saved) => {
+				toast({ title: "Invoice finalized", description: saved.number });
+				heading.current?.focus();
+			},
+			onError: (error) => {
+				if (isStaleInvoiceWrite(error)) heading.current?.focus();
+			},
+		});
+	}, [finalizeInvoice]);
+
+	const loaded =
+		detail.error === null && !handshake.readOnly ? detail.data : undefined;
+	const status = loaded?.invoice.status;
+	const lineCount = loaded?.lines.length ?? 0;
+	const finalizing = finalize.isPending;
+	const actions = useMemo<StudioAction[]>(() => {
+		if (status === undefined) return [];
+		const pageActions: StudioAction[] = [];
+		for (const offer of invoiceActionsFor(status, lineCount)) {
+			switch (offer.action) {
+				case "edit":
+					pageActions.push({
+						id: "invoice.edit",
+						label: "Edit invoice",
+						group: "This page",
+						hotkey: EDIT_HOTKEY,
+						keywords: ["update", "change", "draft"],
+						run: () => setEditing(true),
+					});
+					break;
+				case "add_line":
+					pageActions.push({
+						id: "invoice.add_line",
+						label: "Add line",
+						group: "This page",
+						hotkey: ADD_LINE_HOTKEY,
+						keywords: ["item", "new", "create"],
+						run: () => setLineSheet({ open: true, line: null }),
+					});
+					break;
+				case "finalize":
+					// No dialog behind the button either, so no "…" in the label.
+					if (offer.disabledReason === null && !finalizing) {
+						pageActions.push({
+							id: "invoice.finalize",
+							label: "Finalize invoice",
+							group: "This page",
+							keywords: ["issue", "open", "send"],
+							run: runFinalize,
+						});
+					}
+					break;
+				case "void":
+					pageActions.push({
+						id: "invoice.void",
+						label: "Void invoice…",
+						group: "This page",
+						keywords: ["cancel"],
+						run: () => setFinalAction({ open: true, action: "void" }),
+					});
+					break;
+				case "mark_uncollectible":
+					pageActions.push({
+						id: "invoice.mark_uncollectible",
+						label: "Mark invoice uncollectible…",
+						group: "This page",
+						keywords: ["bad debt", "write off"],
+						run: () =>
+							setFinalAction({ open: true, action: "mark_uncollectible" }),
+					});
+					break;
+			}
+		}
+		return pageActions;
+	}, [status, lineCount, finalizing, runFinalize]);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link
@@ -453,18 +538,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 			return `${action} — unavailable, this connector is read-only`;
 		}
 		return reason === null ? action : `${action} — ${reason}`;
-	};
-
-	const runFinalize = (): void => {
-		finalize.mutate(undefined, {
-			onSuccess: (saved) => {
-				toast({ title: "Invoice finalized", description: saved.number });
-				heading.current?.focus();
-			},
-			onError: (error) => {
-				if (isStaleInvoiceWrite(error)) heading.current?.focus();
-			},
-		});
 	};
 
 	return (

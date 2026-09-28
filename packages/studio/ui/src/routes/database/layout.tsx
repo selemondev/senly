@@ -16,7 +16,6 @@ import {
 } from "@senly/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
 import { Skeleton } from "@senly/ui/skeleton";
-import { useHotkey } from "@tanstack/react-hotkeys";
 import {
 	Link,
 	Outlet,
@@ -30,6 +29,8 @@ import type { ReactElement, RefObject } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
 import { useSchemaSnapshot } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useDatabaseClient } from "./client";
 
 import "./database.css";
@@ -194,16 +195,29 @@ export const DatabaseLayout = (): ReactElement => {
 
 	// Bare `/` stands down while focus is in an input, textarea, select or
 	// contenteditable: the hotkeys library ignores those by default.
-	useHotkey({ key: "/" }, () => {
-		// A folded list has nothing to focus, so `/` unfolds it first. The
-		// sheet moves focus to the search field itself once it has opened.
-		if (compact) {
-			setDrawerOpen(true);
-			return;
-		}
-		setCollapsed(false);
-		searchRef.current?.focus();
-	});
+	const actions = useMemo<StudioAction[]>(
+		() => [
+			{
+				id: "database.search",
+				label: "Search tables",
+				group: "This page",
+				hotkey: { key: "/" },
+				keywords: ["find", "filter", "table"],
+				run: () => {
+					// A folded list has nothing to focus, so `/` unfolds it first.
+					// The sheet moves focus to the search field once it has opened.
+					if (compact) {
+						setDrawerOpen(true);
+						return;
+					}
+					setCollapsed(false);
+					searchRef.current?.focus();
+				},
+			},
+		],
+		[compact],
+	);
+	useRegisterActions(actions);
 
 	// Picking a table is what the sheet was opened for, so arriving anywhere
 	// new puts it away and hands the body back.

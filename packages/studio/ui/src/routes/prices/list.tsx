@@ -26,8 +26,8 @@ import {
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { ReactElement } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { ReactElement, RefObject } from "react";
 
 import type {
 	PriceType,
@@ -46,6 +46,7 @@ import {
 	formatPriceAmount,
 	PRICING_MODEL_LABELS,
 } from "../products/detail";
+import { useListHotkeys } from "../use-list-hotkeys";
 import { priceStatus } from "./detail";
 import { PAGE_SIZES, priceQueryFromSearch } from "./search";
 import type {
@@ -93,9 +94,11 @@ const SEARCH_MAX_LENGTH = 100;
  * on its own, so a shared link still names it.
  */
 const ProductPicker = ({
+	inputRef,
 	value,
 	onValueChange,
 }: {
+	inputRef: RefObject<HTMLInputElement | null>;
 	value: string | undefined;
 	onValueChange: (productId: string | undefined) => void;
 }): ReactElement => {
@@ -132,6 +135,7 @@ const ProductPicker = ({
 				}
 			>
 				<ComboboxInput
+					ref={inputRef}
 					className="price-filter__input"
 					placeholder="Filter by product"
 					aria-label="Filter by product"
@@ -180,6 +184,7 @@ export const PricesListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const productInput = useRef<HTMLInputElement>(null);
 
 	const query = useMemo(() => priceQueryFromSearch(search), [search]);
 	const list = usePriceList(client, query);
@@ -200,6 +205,11 @@ export const PricesListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "prices",
+		search: { ref: productInput, label: "Filter prices by product" },
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	// Every filter in force, named, so an empty page says which ones to undo.
 	const applied = [
@@ -232,6 +242,7 @@ export const PricesListPage = (): ReactElement => {
 
 				<div className="domain-list__tools">
 					<ProductPicker
+						inputRef={productInput}
 						value={search.product}
 						onValueChange={(product) => setSearch({ product, ...firstPage })}
 					/>
@@ -340,6 +351,7 @@ export const PricesListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}
