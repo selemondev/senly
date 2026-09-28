@@ -31,6 +31,7 @@ const DiscountIdSchema = publicIdSchema("di");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const MeterIdSchema = publicIdSchema("mtr");
+const InvoiceIdSchema = publicIdSchema("in");
 const TimestampSchema = z.number().int();
 const QuantitySchema = z.number().int();
 
@@ -159,15 +160,23 @@ export const subscriptionListResponseSchema = z.object({
 	url: z.string(),
 });
 
-export const subscriptionCancelResponseSchema = z.object({
-	id: SubscriptionIdSchema,
-	object: z.literal("subscription"),
-	status: SubscriptionStatusSchema,
-	cancel_at_period_end: z.boolean(),
-	canceled_at: TimestampSchema.nullable(),
-	cancel_at: TimestampSchema.nullable(),
+export const subscriptionProrationCreditSchema = z.object({
+	invoice_id: InvoiceIdSchema,
+	invoice_number: z.string().nullable(),
+	amount: z.number().int().positive(),
+	currency: z.string(),
 });
 
+// `proration_credit` names the invoice an immediate cancel with `prorate` reduced, and is
+// null when no credit line was written.
+export const subscriptionCancelResponseSchema =
+	subscriptionResponseSchema.extend({
+		proration_credit: subscriptionProrationCreditSchema.nullable(),
+	});
+
+export type SubscriptionProrationCredit = z.infer<
+	typeof subscriptionProrationCreditSchema
+>;
 export type SubscriptionItemRequest = z.infer<
 	typeof subscriptionItemRequestSchema
 >;
