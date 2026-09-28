@@ -5,7 +5,7 @@
  * all four. The payload is parsed against the SDK's schema on the way in, and a
  * rejection becomes a `StudioDomainError` on the way out.
  */
-import type * as z from "zod";
+import * as z from "zod";
 
 import {
 	customerCreateInputSchema,
@@ -66,6 +66,7 @@ import {
 	toInvoiceSummary,
 	toPriceSummary,
 	toProductSummary,
+	toSubscriptionSummary,
 } from "./read";
 import type {
 	SdkCustomer,
@@ -748,6 +749,31 @@ export const deleteDiscount = async (
  */
 export type CustomerNameOf = (customerId: string) => Promise<string | null>;
 
+/**
+ * A read that runs after the instance already made the write failed. Its
+ * error never reaches the caller, who must not take the write for failed and
+ * retry it, so it goes to the connector's output instead.
+ */
+const logReadAfterWrite = (error: unknown): void => {
+	const raw = error instanceof Error ? error.message : String(error);
+	console.error(
+		`studio domain lane: the write succeeded, but the read after it failed: ${raw.split("\n")[0]}`,
+	);
+};
+
+/** The name an invoice answer carries after its write; null if the read fails. */
+const nameAfterWrite = async (
+	nameOf: CustomerNameOf,
+	customerId: string,
+): Promise<string | null> => {
+	try {
+		return await nameOf(customerId);
+	} catch (error) {
+		logReadAfterWrite(error);
+		return null;
+	}
+};
+
 /** Guards against a route answering something that is not an invoice. */
 const invoiceFrom = (value: unknown): SdkInvoice => {
 	if (
@@ -858,7 +884,10 @@ export const updateInvoice = async (
 	const invoice = await invoiceCall(() =>
 		api.invoices.update({ params: { id: invoiceId }, body: parsed.data }),
 	);
-	return toInvoiceSummary(invoice, await nameOf(invoice.customer_id));
+	return toInvoiceSummary(
+		invoice,
+		await nameAfterWrite(nameOf, invoice.customer_id),
+	);
 };
 
 /**
@@ -875,7 +904,10 @@ const invoiceAction = async (
 	const invoice = await invoiceCall(() =>
 		callable({ params: { id: invoiceId }, body: {} }),
 	);
-	return toInvoiceSummary(invoice, await nameOf(invoice.customer_id));
+	return toInvoiceSummary(
+		invoice,
+		await nameAfterWrite(nameOf, invoice.customer_id),
+	);
 };
 
 /** DRAFT → OPEN. An empty draft is `invoice_has_no_lines`. */
@@ -1002,13 +1034,76 @@ export const deleteInvoiceLine = async (
 };
 
 /**
- * The row a subscription action answers with, read after the write: the
- * cancel callable answers a fraction of the row, and none of the callables
- * name the customer or the product.
+ * The row a subscription action answers with, read after the write: none of
+ * the callables name the customer or the product, and a release's cancel
+ * from before it answered the whole row answers a fraction of it.
  */
 export type SubscriptionSummaryOf = (
 	subscriptionId: string,
 ) => Promise<SubscriptionSummary>;
+
+const sdkSubscriptionRowSchema = z.object({
+	id: z.string(),
+	customer_id: z.string(),
+	status: z.string(),
+	items: z.array(z.unknown()),
+	collection_method: z.string(),
+	cancel_at_period_end: z.boolean(),
+	canceled_at: z.number().nullable(),
+	current_period_start: z.number(),
+	current_period_end: z.number(),
+	trial_end: z.number().nullable(),
+	created_at: z.number(),
+});
+
+const sdkSubscriptionItemSchema = z.object({
+	id: z.string(),
+	created_at: z.number(),
+	price: z.object({
+		product_id: z.string(),
+		unit_amount: z.number().nullable(),
+		currency: z.string(),
+		billing_interval: z.string().nullable(),
+		billing_interval_count: z.number().nullable(),
+	}),
+});
+
+/**
+ * The row an action's own answer gives when the read after it fails: no
+ * customer name, and the product named by its id, as the reads name one
+ * whose row they cannot find. The plan is null when an item's price does not
+ * carry one; the whole answer is null when it is not a row at all.
+ */
+const summaryFromAnswer = (answer: unknown): SubscriptionSummary | null => {
+	const row = sdkSubscriptionRowSchema.safeParse(answer);
+	if (!row.success) return null;
+	const items = z.array(sdkSubscriptionItemSchema).safeParse(row.data.items);
+	return toSubscriptionSummary(
+		{ ...row.data, items: items.success ? items.data : [] },
+		null,
+		new Map(),
+	);
+};
+
+/**
+ * The row a subscription action answers with. A failed read cannot undo the
+ * action, so the action's own answer stands in for the row; only an answer
+ * too thin to be one leaves the read's error to the caller.
+ */
+const summaryAfterWrite = async (
+	summaryOf: SubscriptionSummaryOf,
+	subscriptionId: string,
+	answer: { id: string },
+): Promise<SubscriptionSummary> => {
+	try {
+		return await summaryOf(subscriptionId);
+	} catch (error) {
+		const fallback = summaryFromAnswer(answer);
+		if (fallback === null) throw error;
+		logReadAfterWrite(error);
+		return fallback;
+	}
+};
 
 /**
  * The subscription routes read `:id` unchecked, so a malformed id would reach
@@ -1097,7 +1192,7 @@ export const cancelSubscription = async (
 		}),
 	);
 	return {
-		subscription: await summaryOf(subscriptionId),
+		subscription: await summaryAfterWrite(summaryOf, subscriptionId, answer),
 		// SAFETY: validated by the route against the version's cancel response
 		// schema, which types `proration_credit` as the credit or null.
 		credit: creditFrom(
@@ -1113,13 +1208,13 @@ export const keepSubscription = async (
 	summaryOf: SubscriptionSummaryOf,
 ): Promise<SubscriptionSummary> => {
 	requireSubscriptionId(subscriptionId);
-	await subscriptionCall(() =>
+	const answer = await subscriptionCall(() =>
 		api.subscriptions.update({
 			params: { id: subscriptionId },
 			body: { cancel_at_period_end: false },
 		}),
 	);
-	return summaryOf(subscriptionId);
+	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
 
 const PAUSE_BEHAVIOR: Record<SubscriptionPauseInput["invoices"], string> = {
@@ -1142,13 +1237,13 @@ export const pauseSubscription = async (
 	const parsed = subscriptionPauseInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 
-	await subscriptionCall(() =>
+	const answer = await subscriptionCall(() =>
 		api.subscriptions.pause({
 			params: { id: subscriptionId },
 			body: { pause_behavior: PAUSE_BEHAVIOR[parsed.data.invoices] },
 		}),
 	);
-	return summaryOf(subscriptionId);
+	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
 
 /**
@@ -1166,7 +1261,7 @@ export const resumeSubscription = async (
 	const parsed = subscriptionResumeInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 
-	await subscriptionCall(() =>
+	const answer = await subscriptionCall(() =>
 		api.subscriptions.resume({
 			params: { id: subscriptionId },
 			body: parsed.data.billRestOfPeriod
@@ -1174,5 +1269,5 @@ export const resumeSubscription = async (
 				: {},
 		}),
 	);
-	return summaryOf(subscriptionId);
+	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
