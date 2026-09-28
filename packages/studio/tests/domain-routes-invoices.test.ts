@@ -291,6 +291,12 @@ describe("studio domain invoice refusals over the routes", () => {
 				update: reject("invoiceItems.update"),
 				delete: reject("invoiceItems.delete"),
 			},
+			subscriptions: {
+				update: unexpected,
+				cancel: unexpected,
+				pause: unexpected,
+				resume: unexpected,
+			},
 		};
 		// SAFETY: every case here fails inside a write, before any read.
 		const lane = createDomainLane({

@@ -247,8 +247,161 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 
 ### A. SDK
 
+Shipped as designed in `packages/senly` and `packages/machines`, one
+commit per fix, each with a Docker-gated test that failed before it
+(`tests/api/routes/subscriptions/subscription-actions.integration.test.ts`,
+`tests/queue/subscription-trial-end.integration.test.ts`, and the machine
+test in `packages/machines/tests/subscription`):
+
+- **Period-end cancel checks status.** `POST /subscriptions/:id/cancel` with
+  `cancel_at_period_end: true` (the default) on anything but `ACTIVE` or
+  `TRIALING` answers 400 `INVALID_STATUS_TRANSITION` and writes nothing. A
+  `CANCELED` row still answers `SUBSCRIPTION_ALREADY_CANCELED` first, from
+  the machine. The adapter's `cancel_at_period_end` and `cancel_at` writes
+  carry `status in (ACTIVE, TRIALING)` and return `null` on a miss, which
+  the route answers with 409 `INVALID_STATUS_TRANSITION` and no event row.
+- **Trial end honours the mark.** `handleSubscriptionTrialEnd` hands a
+  `TRIALING` row with `cancel_at_period_end` to `endScheduledCancellation`
+  in `src/queue/workers/worker.ts`, the helper the renewal job now uses too:
+  immediate cancel (`CANCELED`, `ended_at`), a `subscription.canceled`
+  event row, audit and runtime event, and subscription benefits revoked. No
+  period rollover, no invoice, no renewal scheduled, no email.
+- **Cancel answers with its credit.** The adapter returns
+  `SubscriptionResponse & { proration_credit }`; `proration_credit` is
+  `{ invoice_id: "in_…", invoice_number, amount, currency }` with `amount`
+  the positive minor units written on the "Cancellation proration credit"
+  line, and `null` for period-end cancels, `prorate: false` and zero
+  credits. `subscriptionCancelResponseSchema` (2026-08-27) is now the full
+  subscription plus `proration_credit`, and the cancel route's 200 points at
+  it (`$ref: SubscriptionCancelResponse`), so the answer is parsed through
+  it like other `$ref` answers. Only the HTTP answer carries the field: the
+  route and the workers strip it before the `subscription.canceled` event
+  row, the audit row and the runtime event, which describe the plain
+  subscription.
+- **Keep works.** `PUT /subscriptions/:id` with `cancel_at_period_end: false`
+  also writes `canceled_at` and `cancel_at` to `null` and lists both in
+  `previous_attributes`. Only an update that sets `payment_method_id`,
+  `collection_method` or `items` resolves a payment method (explicit, then
+  the row's, then the customer's default) and can fail
+  `PAYMENT_METHOD_REQUIRED`; the route and the adapter check the same rule.
+- **Update on a canceled row is coded.** The adapter throws `CodedError`
+  `SUBSCRIPTION_ALREADY_CANCELED`; `mapSubscriptionRouteError` maps it to
+  400, and the update route now rethrows the mapped error as cancel does.
+- **A trial cancelled now credits nothing.** The route's
+  `calculateSubscriptionProrationCredit` and the adapter's single
+  `requestedCredit` are 0 for `TRIALING`, so `prorate: true` succeeds, writes
+  no credit line and answers `proration_credit: null`.
+- **Incomplete can be cancelled.** The machine has `INCOMPLETE → CANCEL →
+CANCELED`; cancel now on an `INCOMPLETE` row ends it.
+
+Known gaps, not changed here:
+
+- A period-end cancel is refused (400) on `PAST_DUE`, `UNPAID`, `PAUSED`
+  and `INCOMPLETE`. Before, the mark stayed on the row and did nothing
+  until the subscription became `ACTIVE` again, when the next renewal ended
+  it. A caller who wants that now has to wait for the recovery, or cancel
+  immediately.
+- Cancelling now never touches the subscription's open invoices or payment
+  intents. An `INCOMPLETE` subscription cancelled now keeps its `OPEN` first
+  invoice and its `REQUIRES_CONFIRMATION` payment intent.
+- The subscription cancel job (`handleSubscriptionCancel`) passes
+  `cancel_at_period_end` through; on a status other than `ACTIVE` or
+  `TRIALING` the adapter now returns `null` and the job ends without a write
+  or an email.
+- `PUT /subscriptions/:id` with `cancel_at_period_end: true` still sets the
+  flag without stamping `canceled_at`, unlike the cancel route.
+- The credit read of the pending invoice still runs without the invoice
+  lock (the invoice spec's known gap).
+
 ### B. Fixture
 
+Shipped as designed in `apps/studio-fixture/src/seed.ts`:
+
+- `subscription_items`: one row per subscription (uuid family 19), price
+  from `SUBSCRIPTION_ITEM_PRICES` — Starter, Growth, Scale, Support,
+  Support, Usage credits, Scale, Enterprise, Starter, Growth monthly for
+  subs 0–9. Every one is `RECURRING`, `MONTH`, interval 1; `quantity` is
+  `metadata.seats` (`1 + i % 4`); `meter_id` is null because no seeded
+  price is `METERED`. `created_at`/`updated_at` match the subscription's.
+- `subscription_seats`: subs 0–2 have every seat `ASSIGNED` (1, 2 and 3
+  rows, uuid family 20), `external_seat_id` `user_<i>_<n>`, `assigned_at`
+  one day apart from the subscription's creation.
+- `invoice_line_items.subscription_item_id` points at the item when the
+  line bills the item's price and quantity on that subscription's invoice,
+  as the SDK writes item lines: 6 lines, on INV-1001, 1002, 1003, 1005,
+  1009 and 1010. INV-1004 (Hardware Reader) and INV-1007 (Onboarding
+  Workshop) bill one-time prices; INV-1006 (Usage ×1,500 against 2) and
+  INV-1008 (Enterprise ×1 against 4) differ in quantity; they and the
+  second lines on INV-1008 and INV-1009 stay unlinked.
+- Both tables join `SEEDED_TABLES` after `subscriptions`; the seed prints
+  10 items and 6 seats and the README counts match.
+- `packages/studio/tests/fixture-subscription-items.test.ts` runs the seed
+  and checks the counts, one monthly recurring item per subscription sized
+  to its seats, assigned seats never above quantity, and that every linked
+  line points at its own subscription's item at the item's price and
+  quantity.
+
 ### C. Server lane
+
+Shipped in `packages/studio/src/lanes/domain` (`contract.ts`, `errors.ts`,
+`read.ts`, `write.ts`, `index.ts`):
+
+- Routes under `/api/studio/domain`: `GET /subscriptions`,
+  `GET /subscriptions/:id` and
+  `POST /subscriptions/:id/cancel|keep|pause|resume`, every one answering 200.
+  No create, update or item route. Ops `subscriptions.list|get|cancel|keep|pause|resume`
+  are journaled one line per rpc, and a read-only connector refuses each
+  action with 403 `read_only`.
+- Reads go through the internal adapter. The list forwards `status` and
+  `customer` to `listSubscriptions`. The plan is the first item by
+  `created_at` (then id), because the finders answer items in no stated
+  order. Customer names use the invoices' finder and rule. Product names are
+  read from the `products` rows (`DomainWhere` gained `in`), not through
+  `findProductsByIds`, so a product soft-deleted after the sale is still
+  named. The detail adds every item in the same order with its price. Each
+  item carries `seats.assigned` from `countAssignedSubscriptionSeats` and
+  its newest `DETAIL_RELATED_LIMIT` `ASSIGNED` seats. It also carries the
+  subscription's newest invoices (`listInvoices` by `subscription_id`), its
+  payment intents sorted newest first and capped, and its `subscription`
+  events.
+- Writes go through `$api.subscriptions.cancel|update|pause|resume`. Bodies
+  are parsed with the contract's input schemas and rebuilt, so only these
+  are sent. Cancel sends `{ cancel_at_period_end, prorate }` with
+  `prorate: false` whenever `atPeriodEnd`. Keep sends `update` with
+  `{ cancel_at_period_end: false }`. Pause sends only `pause_behavior`, and
+  resume sends `{ proration_behavior: "CREATE_PRORATIONS" }` or `{}`. A
+  body field outside the schema, such as `resumes_at` or `ALWAYS_INVOICE`,
+  is dropped. Every answer is the row read again after the write
+  (`readSubscriptionSummary`), because the callables do not name the
+  customer or the product. Cancel's `credit` is `proration_credit` in
+  camelCase, or null when the SDK answers null or leaves the field out.
+- Codes: `unknown_subscription` (404, also for malformed `sub_` ids, before
+  any callable) from `SUBSCRIPTION_NOT_FOUND`;
+  `subscription_status_changed` (409) from `INVALID_STATUS_TRANSITION`,
+  `SUBSCRIPTION_ALREADY_PAUSED`, `SUBSCRIPTION_NOT_PAUSED` and
+  `SUBSCRIPTION_NOT_ACTIVE`; `subscription_already_canceled` (409);
+  `proration_credit_not_supported` (400). `toInvoiceDomainError` and
+  `toSubscriptionDomainError` share one recode over their own tables. A
+  bad body is `invalid_input` and never reaches the SDK.
+- Tests: `domain-subscriptions-mapping`, `domain-reads-subscriptions`
+  (Docker), `domain-writes-subscriptions` (exact SDK bodies with fake
+  callables, plus every action against a real instance through Docker) and
+  `domain-routes-subscriptions`. The Docker cases for the credit, keep
+  without a payment method, cancel now on `INCOMPLETE` and on a trial with
+  `prorate`, and period-end cancel on `PAST_DUE` fail against the SDK before
+  PR A.
+
+Known gaps, not changed here:
+
+- Keep on a `CANCELED` subscription answers `subscription_status_changed`,
+  not `subscription_already_canceled`: the update route's
+  `ensureSubscriptionModifiable` refuses anything but `ACTIVE` and
+  `TRIALING` with `SUBSCRIPTION_NOT_ACTIVE` before the adapter's check runs.
+  The adapter's code only answers a lost race. Both are stale writes to the
+  page.
+- An action that succeeded is still answered with `domain_unavailable` if
+  the read after it fails. The write stands; a reload shows it.
+- The fixture's periods ended in January 2026, so a cancel now against it
+  credits nothing; the credit path is covered by the Docker test only.
 
 ### D. Pages
