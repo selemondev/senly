@@ -10,9 +10,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Archive, ArrowLeft, Copy, ExternalLink, Pencil } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -29,6 +30,8 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { usePrice } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -60,6 +63,8 @@ import type { PartialPrice } from "./write";
 const route = getRouteApi("/prices/$id");
 
 const COUNT = new Intl.NumberFormat("en-US");
+
+const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 /** Archived outranks inactive: an archived price is also inactive. */
 export const priceStatus = (price: PriceSummary): string =>
@@ -161,6 +166,36 @@ export const PriceDetailPage = (): ReactElement => {
 		makeDefault: boolean;
 	} | null>(null);
 	const backToList = useBackToList();
+	// An archived price disables Edit and hides Archive, so neither registers.
+	const changeable =
+		detail.error === null &&
+		detail.data !== undefined &&
+		detail.data.price.archivedAt === null &&
+		!handshake.readOnly;
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			changeable
+				? [
+						{
+							id: "price.edit",
+							label: "Edit price",
+							group: "This page",
+							hotkey: EDIT_HOTKEY,
+							keywords: ["update", "change"],
+							run: () => setEditing(true),
+						},
+						{
+							id: "price.archive",
+							label: "Archive price…",
+							group: "This page",
+							keywords: ["deactivate", "retire"],
+							run: () => setArchiving(true),
+						},
+					]
+				: [],
+		[changeable],
+	);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link

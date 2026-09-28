@@ -10,9 +10,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -31,6 +32,8 @@ import {
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useDiscount } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -51,6 +54,8 @@ import {
 const route = getRouteApi("/discounts/$id");
 
 const COUNT = new Intl.NumberFormat();
+
+const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 /**
  * Only a code that would redeem right now reads as good news. The dead ones
@@ -229,6 +234,32 @@ export const DiscountDetailPage = (): ReactElement => {
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const backToList = useBackToList();
+	const writable =
+		detail.error === null && detail.data !== undefined && !handshake.readOnly;
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			writable
+				? [
+						{
+							id: "discount.edit",
+							label: "Edit discount",
+							group: "This page",
+							hotkey: EDIT_HOTKEY,
+							keywords: ["update", "change", "coupon"],
+							run: () => setEditing(true),
+						},
+						{
+							id: "discount.delete",
+							label: "Delete discount…",
+							group: "This page",
+							keywords: ["remove", "coupon"],
+							run: () => setRemoving(true),
+						},
+					]
+				: [],
+		[writable],
+	);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link

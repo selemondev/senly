@@ -12,6 +12,7 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { toast } from "@senly/ui/toast";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import {
@@ -25,7 +26,7 @@ import {
 	Trash2,
 	TriangleAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type {
@@ -47,6 +48,8 @@ import {
 	useProduct,
 	useUnarchiveProduct,
 } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -70,6 +73,9 @@ import {
 } from "./write";
 
 const route = getRouteApi("/products/$id");
+
+const EDIT_HOTKEY: RawHotkey = { key: "E" };
+const ADD_PRICE_HOTKEY: RawHotkey = { key: "P" };
 
 /** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
@@ -312,6 +318,57 @@ export const ProductDetailPage = (): ReactElement => {
 				staleTime: 5_000,
 			}),
 	});
+	const loaded =
+		detail.error === null && !handshake.readOnly ? detail.data : undefined;
+	const writable = loaded !== undefined;
+	const archivable = loaded?.product.active === true;
+	// Delete is disabled until every price is inactive.
+	const deletable =
+		loaded !== undefined && loaded.prices.every((price) => !price.active);
+	const actions = useMemo<StudioAction[]>(() => {
+		if (!writable) return [];
+		const pageActions: StudioAction[] = [
+			{
+				id: "product.edit",
+				label: "Edit product",
+				group: "This page",
+				hotkey: EDIT_HOTKEY,
+				keywords: ["update", "change"],
+				run: () => setEditing(true),
+			},
+			{
+				id: "product.add_price",
+				label: "Add price",
+				group: "This page",
+				hotkey: ADD_PRICE_HOTKEY,
+				keywords: ["create", "new", "price"],
+				run: () => {
+					setPrefill(undefined);
+					setAdding(true);
+				},
+			},
+		];
+		if (archivable) {
+			pageActions.push({
+				id: "product.archive",
+				label: "Archive product…",
+				group: "This page",
+				keywords: ["deactivate", "retire"],
+				run: () => setArchiving(true),
+			});
+		}
+		if (deletable) {
+			pageActions.push({
+				id: "product.delete",
+				label: "Delete product…",
+				group: "This page",
+				keywords: ["remove"],
+				run: () => setRemoving(true),
+			});
+		}
+		return pageActions;
+	}, [writable, archivable, deletable]);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link
