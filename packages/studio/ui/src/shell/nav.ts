@@ -15,6 +15,7 @@
  * component whose gesture is authored for that specific glyph, driven from
  * the row's own hover through its imperative handle.
  */
+import type { LetterKey } from "@tanstack/react-hotkeys";
 import type {
 	ForwardRefExoticComponent,
 	HTMLAttributes,
@@ -63,6 +64,8 @@ export type NavItem = {
 	phase?: number;
 	/** Leaves the control plane for a separate surface (the docs site). */
 	external?: boolean;
+	/** The letter pressed after `G` to go here; every item with a `to` has one. */
+	goKey?: LetterKey;
 };
 
 export type NavGroup = { id: string; label?: string; items: NavItem[] };
@@ -81,36 +84,42 @@ export const NAV_GROUPS: NavGroup[] = [
 				label: "Customers",
 				icon: UsersIcon,
 				to: "/customers",
+				goKey: "C",
 			},
 			{
 				id: "products",
 				label: "Products",
 				icon: BoxIcon,
 				to: "/products",
+				goKey: "P",
 			},
 			{
 				id: "prices",
 				label: "Prices",
 				icon: DollarSignIcon,
 				to: "/prices",
+				goKey: "R",
 			},
 			{
 				id: "discounts",
 				label: "Discounts",
 				icon: BadgePercentIcon,
 				to: "/discounts",
+				goKey: "D",
 			},
 			{
 				id: "payment-intents",
 				label: "Payment intents",
 				icon: CreditCardIcon,
 				to: "/payment-intents",
+				goKey: "A",
 			},
 			{
 				id: "transactions",
 				label: "Transactions",
 				icon: TrendingUpDownIcon,
 				to: "/transactions",
+				goKey: "T",
 			},
 			// Receipts and payment methods have no page of their own, so they
 			// open the explorer on their table. The table route's search
@@ -120,30 +129,46 @@ export const NAV_GROUPS: NavGroup[] = [
 				label: "Receipts",
 				icon: ReceiptIcon,
 				to: "/database/payment_receipts",
+				goKey: "V",
 			},
 			{
 				id: "payment-methods",
 				label: "Payment methods",
 				icon: WalletIcon,
 				to: "/database/payment_methods",
+				goKey: "M",
 			},
 			{
 				id: "subscriptions",
 				label: "Subscriptions",
 				icon: RefreshCWIcon,
 				to: "/subscriptions",
+				goKey: "S",
 			},
 			{
 				id: "invoices",
 				label: "Invoices",
 				icon: FileTextIcon,
 				to: "/invoices",
+				goKey: "I",
 			},
 			{ id: "checkout", label: "Checkout", icon: CartIcon, phase: 5 },
 			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
 			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
-			{ id: "events", label: "Events", icon: ZapIcon, to: "/events" },
-			{ id: "webhooks", label: "Webhooks", icon: WebhookIcon, to: "/webhooks" },
+			{
+				id: "events",
+				label: "Events",
+				icon: ZapIcon,
+				to: "/events",
+				goKey: "E",
+			},
+			{
+				id: "webhooks",
+				label: "Webhooks",
+				icon: WebhookIcon,
+				to: "/webhooks",
+				goKey: "W",
+			},
 		],
 	},
 	{
@@ -152,7 +177,7 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "system",
 		label: "System",
 		items: [
-			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs" },
+			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
 			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
 		],
 	},
@@ -160,12 +185,19 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "database",
 		label: "Database",
 		items: [
-			{ id: "tables", label: "Tables", icon: LayoutGridIcon, to: "/database" },
+			{
+				id: "tables",
+				label: "Tables",
+				icon: LayoutGridIcon,
+				to: "/database",
+				goKey: "B",
+			},
 			{
 				id: "sql",
 				label: "SQL",
 				icon: TerminalIcon,
 				to: "/database/console",
+				goKey: "Q",
 			},
 		],
 	},
