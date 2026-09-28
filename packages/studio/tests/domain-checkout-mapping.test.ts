@@ -9,6 +9,7 @@ import {
 	toCheckoutSessionDomainError,
 } from "../src/lanes/domain/errors";
 import {
+	readCheckoutSessionDetail,
 	readCheckoutSessions,
 	toCheckoutSessionSummary,
 } from "../src/lanes/domain/read";
@@ -167,6 +168,73 @@ describe("readCheckoutSessions", () => {
 			[3_000, 1],
 		]);
 		expect(page.hasMore).toBe(true);
+	});
+});
+
+describe("readCheckoutSessionDetail", () => {
+	it("pages through every line, newest first from the finder, and answers them in id order", async () => {
+		const line = (id: number, priceId: string) => ({
+			id,
+			price_id: priceId,
+			quantity: 1,
+			created_at: CREATED,
+		});
+		const cursors: unknown[] = [];
+		// SAFETY: the detail reaches only these members for a session with no
+		// payment intent.
+		const ctx = {
+			adapter: {
+				findMany: async (query: { model: string }) =>
+					query.model === "prices"
+						? [
+								{
+									id: PRICE_A.slice(6),
+									product_id: "0199a0a0-0000-7000-8000-00000000000c",
+									unit_amount: 1_500,
+									currency: "KES",
+								},
+								{
+									id: PRICE_B.slice(6),
+									product_id: "0199a0a0-0000-7000-8000-00000000000c",
+									unit_amount: 4_000,
+									currency: "USD",
+								},
+							]
+						: [{ id: "0199a0a0-0000-7000-8000-00000000000c", name: "Setup" }],
+			},
+			internalAdapter: {
+				findCheckoutSessionById: async () => ({ ...session, line_items: [] }),
+				findCheckoutSessionLineItemsBySession: async (
+					_sessionId: string,
+					_limit?: number,
+					startingAfter?: number,
+				) => {
+					cursors.push(startingAfter);
+					return startingAfter === undefined
+						? {
+								data: [line(3, PRICE_B), line(2, PRICE_B)],
+								has_more: true,
+							}
+						: { data: [line(1, PRICE_A)], has_more: false };
+				},
+				findCustomersByIds: async () => [],
+				listEvents: async () => ({ data: [], has_more: false }),
+			},
+		} as unknown as DomainContext;
+
+		const detail = await readCheckoutSessionDetail(ctx, session.id, NOW);
+
+		expect(cursors).toEqual([undefined, 2]);
+		expect(detail.lineItems.map((item) => item.priceId)).toEqual([
+			PRICE_A,
+			PRICE_B,
+			PRICE_B,
+		]);
+		expect(detail.session).toMatchObject({
+			amount: 9_500,
+			itemCount: 3,
+			currency: "KES",
+		});
 	});
 });
 
