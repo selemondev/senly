@@ -41,7 +41,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import "../domain.css";
 import { InvoiceStatusBadge } from "../invoices/detail";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
-import { subscriptionActionsFor } from "./actions";
+import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
 import { formatBilledPrice, SUBSCRIPTION_STATUS_LABELS } from "./format";
 import { initialSubscriptionsSearch } from "./search";
@@ -155,7 +155,7 @@ const SubscriptionFields = ({
 				{periodLabel(subscription.trialStart, subscription.trialEnd)}
 			</Field>
 		)}
-		{subscription.cancelAtPeriodEnd ? (
+		{cancelsAtPeriodEnd(subscription) ? (
 			<Field label="Cancels">At period end</Field>
 		) : null}
 		<StampField label="Cancel requested" at={subscription.canceledAt} />

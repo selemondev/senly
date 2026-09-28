@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { subscriptionStatusSchema } from "../../src/lanes/domain/contract";
 import type { SubscriptionStatus } from "../../src/lanes/domain/contract";
-import { subscriptionActionsFor } from "../src/routes/subscriptions/actions";
+import {
+	cancelsAtPeriodEnd,
+	subscriptionActionsFor,
+} from "../src/routes/subscriptions/actions";
 import type { SubscriptionAction } from "../src/routes/subscriptions/actions";
 
 const OFFERED: Record<
@@ -33,6 +36,21 @@ describe("subscriptionActionsFor", () => {
 		(status, cancelAtPeriodEnd, expected) => {
 			expect(subscriptionActionsFor(status, cancelAtPeriodEnd)).toEqual(
 				expected.map((action) => ({ action, disabledReason: null })),
+			);
+		},
+	);
+});
+
+describe("cancelsAtPeriodEnd", () => {
+	it.each(subscriptionStatusSchema.options)(
+		"reads the flag on a %s subscription only while it has not ended",
+		(status) => {
+			const ended = status === "CANCELED" || status === "INCOMPLETE_EXPIRED";
+			expect(cancelsAtPeriodEnd({ status, cancelAtPeriodEnd: true })).toBe(
+				!ended,
+			);
+			expect(cancelsAtPeriodEnd({ status, cancelAtPeriodEnd: false })).toBe(
+				false,
 			);
 		},
 	);
