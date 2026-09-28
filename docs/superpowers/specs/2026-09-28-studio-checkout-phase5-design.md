@@ -237,4 +237,18 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 
 ## As built
 
+### A. SDK
+
+Not started.
+
+### B. Fixture
+
+Not started.
+
+### C. Server lane
+
+Not started.
+
+### D. Pages
+
 Not started.
