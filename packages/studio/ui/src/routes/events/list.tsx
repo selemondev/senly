@@ -38,6 +38,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { LiveControl } from "../live-control";
+import { useListHotkeys } from "../use-list-hotkeys";
 import {
 	eventQueryFromSearch,
 	PAGE_SIZES,
@@ -193,6 +194,11 @@ export const EventsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "events",
+		search: { ref: typeInput, label: "Filter events by type" },
+		hasRows: list.error === null && rows.length > 0,
+	});
 
 	const openEvent = (id: string): void => {
 		// `state.from` marks this as a list view's navigation, so the detail's
@@ -343,7 +349,11 @@ export const EventsListPage = (): ReactElement => {
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div className="domain-rows" data-busy={list.isFetching}>
+					<div
+						ref={rowsRef}
+						className="domain-rows"
+						data-busy={list.isFetching}
+					>
 						<Table className="domain-rows__table">
 							<TableHeader>
 								<TableRow>
