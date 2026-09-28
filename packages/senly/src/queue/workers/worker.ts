@@ -99,6 +99,7 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
 	scheduleSubscriptionRenewal,
@@ -3247,6 +3248,28 @@ export const handleSubscriptionPause = async (
 	});
 };
 
+/**
+ * Queues a resume for each paused subscription whose `resumes_at` has passed,
+ * at most `limit` per run. The job id carries the resume date, so a later pause
+ * of the same subscription is not deduplicated against this one.
+ */
+export const enqueueDueSubscriptionResumes = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const due = await internalAdapter.findPausedSubscriptionsToResume(new Date());
+	const batch = due.slice(0, limit);
+	for (const subscription of batch) {
+		await enqueueSubscriptionResume(
+			queues,
+			{ subscription_id: subscription.id },
+			{ jobId: `sub-resume-${subscription.id}-${subscription.resumes_at}` },
+		);
+	}
+	return { due: due.length, enqueued: batch.length };
+};
+
 export const handleSubscriptionResume = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
@@ -3262,6 +3285,14 @@ export const handleSubscriptionResume = async (
 	);
 	if (!subscription) return;
 	if (subscription.status !== "PAUSED") return;
+	// Resume jobs come from the resume sweep; a pause that moved the date later
+	// since the job was queued wins.
+	if (
+		subscription.resumes_at === null ||
+		subscription.resumes_at > getCurrentUnixTimestamp()
+	) {
+		return;
+	}
 
 	const subscriptionResumed = await atomicStateChange(
 		adapter,
