@@ -10,9 +10,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "@senly/ui/table";
+import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
@@ -25,6 +26,8 @@ import {
 	statusTone,
 } from "../../lib/domain-format";
 import { useCustomer } from "../../lib/queries";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { useBackToList } from "./back-to-list";
@@ -40,6 +43,8 @@ import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 const route = getRouteApi("/customers/$id");
 
 const SKELETON_ROWS = 3;
+
+const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 const RELATED_TITLES = [
 	"Subscriptions",
@@ -265,6 +270,32 @@ export const CustomerDetailPage = (): ReactElement => {
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const backToList = useBackToList();
+	const writable =
+		detail.error === null && detail.data !== undefined && !handshake.readOnly;
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			writable
+				? [
+						{
+							id: "customer.edit",
+							label: "Edit customer",
+							group: "This page",
+							hotkey: EDIT_HOTKEY,
+							keywords: ["update", "change"],
+							run: () => setEditing(true),
+						},
+						{
+							id: "customer.delete",
+							label: "Delete customer…",
+							group: "This page",
+							keywords: ["remove"],
+							run: () => setRemoving(true),
+						},
+					]
+				: [],
+		[writable],
+	);
+	useRegisterActions(actions);
 
 	const back = (
 		<Link
