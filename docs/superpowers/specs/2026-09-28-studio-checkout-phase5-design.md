@@ -249,7 +249,7 @@ Branch `chore/fixture-checkout-sessions`. `seed.ts` writes 12
 counts.
 
 - `PAYMENT` `OPEN`, `expires_at` in the future: 5 (3 with a link, 2 without).
-  "Future" is a fixed 2031-01-05, because the seed clock sits in January 2026.
+  "Future" is a fixed 2099-01-05, so these sessions stay open for decades.
 - `PAYMENT` `OPEN` past `expires_at`: 2 (one with a link, one without).
 - `PAYMENT` `EXPIRED`: 2 (one with a link, one without).
 - `PAYMENT` `COMPLETE`: 2, on `SUCCEEDED` intents 57 and 56. Each session takes
