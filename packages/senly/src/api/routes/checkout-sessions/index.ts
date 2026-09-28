@@ -451,7 +451,13 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 			}
 
-			const idempotencyKey = ctx.getHeader("idempotency-key")?.trim() ?? "";
+			// toPaymentEndpoints always sets a `headers` key, so better-call's getHeader never
+			// falls back to a passed Request's headers on its own.
+			const idempotencyKey =
+				(
+					ctx.getHeader("idempotency-key") ??
+					ctx.request?.headers.get("idempotency-key")
+				)?.trim() ?? "";
 			const idempotencyScope = `checkout_session.create:${customer_id}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
