@@ -30,6 +30,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { cancelsAtPeriodEnd } from "./actions";
 import { SubscriptionStatusBadge } from "./detail";
 import { formatBilledPrice, SUBSCRIPTION_STATUS_LABELS } from "./format";
 import { PAGE_SIZES, subscriptionQueryFromSearch } from "./search";
@@ -289,7 +290,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 													<span>
 														{formatDate(subscription.currentPeriodEnd)}
 													</span>
-													{subscription.cancelAtPeriodEnd ? (
+													{cancelsAtPeriodEnd(subscription) ? (
 														<span className="domain-cell--muted">
 															Cancels at period end
 														</span>
