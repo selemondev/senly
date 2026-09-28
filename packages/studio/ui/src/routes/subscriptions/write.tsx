@@ -320,7 +320,7 @@ const PAUSE_OPTIONS: {
 	label: string;
 	warning: string | null;
 }[] = [
-	{ value: "draft", label: "Keep open invoices as drafts", warning: null },
+	{ value: "draft", label: "Hold open invoices until resumed", warning: null },
 	{
 		value: "void",
 		label: "Void open invoices",
