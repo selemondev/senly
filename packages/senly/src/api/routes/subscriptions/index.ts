@@ -1496,9 +1496,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				if (cancel_at_period_end !== undefined) {
 					previousAttributes.cancel_at_period_end =
 						existing.cancel_at_period_end;
+					previousAttributes.canceled_at = existing.canceled_at;
 				}
 				if (cancel_at_period_end === false) {
-					previousAttributes.canceled_at = existing.canceled_at;
 					previousAttributes.cancel_at = existing.cancel_at;
 				}
 				if (
