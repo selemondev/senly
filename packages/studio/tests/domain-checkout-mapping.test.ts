@@ -128,8 +128,9 @@ describe("readCheckoutSessions", () => {
 			archived_at: new Date(),
 			created_at: new Date(),
 		});
-		// SAFETY: readCheckoutSessions reaches only these members.
-		const ctx = {
+		// SAFETY: readCheckoutSessions reaches only these members, so the rest
+		// of the context is never read.
+		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: {
 					model: string;
@@ -160,7 +161,7 @@ describe("readCheckoutSessions", () => {
 				}),
 				findCustomersByIds: async () => [],
 			},
-		} as unknown as DomainContext;
+		} as never;
 		const page = await readCheckoutSessions(ctx, { limit: 2 }, NOW);
 		expect(priceReads).toEqual([[PRICE_A.slice(6), PRICE_B.slice(6)]]);
 		expect(page.data.map((row) => [row.amount, row.itemCount])).toEqual([
@@ -181,8 +182,8 @@ describe("readCheckoutSessionDetail", () => {
 		});
 		const cursors: unknown[] = [];
 		// SAFETY: the detail reaches only these members for a session with no
-		// payment intent.
-		const ctx = {
+		// payment intent, so the rest of the context is never read.
+		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string }) =>
 					query.model === "prices"
@@ -220,7 +221,7 @@ describe("readCheckoutSessionDetail", () => {
 				findCustomersByIds: async () => [],
 				listEvents: async () => ({ data: [], has_more: false }),
 			},
-		} as unknown as DomainContext;
+		} as never;
 
 		const detail = await readCheckoutSessionDetail(ctx, session.id, NOW);
 
