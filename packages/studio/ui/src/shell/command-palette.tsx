@@ -2,7 +2,14 @@ import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
 import { Input } from "@senly/ui/input";
 import { Kbd } from "@senly/ui/kbd";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import {
+	Fragment,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 import { useActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
@@ -45,10 +52,24 @@ export const CommandPalette = ({
 	}
 	const active = visible[Math.min(activeIndex, visible.length - 1)];
 
-	// An action runs once the palette has finished closing: the dialog hands
-	// focus back to its trigger on close, which would undo an action that
-	// moves focus or opens a sheet of its own.
+	// An action runs once the palette has finished closing, after focus is
+	// back where it was, so an action that moves focus or opens a sheet of its
+	// own is not undone by the return.
 	const chosen = useRef<StudioAction | null>(null);
+
+	// The dialog's own return focus swaps a non-tabbable element (the route's
+	// `main`, focused after navigation) for its first tabbable descendant, so
+	// the next J would type into a search box instead of moving rows. Record
+	// the element before the popup mounts and put focus back on it ourselves.
+	const opener = useRef<HTMLElement | null>(null);
+	useLayoutEffect(() => {
+		if (!open) return;
+		const focused = document.activeElement;
+		opener.current =
+			focused instanceof HTMLElement && focused !== document.body
+				? focused
+				: null;
+	}, [open]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -76,12 +97,19 @@ export const CommandPalette = ({
 			onOpenChange={onOpenChange}
 			onOpenChangeComplete={(isOpen) => {
 				if (isOpen) return;
+				const returnTo = opener.current;
+				opener.current = null;
+				if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
 				const action = chosen.current;
 				chosen.current = null;
 				action?.run();
 			}}
 		>
-			<DialogContent className="studio-palette" showClose={false}>
+			<DialogContent
+				className="studio-palette"
+				showClose={false}
+				finalFocus={false}
+			>
 				<DialogTitle className="studio-visually-hidden">
 					Command palette
 				</DialogTitle>
