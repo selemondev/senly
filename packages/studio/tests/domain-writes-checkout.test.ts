@@ -246,6 +246,14 @@ describe.skipIf(writeSkip !== null)(
 
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
+		/** The public id of the row a create callable answers. */
+		const createdId = async (pending: Promise<unknown>): Promise<string> => {
+			// SAFETY: every create callable called here resolves to the row it
+			// created, and each row carries its public `id`.
+			const row = (await pending) as { id: string };
+			return row.id;
+		};
+
 		const sessionCount = async () =>
 			(
 				await kit.pool.query<{ count: number }>(
@@ -293,30 +301,28 @@ describe.skipIf(writeSkip !== null)(
 					last_name: "Lovelace",
 				})
 			).id;
-			// SAFETY: the create callables answer the created row, which
-			// carries its public id.
-			const setup = (await senly.$api.products.create({
-				body: { name: "Setup" },
-			})) as { id: string };
-			const growth = (await senly.$api.products.create({
-				body: { name: "Growth" },
-			})) as { id: string };
-			oneTimePriceId = (
-				(await senly.$api.prices.create({
-					body: { product_id: setup.id, type: "ONE_TIME", unit_amount: 1_500 },
-				})) as { id: string }
-			).id;
-			recurringPriceId = (
-				(await senly.$api.prices.create({
+			const setupId = await createdId(
+				senly.$api.products.create({ body: { name: "Setup" } }),
+			);
+			const growthId = await createdId(
+				senly.$api.products.create({ body: { name: "Growth" } }),
+			);
+			oneTimePriceId = await createdId(
+				senly.$api.prices.create({
+					body: { product_id: setupId, type: "ONE_TIME", unit_amount: 1_500 },
+				}),
+			);
+			recurringPriceId = await createdId(
+				senly.$api.prices.create({
 					body: {
-						product_id: growth.id,
+						product_id: growthId,
 						type: "RECURRING",
 						unit_amount: 2_500,
 						billing_interval: "MONTH",
 						billing_interval_count: 1,
 					},
-				})) as { id: string }
-			).id;
+				}),
+			);
 		}, 240_000);
 
 		afterAll(async () => {
