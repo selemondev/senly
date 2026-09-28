@@ -51,3 +51,16 @@ export const subscriptionActionsFor = (
 			return [];
 	}
 };
+
+/**
+ * Whether a subscription is still due to end at period end. The SDK leaves
+ * `cancel_at_period_end` set on a subscription that has already ended, where
+ * the note would promise an end that is behind it.
+ */
+export const cancelsAtPeriodEnd = (subscription: {
+	status: SubscriptionStatus;
+	cancelAtPeriodEnd: boolean;
+}): boolean =>
+	subscription.cancelAtPeriodEnd &&
+	subscription.status !== "CANCELED" &&
+	subscription.status !== "INCOMPLETE_EXPIRED";
