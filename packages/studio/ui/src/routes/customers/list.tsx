@@ -39,9 +39,10 @@ import { formatDate, orDash, shortId } from "../../lib/domain-format";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
-import { useDomainClient } from "./client";
+import { useListHotkeys } from "../use-list-hotkeys";
 
 import "../domain.css";
+import { useDomainClient } from "./client";
 import { DomainErrorPanel } from "./errors";
 import { customerName } from "./format";
 import { customerQueryFromSearch, PAGE_SIZES } from "./search";
@@ -99,6 +100,14 @@ export const CustomersListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const rowsRef = useListHotkeys({
+		resource: "customers",
+		search: { ref: searchInput, label: "Search customers" },
+		hasRows: list.error === null && rows.length > 0,
+		create: handshake.readOnly
+			? undefined
+			: { label: "Create customer", run: () => setCreating(true) },
+	});
 
 	const openCustomer = (id: string): void => {
 		// Return to this exact filtered page from the detail.
@@ -197,6 +206,7 @@ export const CustomersListPage = (): ReactElement => {
 			) : (
 				<>
 					<div
+						ref={rowsRef}
 						className="domain-rows"
 						data-busy={list.isFetching}
 						aria-busy={list.isFetching}
