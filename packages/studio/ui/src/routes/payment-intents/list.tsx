@@ -22,7 +22,7 @@ import { useMemo } from "react";
 import type { ReactElement } from "react";
 
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
 import {
 	formatDate,
 	formatMoney,
@@ -40,8 +40,6 @@ import type { PaymentIntentsSearch } from "./search";
 const route = getRouteApi("/payment-intents/");
 
 const SKELETON_ROWS = 8;
-const COUNT = new Intl.NumberFormat();
-
 const HEADERS = [
 	"Payment intent",
 	"Status",
@@ -306,11 +304,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					</div>
 
 					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{rows.length === 0
-								? null
-								: `Showing ${COUNT.format(pager.from)}–${COUNT.format(pager.to)}`}
-						</span>
+						<span className="domain-pager__range">{showingLabel(pager)}</span>
 
 						<div className="domain-pager__controls">
 							<Select
