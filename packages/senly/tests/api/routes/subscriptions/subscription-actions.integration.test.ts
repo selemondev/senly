@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
@@ -9,9 +11,15 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { cancelSubscription } from "@/core/api/routes/subscriptions/index";
+import {
+	cancelSubscription,
+	updateSubscription,
+} from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
-import type { SubscriptionCancelResponse } from "@/core/schemas";
+import type {
+	SubscriptionCancelResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -339,6 +347,65 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 
 			expect(answer.cancel_at_period_end).toBe(true);
 			expect(answer.proration_credit).toBeNull();
+		});
+	});
+
+	describe("keep", () => {
+		const keep = (id: string) =>
+			invoke<SubscriptionResponse>(updateSubscription(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: { cancel_at_period_end: false },
+			});
+
+		const scheduledWithoutMethod = async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, {
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				days_until_due: null,
+				payment_method_id: null,
+				cancel_at_period_end: true,
+				canceled_at: new Date(Date.now() - DAY_MS),
+				cancel_at: new Date(Date.now() + 10 * DAY_MS),
+			});
+			return subscription;
+		};
+
+		test("clears the scheduled cancel on a subscription with no payment method", async () => {
+			const subscription = await scheduledWithoutMethod();
+
+			const answer = await keep(subscription.id);
+
+			expect(answer).toMatchObject({
+				cancel_at_period_end: false,
+				canceled_at: null,
+				cancel_at: null,
+				payment_method_id: null,
+			});
+			expect(await rowOf(subscription.id)).toMatchObject({
+				status: SubscriptionStatus.ACTIVE,
+				cancel_at_period_end: false,
+				canceled_at: null,
+				cancel_at: null,
+				payment_method_id: null,
+			});
+		});
+
+		test("does not copy the customer's default method onto the subscription", async () => {
+			const subscription = await scheduledWithoutMethod();
+			const methodId = randomUUID();
+			await kit.pool.query(
+				"insert into payment_methods (id, customer_id, phone_number, is_default, updated_at) values ($1, $2, '+254700000009', true, now())",
+				[methodId, stripPrefix(subscription.customer_id)],
+			);
+			await kit.pool.query(
+				"update customers set payment_method_id = $1 where id = $2",
+				[methodId, stripPrefix(subscription.customer_id)],
+			);
+
+			await keep(subscription.id);
+
+			expect((await rowOf(subscription.id)).payment_method_id).toBeNull();
 		});
 	});
 });
