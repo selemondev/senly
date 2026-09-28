@@ -114,10 +114,25 @@
 /*
  * The customer filter (invoices, subscriptions) sits beside the other filters
  * and shrinks with them, so a narrow toolbar wraps controls rather than the
- * page.
+ * page. Like the search, its group sizes it on its basis, not its content.
  */
 .invoice-customer-filter {
 	flex: 0 1 240px;
+	min-width: 0;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 240px;
+}
+
+/*
+ * Flexbox wraps each item on its own, so an icon button (refresh, clear)
+ * with nothing after it could land on a row alone, away from the control it
+ * acts beside. Grouped with that control, it wraps with it instead.
+ */
+.domain-list__group {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 6px;
 	min-width: 0;
 }
 
@@ -142,6 +157,10 @@
 		flex: 1 1 12rem;
 	}
 
+	.domain-list__group {
+		flex: 1 1 auto;
+	}
+
 	/*
 	 * A filter never shrinks below its label's width: squeezed, the label
 	 * wraps and spills out of the trigger and its chevron falls out. Filters
@@ -158,32 +177,19 @@
 	 * takes the rest, on a basis that still fits beside it and refresh at
 	 * 320px.
 	 */
-	.domain-list__tools:has(> .domain-search, > .invoice-customer-filter)
-		> .domain-filter {
+	.domain-list__tools:has(.domain-search, .invoice-customer-filter)
+		.domain-filter {
 		flex: none;
 	}
 
-	.domain-list__tools:has(> .domain-filter) > .invoice-customer-filter {
-		flex-basis: 7.5rem;
-	}
-
-	.domain-list__tools:has(> .domain-filter) > .domain-search {
+	.domain-list__tools:has(.domain-filter) .invoice-customer-filter {
 		flex-basis: 7.5rem;
 		contain-intrinsic-inline-size: 7.5rem;
 	}
 
-	/*
-	 * Icon buttons wrap one at a time, so a customer filter followed only by
-	 * them would leave refresh (or clear and refresh) alone on a row whenever
-	 * a long status label or the clear button tips the row over. The filters
-	 * take the row above instead; the picker then shares its row with both
-	 * buttons at every width.
-	 */
-	.domain-list__tools:has(> .invoice-customer-filter):not(
-			:has(> .domain-search)
-		)
-		> .domain-filter {
-		flex-basis: 100%;
+	.domain-list__tools:has(.domain-filter) .domain-search {
+		flex-basis: 7.5rem;
+		contain-intrinsic-inline-size: 7.5rem;
 	}
 }
 

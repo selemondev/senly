@@ -210,50 +210,52 @@ export const EventsListPage = (): ReactElement => {
 				<h1 className="domain-list__title">Events</h1>
 
 				<div className="domain-list__tools">
-					<InputGroup className="domain-search">
-						<InputGroupInput
-							ref={typeInput}
-							value={box.term}
-							placeholder="Filter by event type"
-							aria-label="Filter events by type"
-							autoComplete="off"
-							spellCheck={false}
-							onChange={(event) => box.change(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") box.submit();
-							}}
-						/>
-						<InputGroupAddon>
-							<Search aria-hidden="true" />
-						</InputGroupAddon>
-						{box.term === "" ? null : (
-							<InputGroupAddon align="inline-end">
-								<InputGroupButton
-									size="icon-xs"
-									aria-label="Clear type filter"
-									onClick={() => {
-										box.clear();
-										// The button leaves with the term; the reader keeps typing.
-										typeInput.current?.focus();
-									}}
-								>
-									<X aria-hidden="true" />
-								</InputGroupButton>
+					<div className="domain-list__group">
+						<InputGroup className="domain-search">
+							<InputGroupInput
+								ref={typeInput}
+								value={box.term}
+								placeholder="Filter by event type"
+								aria-label="Filter events by type"
+								autoComplete="off"
+								spellCheck={false}
+								onChange={(event) => box.change(event.target.value)}
+								onKeyDown={(event) => {
+									if (event.key === "Enter") box.submit();
+								}}
+							/>
+							<InputGroupAddon>
+								<Search aria-hidden="true" />
 							</InputGroupAddon>
-						)}
-					</InputGroup>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+							{box.term === "" ? null : (
+								<InputGroupAddon align="inline-end">
+									<InputGroupButton
+										size="icon-xs"
+										aria-label="Clear type filter"
+										onClick={() => {
+											box.clear();
+											// The button leaves with the term; the reader keeps typing.
+											typeInput.current?.focus();
+										}}
+									>
+										<X aria-hidden="true" />
+									</InputGroupButton>
+								</InputGroupAddon>
+							)}
+						</InputGroup>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
