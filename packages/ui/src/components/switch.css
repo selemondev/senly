@@ -7,7 +7,7 @@
 	width: 1.75rem;
 	height: 1rem;
 	margin: 0;
-	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border: 1px solid var(--senly-color-border-strong, #82828a);
 	border-radius: 999px;
 	padding: 0;
 	background-color: var(--senly-color-muted, #f0f0f2);
@@ -20,7 +20,7 @@
 	);
 }
 
-:where(.senly-switch:hover:not(:disabled, [data-checked])) {
+:where(.senly-switch:hover:not(:disabled, [data-disabled], [data-checked])) {
 	background-color: var(--senly-color-raised, #e6e6ea);
 }
 
@@ -40,8 +40,9 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
-:where(.senly-switch:disabled) {
+/* Disabled: opacity only, never a fill change. Base UI renders a <span> and
+ * marks it `data-disabled`, so `:disabled` alone never matches. */
+:where(.senly-switch:disabled, .senly-switch[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -51,7 +52,7 @@
 	display: block;
 	width: 0.75rem;
 	height: 0.75rem;
-	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border: 1px solid var(--senly-color-border-strong, #82828a);
 	border-radius: 999px;
 	background-color: var(--senly-color-card, #ffffff);
 	translate: 0.0625rem 0;
