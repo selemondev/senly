@@ -30,6 +30,9 @@ import { pricesSearchSchema } from "./routes/prices/search";
 import { ProductDetailPage } from "./routes/products/detail";
 import { ProductsListPage } from "./routes/products/list";
 import { productsSearchSchema } from "./routes/products/search";
+import { SubscriptionDetailPage } from "./routes/subscriptions/detail";
+import { SubscriptionsListPage } from "./routes/subscriptions/list";
+import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { TransactionDetailPage } from "./routes/transactions/detail";
 import { TransactionsListPage } from "./routes/transactions/list";
 import { transactionsSearchSchema } from "./routes/transactions/search";
@@ -186,6 +189,25 @@ const invoiceDetailRoute = createRoute({
 	component: InvoiceDetailPage,
 });
 
+const subscriptionsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/subscriptions",
+});
+
+const subscriptionsListRoute = createRoute({
+	getParentRoute: () => subscriptionsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		subscriptionsSearchSchema.parse(input),
+	component: SubscriptionsListPage,
+});
+
+const subscriptionDetailRoute = createRoute({
+	getParentRoute: () => subscriptionsRoute,
+	path: "$id",
+	component: SubscriptionDetailPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -298,6 +320,10 @@ const routeTree = rootRoute.addChildren([
 	pricesRoute.addChildren([pricesListRoute, priceDetailRoute]),
 	discountsRoute.addChildren([discountsListRoute, discountDetailRoute]),
 	invoicesRoute.addChildren([invoicesListRoute, invoiceDetailRoute]),
+	subscriptionsRoute.addChildren([
+		subscriptionsListRoute,
+		subscriptionDetailRoute,
+	]),
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,
 		paymentIntentDetailRoute,

@@ -415,6 +415,15 @@
 }
 
 /*
+ * A title that is a raw id: monospace, and broken anywhere so a 40-character
+ * `sub_<uuid>` fits a 320px frame instead of widening the page.
+ */
+.domain-detail__title--id {
+	font-family: var(--senly-font-mono);
+	overflow-wrap: anywhere;
+}
+
+/*
  * The headline figure is the page's h1, set in the title row's type rather
  * than the browser's heading size; money reads straighter in tabular figures.
  */
