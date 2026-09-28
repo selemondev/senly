@@ -353,7 +353,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						<div className="domain-pager__controls">
 							<Select
 								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
+								onValueChange={(next: string | null) => {
 									const size = Number(next);
 									setSearch({
 										limit: Number.isFinite(size) ? size : undefined,
@@ -366,7 +366,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 									aria-label="Checkout sessions per page"
 								>
 									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
+										{(selected: string) => `${selected} per page`}
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
