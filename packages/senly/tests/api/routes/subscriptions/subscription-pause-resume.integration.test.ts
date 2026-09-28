@@ -229,6 +229,27 @@ describe.skipIf(skip !== null)(
 				);
 			});
 
+			test("KEEP_AS_DRAFT leaves an issued invoice open and its intent live", async () => {
+				const { subscription, invoiceId, liveIntent } =
+					await seedBilledSubscription();
+				const { rows: before } = await kit.pool.query(
+					"select number, finalized_at from invoices where id = $1",
+					[invoiceId],
+				);
+
+				const answer = await pause(subscription.id, {
+					pause_behavior: "KEEP_AS_DRAFT",
+				});
+
+				expect(answer.status).toBe(200);
+				const { rows: after } = await kit.pool.query(
+					"select status, number, finalized_at from invoices where id = $1",
+					[invoiceId],
+				);
+				expect(after[0]).toEqual({ status: "OPEN", ...before[0] });
+				expect(await intentStatus(liveIntent)).toBe("REQUIRES_CONFIRMATION");
+			});
+
 			test("MARK_UNCOLLECTIBLE marks through the invoice logic", async () => {
 				const { subscription, invoiceId } = await seedBilledSubscription();
 

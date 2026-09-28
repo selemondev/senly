@@ -76,6 +76,7 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { requeueHeldCollection } from "@/core/subscriptions/resume";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -331,6 +332,18 @@ const requireCustomer = async (
 	}
 
 	return customer;
+};
+
+// Collection is suspended while the invoice's subscription is PAUSED: the job
+// completes without work, and resuming re-queues what was held.
+const isCollectionSuspended = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string | null,
+) => {
+	if (!subscriptionId) return false;
+	const subscription =
+		await internalAdapter.findSubscriptionById(subscriptionId);
+	return subscription?.status === SubscriptionStatus.PAUSED;
 };
 
 export const handlePaymentInitiation = async (
@@ -1950,6 +1963,9 @@ export const handleInvoiceFinalize = async (
 	}
 
 	if (invoice.status !== "DRAFT") return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		execute: () => {
@@ -2054,6 +2070,9 @@ export const handleInvoiceAutoCharge = async (
 
 	if (invoice.status !== "OPEN") return;
 	if (invoice.amount_due <= 0) return;
+	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
 	if (!customer.phone_number) {
@@ -3232,6 +3251,7 @@ export const handleSubscriptionResume = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
 	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ) => {
@@ -3282,4 +3302,13 @@ export const handleSubscriptionResume = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	if (subscriptionResumed.event) {
+		await requeueHeldCollection(
+			internalAdapter,
+			queues,
+			data.subscription_id,
+			subscriptionResumed.event.id,
+		);
+	}
 };
