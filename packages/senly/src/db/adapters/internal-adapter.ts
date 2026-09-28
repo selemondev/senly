@@ -4594,24 +4594,34 @@ export const createInternalAdapter = (
 
 			let result: DbSubscription | null;
 
+			// Only the renewal and trial-end jobs end a subscription scheduled to
+			// cancel, and they handle only ACTIVE and TRIALING rows.
+			const scheduledCancelStatus = {
+				field: "status",
+				value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+				operator: "in" as const,
+			};
+
 			if (data?.cancel_at_period_end) {
 				result = await update(
 					"subscriptions",
-					[{ field: "id", value: subscriptionId }],
+					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
 						canceled_at: new Date(),
 						cancel_at_period_end: true,
 					},
 				);
+				if (!result) return null;
 			} else if (data?.cancel_at) {
 				result = await update(
 					"subscriptions",
-					[{ field: "id", value: subscriptionId }],
+					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
 						canceled_at: new Date(),
 						cancel_at: new Date(data.cancel_at * 1000),
 					},
 				);
+				if (!result) return null;
 			} else {
 				result = await update(
 					"subscriptions",
@@ -4638,8 +4648,6 @@ export const createInternalAdapter = (
 				);
 				if (!result) return null;
 			}
-
-			if (!result) throw new Error(`Subscription ${subscriptionId} not found`);
 
 			if (!data?.cancel_at_period_end && data?.prorate) {
 				const priceMap = new Map(prices.map((price) => [price.id, price]));
