@@ -8,7 +8,7 @@
 	width: 100%;
 	min-width: 0;
 	height: 2rem;
-	border: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border: 1px solid var(--senly-color-border-strong, #82828a);
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background-color: var(--senly-color-card, #ffffff);
 	background-clip: padding-box;
@@ -53,6 +53,9 @@
 
 :where(.senly-select-trigger[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
+	/* A second destructive ring doubles the edge, so invalid differs from rest
+	 * by weight, not hue alone. */
+	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
 /* Disabled: opacity only, never a fill change. */
