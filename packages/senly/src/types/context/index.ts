@@ -1291,10 +1291,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		subscription_id: string,
 		data?: SubscriptionCancelRequest,
 	): Promise<SubscriptionCancelResponse | null>;
-	/** Null when the row is no longer ACTIVE; VOID and MARK_UNCOLLECTIBLE are left to the caller. */
+	/** Null when the row is no longer ACTIVE; the caller applies the pause behaviour to invoices. */
 	pauseSubscription(
 		subscription_id: string,
-		data?: Partial<SubscriptionPauseRequest>,
+		data?: Pick<SubscriptionPauseRequest, "resumes_at">,
 	): Promise<SubscriptionResponse | null>;
 	resumeSubscription(
 		subscription_id: string,
@@ -1332,6 +1332,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPendingSubscriptionInvoices(
 		subscription_id: string,
 	): Promise<InvoiceResponse[]>;
+	/**
+	 * From one read of a subscription's invoices: auto-advance drafts due for
+	 * finalize at `before`, and OPEN CHARGE_AUTOMATICALLY invoices with money due.
+	 */
+	findHeldSubscriptionCollection(
+		subscription_id: string,
+		before: Date,
+	): Promise<{
+		due_drafts: InvoiceResponse[];
+		open_charges: InvoiceResponse[];
+	}>;
 	findSubscriptionsDueForDunning(limit: number): Promise<
 		{
 			subscription_id: string;

@@ -66,6 +66,7 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
+import { requeueHeldCollection } from "@/core/subscriptions/resume";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -2035,7 +2036,6 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							const subscription =
 								await ctx.context.internalAdapter.pauseSubscription(id, {
 									resumes_at,
-									pause_behavior,
 								});
 
 							if (!subscription) {
@@ -2363,6 +2363,17 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							}),
 						});
 					},
+				});
+
+				await runPostCommitEffects(ctx, {
+					scope: "subscription.resume.collection",
+					task: () =>
+						requeueHeldCollection(
+							ctx.context.internalAdapter,
+							requireSubscriptionQueues(ctx),
+							result.id,
+							apiEvent.id,
+						),
 				});
 
 				return ctx.json(result, { status: 200 });
