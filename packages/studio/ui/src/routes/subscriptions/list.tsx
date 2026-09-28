@@ -126,40 +126,42 @@ export const SubscriptionsListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<CustomerSelect
-						name="customer"
-						label="Filter by customer"
-						placeholder="Filter by customer"
-						className="invoice-customer-filter"
-						value={search.customer ?? null}
-						invalid={false}
-						disabled={false}
-						onValueChange={(customer) =>
-							setSearch({ customer: customer ?? undefined, ...firstPage })
-						}
-					/>
-					{search.customer === undefined ? null : (
+					<div className="domain-list__group">
+						<CustomerSelect
+							name="customer"
+							label="Filter by customer"
+							placeholder="Filter by customer"
+							className="invoice-customer-filter"
+							value={search.customer ?? null}
+							invalid={false}
+							disabled={false}
+							onValueChange={(customer) =>
+								setSearch({ customer: customer ?? undefined, ...firstPage })
+							}
+						/>
+						{search.customer === undefined ? null : (
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label="Clear customer filter"
+								onClick={() => setSearch({ customer: undefined, ...firstPage })}
+							>
+								<X size={14} aria-hidden="true" />
+							</Button>
+						)}
 						<Button
 							variant="ghost"
 							size="icon"
-							aria-label="Clear customer filter"
-							onClick={() => setSearch({ customer: undefined, ...firstPage })}
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
 						>
-							<X size={14} aria-hidden="true" />
+							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
-					)}
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+					</div>
 				</div>
 			</div>
 

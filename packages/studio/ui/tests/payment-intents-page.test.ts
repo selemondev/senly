@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { paymentIntentStatusLabel } from "../src/routes/payment-intents/format";
 import {
 	initialPaymentIntentsSearch,
 	paymentIntentQueryFromSearch,
@@ -64,5 +65,12 @@ describe("paymentIntentsSearchSchema", () => {
 				page: "x",
 			}),
 		).toEqual({ limit: 25 });
+	});
+});
+
+describe("paymentIntentStatusLabel", () => {
+	it("labels a known status and shows an unknown one as sent", () => {
+		expect(paymentIntentStatusLabel("REQUIRES_ACTION")).toBe("Requires action");
+		expect(paymentIntentStatusLabel("ON_HOLD")).toBe("ON_HOLD");
 	});
 });
