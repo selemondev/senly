@@ -212,6 +212,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						deps.context,
 						job,
 						internalAdapter,
+						queues,
 						adapter,
 						apiVersion,
 					);

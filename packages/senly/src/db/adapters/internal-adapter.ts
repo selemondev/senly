@@ -20,7 +20,6 @@ import {
 	CollectionMethod,
 	InvoiceStatus,
 	Model,
-	PauseBehavior,
 	PaymentIntentStatus,
 	PaymentProviders,
 	ProrationBehavior,
@@ -1677,6 +1676,34 @@ export const createInternalAdapter = (
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
+
+	// Collection is suspended while a subscription is PAUSED, so the collection
+	// sweeps drop its invoices; invoices without a subscription stay in. Only the
+	// batch's own subscriptions are looked up, so the cost follows the batch.
+	const withoutPausedSubscriptions = async (
+		invoices: DbInvoice[],
+	): Promise<DbInvoice[]> => {
+		const subscriptionIds = [
+			...new Set(
+				invoices.flatMap((invoice) =>
+					invoice.subscription_id ? [invoice.subscription_id] : [],
+				),
+			),
+		];
+		if (subscriptionIds.length === 0) return invoices;
+		const paused = new Set(
+			(
+				await findMany("subscriptions", [
+					{ field: "id", value: subscriptionIds, operator: "in" },
+					{ field: "status", value: SubscriptionStatus.PAUSED },
+				])
+			).map((subscription) => subscription.id),
+		);
+		return invoices.filter(
+			(invoice) =>
+				!invoice.subscription_id || !paused.has(invoice.subscription_id),
+		);
+	};
 
 	// Atomically shift `pending_proration_adjustment` (KES minor units) by a delta.
 	// `update` cannot express `SET col = col + :delta`, so this is a compare-and-set
@@ -4745,32 +4772,8 @@ export const createInternalAdapter = (
 
 		pauseSubscription: async (
 			subscriptionId: string,
-			data?: Partial<SubscriptionPauseRequest>,
+			data?: Pick<SubscriptionPauseRequest, "resumes_at">,
 		) => {
-			const pendingInvoices =
-				(data?.pause_behavior ?? PauseBehavior.KEEP_AS_DRAFT) ===
-				PauseBehavior.KEEP_AS_DRAFT
-					? await findMany("invoices", [
-							{ field: "subscription_id", value: subscriptionId },
-							{ field: "status", value: InvoiceStatus.OPEN },
-						])
-					: [];
-
-			for (const invoice of pendingInvoices) {
-				await update(
-					"invoices",
-					[
-						{ field: "id", value: invoice.id },
-						{ field: "status", value: InvoiceStatus.OPEN },
-					],
-					{
-						status: InvoiceStatus.DRAFT,
-						finalized_at: null,
-						next_payment_attempt: null,
-					},
-				);
-			}
-
 			const result = await update(
 				"subscriptions",
 				[
@@ -4841,6 +4844,33 @@ export const createInternalAdapter = (
 				},
 			);
 			if (!result) return null;
+
+			// Dunning is suspended while paused, so held SEND_INVOICE invoices get
+			// their deadlines moved by the paused time; otherwise the first sweep after
+			// a long pause would mark them uncollectible without a reminder.
+			// CHARGE_AUTOMATICALLY invoices are charged on resume and keep theirs.
+			if (current.paused_at) {
+				const pausedMs = Date.now() - current.paused_at.getTime();
+				const shift = (at: Date | null) =>
+					at ? new Date(at.getTime() + pausedMs) : null;
+				for (const invoice of await findMany("invoices", [
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
+				])) {
+					await update(
+						"invoices",
+						[
+							{ field: "id", value: invoice.id },
+							{ field: "status", value: InvoiceStatus.OPEN },
+						],
+						{
+							due_date: shift(invoice.due_date),
+							next_payment_attempt: shift(invoice.next_payment_attempt),
+						},
+					);
+				}
+			}
 
 			if (
 				data?.proration_behavior &&
@@ -5602,6 +5632,40 @@ export const createInternalAdapter = (
 			return buildInvoiceResponsesWithLines(invoices, findMany);
 		},
 
+		findHeldSubscriptionCollection: async (subscriptionId, before) => {
+			// One read, so a draft finalized meanwhile is never also counted as an
+			// open invoice to charge: its finalize queues that charge itself.
+			const invoices = await findMany("invoices", [
+				{ field: "subscription_id", value: subscriptionId },
+				{
+					field: "status",
+					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+					operator: "in",
+				},
+			]);
+			const dueDrafts = invoices.filter(
+				(invoice) =>
+					invoice.status === InvoiceStatus.DRAFT &&
+					invoice.auto_advance &&
+					[invoice.next_payment_attempt, invoice.period_end].some(
+						(at) => at !== null && at.getTime() <= before.getTime(),
+					),
+			);
+			const openCharges = invoices.filter(
+				(invoice) =>
+					invoice.status === InvoiceStatus.OPEN &&
+					invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+					invoice.amount_due > 0,
+			);
+			return {
+				due_drafts: await buildInvoiceResponsesWithLines(dueDrafts, findMany),
+				open_charges: await buildInvoiceResponsesWithLines(
+					openCharges,
+					findMany,
+				),
+			};
+		},
+
 		updateSubscriptionStatus: async (
 			subscriptionId: string,
 			data: {
@@ -6083,19 +6147,38 @@ export const createInternalAdapter = (
 			// OPEN, SEND_INVOICE invoices due at or before `before` (callers widen it by the
 			// earliest reminder lead). Ordered oldest-due-first and bounded so a backlog
 			// larger than one batch drains FIFO instead of starving later invoices.
-			const results = await findMany(
-				"invoices",
-				[
-					{ field: "due_date", value: before, operator: "lte" },
-					{ field: "status", value: "OPEN" },
+			// Pages are read until the batch holds `limit` collectable invoices, so a
+			// head of paused-subscription invoices cannot starve the rest.
+			const collectable: DbInvoice[] = [];
+			for (let offset = 0; collectable.length < limit; offset += limit) {
+				const page = await findMany(
+					"invoices",
+					[
+						{ field: "due_date", value: before, operator: "lte" },
+						{ field: "status", value: "OPEN" },
+						{
+							field: "collection_method",
+							value: CollectionMethod.SEND_INVOICE,
+						},
+					],
 					{
-						field: "collection_method",
-						value: CollectionMethod.SEND_INVOICE,
+						limit,
+						offset,
+						sortBy: { field: "due_date", direction: "asc" },
 					},
-				],
-				{ limit, sortBy: { field: "due_date", direction: "asc" } },
+				);
+				// Rows sharing a due_date can shift between pages; keep each once.
+				for (const invoice of await withoutPausedSubscriptions(page)) {
+					if (!collectable.some((kept) => kept.id === invoice.id)) {
+						collectable.push(invoice);
+					}
+				}
+				if (page.length < limit) break;
+			}
+			return buildInvoiceResponsesWithLines(
+				collectable.slice(0, limit),
+				findMany,
 			);
-			return buildInvoiceResponsesWithLines(results, findMany);
 		},
 
 		findInvoicesDueForAutoFinalize: async (before) => {
@@ -6120,7 +6203,10 @@ export const createInternalAdapter = (
 				]),
 			);
 
-			return buildInvoiceResponsesWithLines([...merged.values()], findMany);
+			return buildInvoiceResponsesWithLines(
+				await withoutPausedSubscriptions([...merged.values()]),
+				findMany,
+			);
 		},
 
 		finalizeInvoice: async (invoiceId: string) => {
