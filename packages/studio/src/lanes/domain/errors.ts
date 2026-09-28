@@ -29,12 +29,17 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_invoice: 404,
 	unknown_invoice_line: 404,
 	unknown_subscription: 404,
-	// The invoice or subscription moved on under the caller: a conflict with
-	// its current state, not a verdict on the payload.
+	unknown_checkout_session: 404,
+	// The invoice, subscription or checkout session moved on under the caller:
+	// a conflict with its current state, not a verdict on the payload.
 	invoice_not_draft: 409,
 	invoice_status_changed: 409,
 	subscription_status_changed: 409,
 	subscription_already_canceled: 409,
+	checkout_session_not_open: 409,
+	// A replay of a create whose first attempt is still running: retrying
+	// later answers the session, so it is a conflict, not a bad payload.
+	checkout_create_in_progress: 409,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
