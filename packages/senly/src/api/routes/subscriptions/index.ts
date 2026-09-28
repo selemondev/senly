@@ -5,6 +5,7 @@ import {
 	AuditActor,
 	EventsEnum,
 	InvoiceStatus,
+	PauseBehavior,
 	PaymentIntentStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -38,6 +39,10 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import {
+	runVoidedInvoiceEffects,
+	voidSubscriptionInvoicesInTransaction,
+} from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type {
 	SubscriptionCancelRequest,
@@ -66,6 +71,10 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	markSubscriptionInvoicesUncollectibleInTransaction,
+	runUncollectibleInvoiceEffects,
+} from "./pause-invoices";
 
 type SubscriptionRouteContext = {
 	context: PaymentContext & {
@@ -2014,7 +2023,11 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					type: "PAUSE",
 				});
 
-				const { result, event } = await atomicStateChange(
+				const {
+					result,
+					event,
+					afterEvent: invoiceChanges,
+				} = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
@@ -2067,6 +2080,33 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 								},
 								...getSubscriptionAuditContext(ctx, event.api_version),
 							});
+
+							const writer = {
+								apiVersion: event.api_version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...getSubscriptionAuditContext(ctx, event.api_version),
+								},
+							};
+							return {
+								voided:
+									pause_behavior === PauseBehavior.VOID
+										? await voidSubscriptionInvoicesInTransaction(
+												ctx.context.internalAdapter,
+												id,
+												writer,
+											)
+										: [],
+								uncollectible:
+									pause_behavior === PauseBehavior.MARK_UNCOLLECTIBLE
+										? await markSubscriptionInvoicesUncollectibleInTransaction(
+												ctx.context.internalAdapter,
+												id,
+												writer,
+											)
+										: [],
+							};
 						},
 					},
 				);
@@ -2096,6 +2136,13 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
+
+				for (const voided of invoiceChanges?.voided ?? []) {
+					await runVoidedInvoiceEffects(ctx.context, voided);
+				}
+				for (const marked of invoiceChanges?.uncollectible ?? []) {
+					await runUncollectibleInvoiceEffects(ctx.context, marked);
+				}
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
