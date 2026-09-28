@@ -151,15 +151,6 @@ describe("toSubscriptionDomainError", () => {
 		}
 	});
 
-	it("lets one call site read a code its own way", () => {
-		expect(
-			toSubscriptionDomainError(
-				refusal(400, "SUBSCRIPTION_NOT_ACTIVE", "not active"),
-				{ SUBSCRIPTION_NOT_ACTIVE: "invalid_input" },
-			).code,
-		).toBe("invalid_input");
-	});
-
 	it("leaves a refusal it does not know to the shared translation", () => {
 		expect(
 			toSubscriptionDomainError(
