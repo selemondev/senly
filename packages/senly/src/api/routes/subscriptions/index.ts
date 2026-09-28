@@ -1439,11 +1439,18 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 				const effectiveCollectionMethod =
 					collection_method ?? existing.collection_method;
-				const effectivePaymentMethodId =
-					payment_method_id ??
-					existing.payment_method_id ??
-					customer.default_payment_method ??
-					undefined;
+				// Only an update that changes how the subscription is paid resolves and
+				// requires a payment method; anything else keeps the row's method as is.
+				const changesPaymentTerms =
+					payment_method_id !== undefined ||
+					collection_method !== undefined ||
+					items !== undefined;
+				const effectivePaymentMethodId = changesPaymentTerms
+					? (payment_method_id ??
+						existing.payment_method_id ??
+						customer.default_payment_method ??
+						undefined)
+					: undefined;
 				const effectiveDaysUntilDue =
 					days_until_due ?? existing.days_until_due ?? undefined;
 
@@ -1459,6 +1466,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 
 				if (
+					changesPaymentTerms &&
 					effectiveCollectionMethod === "CHARGE_AUTOMATICALLY" &&
 					!effectivePaymentMethodId
 				) {
@@ -1473,7 +1481,12 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					previousAttributes.cancel_at_period_end =
 						existing.cancel_at_period_end;
 				}
+				if (cancel_at_period_end === false) {
+					previousAttributes.canceled_at = existing.canceled_at;
+					previousAttributes.cancel_at = existing.cancel_at;
+				}
 				if (
+					changesPaymentTerms &&
 					payment_method_id === undefined &&
 					existing.payment_method_id !== effectivePaymentMethodId &&
 					effectiveCollectionMethod === "CHARGE_AUTOMATICALLY"
