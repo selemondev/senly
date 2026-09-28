@@ -247,6 +247,72 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 
 ### A. SDK
 
+Shipped as designed in `packages/senly` and `packages/machines`, one
+commit per fix, each with a Docker-gated test that failed before it
+(`tests/api/routes/subscriptions/subscription-actions.integration.test.ts`,
+`tests/queue/subscription-trial-end.integration.test.ts`, and the machine
+test in `packages/machines/tests/subscription`):
+
+- **Period-end cancel checks status.** `POST /subscriptions/:id/cancel` with
+  `cancel_at_period_end: true` (the default) on anything but `ACTIVE` or
+  `TRIALING` answers 400 `INVALID_STATUS_TRANSITION` and writes nothing. A
+  `CANCELED` row still answers `SUBSCRIPTION_ALREADY_CANCELED` first, from
+  the machine. The adapter's `cancel_at_period_end` and `cancel_at` writes
+  carry `status in (ACTIVE, TRIALING)` and return `null` on a miss, which
+  the route answers with 409 `INVALID_STATUS_TRANSITION` and no event row.
+- **Trial end honours the mark.** `handleSubscriptionTrialEnd` hands a
+  `TRIALING` row with `cancel_at_period_end` to `endScheduledCancellation`
+  in `src/queue/workers/worker.ts`, the helper the renewal job now uses too:
+  immediate cancel (`CANCELED`, `ended_at`), a `subscription.canceled`
+  event row, audit and runtime event, and subscription benefits revoked. No
+  period rollover, no invoice, no renewal scheduled, no email.
+- **Cancel answers with its credit.** The adapter returns
+  `SubscriptionResponse & { proration_credit }`; `proration_credit` is
+  `{ invoice_id: "in_…", invoice_number, amount, currency }` with `amount`
+  the positive minor units written on the "Cancellation proration credit"
+  line, and `null` for period-end cancels, `prorate: false` and zero
+  credits. `subscriptionCancelResponseSchema` (2026-08-27) is now the full
+  subscription plus `proration_credit`, and the cancel route's 200 points at
+  it (`$ref: SubscriptionCancelResponse`), so the answer is parsed through
+  it like other `$ref` answers. Only the HTTP answer carries the field: the
+  route and the workers strip it before the `subscription.canceled` event
+  row, the audit row and the runtime event, which describe the plain
+  subscription.
+- **Keep works.** `PUT /subscriptions/:id` with `cancel_at_period_end: false`
+  also writes `canceled_at` and `cancel_at` to `null` and lists both in
+  `previous_attributes`. Only an update that sets `payment_method_id`,
+  `collection_method` or `items` resolves a payment method (explicit, then
+  the row's, then the customer's default) and can fail
+  `PAYMENT_METHOD_REQUIRED`; the route and the adapter check the same rule.
+- **Update on a canceled row is coded.** The adapter throws `CodedError`
+  `SUBSCRIPTION_ALREADY_CANCELED`; `mapSubscriptionRouteError` maps it to
+  400, and the update route now rethrows the mapped error as cancel does.
+- **A trial cancelled now credits nothing.** The route's
+  `calculateSubscriptionProrationCredit` and the adapter's single
+  `requestedCredit` are 0 for `TRIALING`, so `prorate: true` succeeds, writes
+  no credit line and answers `proration_credit: null`.
+- **Incomplete can be cancelled.** The machine has `INCOMPLETE → CANCEL →
+CANCELED`; cancel now on an `INCOMPLETE` row ends it.
+
+Known gaps, not changed here:
+
+- A period-end cancel is refused (400) on `PAST_DUE`, `UNPAID`, `PAUSED`
+  and `INCOMPLETE`. Before, the mark stayed on the row and did nothing
+  until the subscription became `ACTIVE` again, when the next renewal ended
+  it. A caller who wants that now has to wait for the recovery, or cancel
+  immediately.
+- Cancelling now never touches the subscription's open invoices or payment
+  intents. An `INCOMPLETE` subscription cancelled now keeps its `OPEN` first
+  invoice and its `REQUIRES_CONFIRMATION` payment intent.
+- The subscription cancel job (`handleSubscriptionCancel`) passes
+  `cancel_at_period_end` through; on a status other than `ACTIVE` or
+  `TRIALING` the adapter now returns `null` and the job ends without a write
+  or an email.
+- `PUT /subscriptions/:id` with `cancel_at_period_end: true` still sets the
+  flag without stamping `canceled_at`, unlike the cancel route.
+- The credit read of the pending invoice still runs without the invoice
+  lock (the invoice spec's known gap).
+
 ### B. Fixture
 
 ### C. Server lane
