@@ -1,0 +1,265 @@
+import { randomUUID } from "node:crypto";
+
+import {
+	AuditActor,
+	CollectionMethod,
+	Currency,
+	InvoiceStatus,
+	PaymentIntentStatus,
+	Price,
+	Product,
+	SubscriptionStatus,
+} from "@senly/shared";
+import type { Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { stripPrefix } from "@/core/db/utils";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleSubscriptionCancel } from "@/core/queue/workers/worker";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	SubscriptionJobData,
+} from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import { createTestRedis } from "@/test-support/redis-harness";
+
+const skip = integrationUnavailableReason();
+
+describe.skipIf(skip !== null)(
+	"subscription cancel job (real PostgreSQL + Redis)",
+	() => {
+		let kit: TestDatabase;
+		let redis: TestRedis;
+		let queues: InternalQueues;
+		let context: PaymentContext;
+		const emittedEvents: Array<{
+			type?: string;
+			data?: {
+				outcome?: string;
+				resource?: Record<string, unknown> | null;
+				error?: { code?: string } | null;
+			};
+		}> = [];
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			redis = await createTestRedis();
+			queues = createQueues({
+				connection: redis.connection,
+				prefix: `test-sub-cancel-${Math.trunc(process.hrtime()[1]).toString(36)}`,
+			});
+			context = {
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: queues,
+				runtimeEvents: {
+					emit: <T>(value: T) => {
+						emittedEvents.push(value as (typeof emittedEvents)[number]);
+						return value;
+					},
+				},
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await redis?.teardown();
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			emittedEvents.length = 0;
+		});
+
+		const seedSubscription = async (
+			collectionMethod: CollectionMethod,
+		): Promise<{ id: string; status: string }> => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `cancel-job-${Date.now()}@example.com`,
+				first_name: "Otieno",
+				phone_number: "+254700000002",
+			});
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Cancel job plan ${Date.now()}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 40_000,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+			if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+				return kit.internalAdapter.createSubscription({
+					customer_id: customer.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				});
+			}
+			const methodId = randomUUID();
+			await kit.pool.query(
+				"insert into payment_methods (id, customer_id, phone_number, is_default, updated_at) values ($1, $2, '+254700000002', true, now())",
+				[methodId, stripPrefix(customer.id)],
+			);
+			return kit.internalAdapter.createSubscription({
+				customer_id: stripPrefix(customer.id),
+				items: [{ price_id: price.id, quantity: 1 }],
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				payment_method_id: methodId,
+				cancel_at_period_end: false,
+			});
+		};
+
+		const runCancel = (subscriptionId: string, cancelAtPeriodEnd: boolean) =>
+			handleSubscriptionCancel(
+				context,
+				{
+					id: "cancel-job-test",
+					data: {
+						type: "cancel",
+						data: {
+							subscription_id: subscriptionId,
+							reason: "requested",
+							cancel_at_period_end: cancelAtPeriodEnd,
+						},
+					},
+				} as Job<SubscriptionJobData>,
+				kit.internalAdapter,
+				queues,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+		test("fails a refused period-end cancel without retries or writes", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+			await kit.pool.query(
+				"update subscriptions set status = 'PAST_DUE' where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+
+			const failure = await runCancel(subscription.id, true).then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+			expect(failure).toBeInstanceOf(UnrecoverableError);
+			const refused = emittedEvents.find(
+				(event) => event.type === "subscription.cancel_failed",
+			);
+			expect(refused?.data).toMatchObject({
+				outcome: "failed",
+				resource: { id: subscription.id },
+				error: { code: "INVALID_STATUS_TRANSITION" },
+			});
+			const { rows } = await kit.pool.query<{
+				status: string;
+				cancel_at_period_end: boolean;
+				canceled_at: Date | null;
+			}>(
+				"select status, cancel_at_period_end, canceled_at from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows[0]).toEqual({
+				status: SubscriptionStatus.PAST_DUE,
+				cancel_at_period_end: false,
+				canceled_at: null,
+			});
+			const { rows: events } = await kit.pool.query(
+				"select 1 from events where type = 'subscription.canceled' and object_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(events).toEqual([]);
+			const emailJobs = await queues.email?.getJobCounts();
+			expect(Object.values(emailJobs ?? {}).every((n) => n === 0)).toBe(true);
+		});
+
+		test("cancel now of an incomplete subscription voids its invoice and payment intent", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.CHARGE_AUTOMATICALLY,
+			);
+			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
+
+			await runCancel(subscription.id, false);
+
+			const key = stripPrefix(subscription.id);
+			const { rows: invoices } = await kit.pool.query<{
+				id: string;
+				status: string;
+			}>("select id, status from invoices where subscription_id = $1", [key]);
+			expect(invoices.map((invoice) => invoice.status)).toEqual([
+				InvoiceStatus.VOID,
+			]);
+			const { rows: intents } = await kit.pool.query<{
+				id: string;
+				status: string;
+			}>("select id, status from payment_intents where subscription_id = $1", [
+				key,
+			]);
+			expect(intents.map((intent) => intent.status)).toEqual([
+				PaymentIntentStatus.CANCELED,
+			]);
+			const { rows: audits } = await kit.pool.query<{
+				object_type: string;
+				actor_type: string;
+				metadata: { request_id?: string };
+			}>(
+				"select object_type, actor_type, metadata from audit_logs where object_id = any($1) order by object_type",
+				[[invoices[0]?.id, intents[0]?.id]],
+			);
+			expect(audits).toEqual([
+				{
+					object_type: "invoice",
+					actor_type: AuditActor.SYSTEM,
+					metadata: { request_id: "job:cancel-job-test" },
+				},
+				{
+					object_type: "payment_intent",
+					actor_type: AuditActor.SYSTEM,
+					metadata: { request_id: "job:cancel-job-test" },
+				},
+			]);
+		});
+	},
+);
