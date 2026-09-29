@@ -29,12 +29,17 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_invoice: 404,
 	unknown_invoice_line: 404,
 	unknown_subscription: 404,
-	// The invoice or subscription moved on under the caller: a conflict with
-	// its current state, not a verdict on the payload.
+	unknown_checkout_session: 404,
+	// The invoice, subscription or checkout session moved on under the caller:
+	// a conflict with its current state, not a verdict on the payload.
 	invoice_not_draft: 409,
 	invoice_status_changed: 409,
 	subscription_status_changed: 409,
 	subscription_already_canceled: 409,
+	checkout_session_not_open: 409,
+	// A replay of a create whose first attempt is still running: retrying
+	// later answers the session, so it is a conflict, not a bad payload.
+	checkout_create_in_progress: 409,
 	// The connector could not reach the instance's context at all: nothing the
 	// caller can fix by changing the request.
 	domain_unavailable: 501,
@@ -307,3 +312,22 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 /** Translate a subscription action's rejection into the subscription codes. */
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
+
+/** Create's customer and price refusals are the payload's fault, not a missing session. */
+export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	CHECKOUT_SESSION_NOT_FOUND: "unknown_checkout_session",
+	SESSION_NOT_OPEN: "checkout_session_not_open",
+	// IdempotencyInProgressError, packages/errors/src/index.ts:88: the same key is still running.
+	IDEMPOTENCY_IN_PROGRESS: "checkout_create_in_progress",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	PRICE_NOT_FOUND: "invalid_input",
+	PRICE_NOT_ACTIVE: "invalid_input",
+	PRICE_TYPE_MISMATCH: "invalid_input",
+};
+
+/** Translate a checkout session write's rejection into the checkout codes. */
+export const toCheckoutSessionDomainError = (
+	cause: unknown,
+): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
