@@ -1240,14 +1240,21 @@ const CHECKOUT_SESSION_SPECS: CheckoutSessionSpec[] = [
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
 	const lineRows: unknown[][] = [];
-	for (let i = 0; i < CHECKOUT_SESSION_SPECS.length; i += 1) {
+	// The SDK lists sessions by id, descending, so ids must rise with
+	// created_at for the list to read newest-first.
+	const byCreation = CHECKOUT_SESSION_SPECS.map((spec, i) => ({
+		i,
+		createdAt:
+			spec.status === "COMPLETE"
+				? intentCreatedAt[spec.intent] - 10 * 60_000
+				: EPOCH - spec.hoursAgo * HOUR_MS,
+	})).toSorted((a, b) => a.createdAt - b.createdAt);
+	for (let rank = 0; rank < byCreation.length; rank += 1) {
+		const { i, createdAt } = byCreation[rank];
 		const spec = CHECKOUT_SESSION_SPECS[i];
-		const id = uuidFor(CHECKOUT_SESSION, i);
+		const id = uuidFor(CHECKOUT_SESSION, rank);
 		const complete = spec.status === "COMPLETE";
 		const customer = complete ? intentCustomer[spec.intent] : spec.customer;
-		const createdAt = complete
-			? intentCreatedAt[spec.intent] - 10 * 60_000
-			: EPOCH - spec.hoursAgo * HOUR_MS;
 		const completedAt = complete ? intentCreatedAt[spec.intent] + 90_000 : null;
 		// The SDK opens a session for 24 hours.
 		const expiresAt =
