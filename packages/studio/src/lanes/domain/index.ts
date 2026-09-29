@@ -18,6 +18,7 @@ import {
 	decodeDeliveryListQuery,
 	decodeDiscountListQuery,
 	decodeEventListQuery,
+	decodeMeterListQuery,
 	decodePaymentIntentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
@@ -27,12 +28,14 @@ import {
 	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
+	meterListQuerySchema,
 	paymentIntentListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
 	transactionListQuerySchema,
+	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
@@ -68,7 +71,9 @@ import type {
 	InvoiceList,
 	InvoiceListQueryInput,
 	InvoiceSummary,
+	MeterDetail,
 	MeterList,
+	MeterListQueryInput,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -91,6 +96,8 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	UsageEventList,
+	UsageEventListQueryInput,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -117,6 +124,7 @@ import {
 	readCustomers,
 	readEventDetail,
 	readEvents,
+	readMeterDetail,
 	readMeters,
 	readPaymentIntentDetail,
 	readPaymentIntents,
@@ -129,6 +137,7 @@ import {
 	readSubscriptionSummary,
 	readTransactionDetail,
 	readTransactions,
+	readUsageEvents,
 	readWebhookDeliveries,
 	readWebhookDeliveryDetail,
 	readWebhookEndpointDetail,
@@ -305,8 +314,10 @@ export type DomainLane = {
 	updatePrice(priceId: string, input: unknown): Promise<PriceSummary>;
 	/** Final: an archived price can never be reactivated. */
 	archivePrice(priceId: string): Promise<PriceArchived>;
-	/** Every active meter, unpaged, for the usage-based price form's picker. */
-	listMeters(): Promise<MeterList>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listMeters(query: MeterListQueryInput): Promise<MeterList>;
+	/** Rejects with `unknown_meter` when the id resolves to nothing. */
+	getMeter(meterId: string): Promise<MeterDetail>;
 	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listDiscounts(query: DiscountListQueryInput): Promise<DiscountList>;
 	/** Rejects with `unknown_discount` when the id resolves to nothing. */
@@ -389,6 +400,8 @@ export type DomainLane = {
 	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
 	/** OPEN → EXPIRED; `checkout_session_not_open` from any other status. */
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -663,7 +676,16 @@ export const createDomainLane = (input: {
 			return updatePrice(api, priceId, payload, defaultPriceId);
 		},
 		archivePrice: async (priceId) => archivePrice(callables(), priceId),
-		listMeters: () => run((ctx) => readMeters(ctx)),
+		listMeters: (query) => {
+			const parsed = meterListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the meter query could not be parsed."),
+				);
+			}
+			return run((ctx) => readMeters(ctx, parsed.data));
+		},
+		getMeter: (meterId) => run((ctx) => readMeterDetail(ctx, meterId)),
 		listDiscounts: (query) => {
 			const parsed = discountListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -762,6 +784,18 @@ export const createDomainLane = (input: {
 			createCheckoutSession(callables(), payload, checkoutSessionSummaryOf),
 		expireCheckoutSession: async (sessionId) =>
 			expireCheckoutSession(callables(), sessionId, checkoutSessionSummaryOf),
+		listUsageEvents: (query) => {
+			const parsed = usageEventListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the usage event query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readUsageEvents(ctx, parsed.data));
+		},
 	};
 };
 
@@ -1213,7 +1247,13 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "GET",
 		op: "meters.list",
 		path: METERS_PATH,
-		handle: () => answer(() => lane.listMeters()),
+		handle: (url) =>
+			listing(
+				decodeMeterListQuery,
+				url,
+				"the meter query could not be parsed.",
+				(query) => lane.listMeters(query),
+			),
 	},
 	{
 		method: "GET",
