@@ -611,6 +611,21 @@ describe.skipIf(skip !== null)(
 						(sums?.subtotal ?? 0) + (sums?.tax ?? 0) - (sums?.discount ?? 0),
 				});
 			});
+
+			test("an immediate cancel that leaves out prorate credits the rest of the period", async () => {
+				const { subscription, invoiceId } = await midPeriodDraft();
+
+				const answer = await cancel<SubscriptionCancelResponse>(
+					subscription.id,
+					{ cancel_at_period_end: false },
+				);
+
+				expect(answer.status).toBe(SubscriptionStatus.CANCELED);
+				expect(answer.proration_credit).toMatchObject({
+					invoice_id: `in_${invoiceId}`,
+					amount: expect.any(Number),
+				});
+			});
 		});
 
 		test.each([InvoiceStatus.OPEN, InvoiceStatus.PAID])(

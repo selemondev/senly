@@ -356,6 +356,23 @@ describe("POST /license_keys/validate (usage enforcement)", () => {
 		expect(body.license_key.usage).toBe(4);
 		expect(adapter._get().usage).toBe(4);
 	});
+
+	it("checks a key already over its limit even when increment_usage is left out", async () => {
+		const adapter = statefulAdapter(
+			makeLicense({ limit_usage: 10, usage: 12 }),
+		);
+		const res = (await validateLicenseKey(stubRateLimiters)({
+			params: {},
+			body: { key: "SENLY-RAW-KEY" },
+			context: buildContext(adapter),
+			asResponse: true,
+		})) as Response;
+		await expect(res.json()).resolves.toMatchObject({
+			valid: false,
+			code: "LICENSE_KEY_USAGE_LIMIT",
+		});
+		expect(adapter._get().usage).toBe(12);
+	});
 });
 
 describe("license-key activations endpoints", () => {
