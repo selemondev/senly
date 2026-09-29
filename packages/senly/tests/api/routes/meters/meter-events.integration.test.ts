@@ -1,0 +1,155 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import { UsageAggregation } from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createMeterEvent } from "@/core/api/routes/meters/index";
+import type { UsageEventResponse } from "@/core/schemas";
+import { meterCreateSchema, meterUpdateSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: { emit: <T>(value: T) => value },
+			requestId: "meter-events-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	const recordEvent = async (body: Record<string, unknown>) => {
+		const response = (await (
+			createMeterEvent(rateLimiters) as unknown as DirectEndpoint
+		)({ body, context, asResponse: true })) as Response;
+		return (await response.json()) as UsageEventResponse;
+	};
+
+	let seq = 0;
+	const seedMeter = async (eventName: string, active: boolean) => {
+		seq += 1;
+		return kit.internalAdapter.createMeter(
+			meterCreateSchema.parse({
+				name: `API calls ${seq}`,
+				slug: `api_calls_${Date.now()}_${seq}`,
+				event_name: eventName,
+				aggregation: UsageAggregation.SUM,
+				aggregation_property: "quantity",
+				active,
+			}),
+		);
+	};
+	const seedCustomer = async () => {
+		seq += 1;
+		const externalId = `user_${randomUUID()}`;
+		await kit.internalAdapter.createCustomer({
+			email: `usage-${Date.now()}-${seq}@example.com`,
+			first_name: "Achieng",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			external_id: externalId,
+		});
+		return externalId;
+	};
+	const eventBody = (externalId: string, eventName: string) => ({
+		external_customer_id: externalId,
+		event_name: eventName,
+		properties: { quantity: 3 },
+		idempotency_key: `usage-${randomUUID()}`,
+		// The handler sees the raw body, so the schema's default timestamp never applies.
+		timestamp: new Date("2026-09-01T00:00:00Z"),
+	});
+
+	test("an unknown external customer id is a coded 404", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+
+		const error = await expectApiError(() =>
+			recordEvent(eventBody(`user_${randomUUID()}`, eventName)),
+		);
+
+		expect(error.errorCode).toBe("CUSTOMER_NOT_FOUND");
+		expect(error.statusCode).toBe(404);
+	});
+
+	test("an event no active meter accepts is a coded 400", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, false);
+		const externalId = await seedCustomer();
+
+		const error = await expectApiError(() =>
+			recordEvent(eventBody(externalId, eventName)),
+		);
+
+		expect(error.errorCode).toBe("NO_ACTIVE_METER");
+		expect(error.statusCode).toBe(400);
+	});
+
+	// Guards the placement of the checks: a replay answers before them.
+	test("a replay answers the stored event after its meter retires", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		const meter = await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		const body = eventBody(externalId, eventName);
+
+		const first = await recordEvent(body);
+		await kit.internalAdapter.updateMeter(
+			meter.id,
+			meterUpdateSchema.parse({ active: false }),
+		);
+		const replay = await recordEvent(body);
+
+		expect(first.id).toMatch(/^uev_/);
+		expect(replay.id).toBe(first.id);
+	});
+});

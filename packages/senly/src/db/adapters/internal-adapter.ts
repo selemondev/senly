@@ -7777,8 +7777,10 @@ export const createInternalAdapter = (
 				{ field: "deleted", value: false },
 			]);
 			if (!customer) {
-				throw new Error(
+				throw new ApiError(
 					`Customer with external_id '${input.external_customer_id}' not found`,
+					"CUSTOMER_NOT_FOUND",
+					404,
 				);
 			}
 			const activeMeters = await count("meters", [
@@ -7786,7 +7788,11 @@ export const createInternalAdapter = (
 				{ field: "active", value: true },
 			]);
 			if (activeMeters === 0) {
-				throw new Error(`No active meter accepts event '${input.event_name}'`);
+				throw new ApiError(
+					`No active meter accepts event '${input.event_name}'`,
+					"NO_ACTIVE_METER",
+					400,
+				);
 			}
 			try {
 				const result = await create("usage_events", {
