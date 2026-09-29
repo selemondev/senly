@@ -74,6 +74,12 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  * - `proration_credit_not_supported`: the instance cannot credit the unused
  *   part of the period for this subscription, so an immediate cancel must be
  *   sent without the credit.
+ * - `unknown_checkout_session`: no such checkout session. A malformed id
+ *   shares the verdict, as with every other `unknown_<resource>`.
+ * - `checkout_session_not_open`: the session left OPEN (completed or expired)
+ *   before the write reached it.
+ * - `checkout_create_in_progress`: a create with the same idempotency key is
+ *   still running, so this replay has no session to answer yet.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -105,6 +111,9 @@ export const domainErrorCodeSchema = z.enum([
 	"subscription_status_changed",
 	"subscription_already_canceled",
 	"proration_credit_not_supported",
+	"unknown_checkout_session",
+	"checkout_session_not_open",
+	"checkout_create_in_progress",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -2189,6 +2198,184 @@ export type SubscriptionCancelResult = z.infer<
 	typeof subscriptionCancelResultSchema
 >;
 
+/** A checkout session's public id, {@link customerIdSchema}'s verdict for `cs_`. */
+export const checkoutSessionIdSchema = z
+	.string()
+	.regex(
+		/^cs_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a checkout session id of the form cs_<uuid>",
+	);
+
+/** `CheckoutSessionStatus` in `@senly/shared`. */
+export const checkoutSessionStatusSchema = z.enum([
+	"OPEN",
+	"COMPLETE",
+	"EXPIRED",
+]);
+export type CheckoutSessionStatus = z.infer<typeof checkoutSessionStatusSchema>;
+
+/** `CheckoutSessionMode` in `@senly/shared`. */
+export const checkoutSessionModeSchema = z.enum(["PAYMENT", "SUBSCRIPTION"]);
+export type CheckoutSessionMode = z.infer<typeof checkoutSessionModeSchema>;
+
+/**
+ * A checkout session as a list row. `amount` sums each line's unit amount
+ * times its quantity, `itemCount` counts the lines, and `currency` is the
+ * first line's (null only with no lines). `pastExpiry` is an OPEN session
+ * whose `expiresAt` has passed: nothing expires it until a write touches it.
+ */
+export const checkoutSessionSummarySchema = z.object({
+	id: checkoutSessionIdSchema,
+	customerId: customerIdSchema,
+	customerName: z.string().nullable(),
+	customerEmail: z.string(),
+	mode: checkoutSessionModeSchema,
+	status: checkoutSessionStatusSchema,
+	pastExpiry: z.boolean(),
+	amount: z.number().int(),
+	currency: z.string().nullable(),
+	itemCount: z.number().int(),
+	linkUrl: z.string().nullable(),
+	paymentIntentId: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	expiresAt: z.string(),
+	completedAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CheckoutSessionSummary = z.infer<
+	typeof checkoutSessionSummarySchema
+>;
+
+/** One line of a checkout session, priced from its price row. */
+export const checkoutSessionLineItemSchema = z.object({
+	priceId: z.string(),
+	productId: z.string(),
+	productName: z.string(),
+	unitAmount: z.number().int(),
+	currency: z.string(),
+	quantity: z.number().int(),
+	amount: z.number().int(),
+});
+export type CheckoutSessionLineItem = z.infer<
+	typeof checkoutSessionLineItemSchema
+>;
+
+/**
+ * What `GET …/checkout-sessions/<id>` answers: the session, its lines, the
+ * payment intent it produced and its newest events.
+ */
+export const checkoutSessionDetailSchema = z.object({
+	session: checkoutSessionSummarySchema,
+	successPath: z.string().nullable(),
+	cancelPath: z.string().nullable(),
+	metadata: z.unknown(),
+	lineItems: z.array(checkoutSessionLineItemSchema),
+	paymentIntent: paymentIntentSummarySchema.nullable(),
+	timeline: z.array(eventSummarySchema),
+});
+export type CheckoutSessionDetail = z.infer<typeof checkoutSessionDetailSchema>;
+
+/** What `GET …/checkout-sessions` answers. */
+export const checkoutSessionListSchema = z.object({
+	data: z.array(checkoutSessionSummarySchema),
+	hasMore: z.boolean(),
+});
+export type CheckoutSessionList = z.infer<typeof checkoutSessionListSchema>;
+
+/** The checkout sessions list's query: the adapter's only two filters. */
+export const checkoutSessionListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: checkoutSessionIdSchema.optional(),
+		endingBefore: checkoutSessionIdSchema.optional(),
+		status: checkoutSessionStatusSchema.optional(),
+		customer: customerIdSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type CheckoutSessionListQuery = z.infer<
+	typeof checkoutSessionListQuerySchema
+>;
+/** The query a caller supplies: every field optional. */
+export type CheckoutSessionListQueryInput = z.input<
+	typeof checkoutSessionListQuerySchema
+>;
+
+/** Serialize a checkout sessions list query into the query string it accepts. */
+export const encodeCheckoutSessionListQuery = (
+	query: CheckoutSessionListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeCheckoutSessionListQuery}. */
+export const decodeCheckoutSessionListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<CheckoutSessionListQuery> => {
+	const limit = params.get("limit");
+	return checkoutSessionListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		status: params.get("status") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+	});
+};
+
+/**
+ * The SDK's `RedirectPathSchema`: an app-relative path. A second leading
+ * slash would make it protocol-relative, a redirect off the app.
+ */
+const appPathSchema = z
+	.string()
+	.regex(/^\/(?!\/)/, "Expected a path starting with a single /");
+
+/**
+ * Create's body. Studio only creates PAYMENT sessions, so there is no mode.
+ * `idempotencyKey` travels as the `idempotency-key` header, minted by the UI
+ * so a retried submit replays rather than creating a second session.
+ */
+export const checkoutSessionCreateInputSchema = z.object({
+	customerId: customerIdSchema,
+	lineItems: z
+		.array(
+			z.object({
+				priceId: priceIdSchema,
+				quantity: z.number().int().min(1),
+			}),
+		)
+		.min(1),
+	successPath: appPathSchema,
+	cancelPath: appPathSchema,
+	linkBaseUrl: z.url({ protocol: /^https?$/ }).optional(),
+	idempotencyKey: z.string().min(1),
+});
+export type CheckoutSessionCreateInput = z.input<
+	typeof checkoutSessionCreateInputSchema
+>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -2245,5 +2432,9 @@ export const domainOpSchema = z.enum([
 	"subscriptions.keep",
 	"subscriptions.pause",
 	"subscriptions.resume",
+	"checkout_sessions.list",
+	"checkout_sessions.get",
+	"checkout_sessions.create",
+	"checkout_sessions.expire",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;
