@@ -358,6 +358,23 @@ const customerOption = (customer: CustomerSummary): PickerOption => {
 	};
 };
 
+/** The SDK finds a usage event's customer by `external_id`, so a customer without one cannot be named. */
+export const NEEDS_EXTERNAL_ID = "Needs an external ID";
+
+type CustomerChoice = PickerOption & { disabled: boolean };
+
+export const usageCustomerOption = (
+	customer: CustomerSummary,
+): CustomerChoice =>
+	customer.externalId === null
+		? { ...customerOption(customer), hint: NEEDS_EXTERNAL_ID, disabled: true }
+		: { ...customerOption(customer), disabled: false };
+
+const anyCustomerOption = (customer: CustomerSummary): CustomerChoice => ({
+	...customerOption(customer),
+	disabled: false,
+});
+
 /** Customers a discount is limited to, through the customers list search. */
 export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
@@ -425,6 +442,7 @@ export const CustomerSelect = ({
 	invalid,
 	disabled,
 	className,
+	requireExternalId,
 	onValueChange,
 }: {
 	name: string;
@@ -435,6 +453,8 @@ export const CustomerSelect = ({
 	invalid: boolean;
 	disabled: boolean;
 	className?: string;
+	/** Offer only customers a usage event can name; the rest show, disabled, with the reason. */
+	requireExternalId?: boolean;
 	onValueChange: (id: string | null) => void;
 }): ReactElement => {
 	const client = useDomainClient();
@@ -447,7 +467,10 @@ export const CustomerSelect = ({
 		limit: PICKER_LIMIT,
 		search: settled === "" ? undefined : settled,
 	});
-	const options = results.data?.data.map(customerOption) ?? [];
+	const options =
+		results.data?.data.map(
+			requireExternalId === true ? usageCustomerOption : anyCustomerOption,
+		) ?? [];
 	const byId = new Map(options.map((option) => [option.id, option]));
 	const searchSettled = !results.isFetching && results.data !== undefined;
 	const knownLabel = (id: string): string | undefined =>
@@ -527,7 +550,7 @@ export const CustomerSelect = ({
 						{(id: string) => {
 							const option = byId.get(id);
 							return (
-								<ComboboxItem key={id} value={id}>
+								<ComboboxItem key={id} value={id} disabled={option?.disabled}>
 									<span className="price-sheet__option">
 										<span>{option?.label ?? id}</span>
 										{option === undefined || option.hint === null ? null : (
