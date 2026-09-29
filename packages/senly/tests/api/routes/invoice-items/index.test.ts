@@ -87,6 +87,24 @@ describe("invoice item routes", () => {
 			price_id: "01923f3a-7c2e-7000-8000-000000000002",
 		});
 	});
+	test("a line without a quantity is written as one unit", async () => {
+		let received: unknown;
+		await createInvoiceItem(rateLimiters)({
+			body: {
+				invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
+				description: "Setup",
+				unit_amount: 10,
+			},
+			context: context({
+				createInvoiceItem: async (input) => {
+					received = input;
+					return result;
+				},
+			}),
+			asResponse: true,
+		});
+		expect(received).toMatchObject({ quantity: 1, unit_amount: 10 });
+	});
 	test("retrieves, updates, and deletes using public IDs", async () => {
 		let updateId = "";
 		const ctx = context({

@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	cancelSubscription,
+	createSubscription,
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
@@ -132,9 +133,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		});
 
 	let seq = 0;
-	const seedSubscription = async (
-		options: { trialDays?: number; unitAmount?: number } = {},
-	) => {
+	const seedCustomerAndPrice = async (unitAmount = 30_000) => {
 		seq += 1;
 		const customer = await kit.internalAdapter.createCustomer({
 			email: `subscription-${Date.now()}-${seq}@example.com`,
@@ -150,13 +149,20 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		const price = await kit.internalAdapter.createPrice(
 			priceCreateSchema.parse({
 				product_id: product.id,
-				unit_amount: options.unitAmount ?? 30_000,
+				unit_amount: unitAmount,
 				currency: Currency.KES,
 				type: Price.RECURRING,
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 			}),
 		);
+		return { customer, price };
+	};
+
+	const seedSubscription = async (
+		options: { trialDays?: number; unitAmount?: number } = {},
+	) => {
+		const { customer, price } = await seedCustomerAndPrice(options.unitAmount);
 		return kit.internalAdapter.createSubscription({
 			customer_id: customer.id,
 			items: [{ price_id: price.id, quantity: 1 }],
@@ -166,6 +172,43 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
 		});
 	};
+
+	describe("create defaults", () => {
+		const create = <T>(body: Record<string, unknown>) =>
+			invoke<T>(createSubscription(rateLimiters), { method: "POST", body });
+
+		test("leaving out collection_method charges automatically, so a payment method is required", async () => {
+			const { customer, price } = await seedCustomerAndPrice();
+
+			const error = await expectApiError(() =>
+				create({
+					customer_id: customer.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+				}),
+			);
+
+			expect(error.errorCode).toBe("PAYMENT_METHOD_REQUIRED");
+			expect(Number(error.statusCode)).toBe(400);
+		});
+
+		test("an item without a quantity is one unit", async () => {
+			const { customer, price } = await seedCustomerAndPrice(30_000);
+
+			const created = await create<SubscriptionResponse>({
+				customer_id: customer.id,
+				items: [{ price_id: price.id }],
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+
+			expect(created.items).toMatchObject([{ quantity: 1 }]);
+			const { rows } = await kit.pool.query<{ total: number }>(
+				"select total from invoices where subscription_id = $1",
+				[stripPrefix(created.id)],
+			);
+			expect(rows).toEqual([{ total: 30_000 }]);
+		});
+	});
 
 	const setRow = async (id: string, fields: Record<string, unknown>) => {
 		const entries = Object.entries(fields);
@@ -197,14 +240,34 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	};
 
 	describe("period-end cancel", () => {
-		test("refuses a status that no job would ever end", async () => {
+		test("an empty body schedules the cancel for the period end", async () => {
+			const subscription = await seedSubscription();
+
+			const answer = await cancel<{
+				status: string;
+				cancel_at_period_end: boolean;
+			}>(subscription.id, {});
+
+			expect(answer).toMatchObject({
+				status: subscription.status,
+				cancel_at_period_end: true,
+			});
+			expect(await rowOf(subscription.id)).toMatchObject({
+				status: subscription.status,
+				cancel_at_period_end: true,
+				ended_at: null,
+			});
+		});
+
+		test.each([
+			["cancel_at_period_end: true", { cancel_at_period_end: true }],
+			["an empty body", {}],
+		])("refuses %s on a status that no job would ever end", async (_, body) => {
 			const subscription = await seedSubscription();
 			await setRow(subscription.id, { status: SubscriptionStatus.PAST_DUE });
 			const before = await rowOf(subscription.id);
 
-			const error = await expectApiError(() =>
-				cancel(subscription.id, { cancel_at_period_end: true }),
-			);
+			const error = await expectApiError(() => cancel(subscription.id, body));
 
 			expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
 			expect(Number(error.statusCode)).toBe(400);
