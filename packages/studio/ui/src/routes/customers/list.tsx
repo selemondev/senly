@@ -289,7 +289,10 @@ export const CustomersListPage = (): ReactElement => {
 												openCustomer(customer.id);
 											}}
 										>
-											<TableCell className="domain-rows__name">
+											<TableCell
+												className="domain-rows__name"
+												title={customerName(customer)}
+											>
 												<Link
 													to="/customers/$id"
 													params={{ id: customer.id }}
@@ -299,7 +302,10 @@ export const CustomersListPage = (): ReactElement => {
 													{customerName(customer)}
 												</Link>
 											</TableCell>
-											<TableCell className="domain-rows__email">
+											<TableCell
+												className="domain-rows__email"
+												title={customer.email ?? undefined}
+											>
 												{orDash(customer.email)}
 											</TableCell>
 											<TableCell className="domain-rows__phone">
