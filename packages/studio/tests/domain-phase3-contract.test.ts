@@ -355,6 +355,8 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 					resume: refuse,
 				},
 				checkout: { sessions: { create: refuse, expire: refuse } },
+				meters: { create: refuse, update: refuse, usage: refuse },
+				meterEvents: { create: refuse },
 			},
 			contexts,
 		};

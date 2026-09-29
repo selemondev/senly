@@ -145,6 +145,8 @@ const checkoutApi = (
 				expire: record("checkout.sessions.expire"),
 			},
 		},
+		meters: { create: refuse, update: refuse, usage: refuse },
+		meterEvents: { create: refuse },
 	};
 	const summaryOf: CheckoutSessionSummaryOf = async (sessionId) => {
 		calls.push({ op: "summary", context: { params: { id: sessionId } } });
