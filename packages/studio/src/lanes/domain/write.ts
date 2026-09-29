@@ -1403,11 +1403,14 @@ export const expireCheckoutSession = async (
 };
 
 /** Run one meter or usage event callable and translate its refusal. */
-const meterCall = async (call: () => Promise<unknown>): Promise<unknown> => {
+const meterCall = async (
+	call: () => Promise<unknown>,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): Promise<unknown> => {
 	try {
 		return await call();
 	} catch (error) {
-		throw toMeterDomainError(error);
+		throw toMeterDomainError(error, fallback);
 	}
 };
 
@@ -1527,20 +1530,22 @@ export const meterUsage = async (
 ): Promise<MeterUsage> => {
 	requireMeterId(meterId);
 	const answer = sdkMeterUsageSchema.safeParse(
-		await meterCall(() =>
-			api.meters.usage({
-				params: { id: meterId },
-				query: {
-					customer_id: query.customer,
-					period_start: new Date(query.start),
-					period_end: new Date(query.end),
-				},
-			}),
+		await meterCall(
+			() =>
+				api.meters.usage({
+					params: { id: meterId },
+					query: {
+						customer_id: query.customer,
+						period_start: new Date(query.start),
+						period_end: new Date(query.end),
+					},
+				}),
+			"domain_unavailable",
 		),
 	);
 	if (!answer.success) {
 		throw new StudioDomainError(
-			"write_failed",
+			"domain_unavailable",
 			"the instance answered a usage read with something that is not usage.",
 		);
 	}

@@ -243,6 +243,14 @@ note once.
 - `createUsageEvent` (`internal-adapter.ts`) throws `ApiError` 404
   `CUSTOMER_NOT_FOUND` and 400 `NO_ACTIVE_METER`. The checks run after the
   idempotency replay, so a replay still answers after its meter retires.
+- `createUsageEvent` also answers 400 `INVALID_METER_PROPERTY`, naming the
+  property, when an active non-COUNT meter whose filter matches the event
+  would read an aggregation property that is absent or not a non-negative
+  safe integer. Events cannot be deleted, so such an event would otherwise
+  break that meter's usage and renewal invoices for good. The rule is the
+  shared `readMeterProperty` that aggregation also uses. It still runs after
+  the replay. Meters edited or reactivated later are not re-checked against
+  stored events.
 - `meterListSchema.active` accepts `true`/`false` as booleans or query
   strings and answers 400 `VALIDATION_ERROR` for anything else, through a
   file-local `QueryBooleanSchema`. `benefit.schema.ts` still coerces.
@@ -252,7 +260,7 @@ note once.
   meter event without `timestamp` fails on the NOT NULL column. Callers pass
   `timestamp`, `properties` and `limit` explicitly.
 - Tests: `tests/api/routes/meters/meter-events.integration.test.ts`
-  (Docker-gated, 5 cases).
+  (Docker-gated, 12 cases).
 
 ### B. Fixture
 
