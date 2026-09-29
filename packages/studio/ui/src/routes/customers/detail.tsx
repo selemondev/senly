@@ -97,15 +97,20 @@ export const relatedTarget = (
 	}
 };
 
-/** A related record's id, labelled with the public id the reader knows. */
+/**
+ * A related record's link, labelled with the public id the reader knows
+ * unless `children` names the record another way.
+ */
 const RowLink = ({
 	table,
 	id,
+	children,
 }: {
 	table: RelatedTable;
 	id: string;
+	children?: ReactNode;
 }): ReactElement => {
-	const label = (
+	const label = children ?? (
 		<span className="domain-row-link__id" translate="no">
 			{shortId(id)}
 		</span>
@@ -496,7 +501,13 @@ export const CustomerDetailPage = (): ReactElement => {
 			<RelatedCard
 				title="Subscriptions"
 				count={subscriptions.length}
-				headers={["Subscription", "Status", "Period ends", "Created"]}
+				headers={[
+					"Subscription",
+					"Status",
+					"Cancels at period end",
+					"Period ends",
+					"Created",
+				]}
 			>
 				{subscriptions.map((subscription) => (
 					<TableRow key={subscription.id}>
@@ -511,10 +522,12 @@ export const CustomerDetailPage = (): ReactElement => {
 							>
 								{subscription.status}
 							</Badge>
-							{subscription.cancelAtPeriodEnd ? (
-								<span className="domain-note">cancels at period end</span>
-							) : null}
 						</TableCell>
+						{subscription.cancelAtPeriodEnd ? (
+							<TableCell>Yes</TableCell>
+						) : (
+							<TableCell className="domain-cell--muted">—</TableCell>
+						)}
 						<TableCell title={subscription.currentPeriodEnd}>
 							{formatDate(subscription.currentPeriodEnd)}
 						</TableCell>
@@ -594,6 +607,7 @@ export const CustomerDetailPage = (): ReactElement => {
 				count={invoices.length}
 				headers={[
 					"Invoice",
+					"ID",
 					"Status",
 					"Total",
 					"Amount due",
@@ -604,10 +618,16 @@ export const CustomerDetailPage = (): ReactElement => {
 				{invoices.map((invoice) => (
 					<TableRow key={invoice.id}>
 						<TableCell>
-							<div className="domain-cell__stack">
-								<span className="domain-cell__lead">{invoice.number}</span>
-								<RowLink table="invoices" id={invoice.id} />
-							</div>
+							<RowLink table="invoices" id={invoice.id}>
+								<span className="domain-row-link__id" translate="no">
+									{invoice.number}
+								</span>
+							</RowLink>
+						</TableCell>
+						<TableCell title={invoice.id}>
+							<span className="domain-row-link__id" translate="no">
+								{shortId(invoice.id)}
+							</span>
 						</TableCell>
 						<TableCell>
 							<Badge
