@@ -30,6 +30,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_invoice_line: 404,
 	unknown_subscription: 404,
 	unknown_checkout_session: 404,
+	unknown_meter: 404,
 	// The invoice, subscription or checkout session moved on under the caller:
 	// a conflict with its current state, not a verdict on the payload.
 	invoice_not_draft: 409,
@@ -50,6 +51,9 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_input: 400,
 	invoice_has_no_lines: 400,
 	proration_credit_not_supported: 400,
+	// The payload names a customer the SDK cannot address an event to; another
+	// customer, or an external id on this one, fixes it.
+	customer_has_no_external_id: 400,
 	// The callable ran and the write did not happen. The caller cannot fix it
 	// from here, so it is the connector's fault until proven otherwise.
 	write_failed: 500,

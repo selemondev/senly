@@ -23,6 +23,7 @@ import {
 	encodeDiscountListQuery,
 	encodeEventListQuery,
 	encodeInvoiceListQuery,
+	encodeMeterListQuery,
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
@@ -97,6 +98,7 @@ import type {
 	InvoiceSummary,
 	InvoiceUpdateInput,
 	MeterList,
+	MeterListQueryInput,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -259,8 +261,11 @@ export type DomainClient = {
 	): Promise<PriceSummary>;
 	/** Final: an archived price can never be reactivated. */
 	archivePrice(id: string, signal?: AbortSignal): Promise<PriceArchived>;
-	/** Every active meter at once, for the usage-based price's picker. */
-	listMeters(signal?: AbortSignal): Promise<MeterList>;
+	/** A page of meters, filtered by status and event name. */
+	listMeters(
+		query: MeterListQueryInput,
+		signal?: AbortSignal,
+	): Promise<MeterList>;
 	listDiscounts(
 		query: DiscountListQueryInput,
 		signal?: AbortSignal,
@@ -673,8 +678,14 @@ export const createDomainClient = (
 				signal,
 				{ method: "POST" },
 			),
-		listMeters: (signal) =>
-			request(`${DOMAIN_LANE_BASE}/meters`, meterListSchema, signal),
+		listMeters: (query, signal) => {
+			const encoded = encodeMeterListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/meters${encoded === "" ? "" : `?${encoded}`}`,
+				meterListSchema,
+				signal,
+			);
+		},
 		listDiscounts: (query, signal) => {
 			const encoded = encodeDiscountListQuery(query);
 			return request(
