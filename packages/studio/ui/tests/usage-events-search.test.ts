@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { usageEventListQuerySchema } from "../../src/lanes/domain/contract";
 import {
+	dateFilterDay,
 	initialUsageEventsSearch,
 	usageEventQueryFromSearch,
 	usageEventsSearchSchema,
@@ -85,5 +86,19 @@ describe("usageEventQueryFromSearch", () => {
 			to: "2026-09-30T23:59:59.999Z",
 		});
 		expect(usageEventListQuerySchema.safeParse(query).success).toBe(true);
+	});
+});
+
+describe("dateFilterDay", () => {
+	it("holds a year still being typed, which the date box reports as 0002 then 0020", () => {
+		expect(
+			["0002-12-20", "0020-12-20", "0202-12-20"].map(dateFilterDay),
+		).toEqual([null, null, null]);
+		expect(dateFilterDay("2025-12-20")).toBe("2025-12-20");
+	});
+
+	it("clears the bound on an empty box and holds a day the calendar lacks", () => {
+		expect(dateFilterDay("")).toBeUndefined();
+		expect(dateFilterDay("2026-02-30")).toBeNull();
 	});
 });

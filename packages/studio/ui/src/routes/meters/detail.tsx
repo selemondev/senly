@@ -154,7 +154,7 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	);
 	const errors: { from?: string; to?: string } =
 		verdict.state === "invalid" ? verdict : {};
-	const view = usageFiguresView(customerId, verdict, usage);
+	const view = usageFiguresView(customerId, verdict, usage.data);
 	const shown = view.state === "shown" ? view.usage : undefined;
 	const figure = (value: number | undefined): ReactNode =>
 		value === undefined ? (
@@ -509,6 +509,7 @@ export const MeterDetailPage = (): ReactElement => {
 
 			<MeterRenameSheet
 				meter={meter}
+				landing={heading}
 				open={renaming}
 				onOpenChange={setRenaming}
 			/>

@@ -148,25 +148,15 @@ export type UsageFiguresView =
 	| { state: "shown"; usage: MeterUsage };
 
 /**
- * What the usage card shows under the period row. The query keeps its last
- * answer while the key changes, so a read counts only when it is the chosen
- * customer's and, once a valid period is sent, that period's own.
+ * What the usage card shows under the period row. Figures only ever sit
+ * beside the dates they were read for, so an invalid period shows none.
  */
 export const usageFiguresView = (
 	customer: string | null,
 	period: UsagePeriod,
-	read: { data: MeterUsage | undefined; isPlaceholderData: boolean },
+	usage: MeterUsage | undefined,
 ): UsageFiguresView => {
 	if (customer === null) return { state: "pick-customer" };
-	const { data } = read;
-	if (
-		data !== undefined &&
-		data.customerId === customer &&
-		!(period.state === "ready" && read.isPlaceholderData)
-	) {
-		return { state: "shown", usage: data };
-	}
-	return period.state === "invalid"
-		? { state: "fix-period" }
-		: { state: "loading" };
+	if (period.state === "invalid") return { state: "fix-period" };
+	return usage === undefined ? { state: "loading" } : { state: "shown", usage };
 };
