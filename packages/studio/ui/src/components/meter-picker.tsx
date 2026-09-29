@@ -9,6 +9,7 @@ import {
 } from "@senly/ui/combobox";
 import type { ReactElement } from "react";
 
+import { DOMAIN_LIST_LIMIT_MAX } from "../../../src/lanes/domain/contract";
 import type { MeterSummary } from "../../../src/lanes/domain/contract";
 import { useMeterList } from "../lib/queries";
 import { useDomainClient } from "../routes/customers/client";
@@ -17,11 +18,14 @@ import { useDomainClient } from "../routes/customers/client";
 export const NO_METERS =
 	"No meters yet. Create one through the API, then come back.";
 
+const PICKER_QUERY = { active: true, limit: DOMAIN_LIST_LIMIT_MAX } as const;
+
 /**
- * The meter a usage-based price reads, picked from the instance's active
- * meters. The lane answers them all at once, so the filtering is the
- * combobox's own, over the meter's name. The choice is the whole meter, since
- * a usage-based price takes its aggregation from it.
+ * The meter a usage-based price reads, picked from the first page of the
+ * instance's active meters, the lane's page ceiling. An instance runs a
+ * handful of meters, so the filtering is the combobox's own, over the
+ * meter's name. The choice is the whole meter, since a usage-based price
+ * takes its aggregation from it.
  *
  * `name` lands on the visible box, not a hidden input, so a sheet's
  * invalid-submit walk can put focus here the way it does on any text box.
@@ -40,7 +44,7 @@ export const MeterPicker = ({
 	onValueChange: (meter: MeterSummary | null) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const meters = useMeterList(client);
+	const meters = useMeterList(client, PICKER_QUERY);
 
 	if (meters.error !== null) {
 		return (
