@@ -1298,18 +1298,18 @@ needs one.
 **MVP = Phases 1-3** — the smallest Studio that is already valuable: launch,
 see money moving, debug webhooks, tail logs.
 
-| Phase | Deliverable                                                                                                    | Independently testable via                                                          |
-| ----- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| 1     | Launcher + server + shell: config discovery, token auth, port range, browser open, UI scaffold with env banner | `senly-studio` boots against a fixture config; token/origin checks verified by test |
-| 2     | Domain lane: overview counters, Customers list/detail/create/edit, events timeline component                   | vitest against embedded SDK + test DB                                               |
-| 3     | Payment Intents + Transactions + webhook deliveries (attempt view, retry) + SSE log/event tails                | same                                                                                |
-| 4     | Catalog: products/prices/discounts CRUD via SDK                                                                | same                                                                                |
-| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same — invoices and subscriptions shipped (see each Phase 5 spec's As built)        |
-| 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                           |
-| 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                            |
-| 8     | SQL console (timeouts, statement cap, EXPLAIN tree, history) — DML shipped 2026-09-14; cost gate deferred      | same                                                                                |
-| 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                 |
-| 10    | Repair agent: UI-only defects fixed on a scratch branch, everything else escalates                             | stub agent binary + temp git repo (no model calls)                                  |
+| Phase | Deliverable                                                                                                    | Independently testable via                                                             |
+| ----- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1     | Launcher + server + shell: config discovery, token auth, port range, browser open, UI scaffold with env banner | `senly-studio` boots against a fixture config; token/origin checks verified by test    |
+| 2     | Domain lane: overview counters, Customers list/detail/create/edit, events timeline component                   | vitest against embedded SDK + test DB                                                  |
+| 3     | Payment Intents + Transactions + webhook deliveries (attempt view, retry) + SSE log/event tails                | same                                                                                   |
+| 4     | Catalog: products/prices/discounts CRUD via SDK                                                                | same                                                                                   |
+| 5     | Billing: subscriptions, invoices (+actions), checkout, usage, benefits                                         | same — invoices, subscriptions and checkout shipped (see each Phase 5 spec's As built) |
+| 6     | Jobs inspector (BullMQ)                                                                                        | ioredis-mock / test redis                                                              |
+| 7     | Database explorer (introspection, browse, filter, read-only edits)                                             | pg/mysql test containers                                                               |
+| 8     | SQL console (timeouts, statement cap, EXPLAIN tree, history) — DML shipped 2026-09-14; cost gate deferred      | same                                                                                   |
+| 9     | Search/command palette (ID router), settings, extensibility polish                                             | e2e                                                                                    |
+| 10    | Repair agent: UI-only defects fixed on a scratch branch, everything else escalates                             | stub agent binary + temp git repo (no model calls)                                     |
 
 Ordering rationale: the domain lane is the differentiator and needs no new
 infrastructure (SDK + internalAdapter already exist); the database explorer
@@ -1392,9 +1392,14 @@ recalculated on every line write (#45), the domain lane's invoice routes
 the status actions Cancel, Keep subscription, Pause and Resume — as designed
 in `docs/superpowers/specs/2026-09-27-studio-subscriptions-phase5-design.md`,
 with seven SDK fixes to those actions, the fixture's items and seats, the
-domain lane's subscription routes and the pages. Checkout, usage and
-benefits get their own specs and stay disabled nav entries carrying their
-phase number, as does **Phase 6**, the jobs page. The
+domain lane's subscription routes and the pages. Checkout shipped after
+them — the sessions list and detail, Expire, and a sheet that creates
+payment-mode sessions with an optional shareable link — as designed in
+`docs/superpowers/specs/2026-09-28-studio-checkout-phase5-design.md`, with
+two SDK fixes to checkout create, the fixture's sessions, the domain lane's
+checkout routes and the pages. Usage and benefits get their own specs and
+stay disabled nav entries carrying their phase number, as does **Phase 6**,
+the jobs page. The
 reference's remaining work (per-endpoint version gating, search over
 operations, the hosted publish path) is planned in
 `docs/superpowers/plans/2026-09-10-senly-studio-reference.md`.

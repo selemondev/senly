@@ -242,8 +242,11 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 `createCheckoutSession` compares `mode` with `CheckoutSessionMode`, so the
 `PRICE_TYPE_MISMATCH` checks run, `PAYMENT` sessions store `_senly_benefit_ids`,
 and the OpenAPI `mode` enum is uppercase. It reads the idempotency key with
-`ctx.getHeader`, so `$api.checkout.sessions.create` with `headers` works and
-replays by key. Four Docker-gated tests in `checkout-session-create.integration.test.ts`.
+`ctx.getHeader` and falls back to `ctx.request?.headers`, because
+`toPaymentEndpoints` always sets `headers`, so `getHeader` alone never reaches
+a passed `Request`. `$api.checkout.sessions.create` with `headers` works and
+replays by key, and a callable create that passes the key on its request
+still works. Five Docker-gated tests in `checkout-session-create.integration.test.ts`.
 The same `ctx.request` header read in payment-intents and refunds create is left as is.
 
 ### B. Fixture
@@ -269,9 +272,11 @@ counts.
 `agent_order_id` and `subscription_id` stay null. Each `customer_email`
 matches its customer's email through a shared `customerEmail` helper, which
 `seedCustomers` now uses too. The line-item id sequence is moved past the
-seeded ids. `packages/studio/tests/fixture-checkout-sessions.test.ts` covers
-the status/expiry/link mix, the COMPLETE-to-intent links, the price types,
-the emails and the sequence.
+seeded ids. Session ids rise with `created_at`, so the SDK's list, which
+sorts by id descending, reads newest first.
+`packages/studio/tests/fixture-checkout-sessions.test.ts` covers the
+status/expiry/link mix, the COMPLETE-to-intent links, the price types, the
+emails, the sequence and the id order.
 
 Known gap: a COMPLETE session's total does not equal its intent's amount.
 Both sessions bill one `READER_PRICE` (850,000). Intent 57 is 987,500 and
@@ -316,4 +321,49 @@ a recurring price.
 
 ### D. Pages
 
-Not started.
+Branch `feat/studio-checkout-pages`, with the lane merged in. Shipped in
+`packages/studio/ui`: the Checkout sessions list and detail, Expire, and the
+"New checkout session" sheet. The nav's Checkout entry is live on G then O,
+and a customer's detail links to its sessions from the meta row, because the
+head already holds three actions. These are the deviations, the code winning
+over the design:
+
+- **Expire is palette-only for the keyboard.** The Session card head has an
+  outline "Expire session" button on `OPEN` sessions, and ⌘K has "Expire
+  session…", with no single key. `checkout_session_not_open` is the only
+  stale code: it drops the lane root and closes the dialog. After a success
+  or a stale refusal, focus lands on the heading (the session id). A cancel
+  also lands there when the element that opened the dialog is gone or is the
+  body, as it is after the palette.
+- **The UI mints the idempotency key.** The sheet mints it on open and again
+  on every edit, so a double submit sends one key and replays one create,
+  while an edited form never meets the previous attempt's request hash.
+  `checkout_create_in_progress` keeps the sheet open, so the same submit can
+  be sent again.
+- **The price picker lists only active `ONE_TIME` prices.** `LinePricePicker`
+  takes an optional `priceType`. The invoice line sheet omits it and still
+  lists every type.
+- **A toast can carry one action.** `@senly/ui`'s toast renders
+  `Toast.Action` as an outline `xs` button, and renders nothing when a toast
+  has no `actionProps`. The create toast offers "Copy link" only when the
+  session has a link, and a toast says whether the copy worked.
+- **Copy only while the link works.** On an `OPEN` session the link has a
+  Copy button. On any other status the URL is muted, with "No longer
+  works". A session without a link reads "No shareable link".
+- **Nothing says "Paid".** A `COMPLETE` session gets a positive badge, and
+  the Payment intent card shows only the intent's id and its own status
+  badge.
+- **Line rows keep focus.** Removing a line item moves focus to the remove
+  button that took its place, else the one above. When one line is left,
+  its remove is disabled and focus moves to "Add line item".
+- **Cursors are held to the `cs_` id shape**, and a URL carrying both
+  cursors heals to `starting_after`, as on subscriptions.
+
+Tests: `checkout-sessions-search`, `checkout-write-form`,
+`checkout-sessions-page` (the client paths, the create body with its key,
+and the stale rule), `domain-format`'s `COMPLETE` tone, and the nav block in
+`router-phase3`. The browser pass against the fixture covered the list,
+detail, Expire, create and the customer link.
+
+Deferred: the sheet's product search still lists products that have no
+one-time price, and choosing one shows "has no active one-time price".

@@ -195,3 +195,15 @@ const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleSubscriptionWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_SUBSCRIPTION_CODES[error.code] === true;
+
+/**
+ * An expire refused because the session left OPEN under the page: the buyer
+ * paid or it expired first. The page reloads it with its current status.
+ */
+const STALE_CHECKOUT_SESSION_CODES: Partial<Record<DomainErrorCode, true>> = {
+	checkout_session_not_open: true,
+};
+
+export const isStaleCheckoutSessionWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_CHECKOUT_SESSION_CODES[error.code] === true;
