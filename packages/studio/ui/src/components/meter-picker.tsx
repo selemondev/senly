@@ -118,3 +118,13 @@ export const MeterPicker = ({
 		</Combobox>
 	);
 };
+
+/** Each event name once, sorted, plus one the URL already holds so its select can show it. */
+export const distinctEventNames = (
+	meters: readonly { eventName: string }[],
+	keep?: string,
+): string[] => {
+	const names = new Set(meters.map((meter) => meter.eventName));
+	if (keep !== undefined) names.add(keep);
+	return [...names].sort();
+};
