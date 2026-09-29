@@ -253,8 +253,9 @@ const apiErrorCode = (cause: unknown): string | null => {
 const recodeBySdkCode = (
 	cause: unknown,
 	codes: Readonly<Record<string, DomainErrorCode>>,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => {
-	const translated = toDomainError(cause, "write_failed");
+	const translated = toDomainError(cause, fallback);
 	const sdkCode = apiErrorCode(cause);
 	const code = sdkCode === null ? undefined : codes[sdkCode];
 	return code === undefined
@@ -337,15 +338,22 @@ export const toCheckoutSessionDomainError = (
 ): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
 
 /**
- * A missing meter keeps its own 404. An event's unknown customer or unmatched
- * event name is the payload's fault, not a missing meter, so both are 400s.
+ * A missing meter keeps its own 404. An event's unknown customer, unmatched
+ * event name or unusable property is the payload's fault, not a missing
+ * meter, so each is a 400.
  */
 export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	METER_NOT_FOUND: "unknown_meter",
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	NO_ACTIVE_METER: "invalid_input",
+	INVALID_METER_PROPERTY: "invalid_input",
 };
 
-/** Translate a meter or usage event call's rejection into the meter codes. */
-export const toMeterDomainError = (cause: unknown): StudioDomainError =>
-	recodeBySdkCode(cause, METER_ERROR_CODES);
+/**
+ * Translate a meter or usage event call's rejection into the meter codes.
+ * The usage read passes `domain_unavailable`: it writes nothing.
+ */
+export const toMeterDomainError = (
+	cause: unknown,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
