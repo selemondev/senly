@@ -501,7 +501,8 @@ describe.skipIf(writeSkip !== null)(
 
 		it("creates a meter once per slug", async () => {
 			const created = await createMeter(senly.$api, SUM_METER);
-			// `active: true` is the create schema's default reaching the row.
+			// The in-process call skips body parsing, so the adapter writes
+			// `active: undefined` and the column's default(true) fills it.
 			expect(created).toMatchObject({
 				name: "API calls",
 				slug: "api-calls",

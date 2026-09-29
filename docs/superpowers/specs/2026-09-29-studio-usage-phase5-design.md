@@ -315,15 +315,17 @@ note once.
   `{ active: true, limit: 100 }`, one page at the lane's limit.
 - **C6** (`tests/domain-writes-usage.test.ts`, Docker): 6 cases against a
   real instance, all passing, none skipped. A new meter comes back
-  `active: true` and its row is active, so the create schema's default
-  reaches the row without the lane sending `active`. A duplicate slug answers
-  `invalid_input`. A replayed key answers the same event. Measured usage
-  for September is 5 and for August 0. Grace, who has no external id, gets
-  no row. A retired meter refuses events with `invalid_input`.
+  `active: true` and its row is active without the lane sending `active`.
+  The in-process call skips body parsing, so the adapter writes
+  `active: undefined` and the column's `default(true)` fills it. A duplicate
+  slug answers `invalid_input`. A replayed key answers the same event.
+  Measured usage for September is 5 and for August 0. Grace, who has no
+  external id, gets no row. A retired meter refuses events with
+  `invalid_input`.
 - **C7** (live smoke on the fixture, connector on port 4990):
   - `?active=false` gives `[false]`, and `?event_name=api.call` gives 1 meter.
-  - The API calls detail has 1 price and 10 events, each with its customer's
-    name.
+  - The API calls detail has 1 price and 10 events, every one with its
+    customer's name (`[.recentEvents[].customerName] | all` is `true`).
   - Create answers 201. The duplicate slug answers 400 "Meter with this slug
     already exists", and the row is `smoke.call|SUM|quantity|t`.
   - The `smoke-1` event answers 201 under `crm_004000`, the replay answers
