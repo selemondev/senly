@@ -1,18 +1,31 @@
 import { describe, expect, it } from "vitest";
 
 import { meterListQuerySchema } from "../../src/lanes/domain/contract";
+import type { MeterUsage } from "../../src/lanes/domain/contract";
 import {
 	currentMonthUtc,
 	initialMetersSearch,
 	isCalendarDay,
 	meterQueryFromSearch,
 	metersSearchSchema,
+	usageFiguresView,
 	usagePeriodQuery,
 } from "../src/routes/meters/search";
 
 const METER = "mtr_400d0000-0000-4000-8000-000000c65d40";
 const OLDER = "mtr_400d0000-0001-4000-8000-000000c65d41";
 const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
+const OTHER = "cus_40010000-0000-4000-8000-000000000005";
+
+const usage = (customerId: string): MeterUsage => ({
+	meterId: METER,
+	customerId,
+	periodStart: "2026-09-01T00:00:00.000Z",
+	periodEnd: "2026-10-01T00:00:00.000Z",
+	measured: 12,
+	credited: 2,
+	billable: 10,
+});
 
 describe("metersSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
@@ -130,5 +143,61 @@ describe("the usage period", () => {
 			from: "Enter a date",
 			to: "Enter a date",
 		});
+	});
+});
+
+describe("usageFiguresView", () => {
+	const ready = usagePeriodQuery(CUSTOMER, "2026-09-01", "2026-09-30");
+	const backwards = usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-01");
+
+	it("keeps the chosen customer's last figures while the period is retyped", () => {
+		expect(
+			usageFiguresView(CUSTOMER, backwards, {
+				data: usage(CUSTOMER),
+				isPlaceholderData: true,
+			}),
+		).toEqual({ state: "shown", usage: usage(CUSTOMER) });
+	});
+
+	it("never shows another customer's figures under an invalid period", () => {
+		expect(
+			usageFiguresView(OTHER, usagePeriodQuery(OTHER, "", "2026-09-30"), {
+				data: usage(CUSTOMER),
+				isPlaceholderData: true,
+			}),
+		).toEqual({ state: "fix-period" });
+	});
+
+	it("asks for a valid period rather than load forever when nothing was read", () => {
+		expect(
+			usageFiguresView(CUSTOMER, backwards, {
+				data: undefined,
+				isPlaceholderData: false,
+			}),
+		).toEqual({ state: "fix-period" });
+	});
+
+	it("loads, rather than show the last read, once a new period is sent", () => {
+		expect(
+			usageFiguresView(CUSTOMER, ready, {
+				data: usage(CUSTOMER),
+				isPlaceholderData: true,
+			}),
+		).toEqual({ state: "loading" });
+		expect(
+			usageFiguresView(CUSTOMER, ready, {
+				data: usage(CUSTOMER),
+				isPlaceholderData: false,
+			}),
+		).toEqual({ state: "shown", usage: usage(CUSTOMER) });
+	});
+
+	it("waits for a customer before anything else", () => {
+		expect(
+			usageFiguresView(null, usagePeriodQuery(null, "", ""), {
+				data: usage(CUSTOMER),
+				isPlaceholderData: true,
+			}),
+		).toEqual({ state: "pick-customer" });
 	});
 });
