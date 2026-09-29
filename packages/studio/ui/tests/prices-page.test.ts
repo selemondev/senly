@@ -234,20 +234,27 @@ describe("domain client prices", () => {
 		]);
 	});
 
-	it("reads the meters route", async () => {
+	it("reads the active meters as one page", async () => {
 		const meter = {
 			id: "mtr_40040000-0000-4000-8000-000000000001",
 			name: "API calls",
 			slug: "api-calls",
 			eventName: "api.call",
 			aggregation: "SUM",
+			aggregationProperty: "quantity",
+			active: true,
+			createdAt: "2026-09-01T09:00:00.000Z",
 		};
-		const calls = stubFetch(answer({ data: [meter] }));
+		const calls = stubFetch(answer({ data: [meter], hasMore: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		await expect(client.listMeters()).resolves.toEqual({ data: [meter] });
+		await expect(
+			client.listMeters({ active: true, limit: 100 }),
+		).resolves.toEqual({ data: [meter], hasMore: false });
 		const [url] = onlyCall(calls);
-		expect(url).toBe("http://127.0.0.1:4983/api/studio/domain/meters");
+		expect(url).toBe(
+			"http://127.0.0.1:4983/api/studio/domain/meters?limit=100&active=true",
+		);
 	});
 
 	it("turns an unknown_price 404 into a DomainLaneError", async () => {

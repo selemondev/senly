@@ -647,6 +647,9 @@ describe.skipIf(skip !== null)(
 				slug: "api_calls",
 				eventName: "api.call",
 				aggregation: "COUNT",
+				aggregationProperty: null,
+				active: true,
+				createdAt: expect.any(String),
 			});
 		});
 
