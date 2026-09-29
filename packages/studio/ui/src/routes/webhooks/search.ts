@@ -23,7 +23,7 @@ export const PAGE_SIZES = [25, 50, 100] as const;
  * as a boolean when a `navigate` carries the prior state forward — accept
  * both, and heal any other value to no filter.
  */
-const toActive = (value: unknown): boolean | undefined => {
+export const toActive = (value: unknown): boolean | undefined => {
 	if (value === true || value === "true") return true;
 	if (value === false || value === "false") return false;
 	return undefined;

@@ -24,11 +24,13 @@ import {
 	encodeEventListQuery,
 	encodeInvoiceListQuery,
 	encodeMeterListQuery,
+	encodeMeterUsageQuery,
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
+	encodeUsageEventListQuery,
 	encodeWebhookEndpointListQuery,
 	eventDetailSchema,
 	eventListSchema,
@@ -37,7 +39,10 @@ import {
 	invoiceLineSchema,
 	invoiceListSchema,
 	invoiceSummarySchema,
+	meterDetailSchema,
 	meterListSchema,
+	meterSummarySchema,
+	meterUsageSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
 	priceArchivedSchema,
@@ -55,6 +60,8 @@ import {
 	subscriptionSummarySchema,
 	transactionDetailSchema,
 	transactionListSchema,
+	usageEventListSchema,
+	usageEventSummarySchema,
 	webhookDeliveryDetailSchema,
 	webhookEndpointDetailSchema,
 	webhookEndpointListSchema,
@@ -97,8 +104,14 @@ import type {
 	InvoiceListQueryInput,
 	InvoiceSummary,
 	InvoiceUpdateInput,
+	MeterCreateInput,
+	MeterDetail,
 	MeterList,
 	MeterListQueryInput,
+	MeterSummary,
+	MeterUpdateInput,
+	MeterUsage,
+	MeterUsageQuery,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -128,6 +141,10 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	UsageEventCreateInput,
+	UsageEventList,
+	UsageEventListQueryInput,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -368,6 +385,31 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<CheckoutSessionSummary>;
+	getMeter(id: string, signal?: AbortSignal): Promise<MeterDetail>;
+	createMeter(
+		input: MeterCreateInput,
+		signal?: AbortSignal,
+	): Promise<MeterSummary>;
+	/** Name and active only: a meter's billing terms are fixed once created. */
+	updateMeter(
+		id: string,
+		input: MeterUpdateInput,
+		signal?: AbortSignal,
+	): Promise<MeterSummary>;
+	getMeterUsage(
+		id: string,
+		query: MeterUsageQuery,
+		signal?: AbortSignal,
+	): Promise<MeterUsage>;
+	listUsageEvents(
+		query: UsageEventListQueryInput,
+		signal?: AbortSignal,
+	): Promise<UsageEventList>;
+	/** `idempotencyKey` makes a resubmit a replay. */
+	createUsageEvent(
+		input: UsageEventCreateInput,
+		signal?: AbortSignal,
+	): Promise<UsageEventSummary>;
 };
 
 export const createDomainClient = (
@@ -477,6 +519,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/subscriptions/${encodeURIComponent(id)}`;
 	const checkoutSessionPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/checkout-sessions/${encodeURIComponent(id)}`;
+	const meterPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/meters/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -834,6 +878,38 @@ export const createDomainClient = (
 				checkoutSessionSummarySchema,
 				signal,
 				{ method: "POST", body: {} },
+			),
+		getMeter: (id, signal) => request(meterPath(id), meterDetailSchema, signal),
+		createMeter: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/meters`, meterSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateMeter: (id, input, signal) =>
+			request(meterPath(id), meterSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		getMeterUsage: (id, query, signal) =>
+			request(
+				`${meterPath(id)}/usage?${encodeMeterUsageQuery(query)}`,
+				meterUsageSchema,
+				signal,
+			),
+		listUsageEvents: (query, signal) => {
+			const encoded = encodeUsageEventListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/usage-events${encoded === "" ? "" : `?${encoded}`}`,
+				usageEventListSchema,
+				signal,
+			);
+		},
+		createUsageEvent: (input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/usage-events`,
+				usageEventSummarySchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 	};
 };
