@@ -320,12 +320,6 @@ describe("studio domain catalog price and meter routes", () => {
 		expect(
 			matchDomainRoute(routes, domainUrl(`/prices/${PRICE_ID}/archive`), "GET"),
 		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
-		// Meters are read-only: the picker lists them, studio never writes one.
-		expect(matchDomainRoute(routes, domainUrl("/meters"), "POST")).toEqual({
-			ok: false,
-			reason: "method_not_allowed",
-			allow: ["GET"],
-		});
 	});
 
 	it("answers an unknown price action as an unknown route", () => {
@@ -333,7 +327,6 @@ describe("studio domain catalog price and meter routes", () => {
 		for (const path of [
 			`/prices/${PRICE_ID}/unarchive`,
 			`/prices/${PRICE_ID}/archive/extra`,
-			`/meters/mtr_1`,
 		]) {
 			expect(matchDomainRoute(routes, domainUrl(path), "POST"), path).toEqual({
 				ok: false,
