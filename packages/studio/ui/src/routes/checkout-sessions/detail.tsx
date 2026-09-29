@@ -118,16 +118,29 @@ const PathField = ({
 	</Field>
 );
 
+/** The link works only while the session is open; after that it is a record. */
 const CheckoutLinkField = ({
 	linkUrl,
+	open,
 }: {
 	linkUrl: string | null;
+	open: boolean;
 }): ReactElement => {
 	const [copied, copy] = useCopy();
 	return (
 		<Field label="Checkout link">
 			{linkUrl === null ? (
 				<span className="domain-field__value--empty">No shareable link</span>
+			) : !open ? (
+				<>
+					<span
+						className="domain-field__value--mono domain-field__value--empty"
+						translate="no"
+					>
+						{linkUrl}
+					</span>
+					<span className="domain-note">No longer works</span>
+				</>
 			) : (
 				<span className="checkout-link">
 					<span className="domain-field__value--mono" translate="no">
@@ -200,7 +213,10 @@ const SessionFields = ({
 			)}
 			<PathField label="Success path" path={detail.successPath} />
 			<PathField label="Cancel path" path={detail.cancelPath} />
-			<CheckoutLinkField linkUrl={session.linkUrl} />
+			<CheckoutLinkField
+				linkUrl={session.linkUrl}
+				open={session.status === "OPEN"}
+			/>
 		</div>
 	);
 };
@@ -273,8 +289,9 @@ const PaymentIntentCard = ({
 					to="/payment-intents/$id"
 					params={{ id: intent.id }}
 					title={`Open ${intent.id}`}
+					translate="no"
 				>
-					<span translate="no">{shortId(intent.id)}</span>
+					<span className="domain-row-link__id">{shortId(intent.id)}</span>
 				</Link>
 			</Field>
 			<Field label="Status">

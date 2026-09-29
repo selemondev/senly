@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
+	removeFocusIndex,
 	validateCheckoutCreate,
 	withLineAdded,
 	withLineRemoved,
@@ -11,8 +12,8 @@ import type { CheckoutFormValues } from "../src/routes/checkout-sessions/write-f
 
 const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
 const PRICE = "price_40030000-0005-4000-8000-0000002dc6c5";
-const PATH_ERROR =
-	"Enter a path that starts with a single /, like /checkout/success";
+const PATH_ERROR = (example: string): string =>
+	`Enter a path that starts with a single /, like ${example}`;
 
 const filled = (
 	patch: Partial<CheckoutFormValues> = {},
@@ -76,8 +77,8 @@ describe("validateCheckoutCreate", () => {
 						quantity: "Enter a whole quantity, 1 or more",
 					},
 				],
-				successPath: PATH_ERROR,
-				cancelPath: PATH_ERROR,
+				successPath: PATH_ERROR("/checkout/success"),
+				cancelPath: PATH_ERROR("/checkout/cancel"),
 				linkBaseUrl:
 					"Enter a full http or https address, like https://shop.example.com",
 			},
@@ -105,5 +106,15 @@ describe("checkout form lines", () => {
 			}),
 		).toBe(false);
 		expect(checkoutCreateDirty(filled({ customerId: null }))).toBe(true);
+	});
+
+	it("hands focus to the remove button that took the removed row's place", () => {
+		// Three rows, the middle one goes: the row below moves up into index 1.
+		expect(removeFocusIndex(2, 1)).toBe(1);
+		// The last of three goes: nothing moved up, so the row above.
+		expect(removeFocusIndex(2, 2)).toBe(1);
+		// Down to one row, whose remove is disabled: no remove button to land on.
+		expect(removeFocusIndex(1, 0)).toBeNull();
+		expect(removeFocusIndex(1, 1)).toBeNull();
 	});
 });
