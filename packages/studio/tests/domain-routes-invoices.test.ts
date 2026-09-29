@@ -298,6 +298,8 @@ describe("studio domain invoice refusals over the routes", () => {
 				resume: unexpected,
 			},
 			checkout: { sessions: { create: unexpected, expire: unexpected } },
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
 		};
 		// SAFETY: every case here fails inside a write, before any read.
 		const lane = createDomainLane({
