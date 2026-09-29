@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shortId } from "../src/lib/domain-format";
+import { shortId, statusTone } from "../src/lib/domain-format";
 
 describe("shortId", () => {
 	it("keeps the type prefix and collapses the uuid to its ends", () => {
@@ -18,5 +18,12 @@ describe("shortId", () => {
 		expect(shortId("pi_abc")).toBe("pi_abc");
 		expect(shortId("short")).toBe("short");
 		expect(shortId("")).toBe("");
+	});
+});
+
+describe("statusTone", () => {
+	it("reads a finished checkout session as positive and a lapsed one as neutral", () => {
+		expect(statusTone("COMPLETE")).toBe("positive");
+		expect(statusTone("EXPIRED")).toBe("neutral");
 	});
 });

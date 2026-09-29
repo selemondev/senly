@@ -11,7 +11,7 @@ const COPIED_MS = 1600;
  * http) and a permission the browser can refuse, so a refusal falls back to
  * the legacy selection-and-copy path.
  */
-const writeClipboard = async (value: string): Promise<boolean> => {
+export const writeClipboard = async (value: string): Promise<boolean> => {
 	try {
 		await navigator.clipboard.writeText(value);
 		return true;
