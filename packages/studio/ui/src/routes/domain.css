@@ -277,6 +277,7 @@
 
 .domain-rows__row--empty td {
 	height: auto;
+	white-space: normal;
 }
 
 /*
@@ -825,6 +826,15 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/*
+ * One value per cell, on one line: a narrow viewport scrolls the table inside
+ * its container instead of stacking a date or an id over several lines. Any
+ * cell class that sets its own wrapping outranks this.
+ */
+:where(.domain-rows__table, .domain-related-table) :is(th, td) {
+	white-space: nowrap;
+}
+
 .domain-cell--amount {
 	text-align: right;
 	font-variant-numeric: tabular-nums;
@@ -832,12 +842,6 @@
 
 .domain-cell--muted {
 	color: var(--senly-color-muted-foreground);
-}
-
-.domain-cell__stack {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
 }
 
 .domain-cell__lead {
@@ -875,6 +879,19 @@
 .domain-row-link__id {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
+}
+
+/*
+ * Free text in a one-line cell (a name, a description) stops at a readable
+ * width and ends in an ellipsis; the element or its cell carries the whole
+ * value in `title`.
+ */
+.domain-cell__clip {
+	display: block;
+	width: fit-content;
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 /*
@@ -1130,14 +1147,6 @@
 	white-space: nowrap;
 }
 
-/* A session's status badge, its past-expiry note and its mode, wrapping. */
-.checkout-status-cell {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 8px;
-}
-
 /* The shareable link and its Copy button; the link wraps anywhere. */
 .checkout-link {
 	display: flex;
@@ -1369,6 +1378,7 @@
 }
 
 .webhook-delivery__header-value {
+	white-space: normal;
 	overflow-wrap: anywhere;
 }
 

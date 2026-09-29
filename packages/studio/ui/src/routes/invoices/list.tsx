@@ -373,11 +373,15 @@ export const InvoicesListPage = (): ReactElement => {
 													to="/customers/$id"
 													params={{ id: invoice.customerId }}
 													className="domain-row-link"
-													title={invoice.customerId}
+													title={invoice.customerName ?? invoice.customerId}
 												>
-													{invoice.customerName ?? (
+													{invoice.customerName === null ? (
 														<span translate="no">
 															{shortId(invoice.customerId)}
+														</span>
+													) : (
+														<span className="domain-cell__clip">
+															{invoice.customerName}
 														</span>
 													)}
 												</Link>

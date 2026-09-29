@@ -496,7 +496,8 @@ export const PriceDetailPage = (): ReactElement => {
 							<TableRow>
 								<TableHead>Event</TableHead>
 								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Attempts</TableHead>
+								<TableHead className="domain-cell--amount">Succeeded</TableHead>
+								<TableHead className="domain-cell--amount">Failed</TableHead>
 								<TableHead>Created</TableHead>
 							</TableRow>
 						</TableHeader>
@@ -518,11 +519,11 @@ export const PriceDetailPage = (): ReactElement => {
 									<TableCell className="domain-cell--muted">
 										{event.type}
 									</TableCell>
-									<TableCell
-										className="domain-cell--amount"
-										title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-									>
-										{event.successfulDeliveries} / {event.failedDeliveries}
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.successfulDeliveries)}
+									</TableCell>
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.failedDeliveries)}
 									</TableCell>
 									<TableCell title={event.createdAt}>
 										{formatDateTime(event.createdAt)}
