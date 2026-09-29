@@ -146,6 +146,8 @@ const subscriptionApi = (
 			resume: record("subscriptions.resume"),
 		},
 		checkout: { sessions: { create: refuse, expire: refuse } },
+		meters: { create: refuse, update: refuse, usage: refuse },
+		meterEvents: { create: refuse },
 	};
 	const summaryOf: SubscriptionSummaryOf = async (subscriptionId) => {
 		calls.push({ op: "summary", context: { params: { id: subscriptionId } } });

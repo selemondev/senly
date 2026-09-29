@@ -637,6 +637,9 @@ describe("duplicatePriceForm", () => {
 				slug: "api-calls",
 				eventName: "api.call",
 				aggregation: "SUM",
+				aggregationProperty: "quantity",
+				active: true,
+				createdAt: "2026-09-01T09:00:00.000Z",
 			},
 		});
 		const verdict = validatePriceCreate(values, PRODUCT_ID);

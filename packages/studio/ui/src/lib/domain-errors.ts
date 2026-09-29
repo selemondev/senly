@@ -94,6 +94,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This session is still being created",
 		body: "The first attempt with these details is still running on the instance. Wait a moment, then submit again: the same request answers that session instead of creating a second one.",
 	},
+	unknown_meter: {
+		title: "No such meter",
+		body: "This instance has no meter with that id; it may belong to another environment. Check the id, or find the meter in the list.",
+	},
+	customer_has_no_external_id: {
+		title: "This customer has no external ID",
+		body: "Usage events find their customer by external ID. Give this customer one, or record the event for a customer that has one.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",

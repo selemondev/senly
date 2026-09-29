@@ -80,6 +80,10 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  *   before the write reached it.
  * - `checkout_create_in_progress`: a create with the same idempotency key is
  *   still running, so this replay has no session to answer yet.
+ * - `unknown_meter`: no such meter. A malformed id shares the verdict, as
+ *   with every other `unknown_<resource>`.
+ * - `customer_has_no_external_id`: a usage event names its customer by
+ *   external id, and the chosen customer has none.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -114,6 +118,8 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_checkout_session",
 	"checkout_session_not_open",
 	"checkout_create_in_progress",
+	"unknown_meter",
+	"customer_has_no_external_id",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -1282,9 +1288,9 @@ export const meterIdSchema = z
 	);
 
 /**
- * A meter as the usage-based price form picks it and the price detail names
- * it. `aggregation` stays a plain string: studio displays it, nothing
- * branches on it.
+ * A meter as its list, its detail and the usage-based price form show it.
+ * `aggregation` stays a plain string: the price form copies it, nothing
+ * branches on it. `aggregationProperty` is null for COUNT.
  */
 export const meterSummarySchema = z.object({
 	id: z.string(),
@@ -1292,15 +1298,16 @@ export const meterSummarySchema = z.object({
 	slug: z.string(),
 	eventName: z.string(),
 	aggregation: z.string(),
+	aggregationProperty: z.string().nullable(),
+	active: z.boolean(),
+	createdAt: z.string(),
 });
 export type MeterSummary = z.infer<typeof meterSummarySchema>;
 
-/**
- * What `GET …/meters` answers: every active meter at once, unpaged — a
- * picker needs the whole set, and an instance's meters are few.
- */
+/** What `GET …/meters` answers. */
 export const meterListSchema = z.object({
 	data: z.array(meterSummarySchema),
+	hasMore: z.boolean(),
 });
 export type MeterList = z.infer<typeof meterListSchema>;
 
@@ -2377,6 +2384,302 @@ export type CheckoutSessionCreateInput = z.input<
 >;
 
 /**
+ * An instant with its offset. The SDK filters and bills on instants, so a
+ * bare date would leave the time zone to whoever parses it.
+ */
+const isoInstantSchema = z.iso.datetime({ offset: true });
+
+/** `UsageAggregation` in `@senly/shared`: how a meter adds up its events. */
+export const meterAggregationSchema = z.enum([
+	"COUNT",
+	"SUM",
+	"MAX",
+	"LAST_DURING_PERIOD",
+	"LAST_EVER",
+]);
+export type MeterAggregation = z.infer<typeof meterAggregationSchema>;
+
+/** The meters list's query: the adapter's two filters. */
+export const meterListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: meterIdSchema.optional(),
+		endingBefore: meterIdSchema.optional(),
+		active: z.boolean().optional(),
+		eventName: z.string().trim().min(1).max(255).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+/** The parsed query the lane runs: `limit` resolved to its default. */
+export type MeterListQuery = z.infer<typeof meterListQuerySchema>;
+/** The query a caller supplies: every field optional. */
+export type MeterListQueryInput = z.input<typeof meterListQuerySchema>;
+
+/** Serialize a meters list query into the query string it accepts. */
+export const encodeMeterListQuery = (query: MeterListQueryInput): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.active !== undefined) params.set("active", String(query.active));
+	if (query.eventName !== undefined) params.set("event_name", query.eventName);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeMeterListQuery}. */
+export const decodeMeterListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<MeterListQuery> => {
+	const limit = params.get("limit");
+	const active = params.get("active");
+	return meterListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		active: active === null ? undefined : activeParam(active),
+		eventName: params.get("event_name") ?? undefined,
+	});
+};
+
+/** A usage event's public id, {@link customerIdSchema}'s verdict for `uev_`. */
+export const usageEventIdSchema = z
+	.string()
+	.regex(
+		/^uev_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a usage event id of the form uev_<uuid>",
+	);
+
+/**
+ * A usage event as a row shows it. `customerId` is null only for an event
+ * whose customer row is gone. A property that is neither a string nor a
+ * number arrives as its JSON text, so every cell holds one value.
+ */
+export const usageEventSummarySchema = z.object({
+	id: usageEventIdSchema,
+	customerId: z.string().nullable(),
+	customerName: z.string().nullable(),
+	externalCustomerId: z.string(),
+	eventName: z.string(),
+	properties: z.record(z.string(), z.union([z.string(), z.number()])),
+	timestamp: z.string(),
+	createdAt: z.string(),
+});
+export type UsageEventSummary = z.infer<typeof usageEventSummarySchema>;
+
+/** What `GET …/usage-events` answers, newest event time first. */
+export const usageEventListSchema = z.object({
+	data: z.array(usageEventSummarySchema),
+	hasMore: z.boolean(),
+});
+export type UsageEventList = z.infer<typeof usageEventListSchema>;
+
+/** The usage events list's query. `from` and `to` bound the event time, inclusive. */
+export const usageEventListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: usageEventIdSchema.optional(),
+		endingBefore: usageEventIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		eventName: z.string().trim().min(1).max(255).optional(),
+		from: isoInstantSchema.optional(),
+		to: isoInstantSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	)
+	.refine(
+		(query) =>
+			query.from === undefined ||
+			query.to === undefined ||
+			Date.parse(query.from) <= Date.parse(query.to),
+		{ message: "from must not be after to", path: ["to"] },
+	);
+export type UsageEventListQuery = z.infer<typeof usageEventListQuerySchema>;
+export type UsageEventListQueryInput = z.input<
+	typeof usageEventListQuerySchema
+>;
+
+/** Serialize a usage events list query into the query string it accepts. */
+export const encodeUsageEventListQuery = (
+	query: UsageEventListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.eventName !== undefined) params.set("event_name", query.eventName);
+	if (query.from !== undefined) params.set("from", query.from);
+	if (query.to !== undefined) params.set("to", query.to);
+	return params.toString();
+};
+
+/** Parse the query string produced by {@link encodeUsageEventListQuery}. */
+export const decodeUsageEventListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<UsageEventListQuery> => {
+	const limit = params.get("limit");
+	return usageEventListQuerySchema.safeParse({
+		// An unparseable limit stays a NaN so the schema rejects it, rather
+		// than silently falling back to the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		eventName: params.get("event_name") ?? undefined,
+		from: params.get("from") ?? undefined,
+		to: params.get("to") ?? undefined,
+	});
+};
+
+/**
+ * What `GET …/meters/<id>` answers. `filter` is the meter's event filter as
+ * stored, null when it has none. `prices` are every price on the meter,
+ * archived ones too, newest first, capped at {@link DOMAIN_LIST_LIMIT_MAX};
+ * `recentEvents` are the newest {@link DETAIL_RELATED_LIMIT} events with the
+ * meter's event name.
+ */
+export const meterDetailSchema = z.object({
+	meter: meterSummarySchema,
+	filter: z.unknown(),
+	updatedAt: z.string().nullable(),
+	prices: z.array(priceListRowSchema),
+	recentEvents: z.array(usageEventSummarySchema),
+});
+export type MeterDetail = z.infer<typeof meterDetailSchema>;
+
+/** One customer over one period: the SDK computes usage per call. */
+export const meterUsageQuerySchema = z
+	.object({
+		customer: customerIdSchema,
+		start: isoInstantSchema,
+		end: isoInstantSchema,
+	})
+	.refine((query) => Date.parse(query.start) < Date.parse(query.end), {
+		message: "end must be after start",
+		path: ["end"],
+	});
+export type MeterUsageQuery = z.infer<typeof meterUsageQuerySchema>;
+
+/** Serialize a usage query into the query string it accepts. */
+export const encodeMeterUsageQuery = (query: MeterUsageQuery): string =>
+	new URLSearchParams({
+		customer: query.customer,
+		start: query.start,
+		end: query.end,
+	}).toString();
+
+/** Parse the query string produced by {@link encodeMeterUsageQuery}. */
+export const decodeMeterUsageQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<MeterUsageQuery> =>
+	meterUsageQuerySchema.safeParse({
+		customer: params.get("customer") ?? undefined,
+		start: params.get("start") ?? undefined,
+		end: params.get("end") ?? undefined,
+	});
+
+/**
+ * What `GET …/meters/<id>/usage` answers: the SDK's `measured_usage`,
+ * `available_credits` and `billable_usage`, in the meter's own units.
+ */
+export const meterUsageSchema = z.object({
+	meterId: z.string(),
+	customerId: z.string(),
+	periodStart: z.string(),
+	periodEnd: z.string(),
+	measured: z.number().int(),
+	credited: z.number().int(),
+	billable: z.number().int(),
+});
+export type MeterUsage = z.infer<typeof meterUsageSchema>;
+
+/**
+ * A new meter, without a filter. The slug rule and the COUNT rule are the
+ * SDK's (`meterCreateSchema`), checked here so the form can name the field.
+ */
+export const meterCreateInputSchema = z
+	.object({
+		name: z.string().trim().min(1).max(255),
+		slug: z
+			.string()
+			.min(1)
+			.max(255)
+			.regex(
+				/^[a-z0-9]+(?:[_-][a-z0-9]+)*$/,
+				"Use lowercase letters and digits, joined by single - or _",
+			),
+		eventName: z.string().trim().min(1).max(255),
+		aggregation: meterAggregationSchema,
+		aggregationProperty: z.string().trim().min(1).max(255).optional(),
+	})
+	.refine(
+		(input) =>
+			input.aggregation === "COUNT"
+				? input.aggregationProperty === undefined
+				: input.aggregationProperty !== undefined,
+		{
+			message:
+				"COUNT takes no aggregation property; every other aggregation needs one",
+			path: ["aggregationProperty"],
+		},
+	);
+export type MeterCreateInput = z.input<typeof meterCreateInputSchema>;
+
+/**
+ * Name and active only. A billing term sent here is refused, not dropped:
+ * changing one would silently change how every price on the meter bills.
+ */
+export const meterUpdateInputSchema = z
+	.strictObject({
+		name: z.string().trim().min(1).max(255).optional(),
+		active: z.boolean().optional(),
+	})
+	.refine((input) => input.name !== undefined || input.active !== undefined, {
+		message: "Send a name, the active flag or both",
+	});
+export type MeterUpdateInput = z.input<typeof meterUpdateInputSchema>;
+
+/**
+ * A usage event to record. `idempotencyKey` is minted by the UI, so a
+ * double submit records one event; the lane reads the customer's external
+ * id, which is how the SDK finds the customer.
+ */
+export const usageEventCreateInputSchema = z.object({
+	customerId: customerIdSchema,
+	eventName: z.string().trim().min(1).max(255),
+	properties: z.record(z.string().min(1), z.union([z.string(), z.number()])),
+	timestamp: isoInstantSchema.optional(),
+	idempotencyKey: z.string().trim().min(1).max(255),
+});
+export type UsageEventCreateInput = z.input<typeof usageEventCreateInputSchema>;
+
+/**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
  * is addressed by path segment or by query.
@@ -2411,6 +2714,12 @@ export const domainOpSchema = z.enum([
 	"prices.update",
 	"prices.archive",
 	"meters.list",
+	"meters.get",
+	"meters.create",
+	"meters.update",
+	"meters.usage",
+	"usage_events.list",
+	"usage_events.create",
 	"discounts.list",
 	"discounts.get",
 	"discounts.create",
