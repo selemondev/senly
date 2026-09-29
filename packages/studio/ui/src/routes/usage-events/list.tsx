@@ -40,7 +40,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import { PAGE_SIZES } from "../meters/search";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { usageEventQueryFromSearch } from "./search";
+import { dateFilterDay, usageEventQueryFromSearch } from "./search";
 import type { UsageEventsSearch } from "./search";
 import { UsageEventRecordSheet } from "./write";
 
@@ -94,7 +94,11 @@ export const UsageEventCustomer = ({
 		</Link>
 	);
 
-/** A whole-day bound, labelled in its addon: a date box has no placeholder. */
+/**
+ * A whole-day bound, labelled in its addon: a date box has no placeholder.
+ * The box holds what is typed; the URL, which updates a render later, only
+ * gets a finished day, so its echo never lands on a half-typed year.
+ */
 const DateFilter = ({
 	label,
 	value,
@@ -103,21 +107,40 @@ const DateFilter = ({
 	label: string;
 	value: string | undefined;
 	onChange: (day: string | undefined) => void;
-}): ReactElement => (
-	<InputGroup className="usage-date-filter">
-		<InputGroupInput
-			type="date"
-			value={value ?? ""}
-			aria-label={`${label} date`}
-			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(event.target.value === "" ? undefined : event.target.value)
-			}
-		/>
-		<InputGroupAddon>
-			<InputGroupText>{label}</InputGroupText>
-		</InputGroupAddon>
-	</InputGroup>
-);
+}): ReactElement => {
+	const [text, setText] = useState(value ?? "");
+	const [seen, setSeen] = useState(value);
+	const [sent, setSent] = useState(value);
+	// Clear filters, Back and Forward change the URL under the box; the echo
+	// of this box's own write does not, so later typing survives it.
+	if (seen !== value) {
+		setSeen(value);
+		if (value !== sent) {
+			setSent(value);
+			setText(value ?? "");
+		}
+	}
+	return (
+		<InputGroup className="usage-date-filter">
+			<InputGroupInput
+				type="date"
+				value={text}
+				aria-label={`${label} date`}
+				onChange={(event: ChangeEvent<HTMLInputElement>) => {
+					const next = event.target.value;
+					setText(next);
+					const day = dateFilterDay(next);
+					if (day === null || day === sent) return;
+					setSent(day);
+					onChange(day);
+				}}
+			/>
+			<InputGroupAddon>
+				<InputGroupText>{label}</InputGroupText>
+			</InputGroupAddon>
+		</InputGroup>
+	);
+};
 
 export const UsageEventsListPage = (): ReactElement => {
 	const search = route.useSearch();
