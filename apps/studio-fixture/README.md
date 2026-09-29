@@ -72,14 +72,15 @@ so explorer screenshots and tests stay stable. It prints a per-table summary:
 seeded rows
   customers                      40
   products                        8
-  meters                          1
-  prices                         15
+  meters                          2
+  prices                         16
   price_tiers                     5
   discounts                       6
   discount_products               2
   subscriptions                  10
-  subscription_items             10
+  subscription_items             13
   subscription_seats              6
+  usage_events                   90
   payment_intents                60
   checkout_sessions              12
   checkout_session_line_items    14
