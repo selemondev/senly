@@ -66,6 +66,8 @@ export type NavItem = {
 	external?: boolean;
 	/** The letter pressed after `G` to go here; every item with a `to` has one. */
 	goKey?: LetterKey;
+	/** Sibling paths this row also owns, lit as its own: Usage's Events tab. */
+	alsoOwns?: readonly string[];
 };
 
 export type NavGroup = { id: string; label?: string; items: NavItem[] };
@@ -159,7 +161,14 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/checkout-sessions",
 				goKey: "O",
 			},
-			{ id: "usage", label: "Usage", icon: GaugeIcon, phase: 5 },
+			{
+				id: "usage",
+				label: "Usage",
+				icon: GaugeIcon,
+				to: "/meters",
+				goKey: "U",
+				alsoOwns: ["/usage-events"],
+			},
 			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
 			{
 				id: "events",
@@ -248,19 +257,25 @@ export const routableNavItems = (): NavItem[] => {
  * The search runs over {@link routableNavItems}, deliberately: any item
  * with a `to` takes part, so a future destination nested under an existing
  * one is disambiguated by being in the nav at all, with nothing to
- * register. `/` is exact-matched or it would own every route.
+ * register. `/` is exact-matched or it would own every route. `alsoOwns`
+ * lights an item on a sibling route, such as a tab that is its own page.
  */
 export const activeNavTo = (pathname: string): string | undefined => {
 	let active: string | undefined;
+	let matched = 0;
 	for (const item of routableNavItems()) {
 		const to = item.to;
 		if (to === undefined) continue;
-		const inside =
-			to === "/"
-				? pathname === "/"
-				: pathname === to || pathname.startsWith(`${to}/`);
-		if (!inside) continue;
-		if (active === undefined || to.length > active.length) active = to;
+		for (const path of [to, ...(item.alsoOwns ?? [])]) {
+			const inside =
+				path === "/"
+					? pathname === "/"
+					: pathname === path || pathname.startsWith(`${path}/`);
+			if (inside && path.length > matched) {
+				active = to;
+				matched = path.length;
+			}
+		}
 	}
 	return active;
 };
@@ -280,7 +295,13 @@ export const pageTitle = (pathname: string): string => {
 	const parts: string[] = [];
 	const to = activeNavTo(pathname);
 	const item = routableNavItems().find((entry) => entry.to === to);
-	if (to !== undefined && item !== undefined) {
+	// A sibling path an item also owns is not under its `to`, so it falls
+	// through to its own section name.
+	if (
+		to !== undefined &&
+		item !== undefined &&
+		(to === "/" || pathname === to || pathname.startsWith(`${to}/`))
+	) {
 		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
 		if (rest !== "") parts.push(to === "/database" ? rest : shortId(rest));
 		parts.push(item.label);
