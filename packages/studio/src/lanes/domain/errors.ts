@@ -335,3 +335,17 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 export const toCheckoutSessionDomainError = (
 	cause: unknown,
 ): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
+
+/**
+ * A missing meter keeps its own 404. An event's unknown customer or unmatched
+ * event name is the payload's fault, not a missing meter, so both are 400s.
+ */
+export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	METER_NOT_FOUND: "unknown_meter",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	NO_ACTIVE_METER: "invalid_input",
+};
+
+/** Translate a meter or usage event call's rejection into the meter codes. */
+export const toMeterDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, METER_ERROR_CODES);
