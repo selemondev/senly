@@ -71,6 +71,7 @@ describe("toMeterDomainError", () => {
 			[404, "METER_NOT_FOUND", "unknown_meter", 404],
 			[404, "CUSTOMER_NOT_FOUND", "invalid_input", 400],
 			[400, "NO_ACTIVE_METER", "invalid_input", 400],
+			[400, "INVALID_METER_PROPERTY", "invalid_input", 400],
 			[400, "VALIDATION_ERROR", "invalid_input", 400],
 		];
 		for (const [status, sdkCode, laneCode, answered] of cases) {
@@ -87,6 +88,20 @@ describe("toMeterDomainError", () => {
 		expect(toMeterDomainError(new Error("connection reset")).code).toBe(
 			"write_failed",
 		);
+		expect(log).toHaveBeenCalledWith("studio domain lane: connection reset");
+	});
+	it("answers an uncoded failure of the usage read as unavailable, not as a failed write", () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		expect(
+			toMeterDomainError(new Error("connection reset"), "domain_unavailable")
+				.code,
+		).toBe("domain_unavailable");
+		expect(
+			toMeterDomainError(
+				refusal(404, "METER_NOT_FOUND", "no such meter"),
+				"domain_unavailable",
+			).code,
+		).toBe("unknown_meter");
 		expect(log).toHaveBeenCalledWith("studio domain lane: connection reset");
 	});
 });
