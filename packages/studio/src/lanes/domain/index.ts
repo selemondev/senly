@@ -11,7 +11,9 @@
 import type * as z from "zod";
 
 import {
+	checkoutSessionListQuerySchema,
 	customerListQuerySchema,
+	decodeCheckoutSessionListQuery,
 	decodeCustomerListQuery,
 	decodeDeliveryListQuery,
 	decodeDiscountListQuery,
@@ -38,6 +40,10 @@ import {
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
+	CheckoutSessionDetail,
+	CheckoutSessionList,
+	CheckoutSessionListQueryInput,
+	CheckoutSessionSummary,
 	CustomerDeleted,
 	CustomerDetail,
 	CustomerList,
@@ -98,6 +104,9 @@ import {
 import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
+	readCheckoutSessionDetail,
+	readCheckoutSessions,
+	readCheckoutSessionSummary,
 	readCounters,
 	readCustomerName,
 	readInvoiceDetail,
@@ -129,6 +138,7 @@ import type { DomainContext } from "./read";
 import {
 	archivePrice,
 	cancelSubscription,
+	createCheckoutSession,
 	createDiscount,
 	createCustomer,
 	createInvoice,
@@ -141,6 +151,7 @@ import {
 	finalizeInvoice,
 	deleteCustomer,
 	deleteProduct,
+	expireCheckoutSession,
 	invalidInput,
 	markInvoiceUncollectible,
 	pauseSubscription,
@@ -365,6 +376,19 @@ export type DomainLane = {
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionSummary>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listCheckoutSessions(
+		query: CheckoutSessionListQueryInput,
+	): Promise<CheckoutSessionList>;
+	/** Rejects with `unknown_checkout_session` when the id resolves to nothing. */
+	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
+	/**
+	 * Always payment mode. The input's idempotency key rides as the header,
+	 * so a replay answers the session the first attempt made.
+	 */
+	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
+	/** OPEN → EXPIRED; `checkout_session_not_open` from any other status. */
+	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -496,6 +520,11 @@ export const createDomainLane = (input: {
 		subscriptionId: string,
 	): Promise<SubscriptionSummary> =>
 		run((ctx) => readSubscriptionSummary(ctx, subscriptionId));
+
+	const checkoutSessionSummaryOf = (
+		sessionId: string,
+	): Promise<CheckoutSessionSummary> =>
+		run((ctx) => readCheckoutSessionSummary(ctx, sessionId, now()));
 
 	return {
 		overview: async () => {
@@ -715,6 +744,24 @@ export const createDomainLane = (input: {
 				payload,
 				subscriptionSummaryOf,
 			),
+		listCheckoutSessions: (query) => {
+			const parsed = checkoutSessionListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the checkout session query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readCheckoutSessions(ctx, parsed.data, now()));
+		},
+		getCheckoutSession: (sessionId) =>
+			run((ctx) => readCheckoutSessionDetail(ctx, sessionId, now())),
+		createCheckoutSession: async (payload) =>
+			createCheckoutSession(callables(), payload, checkoutSessionSummaryOf),
+		expireCheckoutSession: async (sessionId) =>
+			expireCheckoutSession(callables(), sessionId, checkoutSessionSummaryOf),
 	};
 };
 
@@ -791,6 +838,8 @@ const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
+const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
+const CHECKOUT_SESSION_DETAIL_PATH = `${CHECKOUT_SESSIONS_PATH}/${ID_SEGMENT}`;
 
 /** Translate a lane rejection into the status and body the route answers. */
 const failure = (cause: unknown): DomainRouteResult => {
@@ -1384,6 +1433,50 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"subscription",
 				(id) => lane.resumeSubscription(id, body),
 				"resume",
+			),
+	},
+	{
+		method: "GET",
+		op: "checkout_sessions.list",
+		path: CHECKOUT_SESSIONS_PATH,
+		handle: (url) =>
+			listing(
+				decodeCheckoutSessionListQuery,
+				url,
+				"the checkout session query could not be parsed.",
+				(query) => lane.listCheckoutSessions(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "checkout_sessions.get",
+		path: CHECKOUT_SESSION_DETAIL_PATH,
+		handle: (url) =>
+			byId(CHECKOUT_SESSIONS_PATH, url, "checkout session", (id) =>
+				lane.getCheckoutSession(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "checkout_sessions.create",
+		path: CHECKOUT_SESSIONS_PATH,
+		// 201, for `customers.create`'s reason: it is what
+		// `POST /checkout/sessions` answers.
+		handle: (_url, body) => answer(() => lane.createCheckoutSession(body), 201),
+	},
+	{
+		method: "POST",
+		op: "checkout_sessions.expire",
+		path: `${CHECKOUT_SESSION_DETAIL_PATH}/expire`,
+		// The body is `{}`: expiring names its session in the path and
+		// carries nothing else.
+		handle: (url) =>
+			byId(
+				CHECKOUT_SESSIONS_PATH,
+				url,
+				"checkout session",
+				(id) => lane.expireCheckoutSession(id),
+				"expire",
 			),
 	},
 ];
