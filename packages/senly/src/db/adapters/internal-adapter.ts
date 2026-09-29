@@ -1318,22 +1318,31 @@ const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 	);
 };
 
-const meterPropertyValue = (event: DbUsageEvent, property: string): number => {
-	let value: unknown = event.properties;
+// Undefined when the dotted path is absent or its value is not a non-negative safe integer.
+const readMeterProperty = (
+	properties: unknown,
+	property: string,
+): number | undefined => {
+	let value: unknown = properties;
 	for (const segment of property.split(".")) {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
-			throw new Error(
-				`Usage event ${event.id} is missing numeric property '${property}'`,
-			);
+			return undefined;
 		}
 		value = (value as Record<string, unknown>)[segment];
 	}
-	if (!Number.isSafeInteger(value) || (value as number) < 0) {
+	return Number.isSafeInteger(value) && (value as number) >= 0
+		? (value as number)
+		: undefined;
+};
+
+const meterPropertyValue = (event: DbUsageEvent, property: string): number => {
+	const value = readMeterProperty(event.properties, property);
+	if (value === undefined) {
 		throw new Error(
 			`Usage event ${event.id} property '${property}' must be a non-negative safe integer`,
 		);
 	}
-	return value as number;
+	return value;
 };
 
 const aggregateUsageEvents = (
@@ -7777,16 +7786,39 @@ export const createInternalAdapter = (
 				{ field: "deleted", value: false },
 			]);
 			if (!customer) {
-				throw new Error(
+				throw new ApiError(
 					`Customer with external_id '${input.external_customer_id}' not found`,
+					"CUSTOMER_NOT_FOUND",
+					404,
 				);
 			}
-			const activeMeters = await count("meters", [
+			const activeMeters = await findMany("meters", [
 				{ field: "event_name", value: input.event_name },
 				{ field: "active", value: true },
 			]);
-			if (activeMeters === 0) {
-				throw new Error(`No active meter accepts event '${input.event_name}'`);
+			if (activeMeters.length === 0) {
+				throw new ApiError(
+					`No active meter accepts event '${input.event_name}'`,
+					"NO_ACTIVE_METER",
+					400,
+				);
+			}
+			// Events cannot be deleted, so one that a meter cannot aggregate would break
+			// that meter's usage and renewal invoices for the customer for good.
+			for (const meter of activeMeters) {
+				const property = meter.aggregation_property;
+				if (
+					meter.aggregation !== "COUNT" &&
+					property &&
+					(!meter.filter || isJsonSubset(meter.filter, input.properties)) &&
+					readMeterProperty(input.properties, property) === undefined
+				) {
+					throw new ApiError(
+						`Event property '${property}' must be a non-negative integer`,
+						"INVALID_METER_PROPERTY",
+						400,
+					);
+				}
 			}
 			try {
 				const result = await create("usage_events", {
