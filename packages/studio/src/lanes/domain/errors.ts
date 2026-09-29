@@ -30,6 +30,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_invoice_line: 404,
 	unknown_subscription: 404,
 	unknown_checkout_session: 404,
+	unknown_meter: 404,
 	// The invoice, subscription or checkout session moved on under the caller:
 	// a conflict with its current state, not a verdict on the payload.
 	invoice_not_draft: 409,
@@ -50,6 +51,9 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_input: 400,
 	invoice_has_no_lines: 400,
 	proration_credit_not_supported: 400,
+	// The payload names a customer the SDK cannot address an event to; another
+	// customer, or an external id on this one, fixes it.
+	customer_has_no_external_id: 400,
 	// The callable ran and the write did not happen. The caller cannot fix it
 	// from here, so it is the connector's fault until proven otherwise.
 	write_failed: 500,
@@ -249,8 +253,9 @@ const apiErrorCode = (cause: unknown): string | null => {
 const recodeBySdkCode = (
 	cause: unknown,
 	codes: Readonly<Record<string, DomainErrorCode>>,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => {
-	const translated = toDomainError(cause, "write_failed");
+	const translated = toDomainError(cause, fallback);
 	const sdkCode = apiErrorCode(cause);
 	const code = sdkCode === null ? undefined : codes[sdkCode];
 	return code === undefined
@@ -331,3 +336,24 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 export const toCheckoutSessionDomainError = (
 	cause: unknown,
 ): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
+
+/**
+ * A missing meter keeps its own 404. An event's unknown customer, unmatched
+ * event name or unusable property is the payload's fault, not a missing
+ * meter, so each is a 400.
+ */
+export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	METER_NOT_FOUND: "unknown_meter",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	NO_ACTIVE_METER: "invalid_input",
+	INVALID_METER_PROPERTY: "invalid_input",
+};
+
+/**
+ * Translate a meter or usage event call's rejection into the meter codes.
+ * The usage read passes `domain_unavailable`: it writes nothing.
+ */
+export const toMeterDomainError = (
+	cause: unknown,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);

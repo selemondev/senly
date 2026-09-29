@@ -16,6 +16,9 @@ import {
 	discountUpdateInputSchema,
 	invoiceCreateInputSchema,
 	invoiceIdSchema,
+	meterCreateInputSchema,
+	meterIdSchema,
+	meterUpdateInputSchema,
 	invoiceLineCreateInputSchema,
 	invoiceLineIdSchema,
 	invoiceLineUpdateInputSchema,
@@ -28,6 +31,7 @@ import {
 	subscriptionIdSchema,
 	subscriptionPauseInputSchema,
 	subscriptionResumeInputSchema,
+	usageEventCreateInputSchema,
 	TIERS_REFUSED_ARCHIVED,
 	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
@@ -44,6 +48,9 @@ import type {
 	InvoiceLine,
 	InvoiceLineDeleted,
 	InvoiceSummary,
+	MeterSummary,
+	MeterUsage,
+	MeterUsageQuery,
 	PriceArchived,
 	PriceCreateResult,
 	PriceSummary,
@@ -54,12 +61,14 @@ import type {
 	SubscriptionCredit,
 	SubscriptionPauseInput,
 	SubscriptionSummary,
+	UsageEventSummary,
 } from "./contract";
 import {
 	StudioDomainError,
 	toCheckoutSessionDomainError,
 	toDomainError,
 	toInvoiceDomainError,
+	toMeterDomainError,
 	toSubscriptionDomainError,
 } from "./errors";
 import {
@@ -68,17 +77,22 @@ import {
 	toDiscountSummary,
 	toInvoiceLine,
 	toInvoiceSummary,
+	toMeterSummary,
 	toPriceSummary,
 	toProductSummary,
 	toSubscriptionSummary,
+	toUsageEventSummary,
 } from "./read";
 import type {
 	SdkCustomer,
 	SdkDiscount,
 	SdkInvoice,
 	SdkInvoiceLine,
+	SdkMeter,
 	SdkPrice,
 	SdkProduct,
+	SdkUsageEvent,
+	UsageCustomer,
 } from "./read";
 
 /**
@@ -90,6 +104,7 @@ export type DomainWriteCallable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
 	headers?: Record<string, string>;
+	query?: Record<string, unknown>;
 }) => Promise<unknown>;
 
 /** The slice of `senly.$api` this lane reaches. */
@@ -144,6 +159,14 @@ export type DomainWriteCallables = {
 			create: DomainWriteCallable;
 			expire: DomainWriteCallable;
 		};
+	};
+	meters: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		usage: DomainWriteCallable;
+	};
+	meterEvents: {
+		create: DomainWriteCallable;
 	};
 };
 
@@ -1377,4 +1400,213 @@ export const expireCheckoutSession = async (
 		api.checkout.sessions.expire({ params: { id: sessionId } }),
 	);
 	return summaryOf(answer.id);
+};
+
+/** Run one meter or usage event callable and translate its refusal. */
+const meterCall = async (
+	call: () => Promise<unknown>,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): Promise<unknown> => {
+	try {
+		return await call();
+	} catch (error) {
+		throw toMeterDomainError(error, fallback);
+	}
+};
+
+/**
+ * The meter routes read `:id` unchecked, so a malformed id gets the verdict
+ * a missing meter gets rather than reaching a uuid comparison.
+ */
+const requireMeterId = (meterId: string): void => {
+	if (!meterIdSchema.safeParse(meterId).success) {
+		throw new StudioDomainError(
+			"unknown_meter",
+			`"${meterId}" is not a meter id.`,
+		);
+	}
+};
+
+/** Guards against a route answering something that is not a meter. */
+const meterFrom = (value: unknown): SdkMeter => {
+	if (
+		!hasId(value) ||
+		!("event_name" in value) ||
+		typeof value.event_name !== "string"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a meter write with something that is not a meter.",
+		);
+	}
+	// SAFETY: validated by the route against the version's meter response
+	// schema before it was returned; `id` and `event_name` are checked above.
+	return value as unknown as SdkMeter;
+};
+
+/** Guards against a route answering something that is not a usage event. */
+const usageEventFrom = (value: unknown): SdkUsageEvent => {
+	if (
+		!hasId(value) ||
+		!("external_customer_id" in value) ||
+		typeof value.external_customer_id !== "string"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a usage event write with something that is not a usage event.",
+		);
+	}
+	// SAFETY: validated by the route against the version's meter event
+	// response schema; `id` and `external_customer_id` are checked above.
+	return value as unknown as SdkUsageEvent;
+};
+
+const sdkMeterUsageSchema = z.object({
+	meter_id: z.string(),
+	customer_id: z.string(),
+	period_start: z.number(),
+	period_end: z.number(),
+	measured_usage: z.number(),
+	available_credits: z.number(),
+	billable_usage: z.number(),
+});
+
+/** Create a meter with no filter. Its answer is the whole meter, so no read follows. */
+export const createMeter = async (
+	api: DomainWriteCallables,
+	input: unknown,
+): Promise<MeterSummary> => {
+	const parsed = meterCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { name, slug, eventName, aggregation, aggregationProperty } =
+		parsed.data;
+	const answer = await meterCall(() =>
+		api.meters.create({
+			body: {
+				name,
+				slug,
+				event_name: eventName,
+				aggregation,
+				...(aggregationProperty === undefined
+					? {}
+					: { aggregation_property: aggregationProperty }),
+			},
+		}),
+	);
+	return toMeterSummary(meterFrom(answer));
+};
+
+/** Rename, retire or reactivate a meter; nothing else is sent. */
+export const updateMeter = async (
+	api: DomainWriteCallables,
+	meterId: string,
+	patch: unknown,
+): Promise<MeterSummary> => {
+	requireMeterId(meterId);
+	const parsed = meterUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { name, active } = parsed.data;
+	const answer = await meterCall(() =>
+		api.meters.update({
+			params: { id: meterId },
+			body: {
+				...(name === undefined ? {} : { name }),
+				...(active === undefined ? {} : { active }),
+			},
+		}),
+	);
+	return toMeterSummary(meterFrom(answer));
+};
+
+/**
+ * One customer's measured, credited and billable usage over one period.
+ * The bounds go as `Date`s: an in-process call skips the query schema's
+ * coercion, and the SDK calls `toISOString` on them.
+ */
+export const meterUsage = async (
+	api: DomainWriteCallables,
+	meterId: string,
+	query: MeterUsageQuery,
+): Promise<MeterUsage> => {
+	requireMeterId(meterId);
+	const answer = sdkMeterUsageSchema.safeParse(
+		await meterCall(
+			() =>
+				api.meters.usage({
+					params: { id: meterId },
+					query: {
+						customer_id: query.customer,
+						period_start: new Date(query.start),
+						period_end: new Date(query.end),
+					},
+				}),
+			"domain_unavailable",
+		),
+	);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the instance answered a usage read with something that is not usage.",
+		);
+	}
+	const usage = answer.data;
+	return {
+		meterId: usage.meter_id,
+		customerId: usage.customer_id,
+		periodStart: isoFromUnix(usage.period_start),
+		periodEnd: isoFromUnix(usage.period_end),
+		measured: usage.measured_usage,
+		credited: usage.available_credits,
+		billable: usage.billable_usage,
+	};
+};
+
+/** The customer a usage event names, read by the lane. */
+export type UsageCustomerOf = (
+	customerId: string,
+) => Promise<UsageCustomer | null>;
+
+/**
+ * Record one usage event. The SDK finds the customer by external id, so a
+ * customer without one is refused here, before the call. The form's key
+ * rides in the body, so a replay answers the first event. The timestamp is
+ * always sent, as a `Date`, for {@link meterUsage}'s reason.
+ */
+export const createUsageEvent = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	customerOf: UsageCustomerOf,
+	now: Date,
+): Promise<UsageEventSummary> => {
+	const parsed = usageEventCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { customerId, eventName, properties, timestamp, idempotencyKey } =
+		parsed.data;
+
+	const customer = await customerOf(customerId);
+	if (customer === null) {
+		throw new StudioDomainError(
+			"invalid_input",
+			`customerId: no customer "${customerId}" on this instance.`,
+		);
+	}
+	const externalId = customer.externalId;
+	if (externalId === null || externalId === "") {
+		throw new StudioDomainError(
+			"customer_has_no_external_id",
+			`customer "${customerId}" has no external id, and a usage event finds its customer by it.`,
+		);
+	}
+	const answer = await meterCall(() =>
+		api.meterEvents.create({
+			body: {
+				external_customer_id: externalId,
+				event_name: eventName,
+				properties,
+				idempotency_key: idempotencyKey,
+				timestamp: timestamp === undefined ? now : new Date(timestamp),
+			},
+		}),
+	);
+	return toUsageEventSummary(usageEventFrom(answer), customer.name);
 };

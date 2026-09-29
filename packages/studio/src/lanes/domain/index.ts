@@ -18,21 +18,27 @@ import {
 	decodeDeliveryListQuery,
 	decodeDiscountListQuery,
 	decodeEventListQuery,
+	decodeMeterListQuery,
+	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeTransactionListQuery,
+	decodeUsageEventListQuery,
 	decodeWebhookEndpointListQuery,
 	discountListQuerySchema,
 	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
+	meterListQuerySchema,
+	meterUsageQuerySchema,
 	paymentIntentListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
 	transactionListQuerySchema,
+	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
@@ -68,7 +74,11 @@ import type {
 	InvoiceList,
 	InvoiceListQueryInput,
 	InvoiceSummary,
+	MeterDetail,
 	MeterList,
+	MeterListQueryInput,
+	MeterSummary,
+	MeterUsage,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -91,6 +101,9 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	UsageEventList,
+	UsageEventListQueryInput,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -117,6 +130,7 @@ import {
 	readCustomers,
 	readEventDetail,
 	readEvents,
+	readMeterDetail,
 	readMeters,
 	readPaymentIntentDetail,
 	readPaymentIntents,
@@ -129,12 +143,14 @@ import {
 	readSubscriptionSummary,
 	readTransactionDetail,
 	readTransactions,
+	readUsageCustomer,
+	readUsageEvents,
 	readWebhookDeliveries,
 	readWebhookDeliveryDetail,
 	readWebhookEndpointDetail,
 	readWebhookEndpoints,
 } from "./read";
-import type { DomainContext } from "./read";
+import type { DomainContext, UsageCustomer } from "./read";
 import {
 	archivePrice,
 	cancelSubscription,
@@ -143,8 +159,10 @@ import {
 	createCustomer,
 	createInvoice,
 	createInvoiceLine,
+	createMeter,
 	createPrice,
 	createProduct,
+	createUsageEvent,
 	deleteDiscount,
 	deleteInvoiceLine,
 	keepSubscription,
@@ -154,12 +172,14 @@ import {
 	expireCheckoutSession,
 	invalidInput,
 	markInvoiceUncollectible,
+	meterUsage,
 	pauseSubscription,
 	resumeSubscription,
 	retryWebhookDelivery,
 	updateDiscount,
 	setProductActive,
 	updateCustomer,
+	updateMeter,
 	updatePrice,
 	updateProduct,
 	updateInvoice,
@@ -305,8 +325,10 @@ export type DomainLane = {
 	updatePrice(priceId: string, input: unknown): Promise<PriceSummary>;
 	/** Final: an archived price can never be reactivated. */
 	archivePrice(priceId: string): Promise<PriceArchived>;
-	/** Every active meter, unpaged, for the usage-based price form's picker. */
-	listMeters(): Promise<MeterList>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listMeters(query: MeterListQueryInput): Promise<MeterList>;
+	/** Rejects with `unknown_meter` when the id resolves to nothing. */
+	getMeter(meterId: string): Promise<MeterDetail>;
 	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listDiscounts(query: DiscountListQueryInput): Promise<DiscountList>;
 	/** Rejects with `unknown_discount` when the id resolves to nothing. */
@@ -389,6 +411,19 @@ export type DomainLane = {
 	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
 	/** OPEN → EXPIRED; `checkout_session_not_open` from any other status. */
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
+	/** Validates and defaults its own query, like {@link listCustomers}. */
+	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
+	/** A meter with no filter; its billing terms are fixed from here on. */
+	createMeter(input: unknown): Promise<MeterSummary>;
+	/** Name and active only. Rejects with `unknown_meter` for a missing id. */
+	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
+	/** One customer over one period, computed by the SDK per call. */
+	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
+	/**
+	 * Refuses `customer_has_no_external_id` before the SDK is called. The
+	 * input's idempotency key makes a replay answer the first event.
+	 */
+	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -525,6 +560,9 @@ export const createDomainLane = (input: {
 		sessionId: string,
 	): Promise<CheckoutSessionSummary> =>
 		run((ctx) => readCheckoutSessionSummary(ctx, sessionId, now()));
+
+	const usageCustomerOf = (customerId: string): Promise<UsageCustomer | null> =>
+		run((ctx) => readUsageCustomer(ctx, customerId));
 
 	return {
 		overview: async () => {
@@ -663,7 +701,16 @@ export const createDomainLane = (input: {
 			return updatePrice(api, priceId, payload, defaultPriceId);
 		},
 		archivePrice: async (priceId) => archivePrice(callables(), priceId),
-		listMeters: () => run((ctx) => readMeters(ctx)),
+		listMeters: (query) => {
+			const parsed = meterListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the meter query could not be parsed."),
+				);
+			}
+			return run((ctx) => readMeters(ctx, parsed.data));
+		},
+		getMeter: (meterId) => run((ctx) => readMeterDetail(ctx, meterId)),
 		listDiscounts: (query) => {
 			const parsed = discountListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -762,6 +809,34 @@ export const createDomainLane = (input: {
 			createCheckoutSession(callables(), payload, checkoutSessionSummaryOf),
 		expireCheckoutSession: async (sessionId) =>
 			expireCheckoutSession(callables(), sessionId, checkoutSessionSummaryOf),
+		listUsageEvents: (query) => {
+			const parsed = usageEventListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the usage event query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readUsageEvents(ctx, parsed.data));
+		},
+		createMeter: async (payload) => createMeter(callables(), payload),
+		updateMeter: async (meterId, payload) =>
+			updateMeter(callables(), meterId, payload),
+		getMeterUsage: async (meterId, query) => {
+			const api = callables();
+			const parsed = meterUsageQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				throw invalidQuery(
+					parsed.error,
+					"the usage query could not be parsed.",
+				);
+			}
+			return meterUsage(api, meterId, parsed.data);
+		},
+		createUsageEvent: async (payload) =>
+			createUsageEvent(callables(), payload, usageCustomerOf, now()),
 	};
 };
 
@@ -826,6 +901,9 @@ const PRICES_PATH = `${DOMAIN_LANE_BASE}/prices`;
 const PRICE_DETAIL_PATH = `${PRICES_PATH}/${ID_SEGMENT}`;
 const PRICE_ARCHIVE_PATH = `${PRICE_DETAIL_PATH}/archive`;
 const METERS_PATH = `${DOMAIN_LANE_BASE}/meters`;
+const METER_DETAIL_PATH = `${METERS_PATH}/${ID_SEGMENT}`;
+const METER_USAGE_PATH = `${METER_DETAIL_PATH}/usage`;
+const USAGE_EVENTS_PATH = `${DOMAIN_LANE_BASE}/usage-events`;
 const DISCOUNTS_PATH = `${DOMAIN_LANE_BASE}/discounts`;
 const DISCOUNT_DETAIL_PATH = `${DISCOUNTS_PATH}/${ID_SEGMENT}`;
 const INVOICES_PATH = `${DOMAIN_LANE_BASE}/invoices`;
@@ -1213,7 +1291,74 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "GET",
 		op: "meters.list",
 		path: METERS_PATH,
-		handle: () => answer(() => lane.listMeters()),
+		handle: (url) =>
+			listing(
+				decodeMeterListQuery,
+				url,
+				"the meter query could not be parsed.",
+				(query) => lane.listMeters(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "meters.get",
+		path: METER_DETAIL_PATH,
+		handle: (url) => byId(METERS_PATH, url, "meter", (id) => lane.getMeter(id)),
+	},
+	{
+		method: "POST",
+		op: "meters.create",
+		path: METERS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /meters` answers.
+		handle: (_url, body) => answer(() => lane.createMeter(body), 201),
+	},
+	{
+		method: "POST",
+		op: "meters.update",
+		path: METER_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(METERS_PATH, url, "meter", (id) => lane.updateMeter(id, body)),
+	},
+	{
+		method: "GET",
+		op: "meters.usage",
+		path: METER_USAGE_PATH,
+		handle: (url) => {
+			const parsed = decodeMeterUsageQuery(url.searchParams);
+			if (!parsed.success) {
+				return Promise.resolve(
+					failure(
+						invalidQuery(parsed.error, "the usage query could not be parsed."),
+					),
+				);
+			}
+			return byId(
+				METERS_PATH,
+				url,
+				"meter",
+				(id) => lane.getMeterUsage(id, parsed.data),
+				"usage",
+			);
+		},
+	},
+	{
+		method: "GET",
+		op: "usage_events.list",
+		path: USAGE_EVENTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeUsageEventListQuery,
+				url,
+				"the usage event query could not be parsed.",
+				(query) => lane.listUsageEvents(query),
+			),
+	},
+	{
+		method: "POST",
+		op: "usage_events.create",
+		path: USAGE_EVENTS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /meter_events` answers.
+		handle: (_url, body) => answer(() => lane.createUsageEvent(body), 201),
 	},
 	{
 		method: "GET",

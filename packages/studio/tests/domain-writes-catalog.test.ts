@@ -210,6 +210,8 @@ const recorder = (answer: DomainWriteCallable) => {
 			resume: refuse,
 		},
 		checkout: { sessions: { create: refuse, expire: refuse } },
+		meters: { create: refuse, update: refuse, usage: refuse },
+		meterEvents: { create: refuse },
 	};
 	return { api, calls };
 };
@@ -275,6 +277,8 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			resume: refuse,
 		},
 		checkout: { sessions: { create: refuse, expire: refuse } },
+		meters: { create: refuse, update: refuse, usage: refuse },
+		meterEvents: { create: refuse },
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
@@ -323,6 +327,8 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 			resume: refuse,
 		},
 		checkout: { sessions: { create: refuse, expire: refuse } },
+		meters: { create: refuse, update: refuse, usage: refuse },
+		meterEvents: { create: refuse },
 	};
 	return { api, calls };
 };
