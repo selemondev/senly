@@ -34,4 +34,12 @@ describe("pageTitle", () => {
 			"whd_9c1d…6c7d · Webhook deliveries · Senly Studio",
 		);
 	});
+
+	it("names the Usage tabs by their own pages", () => {
+		expect(pageTitle("/meters")).toBe("Usage · Senly Studio");
+		expect(pageTitle("/meters/mtr_400d0000-0000-4000-8000-000000c65d40")).toBe(
+			"mtr_400d…5d40 · Usage · Senly Studio",
+		);
+		expect(pageTitle("/usage-events")).toBe("Usage events · Senly Studio");
+	});
 });

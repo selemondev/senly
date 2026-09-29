@@ -224,20 +224,14 @@ const countFrom = (text: string, message: string): Parsed<number> => {
 const LOCAL_DATE_TIME =
 	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/u;
 
-/**
- * A `datetime-local` value as the unix seconds the SDK stores. A date-time
- * with no offset parses as local time, which is what the reader chose. The
- * shape is checked first because `Date.parse` accepts far more than the input
- * produces, and a round trip catches a day the calendar does not have.
- */
+/** A `datetime-local` value as the unix seconds the SDK stores. */
 const unixFrom = (text: string): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
-	const ms = LOCAL_DATE_TIME.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
-	if (Number.isNaN(ms) || !sameCalendarDay(trimmed, ms)) {
-		return { state: "invalid", message: DATE_FORMAT };
-	}
-	return { state: "ok", value: Math.floor(ms / 1000) };
+	const ms = localDateTimeMs(trimmed);
+	return ms === null
+		? { state: "invalid", message: DATE_FORMAT }
+		: { state: "ok", value: Math.floor(ms / 1000) };
 };
 
 const pad = (part: number): string => String(part).padStart(2, "0");
@@ -249,6 +243,17 @@ const sameCalendarDay = (text: string, ms: number): boolean => {
 		text.slice(0, 10) ===
 		`${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 	);
+};
+
+/**
+ * A `datetime-local` value as epoch milliseconds, or null. A date-time with
+ * no offset parses as local time, which is what the reader chose. The shape
+ * is checked first because `Date.parse` accepts far more than the input
+ * produces, and a round trip catches a day the calendar does not have.
+ */
+export const localDateTimeMs = (text: string): number | null => {
+	const ms = LOCAL_DATE_TIME.test(text) ? Date.parse(text) : Number.NaN;
+	return Number.isNaN(ms) || !sameCalendarDay(text, ms) ? null : ms;
 };
 
 const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
