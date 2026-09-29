@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
-import { customerSelectLabel } from "../src/components/catalog-pickers";
+import {
+	customerSelectLabel,
+	usageCustomerOption,
+} from "../src/components/catalog-pickers";
 
 const ID = "cus_40010000-0014-4000-8000-0000000f4254";
 
@@ -57,5 +60,29 @@ describe("customerSelectLabel", () => {
 				pending: false,
 			}),
 		).toBe(ID);
+	});
+});
+
+describe("usageCustomerOption", () => {
+	it("offers a customer with an external id and holds back one without", () => {
+		const named = {
+			firstName: "Amina",
+			lastName: "Achieng",
+			email: "amina@acme.test",
+		};
+		expect(
+			usageCustomerOption(customer({ ...named, externalId: "usr_42" })),
+		).toEqual({
+			id: ID,
+			label: "Amina Achieng",
+			hint: "amina@acme.test",
+			disabled: false,
+		});
+		expect(usageCustomerOption(customer(named))).toEqual({
+			id: ID,
+			label: "Amina Achieng",
+			hint: "Needs an external ID",
+			disabled: true,
+		});
 	});
 });
