@@ -142,7 +142,7 @@ describe("meter routes", () => {
 			},
 		]);
 	});
-	test("forwards usage period as Date values", async () => {
+	test("forwards a query-string usage period as Date values", async () => {
 		let args: unknown[] = [];
 		const ctx = context({
 			findMeterById: async () => meter as never,
@@ -157,9 +157,9 @@ describe("meter routes", () => {
 			params: { id: meterId },
 			query: {
 				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-				period_start: start,
-				period_end: end,
-			},
+				period_start: "2026-01-01T00:00:00Z",
+				period_end: "2026-02-01T00:00:00Z",
+			} as never,
 			context: ctx,
 			asResponse: true,
 		});
