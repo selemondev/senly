@@ -54,6 +54,7 @@ import type {
 	InvoiceSummary,
 	InvoiceUpdateInput,
 	MeterList,
+	MeterListQueryInput,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -240,7 +241,12 @@ export const studioQueryKeys = {
 			"price",
 			id,
 		],
-		meters: (clientId: string): unknown[] => ["domain", clientId, "meters"],
+		meters: (clientId: string, query: MeterListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"meters",
+			query,
+		],
 		discounts: (clientId: string, query: DiscountListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -767,10 +773,12 @@ export const usePrice = (
 
 export const useMeterList = (
 	client: DomainClient,
+	query: MeterListQueryInput,
 ): UseQueryResult<MeterList, Error> =>
 	useQuery({
-		queryKey: studioQueryKeys.domain.meters(client.id),
-		queryFn: ({ signal }) => client.listMeters(signal),
+		queryKey: studioQueryKeys.domain.meters(client.id, query),
+		queryFn: ({ signal }) => client.listMeters(query, signal),
+		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});

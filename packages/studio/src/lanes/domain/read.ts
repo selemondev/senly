@@ -402,14 +402,18 @@ type SdkPriceTier = {
 	flat_amount: number;
 };
 
-/** A meter as the SDK returns it. */
+/** A meter as the SDK returns it. Timestamps are unix seconds. */
 export type SdkMeter = {
 	id: string;
 	name: string;
 	slug: string;
 	event_name: string;
+	filter: unknown;
 	aggregation: string;
+	aggregation_property: string | null;
 	active: boolean;
+	created_at: number;
+	updated_at: number | null;
 };
 
 /**
@@ -1081,6 +1085,9 @@ export const toMeterSummary = (meter: SdkMeter): MeterSummary => ({
 	slug: meter.slug,
 	eventName: meter.event_name,
 	aggregation: meter.aggregation,
+	aggregationProperty: meter.aggregation_property,
+	active: meter.active,
+	createdAt: isoFromUnix(meter.created_at),
 });
 
 /**
@@ -2381,7 +2388,7 @@ export const readMeters = async (ctx: DomainContext): Promise<MeterList> => {
 		undefined,
 		{ active: true },
 	);
-	return { data: page.data.map(toMeterSummary) };
+	return { data: page.data.map(toMeterSummary), hasMore: page.has_more };
 };
 
 /** The SDK's discount prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
