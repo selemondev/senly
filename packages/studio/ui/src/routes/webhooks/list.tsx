@@ -234,7 +234,9 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 												className="domain-cell--muted"
 												title={endpoint.description ?? undefined}
 											>
-												{orDash(endpoint.description)}
+												<span className="domain-cell__clip">
+													{orDash(endpoint.description)}
+												</span>
 											</TableCell>
 											<TableCell>
 												<Badge variant="secondary">{endpoint.eventShape}</Badge>

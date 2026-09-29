@@ -27,16 +27,15 @@ export type BilledPrice = {
 	intervalCount: number | null;
 };
 
-/**
- * "KES 1,500.00 · Every month". A tiered price carries no unit amount, so it
- * is named rather than priced; a price that does not recur has no cadence.
- */
-export const formatBilledPrice = (price: BilledPrice): string => {
-	const amount =
-		price.unitAmount === null
-			? "Tiered"
-			: formatMoney(price.unitAmount, price.currency);
-	if (price.interval === null) return amount;
+/** A tiered price carries no unit amount, so it is named rather than priced. */
+export const formatBilledAmount = (price: BilledPrice): string =>
+	price.unitAmount === null
+		? "Tiered"
+		: formatMoney(price.unitAmount, price.currency);
+
+/** "Every month", "Every 3 months"; `null` for a price that does not recur. */
+export const formatBilledCadence = (price: BilledPrice): string | null => {
+	if (price.interval === null) return null;
 	// The lane passes the SDK's interval through as a string; one it does not
 	// name yet still reads, lowercased.
 	const raw = price.interval.toLowerCase();
@@ -45,7 +44,5 @@ export const formatBilledPrice = (price: BilledPrice): string => {
 		raw,
 	];
 	const count = price.intervalCount ?? 1;
-	return count === 1
-		? `${amount} · Every ${one}`
-		: `${amount} · Every ${count} ${many}`;
+	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
