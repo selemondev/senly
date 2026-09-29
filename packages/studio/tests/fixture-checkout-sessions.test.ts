@@ -128,6 +128,17 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		expect(rows).toEqual([{ wrong: 0 }]);
 	});
 
+	// The SDK lists sessions by id, descending, so newest-first needs ids that
+	// rise with created_at.
+	it("gives sessions ids in creation order", async () => {
+		const { rows } = await kit.pool.query<{ ordered: boolean | null }>(
+			`select bool_and(coalesce(prev_created <= created_at, true)) as ordered
+			   from (select created_at, lag(created_at) over (order by id) as prev_created
+			           from checkout_sessions) t`,
+		);
+		expect(rows).toEqual([{ ordered: true }]);
+	});
+
 	it("moves the line-item sequence past the seeded ids", async () => {
 		const { rows } = await kit.pool.query<{ past: boolean | null }>(
 			`select nextval(pg_get_serial_sequence('checkout_session_line_items', 'id'))
