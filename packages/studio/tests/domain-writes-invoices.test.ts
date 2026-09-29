@@ -320,8 +320,6 @@ describe("invoice writes without an instance", () => {
 			unit_amount: 5_000,
 		});
 
-		// `$api` validates the body but hands the route the raw one, so the
-		// schema's default only reaches the SDK if the lane sends it.
 		expect(calls[0]?.context.body).toMatchObject({ quantity: 1 });
 	});
 
