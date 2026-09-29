@@ -49,7 +49,7 @@ const ready: UsageEventFormValues = {
 
 describe("validateUsageEventCreate", () => {
 	it("sends numbers as numbers, text as text, and no timestamp when the box is empty", () => {
-		expect(validateUsageEventCreate(ready, "key-1")).toEqual({
+		expect(validateUsageEventCreate(ready, "key-1", METERS)).toEqual({
 			state: "ready",
 			input: {
 				customerId: CUSTOMER,
@@ -65,6 +65,7 @@ describe("validateUsageEventCreate", () => {
 			validateUsageEventCreate(
 				{ ...ready, timestamp: "2026-09-15T10:30" },
 				"k",
+				METERS,
 			),
 		).toMatchObject({
 			state: "ready",
@@ -87,6 +88,7 @@ describe("validateUsageEventCreate", () => {
 					],
 				},
 				"k",
+				METERS,
 			),
 		).toEqual({
 			state: "invalid",
@@ -100,6 +102,57 @@ describe("validateUsageEventCreate", () => {
 				},
 				timestamp: "Enter a date and time, or leave it empty to record it now",
 			},
+		});
+	});
+
+	it("takes only a whole number, 0 or more, for the property the meter counts", () => {
+		const counted = (value: string) =>
+			validateUsageEventCreate(
+				{ ...ready, properties: [{ id: "0", key: "quantity", value }] },
+				"k",
+				METERS,
+			);
+		for (const value of ["1.5", "-1", "ten"]) {
+			expect(counted(value)).toEqual({
+				state: "invalid",
+				errors: { propertyValues: { "0": "Enter a whole number, 0 or more" } },
+			});
+		}
+		expect(counted(" 0 ")).toMatchObject({
+			state: "ready",
+			input: { properties: { quantity: 0 } },
+		});
+	});
+
+	it("asks for the counted property when its row is gone", () => {
+		expect(
+			validateUsageEventCreate(
+				{ ...ready, properties: [{ id: "1", key: "region", value: "eu" }] },
+				"k",
+				METERS,
+			),
+		).toEqual({
+			state: "invalid",
+			errors: {
+				countedProperty: "Add a quantity value — this meter counts it",
+			},
+		});
+	});
+
+	it("leaves a count meter's properties free", () => {
+		expect(
+			validateUsageEventCreate(
+				{
+					...ready,
+					eventName: "seat.sync",
+					properties: [{ id: "0", key: "quantity", value: "1.5" }],
+				},
+				"k",
+				METERS,
+			),
+		).toMatchObject({
+			state: "ready",
+			input: { properties: { quantity: 1.5 } },
 		});
 	});
 });
