@@ -352,4 +352,76 @@ note once.
 
 ### D. Pages
 
-Not started.
+Branch `feat/studio-usage-pages`, with the lane merged in. Shipped in
+`packages/studio/ui`:
+
+- the meters list and detail, with Rename, Retire and Reactivate;
+- the "New meter" sheet;
+- the usage events list and the "Record usage event" sheet;
+- per-customer usage for a chosen period on the meter detail.
+
+The nav's Usage entry is live on G then U. These are the deviations, the
+code winning over the design:
+
+- **Two routes under one nav row.** The Meters and Events tabs are the
+  separate routes `/meters` and `/usage-events`, so a filtered link to either
+  survives a reload. A tab switch replaces the history entry rather than
+  pushing one.
+  - `NavItem` gains `alsoOwns`, so the Usage row stays lit on
+    `/usage-events`.
+  - The tab title still names the page actually open: "Usage events · Senly
+    Studio" on the Events tab, "Usage" on the Meters tab.
+- **The Customer cell is the events list's row link.** A usage event has no
+  page, so the row takes no click. J, K and Enter step through the customer
+  links. A row whose customer is gone shows "—" and is skipped.
+- **An empty timestamp records at submit.** The sheet's Timestamp starts
+  empty ("Leave empty to record it now."), and the lane stamps the event when
+  it is sent, not when the sheet opened.
+- **Property values become numbers when they look like one,** so a SUM meter
+  adds them. Picking an event name prefills its meter's property as `1`; a
+  row the reader edited is kept when the event name changes. The sheet mints
+  its idempotency key on open and again on every edit, as checkout's does.
+- **Only customers with an external ID are offered.** `CustomerSelect` takes
+  `requireExternalId`. The other customers stay in the list, disabled, with
+  the hint "Needs an external ID".
+- **The price detail's Meter field opens the meter page** instead of the
+  explorer row.
+- **The price form's meter picker copy** is "No active meters yet. Create one
+  under Usage, then come back." The picker and the record sheet read the same
+  `{ active: true, limit: 100 }` page.
+- **Usage figures sit only beside the dates they were read for.** With no
+  customer picked, the card asks for one. With a From or To that is not a day,
+  or a To before From, it shows the field error and "Fix the dates above to
+  see this customer's usage." and sends no request. The To day is included:
+  the query's `end` is the day after To, because the SDK reads `[start, end)`.
+- **Rename and Retire/Reactivate return focus to the heading** when the
+  element that opened them is gone or is the page body, as after E or the
+  palette. Retire and Reactivate have a button and a palette entry but no
+  key.
+
+Browser-pass fixes (the fixture, driving the running Studio):
+
+- **The events list's date filters could not be typed.** A date box reports a
+  half-typed year as `0002`, `0020`, `0202`, and each of those is a valid day.
+  So each keystroke wrote the URL, and the URL's later echo reset the year.
+  The box now holds what is typed and sends only a four-digit year or an
+  empty box. It still follows the URL when the URL changes from outside:
+  Clear filters, Back and Forward.
+- **An invalid period showed the previous figures,** including another
+  customer's once the customer changed. It now shows the fix-the-dates
+  message instead.
+- **Rename opened with E left focus on the page body.** It now lands on the
+  heading.
+
+Tests: `meters-search`, `usage-events-search`, `meter-write-form`,
+`usage-event-write-form`, `usage-page` (the client's usage and events
+paths), `usageCustomerOption` in `catalog-pickers`, the usage block in
+`router-phase3` and the Usage titles in `nav-title`.
+
+Deferred, all shared-component behaviour that predates these pages:
+
+- Escape on a closed customer or event-name combobox clears its value
+  instead of closing the sheet.
+- The customer search cannot match a full name.
+- Sheets whose fields are all single-line do not submit on Enter.
+- Two customers with the same name look the same once one is picked.
