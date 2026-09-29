@@ -49,11 +49,22 @@ import type { EventsSearch } from "./search";
 const route = getRouteApi("/events/");
 
 const SKELETON_ROWS = 8;
+
+const COUNT = new Intl.NumberFormat();
+
 /**
  * The counters count attempts, not delivery rows: one delivery retried five
  * times is five attempts.
  */
-const HEADERS = ["Event", "Type", "Object", "Attempts", "Created"];
+const HEADERS = [
+	"Event",
+	"Type",
+	"Object type",
+	"Object ID",
+	"Succeeded",
+	"Failed",
+	"Created",
+];
 
 /** The object ref a runtime frame carries, read defensively from its payload. */
 const objectRefOf = (
@@ -73,26 +84,26 @@ const frameTime = (timestamp: number): string =>
 	new Date(timestamp).toLocaleTimeString();
 
 /**
- * The object cell's body: the type, then the id shortened for a dense row
- * (whole in the title). A payment intent's id is its public `pi_…` handle and
- * a real link to its page; every other object stays plain text.
+ * An object id shortened for a dense row (whole in the title). A payment
+ * intent's id is its public `pi_…` handle and a real link to its page; every
+ * other object stays plain text.
  */
-const ObjectRef = ({
+const ObjectIdRef = ({
 	objectType,
 	objectId,
 }: {
 	objectType: string | null;
 	objectId: string | null;
 }): ReactElement => {
-	if (objectType === null || objectId === null) return <>—</>;
-	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
+	if (objectId === null) return <>—</>;
+	const intentId =
+		objectType === null
+			? null
+			: paymentIntentIdOfObjectRef(objectType, objectId);
 	if (intentId === null) {
 		return (
-			<span className="events-object" title={`${objectType} ${objectId}`}>
-				{objectType}{" "}
-				<span className="events-object__id" translate="no">
-					{shortId(objectId)}
-				</span>
+			<span className="events-object__id" title={objectId} translate="no">
+				{shortId(objectId)}
 			</span>
 		);
 	}
@@ -108,6 +119,27 @@ const ObjectRef = ({
 				{shortId(intentId)}
 			</span>
 		</Link>
+	);
+};
+
+/** The live-tail object ref: the type, then the id; a payment intent is its link. */
+const ObjectRef = ({
+	objectType,
+	objectId,
+}: {
+	objectType: string | null;
+	objectId: string | null;
+}): ReactElement => {
+	if (objectType === null || objectId === null) return <>—</>;
+	if (paymentIntentIdOfObjectRef(objectType, objectId) !== null)
+		return <ObjectIdRef objectType={objectType} objectId={objectId} />;
+	return (
+		<span className="events-object" title={`${objectType} ${objectId}`}>
+			{objectType}{" "}
+			<span className="events-object__id" translate="no">
+				{shortId(objectId)}
+			</span>
+		</span>
 	);
 };
 
@@ -361,7 +393,7 @@ export const EventsListPage = (): ReactElement => {
 										<TableHead
 											key={header}
 											className={
-												header === "Attempts"
+												header === "Succeeded" || header === "Failed"
 													? "domain-cell--amount"
 													: undefined
 											}
@@ -441,27 +473,28 @@ export const EventsListPage = (): ReactElement => {
 												{event.type}
 											</TableCell>
 											<TableCell className="domain-cell--muted events-rows__object">
-												<ObjectRef
+												{event.objectType ?? "—"}
+											</TableCell>
+											<TableCell className="domain-cell--muted events-rows__object">
+												<ObjectIdRef
 													objectType={event.objectType}
 													objectId={event.objectId}
 												/>
 											</TableCell>
-											<TableCell
-												className="domain-cell--amount events-rows__deliveries"
-												title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-											>
-												<span>{event.successfulDeliveries}</span>
-												{" / "}
+											<TableCell className="domain-cell--amount events-rows__deliveries">
+												{COUNT.format(event.successfulDeliveries)}
+											</TableCell>
+											<TableCell className="domain-cell--amount events-rows__deliveries">
 												{event.failedDeliveries > 0 ? (
 													<Badge
 														variant="secondary"
 														className="domain-status"
 														data-tone="negative"
 													>
-														{event.failedDeliveries}
+														{COUNT.format(event.failedDeliveries)}
 													</Badge>
 												) : (
-													<span>{event.failedDeliveries}</span>
+													COUNT.format(event.failedDeliveries)
 												)}
 											</TableCell>
 											<TableCell
