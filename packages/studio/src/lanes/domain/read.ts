@@ -19,6 +19,7 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
+	meterIdSchema,
 	subscriptionIdSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
@@ -69,7 +70,9 @@ import type {
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
+	MeterDetail,
 	MeterList,
+	MeterListQuery,
 	MeterSummary,
 	PaymentIntentDetail,
 	PaymentIntentList,
@@ -100,6 +103,9 @@ import type {
 	TransactionList,
 	TransactionListQuery,
 	TransactionSummary,
+	UsageEventList,
+	UsageEventListQuery,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -216,6 +222,29 @@ export type CheckoutPrice = {
 	unitAmount: number;
 	currency: string;
 };
+
+/** A usage event as the SDK returns it. Timestamps are unix seconds. */
+export type SdkUsageEvent = {
+	id: string;
+	external_customer_id: string;
+	customer_id: string | null;
+	event_name: string;
+	properties: Record<string, unknown>;
+	idempotency_key: string;
+	timestamp: number;
+	created_at: number;
+};
+
+/** The filters the SDK's `listUsageEvents` accepts; ids are public ids. */
+export type UsageEventFilter = {
+	customer_id?: string;
+	event_name?: string;
+	timestamp_gte?: Date;
+	timestamp_lte?: Date;
+};
+
+/** What recording a usage event needs from its customer. */
+export type UsageCustomer = { name: string | null; externalId: string | null };
 
 /** A subscription seat as the SDK returns it. Timestamps are unix seconds. */
 type SdkSeat = {
@@ -771,7 +800,7 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: { active?: boolean },
+			where?: { active?: boolean; event_name?: string },
 		): Promise<SdkList<SdkMeter>>;
 		findMeterById(meterId: string): Promise<SdkMeter | null>;
 		findCustomersByIds(customerIds: string[]): Promise<SdkCustomer[]>;
@@ -812,6 +841,12 @@ export type DomainContext = {
 			startingAfter?: number,
 			endingBefore?: number,
 		): Promise<SdkList<SdkCheckoutSessionLineItem>>;
+		listUsageEvents(
+			limit?: number,
+			startingAfter?: string,
+			endingBefore?: string,
+			where?: UsageEventFilter,
+		): Promise<SdkList<SdkUsageEvent>>;
 	};
 };
 
@@ -1968,13 +2003,6 @@ const ARCHIVED_PRICE: DomainWhere = {
 };
 
 /**
- * How many meters the picker reads. `listMeters` pages, the picker does
- * not, and an instance runs a handful of meters: the SDK's own page ceiling
- * is more than any picker will be asked to show.
- */
-const METER_PICKER_LIMIT = 100;
-
-/**
  * A `Date` column to unix seconds, truncated as the SDK truncates its own
  * payloads: one fact must not carry a different timestamp depending on
  * which path read it.
@@ -2380,13 +2408,20 @@ export const readPriceDetail = async (
 	};
 };
 
-/** Every active meter, for the usage-based price form's picker. */
-export const readMeters = async (ctx: DomainContext): Promise<MeterList> => {
+/** One page of meters, filtered and cursor-walked by the SDK. */
+export const readMeters = async (
+	ctx: DomainContext,
+	query: MeterListQuery,
+): Promise<MeterList> => {
+	const where: { active?: boolean; event_name?: string } = {};
+	if (query.active !== undefined) where.active = query.active;
+	if (query.eventName !== undefined) where.event_name = query.eventName;
+
 	const page = await ctx.internalAdapter.listMeters(
-		METER_PICKER_LIMIT,
-		undefined,
-		undefined,
-		{ active: true },
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
 	);
 	return { data: page.data.map(toMeterSummary), hasMore: page.has_more };
 };
@@ -3251,4 +3286,162 @@ export const readCheckoutSessionDetail = async (
 		paymentIntent: intent === null ? null : toPaymentIntentSummary(intent),
 		timeline: events.data.map(toEventSummary),
 	};
+};
+
+/**
+ * JSON that is neither a string nor a number becomes its JSON text, so each
+ * property is one value in one cell and nothing is dropped.
+ */
+const propertyValue = (value: unknown): string | number =>
+	typeof value === "string" || typeof value === "number"
+		? value
+		: JSON.stringify(value);
+
+export const toUsageEventSummary = (
+	event: SdkUsageEvent,
+	customerName: string | null,
+): UsageEventSummary => ({
+	id: event.id,
+	customerId: event.customer_id,
+	customerName,
+	externalCustomerId: event.external_customer_id,
+	eventName: event.event_name,
+	properties: Object.fromEntries(
+		Object.entries(event.properties).map(([key, value]) => [
+			key,
+			propertyValue(value),
+		]),
+	),
+	timestamp: isoFromUnix(event.timestamp),
+	createdAt: isoFromUnix(event.created_at),
+});
+
+/** Events as rows, their customers named with one read a page. */
+const toUsageEventSummaries = async (
+	ctx: DomainContext,
+	events: SdkUsageEvent[],
+): Promise<UsageEventSummary[]> => {
+	const names = await readCustomerNames(
+		ctx,
+		events.flatMap((event) =>
+			event.customer_id === null ? [] : [event.customer_id],
+		),
+	);
+	return events.map((event) =>
+		toUsageEventSummary(
+			event,
+			event.customer_id === null
+				? null
+				: (names.get(event.customer_id) ?? null),
+		),
+	);
+};
+
+/** One page of usage events, newest event time first, filtered by the SDK. */
+export const readUsageEvents = async (
+	ctx: DomainContext,
+	query: UsageEventListQuery,
+): Promise<UsageEventList> => {
+	const where: UsageEventFilter = {};
+	if (query.customer !== undefined) where.customer_id = query.customer;
+	if (query.eventName !== undefined) where.event_name = query.eventName;
+	if (query.from !== undefined) where.timestamp_gte = new Date(query.from);
+	if (query.to !== undefined) where.timestamp_lte = new Date(query.to);
+
+	const page = await ctx.internalAdapter.listUsageEvents(
+		query.limit,
+		query.startingAfter,
+		query.endingBefore,
+		where,
+	);
+	return {
+		data: await toUsageEventSummaries(ctx, page.data),
+		hasMore: page.has_more,
+	};
+};
+
+/**
+ * The meter `meterId` names. A malformed id is refused here, as
+ * {@link findSubscription} does.
+ */
+const findMeter = async (
+	ctx: DomainContext,
+	meterId: string,
+): Promise<SdkMeter> => {
+	if (!meterIdSchema.safeParse(meterId).success) {
+		throw new StudioDomainError(
+			"unknown_meter",
+			`"${meterId}" is not a meter id.`,
+		);
+	}
+	const meter = await ctx.internalAdapter.findMeterById(
+		meterId.slice(METER_ID_PREFIX.length),
+	);
+	if (meter === null) {
+		throw new StudioDomainError(
+			"unknown_meter",
+			`no meter "${meterId}" on this instance.`,
+		);
+	}
+	return meter;
+};
+
+/**
+ * One meter with the prices that bill it and its newest events. No adapter
+ * finder reads prices by meter, so they come from the rows, archived ones
+ * included: a retired price still billed through this meter once.
+ */
+export const readMeterDetail = async (
+	ctx: DomainContext,
+	meterId: string,
+): Promise<MeterDetail> => {
+	const meter = await findMeter(ctx, meterId);
+	const [priceRows, events] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "prices",
+			where: [
+				{ field: "meter_id", value: meterId.slice(METER_ID_PREFIX.length) },
+			],
+			limit: DOMAIN_LIST_LIMIT_MAX,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+		ctx.internalAdapter.listUsageEvents(
+			DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			{ event_name: meter.event_name },
+		),
+	]);
+	// SAFETY: `prices` columns as the Senly schema declares them; the
+	// narrowing only re-attaches what the generated row types erase (see
+	// {@link PriceRow}).
+	const prices = (priceRows as PriceRow[]).map(priceFromRow);
+	const [priceList, recentEvents] = await Promise.all([
+		toPriceListRows(ctx, prices),
+		toUsageEventSummaries(ctx, events.data),
+	]);
+	return {
+		meter: toMeterSummary(meter),
+		filter: meter.filter ?? null,
+		updatedAt: isoOrNull(meter.updated_at),
+		prices: priceList,
+		recentEvents,
+	};
+};
+
+/**
+ * The customer a usage event is recorded for, or null when no live customer
+ * has that id. A malformed id is no customer either.
+ */
+export const readUsageCustomer = async (
+	ctx: DomainContext,
+	customerId: string,
+): Promise<UsageCustomer | null> => {
+	if (!customerIdSchema.safeParse(customerId).success) return null;
+	const customer = await ctx.internalAdapter.findCustomerById(
+		customerId.slice(CUSTOMER_ID_PREFIX.length),
+	);
+	return customer === null
+		? null
+		: { name: customerDisplayName(customer), externalId: customer.external_id };
 };
