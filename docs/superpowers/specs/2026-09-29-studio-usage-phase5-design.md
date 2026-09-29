@@ -61,8 +61,9 @@ fix and passes after.
    `meterListSchema` uses `z.coerce.boolean()`, so any non-empty value
    passes: `active=yes` lists active meters and `active=abc` reaches the
    database and answers 500. It accepts `"true"`/`"false"` (and booleans)
-   only; anything else is a 400. The same
-   coercion in `benefit.schema.ts` is left for the benefits phase.
+   only; anything else is a 400. The benefit list's `active` filter got the
+   same fix with the parsed-input change below, through the shared
+   `queryBooleanSchema` (`src/utils/query-boolean.ts`).
 
 **Fixed gap: handlers now receive the parsed input.** The versioned
 validation middleware (`packages/senly/src/api/index.ts`) used to validate
@@ -254,8 +255,8 @@ note once.
   the replay. Meters edited or reactivated later are not re-checked against
   stored events.
 - `meterListSchema.active` accepts `true`/`false` as booleans or query
-  strings and answers 400 `VALIDATION_ERROR` for anything else, through a
-  file-local `QueryBooleanSchema`. `benefit.schema.ts` still coerces.
+  strings and answers 400 `VALIDATION_ERROR` for anything else, through the
+  shared `queryBooleanSchema`, which `benefitListSchema.active` also uses.
 - The versioned validation middleware used to hand handlers the raw input,
   so schema defaults and coercions did not apply. That is fixed separately
   (see the fixed gap above); callers still pass `timestamp`, `properties`

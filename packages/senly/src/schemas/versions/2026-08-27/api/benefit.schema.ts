@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const MetadataSchema = metadataSchema;
 const BenefitIdSchema = publicIdSchema("ben");
@@ -216,7 +217,7 @@ export const benefitUpdateSchema = z
 export const benefitListSchema = z
 	.object({
 		type: BenefitTypeSchema.optional(),
-		active: z.coerce.boolean().optional(),
+		active: queryBooleanSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: BenefitIdSchema.optional(),
 		ending_before: BenefitIdSchema.optional(),
