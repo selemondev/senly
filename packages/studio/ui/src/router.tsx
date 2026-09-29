@@ -24,6 +24,9 @@ import { InvoicesListPage } from "./routes/invoices/list";
 import { invoicesSearchSchema } from "./routes/invoices/search";
 import { LogsPage } from "./routes/logs/index";
 import { logsSearchSchema } from "./routes/logs/view";
+import { MeterDetailPage } from "./routes/meters/detail";
+import { MetersListPage } from "./routes/meters/list";
+import { metersSearchSchema } from "./routes/meters/search";
 import { PaymentIntentDetailPage } from "./routes/payment-intents/detail";
 import { PaymentIntentsListPage } from "./routes/payment-intents/list";
 import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
@@ -39,6 +42,8 @@ import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { TransactionDetailPage } from "./routes/transactions/detail";
 import { TransactionsListPage } from "./routes/transactions/list";
 import { transactionsSearchSchema } from "./routes/transactions/search";
+import { UsageEventsListPage } from "./routes/usage-events/list";
+import { usageEventsSearchSchema } from "./routes/usage-events/search";
 import { WebhookDeliveryDetailPage } from "./routes/webhook-deliveries/detail";
 import { WebhookEndpointDetailPage } from "./routes/webhooks/detail";
 import { WebhooksListPage } from "./routes/webhooks/list";
@@ -230,6 +235,33 @@ const checkoutSessionDetailRoute = createRoute({
 	component: CheckoutSessionDetailPage,
 });
 
+const metersRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/meters",
+});
+
+const metersListRoute = createRoute({
+	getParentRoute: () => metersRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		metersSearchSchema.parse(input),
+	component: MetersListPage,
+});
+
+const meterDetailRoute = createRoute({
+	getParentRoute: () => metersRoute,
+	path: "$id",
+	component: MeterDetailPage,
+});
+
+const usageEventsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/usage-events",
+	validateSearch: (input: Record<string, unknown>) =>
+		usageEventsSearchSchema.parse(input),
+	component: UsageEventsListPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -350,6 +382,8 @@ const routeTree = rootRoute.addChildren([
 		checkoutSessionsListRoute,
 		checkoutSessionDetailRoute,
 	]),
+	metersRoute.addChildren([metersListRoute, meterDetailRoute]),
+	usageEventsRoute,
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,
 		paymentIntentDetailRoute,

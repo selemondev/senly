@@ -12,7 +12,7 @@ import {
 } from "@senly/ui/table";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Archive, ArrowLeft, Copy, ExternalLink, Pencil } from "lucide-react";
+import { Archive, ArrowLeft, Copy, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -39,7 +39,6 @@ import { IdChip } from "../customers/copy";
 import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
-import { encodeFilter, initialTableSearch } from "../database/search";
 import {
 	formatBilling,
 	formatPriceAmount,
@@ -385,26 +384,13 @@ export const PriceDetailPage = (): ReactElement => {
 								<span translate="no">{price.meterId}</span>
 							)
 						) : (
-							// Meters have no page; the explorer shows the row, filtered on
-							// the uuid the public id wraps.
 							<Link
-								to="/database/$table"
-								params={{ table: "meters" }}
-								search={{
-									...initialTableSearch("public"),
-									filter: [
-										encodeFilter({
-											column: "id",
-											operator: "eq",
-											value: meter.id.slice(meter.id.indexOf("_") + 1),
-										}),
-									],
-								}}
+								to="/meters/$id"
+								params={{ id: meter.id }}
 								className="domain-row-link"
-								title={`Open meters row for ${meter.id}`}
+								title={`Open ${meter.id}`}
 							>
 								{meter.name}
-								<ExternalLink size={11} aria-hidden="true" />
 							</Link>
 						)}
 					</Field>

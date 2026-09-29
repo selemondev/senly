@@ -1765,3 +1765,44 @@
 	align-items: center;
 	gap: 4px;
 }
+
+/* The usage card's customer and period: one row that wraps, controls at their own width. */
+.usage-period {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px 12px;
+}
+
+.usage-period > .senly-field {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.usage-period > .senly-field:first-child {
+	flex: 1 1 240px;
+}
+
+/* A date filter in the events toolbar keeps its label and date on one line. */
+.usage-date-filter {
+	flex: 0 0 auto;
+	width: auto;
+}
+
+/* Under the toolbar, so a message never moves the controls in it. */
+.usage-date-error {
+	margin: 0;
+	color: var(--senly-color-destructive-subtle-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+
+@media (max-width: 40rem) {
+	.usage-period > .senly-field {
+		flex: 1 1 100%;
+	}
+
+	.usage-date-filter {
+		flex: 1 1 10rem;
+	}
+}
