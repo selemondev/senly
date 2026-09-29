@@ -1,0 +1,244 @@
+# Studio Usage (Phase 5, part 4) — Design
+
+**Status:** Approved (2026-09-29)
+**Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § E Domain vs database operations, roadmap row 5)
+**Pattern:** `docs/superpowers/specs/2026-09-28-studio-checkout-phase5-design.md`
+
+## Goal
+
+Usage-based billing, read and exercised from Studio: a meters list and
+detail, a usage-events list, per-customer usage for a chosen period, and
+three writes — create a meter, rename or retire/reactivate it, and record a
+test usage event so the numbers can be checked live.
+
+Reads go through the booted instance's typed `internalAdapter`; writes and
+the usage computation go through `senly.$api.meters.*` and
+`senly.$api.meterEvents.*`, so validation and idempotency behave as they do
+for an API request.
+
+## Non-goals
+
+- **No meter credits, balances or consumptions.** The SDK has no API to read
+  them; they stay in the database explorer.
+- **No editing a meter's billing terms.** Event name, aggregation,
+  aggregation property and filter are locked after creation (ruling 1).
+- **No filter editing.** Meters are created without a filter from Studio;
+  an existing filter is shown read-only.
+- **No `usage_records`.** The invoice build never reads that older table, so
+  showing it beside usage events would mislead.
+- **No renewal invoice with a metered line in the fixture.**
+- **No meter timeline.** The SDK emits no `meter.*` events.
+- **audit_logs actor gap stays out of scope** (parent spec § two gaps).
+
+## Rulings
+
+1. **Only name and active are editable.** Changing a meter's event name,
+   aggregation, property or filter silently changes how every price on it
+   bills. To change billing, create a new meter and retire the old one — the
+   same archive-and-replace rule prices follow.
+2. **Retire and Reactivate are palette-only on the keyboard.** A button and a
+   ⌘K entry open a confirmation; no single key. Rename is `E`.
+3. **The UI owns the usage event's idempotency key.** It mints one when the
+   sheet opens and a new one on every form change, so a double submit records
+   one event.
+4. **Usage events target customers with an external id.** The SDK resolves an
+   event's customer by `external_id`; the record sheet only offers customers
+   that have one, and the lane refuses others before calling the SDK.
+5. **Per-customer usage is one customer and one period at a time.** The SDK
+   computes it in memory per call; Studio never fans out over every customer.
+
+## SDK change (`packages/senly`) — PR A
+
+Two fixes. Each gets a Docker-gated integration test that fails before the
+fix and passes after.
+
+1. **Usage event refusals are coded.** `createUsageEvent`
+   (`internal-adapter.ts` ~L7767) throws a plain `Error` for an unknown
+   `external_customer_id` and when no active meter accepts the event, so
+   `POST /meter_events` answers 500. They become `ApiError`s:
+   404 `CUSTOMER_NOT_FOUND` and 400 `NO_ACTIVE_METER`.
+2. **The meter list's `active` filter parses booleans.** `meterListSchema`
+   uses `z.coerce.boolean()`, so the query string `active=false` becomes
+   `true`. It parses `"true"`/`"false"` (and booleans) strictly; anything
+   else is a 400. The same bug in `benefit.schema.ts` is left for the
+   benefits phase.
+
+## Fixture data (`apps/studio-fixture`) — PR B
+
+- A `METERED` price on the existing "API calls" meter (SUM of `quantity`),
+  on an active product, within the price and meter check constraints.
+- Three subscriptions carrying a `subscription_items` row on that price, for
+  customers that have an `external_id`.
+- About 90 `usage_events` for those customers across the current and the
+  previous billing period, with fixed timestamps, `properties.quantity`, and
+  index-derived idempotency keys.
+- A second, inactive meter (COUNT) with no events, so the Inactive state
+  shows.
+- New tables join `SEEDED_TABLES`; the README counts update. A seed test
+  checks the counts, that every event's customer has an `external_id`, and
+  that every event's name matches an active meter.
+
+## Wire contract — PR C
+
+`packages/studio/src/lanes/domain/contract.ts` extends as checkout did.
+
+Ops: `meters.list`, `meters.get`, `meters.create`, `meters.update`,
+`meters.usage`, `usage_events.list`, `usage_events.create`.
+
+Routes under `/api/studio/domain`:
+
+- `GET /meters` — paged, filters `active` and `eventName`
+- `GET /meters/:id`
+- `POST /meters` (201)
+- `POST /meters/:id` — body `{ name?, active? }`, at least one field
+- `GET /meters/:id/usage?customer=&start=&end=`
+- `GET /usage-events` — paged, filters `customer`, `eventName`, `from`, `to`
+- `POST /usage-events` (201)
+
+SDK mapping:
+
+- list/get → `internalAdapter.listMeters` / `findMeterById`; the detail also
+  reads the prices whose `meter_id` is this meter and the last
+  `DETAIL_RELATED_LIMIT` usage events with this meter's event name.
+- create → `$api.meters.create` with `{ name, slug, event_name, aggregation,
+aggregation_property? }`.
+- update → `$api.meters.update` with `{ name?, active? }` only.
+- usage → `$api.meters.usage` with `{ customer_id, period_start,
+period_end }`.
+- events list → the adapter's usage-event list with the filters above.
+- event create → `$api.meterEvents.create` with `{ external_customer_id,
+event_name, properties, idempotency_key, timestamp }`, the external id read
+  from the chosen customer.
+
+The existing unpaged `meters.list` (the price form's meter picker) is
+replaced: the picker calls `GET /meters?active=true&limit=100` and reads the
+paged answer. No second list route survives.
+
+Shapes:
+
+- **`MeterSummary`**: `id`, `name`, `slug`, `eventName`, `aggregation`,
+  `aggregationProperty`, `active`, `createdAt`.
+- **`MeterDetail`**: `{ meter, filter, updatedAt, prices, recentEvents }`;
+  `prices` are `PriceSummary` rows, `recentEvents` are `UsageEventSummary`.
+- **`UsageEventSummary`**: `id`, `customerId`, `customerName`,
+  `externalCustomerId`, `eventName`, `properties`, `timestamp`, `createdAt`.
+- **`MeterUsage`**: `meterId`, `customerId`, `periodStart`, `periodEnd`,
+  `measured`, `credited`, `billable` (from `measured_usage`,
+  `available_credits`, `billable_usage`).
+- **Create meter body**: `{ name, slug, eventName, aggregation,
+aggregationProperty? }` — slug matches `^[a-z0-9]+(?:[_-][a-z0-9]+)*$`;
+  property required unless `COUNT`, absent for `COUNT`.
+- **Record event body**: `{ customerId, eventName, properties, timestamp?,
+idempotencyKey }`.
+- **Lists:** `{ data, hasMore }`, limit default 25, max 100, mutually
+  exclusive cursors, newest first. Units: timestamps become ISO strings.
+- **Writes:** journaled one line per rpc and refused in read-only mode.
+
+## Error handling
+
+New lane codes:
+
+| Code                          | HTTP | From                                                                                   |
+| ----------------------------- | ---- | -------------------------------------------------------------------------------------- |
+| `unknown_meter`               | 404  | `METER_NOT_FOUND`, malformed `mtr_` ids                                                |
+| `customer_has_no_external_id` | 400  | the lane, before calling the SDK, when the chosen customer has no `external_id`        |
+| `invalid_input` (existing)    | 400  | `CUSTOMER_NOT_FOUND`, `NO_ACTIVE_METER`, aggregation/property mismatch, duplicate slug |
+
+`lib/domain-errors.ts` gains an entry per new code; `DomainErrorPanel`'s
+back-link switch gains `/meters`.
+
+## Surfaces (`packages/studio/ui`) — PR D
+
+### Shell
+
+`shell/nav.ts`: Usage drops `phase: 5` for `to: "/meters"` and
+`goKey: "U"`. Both usage pages show a tab strip **Meters | Events**.
+
+### Meters list (`/meters`)
+
+Columns: Name, Slug, Event name, Aggregation, Property, Status, Created —
+one value per column. Filters: status (All / Active / Inactive) and event
+name, kept in self-healing search params. Keys: J, K, Enter; `N` opens New
+meter.
+
+### Meter detail (`/meters/:id`)
+
+- **Heading:** the meter name, `tabIndex={-1}`; focus lands on it after
+  Retire/Reactivate.
+- **Meter card:** Slug, Event name, Aggregation, Property, Filter (JSON or
+  "—"), Status, Created, Updated.
+- **Actions:** Rename (`E`, a sheet with the name), Retire / Reactivate (button
+  plus ⌘K "Retire meter…" / "Reactivate meter…", confirmation; no key).
+  Retire copy: "Retire this meter? It stops accepting new usage events.
+  You can reactivate it later." (Only what the SDK guarantees: inactive
+  meters refuse events.)
+- **Prices on this meter:** Price, Product, Model, Status.
+- **Usage for a customer:** customer select and a period (from/to dates,
+  default the current calendar month in UTC); shows Measured, Credited and
+  Billable. Empty until a customer is picked.
+- **Recent events:** the last 10; "View all" opens the Events tab filtered
+  to this meter's event name.
+
+### Events list (`/usage-events`)
+
+Columns: Event, Customer, External ID, Event name, Properties, Timestamp.
+Filters: customer, event name, from/to dates. Keys: J, K, Enter; `N` opens
+Record usage event.
+
+### Record usage event sheet
+
+Customer (only customers with an external ID are selectable; others read
+"Needs an external ID"), Event name (the active meters' event names),
+Properties (key/value rows, prefilled with the chosen meter's aggregation
+property, e.g. `quantity = 1`), Timestamp (default now). Submit "Record
+event"; toast "Usage event recorded"; the events list and any open usage
+figures refetch.
+
+### New meter sheet
+
+Name, Slug (derived from the name, editable), Event name, Aggregation
+(Count / Sum / Max / Last during period / Last ever), Property (required
+unless Count; hidden for Count). Submit "Create meter"; navigates to the new
+meter.
+
+## Testing strategy
+
+- **SDK (A):** one Docker-gated test per fix, failing before, passing after.
+- **Fixture (B):** the seed test above.
+- **Lane (C):** contract, mapping and route tests as checkout did; a live
+  smoke against the fixture creates a meter, records an event, reads usage,
+  retires the meter and checks each row with psql.
+- **Pages (D):** pure tests for the search schemas, slug derivation and the
+  aggregation/property rule. The UI is checked by driving the running Studio
+  (no new browser suite): bounding boxes at 360 and 1440, verbatim copy, both
+  themes, and the server-side row after every write.
+
+## Delivery
+
+One PR per unit to `dev`, merged in order:
+
+- **A. SDK fixes.**
+- **B. Fixture usage data.**
+- **C. Server lane.** Merges A and B before its write tests and smoke.
+- **D. Pages, nav.** Follows C's contract commit.
+
+Each PR fills its own As-built block; D updates the parent spec's roadmap
+note once.
+
+## As built
+
+### A. SDK
+
+Not started.
+
+### B. Fixture
+
+Not started.
+
+### C. Server lane
+
+Not started.
+
+### D. Pages
+
+Not started.
