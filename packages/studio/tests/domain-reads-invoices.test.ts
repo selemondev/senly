@@ -146,11 +146,9 @@ describe.skipIf(skip !== null)(
 				})) as Created;
 				return invoice(role).id;
 			};
-			// `$api` validates the body but hands the handler the raw one, so
-			// schema defaults such as `quantity: 1` never apply here.
 			const line = (invoiceId: string, body: Record<string, unknown>) =>
 				senly.$api.invoiceItems.create({
-					body: { invoice_id: invoiceId, quantity: 1, ...body },
+					body: { invoice_id: invoiceId, ...body },
 				});
 			const finalize = (id: string) =>
 				senly.$api.invoices.finalize({ params: { id }, body: {} });
