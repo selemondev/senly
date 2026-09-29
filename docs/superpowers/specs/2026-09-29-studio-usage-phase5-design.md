@@ -256,7 +256,29 @@ note once.
 
 ### B. Fixture
 
-Not started.
+- **Rows:** 2 meters, 16 prices, 13 subscription items, 90 usage events.
+  API calls (`api-calls`, SUM of `quantity`) is active; SMS sent
+  (`sms-sent`, COUNT) is retired and has no events or prices.
+- **Metered price:** Usage Credits, PER_UNIT at KES 0.50 per call, monthly,
+  on the API calls meter.
+- **Add-on:** the metered price is a second item on subscriptions 0, 3 and 6
+  (customers `crm_004000`, `crm_004003`, `crm_004006`), added 35 days before
+  the current period opens. Each subscription's plan item stays first.
+- **Usage:** 30 events per customer from the start of the previous period
+  to the seed clock. `$api.meters.usage` on API calls returns:
+
+  | Customer     | Previous period (UTC)   | Measured | Current period (UTC)    | Measured |
+  | ------------ | ----------------------- | -------- | ----------------------- | -------- |
+  | `crm_004000` | 2025-11-16 → 2025-12-16 | 1701     | 2025-12-16 → 2026-01-15 | 1494     |
+  | `crm_004003` | 2025-11-19 → 2025-12-19 | 2314     | 2025-12-19 → 2026-01-18 | 1031     |
+  | `crm_004006` | 2025-11-22 → 2025-12-22 | 1990     | 2025-12-22 → 2026-01-21 | 1145     |
+
+  Periods open and close at 09:00 UTC. Measured equals billable: no credits
+  are seeded.
+
+- **`Date` bounds:** `$api.meters.usage` needs `period_start` and
+  `period_end` as `Date` objects. ISO strings reach drizzle unparsed and
+  fail with `value.toISOString is not a function`.
 
 ### C. Server lane
 
