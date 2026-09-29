@@ -2,13 +2,35 @@
  * The meter and usage event writes.
  *
  * The pure half pins the lane's own edges: the exact body, path and query
- * each write sends, and what each refuses before any callable or read.
+ * each write sends, and what each refuses before any callable or read. The
+ * Docker half runs the app's real `$api` against PostgreSQL and Redis and
+ * checks the rows each write leaves behind.
  */
-import { describe, expect, it } from "vitest";
+import { createSenly } from "@senly/core";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import {
+	createTestRedis,
+	redisUnavailableReason,
+} from "@/test-support/redis-harness";
 
 import type { MeterSummary } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
-import type { UsageCustomer } from "../src/lanes/domain/read";
+import {
+	readMeterDetail,
+	readMeters,
+	readUsageCustomer,
+	readUsageEvents,
+} from "../src/lanes/domain/read";
+import type { DomainContext, UsageCustomer } from "../src/lanes/domain/read";
 import {
 	createMeter,
 	createUsageEvent,
@@ -381,3 +403,260 @@ describe("meter and usage event writes", () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+const writeSkip = integrationUnavailableReason() ?? redisUnavailableReason();
+
+describe.skipIf(writeSkip !== null)(
+	"meter and usage event writes (real PostgreSQL + Redis)",
+	() => {
+		let kit: TestDatabase;
+		let cache: TestRedis;
+		let client: Redis;
+		/**
+		 * The app's own instance, booted as a user's would be: the statuses
+		 * and refusals asserted below are the SDK's, not the lane's.
+		 */
+		let senly: {
+			$context: Promise<DomainContext>;
+			$api: DomainWriteCallables;
+			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
+		};
+		let ctx: DomainContext;
+		let customerOf: UsageCustomerOf;
+		let ada = "";
+		let grace = "";
+		let meterId = "";
+		let eventId = "";
+
+		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
+
+		const count = async (sql: string, value: string) =>
+			(await kit.pool.query<{ count: number }>(sql, [value])).rows[0]?.count;
+
+		const SUM_METER = {
+			name: "API calls",
+			slug: "api-calls",
+			eventName: "api.call",
+			aggregation: "SUM",
+			aggregationProperty: "quantity",
+		};
+		const RECORD = (idempotencyKey: string, customerId = ada) => ({
+			customerId,
+			eventName: "api.call",
+			properties: { quantity: 5 },
+			timestamp: "2026-09-29T10:00:00.000Z",
+			idempotencyKey,
+		});
+		const EVENT_COUNT =
+			"select count(*)::int as count from usage_events where idempotency_key = $1";
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			cache = await createTestRedis();
+			process.env.SENLY_STUDIO = "1";
+			process.env.NODE_ENV = "development";
+			client = new Redis({ host: cache.host, port: cache.port });
+
+			// SAFETY: the instance's public type is `Payment`, which studio
+			// never imports; the suite reaches the members it needs
+			// structurally, as the lane and the connector do.
+			senly = createSenly({
+				appName: "studio-usage-writes-test",
+				baseURL: "http://127.0.0.1:4983",
+				secret: "studio-usage-writes-test-secret",
+				database: kit.pool,
+				// SAFETY: bridge ioredis' overloaded signatures onto the
+				// adapter's structural client surface, as the core suites do.
+				redis: ioRedisAdapter({ client: client as never }),
+			} as never) as never;
+
+			ctx = await senly.$context;
+			customerOf = (id) => readUsageCustomer(ctx, id);
+			ada = (
+				await kit.internalAdapter.createCustomer({
+					email: "ada@example.com",
+					first_name: "Ada",
+					last_name: "Lovelace",
+					external_id: "ada-ext",
+				})
+			).id;
+			grace = (
+				await kit.internalAdapter.createCustomer({
+					email: "grace@example.com",
+					first_name: "Grace",
+					last_name: "Hopper",
+				})
+			).id;
+		}, 240_000);
+
+		afterAll(async () => {
+			const queues = await senly?.$queues;
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			client?.disconnect();
+			await cache?.teardown();
+			await kit?.teardown();
+		});
+
+		it("creates a meter once per slug", async () => {
+			const created = await createMeter(senly.$api, SUM_METER);
+			// `active: true` is the create schema's default reaching the row.
+			expect(created).toMatchObject({
+				name: "API calls",
+				slug: "api-calls",
+				eventName: "api.call",
+				aggregation: "SUM",
+				aggregationProperty: "quantity",
+				active: true,
+			});
+			meterId = created.id;
+
+			const stored = await kit.pool.query<{ active: boolean }>(
+				"select active from meters where id = $1",
+				[rowId(meterId)],
+			);
+			expect(stored.rows[0]?.active).toBe(true);
+
+			const duplicate = await rejection(createMeter(senly.$api, SUM_METER));
+			expect(duplicate.code).toBe("invalid_input");
+			expect(duplicate.message).toContain("slug");
+			expect(
+				await count(
+					"select count(*)::int as count from meters where slug = $1",
+					"api-calls",
+				),
+			).toBe(1);
+		});
+
+		it("records one event per key under Ada's external id", async () => {
+			const recorded = await createUsageEvent(
+				senly.$api,
+				RECORD("k1"),
+				customerOf,
+				new Date(),
+			);
+			expect(recorded).toMatchObject({
+				customerId: ada,
+				customerName: "Ada Lovelace",
+				externalCustomerId: "ada-ext",
+				eventName: "api.call",
+				properties: { quantity: 5 },
+				timestamp: "2026-09-29T10:00:00.000Z",
+			});
+			eventId = recorded.id;
+
+			const replay = await createUsageEvent(
+				senly.$api,
+				RECORD("k1"),
+				customerOf,
+				new Date(),
+			);
+			expect(replay.id).toBe(eventId);
+			expect(await count(EVENT_COUNT, "k1")).toBe(1);
+
+			const row = (
+				await kit.pool.query<{ customer_id: string; timestamp: Date }>(
+					`select customer_id, "timestamp" from usage_events where idempotency_key = 'k1'`,
+				)
+			).rows[0];
+			expect(row?.customer_id).toBe(rowId(ada));
+			expect(row?.timestamp.toISOString()).toBe("2026-09-29T10:00:00.000Z");
+		});
+
+		it("measures Ada's usage for September", async () => {
+			expect(
+				await meterUsage(senly.$api, meterId, {
+					customer: ada,
+					start: "2026-09-01T00:00:00.000Z",
+					end: "2026-10-01T00:00:00.000Z",
+				}),
+			).toEqual({
+				meterId,
+				customerId: ada,
+				periodStart: "2026-09-01T00:00:00.000Z",
+				periodEnd: "2026-10-01T00:00:00.000Z",
+				measured: 5,
+				credited: 0,
+				billable: 5,
+			});
+			expect(
+				await meterUsage(senly.$api, meterId, {
+					customer: ada,
+					start: "2026-08-01T00:00:00.000Z",
+					end: "2026-09-01T00:00:00.000Z",
+				}),
+			).toMatchObject({ measured: 0 });
+		});
+
+		it("reads the meter with its events and lists them by customer", async () => {
+			const detail = await readMeterDetail(ctx, meterId);
+			expect(detail.recentEvents.map((event) => event.id)).toEqual([eventId]);
+			expect(detail.prices).toEqual([]);
+			expect(detail.filter).toBeNull();
+
+			const listed = await readUsageEvents(ctx, { limit: 25, customer: ada });
+			expect(listed.data).toHaveLength(1);
+			expect(listed.data[0]?.customerName).toBe("Ada Lovelace");
+		});
+
+		it("refuses Grace, who has no external id, without a row", async () => {
+			expect(
+				(
+					await rejection(
+						createUsageEvent(
+							senly.$api,
+							RECORD("k2", grace),
+							customerOf,
+							new Date(),
+						),
+					)
+				).code,
+			).toBe("customer_has_no_external_id");
+			expect(await count(EVENT_COUNT, "k2")).toBe(0);
+		});
+
+		it("renames without touching the terms, retires, and then refuses events", async () => {
+			expect(
+				await updateMeter(senly.$api, meterId, { name: "API requests" }),
+			).toMatchObject({
+				name: "API requests",
+				eventName: "api.call",
+				aggregation: "SUM",
+			});
+
+			expect(
+				await updateMeter(senly.$api, meterId, { active: false }),
+			).toMatchObject({ active: false });
+			const stored = await kit.pool.query<{ active: boolean }>(
+				"select active from meters where id = $1",
+				[rowId(meterId)],
+			);
+			expect(stored.rows[0]?.active).toBe(false);
+			const retired = await readMeters(ctx, { limit: 25, active: false });
+			expect(retired.data.map((meter) => meter.id)).toContain(meterId);
+
+			// The SDK's NO_ACTIVE_METER is a 400: the payload names no live meter.
+			expect(
+				(
+					await rejection(
+						createUsageEvent(senly.$api, RECORD("k3"), customerOf, new Date()),
+					)
+				).code,
+			).toBe("invalid_input");
+			expect(await count(EVENT_COUNT, "k3")).toBe(0);
+
+			expect(
+				(
+					await rejection(
+						updateMeter(
+							senly.$api,
+							"mtr_00000000-0000-4000-8000-000000000000",
+							{ name: "x" },
+						),
+					)
+				).code,
+			).toBe("unknown_meter");
+		});
+	},
+);
