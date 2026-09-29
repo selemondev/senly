@@ -77,7 +77,11 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 	};
 
 	let seq = 0;
-	const seedMeter = async (eventName: string, active: boolean) => {
+	const seedMeter = async (
+		eventName: string,
+		active: boolean,
+		filter?: Record<string, string>,
+	) => {
 		seq += 1;
 		return kit.internalAdapter.createMeter(
 			meterCreateSchema.parse({
@@ -87,6 +91,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 				aggregation: UsageAggregation.SUM,
 				aggregation_property: "quantity",
 				active,
+				filter,
 			}),
 		);
 	};
@@ -150,6 +155,83 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		const replay = await recordEvent(body);
 
 		expect(first.id).toMatch(/^uev_/);
+		expect(replay.id).toBe(first.id);
+	});
+
+	const storedEventCount = (idempotencyKey: string) =>
+		kit.adapter.count({
+			model: "usage_events",
+			where: [{ field: "idempotency_key", value: idempotencyKey }],
+		});
+
+	test.each([
+		["fractional", { quantity: 1.5 }],
+		["negative", { quantity: -1 }],
+		["text", { quantity: "ten" }],
+		["missing", { region: "eu" }],
+	])(
+		"a %s meter property is a coded 400 and stores nothing",
+		async (_, properties) => {
+			const eventName = `api.call.${randomUUID()}`;
+			await seedMeter(eventName, true);
+			const externalId = await seedCustomer();
+			const body = { ...eventBody(externalId, eventName), properties };
+
+			const error = await expectApiError(() => recordEvent(body));
+
+			expect(error.errorCode).toBe("INVALID_METER_PROPERTY");
+			expect(error.statusCode).toBe(400);
+			expect(error.message).toContain("'quantity'");
+			await expect(storedEventCount(body.idempotency_key)).resolves.toBe(0);
+		},
+	);
+
+	test("a non-negative integer meter property is stored", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		const body = {
+			...eventBody(externalId, eventName),
+			properties: { quantity: 0 },
+		};
+
+		const event = await recordEvent(body);
+
+		expect(event.id).toMatch(/^uev_/);
+		await expect(storedEventCount(body.idempotency_key)).resolves.toBe(1);
+	});
+
+	// A meter whose filter skips the event never reads its property.
+	test("only meters whose filter matches the event check its property", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true, { kind: "storage" });
+		await seedMeter(eventName, true, { kind: "api" });
+		const externalId = await seedCustomer();
+
+		const matching = await recordEvent({
+			...eventBody(externalId, eventName),
+			properties: { kind: "api", quantity: 2 },
+		});
+		const error = await expectApiError(() =>
+			recordEvent({
+				...eventBody(externalId, eventName),
+				properties: { kind: "storage", quantity: 2.5 },
+			}),
+		);
+
+		expect(matching.id).toMatch(/^uev_/);
+		expect(error.errorCode).toBe("INVALID_METER_PROPERTY");
+	});
+
+	test("a replay with a bad meter property answers the stored event", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		const body = eventBody(externalId, eventName);
+
+		const first = await recordEvent(body);
+		const replay = await recordEvent({ ...body, properties: { quantity: -1 } });
+
 		expect(replay.id).toBe(first.id);
 	});
 
