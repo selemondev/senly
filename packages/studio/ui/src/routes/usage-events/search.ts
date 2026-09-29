@@ -22,6 +22,16 @@ const isPageSize = (value: number): boolean =>
 const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
 
 /**
+ * What a date filter's box sends to the URL: the day, `undefined` to clear
+ * the bound, or `null` to hold. A date box reports a year being typed as
+ * `0002`, `0020`, `0202`, so only a four-digit year is taken as finished.
+ */
+export const dateFilterDay = (text: string): string | undefined | null => {
+	if (text === "") return undefined;
+	return isCalendarDay(text) && !text.startsWith("0") ? text : null;
+};
+
+/**
  * The usage events list keeps its whole state in the URL, as the meters list
  * does. `from` and `to` are whole UTC days, both included.
  */
