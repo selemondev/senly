@@ -1,5 +1,6 @@
 import {
 	keepPreviousData,
+	skipToken,
 	useMutation,
 	useQuery,
 	useQueryClient,
@@ -53,8 +54,14 @@ import type {
 	InvoiceListQueryInput,
 	InvoiceSummary,
 	InvoiceUpdateInput,
+	MeterCreateInput,
+	MeterDetail,
 	MeterList,
 	MeterListQueryInput,
+	MeterSummary,
+	MeterUpdateInput,
+	MeterUsage,
+	MeterUsageQuery,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -84,6 +91,10 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	UsageEventCreateInput,
+	UsageEventList,
+	UsageEventListQueryInput,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -291,6 +302,21 @@ export const studioQueryKeys = {
 			"checkout-session",
 			id,
 		],
+		meter: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"meter",
+			id,
+		],
+		meterUsage: (
+			clientId: string,
+			id: string,
+			query: MeterUsageQuery | null,
+		): unknown[] => ["domain", clientId, "meter-usage", id, query],
+		usageEvents: (
+			clientId: string,
+			query: UsageEventListQueryInput,
+		): unknown[] => ["domain", clientId, "usage-events", query],
 	},
 };
 
@@ -1144,6 +1170,89 @@ export const useExpireCheckoutSession = (
 		isStaleCheckoutSessionWrite,
 		() => client.expireCheckoutSession(id),
 	);
+
+export const useMeter = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<MeterDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meter(client.id, id),
+		queryFn: ({ signal }) => client.getMeter(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+/** No customer picked is no read, not a paused one, so the key carries no stand-in query. */
+export const useMeterUsage = (
+	client: DomainClient,
+	id: string,
+	query: MeterUsageQuery | null,
+): UseQueryResult<MeterUsage, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.meterUsage(client.id, id, query),
+		queryFn:
+			query === null
+				? skipToken
+				: ({ signal }) => client.getMeterUsage(id, query, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useUsageEventList = (
+	client: DomainClient,
+	query: UsageEventListQueryInput,
+): UseQueryResult<UsageEventList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.usageEvents(client.id, query),
+		queryFn: ({ signal }) => client.listUsageEvents(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+// No lane code means the meter moved under the page, so these need no stale
+// predicate; the shared mutation toast explains every refusal. Dropping
+// `domain.all` also refetches the events list and any open usage figures.
+export const useCreateMeter = (
+	client: DomainClient,
+): UseMutationResult<MeterSummary, Error, MeterCreateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: MeterCreateInput) => client.createMeter(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useUpdateMeter = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<MeterSummary, Error, MeterUpdateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: MeterUpdateInput) => client.updateMeter(id, input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+export const useCreateUsageEvent = (
+	client: DomainClient,
+): UseMutationResult<UsageEventSummary, Error, UsageEventCreateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: UsageEventCreateInput) =>
+			client.createUsageEvent(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
 
 // The system lane's live tails are streams, not queries: no cache and no
 // invalidation, just a buffer capped in place and a connection state the
