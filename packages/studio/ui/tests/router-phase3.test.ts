@@ -152,3 +152,21 @@ describe("phase 5 checkout wiring", () => {
 		);
 	});
 });
+
+describe("phase 5 usage wiring", () => {
+	it("makes the Usage item a live link on G then U", () => {
+		const usage = itemById("usage");
+		expect([usage.to, usage.goKey, usage.phase]).toEqual([
+			"/meters",
+			"U",
+			undefined,
+		]);
+		expect(routableNavItems()).toContain(usage);
+	});
+
+	it("lights the Usage row on a meter and on the Events tab", () => {
+		expect(activeNavTo("/meters/mtr_400d0000")).toBe("/meters");
+		expect(activeNavTo("/usage-events")).toBe("/meters");
+		expect(activeNavTo("/events")).toBe("/events");
+	});
+});
