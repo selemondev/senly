@@ -69,6 +69,7 @@ const SUBSCRIPTION_ITEM = 19;
 const SUBSCRIPTION_SEAT = 20;
 const CHECKOUT_SESSION = 21;
 const CHECKOUT_LINE = 22;
+const USAGE_EVENT = 23;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -84,6 +85,7 @@ const SEEDED_TABLES = [
 	"subscriptions",
 	"subscription_items",
 	"subscription_seats",
+	"usage_events",
 	"payment_intents",
 	"checkout_sessions",
 	"checkout_session_line_items",
@@ -183,6 +185,10 @@ const EMAIL_DOMAINS = [
 const customerEmail = (index: number) =>
 	`${FIRST_NAMES[index % FIRST_NAMES.length].toLowerCase()}.${LAST_NAMES[(index * 7) % LAST_NAMES.length].toLowerCase()}${index}@${EMAIL_DOMAINS[index % EMAIL_DOMAINS.length]}`;
 
+/** Every third customer carries the CRM id the usage API resolves them by. */
+const customerExternalId = (index: number) =>
+	index % 3 === 0 ? `crm_${(4_000 + index).toString().padStart(6, "0")}` : null;
+
 /** Shared so a customer's later activity never predates the customer. */
 const customerCreatedAt = (index: number) =>
 	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
@@ -231,7 +237,7 @@ const seedCustomers = async () => {
 							}
 						: null,
 			}),
-			i % 3 === 0 ? `crm_${(4_000 + i).toString().padStart(6, "0")}` : null,
+			customerExternalId(i),
 			deleted,
 			deleted ? iso(createdAt + 40 * DAY_MS) : null,
 			iso(createdAt),
@@ -317,11 +323,55 @@ const seedProducts = async () => {
 };
 
 /**
- * The one meter: `SUM` needs an `aggregation_property`
- * (`meters_aggregation_property_check`), so it sums each event's `quantity`.
+ * `meters_aggregation_property_check`: `COUNT` takes no
+ * `aggregation_property`, every other aggregation needs one, so API calls
+ * sums each event's `quantity`. SMS sent is retired and has no events.
  */
+const METER_SPECS = [
+	{
+		name: "API calls",
+		slug: "api-calls",
+		eventName: "api.call",
+		aggregation: "SUM",
+		property: "quantity",
+		active: true,
+		team: "platform",
+		createdAt: EPOCH - 290 * DAY_MS,
+		updatedAt: EPOCH - 288 * DAY_MS,
+	},
+	{
+		name: "SMS sent",
+		slug: "sms-sent",
+		eventName: "sms.sent",
+		aggregation: "COUNT",
+		property: null,
+		active: false,
+		team: "messaging",
+		createdAt: EPOCH - 200 * DAY_MS,
+		updatedAt: EPOCH - 45 * DAY_MS,
+	},
+];
+
+const API_CALLS_METER = 0;
+
 const seedMeters = async () => {
-	const createdAt = EPOCH - 290 * DAY_MS;
+	const rows: unknown[][] = [];
+	for (let i = 0; i < METER_SPECS.length; i += 1) {
+		const spec = METER_SPECS[i];
+		rows.push([
+			uuidFor(METER, i),
+			spec.name,
+			spec.slug,
+			spec.eventName,
+			null,
+			spec.aggregation,
+			spec.property,
+			spec.active,
+			JSON.stringify({ team: spec.team }),
+			iso(spec.createdAt),
+			iso(spec.updatedAt),
+		]);
+	}
 	await insertRows(
 		"meters",
 		[
@@ -337,21 +387,7 @@ const seedMeters = async () => {
 			"created_at",
 			"updated_at",
 		],
-		[
-			[
-				uuidFor(METER, 0),
-				"API calls",
-				"api-calls",
-				"api.call",
-				null,
-				"SUM",
-				"quantity",
-				true,
-				JSON.stringify({ team: "platform" }),
-				iso(createdAt),
-				iso(createdAt + 2 * DAY_MS),
-			],
-		],
+		rows,
 	);
 };
 
@@ -516,6 +552,19 @@ const PRICE_SPECS = [
 		divideBy: 10,
 		round: "UP",
 	},
+	// KES 0.50 per API call; `price_meter_check` needs the meter, and the SDK
+	// refuses a usage aggregation that is not the meter's own.
+	{
+		product: 5,
+		amount: 50,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "SUM",
+		meter: API_CALLS_METER,
+	},
 ];
 
 /** The only archived price; a price is deleted by archiving it. */
@@ -544,6 +593,7 @@ const seedPrices = async () => {
 	const columns = [
 		"id",
 		"product_id",
+		"meter_id",
 		"unit_amount",
 		"currency",
 		"type",
@@ -568,6 +618,7 @@ const seedPrices = async () => {
 		rows.push([
 			uuidFor(PRICE, i),
 			uuidFor(PRODUCT, spec.product),
+			spec.meter === undefined ? null : uuidFor(METER, spec.meter),
 			spec.amount,
 			"KES",
 			spec.type,
@@ -880,9 +931,10 @@ const SUPPORT_MONTHLY = 6;
 const USAGE_CREDITS = 7;
 const WORKSHOP_PRICE = 9;
 const ENTERPRISE_MONTHLY = 11;
+const API_CALLS_PRICE = 15;
 
 /**
- * Each subscription's one item price, indexed like `SUBSCRIPTION_STATUSES`.
+ * Each subscription's plan item price, indexed like `SUBSCRIPTION_STATUSES`.
  * Subs 3 and 6 bill one-time products on their invoices, but an item needs a
  * recurring price, so they carry Support and Scale monthly instead.
  */
@@ -918,6 +970,21 @@ const SUBSCRIPTION_STATUSES = [
 	"UNPAID",
 ];
 
+/** Subscriptions that add the metered API calls price to their plan. */
+const METERED_SUBSCRIPTIONS = [0, 3, 6];
+
+/**
+ * The add-on joins 35 days before the current period opens, so the whole
+ * previous period is metered.
+ */
+const METERED_ADDED_AFTER_MS = 25 * DAY_MS;
+
+const SUBSCRIPTION_PERIOD_MS = 30 * DAY_MS;
+
+/** Shared so usage events land in the subscription's own periods. */
+const subscriptionPeriodStart = (subscription: number) =>
+	EPOCH - (20 - subscription) * DAY_MS;
+
 const seedSubscriptions = async () => {
 	const columns = [
 		"id",
@@ -944,8 +1011,8 @@ const seedSubscriptions = async () => {
 	const seatRows: unknown[][] = [];
 	for (let i = 0; i < SUBSCRIPTION_STATUSES.length; i += 1) {
 		const status = SUBSCRIPTION_STATUSES[i];
-		const periodStart = EPOCH - (20 - i) * DAY_MS;
-		const periodEnd = periodStart + 30 * DAY_MS;
+		const periodStart = subscriptionPeriodStart(i);
+		const periodEnd = periodStart + SUBSCRIPTION_PERIOD_MS;
 		const sendInvoice = i % 5 === 4;
 		const canceled = status === "CANCELED";
 		const paused = status === "PAUSED";
@@ -985,9 +1052,25 @@ const seedSubscriptions = async () => {
 			uuidFor(PRICE, SUBSCRIPTION_ITEM_PRICES[i]),
 			seats,
 			JSON.stringify({}),
+			null,
 			iso(createdAt),
 			iso(updatedAt),
 		]);
+		const addOn = METERED_SUBSCRIPTIONS.indexOf(i);
+		if (addOn >= 0) {
+			const addedAt = iso(createdAt + METERED_ADDED_AFTER_MS);
+			// The SDK copies a metered price's meter onto the item.
+			itemRows.push([
+				uuidFor(SUBSCRIPTION_ITEM, SUBSCRIPTION_STATUSES.length + addOn),
+				uuidFor(SUBSCRIPTION, i),
+				uuidFor(PRICE, API_CALLS_PRICE),
+				1,
+				JSON.stringify({}),
+				uuidFor(METER, API_CALLS_METER),
+				addedAt,
+				addedAt,
+			]);
+		}
 		if (i < SEATED_SUBSCRIPTIONS) {
 			for (let n = 0; n < seats; n += 1) {
 				const assignedAt = iso(createdAt + (n + 1) * DAY_MS);
@@ -1005,7 +1088,6 @@ const seedSubscriptions = async () => {
 		}
 	}
 	await insertRows("subscriptions", columns, rows);
-	// No seeded price is METERED, so every item's `meter_id` stays null.
 	await insertRows(
 		"subscription_items",
 		[
@@ -1014,6 +1096,7 @@ const seedSubscriptions = async () => {
 			"price_id",
 			"quantity",
 			"metadata",
+			"meter_id",
 			"created_at",
 			"updated_at",
 		],
@@ -1032,6 +1115,65 @@ const seedSubscriptions = async () => {
 			"updated_at",
 		],
 		seatRows,
+	);
+};
+
+const USAGE_EVENTS_PER_SUBSCRIPTION = 30;
+const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
+
+/**
+ * API calls from each metered subscription's customer, spread evenly from the
+ * start of its previous period up to the seed clock. The SDK meters
+ * `quantity` only as a non-negative safe integer and throws on anything else.
+ */
+const seedUsageEvents = async () => {
+	const meter = METER_SPECS[API_CALLS_METER];
+	const events: Array<{
+		customer: number;
+		at: number;
+		quantity: number;
+		route: string;
+	}> = [];
+	for (let n = 0; n < METERED_SUBSCRIPTIONS.length; n += 1) {
+		const subscription = METERED_SUBSCRIPTIONS[n];
+		const from = subscriptionPeriodStart(subscription) - SUBSCRIPTION_PERIOD_MS;
+		const step = (EPOCH - from) / USAGE_EVENTS_PER_SUBSCRIPTION;
+		for (let k = 0; k < USAGE_EVENTS_PER_SUBSCRIPTION; k += 1) {
+			events.push({
+				customer: subscription,
+				at: from + Math.round(((k + 0.5) * step) / 60_000) * 60_000,
+				quantity: 20 + ((k * 37 + n * 53) % 180),
+				route: USAGE_ROUTES[(k + n) % USAGE_ROUTES.length],
+			});
+		}
+	}
+	// The SDK's usage read pages events by id, so ids rise with the timestamp
+	// as they would for events recorded live.
+	const rows = events
+		.toSorted((a, b) => a.at - b.at)
+		.map((event, rank) => [
+			uuidFor(USAGE_EVENT, rank),
+			customerExternalId(event.customer),
+			uuidFor(CUSTOMER, event.customer),
+			meter.eventName,
+			JSON.stringify({ quantity: event.quantity, route: event.route }),
+			`api_call_${rank.toString().padStart(4, "0")}`,
+			iso(event.at),
+			iso(event.at + 2_000),
+		]);
+	await insertRows(
+		"usage_events",
+		[
+			"id",
+			"external_customer_id",
+			"customer_id",
+			"name",
+			"properties",
+			"idempotency_key",
+			"timestamp",
+			"created_at",
+		],
+		rows,
 	);
 };
 
@@ -1841,8 +1983,8 @@ const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
 	};
 
 /**
- * Prices the `price.created` events announce, newest first so the tiered
- * prices lead. The archived price is left out: its one event is its deletion.
+ * Prices the `price.created` events announce, newest first. The archived
+ * price is left out: its one event is its deletion.
  */
 const ANNOUNCED_PRICES: number[] = [];
 for (let index = PRICE_SPECS.length - 1; index >= 0; index -= 1) {
@@ -2170,6 +2312,7 @@ const main = async () => {
 	await seedPriceTiers();
 	await seedDiscounts();
 	await seedSubscriptions();
+	await seedUsageEvents();
 	await seedPaymentIntents();
 	await seedCheckoutSessions();
 	await seedInvoices();
