@@ -178,9 +178,13 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		expect(active.data.map((meter) => meter.id)).toEqual([live.id]);
 	});
 
-	test("an active value other than true or false is a 400", async () => {
+	test("an active value other than true or false is a coded 400", async () => {
 		await expect(listOverHttp({ active: "yes" })).rejects.toMatchObject({
 			statusCode: 400,
+			body: {
+				code: "VALIDATION_ERROR",
+				message: expect.stringContaining("[query.active]"),
+			},
 		});
 	});
 });
