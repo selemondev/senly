@@ -1182,7 +1182,10 @@ export const useMeter = (
 		retry: retryTransportOnly,
 	});
 
-/** No customer picked is no read, not a paused one, so the key carries no stand-in query. */
+/**
+ * No customer picked is no read, not a paused one, so the key carries no
+ * stand-in query. The last figures stay up while a period is being retyped.
+ */
 export const useMeterUsage = (
 	client: DomainClient,
 	id: string,
@@ -1194,6 +1197,7 @@ export const useMeterUsage = (
 			query === null
 				? skipToken
 				: ({ signal }) => client.getMeterUsage(id, query, signal),
+		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
