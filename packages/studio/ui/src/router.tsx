@@ -39,6 +39,8 @@ import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { TransactionDetailPage } from "./routes/transactions/detail";
 import { TransactionsListPage } from "./routes/transactions/list";
 import { transactionsSearchSchema } from "./routes/transactions/search";
+import { UsageEventsListPage } from "./routes/usage-events/list";
+import { usageEventsSearchSchema } from "./routes/usage-events/search";
 import { WebhookDeliveryDetailPage } from "./routes/webhook-deliveries/detail";
 import { WebhookEndpointDetailPage } from "./routes/webhooks/detail";
 import { WebhooksListPage } from "./routes/webhooks/list";
@@ -230,6 +232,14 @@ const checkoutSessionDetailRoute = createRoute({
 	component: CheckoutSessionDetailPage,
 });
 
+const usageEventsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/usage-events",
+	validateSearch: (input: Record<string, unknown>) =>
+		usageEventsSearchSchema.parse(input),
+	component: UsageEventsListPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -350,6 +360,7 @@ const routeTree = rootRoute.addChildren([
 		checkoutSessionsListRoute,
 		checkoutSessionDetailRoute,
 	]),
+	usageEventsRoute,
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,
 		paymentIntentDetailRoute,
