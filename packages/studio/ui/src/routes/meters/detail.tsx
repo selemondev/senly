@@ -47,6 +47,7 @@ import { initialUsageEventsSearch } from "../usage-events/search";
 import {
 	currentMonthUtc,
 	initialMetersSearch,
+	usageFiguresView,
 	usagePeriodQuery,
 } from "./search";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
@@ -153,12 +154,8 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	);
 	const errors: { from?: string; to?: string } =
 		verdict.state === "invalid" ? verdict : {};
-	// A period that fails validation keeps the last figures; a new period or
-	// customer that is loading shows skeletons, never another read's numbers.
-	const figures =
-		verdict.state === "ready" && usage.isPlaceholderData
-			? undefined
-			: usage.data;
+	const view = usageFiguresView(customerId, verdict, usage);
+	const shown = view.state === "shown" ? view.usage : undefined;
 	const figure = (value: number | undefined): ReactNode =>
 		value === undefined ? (
 			<Skeleton className="domain-line domain-line--id" />
@@ -210,7 +207,7 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 					<FieldError match={errors.to !== undefined}>{errors.to}</FieldError>
 				</FormField>
 			</div>
-			{customerId === null ? (
+			{view.state === "pick-customer" ? (
 				<p className="domain-panel__empty">
 					Pick a customer to see their usage for this period.
 				</p>
@@ -221,11 +218,15 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 						void usage.refetch();
 					}}
 				/>
+			) : view.state === "fix-period" ? (
+				<p className="domain-panel__empty">
+					Fix the dates above to see this customer's usage.
+				</p>
 			) : (
 				<div className="domain-fields" aria-busy={usage.isFetching}>
-					<Field label="Measured">{figure(figures?.measured)}</Field>
-					<Field label="Credited">{figure(figures?.credited)}</Field>
-					<Field label="Billable">{figure(figures?.billable)}</Field>
+					<Field label="Measured">{figure(shown?.measured)}</Field>
+					<Field label="Credited">{figure(shown?.credited)}</Field>
+					<Field label="Billable">{figure(shown?.billable)}</Field>
 				</div>
 			)}
 		</Card>
