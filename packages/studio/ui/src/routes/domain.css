@@ -1789,6 +1789,14 @@
 	width: auto;
 }
 
+/* Under the toolbar, so a message never moves the controls in it. */
+.usage-date-error {
+	margin: 0;
+	color: var(--senly-color-destructive-subtle-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+}
+
 @media (max-width: 40rem) {
 	.usage-period > .senly-field {
 		flex: 1 1 100%;
