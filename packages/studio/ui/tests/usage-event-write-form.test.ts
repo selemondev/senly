@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+
+import type { MeterSummary } from "../../src/lanes/domain/contract";
+import {
+	emptyUsageEventForm,
+	propertyPrefill,
+	usageEventDirty,
+	validateUsageEventCreate,
+	withEventName,
+} from "../src/routes/usage-events/write-form";
+import type { UsageEventFormValues } from "../src/routes/usage-events/write-form";
+
+const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
+
+const meter = (patch: Partial<MeterSummary>): MeterSummary => ({
+	id: "mtr_400d0000-0000-4000-8000-000000c65d40",
+	name: "API calls",
+	slug: "api-calls",
+	eventName: "api.call",
+	aggregation: "SUM",
+	aggregationProperty: "quantity",
+	active: true,
+	createdAt: "2026-01-01T00:00:00.000Z",
+	...patch,
+});
+
+const METERS = [
+	meter({}),
+	meter({
+		id: "mtr_400d0000-0001-4000-8000-000000c65d41",
+		name: "Seat syncs",
+		slug: "seat-syncs",
+		eventName: "seat.sync",
+		aggregation: "COUNT",
+		aggregationProperty: null,
+	}),
+];
+
+const ready: UsageEventFormValues = {
+	...emptyUsageEventForm(),
+	customerId: CUSTOMER,
+	eventName: "api.call",
+	properties: [
+		{ id: "0", key: " quantity ", value: " 3 " },
+		{ id: "1", key: "region", value: "eu-west" },
+		{ id: "2", key: "", value: "" },
+	],
+};
+
+describe("validateUsageEventCreate", () => {
+	it("sends numbers as numbers, text as text, and no timestamp when the box is empty", () => {
+		expect(validateUsageEventCreate(ready, "key-1")).toEqual({
+			state: "ready",
+			input: {
+				customerId: CUSTOMER,
+				eventName: "api.call",
+				properties: { quantity: 3, region: "eu-west" },
+				idempotencyKey: "key-1",
+			},
+		});
+	});
+
+	it("sends a typed timestamp as the instant the reader meant", () => {
+		expect(
+			validateUsageEventCreate(
+				{ ...ready, timestamp: "2026-09-15T10:30" },
+				"k",
+			),
+		).toMatchObject({
+			state: "ready",
+			input: { timestamp: new Date("2026-09-15T10:30").toISOString() },
+		});
+	});
+
+	it("names every box it cannot send", () => {
+		expect(
+			validateUsageEventCreate(
+				{
+					customerId: null,
+					eventName: null,
+					timestamp: "2026-02-30T10:00",
+					properties: [
+						{ id: "0", key: "", value: "3" },
+						{ id: "1", key: "quantity", value: "" },
+						{ id: "2", key: "region", value: "eu" },
+						{ id: "3", key: " region ", value: "us" },
+					],
+				},
+				"k",
+			),
+		).toEqual({
+			state: "invalid",
+			errors: {
+				customer: "Choose a customer with an external ID",
+				eventName: "Choose an event name",
+				properties: {
+					"0": "Give this value a key, or clear it.",
+					"1": "Give this key a value, or remove it.",
+					"3": 'The key "region" is already set above. Rename it, or remove this row.',
+				},
+				timestamp: "Enter a date and time, or leave it empty to record it now",
+			},
+		});
+	});
+});
+
+describe("withEventName", () => {
+	it("starts a metered event with its property counted once", () => {
+		expect(
+			withEventName(emptyUsageEventForm(), "api.call", METERS).properties,
+		).toEqual([{ id: "0", key: "quantity", value: "1" }]);
+		expect(propertyPrefill(METERS, "seat.sync")).toEqual([]);
+	});
+
+	it("replaces rows the reader left alone and keeps rows they edited", () => {
+		const picked = withEventName(emptyUsageEventForm(), "api.call", METERS);
+		expect(withEventName(picked, "seat.sync", METERS).properties).toEqual([]);
+		const edited: UsageEventFormValues = {
+			...picked,
+			properties: [{ id: "0", key: "quantity", value: "40" }],
+		};
+		expect(withEventName(edited, "seat.sync", METERS).properties).toBe(
+			edited.properties,
+		);
+	});
+});
+
+describe("usageEventDirty", () => {
+	it("is clean until something is chosen or typed", () => {
+		expect(usageEventDirty(emptyUsageEventForm())).toBe(false);
+		expect(
+			usageEventDirty({
+				...emptyUsageEventForm(),
+				properties: [{ id: "0", key: " ", value: "" }],
+			}),
+		).toBe(false);
+		expect(
+			usageEventDirty({ ...emptyUsageEventForm(), customerId: CUSTOMER }),
+		).toBe(true);
+	});
+});
