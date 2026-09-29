@@ -44,6 +44,9 @@ import type { UsageEventFormErrors, UsageEventFormValues } from "./write-form";
 const propertyName = (id: string, part: "key" | "value"): string =>
 	`property.${id}.${part}`;
 
+/** One record sheet is open at a time, so a fixed id is unique on the page. */
+const countedErrorId = "usage-event-counted-property-error";
+
 /**
  * `MetadataEditor`'s rows, named for properties: its labels and "Add
  * metadata" name metadata.
@@ -51,11 +54,16 @@ const propertyName = (id: string, part: "key" | "value"): string =>
 const PropertiesEditor = ({
 	rows,
 	errors,
+	valueErrors,
+	countedError,
 	disabled,
 	onProperties,
 }: {
 	rows: MetadataRow[];
 	errors: Record<string, string> | undefined;
+	valueErrors: Record<string, string> | undefined;
+	/** A counted property no row names; shown under the rows, the add button takes focus. */
+	countedError: string | undefined;
 	disabled: boolean;
 	onProperties: (rows: MetadataRow[]) => void;
 }): ReactElement => (
@@ -70,6 +78,7 @@ const PropertiesEditor = ({
 		)}
 		{rows.map((row, index) => {
 			const error = errors?.[row.id];
+			const valueError = valueErrors?.[row.id];
 			const named = row.key === "" ? `entry ${index + 1}` : row.key;
 			return (
 				<div key={row.id} className="customer-sheet__meta-row">
@@ -92,7 +101,10 @@ const PropertiesEditor = ({
 						/>
 						<FieldError match={error !== undefined}>{error}</FieldError>
 					</Field>
-					<Field name={propertyName(row.id, "value")}>
+					<Field
+						name={propertyName(row.id, "value")}
+						invalid={valueError !== undefined}
+					>
 						<FieldControl
 							value={row.value}
 							aria-label={`Property value for ${named}`}
@@ -105,6 +117,9 @@ const PropertiesEditor = ({
 								)
 							}
 						/>
+						<FieldError match={valueError !== undefined}>
+							{valueError}
+						</FieldError>
 					</Field>
 					<Button
 						variant="ghost"
@@ -124,12 +139,21 @@ const PropertiesEditor = ({
 			variant="outline"
 			size="sm"
 			className="customer-sheet__meta-add"
+			name="property-add"
 			disabled={disabled}
+			aria-describedby={countedError === undefined ? undefined : countedErrorId}
 			onClick={() => onProperties(addMetadataRow(rows))}
 		>
 			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
 			Add property
 		</Button>
+		{countedError === undefined ? null : (
+			<Field name="countedProperty" invalid>
+				<FieldError id={countedErrorId} match>
+					{countedError}
+				</FieldError>
+			</Field>
+		)}
 	</div>
 );
 
@@ -140,10 +164,11 @@ const invalidBoxes = (
 ): [name: string, error: string | undefined][] => [
 	["customer", errors.customer],
 	["eventName", errors.eventName],
-	...rows.map((row): [string, string | undefined] => [
-		propertyName(row.id, "key"),
-		errors.properties?.[row.id],
+	...rows.flatMap((row): [string, string | undefined][] => [
+		[propertyName(row.id, "key"), errors.properties?.[row.id]],
+		[propertyName(row.id, "value"), errors.propertyValues?.[row.id]],
 	]),
+	["property-add", errors.countedProperty],
 	["timestamp", errors.timestamp],
 ];
 
@@ -188,7 +213,7 @@ export const UsageEventRecordSheet = ({
 
 	const submit = (): void => {
 		if (create.isPending) return;
-		const verdict = validateUsageEventCreate(values, idempotencyKey);
+		const verdict = validateUsageEventCreate(values, idempotencyKey, meters);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const boxes = invalidBoxes(values.properties, verdict.errors);
@@ -287,6 +312,8 @@ export const UsageEventRecordSheet = ({
 						<PropertiesEditor
 							rows={values.properties}
 							errors={errors.properties}
+							valueErrors={errors.propertyValues}
+							countedError={errors.countedProperty}
 							disabled={pending}
 							onProperties={(properties) =>
 								change((current) => ({ ...current, properties }))
