@@ -61,7 +61,15 @@ const route = getRouteApi("/prices/");
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
 
-const HEADERS = ["Price", "Product", "Model", "Billing", "Status", "Created"];
+const HEADERS = [
+	"Price",
+	"Default",
+	"Product",
+	"Model",
+	"Billing",
+	"Status",
+	"Created",
+];
 
 /** "All" is the lane's default, which leaves archived prices out. */
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
@@ -414,20 +422,22 @@ export const PricesListPage = (): ReactElement => {
 												}}
 											>
 												<TableCell className="domain-rows__name">
-													<span className="domain-chip-group">
-														<Link
-															to="/prices/$id"
-															params={{ id: price.id }}
-															state={{ from: "list" }}
-															className="domain-rows__link"
-														>
-															{formatPriceAmount(price)}
-														</Link>
-														{price.isDefault ? (
-															<Badge variant="outline">Default</Badge>
-														) : null}
-													</span>
+													<Link
+														to="/prices/$id"
+														params={{ id: price.id }}
+														state={{ from: "list" }}
+														className="domain-rows__link"
+													>
+														{formatPriceAmount(price)}
+													</Link>
 												</TableCell>
+												{price.isDefault ? (
+													<TableCell>Yes</TableCell>
+												) : (
+													<TableCell className="domain-cell--muted">
+														—
+													</TableCell>
+												)}
 												<TableCell>
 													{price.productName === null ? (
 														// The product was soft-deleted; its page is gone.
@@ -439,8 +449,11 @@ export const PricesListPage = (): ReactElement => {
 															to="/products/$id"
 															params={{ id: price.productId }}
 															className="domain-row-link"
+															title={price.productName}
 														>
-															{price.productName}
+															<span className="domain-cell__clip">
+																{price.productName}
+															</span>
 														</Link>
 													)}
 												</TableCell>

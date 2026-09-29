@@ -56,7 +56,7 @@ export const CHECKOUT_SESSION_STATUS_LABELS: Record<
 	EXPIRED: "Expired",
 };
 
-const MODE_LABELS: Record<CheckoutSessionMode, string> = {
+export const MODE_LABELS: Record<CheckoutSessionMode, string> = {
 	PAYMENT: "Payment",
 	SUBSCRIPTION: "Subscription",
 };
@@ -254,7 +254,9 @@ const LineItemsCard = ({
 									className="domain-row-link"
 									title={`Open ${line.productId}`}
 								>
-									{line.productName}
+									<span className="domain-cell__clip" title={line.productName}>
+										{line.productName}
+									</span>
 								</Link>
 							</TableCell>
 							<TableCell className="domain-cell--amount">

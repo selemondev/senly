@@ -24,6 +24,8 @@ import {
 } from "../lib/domain-format";
 import { PAYMENT_INTENT_STATUS_LABELS } from "../routes/payment-intents/format";
 
+const COUNT = new Intl.NumberFormat();
+
 /**
  * A detail page's payment intents. `record` names what the page shows
  * ("invoice", "subscription") in the empty state.
@@ -118,7 +120,8 @@ export const TimelineCard = ({
 					<TableRow>
 						<TableHead>Event</TableHead>
 						<TableHead>Type</TableHead>
-						<TableHead className="domain-cell--amount">Attempts</TableHead>
+						<TableHead className="domain-cell--amount">Succeeded</TableHead>
+						<TableHead className="domain-cell--amount">Failed</TableHead>
 						<TableHead>Created</TableHead>
 					</TableRow>
 				</TableHeader>
@@ -138,11 +141,11 @@ export const TimelineCard = ({
 								</Link>
 							</TableCell>
 							<TableCell className="domain-cell--muted">{event.type}</TableCell>
-							<TableCell
-								className="domain-cell--amount"
-								title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-							>
-								{event.successfulDeliveries} / {event.failedDeliveries}
+							<TableCell className="domain-cell--amount">
+								{COUNT.format(event.successfulDeliveries)}
+							</TableCell>
+							<TableCell className="domain-cell--amount">
+								{COUNT.format(event.failedDeliveries)}
 							</TableCell>
 							<TableCell title={event.createdAt}>
 								{formatDateTime(event.createdAt)}
