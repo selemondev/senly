@@ -904,8 +904,9 @@ export function createPaymentEndpoint<
 		ctx: EndpointContext<Path, Opts, PaymentContext>,
 	) => {
 		if (versioned) {
-			// Parsed again here: the router shares one PaymentContext across requests,
-			// so a middleware return can't carry per-request input to the handler.
+			// Parsed again here: middleware returns merge into `ctx.context`, not
+			// `ctx.body` or `ctx.query`, so the validation middleware can't hand its
+			// parsed input to the handler.
 			const parsed = parseVersionedInputs(
 				options,
 				ctx.context.options!.version!,
