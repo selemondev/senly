@@ -1,0 +1,259 @@
+# Studio Checkout (Phase 5, part 3) — Design
+
+**Status:** Approved (2026-09-28)
+**Parent spec:** `docs/superpowers/specs/2026-09-08-senly-studio-design.md` (§ Resource model and pages, § E Domain vs database operations, roadmap row 5)
+**Pattern:** `docs/superpowers/specs/2026-09-27-studio-subscriptions-phase5-design.md`
+
+## Goal
+
+Checkout sessions, read and changed from Studio: a list, a detail with its
+line items, linked payment intent and timeline, an Expire action, and a
+"New checkout session" sheet that creates a payment-mode session and hands
+back its shareable link.
+
+Reads go through the booted instance's typed `internalAdapter`; writes go
+through `senly.$api.checkout.sessions.*`, so validation, idempotency,
+durable `events` rows, audit rows and runtime events fire as they do for an
+API request.
+
+## Non-goals
+
+- **No subscription-mode create.** A `SUBSCRIPTION` session never creates a
+  subscription today (`subscription_id` is never set), so Studio only
+  creates `PAYMENT` sessions. Subscription-mode sessions still list and
+  show.
+- **No completing a session.** Only the agents route links a payment intent
+  to a session; a normal session cannot complete. Studio does not add a
+  path.
+- **No expiry sweep.** Nothing expires an `OPEN` session past `expires_at`.
+  Studio labels such sessions "Past expiry" and offers Expire; it does not
+  add a job.
+- **No payment method on create.** The SDK validates `payment_method_id`
+  but never stores it.
+- **The same idempotency-header bug in payment-intent create/confirm and
+  refund create** (`ctx.request?.headers`) is not fixed here; only checkout
+  create is, because Studio calls it.
+- **audit_logs actor gap stays out of scope** (parent spec § two gaps).
+
+## Rulings
+
+1. **Payment mode only on create.** The lane always sends
+   `mode: "PAYMENT"`; the price picker lists only active `ONE_TIME` prices.
+2. **Expire is palette-only on the keyboard.** It cannot be undone, so it
+   gets a button and a ⌘K entry ("Expire session…") that opens the same
+   confirmation, and no single key.
+3. **The UI owns the idempotency key.** It mints a key when the sheet opens
+   and a new one whenever the form changes, so a double submit of the same
+   form sends one key and creates one session, and an edited form never
+   collides with the previous attempt's request hash.
+4. **Copy never claims money moved.** "Paid" appears only when the linked
+   payment intent is `SUCCEEDED`.
+
+## SDK change (`packages/senly`) — PR A
+
+Two fixes in `packages/senly/src/api/routes/checkout-sessions/index.ts`.
+Each gets a Docker-gated integration test that fails before the fix and
+passes after.
+
+1. **Mode checks use the enum.** The create handler compares `mode` with
+   `"payment"` and `"subscription"` (L406, L415, L486), but the zod schema
+   only accepts `PAYMENT` and `SUBSCRIPTION`. The comparisons become
+   `CheckoutSessionMode.PAYMENT` / `CheckoutSessionMode.SUBSCRIPTION`, so:
+   - a recurring or metered price in a `PAYMENT` session answers 400
+     `PRICE_TYPE_MISMATCH`, and a one-time price in a `SUBSCRIPTION` session
+     does too;
+   - a `PAYMENT` session's `metadata._senly_benefit_ids` carries the
+     products' benefit ids, so the worker grants them when the session
+     completes (it skips its own lookup whenever the array is present).
+
+   The OpenAPI request body's `mode` enum (L137) changes to
+   `["PAYMENT", "SUBSCRIPTION"]` to match the schema and the example.
+
+2. **The idempotency key is read with `ctx.getHeader("idempotency-key")`**
+   (L450). better-call only sets `ctx.request` when a `Request` is passed;
+   an SDK callable invoked with `headers` has none, so today every callable
+   create fails `IDEMPOTENCY_KEY_REQUIRED`. HTTP behaviour is unchanged.
+
+## Fixture data (`apps/studio-fixture`) — PR B
+
+About twelve `checkout_sessions` rows, each with line items on active
+`ONE_TIME` prices, written with the seed's fixed clock and index-derived ids:
+
+- `OPEN`, `expires_at` in the future; some with a checkout link
+  (`public_token`, `checkout_path`, `checkout_url`), some without.
+- `OPEN` with `expires_at` in the past (the unswept case real data has).
+- `EXPIRED`.
+- `COMPLETE`, with `payment_intent_id` pointing at a seeded `SUCCEEDED`
+  intent of the same customer, and `completed_at` set.
+- One `SUBSCRIPTION`-mode `OPEN` session on a recurring price, for display.
+
+`checkout_sessions` and `checkout_session_line_items` join `SEEDED_TABLES`;
+the README counts update. A seed test checks the counts, that every
+`COMPLETE` session has a payment intent and `completed_at`, and that every
+`PAYMENT` session's line items use `ONE_TIME` prices.
+
+## Wire contract — PR C
+
+`packages/studio/src/lanes/domain/contract.ts` extends as subscriptions did.
+
+Ops: `checkout_sessions.list`, `checkout_sessions.get`,
+`checkout_sessions.create`, `checkout_sessions.expire`.
+
+Routes under `/api/studio/domain`:
+
+- `GET /checkout-sessions`
+- `GET /checkout-sessions/:id`
+- `POST /checkout-sessions` (201, what `POST /checkout/sessions` answers)
+- `POST /checkout-sessions/:id/expire`, body `{}`
+
+SDK mapping:
+
+- list → `internalAdapter.listCheckoutSessions` with `customer_id` and
+  `status`; get → `internalAdapter.findCheckoutSessionById`. Prices are read
+  once per distinct `price_id` on the page to fill product names and
+  amounts.
+- create → `$api.checkout.sessions.create` with
+  `{ mode: "PAYMENT", customer_id, line_items, success_url, cancel_url }`,
+  plus `checkout: { base_url: linkBaseUrl }` only when `linkBaseUrl` is set,
+  and `headers: { "idempotency-key": idempotencyKey }`.
+- expire → `$api.checkout.sessions.expire`.
+
+Create body: `{ customerId, lineItems: [{ priceId, quantity }], successPath,
+cancelPath, linkBaseUrl?, idempotencyKey }`. `lineItems` has at least one
+row; `quantity` is an integer ≥ 1; both paths start with a single `/`;
+`linkBaseUrl` is an absolute `http(s)` URL.
+
+Shapes:
+
+- **`CheckoutSessionSummary`** (list row and write answer): `id`,
+  `customerId`, `customerName` (customer row, the customers list's rule),
+  `customerEmail`, `mode`, `status`, `pastExpiry` (`OPEN` and `expiresAt`
+  before now), `amount` (sum of `unitAmount × quantity`), `currency`,
+  `itemCount`, `linkUrl`, `paymentIntentId`, `subscriptionId`, `expiresAt`,
+  `completedAt`, `createdAt`.
+- **`CheckoutSessionDetail`**: `{ session, successPath, cancelPath,
+metadata, lineItems, paymentIntent, timeline }`.
+  - `lineItems[]`: `priceId`, `productId`, `productName`, `unitAmount`,
+    `currency`, `quantity`, `amount`.
+  - `paymentIntent`: the existing `PaymentIntentSummary`, or `null`.
+  - `timeline`: `listEvents` for `object_type: "checkout_session"`, first
+    `DETAIL_RELATED_LIMIT`.
+- **List:** `{ data, hasMore }`, limit default 25, max 100, mutually
+  exclusive cursors, newest first. Filters: `status`, `customer`.
+- **Units:** unix seconds become ISO strings; money stays minor units.
+- **Writes:** journaled one line per rpc and refused in read-only mode.
+
+## Error handling
+
+New lane codes:
+
+| Code                          | HTTP | From SDK                                                                           |
+| ----------------------------- | ---- | ---------------------------------------------------------------------------------- |
+| `unknown_checkout_session`    | 404  | `CHECKOUT_SESSION_NOT_FOUND`, malformed `cs_` ids                                  |
+| `checkout_session_not_open`   | 409  | `SESSION_NOT_OPEN`                                                                 |
+| `checkout_create_in_progress` | 409  | idempotency "in progress" (the same key is still running)                          |
+| `invalid_input` (existing)    | 400  | `CUSTOMER_NOT_FOUND`, `PRICE_NOT_FOUND`, `PRICE_NOT_ACTIVE`, `PRICE_TYPE_MISMATCH` |
+
+`checkout_session_not_open` is a stale write: the UI reloads the detail as
+invoices do. `invalid_input` from create carries the SDK's message.
+`lib/domain-errors.ts` gains an entry per new code; `DomainErrorPanel`'s
+back-link switch gains `/checkout-sessions`.
+
+## Surfaces (`packages/studio/ui`) — PR D
+
+### List (`/checkout-sessions`)
+
+Columns: customer (link), amount, status badge, created, expires. An `OPEN`
+session with `pastExpiry` shows a "Past expiry" note beside its badge; a
+`SUBSCRIPTION` session shows a "Subscription" badge. Filters: status and
+customer, kept in the URL with self-healing search params that fall back to
+defaults on invalid hand-edited values. Page sizes 25, 50, 100 and the
+loading skeleton are copied from invoices. The header has a "New session"
+button. Keys: J, K, Enter and N (`useListHotkeys`); no `/`, since the list
+has no search box.
+
+### Detail (`/checkout-sessions/:id`)
+
+- **Heading:** the session id, `tabIndex={-1}`; focus lands on it after
+  Expire (success or stale error).
+- **Cards:** Session (status, mode, customer link, amount, created, expires,
+  completed, success and cancel paths, and the checkout link with a Copy
+  button or "No shareable link"), Line items (product link, unit price,
+  quantity, amount), Payment intent (only when linked: link to
+  `/payment-intents/$id` and its status), Timeline.
+- **Expire:** shown on `OPEN` sessions only, button plus the ⌘K entry
+  "Expire session…". Dialog: "Expire this session? Its checkout link stops
+  working. This can't be undone."
+
+### Create sheet ("New checkout session")
+
+- Customer: `CustomerSelect`.
+- Line items: one or more rows of price and quantity, with add and remove.
+  `LinePricePicker` gains a filter so it lists only active `ONE_TIME`
+  prices.
+- Success path, default `/checkout/success`; cancel path, default
+  `/checkout/cancel`.
+- Checkout link base URL, optional; hint "Leave empty for no shareable
+  link."
+- On success: navigate to the new detail; toast "Checkout session created"
+  with a Copy link action when the session has a link.
+
+### Links and shell
+
+- `shell/nav.ts`: Checkout drops `phase: 5` for
+  `to: "/checkout-sessions"` and `goKey: "O"`; `router.tsx` registers the
+  list and detail routes.
+- The customer detail gains a "Checkout sessions" link to
+  `/checkout-sessions?customer=<id>`.
+
+## Testing strategy
+
+- **SDK (A):** one Docker-gated test per fix, failing before, passing
+  after: a `PAYMENT` session with a recurring price answers
+  `PRICE_TYPE_MISMATCH`; a `PAYMENT` session on a product with a benefit
+  stores its id; a callable create with `headers` succeeds and a replay with
+  the same key returns the same session.
+- **Fixture (B):** the seed test above.
+- **Lane (C):** contract (ids, query encode/decode, create body), mapping
+  (SDK error codes, body translation, summary and amount mapping, past
+  expiry), routes (recording lane, read-only refusal, journal). A live smoke
+  run against the fixture creates a session and expires one, and checks
+  both rows with psql.
+- **Pages (D):** pure tests for the search schema and the create-form
+  parser. The UI is checked by driving the running Studio in the browser
+  (no new browser suite): bounding boxes, verbatim copy, both themes, and
+  the server-side row after Create and Expire.
+
+## Delivery
+
+One PR per unit to `dev`:
+
+- **A. SDK fixes.**
+- **B. Fixture sessions.**
+- **C. Server lane.** Write tests and the live smoke need A and B.
+- **D. Pages, links and nav.** Follows C.
+
+Each PR fills its As-built block here and the parent spec's roadmap note.
+
+## As built
+
+### A. SDK
+
+`createCheckoutSession` compares `mode` with `CheckoutSessionMode`, so the
+`PRICE_TYPE_MISMATCH` checks run, `PAYMENT` sessions store `_senly_benefit_ids`,
+and the OpenAPI `mode` enum is uppercase. It reads the idempotency key with
+`ctx.getHeader`, so `$api.checkout.sessions.create` with `headers` works and
+replays by key. Four Docker-gated tests in `checkout-session-create.integration.test.ts`.
+The same `ctx.request` header read in payment-intents and refunds create is left as is.
+
+### B. Fixture
+
+Not started.
+
+### C. Server lane
+
+Not started.
+
+### D. Pages
+
+Not started.
