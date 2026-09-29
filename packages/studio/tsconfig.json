@@ -24,7 +24,8 @@
     "./tests/fixture-checkout-sessions.test.ts",
     "./tests/fixture-event-deliveries.test.ts",
     "./tests/fixture-invoice-lines.test.ts",
-    "./tests/fixture-subscription-items.test.ts"
+    "./tests/fixture-subscription-items.test.ts",
+    "./tests/fixture-usage.test.ts"
   ],
   "compilerOptions": {
     "paths": {
