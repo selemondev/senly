@@ -111,8 +111,26 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		event_name: eventName,
 		properties: { quantity: 3 },
 		idempotency_key: `usage-${randomUUID()}`,
-		// The handler sees the raw body, so the schema's default timestamp never applies.
-		timestamp: new Date("2026-09-01T00:00:00Z"),
+	});
+
+	test("an event without a timestamp is recorded at the current time", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		const body = eventBody(externalId, eventName);
+		const before = Date.now();
+
+		const response = (await (
+			createMeterEvent(rateLimiters) as unknown as DirectEndpoint
+		)({ body, context, asResponse: true })) as Response;
+		const stored = await kit.adapter.findOne<{ timestamp: Date }>({
+			model: "usage_events",
+			where: [{ field: "idempotency_key", value: body.idempotency_key }],
+		});
+
+		expect(response.status).toBe(201);
+		expect(stored?.timestamp.getTime()).toBeGreaterThanOrEqual(before - 1000);
+		expect(stored?.timestamp.getTime()).toBeLessThanOrEqual(Date.now());
 	});
 
 	test("an unknown external customer id is a coded 404", async () => {
