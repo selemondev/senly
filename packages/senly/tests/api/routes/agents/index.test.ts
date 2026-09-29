@@ -915,7 +915,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					body: {
 						rejected_by_type: "human",
 						rejected_by_id: "operator-3",
-						reason: "Incorrect quantity",
+						reason: "  Incorrect quantity ",
 					},
 				})
 			).json(),
