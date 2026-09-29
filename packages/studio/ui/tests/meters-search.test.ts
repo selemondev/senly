@@ -150,54 +150,32 @@ describe("usageFiguresView", () => {
 	const ready = usagePeriodQuery(CUSTOMER, "2026-09-01", "2026-09-30");
 	const backwards = usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-01");
 
-	it("keeps the chosen customer's last figures while the period is retyped", () => {
+	it("shows no figures beside dates they were not read for", () => {
+		expect(usageFiguresView(CUSTOMER, backwards, usage(CUSTOMER))).toEqual({
+			state: "fix-period",
+		});
 		expect(
-			usageFiguresView(CUSTOMER, backwards, {
-				data: usage(CUSTOMER),
-				isPlaceholderData: true,
-			}),
-		).toEqual({ state: "shown", usage: usage(CUSTOMER) });
-	});
-
-	it("never shows another customer's figures under an invalid period", () => {
-		expect(
-			usageFiguresView(OTHER, usagePeriodQuery(OTHER, "", "2026-09-30"), {
-				data: usage(CUSTOMER),
-				isPlaceholderData: true,
-			}),
+			usageFiguresView(
+				OTHER,
+				usagePeriodQuery(OTHER, "", "2026-09-30"),
+				undefined,
+			),
 		).toEqual({ state: "fix-period" });
 	});
 
-	it("asks for a valid period rather than load forever when nothing was read", () => {
-		expect(
-			usageFiguresView(CUSTOMER, backwards, {
-				data: undefined,
-				isPlaceholderData: false,
-			}),
-		).toEqual({ state: "fix-period" });
-	});
-
-	it("loads, rather than show the last read, once a new period is sent", () => {
-		expect(
-			usageFiguresView(CUSTOMER, ready, {
-				data: usage(CUSTOMER),
-				isPlaceholderData: true,
-			}),
-		).toEqual({ state: "loading" });
-		expect(
-			usageFiguresView(CUSTOMER, ready, {
-				data: usage(CUSTOMER),
-				isPlaceholderData: false,
-			}),
-		).toEqual({ state: "shown", usage: usage(CUSTOMER) });
+	it("shows the read for a period it can send, and loads until it lands", () => {
+		expect(usageFiguresView(CUSTOMER, ready, usage(CUSTOMER))).toEqual({
+			state: "shown",
+			usage: usage(CUSTOMER),
+		});
+		expect(usageFiguresView(CUSTOMER, ready, undefined)).toEqual({
+			state: "loading",
+		});
 	});
 
 	it("waits for a customer before anything else", () => {
 		expect(
-			usageFiguresView(null, usagePeriodQuery(null, "", ""), {
-				data: usage(CUSTOMER),
-				isPlaceholderData: true,
-			}),
+			usageFiguresView(null, usagePeriodQuery(null, "", ""), usage(CUSTOMER)),
 		).toEqual({ state: "pick-customer" });
 	});
 });

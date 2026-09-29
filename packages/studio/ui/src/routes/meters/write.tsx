@@ -106,18 +106,51 @@ const CREATE_ORDER: readonly string[] = [
 ];
 
 /**
+ * Where focus goes when a meter sheet or dialog closes: back to its opener,
+ * or to `landing` when there is none to return to. Opened with a key or from
+ * the palette, focus was on the page body or on the palette, now gone.
+ */
+const useReturnFocus = (
+	open: boolean,
+	landing: RefObject<HTMLElement | null>,
+): {
+	moved: RefObject<boolean>;
+	returnFocus: () => HTMLElement | null | true;
+} => {
+	const moved = useRef(false);
+	const opener = useRef<Element | null>(null);
+	// A layout effect, so it reads the focus from before the layer moves it in.
+	useLayoutEffect(() => {
+		if (!open) return;
+		moved.current = false;
+		opener.current = document.activeElement;
+	}, [open]);
+	const returnFocus = (): HTMLElement | null | true => {
+		const back = opener.current;
+		const returnable =
+			back instanceof HTMLElement && back.isConnected && back !== document.body;
+		return moved.current || !returnable ? landing.current : true;
+	};
+	return { moved, returnFocus };
+};
+
+/**
  * Only the name changes: the event name, aggregation and property decide how
  * every price on the meter bills.
  */
 export const MeterRenameSheet = ({
 	meter,
+	landing,
 	open,
 	onOpenChange,
 }: {
 	meter: MeterSummary;
+	/** Where focus lands when the sheet was opened with a key or the palette. */
+	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
+	const { returnFocus } = useReturnFocus(open, landing);
 	const client = useDomainClient();
 	const update = useUpdateMeter(client, meter.id);
 	const [name, setName] = useState(meter.name);
@@ -178,7 +211,11 @@ export const MeterRenameSheet = ({
 
 	return (
 		<Sheet open={open} onOpenChange={close}>
-			<SheetContent side="right" className="customer-sheet">
+			<SheetContent
+				side="right"
+				className="customer-sheet"
+				finalFocus={returnFocus}
+			>
 				<SheetHeader>
 					<SheetTitle>Rename meter</SheetTitle>
 					<SheetDescription>
@@ -231,28 +268,13 @@ export const MeterActiveDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const update = useUpdateMeter(client, meter.id);
-	const moved = useRef(false);
-	const opener = useRef<Element | null>(null);
+	const { moved, returnFocus } = useReturnFocus(open, landing);
 	// Read once on open, so the copy does not flip when the refetched meter
 	// arrives while the dialog closes.
 	const [retiring, setRetiring] = useState(meter.active);
-
-	// A layout effect, so it reads the focus from before the dialog moves it in.
 	useLayoutEffect(() => {
-		if (!open) return;
-		moved.current = false;
-		opener.current = document.activeElement;
-		setRetiring(meter.active);
+		if (open) setRetiring(meter.active);
 	}, [open]);
-
-	// Opened from the palette, focus was on the palette (now gone) or on the
-	// page body, so there is nothing to return to; the heading takes it.
-	const returnFocus = (): HTMLElement | null | true => {
-		const back = opener.current;
-		const returnable =
-			back instanceof HTMLElement && back.isConnected && back !== document.body;
-		return moved.current || !returnable ? landing.current : true;
-	};
 
 	const submit = (): void => {
 		update.mutate(
