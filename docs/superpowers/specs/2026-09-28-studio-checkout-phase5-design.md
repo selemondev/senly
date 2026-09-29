@@ -242,8 +242,11 @@ Each PR fills its As-built block here and the parent spec's roadmap note.
 `createCheckoutSession` compares `mode` with `CheckoutSessionMode`, so the
 `PRICE_TYPE_MISMATCH` checks run, `PAYMENT` sessions store `_senly_benefit_ids`,
 and the OpenAPI `mode` enum is uppercase. It reads the idempotency key with
-`ctx.getHeader`, so `$api.checkout.sessions.create` with `headers` works and
-replays by key. Four Docker-gated tests in `checkout-session-create.integration.test.ts`.
+`ctx.getHeader` and falls back to `ctx.request?.headers`, because
+`toPaymentEndpoints` always sets `headers`, so `getHeader` alone never reaches
+a passed `Request`. `$api.checkout.sessions.create` with `headers` works and
+replays by key, and a callable create that passes the key on its request
+still works. Five Docker-gated tests in `checkout-session-create.integration.test.ts`.
 The same `ctx.request` header read in payment-intents and refunds create is left as is.
 
 ### B. Fixture
@@ -269,9 +272,11 @@ counts.
 `agent_order_id` and `subscription_id` stay null. Each `customer_email`
 matches its customer's email through a shared `customerEmail` helper, which
 `seedCustomers` now uses too. The line-item id sequence is moved past the
-seeded ids. `packages/studio/tests/fixture-checkout-sessions.test.ts` covers
-the status/expiry/link mix, the COMPLETE-to-intent links, the price types,
-the emails and the sequence.
+seeded ids. Session ids rise with `created_at`, so the SDK's list, which
+sorts by id descending, reads newest first.
+`packages/studio/tests/fixture-checkout-sessions.test.ts` covers the
+status/expiry/link mix, the COMPLETE-to-intent links, the price types, the
+emails, the sequence and the id order.
 
 Known gap: a COMPLETE session's total does not equal its intent's amount.
 Both sessions bill one `READER_PRICE` (850,000). Intent 57 is 987,500 and
