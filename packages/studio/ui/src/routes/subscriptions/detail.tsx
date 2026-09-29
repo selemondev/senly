@@ -45,7 +45,12 @@ import { InvoiceStatusBadge } from "../invoices/detail";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
-import { formatBilledPrice, SUBSCRIPTION_STATUS_LABELS } from "./format";
+import {
+	formatBilledAmount,
+	formatBilledCadence,
+	SUBSCRIPTION_STATUS_LABELS,
+} from "./format";
+import type { BilledPrice } from "./format";
 import { initialSubscriptionsSearch } from "./search";
 import {
 	SubscriptionCancelDialog,
@@ -201,6 +206,20 @@ const SubscriptionFields = ({
 	</div>
 );
 
+/** How often a price bills, or a muted "—" for one that does not recur. */
+export const BillingCell = ({
+	price,
+}: {
+	price: BilledPrice;
+}): ReactElement => {
+	const cadence = formatBilledCadence(price);
+	return cadence === null ? (
+		<TableCell className="domain-cell--muted">—</TableCell>
+	) : (
+		<TableCell>{cadence}</TableCell>
+	);
+};
+
 const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
 	<Card className="domain-card">
 		<h2 className="domain-card__title">
@@ -214,7 +233,8 @@ const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
 				<TableHeader>
 					<TableRow>
 						<TableHead>Product</TableHead>
-						<TableHead>Price</TableHead>
+						<TableHead className="domain-cell--amount">Price</TableHead>
+						<TableHead>Billing</TableHead>
 						<TableHead className="domain-cell--amount">Quantity</TableHead>
 					</TableRow>
 				</TableHeader>
@@ -228,19 +248,22 @@ const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
 									className="domain-row-link"
 									title={`Open ${item.productId}`}
 								>
-									{item.productName}
+									<span className="domain-cell__clip" title={item.productName}>
+										{item.productName}
+									</span>
 								</Link>
 							</TableCell>
-							<TableCell>
+							<TableCell className="domain-cell--amount">
 								<Link
 									to="/prices/$id"
 									params={{ id: item.priceId }}
 									className="domain-row-link"
 									title={`Open ${item.priceId}`}
 								>
-									{formatBilledPrice(item)}
+									{formatBilledAmount(item)}
 								</Link>
 							</TableCell>
+							<BillingCell price={item} />
 							<TableCell className="domain-cell--amount">
 								{COUNT.format(item.quantity)}
 							</TableCell>
@@ -289,8 +312,13 @@ const SeatsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => {
 											{seat.externalSeatId}
 										</span>
 									</TableCell>
-									<TableCell className="domain-cell--muted">
-										{item.productName}
+									<TableCell
+										className="domain-cell--muted"
+										title={item.productName}
+									>
+										<span className="domain-cell__clip">
+											{item.productName}
+										</span>
 									</TableCell>
 									<TableCell title={seat.assignedAt}>
 										{formatDate(seat.assignedAt)}

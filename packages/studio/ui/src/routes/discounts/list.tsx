@@ -43,7 +43,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { DiscountStateBadge, redemptionsLabel } from "./detail";
+import { COUNT, DiscountStateBadge } from "./detail";
 import { discountQueryFromSearch, PAGE_SIZES } from "./search";
 import type { DiscountActiveFilter, DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
@@ -59,7 +59,8 @@ const HEADERS = [
 	{ label: "Name", amount: false },
 	{ label: "Value", amount: true },
 	{ label: "Duration", amount: false },
-	{ label: "Redemptions", amount: true },
+	{ label: "Used", amount: true },
+	{ label: "Limit", amount: true },
 	{ label: "State", amount: false },
 	{ label: "Created", amount: false },
 ] as const;
@@ -299,6 +300,9 @@ export const DiscountsListPage = (): ReactElement => {
 												<Skeleton className="domain-line domain-line--external" />
 											</TableCell>
 											<TableCell>
+												<Skeleton className="domain-line domain-line--external" />
+											</TableCell>
+											<TableCell>
 												<Skeleton className="domain-line domain-line--date" />
 											</TableCell>
 										</TableRow>
@@ -365,7 +369,14 @@ export const DiscountsListPage = (): ReactElement => {
 												{durationLabel(discount)}
 											</TableCell>
 											<TableCell className="domain-cell--amount">
-												{redemptionsLabel(discount)}
+												{COUNT.format(discount.timesRedeemed)}
+											</TableCell>
+											<TableCell className="domain-cell--amount">
+												{discount.maxUses === null ? (
+													<span className="domain-cell--muted">—</span>
+												) : (
+													COUNT.format(discount.maxUses)
+												)}
 											</TableCell>
 											<TableCell>
 												<DiscountStateBadge state={discount.state} />

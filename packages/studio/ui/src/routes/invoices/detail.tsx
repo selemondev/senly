@@ -182,26 +182,24 @@ const InvoiceFields = ({ invoice }: { invoice: InvoiceFull }): ReactElement => (
 	</div>
 );
 
-/** The description leads; a priced line's price links beneath it. */
-const LineDescription = ({ line }: { line: InvoiceLine }): ReactElement => (
-	<div className="domain-cell__stack">
-		<span className="domain-cell__lead" title={line.description}>
-			{line.description}
-		</span>
-		{line.priceId === null ? null : (
+/** A priced line's price, linked; a custom line has none. */
+const LinePrice = ({ priceId }: { priceId: string | null }): ReactElement =>
+	priceId === null ? (
+		<TableCell className="domain-cell--muted">—</TableCell>
+	) : (
+		<TableCell>
 			<Link
 				to="/prices/$id"
-				params={{ id: line.priceId }}
+				params={{ id: priceId }}
 				className="domain-row-link"
-				title={`Open ${line.priceId}`}
+				title={`Open ${priceId}`}
 			>
 				<span className="domain-row-link__id" translate="no">
-					{shortId(line.priceId)}
+					{shortId(priceId)}
 				</span>
 			</Link>
-		)}
-	</div>
-);
+		</TableCell>
+	);
 
 /**
  * The invoice's totals as the SDK stored them, under the Amount column.
@@ -230,7 +228,7 @@ const TotalsFooter = ({
 		<TableFooter>
 			{rows.map((row) => (
 				<TableRow key={row.label}>
-					<TableCell colSpan={4} className="domain-cell--amount">
+					<TableCell colSpan={5} className="domain-cell--amount">
 						{row.label}
 					</TableCell>
 					<TableCell className="domain-cell--amount">
@@ -309,6 +307,7 @@ const LinesCard = ({
 					<TableHeader>
 						<TableRow>
 							<TableHead>Description</TableHead>
+							<TableHead>Price</TableHead>
 							<TableHead className="domain-cell--amount">Quantity</TableHead>
 							<TableHead className="domain-cell--amount">Unit amount</TableHead>
 							<TableHead className="domain-cell--amount">VAT</TableHead>
@@ -326,9 +325,10 @@ const LinesCard = ({
 					<TableBody>
 						{lines.map((line) => (
 							<TableRow key={line.id}>
-								<TableCell>
-									<LineDescription line={line} />
+								<TableCell title={line.description}>
+									<span className="domain-cell__clip">{line.description}</span>
 								</TableCell>
+								<LinePrice priceId={line.priceId} />
 								<TableCell className="domain-cell--amount">
 									{COUNT.format(line.quantity)}
 								</TableCell>
