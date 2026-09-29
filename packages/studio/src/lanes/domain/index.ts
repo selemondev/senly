@@ -29,6 +29,7 @@ import {
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
 	meterListQuerySchema,
+	meterUsageQuerySchema,
 	paymentIntentListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
@@ -74,6 +75,8 @@ import type {
 	MeterDetail,
 	MeterList,
 	MeterListQueryInput,
+	MeterSummary,
+	MeterUsage,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -98,6 +101,7 @@ import type {
 	TransactionListQueryInput,
 	UsageEventList,
 	UsageEventListQueryInput,
+	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
 	WebhookEndpointList,
@@ -137,13 +141,14 @@ import {
 	readSubscriptionSummary,
 	readTransactionDetail,
 	readTransactions,
+	readUsageCustomer,
 	readUsageEvents,
 	readWebhookDeliveries,
 	readWebhookDeliveryDetail,
 	readWebhookEndpointDetail,
 	readWebhookEndpoints,
 } from "./read";
-import type { DomainContext } from "./read";
+import type { DomainContext, UsageCustomer } from "./read";
 import {
 	archivePrice,
 	cancelSubscription,
@@ -152,8 +157,10 @@ import {
 	createCustomer,
 	createInvoice,
 	createInvoiceLine,
+	createMeter,
 	createPrice,
 	createProduct,
+	createUsageEvent,
 	deleteDiscount,
 	deleteInvoiceLine,
 	keepSubscription,
@@ -163,12 +170,14 @@ import {
 	expireCheckoutSession,
 	invalidInput,
 	markInvoiceUncollectible,
+	meterUsage,
 	pauseSubscription,
 	resumeSubscription,
 	retryWebhookDelivery,
 	updateDiscount,
 	setProductActive,
 	updateCustomer,
+	updateMeter,
 	updatePrice,
 	updateProduct,
 	updateInvoice,
@@ -402,6 +411,17 @@ export type DomainLane = {
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
 	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
+	/** A meter with no filter; its billing terms are fixed from here on. */
+	createMeter(input: unknown): Promise<MeterSummary>;
+	/** Name and active only. Rejects with `unknown_meter` for a missing id. */
+	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
+	/** One customer over one period, computed by the SDK per call. */
+	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
+	/**
+	 * Refuses `customer_has_no_external_id` before the SDK is called. The
+	 * input's idempotency key makes a replay answer the first event.
+	 */
+	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
 };
 
 /** What a {@link DomainRoute} answers: a status and the body to serialize. */
@@ -538,6 +558,9 @@ export const createDomainLane = (input: {
 		sessionId: string,
 	): Promise<CheckoutSessionSummary> =>
 		run((ctx) => readCheckoutSessionSummary(ctx, sessionId, now()));
+
+	const usageCustomerOf = (customerId: string): Promise<UsageCustomer | null> =>
+		run((ctx) => readUsageCustomer(ctx, customerId));
 
 	return {
 		overview: async () => {
@@ -796,6 +819,22 @@ export const createDomainLane = (input: {
 			}
 			return run((ctx) => readUsageEvents(ctx, parsed.data));
 		},
+		createMeter: async (payload) => createMeter(callables(), payload),
+		updateMeter: async (meterId, payload) =>
+			updateMeter(callables(), meterId, payload),
+		getMeterUsage: async (meterId, query) => {
+			const api = callables();
+			const parsed = meterUsageQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				throw invalidQuery(
+					parsed.error,
+					"the usage query could not be parsed.",
+				);
+			}
+			return meterUsage(api, meterId, parsed.data);
+		},
+		createUsageEvent: async (payload) =>
+			createUsageEvent(callables(), payload, usageCustomerOf, now()),
 	};
 };
 

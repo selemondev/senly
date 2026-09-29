@@ -459,6 +459,8 @@ describe("studio domain price update", () => {
 				resume: unexpected,
 			},
 			checkout: { sessions: { create: unexpected, expire: unexpected } },
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
@@ -763,6 +765,8 @@ describe("studio domain discount state on the lane's clock", () => {
 				resume: unexpected,
 			},
 			checkout: { sessions: { create: unexpected, expire: unexpected } },
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
 		};
 		// SAFETY: the discount reads call these finders and nothing else.
 		const ctx = {

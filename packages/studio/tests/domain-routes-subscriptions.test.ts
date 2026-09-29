@@ -276,6 +276,8 @@ describe("studio domain subscription refusals over the routes", () => {
 				resume: reject("subscriptions.resume"),
 			},
 			checkout: { sessions: { create: unexpected, expire: unexpected } },
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
 		};
 		// SAFETY: every case here fails inside a write or before it, so no
 		// read ever reaches the context.
