@@ -264,7 +264,9 @@ export const initSenly = <Options extends SenlyOptions>(
 					);
 				}
 			}
-			const { handler } = router(ctx);
+			// better-call writes middleware returns onto the context it is given, and the
+			// router gives every request that same object, so each request gets a copy.
+			const { handler } = router({ ...ctx });
 			return runWithAdapter(ctx.adapter, () => handler(request));
 		},
 		options,
