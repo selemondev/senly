@@ -11,6 +11,7 @@ import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialInvoicesSearch } from "../invoices/search";
+import { initialMetersSearch } from "../meters/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
@@ -131,6 +132,12 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to checkout sessions
+				</Link>
+			);
+		case "unknown_meter":
+			return (
+				<Link to="/meters" search={initialMetersSearch} className={LINK_CLASS}>
+					Back to meters
 				</Link>
 			);
 		default:
