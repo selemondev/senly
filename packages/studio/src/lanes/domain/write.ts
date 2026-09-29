@@ -1520,8 +1520,8 @@ export const updateMeter = async (
 
 /**
  * One customer's measured, credited and billable usage over one period.
- * The bounds go as `Date`s: an in-process call skips the query schema's
- * coercion, and the SDK calls `toISOString` on them.
+ * The bounds go as `Date`s, which the query schema's date coercion takes
+ * as they are.
  */
 export const meterUsage = async (
 	api: DomainWriteCallables,
@@ -1570,7 +1570,7 @@ export type UsageCustomerOf = (
  * Record one usage event. The SDK finds the customer by external id, so a
  * customer without one is refused here, before the call. The form's key
  * rides in the body, so a replay answers the first event. The timestamp is
- * always sent, as a `Date`, for {@link meterUsage}'s reason.
+ * always sent, as a `Date`: the form's, or the lane clock's.
  */
 export const createUsageEvent = async (
 	api: DomainWriteCallables,

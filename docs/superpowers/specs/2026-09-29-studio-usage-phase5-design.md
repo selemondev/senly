@@ -61,18 +61,20 @@ fix and passes after.
    `meterListSchema` uses `z.coerce.boolean()`, so any non-empty value
    passes: `active=yes` lists active meters and `active=abc` reaches the
    database and answers 500. It accepts `"true"`/`"false"` (and booleans)
-   only; anything else is a 400. (`active=false` already filters correctly,
-   because the handler sees the raw string — see the gap below.) The same
+   only; anything else is a 400. The same
    coercion in `benefit.schema.ts` is left for the benefits phase.
 
-**Known gap, fixed in its own PR after Usage.** The versioned validation
-middleware (`packages/senly/src/api/index.ts` ~L421-471) validates body and
-query but hands handlers the raw input, so no route receives its defaults
-or coercions: `POST /meter_events` without a `timestamp` fails the NOT NULL
-insert with a 500, and list `limit` defaults never apply. Until that PR
-lands, the Studio lane sends `timestamp` (a `Date`), `properties` and
-`limit` explicitly. An in-process `$api` call also skips query coercion, so
-`$api.meters.usage` receives `period_start`/`period_end` as `Date`s.
+**Fixed gap: handlers now receive the parsed input.** The versioned
+validation middleware (`packages/senly/src/api/index.ts`) used to validate
+body and query but hand handlers the raw input, so no route received its
+defaults or coercions: `POST /meter_events` without a `timestamp` failed the
+NOT NULL insert with a 500, and list `limit` defaults never applied. It is
+fixed in its own PR after Usage: `createPaymentEndpoint` parses the input
+again with the version schema and hands the handler that result. The
+Studio lane still sends `timestamp` (a `Date`), `properties` and `limit`
+explicitly, and passes `period_start`/`period_end` to `$api.meters.usage`
+as `Date`s; those values stay harmless under the schemas' defaults and
+coercions.
 
 ## Fixture data (`apps/studio-fixture`) — PR B
 
@@ -254,13 +256,12 @@ note once.
 - `meterListSchema.active` accepts `true`/`false` as booleans or query
   strings and answers 400 `VALIDATION_ERROR` for anything else, through a
   file-local `QueryBooleanSchema`. `benefit.schema.ts` still coerces.
-- Known gap: the versioned validation middleware (`src/api/index.ts:421-448`)
-  never hands its parsed values to the handler, so schema defaults and
-  coercions do not apply. `active=false` already filtered correctly, and a
-  meter event without `timestamp` fails on the NOT NULL column. Callers pass
-  `timestamp`, `properties` and `limit` explicitly.
+- The versioned validation middleware used to hand handlers the raw input,
+  so schema defaults and coercions did not apply. That is fixed separately
+  (see the fixed gap above); callers still pass `timestamp`, `properties`
+  and `limit` explicitly, which is harmless.
 - Tests: `tests/api/routes/meters/meter-events.integration.test.ts`
-  (Docker-gated, 12 cases).
+  (Docker-gated, 13 cases).
 
 ### B. Fixture
 
@@ -314,18 +315,17 @@ note once.
   `productName`). The prices are read from the `prices` rows by `meter_id`,
   archived ones included, because no adapter finder reads prices by meter.
   `recentEvents` holds the newest 10 events with the meter's event name.
-- **`Date` bounds:** an in-process `$api` call skips the query and body
-  schemas' coercion. The lane therefore sends the usage period and the event
-  `timestamp` as `Date` objects. It always sends a timestamp (the form's, or
-  the lane clock's) because the schema default never applies.
+- **`Date` bounds:** the lane sends the usage period and the event
+  `timestamp` as `Date` objects, which the schemas' date coercion accepts
+  as they are. It always sends a timestamp: the form's, or the lane
+  clock's.
 - **Meter picker:** `GET /meters` is paged and filtered by `active` and
   `event_name`. The price form's picker asks for
   `{ active: true, limit: 100 }`, one page at the lane's limit.
 - **C6** (`tests/domain-writes-usage.test.ts`, Docker): 6 cases against a
   real instance, all passing, none skipped. A new meter comes back
   `active: true` and its row is active without the lane sending `active`.
-  The in-process call skips body parsing, so the adapter writes
-  `active: undefined` and the column's `default(true)` fills it. A duplicate
+  The SDK's `meterCreateSchema` defaults `active` to true. A duplicate
   slug answers `invalid_input`. A replayed key answers the same event.
   Measured usage for September is 5 and for August 0. Grace, who has no
   external id, gets no row. A retired meter refuses events with
