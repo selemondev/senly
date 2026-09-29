@@ -57,11 +57,22 @@ fix and passes after.
    `external_customer_id` and when no active meter accepts the event, so
    `POST /meter_events` answers 500. They become `ApiError`s:
    404 `CUSTOMER_NOT_FOUND` and 400 `NO_ACTIVE_METER`.
-2. **The meter list's `active` filter parses booleans.** `meterListSchema`
-   uses `z.coerce.boolean()`, so the query string `active=false` becomes
-   `true`. It parses `"true"`/`"false"` (and booleans) strictly; anything
-   else is a 400. The same bug in `benefit.schema.ts` is left for the
-   benefits phase.
+2. **The meter list's `active` filter accepts only true or false.**
+   `meterListSchema` uses `z.coerce.boolean()`, so any non-empty value
+   passes: `active=yes` lists active meters and `active=abc` reaches the
+   database and answers 500. It accepts `"true"`/`"false"` (and booleans)
+   only; anything else is a 400. (`active=false` already filters correctly,
+   because the handler sees the raw string — see the gap below.) The same
+   coercion in `benefit.schema.ts` is left for the benefits phase.
+
+**Known gap, fixed in its own PR after Usage.** The versioned validation
+middleware (`packages/senly/src/api/index.ts` ~L421-471) validates body and
+query but hands handlers the raw input, so no route receives its defaults
+or coercions: `POST /meter_events` without a `timestamp` fails the NOT NULL
+insert with a 500, and list `limit` defaults never apply. Until that PR
+lands, the Studio lane sends `timestamp` (a `Date`), `properties` and
+`limit` explicitly. An in-process `$api` call also skips query coercion, so
+`$api.meters.usage` receives `period_start`/`period_end` as `Date`s.
 
 ## Fixture data (`apps/studio-fixture`) — PR B
 
