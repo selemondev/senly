@@ -38,6 +38,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { PAGE_SIZES } from "../meters/search";
+import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { usageEventQueryFromSearch } from "./search";
 import type { UsageEventsSearch } from "./search";
@@ -167,7 +168,7 @@ export const UsageEventsListPage = (): ReactElement => {
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Usage</h1>
+				<UsageHead view="events" />
 
 				<div className="domain-list__tools">
 					<div className="domain-list__group">
