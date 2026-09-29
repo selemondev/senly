@@ -240,15 +240,107 @@ note once.
 
 ### A. SDK
 
-Not started.
+- `createUsageEvent` (`internal-adapter.ts`) throws `ApiError` 404
+  `CUSTOMER_NOT_FOUND` and 400 `NO_ACTIVE_METER`. The checks run after the
+  idempotency replay, so a replay still answers after its meter retires.
+- `meterListSchema.active` accepts `true`/`false` as booleans or query
+  strings and answers 400 `VALIDATION_ERROR` for anything else, through a
+  file-local `QueryBooleanSchema`. `benefit.schema.ts` still coerces.
+- Known gap: the versioned validation middleware (`src/api/index.ts:421-448`)
+  never hands its parsed values to the handler, so schema defaults and
+  coercions do not apply. `active=false` already filtered correctly, and a
+  meter event without `timestamp` fails on the NOT NULL column. Callers pass
+  `timestamp`, `properties` and `limit` explicitly.
+- Tests: `tests/api/routes/meters/meter-events.integration.test.ts`
+  (Docker-gated, 5 cases).
 
 ### B. Fixture
 
-Not started.
+- **Rows:** 2 meters, 16 prices, 13 subscription items, 90 usage events.
+  API calls (`api-calls`, SUM of `quantity`) is active; SMS sent
+  (`sms-sent`, COUNT) is retired and has no events or prices.
+- **Metered price:** Usage Credits, PER_UNIT at KES 0.50 per call, monthly,
+  on the API calls meter.
+- **Add-on:** the metered price is a second item on subscriptions 0, 3 and 6
+  (customers `crm_004000`, `crm_004003`, `crm_004006`), added 35 days before
+  the current period opens. Each subscription's plan item stays first.
+- **Usage:** 30 events per customer from the start of the previous period
+  to the seed clock. `$api.meters.usage` on API calls returns:
+
+  | Customer     | Previous period (UTC)   | Measured | Current period (UTC)    | Measured |
+  | ------------ | ----------------------- | -------- | ----------------------- | -------- |
+  | `crm_004000` | 2025-11-16 → 2025-12-16 | 1701     | 2025-12-16 → 2026-01-15 | 1494     |
+  | `crm_004003` | 2025-11-19 → 2025-12-19 | 2314     | 2025-12-19 → 2026-01-18 | 1031     |
+  | `crm_004006` | 2025-11-22 → 2025-12-22 | 1990     | 2025-12-22 → 2026-01-21 | 1145     |
+
+  Periods open and close at 09:00 UTC. Measured equals billable: no credits
+  are seeded.
+
+- **`Date` bounds:** `$api.meters.usage` needs `period_start` and
+  `period_end` as `Date` objects. ISO strings reach drizzle unparsed and
+  fail with `value.toISOString is not a function`.
 
 ### C. Server lane
 
-Not started.
+- **Routes** (under `/api/studio/domain`):
+
+  | Method and path         | Op                    | Answers |
+  | ----------------------- | --------------------- | ------- |
+  | `GET /meters`           | `meters.list`         | 200     |
+  | `GET /meters/:id`       | `meters.get`          | 200     |
+  | `POST /meters`          | `meters.create`       | 201     |
+  | `POST /meters/:id`      | `meters.update`       | 200     |
+  | `GET /meters/:id/usage` | `meters.usage`        | 200     |
+  | `GET /usage-events`     | `usage_events.list`   | 200     |
+  | `POST /usage-events`    | `usage_events.create` | 201     |
+
+  Rename, retire and reactivate all go through `meters.update`, whose body
+  accepts only `name` and `active` and refuses any other key. The usage read
+  checks its period before it looks up the meter id.
+
+- **Codes:** `unknown_meter` (404; a malformed id gets the same answer) and
+  `customer_has_no_external_id` (400), which the lane raises before any SDK
+  call. The SDK's `METER_NOT_FOUND` maps to `unknown_meter`;
+  `CUSTOMER_NOT_FOUND` and `NO_ACTIVE_METER` map to `invalid_input`.
+- **Detail:** `MeterDetail.prices` is `PriceListRow[]` (a price summary plus
+  `productName`). The prices are read from the `prices` rows by `meter_id`,
+  archived ones included, because no adapter finder reads prices by meter.
+  `recentEvents` holds the newest 10 events with the meter's event name.
+- **`Date` bounds:** an in-process `$api` call skips the query and body
+  schemas' coercion. The lane therefore sends the usage period and the event
+  `timestamp` as `Date` objects. It always sends a timestamp (the form's, or
+  the lane clock's) because the schema default never applies.
+- **Meter picker:** `GET /meters` is paged and filtered by `active` and
+  `event_name`. The price form's picker asks for
+  `{ active: true, limit: 100 }`, one page at the lane's limit.
+- **C6** (`tests/domain-writes-usage.test.ts`, Docker): 6 cases against a
+  real instance, all passing, none skipped. A new meter comes back
+  `active: true` and its row is active without the lane sending `active`.
+  The in-process call skips body parsing, so the adapter writes
+  `active: undefined` and the column's `default(true)` fills it. A duplicate
+  slug answers `invalid_input`. A replayed key answers the same event.
+  Measured usage for September is 5 and for August 0. Grace, who has no
+  external id, gets no row. A retired meter refuses events with
+  `invalid_input`.
+- **C7** (live smoke on the fixture, connector on port 4990):
+  - `?active=false` gives `[false]`, and `?event_name=api.call` gives 1 meter.
+  - The API calls detail has 1 price and 10 events, every one with its
+    customer's name (`[.recentEvents[].customerName] | all` is `true`).
+  - Create answers 201. The duplicate slug answers 400 "Meter with this slug
+    already exists", and the row is `smoke.call|SUM|quantity|t`.
+  - The `smoke-1` event answers 201 under `crm_004000`, the replay answers
+    the same id, and the database holds `1|5`.
+  - Usage is `[5,0,5]`, and without `customer` the read answers 400
+    `invalid_query`.
+  - A customer without an external id gets 400 `customer_has_no_external_id`
+    and no row.
+  - Retiring answers `active:false` and the row reads `f`; an `eventName`
+    patch answers 400 and the stored event name does not change.
+  - A retired meter's event answers 400 `invalid_input` "No active meter
+    accepts event 'smoke.call'", with no row.
+  - Listing by customer and event name gives 1 event.
+
+  `bun run seed` reset the fixture afterwards.
 
 ### D. Pages
 

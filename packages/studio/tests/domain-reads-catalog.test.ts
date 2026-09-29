@@ -683,7 +683,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("lists only the active meters", async () => {
-			const listed = await readMeters(ctx);
+			const listed = await readMeters(ctx, { limit: 100, active: true });
 			expect(listed.data.map((meter) => meter.id)).toEqual([meters.active]);
 		});
 
