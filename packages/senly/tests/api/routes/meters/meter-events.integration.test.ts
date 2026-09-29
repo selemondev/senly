@@ -5,8 +5,8 @@ import { UsageAggregation } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { createMeterEvent } from "@/core/api/routes/meters/index";
-import type { UsageEventResponse } from "@/core/schemas";
+import { createMeterEvent, listMeters } from "@/core/api/routes/meters/index";
+import type { MeterListResponse, UsageEventResponse } from "@/core/schemas";
 import { meterCreateSchema, meterUpdateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -151,5 +151,36 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 
 		expect(first.id).toMatch(/^uev_/);
 		expect(replay.id).toBe(first.id);
+	});
+
+	const listOverHttp = async (query: Record<string, string>) => {
+		const response = (await (
+			listMeters(rateLimiters) as unknown as DirectEndpoint
+		)({ query, context, asResponse: true })) as Response;
+		return (await response.json()) as MeterListResponse;
+	};
+
+	test("active=false over HTTP lists only inactive meters", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		const live = await seedMeter(eventName, true);
+		const retired = await seedMeter(eventName, false);
+
+		const inactive = await listOverHttp({
+			active: "false",
+			event_name: eventName,
+		});
+		const active = await listOverHttp({
+			active: "true",
+			event_name: eventName,
+		});
+
+		expect(inactive.data.map((meter) => meter.id)).toEqual([retired.id]);
+		expect(active.data.map((meter) => meter.id)).toEqual([live.id]);
+	});
+
+	test("an active value other than true or false is a 400", async () => {
+		await expect(listOverHttp({ active: "yes" })).rejects.toMatchObject({
+			statusCode: 400,
+		});
 	});
 });
