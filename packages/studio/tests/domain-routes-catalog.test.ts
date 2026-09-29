@@ -265,7 +265,7 @@ describe("studio domain catalog price and meter routes", () => {
 				method: "GET",
 				op: "meters.list",
 				status: 200,
-				call: { method: "listMeters", args: [] },
+				call: { method: "listMeters", args: [{ limit: 25 }] },
 			},
 		];
 
