@@ -34,6 +34,8 @@ import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
 
+const COUNT = new Intl.NumberFormat();
+
 /** Passthrough JSON the provider owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
 
@@ -185,7 +187,10 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 												<TableHead>Event</TableHead>
 												<TableHead>Type</TableHead>
 												<TableHead className="domain-cell--amount">
-													Attempts
+													Succeeded
+												</TableHead>
+												<TableHead className="domain-cell--amount">
+													Failed
 												</TableHead>
 												<TableHead>Created</TableHead>
 											</TableRow>
@@ -200,7 +205,10 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 															className="domain-row-link"
 															title={`Open ${event.id}`}
 														>
-															<span className="domain-row-link__id">
+															<span
+																className="domain-row-link__id"
+																translate="no"
+															>
 																{shortId(event.id)}
 															</span>
 														</Link>
@@ -208,12 +216,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													<TableCell className="domain-cell--muted">
 														{event.type}
 													</TableCell>
-													<TableCell
-														className="domain-cell--amount"
-														title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-													>
-														{event.successfulDeliveries} /{" "}
-														{event.failedDeliveries}
+													<TableCell className="domain-cell--amount">
+														{COUNT.format(event.successfulDeliveries)}
+													</TableCell>
+													<TableCell className="domain-cell--amount">
+														{COUNT.format(event.failedDeliveries)}
 													</TableCell>
 													<TableCell title={event.createdAt}>
 														{formatDateTime(event.createdAt)}
@@ -330,8 +337,13 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 													<TableCell className="domain-cell--amount">
 														{formatMoney(refund.amount, refund.currency)}
 													</TableCell>
-													<TableCell className="domain-cell--muted">
-														{orDash(refund.reason)}
+													<TableCell
+														className="domain-cell--muted"
+														title={refund.reason ?? undefined}
+													>
+														<span className="domain-cell__clip">
+															{orDash(refund.reason)}
+														</span>
 													</TableCell>
 													<TableCell title={refund.createdAt}>
 														{formatDate(refund.createdAt)}
