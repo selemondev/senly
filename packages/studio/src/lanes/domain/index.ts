@@ -19,10 +19,12 @@ import {
 	decodeDiscountListQuery,
 	decodeEventListQuery,
 	decodeMeterListQuery,
+	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeTransactionListQuery,
+	decodeUsageEventListQuery,
 	decodeWebhookEndpointListQuery,
 	discountListQuerySchema,
 	deliveryListQuerySchema,
@@ -899,6 +901,9 @@ const PRICES_PATH = `${DOMAIN_LANE_BASE}/prices`;
 const PRICE_DETAIL_PATH = `${PRICES_PATH}/${ID_SEGMENT}`;
 const PRICE_ARCHIVE_PATH = `${PRICE_DETAIL_PATH}/archive`;
 const METERS_PATH = `${DOMAIN_LANE_BASE}/meters`;
+const METER_DETAIL_PATH = `${METERS_PATH}/${ID_SEGMENT}`;
+const METER_USAGE_PATH = `${METER_DETAIL_PATH}/usage`;
+const USAGE_EVENTS_PATH = `${DOMAIN_LANE_BASE}/usage-events`;
 const DISCOUNTS_PATH = `${DOMAIN_LANE_BASE}/discounts`;
 const DISCOUNT_DETAIL_PATH = `${DISCOUNTS_PATH}/${ID_SEGMENT}`;
 const INVOICES_PATH = `${DOMAIN_LANE_BASE}/invoices`;
@@ -1293,6 +1298,67 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"the meter query could not be parsed.",
 				(query) => lane.listMeters(query),
 			),
+	},
+	{
+		method: "GET",
+		op: "meters.get",
+		path: METER_DETAIL_PATH,
+		handle: (url) => byId(METERS_PATH, url, "meter", (id) => lane.getMeter(id)),
+	},
+	{
+		method: "POST",
+		op: "meters.create",
+		path: METERS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /meters` answers.
+		handle: (_url, body) => answer(() => lane.createMeter(body), 201),
+	},
+	{
+		method: "POST",
+		op: "meters.update",
+		path: METER_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(METERS_PATH, url, "meter", (id) => lane.updateMeter(id, body)),
+	},
+	{
+		method: "GET",
+		op: "meters.usage",
+		path: METER_USAGE_PATH,
+		handle: (url) => {
+			const parsed = decodeMeterUsageQuery(url.searchParams);
+			if (!parsed.success) {
+				return Promise.resolve(
+					failure(
+						invalidQuery(parsed.error, "the usage query could not be parsed."),
+					),
+				);
+			}
+			return byId(
+				METERS_PATH,
+				url,
+				"meter",
+				(id) => lane.getMeterUsage(id, parsed.data),
+				"usage",
+			);
+		},
+	},
+	{
+		method: "GET",
+		op: "usage_events.list",
+		path: USAGE_EVENTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeUsageEventListQuery,
+				url,
+				"the usage event query could not be parsed.",
+				(query) => lane.listUsageEvents(query),
+			),
+	},
+	{
+		method: "POST",
+		op: "usage_events.create",
+		path: USAGE_EVENTS_PATH,
+		// 201, for `customers.create`'s reason: it is what `POST /meter_events` answers.
+		handle: (_url, body) => answer(() => lane.createUsageEvent(body), 201),
 	},
 	{
 		method: "GET",
