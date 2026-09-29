@@ -240,7 +240,19 @@ note once.
 
 ### A. SDK
 
-Not started.
+- `createUsageEvent` (`internal-adapter.ts`) throws `ApiError` 404
+  `CUSTOMER_NOT_FOUND` and 400 `NO_ACTIVE_METER`. The checks run after the
+  idempotency replay, so a replay still answers after its meter retires.
+- `meterListSchema.active` accepts `true`/`false` as booleans or query
+  strings and answers 400 `VALIDATION_ERROR` for anything else, through a
+  file-local `QueryBooleanSchema`. `benefit.schema.ts` still coerces.
+- Known gap: the versioned validation middleware (`src/api/index.ts:421-448`)
+  never hands its parsed values to the handler, so schema defaults and
+  coercions do not apply. `active=false` already filtered correctly, and a
+  meter event without `timestamp` fails on the NOT NULL column. Callers pass
+  `timestamp`, `properties` and `limit` explicitly.
+- Tests: `tests/api/routes/meters/meter-events.integration.test.ts`
+  (Docker-gated, 5 cases).
 
 ### B. Fixture
 
