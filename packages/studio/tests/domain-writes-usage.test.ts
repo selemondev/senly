@@ -277,9 +277,6 @@ describe("meter and usage event writes", () => {
 			credited: 5,
 			billable: 7,
 		});
-		// An in-process call skips the query schema's coercion: a string here
-		// reaches the SDK's `toISOString` and throws.
-		expect(sent()?.query?.period_start).toBeInstanceOf(Date);
 		expect(sent()).toEqual({
 			params: { id: METER_ID },
 			query: {
@@ -523,8 +520,7 @@ describe.skipIf(writeSkip !== null)(
 
 		it("creates a meter once per slug", async () => {
 			const created = await createMeter(senly.$api, SUM_METER);
-			// The in-process call skips body parsing, so the adapter writes
-			// `active: undefined` and the column's default(true) fills it.
+			// The lane leaves `active` out; the SDK's schema defaults it to true.
 			expect(created).toMatchObject({
 				name: "API calls",
 				slug: "api-calls",
