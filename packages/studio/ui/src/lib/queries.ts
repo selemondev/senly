@@ -17,6 +17,11 @@ import type {
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
 import type {
+	CheckoutSessionCreateInput,
+	CheckoutSessionDetail,
+	CheckoutSessionList,
+	CheckoutSessionListQueryInput,
+	CheckoutSessionSummary,
 	CustomerCreateInput,
 	CustomerDeleted,
 	CustomerDetail,
@@ -102,7 +107,11 @@ import { DatabaseLaneError } from "./database-client";
 import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
-import { isStaleInvoiceWrite, isStaleSubscriptionWrite } from "./domain-errors";
+import {
+	isStaleCheckoutSessionWrite,
+	isStaleInvoiceWrite,
+	isStaleSubscriptionWrite,
+} from "./domain-errors";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
@@ -264,6 +273,16 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"subscription",
+			id,
+		],
+		checkoutSessions: (
+			clientId: string,
+			query: CheckoutSessionListQueryInput,
+		): unknown[] => ["domain", clientId, "checkout-sessions", query],
+		checkoutSession: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"checkout-session",
 			id,
 		],
 	},
@@ -1070,6 +1089,52 @@ export const useResumeSubscription = (
 		client,
 		isStaleSubscriptionWrite,
 		(input) => client.resumeSubscription(id, input),
+	);
+
+export const useCheckoutSessionList = (
+	client: DomainClient,
+	query: CheckoutSessionListQueryInput,
+): UseQueryResult<CheckoutSessionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.checkoutSessions(client.id, query),
+		queryFn: ({ signal }) => client.listCheckoutSessions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCheckoutSession = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<CheckoutSessionDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.checkoutSession(client.id, id),
+		queryFn: ({ signal }) => client.getCheckoutSession(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCheckoutSession = (
+	client: DomainClient,
+): UseMutationResult<
+	CheckoutSessionSummary,
+	Error,
+	CheckoutSessionCreateInput
+> =>
+	useDomainWrite<CheckoutSessionSummary, CheckoutSessionCreateInput>(
+		client,
+		isStaleCheckoutSessionWrite,
+		(input) => client.createCheckoutSession(input),
+	);
+
+export const useExpireCheckoutSession = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<CheckoutSessionSummary, Error, void> =>
+	useDomainWrite<CheckoutSessionSummary, void>(
+		client,
+		isStaleCheckoutSessionWrite,
+		() => client.expireCheckoutSession(id),
 	);
 
 // The system lane's live tails are streams, not queries: no cache and no

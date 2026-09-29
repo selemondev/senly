@@ -82,6 +82,7 @@ export type StatusTone = "positive" | "negative" | "neutral";
 const STATUS_TONES: Record<string, StatusTone> = {
 	SUCCEEDED: "positive",
 	COMPLETED: "positive",
+	COMPLETE: "positive",
 	ACTIVE: "positive",
 	PAID: "positive",
 	TRIALING: "positive",

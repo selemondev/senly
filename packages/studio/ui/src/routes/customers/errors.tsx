@@ -7,6 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { DomainErrorCode } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
+import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialInvoicesSearch } from "../invoices/search";
@@ -120,6 +121,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to subscriptions
+				</Link>
+			);
+		case "unknown_checkout_session":
+			return (
+				<Link
+					to="/checkout-sessions"
+					search={initialCheckoutSessionsSearch}
+					className={LINK_CLASS}
+				>
+					Back to checkout sessions
 				</Link>
 			);
 		default:
