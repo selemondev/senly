@@ -53,7 +53,7 @@ import {
 
 const route = getRouteApi("/discounts/$id");
 
-const COUNT = new Intl.NumberFormat();
+export const COUNT = new Intl.NumberFormat();
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
@@ -88,7 +88,7 @@ export const DiscountStateBadge = ({
 );
 
 /** "4 / 100" against a cap, or the bare count when there is none. */
-export const redemptionsLabel = (
+const redemptionsLabel = (
 	discount: Pick<DiscountSummary, "timesRedeemed" | "maxUses">,
 ): string =>
 	discount.maxUses === null
@@ -487,7 +487,8 @@ export const DiscountDetailPage = (): ReactElement => {
 							<TableRow>
 								<TableHead>Event</TableHead>
 								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Attempts</TableHead>
+								<TableHead className="domain-cell--amount">Succeeded</TableHead>
+								<TableHead className="domain-cell--amount">Failed</TableHead>
 								<TableHead>Created</TableHead>
 							</TableRow>
 						</TableHeader>
@@ -509,11 +510,11 @@ export const DiscountDetailPage = (): ReactElement => {
 									<TableCell className="domain-cell--muted">
 										{event.type}
 									</TableCell>
-									<TableCell
-										className="domain-cell--amount"
-										title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-									>
-										{event.successfulDeliveries} / {event.failedDeliveries}
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.successfulDeliveries)}
+									</TableCell>
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.failedDeliveries)}
 									</TableCell>
 									<TableCell title={event.createdAt}>
 										{formatDateTime(event.createdAt)}

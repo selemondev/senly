@@ -77,6 +77,8 @@ const route = getRouteApi("/products/$id");
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 const ADD_PRICE_HOTKEY: RawHotkey = { key: "P" };
 
+const COUNT = new Intl.NumberFormat();
+
 /** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
 	FLAT: "Standard",
@@ -203,18 +205,20 @@ const PriceRow = ({
 	return (
 		<TableRow>
 			<TableCell>
-				<span className="domain-chip-group">
-					<Link
-						to="/prices/$id"
-						params={{ id: price.id }}
-						className="domain-row-link"
-						title={`Open ${price.id}`}
-					>
-						{formatPriceAmount(price)}
-					</Link>
-					{price.isDefault ? <Badge variant="outline">Default</Badge> : null}
-				</span>
+				<Link
+					to="/prices/$id"
+					params={{ id: price.id }}
+					className="domain-row-link"
+					title={`Open ${price.id}`}
+				>
+					{formatPriceAmount(price)}
+				</Link>
 			</TableCell>
+			{price.isDefault ? (
+				<TableCell>Yes</TableCell>
+			) : (
+				<TableCell className="domain-cell--muted">—</TableCell>
+			)}
 			<TableCell className="domain-cell--muted">
 				{PRICING_MODEL_LABELS[price.model]}
 			</TableCell>
@@ -706,6 +710,7 @@ export const ProductDetailPage = (): ReactElement => {
 							<TableHeader>
 								<TableRow>
 									<TableHead>Price</TableHead>
+									<TableHead>Default</TableHead>
 									<TableHead>Model</TableHead>
 									<TableHead>Billing</TableHead>
 									<TableHead>Status</TableHead>
@@ -774,7 +779,8 @@ export const ProductDetailPage = (): ReactElement => {
 							<TableRow>
 								<TableHead>Event</TableHead>
 								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Attempts</TableHead>
+								<TableHead className="domain-cell--amount">Succeeded</TableHead>
+								<TableHead className="domain-cell--amount">Failed</TableHead>
 								<TableHead>Created</TableHead>
 							</TableRow>
 						</TableHeader>
@@ -796,11 +802,11 @@ export const ProductDetailPage = (): ReactElement => {
 									<TableCell className="domain-cell--muted">
 										{event.type}
 									</TableCell>
-									<TableCell
-										className="domain-cell--amount"
-										title={`Attempts: ${event.successfulDeliveries} succeeded, ${event.failedDeliveries} failed`}
-									>
-										{event.successfulDeliveries} / {event.failedDeliveries}
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.successfulDeliveries)}
+									</TableCell>
+									<TableCell className="domain-cell--amount">
+										{COUNT.format(event.failedDeliveries)}
 									</TableCell>
 									<TableCell title={event.createdAt}>
 										{formatDateTime(event.createdAt)}

@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	Select,
@@ -37,6 +36,7 @@ import {
 	CHECKOUT_SESSION_STATUS_LABELS,
 	CheckoutSessionStatusBadge,
 	formatSessionAmount,
+	MODE_LABELS,
 } from "./detail";
 import { checkoutSessionQueryFromSearch, PAGE_SIZES } from "./search";
 import type { CheckoutSessionsSearch } from "./search";
@@ -47,12 +47,17 @@ const route = getRouteApi("/checkout-sessions/");
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
 
+const COUNT = new Intl.NumberFormat();
+
 const HEADERS = [
 	{ label: "Customer", amount: false },
 	{ label: "Amount", amount: true },
+	{ label: "Items", amount: true },
 	{ label: "Status", amount: false },
+	{ label: "Mode", amount: false },
 	{ label: "Created", amount: false },
 	{ label: "Expires", amount: false },
+	{ label: "Past expiry", amount: false },
 ] as const;
 
 /** "all" sends no filter; every other key is a status the lane filters on. */
@@ -290,44 +295,37 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 													to="/customers/$id"
 													params={{ id: session.customerId }}
 													className="domain-row-link"
-													title={session.customerId}
+													title={session.customerName ?? session.customerId}
 												>
-													{session.customerName ?? (
+													{session.customerName === null ? (
 														<span translate="no">
 															{shortId(session.customerId)}
+														</span>
+													) : (
+														<span className="domain-cell__clip">
+															{session.customerName}
 														</span>
 													)}
 												</Link>
 											</TableCell>
 											<TableCell className="domain-cell--amount">
-												<div className="domain-cell__stack">
-													<Link
-														to="/checkout-sessions/$id"
-														params={{ id: session.id }}
-														state={{ from: "list" }}
-														className="domain-rows__link domain-cell__lead"
-														title={`Open ${session.id}`}
-													>
-														{formatSessionAmount(session)}
-													</Link>
-													<span className="domain-cell--muted">
-														{`${session.itemCount} ${session.itemCount === 1 ? "item" : "items"}`}
-													</span>
-												</div>
+												<Link
+													to="/checkout-sessions/$id"
+													params={{ id: session.id }}
+													state={{ from: "list" }}
+													className="domain-rows__link"
+													title={`Open ${session.id}`}
+												>
+													{formatSessionAmount(session)}
+												</Link>
+											</TableCell>
+											<TableCell className="domain-cell--amount">
+												{COUNT.format(session.itemCount)}
 											</TableCell>
 											<TableCell>
-												<div className="checkout-status-cell">
-													<CheckoutSessionStatusBadge status={session.status} />
-													{session.pastExpiry ? (
-														<span className="domain-cell--muted">
-															Past expiry
-														</span>
-													) : null}
-													{session.mode === "SUBSCRIPTION" ? (
-														<Badge variant="outline">Subscription</Badge>
-													) : null}
-												</div>
+												<CheckoutSessionStatusBadge status={session.status} />
 											</TableCell>
+											<TableCell>{MODE_LABELS[session.mode]}</TableCell>
 											<TableCell
 												className="domain-rows__created"
 												title={session.createdAt}
@@ -340,6 +338,11 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 											>
 												{formatDate(session.expiresAt)}
 											</TableCell>
+											{session.pastExpiry ? (
+												<TableCell>Yes</TableCell>
+											) : (
+												<TableCell className="domain-cell--muted">—</TableCell>
+											)}
 										</TableRow>
 									))
 								)}

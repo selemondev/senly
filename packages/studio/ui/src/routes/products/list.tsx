@@ -56,7 +56,13 @@ const SKELETON_ROWS = 8;
 
 const COUNT = new Intl.NumberFormat();
 
-const HEADERS = ["Name", "Status", "Default price", "Created"];
+const HEADERS = [
+	{ label: "Name", amount: false },
+	{ label: "Status", amount: false },
+	{ label: "Default price", amount: true },
+	{ label: "Billing", amount: false },
+	{ label: "Created", amount: false },
+] as const;
 
 const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
 	all: "All statuses",
@@ -266,7 +272,14 @@ export const ProductsListPage = (): ReactElement => {
 							<TableHeader>
 								<TableRow>
 									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
+										<TableHead
+											key={header.label}
+											className={
+												header.amount ? "domain-cell--amount" : undefined
+											}
+										>
+											{header.label}
+										</TableHead>
 									))}
 								</TableRow>
 							</TableHeader>
@@ -282,6 +295,9 @@ export const ProductsListPage = (): ReactElement => {
 											</TableCell>
 											<TableCell>
 												<Skeleton className="domain-line domain-line--email" />
+											</TableCell>
+											<TableCell>
+												<Skeleton className="domain-line domain-line--id" />
 											</TableCell>
 											<TableCell>
 												<Skeleton className="domain-line domain-line--date" />
@@ -323,7 +339,10 @@ export const ProductsListPage = (): ReactElement => {
 												openProduct(product.id);
 											}}
 										>
-											<TableCell className="domain-rows__name">
+											<TableCell
+												className="domain-rows__name"
+												title={product.name}
+											>
 												<Link
 													to="/products/$id"
 													params={{ id: product.id }}
@@ -342,20 +361,25 @@ export const ProductsListPage = (): ReactElement => {
 													{product.active ? "Active" : "Archived"}
 												</Badge>
 											</TableCell>
-											<TableCell>
-												{product.defaultPrice === null ? (
-													<span className="domain-cell--muted">—</span>
-												) : (
-													<div className="domain-cell__stack">
-														<span className="domain-cell__lead">
-															{formatPriceAmount(product.defaultPrice)}
-														</span>
-														<span className="domain-cell--muted">
-															{formatBilling(product.defaultPrice)}
-														</span>
-													</div>
-												)}
-											</TableCell>
+											{product.defaultPrice === null ? (
+												<>
+													<TableCell className="domain-cell--amount domain-cell--muted">
+														—
+													</TableCell>
+													<TableCell className="domain-cell--muted">
+														—
+													</TableCell>
+												</>
+											) : (
+												<>
+													<TableCell className="domain-cell--amount">
+														{formatPriceAmount(product.defaultPrice)}
+													</TableCell>
+													<TableCell className="domain-cell--muted">
+														{formatBilling(product.defaultPrice)}
+													</TableCell>
+												</>
+											)}
 											<TableCell
 												className="domain-rows__created"
 												title={product.createdAt}

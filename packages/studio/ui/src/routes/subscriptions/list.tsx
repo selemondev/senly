@@ -32,8 +32,8 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { cancelsAtPeriodEnd } from "./actions";
-import { SubscriptionStatusBadge } from "./detail";
-import { formatBilledPrice, SUBSCRIPTION_STATUS_LABELS } from "./format";
+import { BillingCell, SubscriptionStatusBadge } from "./detail";
+import { formatBilledAmount, SUBSCRIPTION_STATUS_LABELS } from "./format";
 import { PAGE_SIZES, subscriptionQueryFromSearch } from "./search";
 import type { SubscriptionsSearch } from "./search";
 
@@ -42,7 +42,15 @@ const route = getRouteApi("/subscriptions/");
 /** Skeleton rows while the first page is in flight, capped to a screenful. */
 const SKELETON_ROWS = 8;
 
-const HEADERS = ["Customer", "Plan", "Status", "Current period end"] as const;
+const HEADERS = [
+	{ label: "Customer", amount: false },
+	{ label: "Plan", amount: false },
+	{ label: "Price", amount: true },
+	{ label: "Billing", amount: false },
+	{ label: "Status", amount: false },
+	{ label: "Current period end", amount: false },
+	{ label: "Cancels at period end", amount: false },
+] as const;
 
 /** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | SubscriptionStatus, string> = {
@@ -195,7 +203,14 @@ export const SubscriptionsListPage = (): ReactElement => {
 							<TableHeader>
 								<TableRow>
 									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
+										<TableHead
+											key={header.label}
+											className={
+												header.amount ? "domain-cell--amount" : undefined
+											}
+										>
+											{header.label}
+										</TableHead>
 									))}
 								</TableRow>
 							</TableHeader>
@@ -204,7 +219,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 									Array.from({ length: SKELETON_ROWS }, (_, row) => (
 										<TableRow key={row} className="domain-rows__row" aria-busy>
 											{HEADERS.map((header) => (
-												<TableCell key={header}>
+												<TableCell key={header.label}>
 													<Skeleton className="domain-line domain-line--external" />
 												</TableCell>
 											))}
@@ -250,59 +265,80 @@ export const SubscriptionsListPage = (): ReactElement => {
 													to="/customers/$id"
 													params={{ id: subscription.customerId }}
 													className="domain-row-link"
-													title={subscription.customerId}
+													title={
+														subscription.customerName ?? subscription.customerId
+													}
 												>
-													{subscription.customerName ?? (
+													{subscription.customerName === null ? (
 														<span translate="no">
 															{shortId(subscription.customerId)}
+														</span>
+													) : (
+														<span className="domain-cell__clip">
+															{subscription.customerName}
 														</span>
 													)}
 												</Link>
 											</TableCell>
 											<TableCell>
-												<div className="domain-cell__stack">
-													<Link
-														to="/subscriptions/$id"
-														params={{ id: subscription.id }}
-														state={{ from: "list" }}
-														className="domain-rows__link domain-cell__lead"
-														title={`Open ${subscription.id}`}
-													>
-														{subscription.plan === null ? (
-															<span
-																className="domain-row-link__id"
-																translate="no"
-															>
-																{shortId(subscription.id)}
-															</span>
-														) : (
-															subscription.plan.productName
-														)}
-													</Link>
-													<span className="domain-cell--muted">
-														{subscription.plan === null
-															? "No items"
-															: formatBilledPrice(subscription.plan)}
-													</span>
-												</div>
+												<Link
+													to="/subscriptions/$id"
+													params={{ id: subscription.id }}
+													state={{ from: "list" }}
+													className="domain-rows__link domain-cell__lead domain-cell__clip"
+													title={
+														subscription.plan === null
+															? `Open ${subscription.id}`
+															: subscription.plan.productName
+													}
+												>
+													{subscription.plan === null ? (
+														<span
+															className="domain-row-link__id"
+															translate="no"
+														>
+															{shortId(subscription.id)}
+														</span>
+													) : (
+														subscription.plan.productName
+													)}
+												</Link>
 											</TableCell>
+											{subscription.plan === null ? (
+												<>
+													<TableCell className="domain-cell--amount domain-cell--muted">
+														—
+													</TableCell>
+													<TableCell className="domain-cell--muted">
+														—
+													</TableCell>
+												</>
+											) : (
+												<>
+													<TableCell className="domain-cell--amount">
+														{formatBilledAmount(subscription.plan)}
+													</TableCell>
+													<BillingCell price={subscription.plan} />
+												</>
+											)}
 											<TableCell>
 												<SubscriptionStatusBadge status={subscription.status} />
 											</TableCell>
 											<TableCell
+												className={
+													subscription.currentPeriodEnd === null
+														? "domain-cell--muted"
+														: undefined
+												}
 												title={subscription.currentPeriodEnd ?? undefined}
 											>
-												<div className="domain-cell__stack">
-													<span>
-														{formatDate(subscription.currentPeriodEnd)}
-													</span>
-													{cancelsAtPeriodEnd(subscription) ? (
-														<span className="domain-cell--muted">
-															Cancels at period end
-														</span>
-													) : null}
-												</div>
+												{formatDate(subscription.currentPeriodEnd)}
 											</TableCell>
+											{cancelsAtPeriodEnd(subscription) ? (
+												<TableCell>Yes</TableCell>
+											) : (
+												<TableCell className="domain-cell--muted">—</TableCell>
+											)}
 										</TableRow>
 									))
 								)}
