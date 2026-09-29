@@ -23,7 +23,7 @@ import {
 } from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Plus, RefreshCw, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
@@ -40,8 +40,13 @@ import { DomainErrorPanel } from "../customers/errors";
 import { PAGE_SIZES } from "../meters/search";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { dateFilterDay, usageEventQueryFromSearch } from "./search";
-import type { UsageEventsSearch } from "./search";
+import { dateDraftVerdict, usageEventQueryFromSearch } from "./search";
+import type {
+	DateBounds,
+	DateBoxText,
+	DateDraft,
+	UsageEventsSearch,
+} from "./search";
 import { UsageEventRecordSheet } from "./write";
 
 const route = getRouteApi("/usage-events");
@@ -94,53 +99,84 @@ export const UsageEventCustomer = ({
 		</Link>
 	);
 
+const draftOf = (bounds: DateBounds): DateDraft => ({
+	from: bounds.from ?? "",
+	to: bounds.to ?? "",
+});
+
+/**
+ * The two date boxes hold what is typed; the URL, which updates a render
+ * later, gets only a finished, ordered pair, so its echo never lands on a
+ * half-typed year. The boxes take the URL's pair whenever it changes to one
+ * this page did not send: Clear filters, Back, Forward, a pasted link.
+ */
+const useDateDraft = (
+	url: DateBounds,
+	send: (bounds: DateBounds) => void,
+): {
+	draft: DateDraft;
+	toError: string | undefined;
+	edit: (side: keyof DateDraft, text: DateBoxText) => void;
+} => {
+	const [draft, setDraft] = useState(() => draftOf(url));
+	const [seen, setSeen] = useState(url);
+	const [expected, setExpected] = useState(url);
+	if (seen.from !== url.from || seen.to !== url.to) {
+		setSeen(url);
+		if (expected.from !== url.from || expected.to !== url.to) {
+			setExpected(url);
+			setDraft(draftOf(url));
+		}
+	}
+	const edit = (side: keyof DateDraft, text: DateBoxText): void => {
+		const next = { ...draft, [side]: text };
+		setDraft(next);
+		const verdict = dateDraftVerdict(next, url);
+		if (verdict.send === null) return;
+		setExpected(verdict.send);
+		send(verdict.send);
+	};
+	return { draft, toError: dateDraftVerdict(draft, url).toError, edit };
+};
+
 /**
  * A whole-day bound, labelled in its addon: a date box has no placeholder.
- * The box holds what is typed; the URL, which updates a render later, only
- * gets a finished day, so its echo never lands on a half-typed year.
+ * Its error sits under the toolbar (`errorId`), so a message never resizes or
+ * shifts the controls in the row.
  */
 const DateFilter = ({
 	label,
-	value,
-	onChange,
+	text,
+	errorId,
+	onText,
 }: {
 	label: string;
-	value: string | undefined;
-	onChange: (day: string | undefined) => void;
-}): ReactElement => {
-	const [text, setText] = useState(value ?? "");
-	const [seen, setSeen] = useState(value);
-	const [sent, setSent] = useState(value);
-	// Clear filters, Back and Forward change the URL under the box; the echo
-	// of this box's own write does not, so later typing survives it.
-	if (seen !== value) {
-		setSeen(value);
-		if (value !== sent) {
-			setSent(value);
-			setText(value ?? "");
-		}
-	}
-	return (
-		<InputGroup className="usage-date-filter">
-			<InputGroupInput
-				type="date"
-				value={text}
-				aria-label={`${label} date`}
-				onChange={(event: ChangeEvent<HTMLInputElement>) => {
-					const next = event.target.value;
-					setText(next);
-					const day = dateFilterDay(next);
-					if (day === null || day === sent) return;
-					setSent(day);
-					onChange(day);
-				}}
-			/>
-			<InputGroupAddon>
-				<InputGroupText>{label}</InputGroupText>
-			</InputGroupAddon>
-		</InputGroup>
-	);
-};
+	text: DateBoxText;
+	errorId?: string;
+	onText: (text: DateBoxText) => void;
+}): ReactElement => (
+	<InputGroup className="usage-date-filter">
+		<InputGroupInput
+			type="date"
+			// A partly filled box already reads as ""; writing "" to it again is a
+			// no-op, so the reader's partial entry survives.
+			value={text ?? ""}
+			aria-label={`${label} date`}
+			aria-invalid={errorId === undefined ? undefined : true}
+			aria-describedby={errorId}
+			onChange={(event: ChangeEvent<HTMLInputElement>) =>
+				onText(
+					event.target.value === "" && event.target.validity.badInput
+						? null
+						: event.target.value,
+				)
+			}
+		/>
+		<InputGroupAddon>
+			<InputGroupText>{label}</InputGroupText>
+		</InputGroupAddon>
+	</InputGroup>
+);
 
 export const UsageEventsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -155,6 +191,11 @@ export const UsageEventsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<UsageEventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+
+	const toErrorId = useId();
+	const dates = useDateDraft({ from: search.from, to: search.to }, (bounds) =>
+		setSearch({ ...bounds, ...firstPage }),
+	);
 
 	const clearFilters = (): void => {
 		setSearch({
@@ -226,13 +267,14 @@ export const UsageEventsListPage = (): ReactElement => {
 					/>
 					<DateFilter
 						label="From"
-						value={search.from}
-						onChange={(from) => setSearch({ from, ...firstPage })}
+						text={dates.draft.from}
+						onText={(text) => dates.edit("from", text)}
 					/>
 					<DateFilter
 						label="To"
-						value={search.to}
-						onChange={(to) => setSearch({ to, ...firstPage })}
+						text={dates.draft.to}
+						errorId={dates.toError === undefined ? undefined : toErrorId}
+						onText={(text) => dates.edit("to", text)}
 					/>
 					<Button
 						variant="ghost"
@@ -264,6 +306,11 @@ export const UsageEventsListPage = (): ReactElement => {
 					</Button>
 				</div>
 			</div>
+			{dates.toError === undefined ? null : (
+				<p id={toErrorId} className="usage-date-error">
+					{dates.toError}
+				</p>
+			)}
 
 			{list.error !== null ? (
 				<DomainErrorPanel

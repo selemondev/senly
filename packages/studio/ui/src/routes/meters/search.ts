@@ -111,7 +111,7 @@ export const currentMonthUtc = (now: Date): { from: string; to: string } => {
 };
 
 const DAY_REQUIRED = "Enter a date";
-const PERIOD_ORDER = "Choose a To date on or after the From date";
+export const PERIOD_ORDER = "Choose a To date on or after the From date";
 
 export type UsagePeriod =
 	| { state: "idle" }
