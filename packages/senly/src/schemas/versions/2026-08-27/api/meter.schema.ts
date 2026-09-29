@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const MeterIdSchema = publicIdSchema("mtr");
 const UsageEventIdSchema = publicIdSchema("uev");
@@ -10,11 +11,6 @@ const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
 const AggregationSchema = z.enum(UsageAggregation);
 const PropertiesSchema = metadataSchema;
-// Query strings arrive as text, and z.coerce.boolean() reads "false" as true.
-const QueryBooleanSchema = z.union([
-	z.boolean(),
-	z.enum(["true", "false"]).transform((value) => value === "true"),
-]);
 
 const validAggregationProperty = (value: {
 	aggregation?: UsageAggregation;
@@ -67,7 +63,7 @@ export const meterRetrieveSchema = z.object({ id: MeterIdSchema });
 
 export const meterListSchema = z
 	.object({
-		active: QueryBooleanSchema.optional(),
+		active: queryBooleanSchema.optional(),
 		event_name: z.string().min(1).max(255).optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: MeterIdSchema.optional(),

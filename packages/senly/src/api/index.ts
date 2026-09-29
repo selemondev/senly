@@ -20,6 +20,7 @@ import {
 	resolveResponseSchemaForVersion,
 	resolveSchemaValueForVersion,
 } from "../utils/schemas";
+import type { ApiVersion } from "../utils/version";
 import {
 	createPaymentMiddleware,
 	optionsMiddleware,
@@ -409,41 +410,53 @@ const parseVersionedInput = (
 	});
 };
 
-const buildVersionedValidationMiddleware = (options: EndpointOptions) => {
-	const hasVersionedInputs = Boolean(
+type VersionedInput = { body?: unknown; query?: unknown };
+
+/** Parses body and query with the version's schemas; a key is set only when a schema parsed it. */
+const parseVersionedInputs = (
+	options: EndpointOptions,
+	version: ApiVersion,
+	input: { body: unknown; query: unknown },
+): VersionedInput => {
+	const parsed: VersionedInput = {};
+
+	if (options.body) {
+		const bodySchema = resolveSchemaValueForVersion(version, options.body);
+		if ("safeParse" in (bodySchema as object)) {
+			parsed.body = parseVersionedInput(
+				"body",
+				bodySchema as z.ZodTypeAny,
+				input.body,
+			);
+		}
+	}
+
+	if (options.query) {
+		const querySchema = resolveSchemaValueForVersion(version, options.query);
+		if ("safeParse" in (querySchema as object)) {
+			parsed.query = parseVersionedInput(
+				"query",
+				querySchema as z.ZodTypeAny,
+				input.query,
+			);
+		}
+	}
+
+	return parsed;
+};
+
+const hasVersionedInputs = (options: EndpointOptions) =>
+	Boolean(
 		getSchemaNameForValue(options.body) || getSchemaNameForValue(options.query),
 	);
 
-	if (!hasVersionedInputs) {
+const buildVersionedValidationMiddleware = (options: EndpointOptions) => {
+	if (!hasVersionedInputs(options)) {
 		return null;
 	}
 
 	return createPaymentMiddleware(async (ctx) => {
-		const version = ctx.context.options.version!;
-		const runtimeCtx = ctx as { body: unknown; query: unknown };
-
-		if (options.body) {
-			const bodySchema = resolveSchemaValueForVersion(version, options.body);
-			if ("safeParse" in (bodySchema as object)) {
-				runtimeCtx.body = parseVersionedInput(
-					"body",
-					bodySchema as z.ZodTypeAny,
-					ctx.body,
-				);
-			}
-		}
-
-		if (options.query) {
-			const querySchema = resolveSchemaValueForVersion(version, options.query);
-			if ("safeParse" in (querySchema as object)) {
-				runtimeCtx.query = parseVersionedInput(
-					"query",
-					querySchema as z.ZodTypeAny,
-					ctx.query,
-				);
-			}
-		}
-
+		parseVersionedInputs(options, ctx.context.options.version!, ctx);
 		return {};
 	});
 };
@@ -882,6 +895,7 @@ export function createPaymentEndpoint<
 			? handlerOrOptions
 			: (pathOrOptions as Opts);
 	const runtimeOptions = buildRuntimeEndpointOptions(options);
+	const versioned = hasVersionedInputs(options);
 	const handler: EndpointHandler<Path, Opts, R> =
 		typeof handlerOrOptions === "function"
 			? handlerOrOptions
@@ -889,6 +903,19 @@ export function createPaymentEndpoint<
 	const runHandler = async (
 		ctx: EndpointContext<Path, Opts, PaymentContext>,
 	) => {
+		if (versioned) {
+			// Parsed again here: the router shares one PaymentContext across requests,
+			// so a middleware return can't carry per-request input to the handler.
+			const parsed = parseVersionedInputs(
+				options,
+				ctx.context.options!.version!,
+				ctx,
+			);
+			const runtimeCtx: { body: unknown; query: unknown } = ctx;
+			if ("body" in parsed) runtimeCtx.body = parsed.body;
+			if ("query" in parsed) runtimeCtx.query = parsed.query;
+		}
+
 		try {
 			const result = await runWithEndpointContext(
 				ctx as unknown as Parameters<typeof runWithEndpointContext>[0],
