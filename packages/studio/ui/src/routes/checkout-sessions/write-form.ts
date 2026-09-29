@@ -4,7 +4,10 @@ import { positiveWhole, QUANTITY } from "../invoices/write-form";
 
 const CUSTOMER_REQUIRED = "Choose a customer";
 const PRICE_REQUIRED = "Choose a price";
-const PATH = "Enter a path that starts with a single /, like /checkout/success";
+const SUCCESS_PATH =
+	"Enter a path that starts with a single /, like /checkout/success";
+const CANCEL_PATH =
+	"Enter a path that starts with a single /, like /checkout/cancel";
 const BASE_URL =
 	"Enter a full http or https address, like https://shop.example.com";
 
@@ -78,6 +81,17 @@ export const withLineRemoved = (
 		? values
 		: { ...values, lines: values.lines.filter((line) => line.id !== id) };
 
+/**
+ * The remove button that takes focus once row `removedIndex` is gone: the row
+ * that moved up into its place, else the one above. `null` when one row is
+ * left, because its remove is disabled.
+ */
+export const removeFocusIndex = (
+	remainingLines: number,
+	removedIndex: number,
+): number | null =>
+	remainingLines <= 1 ? null : Math.min(removedIndex, remainingLines - 1);
+
 /** What a create could send, as comparable text; line ids are not part of it. */
 const checkoutTrace = (values: CheckoutFormValues): string =>
 	JSON.stringify([
@@ -115,8 +129,8 @@ export const validateCheckoutCreate = (
 	const successPath = values.successPath.trim();
 	const cancelPath = values.cancelPath.trim();
 	const linkBaseUrl = values.linkBaseUrl.trim();
-	if (!SITE_PATH.test(successPath)) errors.successPath = PATH;
-	if (!SITE_PATH.test(cancelPath)) errors.cancelPath = PATH;
+	if (!SITE_PATH.test(successPath)) errors.successPath = SUCCESS_PATH;
+	if (!SITE_PATH.test(cancelPath)) errors.cancelPath = CANCEL_PATH;
 	if (linkBaseUrl !== "" && !isHttpUrl(linkBaseUrl)) {
 		errors.linkBaseUrl = BASE_URL;
 	}

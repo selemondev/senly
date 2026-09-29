@@ -27,7 +27,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type { CheckoutSessionSummary } from "../../../../src/lanes/domain/contract";
@@ -48,6 +48,7 @@ import { SubmitButton } from "../prices/write";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
+	removeFocusIndex,
 	validateCheckoutCreate,
 	withLineAdded,
 	withLineRemoved,
@@ -144,7 +145,23 @@ export const CheckoutSessionCreateSheet = ({
 	const [errors, setErrors] = useState<CheckoutFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
+	const addLine = useRef<HTMLButtonElement>(null);
 	const linesTitle = useId();
+	// Removing a row unmounts the focused button; set here, applied once the
+	// rows below have moved up.
+	const focusAfterRemove = useRef<number | "add" | null>(null);
+	useLayoutEffect(() => {
+		const target = focusAfterRemove.current;
+		if (target === null) return;
+		focusAfterRemove.current = null;
+		const button =
+			target === "add"
+				? addLine.current
+				: body.current?.querySelectorAll<HTMLButtonElement>(
+						"[data-line-remove]",
+					)[target];
+		button?.focus();
+	}, [values.lines]);
 
 	// Same form, same key: a double submit replays one create. Any edit mints a
 	// new key, so the SDK never compares an edited body with the previous
@@ -172,6 +189,8 @@ export const CheckoutSessionCreateSheet = ({
 			),
 		}));
 	const removeLine = (id: string, index: number): void => {
+		focusAfterRemove.current =
+			removeFocusIndex(values.lines.length - 1, index) ?? "add";
 		change((current) => withLineRemoved(current, id));
 		// Line errors are positional, so the rows below move up with theirs.
 		setErrors((current) =>
@@ -300,6 +319,7 @@ export const CheckoutSessionCreateSheet = ({
 											variant="ghost"
 											size="icon-sm"
 											aria-label={`Remove line item ${index + 1}`}
+											data-line-remove
 											disabled={pending || onlyLine}
 											onClick={() => removeLine(line.id, index)}
 										>
@@ -337,6 +357,7 @@ export const CheckoutSessionCreateSheet = ({
 							);
 						})}
 						<Button
+							ref={addLine}
 							variant="outline"
 							size="sm"
 							className="customer-sheet__meta-add"
@@ -419,10 +440,23 @@ export const CheckoutSessionExpireDialog = ({
 	const client = useDomainClient();
 	const expire = useExpireCheckoutSession(client, session.id);
 	const moved = useRef(false);
+	const opener = useRef<Element | null>(null);
 
-	useEffect(() => {
-		if (open) moved.current = false;
+	// A layout effect, so it reads the focus from before the dialog moves it in.
+	useLayoutEffect(() => {
+		if (!open) return;
+		moved.current = false;
+		opener.current = document.activeElement;
 	}, [open]);
+
+	// Opened from the palette, focus was on the palette (now gone) or on the
+	// page body, so there is nothing to return to; the heading takes it.
+	const returnFocus = (): HTMLElement | null | true => {
+		const back = opener.current;
+		const returnable =
+			back instanceof HTMLElement && back.isConnected && back !== document.body;
+		return moved.current || !returnable ? landing.current : true;
+	};
 
 	const submit = (): void => {
 		expire.mutate(undefined, {
@@ -441,10 +475,7 @@ export const CheckoutSessionExpireDialog = ({
 
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent
-				className="domain-write"
-				finalFocus={() => (moved.current ? landing.current : true)}
-			>
+			<AlertDialogContent className="domain-write" finalFocus={returnFocus}>
 				<AlertDialogHeader>
 					<AlertDialogTitle>Expire this session?</AlertDialogTitle>
 					<AlertDialogDescription>
