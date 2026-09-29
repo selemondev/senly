@@ -989,6 +989,22 @@ describe("domain lane writes without an instance", () => {
 					},
 				},
 			},
+			meters: {
+				create: async () => {
+					throw new Error("no meter write under test here");
+				},
+				update: async () => {
+					throw new Error("no meter write under test here");
+				},
+				usage: async () => {
+					throw new Error("no meter write under test here");
+				},
+			},
+			meterEvents: {
+				create: async () => {
+					throw new Error("no meter write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
