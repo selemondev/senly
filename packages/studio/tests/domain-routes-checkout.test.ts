@@ -264,6 +264,8 @@ describe("studio domain checkout session refusals over the routes", () => {
 					expire: reject("checkout.sessions.expire"),
 				},
 			},
+			meters: { create: unexpected, update: unexpected, usage: unexpected },
+			meterEvents: { create: unexpected },
 		};
 		// SAFETY: every case here fails inside a write or before it, so no
 		// read ever reaches the context.
