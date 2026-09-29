@@ -9,7 +9,7 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -288,6 +288,28 @@ describe("meter and usage event writes", () => {
 				period_end: new Date("2026-10-01T00:00:00.000Z"),
 			},
 		});
+	});
+
+	it("answers a usage read that fails or answers garbage as unavailable, since it wrote nothing", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const query = {
+			customer: CUSTOMER_ID,
+			start: "2026-09-01T00:00:00.000Z",
+			end: "2026-10-01T00:00:00.000Z",
+		};
+		const broken = meterApi({
+			"meters.usage": async () => {
+				throw new Error("connection reset");
+			},
+		});
+		expect(
+			(await rejection(meterUsage(broken.api, METER_ID, query))).code,
+		).toBe("domain_unavailable");
+		const garbled = meterApi({ "meters.usage": async () => ({ nope: 1 }) });
+		expect(
+			(await rejection(meterUsage(garbled.api, METER_ID, query))).code,
+		).toBe("domain_unavailable");
+		vi.restoreAllMocks();
 	});
 
 	it("records an event under the customer's external id with the form's key", async () => {
