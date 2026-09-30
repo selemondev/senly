@@ -12,6 +12,7 @@ import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
+import { resolveTrustedIpHeaders } from "../utils/request-ip";
 import { getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
 import { getSenlyVersion } from "./global";
@@ -201,6 +202,20 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			{
 				domain: "runtime",
 				action: "base_url.missing",
+				outcome: "degraded",
+			},
+		);
+	}
+
+	if (
+		options.rateLimit?.enabled !== false &&
+		resolveTrustedIpHeaders(options).length === 0
+	) {
+		appLogger.logWarning(
+			"Rate limits cannot tell HTTP callers apart: no trustedIpHeaders are configured, so every caller shares one bucket per category. Set trustedIpHeaders to the header your proxy writes the client IP to.",
+			{
+				domain: "runtime",
+				action: "rate_limit.shared_bucket",
 				outcome: "degraded",
 			},
 		);
