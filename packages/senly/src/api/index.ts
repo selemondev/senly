@@ -648,7 +648,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPaymentIntents(rateLimiters),
 			confirm: confirmPaymentIntent(rateLimiters),
 			cancel: cancelPaymentIntent(rateLimiters),
-			callback: receiveDarajaCallback(rateLimiters),
+			callback: receiveDarajaCallback(),
 		},
 		refunds: {
 			create: createRefund(rateLimiters),
@@ -660,8 +660,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		providers: {
 			daraja: {
 				c2b: {
-					validation: receiveDarajaC2BValidation(rateLimiters),
-					confirmation: receiveDarajaC2BConfirmation(rateLimiters),
+					validation: receiveDarajaC2BValidation(),
+					confirmation: receiveDarajaC2BConfirmation(),
 				},
 			},
 		},

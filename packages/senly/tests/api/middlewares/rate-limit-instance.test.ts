@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,6 +18,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
+const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
 const CLIENT_B = "203.0.113.2";
 // A valid create body, so the customer route reaches its limiter.
@@ -219,6 +221,45 @@ describe("instance rate limiting", () => {
 			expect(response.headers.get("X-RateLimit-Limit")).toBeNull();
 		}
 		expect(consumed).toEqual([]);
+	});
+
+	it("does not rate limit provider callbacks", async () => {
+		const senly = startSenly(
+			baseOptions({
+				trustedIpHeaders: ["x-real-ip"],
+				rateLimit: ONE_CREATE_PER_MINUTE,
+			}),
+		);
+		const api = senly.$api;
+		// Callbacks are SERVER_ONLY, so the merchant's route forwards the provider's
+		// request in-process; that request is what the limiter would key on.
+		const forwarded = () =>
+			({
+				request: new Request("http://localhost/api/billing/callback", {
+					method: "POST",
+					headers: { "x-real-ip": SAFARICOM_IP },
+				}),
+				body: CUSTOMER,
+			}) as never;
+		const statusOf = (call: Promise<unknown>) =>
+			call.then(
+				() => 200,
+				(error: unknown) =>
+					error instanceof ApiError ? Number(error.statusCode) : 500,
+			);
+
+		for (const callback of [
+			api.paymentIntents.callback,
+			api.providers.daraja.c2b.validation,
+			api.providers.daraja.c2b.confirmation,
+		]) {
+			await statusOf(callback(forwarded()));
+			expect(await statusOf(callback(forwarded()))).not.toBe(429);
+		}
+		expect(consumed).toEqual([]);
+
+		await statusOf(api.customers.create(forwarded()));
+		expect(await statusOf(api.customers.create(forwarded()))).toBe(429);
 	});
 
 	it("keys plugin limits by client IP", async () => {
