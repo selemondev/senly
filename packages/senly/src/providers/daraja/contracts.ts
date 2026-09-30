@@ -24,14 +24,19 @@ import type {
 import { normalizePhoneNumber } from "./utils";
 
 const trimmedString = () => z.string().transform((value) => value.trim());
+// `.optional()` is what lets the key be absent: zod 4 treats a transformed union
+// that merely includes `z.undefined()` as a required key.
 const optionalTrimmedString = () =>
-	z.union([z.string(), z.null(), z.undefined()]).transform((value) => {
-		if (typeof value !== "string") {
-			return undefined;
-		}
-		const normalized = value.trim();
-		return normalized === "" ? undefined : normalized;
-	});
+	z
+		.union([z.string(), z.null(), z.undefined()])
+		.transform((value) => {
+			if (typeof value !== "string") {
+				return undefined;
+			}
+			const normalized = value.trim();
+			return normalized === "" ? undefined : normalized;
+		})
+		.optional();
 
 export const stkPushRequestSchema = z.object({
 	phone_number: trimmedString(),
