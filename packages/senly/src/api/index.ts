@@ -374,7 +374,7 @@ const serializeApiError = (apiError: ApiError): Response => {
 				...(apiError.context && { context: apiError.context }),
 			},
 		},
-		{ status: apiError.statusCode ?? 500 },
+		{ status: apiError.statusCode ?? 500, headers: apiError.headers },
 	);
 };
 

@@ -155,6 +155,31 @@ describe("instance rate limiting", () => {
 		]);
 	});
 
+	it("tells a rejected HTTP caller its limit and when to retry", async () => {
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+
+		await post(senly, "/probe", CLIENT_A);
+		const nowSeconds = Math.floor(Date.now() / 1000);
+		const rejected = await post(senly, "/probe", CLIENT_A);
+
+		expect(rejected.status).toBe(429);
+		expect(rejected.headers.get("X-RateLimit-Limit")).toBe("1");
+		expect(rejected.headers.get("X-RateLimit-Remaining")).toBe("0");
+		const reset = Number(rejected.headers.get("X-RateLimit-Reset"));
+		expect(reset).toBeGreaterThanOrEqual(nowSeconds + 59);
+		expect(reset).toBeLessThanOrEqual(nowSeconds + 61);
+		const retryAfter = Number(rejected.headers.get("Retry-After"));
+		expect(retryAfter).toBeGreaterThanOrEqual(1);
+		expect(retryAfter).toBeLessThanOrEqual(61);
+		expect(await rejected.json()).toMatchObject({
+			error: { code: "RATE_LIMIT_EXCEEDED", status: 429 },
+		});
+	});
+
 	it("never limits or labels in-process calls", async () => {
 		const options = baseOptions({ rateLimit: ONE_CREATE_PER_MINUTE });
 		const api = toPaymentEndpoints(
