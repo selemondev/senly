@@ -234,7 +234,8 @@ const readMethods = (value: unknown): string[] => {
 /**
  * Reads one flat-map entry. Endpoints are callable objects, so the `typeof`
  * guard must accept functions. Returns `null` for entries that are not
- * documentable: no route path, no method, or `metadata.SERVER_ONLY`.
+ * documentable: no route path, no method, `metadata.SERVER_ONLY`, or
+ * `metadata.hideFromReference` (provider callbacks merchants never call).
  *
  * STRUCTURAL: the flat map's entries are the router's own runtime objects,
  * which carry no type once the endpoint tree is flattened, so each candidate
@@ -262,7 +263,7 @@ const readEndpoint = (
 	}
 
 	const metadata = isRecord(options.metadata) ? options.metadata : {};
-	if (metadata.SERVER_ONLY === true) {
+	if (metadata.SERVER_ONLY === true || metadata.hideFromReference === true) {
 		return null;
 	}
 
