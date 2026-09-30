@@ -119,9 +119,10 @@ export type SenlyPluginRateLimitOptions =
 			/** Window length in seconds. */
 			window: number;
 			/**
-			 * Redis key for the counter. Defaults to `plugin:<pluginId>` so all
-			 * endpoints using this limiter share one bucket; pass a custom key for
-			 * per-endpoint buckets.
+			 * Redis key for the counter, counted per client IP like core limits.
+			 * Defaults to `plugin:<pluginId>`, so each client shares one bucket
+			 * across the plugin's endpoints; pass a custom key for per-endpoint
+			 * buckets. Without a trusted client IP, every caller shares the bucket.
 			 */
 			key?: string | undefined;
 	  };
@@ -205,9 +206,10 @@ export type SenlyPluginContext = {
 	endpoints: SenlyEndpointRegistry;
 	logger: SenlyPluginLogger;
 	/**
-	 * Build a rate-limit middleware for this plugin's endpoints. Pass a core
-	 * category (`"read"`, `"billing"`, …) to share the platform buckets, or a
-	 * custom `{ max, window }` for a plugin-owned bucket.
+	 * Build a rate-limit middleware for this plugin's endpoints, counted per client
+	 * IP from `trustedIpHeaders` and shared by every caller when no trusted IP
+	 * resolves. Pass a core category (`"read"`, `"billing"`, …) to share the
+	 * platform buckets, or a custom `{ max, window }` for a plugin-owned bucket.
 	 */
 	rateLimit(options: SenlyPluginRateLimitOptions): PaymentMiddleware;
 	events: {

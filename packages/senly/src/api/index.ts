@@ -374,7 +374,7 @@ const serializeApiError = (apiError: ApiError): Response => {
 				...(apiError.context && { context: apiError.context }),
 			},
 		},
-		{ status: apiError.statusCode ?? 500 },
+		{ status: apiError.statusCode ?? 500, headers: apiError.headers },
 	);
 };
 
@@ -648,7 +648,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPaymentIntents(rateLimiters),
 			confirm: confirmPaymentIntent(rateLimiters),
 			cancel: cancelPaymentIntent(rateLimiters),
-			callback: receiveDarajaCallback(rateLimiters),
+			callback: receiveDarajaCallback(),
 		},
 		refunds: {
 			create: createRefund(rateLimiters),
@@ -660,8 +660,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		providers: {
 			daraja: {
 				c2b: {
-					validation: receiveDarajaC2BValidation(rateLimiters),
-					confirmation: receiveDarajaC2BConfirmation(rateLimiters),
+					validation: receiveDarajaC2BValidation(),
+					confirmation: receiveDarajaC2BConfirmation(),
 				},
 			},
 		},
@@ -751,7 +751,7 @@ export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
 ): Record<string, unknown> =>
 	flattenEndpoints({
-		...createEndpointTree(createRateLimiters()),
+		...createEndpointTree(createRateLimiters(ctx.options)),
 		...ctx.pluginNamespaces,
 	});
 
