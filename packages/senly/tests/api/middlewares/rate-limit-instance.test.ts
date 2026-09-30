@@ -54,6 +54,9 @@ const baseOptions = (extra: Partial<SenlyOptions>) =>
 		...extra,
 	}) as unknown as SenlyOptions;
 
+// Actions of the warnings the instance logger received, reset per test.
+let warnings: string[] = [];
+
 const fakeContext = (
 	options: SenlyOptions,
 	pluginNamespaces: Record<string, unknown> = {},
@@ -68,7 +71,11 @@ const fakeContext = (
 		baseURL: "http://localhost/api/billing",
 		pluginNamespaces,
 		adapter: {},
-		logger: { logWarning() {} },
+		logger: {
+			logWarning(_message: string, fields?: { action?: string }) {
+				warnings.push(fields?.action ?? "");
+			},
+		},
 		runtimeEvents: { emit() {}, subscribe() {} },
 	}) as unknown as PaymentContext;
 
@@ -115,6 +122,7 @@ describe("instance rate limiting", () => {
 		// Skips boot-time environment validation, which these tests do not exercise.
 		process.env.SENLY_STUDIO = "1";
 		consumed = installCountingRedis();
+		warnings = [];
 	});
 
 	afterEach(() => {
@@ -152,6 +160,64 @@ describe("instance rate limiting", () => {
 		expect(consumed.map((entry) => entry.key)).toEqual([
 			"rl:create",
 			"rl:create",
+		]);
+	});
+
+	it("counts an IPv6 client by its /64, since hosts rotate addresses inside it", async () => {
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+
+		expect((await post(senly, "/probe", "2001:db8:1:2::a")).status).toBe(200);
+		expect(
+			(await post(senly, "/probe", "2001:0DB8:0001:0002:ffff:0:0:b")).status,
+		).toBe(429);
+		expect((await post(senly, "/probe", "2001:db8:1:3::a")).status).toBe(200);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			"rl:create:2001:db8:1:2::/64",
+			"rl:create:2001:db8:1:2::/64",
+			"rl:create:2001:db8:1:3::/64",
+		]);
+	});
+
+	it("counts an IPv4-mapped IPv6 client as its IPv4 address", async () => {
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+
+		expect((await post(senly, "/probe", `::ffff:${CLIENT_A}`)).status).toBe(
+			200,
+		);
+		expect((await post(senly, "/probe", CLIENT_A)).status).toBe(429);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			`rl:create:${CLIENT_A}`,
+			`rl:create:${CLIENT_A}`,
+		]);
+	});
+
+	it("warns once when trusted headers yield no usable client IP", async () => {
+		const options = baseOptions({ trustedIpHeaders: ["x-real-ip"] });
+		const senly = startSenly(options, probeRoutes(options));
+
+		await post(senly, "/probe", "not-an-ip");
+		await post(senly, "/probe");
+		await post(senly, "/probe", CLIENT_A);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			"rl:create",
+			"rl:create",
+			`rl:create:${CLIENT_A}`,
+		]);
+		expect(warnings).toEqual(["rate_limit.client_ip_missing"]);
+
+		const other = startSenly(options, probeRoutes(options));
+		await post(other, "/probe");
+		expect(warnings).toEqual([
+			"rate_limit.client_ip_missing",
+			"rate_limit.client_ip_missing",
 		]);
 	});
 
@@ -369,5 +435,15 @@ describe("rate limit startup checks", () => {
 				baseOptions({ rateLimit: { limits: { read: limit } } }),
 			),
 		).rejects.toThrow(`rateLimit.limits.read.${field}`);
+	});
+
+	it("rejects a limit for an unknown category instead of ignoring it", async () => {
+		const limits = { reads: { maxRequests: 10, windowSeconds: 60 } };
+		await expect(
+			createPaymentContext(
+				{} as never,
+				baseOptions({ rateLimit: { limits } as never }),
+			),
+		).rejects.toThrow("Unknown rateLimit.limits category 'reads'");
 	});
 });
