@@ -205,5 +205,22 @@ describe("validateEnvironment (F7)", () => {
 				validateEnvironment(validEnvironment(), { production: false }).ok,
 			).toBe(true);
 		});
+
+		it("rejects an http:// baseURL option even when SENLY_URL is https://", () => {
+			const result = validateEnvironment(
+				{ ...validEnvironment(), SENLY_URL: "https://api.acme.co" },
+				{ production: true, baseURL: "http://api.acme.co" },
+			);
+			expect(result.ok).toBe(false);
+			expect(result.issues.map((i) => i.variable)).toEqual(["baseURL"]);
+		});
+
+		it("accepts an https:// baseURL option without SENLY_URL", () => {
+			const result = validateEnvironment(validEnvironment(), {
+				production: true,
+				baseURL: "https://api.acme.co",
+			});
+			expect(result.ok).toBe(true);
+		});
 	});
 });
