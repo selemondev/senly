@@ -1335,16 +1335,6 @@ const readMeterProperty = (
 		: undefined;
 };
 
-const meterPropertyValue = (event: DbUsageEvent, property: string): number => {
-	const value = readMeterProperty(event.properties, property);
-	if (value === undefined) {
-		throw new Error(
-			`Usage event ${event.id} property '${property}' must be a non-negative safe integer`,
-		);
-	}
-	return value;
-};
-
 const aggregateUsageEvents = (
 	meter: DbMeter,
 	events: DbUsageEvent[],
@@ -1358,7 +1348,13 @@ const aggregateUsageEvents = (
 	if (!property) {
 		throw new Error(`Meter ${meter.id} requires aggregation_property`);
 	}
-	const values = matching.map((event) => meterPropertyValue(event, property));
+	// Events recorded before this meter existed may lack its property; they
+	// carry no value to aggregate, so reads skip them instead of failing.
+	const values: number[] = [];
+	for (const event of matching) {
+		const value = readMeterProperty(event.properties, property);
+		if (value !== undefined) values.push(value);
+	}
 	if (values.length === 0) return 0;
 
 	switch (meter.aggregation) {
