@@ -751,7 +751,7 @@ export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
 ): Record<string, unknown> =>
 	flattenEndpoints({
-		...createEndpointTree(createRateLimiters()),
+		...createEndpointTree(createRateLimiters(ctx.options)),
 		...ctx.pluginNamespaces,
 	});
 

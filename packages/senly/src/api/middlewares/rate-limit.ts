@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 
 import type { RateLimitStore } from "@/core/redis/store";
+import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
@@ -43,12 +44,27 @@ export const computeRateLimitRetryAfter = (
 	nowSeconds: number,
 ): number => Math.max(1, resetSeconds - nowSeconds);
 
+/** Present only when the request was counted against a bucket. */
+export type RateLimitResult = {
+	rateLimit?: {
+		limit: number;
+		remaining: number;
+		reset: number;
+		category: string;
+	};
+};
+
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,
 	config: RateLimitConfig,
+	enabled = true,
 ) =>
-	createPaymentMiddleware(async (ctx) => {
+	createPaymentMiddleware(async (ctx): Promise<RateLimitResult> => {
+		if (!enabled) {
+			return {};
+		}
+
 		const { maxRequests, windowSeconds } = config;
 		const { admitted, remaining, reset } = await store.consume(
 			key,
@@ -96,9 +112,11 @@ export const createSlidingWindowRateLimitMiddleware = (
 export const createRateLimitMiddleware = (
 	store: RateLimitStore,
 	category: RateLimitCategory,
+	options?: RateLimitOptions,
 ) =>
 	createSlidingWindowRateLimitMiddleware(
 		store,
 		category,
-		DEFAULT_LIMITS[category],
+		options?.limits?.[category] ?? DEFAULT_LIMITS[category],
+		options?.enabled,
 	);
