@@ -5,7 +5,13 @@ import type {
 	EndpointOptions,
 	StrictEndpoint,
 } from "better-call";
-import { APIError, createEndpoint, createRouter } from "better-call";
+import {
+	APIError,
+	createEndpoint,
+	createRouter,
+	generator,
+	getHTML,
+} from "better-call";
 import * as z from "zod";
 
 import { runWithEndpointContext } from "../context/endpoint-context";
@@ -755,31 +761,60 @@ export const getRouterEndpoints = <O extends SenlyOptions>(
 		...ctx.pluginNamespaces,
 	});
 
+const REFERENCE_PAGE = {
+	title: "Senly API",
+	description: "Senly API Description",
+	theme: "dark",
+};
+
+// better-call's built-in reference page documents every mounted route and has no hook
+// to filter them, so the router mounts this page over the routes not marked
+// `metadata.hideFromReference`.
+const createReferenceEndpoint = (flat: Record<string, unknown>) => {
+	const documented = Object.fromEntries(
+		Object.entries(flat).filter(([, endpoint]) => {
+			const options =
+				typeof endpoint === "function" && "options" in endpoint
+					? endpoint.options
+					: null;
+			return !(
+				isRecord(options) &&
+				isRecord(options.metadata) &&
+				options.metadata.hideFromReference === true
+			);
+		}),
+	) as Parameters<typeof generator>[0];
+
+	return createEndpoint(
+		"/reference",
+		{ method: "GET" },
+		async () =>
+			new Response(getHTML(await generator(documented), REFERENCE_PAGE), {
+				headers: { "Content-Type": "text/html" },
+			}),
+	);
+};
+
 export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 	const flat = getRouterEndpoints(ctx);
+	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
 
 	return createRouter(flat as Parameters<typeof createRouter>[0], {
 		routerContext: ctx,
-		openapi: {
-			disabled: false,
-			path: "/reference",
-			scalar: {
-				title: "Senly API",
-				version: "1.0.0",
-				description: "Senly API Description",
-				theme: "dark",
-			},
-		},
+		openapi: { disabled: true },
 		basePath,
 		routerMiddleware: [],
 		allowedMediaTypes: ["application/json", "text/event-stream"],
-		onError: (error) => {
-			const persistenceError = createPersistenceApiError(error);
+		onError: (thrown) => {
+			const persistenceError = createPersistenceApiError(thrown);
 
 			if (persistenceError) {
 				return serializeApiError(persistenceError);
 			}
+
+			// `createPaymentEndpoint` rethrows every handler error inside an EndpointError.
+			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 
 			if (error instanceof APIError) {
 				if (

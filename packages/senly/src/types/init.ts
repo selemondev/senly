@@ -36,7 +36,16 @@ export type SenlyOptions = {
 	 * allowlist and to give each HTTP caller its own rate-limit bucket. In
 	 * production, set the exact header your ingress controls.
 	 *
-	 * @default ["x-senly-client-ip"] in development, [] in production
+	 * M-Pesa callbacks (STK results, C2B validation and confirmation) are refused
+	 * unless their source IP resolves through one of these headers and is a
+	 * Safaricom address. Setting `DARAJA_CALLBACK_TOKEN_SECRET` additionally signs
+	 * each STK callback URL.
+	 *
+	 * In development, `cf-connecting-ip` comes first because Cloudflare overwrites it
+	 * at its edge, so a caller reaching a dev tunnel cannot spoof it; local requests
+	 * without it fall back to `x-senly-client-ip`.
+	 *
+	 * @default ["cf-connecting-ip", "x-senly-client-ip"] in development, [] in production
 	 */
 	trustedIpHeaders?: string[] | undefined;
 

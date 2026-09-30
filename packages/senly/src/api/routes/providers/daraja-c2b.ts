@@ -679,7 +679,7 @@ export const receiveDarajaC2BValidation = () =>
 			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
-				SERVER_ONLY: true,
+				hideFromReference: true,
 				openapi: openapi({
 					summary: "Validate a Daraja C2B payment",
 					tags: ["Providers"],
@@ -839,7 +839,7 @@ export const receiveDarajaC2BConfirmation = () =>
 			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
-				SERVER_ONLY: true,
+				hideFromReference: true,
 				openapi: openapi({
 					summary: "Confirm a Daraja C2B payment",
 					tags: ["Providers"],

@@ -4,7 +4,10 @@ import { isDevelopment } from "@senly/std-env";
 
 import type { SenlyOptions } from "@/core/types/init";
 
-const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = ["x-senly-client-ip"] as const;
+const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = [
+	"cf-connecting-ip",
+	"x-senly-client-ip",
+] as const;
 const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
 
 /** The headers trusted to carry the client IP: the configured ones, else the environment default. */

@@ -198,6 +198,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		const environment = validateEnvironment(process.env, {
 			production: isProductionEnv(),
+			baseURL: options.baseURL,
 		});
 		if (!environment.ok) {
 			throw new SenlyError(
