@@ -47,10 +47,11 @@ export type SenlyOptions = {
 	trustedOrigins?: string[] | undefined;
 
 	/**
-	 * Sliding-window rate limits for HTTP requests, counted per client IP. The IP
-	 * comes from `trustedIpHeaders`; without one, every caller shares a single
-	 * bucket per category. In-process `senly.api.*` calls and provider callbacks
-	 * are never limited.
+	 * Sliding-window rate limits for HTTP requests, counted per client IP (IPv6 per
+	 * /64). The IP comes from `trustedIpHeaders`; without one, every caller shares a
+	 * single bucket per category. Calls made without a `request`, such as plain
+	 * `senly.api.*` calls, are not limited; forwarding a `request` counts it per IP.
+	 * Provider callbacks are never limited.
 	 *
 	 * ```ts
 	 * createSenly({

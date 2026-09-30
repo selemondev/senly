@@ -6,6 +6,7 @@ import { Queue, Worker } from "bullmq";
 import {
 	createRateLimitMiddleware,
 	createSlidingWindowRateLimitMiddleware,
+	RATE_LIMIT_CATEGORIES,
 } from "../api/middlewares/rate-limit";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
@@ -33,14 +34,6 @@ import type {
 	SenlyPluginSchema,
 	SenlyWrappedEndpointTree,
 } from "./types";
-
-const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set([
-	"read",
-	"create",
-	"update",
-	"delete",
-	"billing",
-]);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
