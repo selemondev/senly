@@ -357,6 +357,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 				return createRateLimitMiddleware(
 					rateLimitStore,
 					options as RateLimitCategory,
+					ctx.options.rateLimit,
 				);
 			}
 
@@ -367,6 +368,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 					maxRequests: options.max,
 					windowSeconds: options.window,
 				},
+				ctx.options.rateLimit?.enabled,
 			);
 		},
 		events: {
