@@ -83,17 +83,16 @@ export const createSlidingWindowRateLimitMiddleware = (
 		);
 		const resetSeconds = Math.ceil(reset / 1000);
 
-		ctx.setHeader("X-RateLimit-Limit", maxRequests.toString());
-		ctx.setHeader("X-RateLimit-Remaining", remaining.toString());
-		ctx.setHeader("X-RateLimit-Reset", resetSeconds.toString());
+		const headers: Record<string, string> = {
+			"X-RateLimit-Limit": maxRequests.toString(),
+			"X-RateLimit-Remaining": remaining.toString(),
+			"X-RateLimit-Reset": resetSeconds.toString(),
+		};
 
 		if (!admitted) {
 			const now = getCurrentUnixTimestamp();
 			const retryAfter = computeRateLimitRetryAfter(resetSeconds, now);
-
-			ctx.setHeader("Retry-After", retryAfter.toString());
-
-			throw new ApiError(
+			const error = new ApiError(
 				formatRateLimitMessage(maxRequests, windowSeconds),
 				"RATE_LIMIT_EXCEEDED",
 				429,
@@ -107,6 +106,14 @@ export const createSlidingWindowRateLimitMiddleware = (
 				ctx.context.requestId,
 				Date.now(),
 			);
+			// Headers set on this middleware's context are dropped when it throws, so the
+			// error carries them to the response the router's onError builds.
+			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
+			throw error;
+		}
+
+		for (const [name, value] of Object.entries(headers)) {
+			ctx.setHeader(name, value);
 		}
 
 		return {
