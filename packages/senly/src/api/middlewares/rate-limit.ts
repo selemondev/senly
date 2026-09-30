@@ -3,6 +3,7 @@ import { ApiError } from "@senly/errors";
 import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentMiddleware } from "./middleware";
@@ -54,6 +55,11 @@ export type RateLimitResult = {
 	};
 };
 
+/**
+ * Limits HTTP requests per client IP under `key`. Falls back to one bucket shared by
+ * every caller when no trusted header yields an IP. Calls without a request are the
+ * merchant's own in-process `senly.api.*` calls and are never limited.
+ */
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,
@@ -61,13 +67,17 @@ export const createSlidingWindowRateLimitMiddleware = (
 	enabled = true,
 ) =>
 	createPaymentMiddleware(async (ctx): Promise<RateLimitResult> => {
-		if (!enabled) {
+		if (!enabled || !ctx.request) {
 			return {};
 		}
 
+		const clientIp = getTrustedRequestIp(
+			ctx.request.headers,
+			ctx.context.options,
+		);
 		const { maxRequests, windowSeconds } = config;
 		const { admitted, remaining, reset } = await store.consume(
-			key,
+			clientIp ? `${key}:${clientIp}` : key,
 			maxRequests,
 			windowSeconds,
 		);

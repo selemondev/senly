@@ -1,8 +1,15 @@
+import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
+import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
+import { toPaymentEndpoints } from "@/core/api/payment-endpoints";
 import { createPaymentContext } from "@/core/context/create-payment-context";
+import { createSenlyEndpoint } from "@/core/init";
 import { initSenly } from "@/core/init/base";
+import { defineSenlyPlugin } from "@/core/plugins";
+import { collectPluginGraph } from "@/core/plugins/collect";
+import { linkPlugins } from "@/core/plugins/link";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { PaymentContext } from "@/core/types/context";
@@ -11,6 +18,7 @@ import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 const CLIENT_A = "203.0.113.1";
+const CLIENT_B = "203.0.113.2";
 // A valid create body, so the customer route reaches its limiter.
 const CUSTOMER = { email: "customer@example.com" };
 
@@ -113,6 +121,56 @@ describe("instance rate limiting", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 	});
 
+	it("gives each client IP its own bucket", async () => {
+		const options = baseOptions({
+			trustedIpHeaders: ["x-real-ip"],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+
+		expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+		expect((await post(senly, "/probe", CLIENT_B)).status).toBe(200);
+		expect((await post(senly, "/probe", CLIENT_A)).status).toBe(429);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			`rl:create:${CLIENT_A}`,
+			`rl:create:${CLIENT_B}`,
+			`rl:create:${CLIENT_A}`,
+		]);
+	});
+
+	it("shares one bucket when the client IP cannot be resolved", async () => {
+		const options = baseOptions({
+			trustedIpHeaders: [],
+			rateLimit: ONE_CREATE_PER_MINUTE,
+		});
+		const senly = startSenly(options, probeRoutes(options));
+
+		expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+		expect((await post(senly, "/probe", CLIENT_B)).status).toBe(429);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			"rl:create",
+			"rl:create",
+		]);
+	});
+
+	it("never limits or labels in-process calls", async () => {
+		const options = baseOptions({ rateLimit: ONE_CREATE_PER_MINUTE });
+		const api = toPaymentEndpoints(
+			probeRoutes(options).probe,
+			fakeContext(options),
+		);
+
+		for (let call = 0; call < 3; call += 1) {
+			const result = (await api.probe({ returnHeaders: true } as never)) as {
+				headers: Headers;
+				response: unknown;
+			};
+			expect(result.response).toEqual({ ok: true });
+			expect(result.headers.get("X-RateLimit-Limit")).toBeNull();
+		}
+		expect(consumed).toEqual([]);
+	});
+
 	it("applies configured limits to the HTTP API and keeps defaults elsewhere", async () => {
 		const senly = startSenly(
 			baseOptions({
@@ -162,9 +220,77 @@ describe("instance rate limiting", () => {
 		}
 		expect(consumed).toEqual([]);
 	});
+
+	it("keys plugin limits by client IP", async () => {
+		const options = baseOptions({ trustedIpHeaders: ["x-real-ip"] });
+		const context = fakeContext(options);
+		const plugin = defineSenlyPlugin({
+			id: "limited",
+			endpoints: (pluginCtx) => ({
+				ping: createSenlyEndpoint(
+					"/limited/ping",
+					{
+						method: "POST",
+						metadata: { scope: "http" },
+						use: [pluginCtx.rateLimit({ max: 1, window: 60 })],
+					},
+					async () => ({ ok: true }),
+				),
+			}),
+		});
+		const [resolved] = linkPlugins(
+			context,
+			collectPluginGraph([plugin]),
+			new Map(),
+		);
+		const senly = startSenly(options, {
+			[resolved!.namespace]: resolved!.endpoints,
+		});
+
+		expect((await post(senly, "/limited/ping", CLIENT_A)).status).toBe(200);
+		expect((await post(senly, "/limited/ping", CLIENT_B)).status).toBe(200);
+		expect((await post(senly, "/limited/ping", CLIENT_A)).status).toBe(429);
+		expect(consumed.map((entry) => entry.key)).toEqual([
+			`rl:plugin:limited:${CLIENT_A}`,
+			`rl:plugin:limited:${CLIENT_B}`,
+			`rl:plugin:limited:${CLIENT_A}`,
+		]);
+	});
 });
 
 describe("rate limit startup checks", () => {
+	const sharedBucketWarnings = async (options: SenlyOptions) => {
+		await initRuntimeLogger("rate-limit-test", { silent: true });
+		const actions: string[] = [];
+		const unsubscribe = subscribeToLogs((event) => {
+			actions.push(event.action ?? "");
+		});
+		try {
+			await createPaymentContext({} as never, options);
+			await flushRuntimeLogs();
+		} finally {
+			unsubscribe();
+		}
+		return actions.filter((action) => action === "rate_limit.shared_bucket");
+	};
+
+	it("warns once per instance when no client IP header is trusted", async () => {
+		expect(await sharedBucketWarnings(baseOptions({}))).toHaveLength(1);
+	});
+
+	it("stays quiet when a client IP header is trusted or limiting is off", async () => {
+		expect(
+			await sharedBucketWarnings(
+				baseOptions({ trustedIpHeaders: ["x-real-ip"] }),
+			),
+		).toHaveLength(0);
+		expect(
+			await sharedBucketWarnings(
+				baseOptions({ rateLimit: { enabled: false } }),
+			),
+		).toHaveLength(0);
+	});
+
 	it.each([
 		[{ maxRequests: 0, windowSeconds: 60 }, "maxRequests"],
 		[{ maxRequests: 1.5, windowSeconds: 60 }, "maxRequests"],
