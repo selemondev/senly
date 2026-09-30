@@ -32,8 +32,9 @@ export type SenlyOptions = {
 	basePath?: string | undefined;
 
 	/**
-	 * Trusted headers for callback source IP resolution. In production, set the
-	 * exact header your ingress controls.
+	 * Trusted headers for resolving the client IP, used by the callback source IP
+	 * allowlist and to give each HTTP caller its own rate-limit bucket. In
+	 * production, set the exact header your ingress controls.
 	 *
 	 * @default ["x-senly-client-ip"] in development, [] in production
 	 */
@@ -46,10 +47,13 @@ export type SenlyOptions = {
 	trustedOrigins?: string[] | undefined;
 
 	/**
-	 * Sliding-window rate limits for API requests, one bucket per category.
+	 * Sliding-window rate limits for HTTP requests, counted per client IP. The IP
+	 * comes from `trustedIpHeaders`; without one, every caller shares a single
+	 * bucket per category. In-process `senly.api.*` calls are never limited.
 	 *
 	 * ```ts
 	 * createSenly({
+	 *   trustedIpHeaders: ["x-real-ip"],
 	 *   rateLimit: { limits: { create: { maxRequests: 50, windowSeconds: 60 } } },
 	 * });
 	 * ```

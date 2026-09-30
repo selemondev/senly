@@ -52,10 +52,7 @@ import {
 	isStkCallbackBody,
 } from "@/core/providers/daraja/callback-token";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
-import {
-	getTrustedRequestIp,
-	isAllowedDarajaCallbackIp,
-} from "@/core/providers/daraja/utils";
+import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
@@ -74,6 +71,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
