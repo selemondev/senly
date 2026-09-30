@@ -1874,7 +1874,7 @@ export const receiveDarajaCallback = () =>
 			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
-				SERVER_ONLY: true,
+				hideFromReference: true,
 				openapi: openapi({
 					summary: "Receive a Daraja callback",
 					tags: ["Payment Intents"],
