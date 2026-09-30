@@ -33,10 +33,7 @@ import {
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
-import {
-	getTrustedRequestIp,
-	isAllowedDarajaCallbackIp,
-} from "@/core/providers/daraja/utils";
+import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -48,6 +45,7 @@ import type {
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 

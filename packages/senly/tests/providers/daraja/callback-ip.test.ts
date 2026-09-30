@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	getTrustedRequestIp,
-	isAllowedDarajaCallbackIp,
-} from "@/core/providers/daraja/utils";
+import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 /**
  * Daraja callbacks are unsigned, so the Safaricom gateway IP allowlist is the primary
