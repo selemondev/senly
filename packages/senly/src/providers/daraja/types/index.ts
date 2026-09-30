@@ -18,7 +18,6 @@ export interface STKPushRequest {
 	amount: number;
 	account_reference: string;
 	transaction_desc?: string;
-	callback_url?: string;
 	/** Per-transaction callback token appended to the CallBackURL (opt-in). */
 	callback_token?: string;
 }
