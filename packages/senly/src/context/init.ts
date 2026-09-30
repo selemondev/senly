@@ -7,6 +7,8 @@ import { getAdapter } from "@/core/db/adapters/get-adapter";
 import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
+import { createDarajaProvider } from "../payments/providers/daraja-provider";
+import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import { BASE_URLS, getToken } from "../providers/daraja/constant";
@@ -141,9 +143,12 @@ export const init = async <Options extends SenlyOptions>(
 
 	const { createDarajaClient } = await import("../providers/daraja/client");
 	const darajaClient = createDarajaClient({
-		baseURL: ctx.baseURL,
-		tunnelURL: ctx.tunnelURL,
+		getBaseURL: () => ctx.baseURL,
+		getTunnelURL: () => ctx.tunnelURL,
 	});
+	// Refund reversals run through the provider registry; give it this client so
+	// their ResultURL follows `baseURL` instead of only `SENLY_URL`.
+	paymentRegistry.register(createDarajaProvider(darajaClient));
 	// Studio connectors observe but never operate: workers and schedulers belong to
 	// the host app's process.
 	if (!isStudioRun()) {

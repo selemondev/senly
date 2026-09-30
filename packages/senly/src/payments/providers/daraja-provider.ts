@@ -2,7 +2,10 @@ import { PaymentProviders, TransactionStatus } from "@senly/shared";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import type { STKQueryResponse } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	STKQueryResponse,
+} from "@/core/providers/daraja/types";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
 import type {
@@ -46,8 +49,14 @@ export const mapStkQueryResult = (
 	return null;
 };
 
-/** Daraja (M-Pesa) provider: `initiate` enqueues the payment-initiation job. */
-export const createDarajaProvider = (): PaymentProvider => {
+/**
+ * Daraja (M-Pesa) provider: `initiate` enqueues the payment-initiation job.
+ * Pass the instance's configured client so reversal ResultURLs resolve from its
+ * `baseURL`; the default client only knows `SENLY_URL`.
+ */
+export const createDarajaProvider = (
+	client: DarajaClient = createDarajaClient(),
+): PaymentProvider => {
 	const capabilities: readonly ProviderCapability[] = [
 		ProviderCapability.INITIATE_PUSH,
 		ProviderCapability.COLLECT_C2B,
@@ -56,7 +65,6 @@ export const createDarajaProvider = (): PaymentProvider => {
 		ProviderCapability.REGISTER_CALLBACKS,
 	];
 	const capabilitySet = new Set(capabilities);
-	const client = createDarajaClient();
 
 	return {
 		id: PaymentProviders.DARAJA,
