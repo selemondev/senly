@@ -1863,13 +1863,15 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-export const receiveDarajaCallback = (rateLimiter: RateLimiters) =>
+// No rate limiter: Safaricom sends every callback from a few allowlisted IPs, so a limit
+// would drop payment results in a burst, and the IP allowlist rejects everyone else.
+export const receiveDarajaCallback = () =>
 	createPaymentEndpoint(
 		"/payment_intents/callback",
 		{
 			method: "POST",
 			operationId: "receiveDarajaCallback",
-			use: [requestIdMiddleware, rateLimiter.create],
+			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
 				SERVER_ONLY: true,
@@ -1886,7 +1888,6 @@ export const receiveDarajaCallback = (rateLimiter: RateLimiters) =>
 							description: "Invalid callback payload",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
