@@ -2,8 +2,6 @@ import { Buffer } from "node:buffer";
 
 import { ENV, isDevelopment } from "@senly/std-env";
 
-import type { SenlyOptions } from "@/core/types/init";
-
 import { DarajaProviderError } from "../client";
 
 const DARAJA_CALLBACK_IPS = new Set([
@@ -191,57 +189,6 @@ export const normalizeShortCode = (value?: string | number) => {
 	}
 
 	return shortCode;
-};
-
-const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = ["x-senly-client-ip"] as const;
-const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
-
-/**
- * Resolve the callback source IP from the configured trusted headers.
- */
-export const getTrustedRequestIp = (
-	headers: Headers,
-	options?: Pick<SenlyOptions, "trustedIpHeaders">,
-): string | null => {
-	const trustedIpHeaders = options?.trustedIpHeaders ?? [
-		...(isDevelopment()
-			? DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS
-			: DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS),
-	];
-
-	for (const headerName of trustedIpHeaders) {
-		const normalizedHeaderName = headerName.trim().toLowerCase();
-
-		if (!normalizedHeaderName) {
-			continue;
-		}
-
-		const headerValue = headers.get(normalizedHeaderName)?.trim();
-		if (!headerValue) {
-			continue;
-		}
-
-		if (normalizedHeaderName === "x-forwarded-for") {
-			// Take the RIGHTMOST entry: proxies append the peer address they saw,
-			// so the last entry is the one written by our own edge proxy. The
-			// leftmost entries are client-supplied and spoofable — trusting them
-			// would let anyone forge a Daraja callback source IP.
-			const lastIp = headerValue
-				.split(",")
-				.map((part) => part.trim())
-				.filter(Boolean)
-				.at(-1);
-			if (lastIp) {
-				return lastIp;
-			}
-
-			continue;
-		}
-
-		return headerValue;
-	}
-
-	return null;
 };
 
 export const isAllowedDarajaCallbackIp = (ip: string): boolean =>
