@@ -42,6 +42,8 @@ export class ApiError extends Error {
 	context?: Record<string, unknown>;
 	requestId?: string;
 	timestamp?: number;
+	/** Response headers the HTTP error response must carry, such as `Retry-After`. */
+	headers?: Record<string, string>;
 
 	constructor(
 		message: string,
