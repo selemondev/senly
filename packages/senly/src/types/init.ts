@@ -6,7 +6,7 @@ import type { SenlyAnyPlugin } from "../plugins/types";
 import type { ApiVersion } from "../utils/version";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
 import type { SenlyQueueOptions } from "./queues.interface";
-import type { RedisClient } from "./redis";
+import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
@@ -44,6 +44,20 @@ export type SenlyOptions = {
 	 * The app base origin is always trusted automatically when available.
 	 */
 	trustedOrigins?: string[] | undefined;
+
+	/**
+	 * Sliding-window rate limits for API requests, one bucket per category.
+	 *
+	 * ```ts
+	 * createSenly({
+	 *   rateLimit: { limits: { create: { maxRequests: 50, windowSeconds: 60 } } },
+	 * });
+	 * ```
+	 *
+	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100, billing 50
+	 */
+	rateLimit?: RateLimitOptions | undefined;
+
 	/**
 	 * API version pinning.
 	 *
@@ -204,6 +218,13 @@ export type SenlyOptions = {
 				vatBasis?: "cash" | "accrual";
 		  }
 		| undefined;
+};
+
+export type RateLimitOptions = {
+	/** `false` turns rate limiting off. @default true */
+	enabled?: boolean | undefined;
+	/** Per-category overrides; categories left out keep their defaults. */
+	limits?: Partial<Record<RateLimitCategory, RateLimitConfig>> | undefined;
 };
 
 export interface RuntimePostgresPool {
