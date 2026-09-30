@@ -19,7 +19,6 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
-	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -33,10 +32,7 @@ import {
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
-import {
-	getTrustedRequestIp,
-	isAllowedDarajaCallbackIp,
-} from "@/core/providers/daraja/utils";
+import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -47,7 +43,7 @@ import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
+import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -672,13 +668,15 @@ export const recoverPulledC2BTransaction = async (
 	return "unmatched";
 };
 
-export const receiveDarajaC2BValidation = (rateLimiter: RateLimiters) =>
+// No rate limiter: Safaricom sends every callback from a few allowlisted IPs, so a limit
+// would drop payment notifications in a burst, and the IP allowlist rejects everyone else.
+export const receiveDarajaC2BValidation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/validation",
 		{
 			method: "POST",
 			operationId: "receiveDarajaC2BValidation",
-			use: [requestIdMiddleware, rateLimiter.create],
+			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
 				SERVER_ONLY: true,
@@ -699,7 +697,6 @@ export const receiveDarajaC2BValidation = (rateLimiter: RateLimiters) =>
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -833,13 +830,13 @@ export const receiveDarajaC2BValidation = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-export const receiveDarajaC2BConfirmation = (rateLimiter: RateLimiters) =>
+export const receiveDarajaC2BConfirmation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/confirmation",
 		{
 			method: "POST",
 			operationId: "receiveDarajaC2BConfirmation",
-			use: [requestIdMiddleware, rateLimiter.create],
+			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
 				SERVER_ONLY: true,
@@ -860,7 +857,6 @@ export const receiveDarajaC2BConfirmation = (rateLimiter: RateLimiters) =>
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},

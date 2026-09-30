@@ -6,6 +6,7 @@ import { Queue, Worker } from "bullmq";
 import {
 	createRateLimitMiddleware,
 	createSlidingWindowRateLimitMiddleware,
+	RATE_LIMIT_CATEGORIES,
 } from "../api/middlewares/rate-limit";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
@@ -33,14 +34,6 @@ import type {
 	SenlyPluginSchema,
 	SenlyWrappedEndpointTree,
 } from "./types";
-
-const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set([
-	"read",
-	"create",
-	"update",
-	"delete",
-	"billing",
-]);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -357,6 +350,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 				return createRateLimitMiddleware(
 					rateLimitStore,
 					options as RateLimitCategory,
+					ctx.options.rateLimit,
 				);
 			}
 
@@ -367,6 +361,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 					maxRequests: options.max,
 					windowSeconds: options.window,
 				},
+				ctx.options.rateLimit?.enabled,
 			);
 		},
 		events: {
