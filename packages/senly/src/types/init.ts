@@ -6,7 +6,7 @@ import type { SenlyAnyPlugin } from "../plugins/types";
 import type { ApiVersion } from "../utils/version";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
 import type { SenlyQueueOptions } from "./queues.interface";
-import type { RedisClient } from "./redis";
+import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
@@ -32,8 +32,9 @@ export type SenlyOptions = {
 	basePath?: string | undefined;
 
 	/**
-	 * Trusted headers for callback source IP resolution. In production, set the
-	 * exact header your ingress controls.
+	 * Trusted headers for resolving the client IP, used by the callback source IP
+	 * allowlist and to give each HTTP caller its own rate-limit bucket. In
+	 * production, set the exact header your ingress controls.
 	 *
 	 * @default ["x-senly-client-ip"] in development, [] in production
 	 */
@@ -44,6 +45,25 @@ export type SenlyOptions = {
 	 * The app base origin is always trusted automatically when available.
 	 */
 	trustedOrigins?: string[] | undefined;
+
+	/**
+	 * Sliding-window rate limits for HTTP requests, counted per client IP (IPv6 per
+	 * /64). The IP comes from `trustedIpHeaders`; without one, every caller shares a
+	 * single bucket per category. Calls made without a `request`, such as plain
+	 * `senly.api.*` calls, are not limited; forwarding a `request` counts it per IP.
+	 * Provider callbacks are never limited.
+	 *
+	 * ```ts
+	 * createSenly({
+	 *   trustedIpHeaders: ["x-real-ip"],
+	 *   rateLimit: { limits: { create: { maxRequests: 50, windowSeconds: 60 } } },
+	 * });
+	 * ```
+	 *
+	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100, billing 50
+	 */
+	rateLimit?: RateLimitOptions | undefined;
+
 	/**
 	 * API version pinning.
 	 *
@@ -204,6 +224,13 @@ export type SenlyOptions = {
 				vatBasis?: "cash" | "accrual";
 		  }
 		| undefined;
+};
+
+export type RateLimitOptions = {
+	/** `false` turns rate limiting off. @default true */
+	enabled?: boolean | undefined;
+	/** Per-category overrides; categories left out keep their defaults. */
+	limits?: Partial<Record<RateLimitCategory, RateLimitConfig>> | undefined;
 };
 
 export interface RuntimePostgresPool {

@@ -7,11 +7,13 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
+import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { createRuntimeEvents } from "../runtime/events";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
-import type { SenlyOptions } from "../types/init";
+import type { RateLimitOptions, SenlyOptions } from "../types/init";
+import { resolveTrustedIpHeaders } from "../utils/request-ip";
 import { getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
 import { getSenlyVersion } from "./global";
@@ -51,6 +53,25 @@ const normalizeTrustedIpHeaders = (
 	}
 
 	return normalizedHeaders;
+};
+
+const validateRateLimitOptions = (rateLimit?: RateLimitOptions) => {
+	for (const [category, limit] of Object.entries(rateLimit?.limits ?? {})) {
+		if (!RATE_LIMIT_CATEGORIES.has(category)) {
+			throw new SenlyError(
+				`Unknown rateLimit.limits category '${category}'. Expected one of: ${[...RATE_LIMIT_CATEGORIES].join(", ")}.`,
+			);
+		}
+
+		for (const field of ["maxRequests", "windowSeconds"] as const) {
+			const value = limit?.[field];
+			if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+				throw new SenlyError(
+					`Invalid rateLimit.limits.${category}.${field} value: '${value}'. Expected a positive integer.`,
+				);
+			}
+		}
+	}
 };
 
 const validateTrustedOrigin = (origin: string) => {
@@ -177,6 +198,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),
 		trustedOrigins: normalizeTrustedOrigins(options.trustedOrigins),
 	};
+	validateRateLimitOptions(options.rateLimit);
 
 	const tables = getTables();
 	const appLogger = createServiceAppLogger(options);
@@ -187,6 +209,20 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			{
 				domain: "runtime",
 				action: "base_url.missing",
+				outcome: "degraded",
+			},
+		);
+	}
+
+	if (
+		options.rateLimit?.enabled !== false &&
+		resolveTrustedIpHeaders(options).length === 0
+	) {
+		appLogger.logWarning(
+			"Rate limits cannot tell HTTP callers apart: no trustedIpHeaders are configured, so every caller shares one bucket per category. Set trustedIpHeaders to the header your proxy writes the client IP to.",
+			{
+				domain: "runtime",
+				action: "rate_limit.shared_bucket",
 				outcome: "degraded",
 			},
 		);
