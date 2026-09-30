@@ -1,7 +1,13 @@
 import { ApiError } from "@senly/errors";
 
 import type { RateLimitStore } from "@/core/redis/store";
+import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
+import {
+	getTrustedRequestIp,
+	resolveTrustedIpHeaders,
+	toRateLimitClientId,
+} from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentMiddleware } from "./middleware";
@@ -13,6 +19,15 @@ const DEFAULT_LIMITS: Record<RateLimitCategory, RateLimitConfig> = {
 	delete: { maxRequests: 100, windowSeconds: 60 },
 	billing: { maxRequests: 50, windowSeconds: 60 },
 } as const;
+
+/** The categories every core route and plugin limiter is counted under. */
+export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
+	Object.keys(DEFAULT_LIMITS),
+);
+
+// Instance loggers that already reported a request with no usable client IP; keyed by
+// logger because the router copies the instance context for every request.
+const warnedMissingClientIp = new WeakSet<object>();
 
 /** Human-readable, config-derived window unit ("minute", "2 hours", "5 seconds"). */
 export const describeWindow = (seconds: number): string => {
@@ -43,31 +58,73 @@ export const computeRateLimitRetryAfter = (
 	nowSeconds: number,
 ): number => Math.max(1, resetSeconds - nowSeconds);
 
+/** Present only when the request was counted against a bucket. */
+export type RateLimitResult = {
+	rateLimit?: {
+		limit: number;
+		remaining: number;
+		reset: number;
+		category: string;
+	};
+};
+
+/**
+ * Limits HTTP requests per client under `key`; see `toRateLimitClientId`. Falls back
+ * to one bucket shared by every caller when no trusted header yields a usable IP.
+ * Calls made without a `request` are not limited.
+ */
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,
 	config: RateLimitConfig,
+	enabled = true,
 ) =>
-	createPaymentMiddleware(async (ctx) => {
+	createPaymentMiddleware(async (ctx): Promise<RateLimitResult> => {
+		if (!enabled || !ctx.request) {
+			return {};
+		}
+
+		const trustedIp = getTrustedRequestIp(
+			ctx.request.headers,
+			ctx.context.options,
+		);
+		const clientId = trustedIp ? toRateLimitClientId(trustedIp) : null;
+		// With no trusted header configured, startup already warned about the shared
+		// bucket; this catches a configured header the proxy did not send.
+		if (
+			!clientId &&
+			resolveTrustedIpHeaders(ctx.context.options).length > 0 &&
+			!warnedMissingClientIp.has(ctx.context.logger)
+		) {
+			warnedMissingClientIp.add(ctx.context.logger);
+			ctx.context.logger.logWarning(
+				"A request carried no usable client IP in trustedIpHeaders, so it was rate limited in the bucket shared by every such caller. Check that your proxy sets one of those headers.",
+				{
+					domain: "runtime",
+					action: "rate_limit.client_ip_missing",
+					outcome: "degraded",
+				},
+			);
+		}
+
 		const { maxRequests, windowSeconds } = config;
 		const { admitted, remaining, reset } = await store.consume(
-			key,
+			clientId ? `${key}:${clientId}` : key,
 			maxRequests,
 			windowSeconds,
 		);
 		const resetSeconds = Math.ceil(reset / 1000);
 
-		ctx.setHeader("X-RateLimit-Limit", maxRequests.toString());
-		ctx.setHeader("X-RateLimit-Remaining", remaining.toString());
-		ctx.setHeader("X-RateLimit-Reset", resetSeconds.toString());
+		const headers = {
+			"X-RateLimit-Limit": maxRequests.toString(),
+			"X-RateLimit-Remaining": remaining.toString(),
+			"X-RateLimit-Reset": resetSeconds.toString(),
+		};
 
 		if (!admitted) {
 			const now = getCurrentUnixTimestamp();
 			const retryAfter = computeRateLimitRetryAfter(resetSeconds, now);
-
-			ctx.setHeader("Retry-After", retryAfter.toString());
-
-			throw new ApiError(
+			const error = new ApiError(
 				formatRateLimitMessage(maxRequests, windowSeconds),
 				"RATE_LIMIT_EXCEEDED",
 				429,
@@ -81,6 +138,14 @@ export const createSlidingWindowRateLimitMiddleware = (
 				ctx.context.requestId,
 				Date.now(),
 			);
+			// Headers set on this middleware's context are dropped when it throws, so the
+			// error carries them to the response the router's onError builds.
+			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
+			throw error;
+		}
+
+		for (const [name, value] of Object.entries(headers)) {
+			ctx.setHeader(name, value);
 		}
 
 		return {
@@ -96,9 +161,11 @@ export const createSlidingWindowRateLimitMiddleware = (
 export const createRateLimitMiddleware = (
 	store: RateLimitStore,
 	category: RateLimitCategory,
+	options?: RateLimitOptions,
 ) =>
 	createSlidingWindowRateLimitMiddleware(
 		store,
 		category,
-		DEFAULT_LIMITS[category],
+		options?.limits?.[category] ?? DEFAULT_LIMITS[category],
+		options?.enabled,
 	);
