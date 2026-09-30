@@ -3,7 +3,11 @@ import { ApiError } from "@senly/errors";
 import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
-import { getTrustedRequestIp } from "@/core/utils/request-ip";
+import {
+	getTrustedRequestIp,
+	resolveTrustedIpHeaders,
+	toRateLimitClientId,
+} from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentMiddleware } from "./middleware";
@@ -15,6 +19,15 @@ const DEFAULT_LIMITS: Record<RateLimitCategory, RateLimitConfig> = {
 	delete: { maxRequests: 100, windowSeconds: 60 },
 	billing: { maxRequests: 50, windowSeconds: 60 },
 } as const;
+
+/** The categories every core route and plugin limiter is counted under. */
+export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
+	Object.keys(DEFAULT_LIMITS),
+);
+
+// Instance loggers that already reported a request with no usable client IP; keyed by
+// logger because the router copies the instance context for every request.
+const warnedMissingClientIp = new WeakSet<object>();
 
 /** Human-readable, config-derived window unit ("minute", "2 hours", "5 seconds"). */
 export const describeWindow = (seconds: number): string => {
@@ -56,9 +69,9 @@ export type RateLimitResult = {
 };
 
 /**
- * Limits HTTP requests per client IP under `key`. Falls back to one bucket shared by
- * every caller when no trusted header yields an IP. Calls without a request are the
- * merchant's own in-process `senly.api.*` calls and are never limited.
+ * Limits HTTP requests per client under `key`; see `toRateLimitClientId`. Falls back
+ * to one bucket shared by every caller when no trusted header yields a usable IP.
+ * Calls made without a `request` are not limited.
  */
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
@@ -71,19 +84,38 @@ export const createSlidingWindowRateLimitMiddleware = (
 			return {};
 		}
 
-		const clientIp = getTrustedRequestIp(
+		const trustedIp = getTrustedRequestIp(
 			ctx.request.headers,
 			ctx.context.options,
 		);
+		const clientId = trustedIp ? toRateLimitClientId(trustedIp) : null;
+		// With no trusted header configured, startup already warned about the shared
+		// bucket; this catches a configured header the proxy did not send.
+		if (
+			!clientId &&
+			resolveTrustedIpHeaders(ctx.context.options).length > 0 &&
+			!warnedMissingClientIp.has(ctx.context.logger)
+		) {
+			warnedMissingClientIp.add(ctx.context.logger);
+			ctx.context.logger.logWarning(
+				"A request carried no usable client IP in trustedIpHeaders, so it was rate limited in the bucket shared by every such caller. Check that your proxy sets one of those headers.",
+				{
+					domain: "runtime",
+					action: "rate_limit.client_ip_missing",
+					outcome: "degraded",
+				},
+			);
+		}
+
 		const { maxRequests, windowSeconds } = config;
 		const { admitted, remaining, reset } = await store.consume(
-			clientIp ? `${key}:${clientIp}` : key,
+			clientId ? `${key}:${clientId}` : key,
 			maxRequests,
 			windowSeconds,
 		);
 		const resetSeconds = Math.ceil(reset / 1000);
 
-		const headers: Record<string, string> = {
+		const headers = {
 			"X-RateLimit-Limit": maxRequests.toString(),
 			"X-RateLimit-Remaining": remaining.toString(),
 			"X-RateLimit-Reset": resetSeconds.toString(),

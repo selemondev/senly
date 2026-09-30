@@ -7,6 +7,7 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
+import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { createRuntimeEvents } from "../runtime/events";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";
@@ -56,6 +57,12 @@ const normalizeTrustedIpHeaders = (
 
 const validateRateLimitOptions = (rateLimit?: RateLimitOptions) => {
 	for (const [category, limit] of Object.entries(rateLimit?.limits ?? {})) {
+		if (!RATE_LIMIT_CATEGORIES.has(category)) {
+			throw new SenlyError(
+				`Unknown rateLimit.limits category '${category}'. Expected one of: ${[...RATE_LIMIT_CATEGORIES].join(", ")}.`,
+			);
+		}
+
 		for (const field of ["maxRequests", "windowSeconds"] as const) {
 			const value = limit?.[field];
 			if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
