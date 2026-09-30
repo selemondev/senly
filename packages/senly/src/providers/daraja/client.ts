@@ -4,7 +4,7 @@ import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
 
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
-import { $fetch } from "@/core/utils/fetch";
+import { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import {
 	buildC2BValidationResponse,
@@ -47,6 +47,7 @@ import {
 	normalizeShortCode,
 	resolveC2BUrls,
 	resolveCallbackUrl,
+	resolvePublicBaseUrl,
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
 } from "./utils";
@@ -64,14 +65,24 @@ export const DarajaProviderError = (
 };
 export const createDarajaClient = (config?: {
 	baseURL?: string;
-	tunnelURL?: string;
+	/** Read per request, ahead of `baseURL`: the handler may infer it from the first request. */
+	getBaseURL?: () => string | undefined;
+	/** Read per request: the dev tunnel connects after the client is built. */
+	getTunnelURL?: () => string | undefined;
+	/** Injectable for tests; defaults to the shared Daraja `$fetch`. */
+	fetch?: typeof defaultFetch;
 }) => {
+	const $fetch = config?.fetch ?? defaultFetch;
+	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
 		const input = stkPushRequestSchema.parse(request);
 		const timestamp = generateTimestamp();
 		const password = generatePassword(timestamp);
 		const phoneNumber = normalizePhoneNumber(input.phone_number);
-		const baseCallbackUrl = resolveCallbackUrl(config?.tunnelURL);
+		const baseCallbackUrl = resolveCallbackUrl(
+			baseURL(),
+			config?.getTunnelURL?.(),
+		);
 		// Opt-in per-transaction token as a query param on the CallBackURL. The
 		// callback route re-derives and verifies it (defense-in-depth on top of the
 		// IP allowlist). Absent token → unchanged URL.
@@ -136,7 +147,10 @@ export const createDarajaClient = (config?: {
 		request: C2BRegisterUrlsRequest,
 	): Promise<C2BRegisterUrlsResponse> => {
 		const input = c2bRegisterUrlsRequestSchema.parse(request);
-		const urls = resolveC2BUrls(config?.baseURL, input);
+		const urls = resolveC2BUrls(
+			resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+			input,
+		);
 		const payload = {
 			ShortCode: normalizeShortCode(input.short_code),
 			ResponseType: input.response_type,
@@ -249,7 +263,10 @@ export const createDarajaClient = (config?: {
 		request: TransactionStatusQueryRequest,
 	): Promise<TransactionStatusQueryResponse> => {
 		const input = transactionStatusQueryRequestSchema.parse(request);
-		const urls = resolveTransactionStatusUrls(config?.baseURL, input);
+		const urls = resolveTransactionStatusUrls(
+			resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+			input,
+		);
 		const payload = {
 			Initiator: input.initiator ?? ENV.DARAJA_INITIATOR_NAME,
 			SecurityCredential: resolveSecurityCredential(input.security_credential),
@@ -303,10 +320,13 @@ export const createDarajaClient = (config?: {
 		request: ReversalRequest,
 	): Promise<ReversalResponse> => {
 		const input = reversalRequestSchema.parse(request);
-		const urls = resolveReversalUrls(config?.baseURL, {
-			result_url: input.result_url,
-			timeout_url: input.timeout_url,
-		});
+		const urls = resolveReversalUrls(
+			resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+			{
+				result_url: input.result_url,
+				timeout_url: input.timeout_url,
+			},
+		);
 		const receiverParty = normalizeShortCode(input.receiver_party);
 
 		const payload = {

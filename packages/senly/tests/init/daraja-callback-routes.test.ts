@@ -1,0 +1,283 @@
+import { InvoiceStatus } from "@senly/shared";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { initSenly } from "@/core/init/base";
+import {
+	resolveC2BUrls,
+	resolveCallbackUrl,
+	resolveReversalUrls,
+	resolveTransactionStatusUrls,
+} from "@/core/providers/daraja/utils";
+import type { PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
+import type { Payment } from "@/core/types/payment";
+
+const BASE_URL = "https://acme.test/api/billing";
+const SAFARICOM_IP = "196.201.214.200";
+const SHORT_CODE = "600638";
+
+const STK_CALLBACK = {
+	Body: {
+		stkCallback: {
+			MerchantRequestID: "29115-34620561-1",
+			CheckoutRequestID: "ws_CO_191220191020363925",
+			ResultCode: 0,
+			ResultDesc: "The service request is processed successfully.",
+			CallbackMetadata: {
+				Item: [
+					{ Name: "Amount", Value: 1 },
+					{ Name: "MpesaReceiptNumber", Value: "NLJ7RT61SV" },
+					{ Name: "TransactionDate", Value: 20191219102115 },
+					{ Name: "PhoneNumber", Value: 254708374149 },
+				],
+			},
+		},
+	},
+};
+
+const C2B_PAYMENT = {
+	TransactionType: "Pay Bill",
+	TransID: "RKTQDM7W6S",
+	TransTime: "20191122063845",
+	TransAmount: "10",
+	BusinessShortCode: SHORT_CODE,
+	BillRefNumber: "INV-0008",
+	InvoiceNumber: "",
+	OrgAccountBalance: "",
+	ThirdPartyTransID: "",
+	MSISDN: "254708374149",
+	FirstName: "John",
+	MiddleName: "",
+	LastName: "Doe",
+};
+
+const RESULT = {
+	Result: {
+		ResultType: 0,
+		ResultCode: 0,
+		ResultDesc: "The service request is processed successfully.",
+		OriginatorConversationID: "10571-7910404-1",
+		ConversationID: "AG_20191219_00004e48cf7e3533f581",
+		TransactionID: "NLJ41HAY6Q",
+	},
+};
+
+type AdapterCall = { method: string; args: unknown[] };
+
+// SAFETY: the callback handlers only read through `internalAdapter`. Every lookup
+// answers "not found" unless `answers` supplies a record for that method.
+const startSenly = (
+	calls: AdapterCall[],
+	answers: Record<string, unknown> = {},
+	overrides: Partial<SenlyOptions> = {},
+) => {
+	const options = {
+		database: {},
+		redis: {},
+		secret: "whsec_test",
+		trustedIpHeaders: ["x-real-ip"],
+		...overrides,
+	} as unknown as SenlyOptions;
+	const internalAdapter = new Proxy(
+		{},
+		{
+			get:
+				(_target, method) =>
+				async (...args: unknown[]) => {
+					calls.push({ method: String(method), args });
+					return answers[String(method)] ?? null;
+				},
+		},
+	);
+	const context = {
+		options: { ...options, baseURL: "https://acme.test" },
+		baseURL: BASE_URL,
+		pluginNamespaces: {},
+		adapter: {},
+		internalAdapter,
+		runtimeEvents: { emit: <T>(event: T) => event },
+	} as unknown as PaymentContext;
+	return initSenly(options, async () => context);
+};
+
+const post = (senly: Payment, url: string, body: unknown, ip = SAFARICOM_IP) =>
+	senly.handler(
+		new Request(url, {
+			method: "POST",
+			headers: { "content-type": "application/json", "x-real-ip": ip },
+			body: JSON.stringify(body),
+		}),
+	);
+
+const lookedUp = (calls: AdapterCall[], method: string) =>
+	calls.flatMap((call) => (call.method === method ? [call.args] : []));
+
+describe("Daraja callback routes over HTTP", () => {
+	const savedStudio = process.env.SENLY_STUDIO;
+
+	beforeEach(() => {
+		// Skips boot-time environment validation, which this handler test does not exercise.
+		process.env.SENLY_STUDIO = "1";
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		if (savedStudio === undefined) delete process.env.SENLY_STUDIO;
+		else process.env.SENLY_STUDIO = savedStudio;
+	});
+
+	test("accepts an STK result from Safaricom and looks up its intent", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls);
+
+		const response = await post(
+			senly,
+			resolveCallbackUrl(BASE_URL),
+			STK_CALLBACK,
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ ResultCode: 0 });
+		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
+			[["ws_CO_191220191020363925"]],
+		);
+	});
+
+	test("accepts a C2B payment that pays an open invoice in full", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			// KES 10 in minor units, matching the payment's TransAmount.
+			findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 },
+		});
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).validation_url,
+			C2B_PAYMENT,
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: "0",
+			ResultDesc: "Accepted",
+		});
+		expect(lookedUp(calls, "findInvoiceByNumber")).toEqual([["INV-0008"]]);
+	});
+
+	test("rejects a C2B payment whose bill reference names no invoice", async () => {
+		const senly = startSenly([]);
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).validation_url,
+			C2B_PAYMENT,
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: "C2B00012",
+			ResultDesc: "Rejected",
+		});
+	});
+
+	test("runs C2B confirmation at the registered confirmation URL", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls);
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+			C2B_PAYMENT,
+		);
+
+		expect(response.status).not.toBe(404);
+		expect(
+			lookedUp(calls, "findPaymentReceiptByProviderTransactionId"),
+		).toEqual([["DARAJA", "RKTQDM7W6S"]]);
+	});
+
+	test.each([
+		["reversal", resolveReversalUrls(BASE_URL).result_url],
+		["transaction-status", resolveTransactionStatusUrls(BASE_URL).result_url],
+	])(
+		"delivers %s results to the shared callback handler",
+		async (_kind, url) => {
+			const calls: AdapterCall[] = [];
+			const senly = startSenly(calls);
+
+			const response = await post(senly, url, RESULT);
+
+			expect(response.status).toBe(200);
+			expect(calls.length).toBeGreaterThan(0);
+		},
+	);
+
+	test("refuses callbacks from outside the Safaricom allowlist", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls);
+		const urls = [
+			resolveReversalUrls(BASE_URL).result_url,
+			resolveC2BUrls(BASE_URL).validation_url,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+		];
+
+		for (const url of urls) {
+			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
+			expect(response.status).toBe(403);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	test("refuses callbacks in production when no trustedIpHeaders are configured", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		// Production boot validates the Daraja credentials and callback base URL.
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+		vi.stubEnv("DARAJA_PASS_KEY", "pass");
+		vi.stubEnv("SENLY_URL", "https://acme.test");
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {}, { trustedIpHeaders: undefined });
+		const urls = [
+			resolveCallbackUrl(BASE_URL),
+			resolveC2BUrls(BASE_URL).validation_url,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+		];
+
+		for (const url of urls) {
+			const response = await post(senly, url, C2B_PAYMENT);
+			expect(response.status).toBe(403);
+			expect(JSON.stringify(await response.json())).toContain(
+				"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+			);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	test("still accepts a callback forwarded in-process with its request", async () => {
+		// Merchants who receive the callback themselves forward it with the original
+		// request, whose headers carry the source IP the allowlist checks.
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls);
+		const url = resolveCallbackUrl(BASE_URL);
+		const request = new Request(url, {
+			method: "POST",
+			headers: {
+				"content-type": "application/json",
+				"x-real-ip": SAFARICOM_IP,
+			},
+		});
+
+		const result = await senly.$api.paymentIntents.callback({
+			body: STK_CALLBACK,
+			request,
+		});
+
+		expect(result).toMatchObject({ ResultCode: 0 });
+		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
+			[["ws_CO_191220191020363925"]],
+		);
+		expect(typeof senly.providers.daraja.c2b.validation).toBe("function");
+		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
+	});
+});
