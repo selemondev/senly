@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
+import { stkPushRequestSchema } from "@/core/providers/daraja/contracts";
 import type { $fetch } from "@/core/utils/fetch";
 
 const fetchMock = vi.fn();
@@ -52,6 +53,25 @@ describe("stkPush CallBackURL in development", () => {
 
 		expect(sentBody().CallBackURL).toBe(
 			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+
+	it("ignores a caller-supplied callback_url so Senly still receives the result", async () => {
+		// A variable, not a literal, so the removed key type-checks as it would from an untyped caller.
+		const request = {
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "INV-1",
+			callback_url: "https://merchant.example/stk",
+		};
+
+		await createClientWithLateTunnel().stkPush(request);
+
+		expect(sentBody().CallBackURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+		expect(stkPushRequestSchema.parse(request)).not.toHaveProperty(
+			"callback_url",
 		);
 	});
 });
