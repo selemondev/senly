@@ -38,7 +38,7 @@ export interface EnvironmentValidation {
  */
 export const validateEnvironment = (
 	source: Record<string, string | undefined>,
-	options?: { production?: boolean },
+	options?: { production?: boolean; baseURL?: string },
 ): EnvironmentValidation => {
 	const issues: EnvironmentIssue[] = [];
 
@@ -72,24 +72,34 @@ export const validateEnvironment = (
 		});
 	}
 
-	// In production, SENLY_URL is the Daraja callback base URL. If it is unset the
-	// first STK push throws deep in a money op; if it is not https:// Daraja
-	// silently drops every callback (payments never confirm). Fail fast at boot.
+	// In production the Daraja callback base URL is `options.baseURL` when set,
+	// otherwise SENLY_URL. If it is unset the first STK push throws deep in a money
+	// op; if it is not https:// Daraja silently drops every callback (payments never
+	// confirm). Fail fast at boot.
 	if (options?.production) {
+		const optionBase = options.baseURL?.trim();
+		const envBase = source.SENLY_URL?.trim();
 		const alreadyFlagged = issues.some(
 			(issue) => issue.variable === "SENLY_URL",
 		);
-		const callbackBase = source.SENLY_URL?.trim();
-		if (alreadyFlagged) {
+		if (optionBase) {
+			if (!/^https:\/\//i.test(optionBase)) {
+				issues.push({
+					variable: "baseURL",
+					message:
+						"must be an https:// URL in production (it overrides SENLY_URL as the Daraja callback base URL, and Daraja rejects non-HTTPS callback URLs)",
+				});
+			}
+		} else if (alreadyFlagged) {
 			// The schema already reported SENLY_URL (present-but-empty); don't add a
 			// second line for the same variable.
-		} else if (!callbackBase) {
+		} else if (!envBase) {
 			issues.push({
 				variable: "SENLY_URL",
 				message:
 					"is required in production (it is the Daraja callback base URL)",
 			});
-		} else if (!/^https:\/\//i.test(callbackBase)) {
+		} else if (!/^https:\/\//i.test(envBase)) {
 			issues.push({
 				variable: "SENLY_URL",
 				message:

@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import type { $fetch } from "@/core/utils/fetch";
+
+const fetchMock = vi.fn();
+// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
+const fetch = fetchMock as unknown as typeof $fetch;
+
+const LOCAL_BASE = "http://localhost:3000/api/billing";
+const TUNNEL = "https://t.acme.test";
+
+const createClientWithLateTunnel = () => {
+	const ctx = { tunnelURL: "" };
+	const client = createDarajaClient({
+		baseURL: LOCAL_BASE,
+		getTunnelURL: () => ctx.tunnelURL,
+		fetch,
+	});
+	ctx.tunnelURL = TUNNEL;
+	return client;
+};
+
+const sentBody = () => {
+	const [, init] = fetchMock.mock.calls[0]!;
+	return JSON.parse(init.body);
+};
+
+beforeEach(() => {
+	vi.stubEnv("NODE_ENV", "development");
+	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
+	fetchMock.mockResolvedValue({
+		data: { CheckoutRequestID: "ws_CO_1", ResponseCode: "0" },
+	});
+});
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+	fetchMock.mockReset();
+});
+
+describe("stkPush CallBackURL in development", () => {
+	it("uses the tunnel URL that connects after the client was created", async () => {
+		await createClientWithLateTunnel().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "INV-1",
+		});
+
+		expect(sentBody().CallBackURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+});
+
+describe("result and confirmation URLs in development", () => {
+	it("sends reversal results through the tunnel", async () => {
+		await createClientWithLateTunnel().reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+		});
+
+		const body = sentBody();
+		expect(body.ResultURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+		expect(body.QueueTimeOutURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+
+	it("sends transaction-status results through the tunnel", async () => {
+		await createClientWithLateTunnel().transactionStatusQuery({
+			transaction_id: "OEI2AK4Q16",
+		});
+
+		const body = sentBody();
+		expect(body.ResultURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+		expect(body.QueueTimeoutURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+
+	it("registers C2B URLs on the tunnel", async () => {
+		await createClientWithLateTunnel().registerC2BUrls({
+			response_type: "Completed",
+		});
+
+		const body = sentBody();
+		expect(body.ConfirmationURL).toBe(
+			`${TUNNEL}/api/billing/providers/daraja/c2b/confirmation`,
+		);
+		expect(body.ValidationURL).toBe(
+			`${TUNNEL}/api/billing/providers/daraja/c2b/validation`,
+		);
+	});
+
+	it("still lets explicit result URLs win", async () => {
+		await createClientWithLateTunnel().reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+			result_url: "https://hooks.test/result",
+			timeout_url: "https://hooks.test/timeout",
+		});
+
+		const body = sentBody();
+		expect(body.ResultURL).toBe("https://hooks.test/result");
+		expect(body.QueueTimeOutURL).toBe("https://hooks.test/timeout");
+	});
+});
+
+describe("base URL inferred after the client was created", () => {
+	const createClientWithLateBaseURL = () => {
+		const ctx = { baseURL: "", tunnelURL: TUNNEL };
+		const client = createDarajaClient({
+			baseURL: ctx.baseURL,
+			getBaseURL: () => ctx.baseURL,
+			getTunnelURL: () => ctx.tunnelURL,
+			fetch,
+		});
+		ctx.baseURL = LOCAL_BASE;
+		return client;
+	};
+
+	it("keeps the base path on the STK CallBackURL", async () => {
+		await createClientWithLateBaseURL().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "INV-1",
+		});
+
+		expect(sentBody().CallBackURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+
+	it("keeps the base path on reversal result URLs", async () => {
+		await createClientWithLateBaseURL().reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+		});
+
+		const body = sentBody();
+		expect(body.ResultURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+		expect(body.QueueTimeOutURL).toBe(
+			`${TUNNEL}/api/billing/payment_intents/callback`,
+		);
+	});
+});
+
+describe("result and confirmation URLs in production", () => {
+	it("ignores the tunnel and uses the baseURL", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		const client = createDarajaClient({
+			baseURL: "https://acme.test/api/billing",
+			getTunnelURL: () => TUNNEL,
+			fetch,
+		});
+
+		await client.reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+		});
+		await client.transactionStatusQuery({ transaction_id: "OEI2AK4Q16" });
+		await client.registerC2BUrls({ response_type: "Completed" });
+
+		const [reversal, status, c2b] = fetchMock.mock.calls.map(([, init]) =>
+			JSON.parse(init.body),
+		);
+		expect(reversal.ResultURL).toBe(
+			"https://acme.test/api/billing/payment_intents/callback",
+		);
+		expect(status.ResultURL).toBe(
+			"https://acme.test/api/billing/payment_intents/callback",
+		);
+		expect(c2b.ConfirmationURL).toBe(
+			"https://acme.test/api/billing/providers/daraja/c2b/confirmation",
+		);
+	});
+});

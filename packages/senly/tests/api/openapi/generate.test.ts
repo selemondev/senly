@@ -11,7 +11,7 @@ import { SenlyError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
 
-import { getRouterEndpoints } from "@/core/api";
+import { getRouterEndpoints, router } from "@/core/api";
 import type { OpenApiDocument } from "@/core/api/openapi/generate";
 import {
 	assertNoDanglingRefs,
@@ -489,7 +489,7 @@ describe("buildOpenApiDocument", () => {
 		);
 	});
 
-	test("excludes SERVER_ONLY endpoints that the router still mounts", () => {
+	test("leaves out the Daraja callbacks the router serves over HTTP", () => {
 		const mounted = Object.values(getRouterEndpoints(testContext)).flatMap(
 			(endpoint) =>
 				typeof endpoint === "function" &&
@@ -502,12 +502,27 @@ describe("buildOpenApiDocument", () => {
 		// Guards against the assertion going vacuous if the routes are renamed.
 		expect(mounted).toContain("/payment_intents/callback");
 		expect(mounted).toContain("/providers/daraja/c2b/validation");
+		expect(mounted).toContain("/providers/daraja/c2b/confirmation");
 
 		expect(document.paths["/payment_intents/callback"]).toBeUndefined();
 		expect(document.paths["/providers/daraja/c2b/validation"]).toBeUndefined();
 		expect(
 			document.paths["/providers/daraja/c2b/confirmation"],
 		).toBeUndefined();
+	});
+
+	test("keeps the Daraja callbacks off the router's /reference page", async () => {
+		const response = await router(testContext).handler(
+			new Request(`${testContext.baseURL}/reference`),
+		);
+		const html = await response.text();
+
+		expect(response.status).toBe(200);
+		// Guards against the page rendering no spec at all.
+		expect(html).toContain('"/checkout/sessions"');
+		expect(html).not.toContain('"/payment_intents/callback"');
+		expect(html).not.toContain('"/providers/daraja/c2b/validation"');
+		expect(html).not.toContain('"/providers/daraja/c2b/confirmation"');
 	});
 
 	test("stamps the resolved API version into info and servers", () => {

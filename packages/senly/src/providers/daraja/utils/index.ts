@@ -72,22 +72,6 @@ export const normalizePhoneNumber = (phoneNumber: string): string => {
 	return normalizedPhoneNumber;
 };
 
-export const resolveCallbackUrl = (tunnelURL?: string) => {
-	const callbackBaseURL = isDevelopment() ? tunnelURL : ENV.SENLY_URL;
-
-	if (!callbackBaseURL) {
-		throw new Error(
-			"Unable to resolve Daraja callback URL. A callback base URL is required.",
-		);
-	}
-
-	const normalizedBaseUrl = callbackBaseURL.endsWith("/")
-		? callbackBaseURL
-		: `${callbackBaseURL}/`;
-
-	return new URL("payment_intents/callback", normalizedBaseUrl).toString();
-};
-
 const resolveDarajaPathUrl = (
 	path: string,
 	baseUrl?: string,
@@ -114,6 +98,34 @@ const resolveDarajaPathUrl = (
 	);
 };
 
+/**
+ * Base URL Safaricom can reach. In development the tunnel forwards to the local
+ * server's origin, so the base path is carried onto the tunnel origin; without a
+ * tunnel the baseURL is returned as-is.
+ */
+export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
+	if (!isDevelopment() || !tunnelURL) {
+		return baseUrl;
+	}
+
+	const basePath = baseUrl ? new URL(baseUrl).pathname : "/";
+	return new URL(basePath, tunnelURL).toString();
+};
+
+/** STK Push CallBackURL under the instance base path. */
+export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
+	if (isDevelopment() && !tunnelURL) {
+		throw new Error(
+			"Unable to resolve Daraja callback URL. A callback base URL is required.",
+		);
+	}
+
+	return resolveDarajaPathUrl(
+		"payment_intents/callback",
+		resolvePublicBaseUrl(baseUrl, tunnelURL),
+	);
+};
+
 export const resolveC2BUrls = (
 	baseUrl?: string,
 	input?: {
@@ -135,6 +147,10 @@ export const resolveC2BUrls = (
 	};
 };
 
+/**
+ * Transaction-status results and timeouts go to the shared Daraja callback
+ * route, whose handler processes both body shapes; there is no dedicated route.
+ */
 export const resolveTransactionStatusUrls = (
 	baseUrl?: string,
 	input?: {
@@ -144,12 +160,12 @@ export const resolveTransactionStatusUrls = (
 ) => {
 	return {
 		result_url: resolveDarajaPathUrl(
-			"providers/daraja/transaction-status/result",
+			"payment_intents/callback",
 			baseUrl,
 			input?.result_url,
 		),
 		timeout_url: resolveDarajaPathUrl(
-			"providers/daraja/transaction-status/timeout",
+			"payment_intents/callback",
 			baseUrl,
 			input?.timeout_url,
 		),
