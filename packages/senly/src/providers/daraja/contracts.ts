@@ -43,7 +43,6 @@ export const stkPushRequestSchema = z.object({
 	amount: z.number().min(0),
 	account_reference: trimmedString(),
 	transaction_desc: optionalTrimmedString(),
-	callback_url: optionalTrimmedString(),
 	callback_token: optionalTrimmedString(),
 }) satisfies z.ZodType<STKPushRequest>;
 
