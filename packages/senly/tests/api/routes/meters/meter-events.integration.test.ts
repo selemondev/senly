@@ -5,8 +5,16 @@ import { UsageAggregation } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { createMeterEvent, listMeters } from "@/core/api/routes/meters/index";
-import type { MeterListResponse, UsageEventResponse } from "@/core/schemas";
+import {
+	createMeterEvent,
+	getMeterUsage,
+	listMeters,
+} from "@/core/api/routes/meters/index";
+import type {
+	MeterListResponse,
+	MeterUsageResponse,
+	UsageEventResponse,
+} from "@/core/schemas";
 import { meterCreateSchema, meterUpdateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -252,6 +260,73 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 
 		expect(replay.id).toBe(first.id);
 	});
+
+	const usageOverHttp = async (meterId: string, customerId: string) => {
+		const response = (await (
+			getMeterUsage(rateLimiters) as unknown as DirectEndpoint
+		)({
+			params: { id: meterId },
+			query: {
+				customer_id: customerId,
+				period_start: new Date(Date.now() - 3_600_000).toISOString(),
+				period_end: new Date(Date.now() + 3_600_000).toISOString(),
+			},
+			context,
+			asResponse: true,
+		})) as Response;
+		return (await response.json()) as MeterUsageResponse;
+	};
+
+	// A meter added to an event name with history must not fail on events
+	// recorded before its property was required.
+	test.each([
+		[UsageAggregation.SUM, 13],
+		[UsageAggregation.MAX, 7],
+		[UsageAggregation.LAST_DURING_PERIOD, 2],
+		[UsageAggregation.LAST_EVER, 2],
+	])(
+		"%s usage skips older events without a numeric property",
+		async (aggregation, expected) => {
+			const eventName = `api.call.${randomUUID()}`;
+			seq += 1;
+			const counter = await kit.internalAdapter.createMeter(
+				meterCreateSchema.parse({
+					name: `Calls ${seq}`,
+					slug: `calls_${Date.now()}_${seq}`,
+					event_name: eventName,
+					aggregation: UsageAggregation.COUNT,
+				}),
+			);
+			const externalId = await seedCustomer();
+			for (const properties of [{ region: "eu" }, { tokens: "ten" }]) {
+				await recordEvent({ ...eventBody(externalId, eventName), properties });
+			}
+			seq += 1;
+			const tokens = await kit.internalAdapter.createMeter(
+				meterCreateSchema.parse({
+					name: `Tokens ${seq}`,
+					slug: `tokens_${Date.now()}_${seq}`,
+					event_name: eventName,
+					aggregation,
+					aggregation_property: "tokens",
+				}),
+			);
+			let customerId = "";
+			for (const value of [4, 7, 2]) {
+				const event = await recordEvent({
+					...eventBody(externalId, eventName),
+					properties: { tokens: value },
+				});
+				customerId = event.customer_id as string;
+			}
+
+			const usage = await usageOverHttp(tokens.id, customerId);
+			const count = await usageOverHttp(counter.id, customerId);
+
+			expect(usage.measured_usage).toBe(expected);
+			expect(count.measured_usage).toBe(5);
+		},
+	);
 
 	const listOverHttp = async (query: Record<string, string>) => {
 		const response = (await (
