@@ -121,7 +121,10 @@ export const init = async <Options extends SenlyOptions>(
 
 	const routeSignatures = new Map<string, string>();
 	collectRouteSignatures(
-		createEndpointTree(createRateLimiters()) as Record<string, unknown>,
+		createEndpointTree(createRateLimiters(ctx.options)) as Record<
+			string,
+			unknown
+		>,
 		"core",
 		routeSignatures,
 	);

@@ -224,7 +224,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		}
 	}
 
-	const rateLimiters = createRateLimiters();
+	const rateLimiters = createRateLimiters(options);
 	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);
 	const wrappedApi = wrapEndpoints(api);
 	const pluginNamespaces = Object.fromEntries(
