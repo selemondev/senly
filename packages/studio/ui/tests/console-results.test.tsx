@@ -60,6 +60,9 @@ const panel = (patch: Partial<StatementResult>): string =>
 						truncated: false,
 						tookMs: 3.5,
 						...patch,
+						columnTypes:
+							patch.columnTypes ??
+							(patch.columns ?? ["body"]).map(() => null),
 					},
 				],
 				totalMs: 4,
@@ -380,6 +383,7 @@ const PARTIALS: StatementResult[] = [
 		kind: "write",
 		write: { kind: "update", tables: ["customers"], applied: 1 },
 		columns: [],
+		columnTypes: [],
 		rows: [],
 		rowCount: 0,
 		truncated: false,
@@ -392,6 +396,7 @@ const PARTIALS: StatementResult[] = [
 		sql: "select id from customers where tier = 'gold'",
 		kind: "rows",
 		columns: ["id"],
+		columnTypes: [null],
 		rows: [[1]],
 		rowCount: 1,
 		truncated: false,
@@ -637,6 +642,7 @@ describe("the console's one live region", () => {
 		sql: "select body from console_notes",
 		kind: "rows",
 		columns: ["body"],
+		columnTypes: [null],
 		rows: cells(41),
 		rowCount: 41,
 		truncated: false,

@@ -722,6 +722,22 @@ const byteLedger = (budget: number): ByteLedger => {
 const columnsOf = (result: SqlStatementResult): string[] =>
 	result.fields.map((field) => field.name);
 
+/** A column is a timestamp when every value the driver returned for it was a Date. */
+const columnTypesOf = (
+	rows: readonly (readonly unknown[])[],
+	width: number,
+): (string | null)[] =>
+	Array.from({ length: width }, (_, index) => {
+		let seen = false;
+		for (const row of rows) {
+			const value = row[index];
+			if (value === null || value === undefined) continue;
+			if (!(value instanceof Date)) return null;
+			seen = true;
+		}
+		return seen ? "timestamp with time zone" : null;
+	});
+
 const encodeRow = (row: readonly unknown[]): CellValue[] =>
 	row.map((value) => encodeCell(value));
 
@@ -797,6 +813,7 @@ const rowsResult = async (input: {
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
+			columnTypes: columnTypesOf(page.rows, columns.length),
 			rows: encoded.rows,
 			rowCount: encoded.rows.length,
 			truncated: encoded.truncatedBy !== undefined,
@@ -863,6 +880,7 @@ const explainResult = async (input: {
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
+			columnTypes: columnTypesOf(result.rows, columns.length),
 			rows: encoded.rows,
 			rowCount: encoded.rows.length,
 			truncated: encoded.truncatedBy !== undefined,
@@ -875,6 +893,7 @@ const explainResult = async (input: {
 		sql: input.split.sql,
 		kind: "explain",
 		columns: ["plan"],
+		columnTypes: [null],
 		rows: [[nodes]],
 		rowCount: 1,
 		truncated: false,
@@ -897,6 +916,7 @@ const runStatement = async (input: {
 			sql: input.split.sql,
 			kind: "empty",
 			columns: [],
+			columnTypes: [],
 			rows: [],
 			rowCount: 0,
 			truncated: false,
@@ -1544,6 +1564,7 @@ export const runQuery = async (input: {
 						kind: "write",
 						write: { kind: info.kind, tables: info.tables, applied },
 						columns,
+						columnTypes: columnTypesOf(result.rows, columns.length),
 						rows: encoded.rows,
 						rowCount: encoded.rows.length,
 						truncated: encoded.truncatedBy !== undefined,
