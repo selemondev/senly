@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 
 /** What a column holds; alignment, mono and the skeleton bar follow from it. */
 export type ColumnKind =
-	"id" | "text" | "money" | "count" | "status" | "date" | "datetime";
+	| "id"
+	| "text"
+	| "money"
+	| "count"
+	| "status"
+	| "date"
+	| "datetime";
 
 /** 1 always shows; 3 hides below a 56rem table, 2 below 40rem. */
 export type ColumnPriority = 1 | 2 | 3;
