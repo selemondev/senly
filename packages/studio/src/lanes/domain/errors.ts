@@ -282,6 +282,9 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_ALREADY_VOIDED: "invoice_status_changed",
 	INVOICE_ALREADY_UNCOLLECTIBLE: "invoice_status_changed",
 	INVOICE_NOT_FINALIZED: "invoice_status_changed",
+	// A void while an M-Pesa payment is unsettled; its result can mark the
+	// invoice paid.
+	PAYMENT_IN_PROGRESS: "payment_in_progress",
 	// The price a line named, not the line: the payload's fault.
 	PRICE_NOT_FOUND: "invalid_input",
 };
