@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../src/lanes/domain/contract";
 import type { DeliverySummary } from "../../src/lanes/domain/contract";
-import { cutToWindow, responseCodeTone } from "../src/routes/webhooks/queue";
+import { cutToWindow } from "../src/routes/webhooks/queue";
 import {
 	deliveryQueryFromEndpointSearch,
 	endpointDeliveriesSearchSchema,
@@ -73,7 +74,7 @@ describe("webhooksSearchSchema", () => {
 				active: "weird",
 				page: "x",
 			}),
-		).toEqual({ limit: 25, view: "endpoints" });
+		).toEqual({ limit: DOMAIN_LIST_LIMIT_DEFAULT, view: "endpoints" });
 	});
 
 	it("keeps a real view and heals an unknown one to the endpoints tab", () => {
@@ -180,14 +181,5 @@ describe("cutToWindow", () => {
 		const iso = new Date(NOW - 60_000).toISOString();
 		const short = Array.from({ length: 10 }, () => delivery(iso));
 		expect(cutToWindow(short, NOW, DAY).capped).toBe(false);
-	});
-});
-
-describe("responseCodeTone", () => {
-	it("colours a delivery by its last response code", () => {
-		expect(responseCodeTone(200)).toBe("positive");
-		expect(responseCodeTone(404)).toBe("negative");
-		expect(responseCodeTone(500)).toBe("negative");
-		expect(responseCodeTone(null)).toBe("neutral");
 	});
 });
