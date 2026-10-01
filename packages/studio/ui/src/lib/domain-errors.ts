@@ -104,7 +104,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	payment_in_progress: {
 		title: "A payment is in progress",
-		body: "The customer's M-Pesa payment for this subscription has not settled yet, so nothing was changed. The subscription has been reloaded; reopen the action once the payment shows its result.",
+		body: "An M-Pesa payment here has not settled yet, so nothing was changed. This page has been reloaded; try again once the payment shows its result.",
 	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
@@ -183,11 +183,13 @@ export const explainDomainError = (error: Error): LaneCopy => {
  * API or another tab finalized, voided or edited it first. The page reloads
  * the invoice rather than keep a form that can only fail again. No lines
  * belongs here too: Finalize is disabled on a draft the page shows as empty.
+ * So does a payment in flight, because its result can mark the invoice paid.
  */
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invoice_has_no_lines: true,
 	invoice_not_draft: true,
 	invoice_status_changed: true,
+	payment_in_progress: true,
 	unknown_invoice_line: true,
 };
 
