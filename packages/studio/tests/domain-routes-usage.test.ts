@@ -95,7 +95,7 @@ describe("studio domain meter and usage event routes", () => {
 				method: "GET",
 				op: "meters.list",
 				status: 200,
-				call: { method: "listMeters", args: [{ limit: 25 }] },
+				call: { method: "listMeters", args: [{ limit: 50 }] },
 			},
 			{
 				path: `/meters/${METER_ID}`,
@@ -135,7 +135,7 @@ describe("studio domain meter and usage event routes", () => {
 				method: "GET",
 				op: "usage_events.list",
 				status: 200,
-				call: { method: "listUsageEvents", args: [{ limit: 25 }] },
+				call: { method: "listUsageEvents", args: [{ limit: 50 }] },
 			},
 			{
 				path: "/usage-events",
@@ -227,7 +227,7 @@ describe("studio domain meter and usage event routes", () => {
 				method: "listUsageEvents",
 				args: [
 					{
-						limit: 25,
+						limit: 50,
 						customer: CUSTOMER_ID,
 						eventName: "api.call",
 						from: SEPT,

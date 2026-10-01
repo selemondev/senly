@@ -35,6 +35,7 @@ const INVOICE = {
 	total: 1_021_000,
 	amountDue: 1_021_000,
 	dueDate: null,
+	paidAt: null,
 	createdAt: "2026-06-01T00:00:00.000Z",
 };
 

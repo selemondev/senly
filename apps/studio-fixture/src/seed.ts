@@ -1205,6 +1205,86 @@ const intentAmount: number[] = [];
 const intentCustomer: number[] = [];
 const intentCreatedAt: number[] = [];
 
+/** One intent's M-Pesa receipt, shared with its transaction's metadata. */
+const receiptFor = (i: number) =>
+	`Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`;
+
+/** What the callback branch of the metadata needs from its intent row. */
+type CallbackFacts = { amount: number; phone: string; completedAt: number };
+
+/**
+ * `provider_metadata` as the worker writes it. Once the push is accepted:
+ * the STK push's two ids (`worker.ts:400-406`). Once the callback lands:
+ * the parsed callback, the raw body under `callback` (`process.ts:217-220`),
+ * and the ids and receipt on top (`worker.ts:651-656`).
+ */
+const intentProviderMetadata = (
+	i: number,
+	status: IntentStatus,
+	facts: CallbackFacts,
+) => {
+	if (status === "REQUIRES_CONFIRMATION") return null;
+	const ids = {
+		merchant_request_id: `29115-34620561-${i}`,
+		checkout_request_id: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+	};
+	const header = {
+		MerchantRequestID: ids.merchant_request_id,
+		CheckoutRequestID: ids.checkout_request_id,
+	};
+	if (status === "FAILED") {
+		const result_desc = "The balance is insufficient for the transaction.";
+		return {
+			...ids,
+			result_code: 1,
+			result_desc,
+			success: false,
+			callback: {
+				Body: {
+					stkCallback: { ...header, ResultCode: 1, ResultDesc: result_desc },
+				},
+			},
+		};
+	}
+	if (status !== "SUCCEEDED") return ids;
+
+	const result_desc = "The service request is processed successfully.";
+	const receipt = receiptFor(i);
+	const transactionDate = iso(facts.completedAt)
+		.slice(0, 19)
+		.replace(/[-:T]/g, "");
+	// Daraja sends the MSISDN without the plus and the amount in whole
+	// shillings; the parser keeps the digits and stores minor units.
+	const msisdn = facts.phone.slice(1);
+	return {
+		...ids,
+		result_code: 0,
+		result_desc,
+		success: true,
+		amount: facts.amount,
+		provider_receipt_number: receipt,
+		transaction_date: transactionDate,
+		phone_number: msisdn,
+		callback: {
+			Body: {
+				stkCallback: {
+					...header,
+					ResultCode: 0,
+					ResultDesc: result_desc,
+					CallbackMetadata: {
+						Item: [
+							{ Name: "Amount", Value: facts.amount / 100 },
+							{ Name: "MpesaReceiptNumber", Value: receipt },
+							{ Name: "TransactionDate", Value: Number(transactionDate) },
+							{ Name: "PhoneNumber", Value: Number(msisdn) },
+						],
+					},
+				},
+			},
+		},
+	};
+};
+
 const seedPaymentIntents = async () => {
 	const columns = [
 		"id",
@@ -1233,7 +1313,12 @@ const seedPaymentIntents = async () => {
 		const amount = 25_000 + ((i * 37_500) % 1_175_000);
 		const createdAt = EPOCH - (INTENT_COUNT - i) * 8 * HOUR_MS;
 		const subscription = i % 6 === 0 && i / 6 < 10 ? i / 6 : null;
-		const settled = status === "SUCCEEDED" || status === "PROCESSING";
+		const phone = `+2547${(10_000_000 + customer * 137_021).toString()}`;
+		const providerMetadata = intentProviderMetadata(i, status, {
+			amount,
+			phone,
+			completedAt: createdAt + 90_000,
+		});
 		intentStatus.push(status);
 		intentAmount.push(amount);
 		intentCustomer.push(customer);
@@ -1243,20 +1328,16 @@ const seedPaymentIntents = async () => {
 			uuidFor(CUSTOMER, customer),
 			amount,
 			"KES",
-			`+2547${(10_000_000 + customer * 137_021).toString()}`,
+			phone,
 			"DARAJA",
 			status,
 			subscription === null ? null : uuidFor(SUBSCRIPTION, subscription),
-			settled ? `ws_CO_${(2_600_000 + i * 811).toString()}` : null,
-			JSON.stringify({
-				provider: "DARAJA",
-				stkPush: {
-					merchantRequestId: `MR-${41_000 + i}`,
-					checkoutRequestId: `CR-${78_000 + i}`,
-					accountReference: `ACME-${1_000 + i}`,
-				},
-				callback: { received: settled, attempts: settled ? 1 : 0 },
-			}),
+			status === "REQUIRES_CONFIRMATION"
+				? null
+				: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+			// SQL NULL rather than a JSON null: the worker leaves the column
+			// unset until the push is accepted.
+			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
 			`Payment for order ACME-${1_000 + i}`,
 			status === "FAILED"
@@ -1800,7 +1881,7 @@ const seedTransactions = async () => {
 			"DARAJA",
 			`DAR${(700_000 + i * 13).toString()}`,
 			JSON.stringify({
-				receiptNumber: `Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`,
+				receiptNumber: receiptFor(i),
 				transactionDate: iso(createdAt).slice(0, 19).replace(/[-:T]/g, ""),
 				balance: { available: 0, reserved: 0 },
 			}),

@@ -53,7 +53,7 @@ describe("invoice list query", () => {
 		);
 		expect(parsed.success).toBe(true);
 		expect(parsed.data).toEqual({
-			limit: 25,
+			limit: 50,
 			status: "OPEN",
 			customer: CUSTOMER_ID,
 			subscription: SUBSCRIPTION_ID,

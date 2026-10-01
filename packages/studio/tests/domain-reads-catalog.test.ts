@@ -26,6 +26,7 @@ import {
 } from "@/test-support/redis-harness";
 
 import {
+	DOMAIN_LIST_LIMIT_DEFAULT,
 	discountListQuerySchema,
 	priceListQuerySchema,
 	productListQuerySchema,
@@ -303,7 +304,7 @@ describe.skipIf(skip !== null)(
 			const retired = await discount("RETIRED", { value: 5 });
 			await senly.$api.discounts.delete({ params: { id: retired } });
 
-			for (let i = 0; i < 26; i += 1) {
+			for (let i = 0; i <= DOMAIN_LIST_LIMIT_DEFAULT; i += 1) {
 				const customer = await kit.internalAdapter.createCustomer({
 					email: `buyer${i}@example.com`,
 					first_name: `Buyer ${i}`,
@@ -397,6 +398,17 @@ describe.skipIf(skip !== null)(
 			});
 			expect(back.data.map((product) => product.name)).toEqual(["Travel Kit"]);
 			expect(back.hasMore).toBe(true);
+		});
+
+		it("counts each product's active prices only", async () => {
+			const page = await list({ limit: 100 });
+			const count = (name: string) =>
+				page.data.find((row) => row.id === ids[name])?.priceCount;
+			// Starter kit: its default price and `prices.active`; the inactive and archived ones do not count.
+			expect(count("Starter kit")).toBe(2);
+			// Pro plan: graduated and metered; both archived prices do not count.
+			expect(count("Pro plan")).toBe(2);
+			expect(count("Travel Kit")).toBe(0);
 		});
 
 		it("orders a search as the list does, by id rather than created_at", async () => {
@@ -752,15 +764,15 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
-		it("caps each target list at 25 and counts them all", async () => {
+		it("caps each target list at the default page size and counts them all", async () => {
 			const detail = await readDiscountDetail(
 				ctx,
 				discounts.VIP ?? "",
 				new Date(),
 			);
 
-			expect(detail.targets.customerCount).toBe(26);
-			expect(detail.targets.customers).toHaveLength(25);
+			expect(detail.targets.customerCount).toBe(DOMAIN_LIST_LIMIT_DEFAULT + 1);
+			expect(detail.targets.customers).toHaveLength(DOMAIN_LIST_LIMIT_DEFAULT);
 			expect(customers).toEqual(
 				expect.arrayContaining(
 					detail.targets.customers.map((customer) => customer.id),

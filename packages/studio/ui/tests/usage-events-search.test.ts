@@ -56,16 +56,16 @@ describe("usageEventsSearchSchema", () => {
 				starting_after: EVENT,
 				ending_before: OLDER,
 			}),
-		).toEqual({ limit: 25, starting_after: EVENT });
+		).toEqual({ limit: 50, starting_after: EVENT });
 	});
 
 	it("drops an end day before the start day rather than send a window the lane refuses", () => {
 		expect(
 			usageEventsSearchSchema.parse({ from: "2026-09-30", to: "2026-09-01" }),
-		).toEqual({ limit: 25, from: "2026-09-30" });
+		).toEqual({ limit: 50, from: "2026-09-30" });
 		expect(
 			usageEventsSearchSchema.parse({ from: "2026-09-30", to: "2026-09-30" }),
-		).toEqual({ limit: 25, from: "2026-09-30", to: "2026-09-30" });
+		).toEqual({ limit: 50, from: "2026-09-30", to: "2026-09-30" });
 	});
 });
 
@@ -79,7 +79,7 @@ describe("usageEventQueryFromSearch", () => {
 			to: "2026-09-30",
 		});
 		expect(query).toEqual({
-			limit: 25,
+			limit: 50,
 			customer: CUSTOMER,
 			eventName: "api.call",
 			from: "2026-09-01T00:00:00.000Z",

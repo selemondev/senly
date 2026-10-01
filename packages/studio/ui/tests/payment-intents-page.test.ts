@@ -64,7 +64,7 @@ describe("paymentIntentsSearchSchema", () => {
 				status: "WEIRD",
 				page: "x",
 			}),
-		).toEqual({ limit: 25 });
+		).toEqual({ limit: 50 });
 	});
 });
 
