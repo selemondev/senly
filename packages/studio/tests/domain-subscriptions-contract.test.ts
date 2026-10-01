@@ -40,7 +40,7 @@ describe("subscription list query", () => {
 		const parsed = decode(`status=PAST_DUE&customer=${CUSTOMER_ID}`);
 		expect(parsed.success).toBe(true);
 		expect(parsed.data).toEqual({
-			limit: 25,
+			limit: 50,
 			status: "PAST_DUE",
 			customer: CUSTOMER_ID,
 		});

@@ -71,7 +71,7 @@ describe("customersSearchSchema", () => {
 
 	it("heals a hand-edited url instead of throwing the reader at an error", () => {
 		expect(customersSearchSchema.parse({ limit: "abc", page: "1" })).toEqual({
-			limit: 25,
+			limit: 50,
 		});
 	});
 });

@@ -84,7 +84,7 @@ describe("studio domain invoice routes", () => {
 				method: "GET",
 				op: "invoices.list",
 				status: 200,
-				call: { method: "listInvoices", args: [{ limit: 25 }] },
+				call: { method: "listInvoices", args: [{ limit: 50 }] },
 			},
 			{
 				path: detail,
@@ -222,7 +222,7 @@ describe("studio domain invoice routes", () => {
 				method: "listInvoices",
 				args: [
 					{
-						limit: 25,
+						limit: 50,
 						status: "OPEN",
 						customer: CUSTOMER_ID,
 						number: "INV-1001",

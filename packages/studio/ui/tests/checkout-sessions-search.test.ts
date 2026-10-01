@@ -60,7 +60,7 @@ describe("checkoutSessionsSearchSchema", () => {
 			ending_before: OLDER,
 			page: "3",
 		});
-		expect(search).toEqual({ limit: 25, starting_after: ID, page: 3 });
+		expect(search).toEqual({ limit: 50, starting_after: ID, page: 3 });
 
 		const pager = cursorPager(search, search.limit, {
 			data: [{ id: OLDER }],

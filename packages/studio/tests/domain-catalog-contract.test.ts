@@ -52,7 +52,7 @@ describe("product list query", () => {
 			new URLSearchParams("active=false&search=%20kit%20"),
 		);
 		expect(parsed.success).toBe(true);
-		expect(parsed.data).toEqual({ active: false, search: "kit", limit: 25 });
+		expect(parsed.data).toEqual({ active: false, search: "kit", limit: 50 });
 	});
 
 	it("refuses both cursors at once", () => {
@@ -307,7 +307,7 @@ describe("discount list query", () => {
 			new URLSearchParams("active=true&code=%20SAVE20%20"),
 		);
 		expect(parsed.success).toBe(true);
-		expect(parsed.data).toEqual({ active: true, code: "SAVE20", limit: 25 });
+		expect(parsed.data).toEqual({ active: true, code: "SAVE20", limit: 50 });
 	});
 
 	it("refuses a code longer than the SDK allows", () => {
