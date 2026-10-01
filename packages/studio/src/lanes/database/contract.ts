@@ -296,6 +296,13 @@ export const statementResultSchema = statementLocationSchema.extend({
 		})
 		.optional(),
 	columns: z.array(z.string()),
+	/**
+	 * One per column: "timestamp with time zone" for a column the driver
+	 * answered with timestamps, else null. Derived from values because a
+	 * kysely connection reports no field types. Optional because the hosted UI
+	 * also reads results from connector releases that predate it.
+	 */
+	columnTypes: z.array(z.string().nullable()).optional(),
 	rows: z.array(z.array(cellValueSchema)),
 	/** Rows in this payload — the capped count when `truncated`. */
 	rowCount: z.number().int().nonnegative(),

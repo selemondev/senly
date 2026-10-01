@@ -161,28 +161,32 @@
 	outline-offset: -2px;
 }
 
-/* The name is what gives way in a narrow column: it clips, and the type badge
-   beside it stays whole (a half-spelled type is worse than none). */
+/* The name keeps its full width and the type beside it is what gives way in
+   a narrow column: the name is what the reader scans for, and the full type
+   stays in the header's title. */
 .senly-grid__head-name {
+	flex: 0 0 auto;
+	max-width: 100%;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--senly-color-foreground);
+}
+
+/* The physical type rides beside the name as a lighter monospace annotation
+   (`name varchar(15)`), so the column's shape is readable without a click.
+   Lighter means the regular weight against the name's 500 and the muted
+   colour, which is already the floor for 4.5:1. */
+.senly-grid__head-type {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-/* The physical type rides beside the name as a lighter monospace annotation
-   (`name varchar(15)`), so the column's shape is readable without a click.
-   Lighter means the regular weight against the name's 500, not a fade: the
-   muted colour is already the floor for 4.5:1. */
-.senly-grid__head-type {
-	flex: 0 0 auto;
-	max-width: 50%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	font-family: var(--senly-font-mono);
 	font-weight: 400;
+	color: var(--senly-color-muted-foreground);
 }
 
 .senly-grid__flag {

@@ -277,7 +277,10 @@ const StatementPanel = ({
 			{notice === null ? null : (
 				<p className="db-console__truncated">{notice}</p>
 			)}
+			{/* Keyed by statement so each tab measures its own column widths:
+			    two statements can share column names but not their values. */}
 			<DataGrid
+				key={statement.index}
 				columns={columns}
 				rows={rows}
 				rowOffset={0}
@@ -348,7 +351,10 @@ export const QueryResults = ({
 		[statement],
 	);
 	const columns = useMemo(
-		() => consoleGridColumns(statement === null ? [] : statement.columns),
+		() =>
+			statement === null
+				? []
+				: consoleGridColumns(statement.columns, statement.columnTypes ?? []),
 		[statement],
 	);
 	// The grid's header always offers the sort affordance and `cycleSort`
@@ -365,14 +371,15 @@ export const QueryResults = ({
 		return sortRows(source, sortedAt, sort.direction);
 	}, [statement, sort, sortedAt]);
 	// The grid clips a long value to its column; the sheet is where the
-	// whole of it is readable. A query result has no declared types or keys.
+	// whole of it is readable. A query result has no declared keys, and only
+	// the types its values proved.
 	const activeValues = activeRow === null ? undefined : rows[activeRow];
 	const fields: RowField[] =
 		activeValues === undefined
 			? []
 			: columns.map((column, at) => ({
 					name: column.id,
-					dataType: null,
+					dataType: column.dataType,
 					isPrimaryKey: false,
 					value: activeValues[at] ?? null,
 				}));

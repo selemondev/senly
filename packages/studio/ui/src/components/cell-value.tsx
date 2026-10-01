@@ -13,11 +13,13 @@ import type { MouseEvent, ReactElement } from "react";
 
 import type { CellValue } from "../../../src/lanes/database/contract";
 import {
+	bareType,
 	formatTimestamp,
 	isCellBytes,
 	isNumericType,
 	isStructuredCell,
 	isTimestampType,
+	middleEllipsis,
 } from "./cell-text";
 import { JsonCode } from "./json-code";
 
@@ -65,6 +67,8 @@ const StructuredCell = ({
 			<PopoverTrigger
 				className={`senly-cell senly-cell--json${blockClass}`}
 				title={compact}
+				tabIndex={-1}
+				data-cell-popover=""
 			>
 				{preview}
 			</PopoverTrigger>
@@ -223,6 +227,16 @@ export const CellValueView = ({
 				</span>
 			);
 		}
+	}
+
+	// The grid shows a uuid's head and tail, where seeded ids differ; a detail
+	// view reads the whole value, so it keeps the full text.
+	if (layout === "cell" && dataType !== null && bareType(dataType) === "uuid") {
+		return (
+			<span className={cellClass("", variant, block)} title={value}>
+				{middleEllipsis(value)}
+			</span>
+		);
 	}
 
 	// A numeric column arriving as text (`numeric`, `int8`) keeps every digit,
