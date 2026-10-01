@@ -72,7 +72,7 @@ describe("eventsSearchSchema", () => {
 				limit: "abc",
 				page: "x",
 			}),
-		).toEqual({ limit: 25 });
+		).toEqual({ limit: 50 });
 	});
 });
 

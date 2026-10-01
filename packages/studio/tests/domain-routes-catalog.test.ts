@@ -88,7 +88,7 @@ describe("studio domain catalog product routes", () => {
 				method: "GET",
 				op: "products.list",
 				status: 200,
-				call: { method: "listProducts", args: [{ limit: 25 }] },
+				call: { method: "listProducts", args: [{ limit: 50 }] },
 			},
 			{
 				path: `/products/${PRODUCT_ID}`,
@@ -203,7 +203,7 @@ describe("studio domain catalog product routes", () => {
 		expect(calls).toEqual([
 			{
 				method: "listProducts",
-				args: [{ limit: 25, active: false, search: "mug" }],
+				args: [{ limit: 50, active: false, search: "mug" }],
 			},
 		]);
 
@@ -230,7 +230,7 @@ describe("studio domain catalog price and meter routes", () => {
 				method: "GET",
 				op: "prices.list",
 				status: 200,
-				call: { method: "listPrices", args: [{ limit: 25 }] },
+				call: { method: "listPrices", args: [{ limit: 50 }] },
 			},
 			{
 				path: `/prices/${PRICE_ID}`,
@@ -265,7 +265,7 @@ describe("studio domain catalog price and meter routes", () => {
 				method: "GET",
 				op: "meters.list",
 				status: 200,
-				call: { method: "listMeters", args: [{ limit: 25 }] },
+				call: { method: "listMeters", args: [{ limit: 50 }] },
 			},
 		];
 
@@ -353,7 +353,7 @@ describe("studio domain catalog price and meter routes", () => {
 				method: "listPrices",
 				args: [
 					{
-						limit: 25,
+						limit: 50,
 						product: PRODUCT_ID,
 						status: "archived",
 						model: "TIERED",
@@ -562,7 +562,7 @@ describe("studio domain catalog discount routes", () => {
 				method: "GET",
 				op: "discounts.list",
 				status: 200,
-				call: { method: "listDiscounts", args: [{ limit: 25 }] },
+				call: { method: "listDiscounts", args: [{ limit: 50 }] },
 			},
 			{
 				path: `/discounts/${DISCOUNT_ID}`,
@@ -661,7 +661,7 @@ describe("studio domain catalog discount routes", () => {
 				method: "listDiscounts",
 				args: [
 					{
-						limit: 25,
+						limit: 50,
 						code: "LAUNCH",
 						active: true,
 						startingAfter: DISCOUNT_ID,

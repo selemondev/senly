@@ -21,13 +21,17 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import { subscriptionListQuerySchema } from "../src/lanes/domain/contract";
+import {
+	customerListQuerySchema,
+	subscriptionListQuerySchema,
+} from "../src/lanes/domain/contract";
 import type {
 	SubscriptionList,
 	SubscriptionListQueryInput,
 } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
+	readCustomers,
 	readSubscriptionDetail,
 	readSubscriptions,
 	readSubscriptionSummary,
@@ -284,6 +288,23 @@ describe.skipIf(skip !== null)(
 				intents.push(`pi_${inserted.rows[0]?.id ?? ""}`);
 			}
 
+			// Ada has two completed payments, a pending one and a completed
+			// refund: only the completed payments count as paid.
+			for (const [amount, type, status] of [
+				[2_500, "PAYMENT", "COMPLETED"],
+				[1_000, "PAYMENT", "COMPLETED"],
+				[700, "PAYMENT", "PENDING"],
+				[500, "REFUND", "COMPLETED"],
+			] as const) {
+				await kit.pool.query(
+					`insert into transactions
+					 (id, customer_id, payment_intent_id, amount, currency, type, status,
+					  payment_provider, provider_reference, created_at, updated_at)
+					 values (gen_random_uuid(), $1, $2, $3, 'KES', $4, $5, 'DARAJA', 'SEED-' || gen_random_uuid(), now(), now())`,
+					[rowId(ada), rowId(intents[0] ?? ""), amount, type, status],
+				);
+			}
+
 			await senly.$api.subscriptions.pause({
 				params: { id: sub("bare") },
 				body: { pause_behavior: "VOID" },
@@ -465,6 +486,36 @@ describe.skipIf(skip !== null)(
 			expect(await readSubscriptionSummary(ctx, sub("trial"))).toEqual(
 				page.data[1],
 			);
+		});
+
+		it("snapshots each customer's newest subscription and what they have paid", async () => {
+			const subscriptions = await list({});
+			const statusOf = (id: string) =>
+				subscriptions.data.find((row) => row.id === id)?.status;
+			const page = await readCustomers(ctx, customerListQuerySchema.parse({}));
+			const adaRow = page.data.find((row) => row.id === ada);
+			const bobRow = page.data.find((row) => row.id === bob);
+			expect(adaRow?.subscription).toEqual({
+				id: sub("bare"),
+				status: statusOf(sub("bare")),
+				productName: null,
+			});
+			expect(adaRow?.totalPaid).toEqual({ amount: 3_500, currency: "KES" });
+			expect(bobRow?.subscription).toEqual({
+				id: sub("trial"),
+				status: "TRIALING",
+				productName: "Legacy",
+			});
+			expect(bobRow?.totalPaid).toEqual({ amount: 0, currency: "KES" });
+		});
+
+		it("carries the same snapshot on a searched page", async () => {
+			const page = await readCustomers(
+				ctx,
+				customerListQuerySchema.parse({ search: "ada@" }),
+			);
+			expect(page.data[0]?.totalPaid.amount).toBe(3_500);
+			expect(page.data[0]?.subscription?.id).toBe(sub("bare"));
 		});
 
 		it("rejects a malformed and a missing id as unknown_subscription", async () => {

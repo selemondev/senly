@@ -76,7 +76,7 @@ describe("studio domain subscription routes", () => {
 				path: "/subscriptions",
 				method: "GET",
 				op: "subscriptions.list",
-				call: { method: "listSubscriptions", args: [{ limit: 25 }] },
+				call: { method: "listSubscriptions", args: [{ limit: 50 }] },
 			},
 			{
 				path: detail,
