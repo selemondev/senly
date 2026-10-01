@@ -27,24 +27,38 @@ const statement = (patch: Partial<StatementResult>): StatementResult => ({
 	truncated: false,
 	tookMs: 3.5,
 	...patch,
+	columnTypes:
+		patch.columnTypes ?? (patch.columns ?? ["one"]).map(() => null),
 });
+
+const untyped = (columns: string[]): (string | null)[] =>
+	columns.map(() => null);
 
 describe("uniqueColumnNames, through the grid columns it feeds", () => {
 	it("numbers a repeated column so one drag resizes one column", () => {
 		// A join returns two `id`s; the grid keys sizing by `column.id`.
 		expect(
-			consoleGridColumns(["id", "email", "id"]).map((column) => column.id),
+			consoleGridColumns(
+				["id", "email", "id"],
+				untyped(["id", "email", "id"]),
+			).map((column) => column.id),
 		).toEqual(["id", "email", "id#2"]);
 	});
 
 	it("steps over a suffix the statement already used", () => {
 		expect(
-			consoleGridColumns(["id", "id#2", "id"]).map((column) => column.id),
+			consoleGridColumns(
+				["id", "id#2", "id"],
+				untyped(["id", "id#2", "id"]),
+			).map((column) => column.id),
 		).toEqual(["id", "id#2", "id#3"]);
 	});
 
 	it("keeps the header the reader's own name, suffix and all", () => {
-		const columns = consoleGridColumns(["total", "total"]);
+		const columns = consoleGridColumns(
+			["total", "total"],
+			untyped(["total", "total"]),
+		);
 		expect(columns.map((column) => column.header)).toEqual([
 			"total",
 			"total#2",
@@ -53,16 +67,30 @@ describe("uniqueColumnNames, through the grid columns it feeds", () => {
 });
 
 describe("consoleGridColumns", () => {
-	it("has no type to show and says so with null, not a badge", () => {
+	it("types only the columns the run proved, and says so with null elsewhere", () => {
 		// `null` and `"unknown"` are different facts: the console has no type
-		// for any column, while the explorer's `"unknown"`
-		// (routes/database/table.tsx) marks the rare column its snapshot is
-		// missing and still earns a badge. Only `null` suppresses one.
-		expect(consoleGridColumns(["region"])).toEqual([
+		// for a column its values did not prove, while the explorer's
+		// `"unknown"` (routes/database/table.tsx) marks the rare column its
+		// snapshot is missing and still earns a badge. Only `null` suppresses
+		// one.
+		expect(
+			consoleGridColumns(
+				["region", "at"],
+				[null, "timestamp with time zone"],
+			),
+		).toEqual([
 			{
 				id: "region",
 				header: "region",
 				dataType: null,
+				isPrimaryKey: false,
+				nullable: true,
+				foreignKey: null,
+			},
+			{
+				id: "at",
+				header: "at",
+				dataType: "timestamp with time zone",
 				isPrimaryKey: false,
 				nullable: true,
 				foreignKey: null,
@@ -205,7 +233,10 @@ describe("sortRows", () => {
 
 describe("sortColumnIndex", () => {
 	it("finds the sorted column and reports -1 for one this result lacks", () => {
-		const columns = consoleGridColumns(["id", "email"]);
+		const columns = consoleGridColumns(
+			["id", "email"],
+			untyped(["id", "email"]),
+		);
 		expect(
 			sortColumnIndex(columns, { column: "email", direction: "asc" }),
 		).toBe(1);
