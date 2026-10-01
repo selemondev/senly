@@ -61,8 +61,7 @@ const panel = (patch: Partial<StatementResult>): string =>
 						tookMs: 3.5,
 						...patch,
 						columnTypes:
-							patch.columnTypes ??
-							(patch.columns ?? ["body"]).map(() => null),
+							patch.columnTypes ?? (patch.columns ?? ["body"]).map(() => null),
 					},
 				],
 				totalMs: 4,
