@@ -65,7 +65,7 @@ describe("metersSearchSchema", () => {
 				starting_after: METER,
 				ending_before: OLDER,
 			}),
-		).toEqual({ limit: 25, starting_after: METER });
+		).toEqual({ limit: 50, starting_after: METER });
 	});
 });
 
@@ -77,7 +77,7 @@ describe("meterQueryFromSearch", () => {
 			event_name: "api.call",
 		});
 		expect(query).toEqual({
-			limit: 25,
+			limit: 50,
 			active: false,
 			eventName: "api.call",
 		});
@@ -85,7 +85,7 @@ describe("meterQueryFromSearch", () => {
 	});
 
 	it("sends no status or event name for an unfiltered list", () => {
-		expect(meterQueryFromSearch(initialMetersSearch)).toEqual({ limit: 25 });
+		expect(meterQueryFromSearch(initialMetersSearch)).toEqual({ limit: 50 });
 	});
 });
 

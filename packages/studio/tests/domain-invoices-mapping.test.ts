@@ -10,6 +10,7 @@ import {
 	customerDisplayName,
 	toInvoiceFull,
 	toInvoiceLine,
+	toInvoiceSummary,
 } from "../src/lanes/domain/read";
 import type { SdkCustomer, SdkInvoice } from "../src/lanes/domain/read";
 
@@ -167,6 +168,18 @@ describe("toInvoiceFull", () => {
 			periodStart: "2023-11-14T22:13:20.000Z",
 			periodEnd: null,
 		});
+	});
+});
+
+describe("toInvoiceSummary", () => {
+	it("maps paid_at to an ISO paidAt, and null when unpaid", () => {
+		expect(
+			toInvoiceSummary(
+				{ ...draft, status: "PAID", paid_at: CREATED + DAY },
+				null,
+			).paidAt,
+		).toBe(new Date((CREATED + DAY) * 1000).toISOString());
+		expect(toInvoiceSummary(draft, null).paidAt).toBeNull();
 	});
 });
 

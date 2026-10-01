@@ -180,7 +180,7 @@ describe("studio domain phase 3 route table", () => {
 		expect(result.status).toBe(200);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.method).toBe("listWebhookDeliveries");
-		expect(calls[0]?.args[0]).toMatchObject({ limit: 25, endpointId: WE_ID });
+		expect(calls[0]?.args[0]).toMatchObject({ limit: 50, endpointId: WE_ID });
 	});
 });
 
