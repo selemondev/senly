@@ -266,11 +266,14 @@ describe("domain client invoices", () => {
 
 describe("isStaleInvoiceWrite", () => {
 	it("reloads for a write the invoice's new state refused", () => {
+		// A payment in flight can still settle the invoice, so the page
+		// reloads rather than invite the same void again.
 		for (const code of [
 			"invoice_has_no_lines",
 			"invoice_not_draft",
 			"invoice_status_changed",
 			"unknown_invoice_line",
+			"payment_in_progress",
 		] as const) {
 			expect(isStaleInvoiceWrite(new DomainLaneError(code, "x", 409))).toBe(
 				true,
