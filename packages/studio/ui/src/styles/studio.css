@@ -96,6 +96,10 @@ body {
 	text-wrap: pretty;
 }
 
+.studio-state__body code {
+	overflow-wrap: anywhere;
+}
+
 .studio-state__hint {
 	font-size: var(--senly-text-sm);
 }
