@@ -27,8 +27,7 @@ const statement = (patch: Partial<StatementResult>): StatementResult => ({
 	truncated: false,
 	tookMs: 3.5,
 	...patch,
-	columnTypes:
-		patch.columnTypes ?? (patch.columns ?? ["one"]).map(() => null),
+	columnTypes: patch.columnTypes ?? (patch.columns ?? ["one"]).map(() => null),
 });
 
 const untyped = (columns: string[]): (string | null)[] =>
@@ -74,10 +73,7 @@ describe("consoleGridColumns", () => {
 		// snapshot is missing and still earns a badge. Only `null` suppresses
 		// one.
 		expect(
-			consoleGridColumns(
-				["region", "at"],
-				[null, "timestamp with time zone"],
-			),
+			consoleGridColumns(["region", "at"], [null, "timestamp with time zone"]),
 		).toEqual([
 			{
 				id: "region",
