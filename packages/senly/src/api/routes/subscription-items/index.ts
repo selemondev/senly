@@ -8,6 +8,7 @@ import {
 } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { ensureSubscriptionModifiable } from "@/core/api/routes/subscriptions/index";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
@@ -145,16 +146,6 @@ const emitSubscriptionItemFailure = (
 			error: errorMeta,
 		}),
 	});
-};
-
-const ensureSubscriptionModifiable = (subscription: SubscriptionResponse) => {
-	if (subscription.status !== "ACTIVE" && subscription.status !== "TRIALING") {
-		throw new ApiError(
-			`Subscription '${subscription.id}' is '${subscription.status}' and cannot be modified`,
-			"SUBSCRIPTION_NOT_ACTIVE",
-			400,
-		);
-	}
 };
 
 const ensureRecurringActivePrice = async (
@@ -296,6 +287,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"PRICE_NOT_RECURRING",
 										"PRICE_NOT_ACTIVE",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"PRICE_BILLING_INTERVAL_MISMATCH",
 									]),
 								},
@@ -612,6 +604,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"PRICE_NOT_RECURRING",
 										"PRICE_NOT_ACTIVE",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"PRICE_BILLING_INTERVAL_MISMATCH",
 									]),
 								},
@@ -855,6 +848,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"LAST_ITEM",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
 								},
 							},
