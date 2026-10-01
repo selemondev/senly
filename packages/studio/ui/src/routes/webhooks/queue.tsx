@@ -9,8 +9,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
 import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
+import { responseCodeTone } from "../../components/delivery-columns";
 import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
-import type { StatusTone } from "../../lib/domain-format";
 import { useDeliveryList, useEventTail } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
@@ -48,18 +48,6 @@ const HEADERS = [
 	"Attempts",
 	"Delivered",
 ];
-
-/**
- * The response code's tone: a 2xx is the delivery landing, a 4xx/5xx is the
- * endpoint rejecting or failing, and a delivery that never got a response
- * (queued, still retrying) has no code to colour.
- */
-export const responseCodeTone = (code: number | null): StatusTone => {
-	if (code === null) return "neutral";
-	if (code >= 200 && code < 300) return "positive";
-	if (code >= 400 && code < 600) return "negative";
-	return "neutral";
-};
 
 /**
  * Cut one fetched page down to the rows inside the window. `capped` is the
