@@ -235,7 +235,9 @@ const emitSubscriptionFailure = (
 	});
 };
 
-const ensureSubscriptionModifiable = (subscription: SubscriptionResponse) => {
+export const ensureSubscriptionModifiable = (
+	subscription: SubscriptionResponse,
+) => {
 	if (subscription.status === SubscriptionStatus.CANCELED) {
 		throw new ApiError(
 			"Cannot update a canceled subscription",
