@@ -84,9 +84,10 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  *   with every other `unknown_<resource>`.
  * - `customer_has_no_external_id`: a usage event names its customer by
  *   external id, and the chosen customer has none.
- * - `payment_in_progress`: a payment against the subscription's invoice has
- *   not settled, so the action would race it. Nothing changed, and the
- *   payment's result can change the status the action depends on.
+ * - `payment_in_progress`: a payment against the invoice, or the
+ *   subscription's invoice, has not settled, so the action would race it.
+ *   Nothing changed, and the payment's result can change the status the
+ *   action depends on.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
