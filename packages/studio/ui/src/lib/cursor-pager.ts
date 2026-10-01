@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../src/lanes/domain/contract";
+
 /**
  * The list pages' pager, over the lane's two cursors read the way Stripe
  * reads them. Every list is newest first; `starting_after=<last id>` is the
@@ -26,6 +28,23 @@ export const cursorSearchFields = {
 	/** The page the pager has stepped to, for the row-range label only. */
 	page: z.coerce.number().int().min(2).optional().catch(undefined),
 };
+
+/** The page sizes every domain list offers. */
+export const PAGE_SIZES = [25, 50, 100] as const;
+export type PageSize = (typeof PAGE_SIZES)[number];
+
+export const isPageSize = (value: number): value is PageSize =>
+	(PAGE_SIZES as readonly number[]).includes(value);
+
+/**
+ * A list's `limit` in its URL: an offered size, or the default. A hand-edited
+ * `?limit=10` heals the same way on every list instead of rendering a size
+ * the menu cannot show.
+ */
+export const pageSizeField = z.coerce
+	.number()
+	.refine(isPageSize)
+	.catch(DOMAIN_LIST_LIMIT_DEFAULT);
 
 /** The pager's fields in a list's URL search. */
 export type CursorSearch = {
