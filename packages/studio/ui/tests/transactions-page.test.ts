@@ -74,7 +74,7 @@ describe("transactionsSearchSchema", () => {
 				type: "BOGUS",
 				page: "x",
 			}),
-		).toEqual({ limit: 25 });
+		).toEqual({ limit: 50 });
 	});
 });
 
