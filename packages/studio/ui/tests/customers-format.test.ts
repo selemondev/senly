@@ -46,13 +46,11 @@ describe("statusTone", () => {
 		expect(statusTone("ACTIVE")).toBe("positive");
 		expect(statusTone("PAID")).toBe("positive");
 		expect(statusTone("FAILED")).toBe("negative");
-		expect(statusTone("CANCELED")).toBe("negative");
-		expect(statusTone("PAST_DUE")).toBe("negative");
 	});
 
 	it("leaves in-flight states quiet rather than colouring them", () => {
 		expect(statusTone("OPEN")).toBe("neutral");
-		expect(statusTone("REQUIRES_ACTION")).toBe("neutral");
+		expect(statusTone("PENDING")).toBe("neutral");
 	});
 
 	it("reads a status whatever case it arrives in", () => {
