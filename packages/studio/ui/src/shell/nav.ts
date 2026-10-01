@@ -16,6 +16,7 @@
  * the row's own hover through its imperative handle.
  */
 import type { LetterKey } from "@tanstack/react-hotkeys";
+import type { AnyRouter } from "@tanstack/react-router";
 import type {
 	ForwardRefExoticComponent,
 	HTMLAttributes,
@@ -289,9 +290,14 @@ export const activeNavTo = (pathname: string): string | undefined => {
  * section that is a record id, shortened the way the tables show it so the
  * section name survives the tab's truncation; under the database explorer it
  * is a table name, kept whole. A path no nav item owns falls back to its own
- * first segment, so `/webhook-deliveries/<id>` still names what it is.
+ * first segment, so `/webhook-deliveries/<id>` still names what it is. A path
+ * {@link isUnmatched} flags is titled as not found instead.
  */
-export const pageTitle = (pathname: string): string => {
+export const pageTitle = (
+	pathname: string,
+	{ notFound = false }: { notFound?: boolean } = {},
+): string => {
+	if (notFound) return "Page not found · Senly Studio";
 	const parts: string[] = [];
 	const to = activeNavTo(pathname);
 	const item = routableNavItems().find((entry) => entry.to === to);
@@ -317,4 +323,16 @@ export const pageTitle = (pathname: string): string => {
 	}
 	parts.push("Senly Studio");
 	return parts.join(" · ");
+};
+
+/**
+ * Whether the router renders its not-found page for a path: no route at all,
+ * or a fuzzy match that kept a parent and left the rest of the path in `**`.
+ */
+export const isUnmatched = (
+	router: Pick<AnyRouter, "getMatchedRoutes">,
+	pathname: string,
+): boolean => {
+	const [, rawParams, found] = router.getMatchedRoutes(pathname);
+	return found === undefined || rawParams["**"] !== undefined;
 };
