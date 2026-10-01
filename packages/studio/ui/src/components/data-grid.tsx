@@ -33,6 +33,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import type { CellValue } from "../../../src/lanes/database/contract";
 import { cellToClipboardText, compactType } from "./cell-text";
 import { CellValueView } from "./cell-value";
+import { initialColumnWidth } from "./data-grid-width";
 
 import "./data-grid.css";
 
@@ -102,12 +103,12 @@ const headerTitle = (column: DataGridColumn): string => {
 
 /**
  * Column widths for one layout pass: the user's own widths where they exist,
- * the default everywhere else, and any width left over in the viewport handed
- * to the columns the user has *not* sized — so the table fills its container
- * instead of stranding empty space past the last column, while an explicit
- * resize is never quietly overruled. When every column is user-sized the
- * slack is shared by all of them, since leaving a gap would be worse than
- * stretching widths nobody can otherwise reach.
+ * the content-measured width everywhere else, and any width left over in the
+ * viewport handed to the columns the user has *not* sized — so the table fills
+ * its container instead of stranding empty space past the last column, while
+ * an explicit resize is never quietly overruled. When every column is
+ * user-sized the slack is shared by all of them, since leaving a gap would be
+ * worse than stretching widths nobody can otherwise reach.
  *
  * Wider-than-viewport tables get no fill at all: `spare` is negative and the
  * grid scrolls horizontally.
@@ -116,10 +117,14 @@ const layoutWidths = (
 	columns: DataGridColumn[],
 	pinned: ColumnSizingState,
 	available: number,
+	initial: Record<string, number>,
 ): ColumnSizingState => {
 	const widths = columns.map((column) =>
 		Math.min(
-			Math.max(pinned[column.id] ?? DEFAULT_COLUMN_WIDTH, MIN_COLUMN_WIDTH),
+			Math.max(
+				pinned[column.id] ?? initial[column.id] ?? DEFAULT_COLUMN_WIDTH,
+				MIN_COLUMN_WIDTH,
+			),
 			MAX_COLUMN_WIDTH,
 		),
 	);
@@ -151,7 +156,8 @@ const layoutWidths = (
 
 	const sizing: ColumnSizingState = {};
 	columns.forEach((column, index) => {
-		sizing[column.id] = widths[index] ?? DEFAULT_COLUMN_WIDTH;
+		sizing[column.id] =
+			widths[index] ?? initial[column.id] ?? DEFAULT_COLUMN_WIDTH;
 	});
 	return sizing;
 };
@@ -212,9 +218,41 @@ export const DataGrid = ({
 		);
 	}, [rowOffset, rows.length]);
 
+	// Measured once per column set from the rows first shown with it, so paging
+	// or refetching never makes the columns jump. A ref keyed by the column ids
+	// holds the result across renders.
+	const columnsKey = columns.map((column) => column.id).join("\u0000");
+	const widthCache = useRef<{
+		key: string;
+		widths: Record<string, number>;
+	} | null>(null);
+	if (widthCache.current?.key !== columnsKey) {
+		widthCache.current = {
+			key: columnsKey,
+			widths: Object.fromEntries(
+				columns.map((column, index) => [
+					column.id,
+					initialColumnWidth(
+						column,
+						rows
+							.slice(0, 50)
+							.map((row) => cellToClipboardText(row[index] ?? null)),
+					),
+				]),
+			),
+		};
+	}
+	const initialWidths = widthCache.current.widths;
+
 	const columnSizing = useMemo(
-		() => layoutWidths(columns, pinnedSizing, viewportWidth - gutterWidth),
-		[columns, pinnedSizing, viewportWidth, gutterWidth],
+		() =>
+			layoutWidths(
+				columns,
+				pinnedSizing,
+				viewportWidth - gutterWidth,
+				initialWidths,
+			),
+		[columns, pinnedSizing, viewportWidth, gutterWidth, initialWidths],
 	);
 
 	const columnDefs = useMemo<ColumnDef<GridFeatures, GridRow>[]>(
@@ -369,6 +407,11 @@ export const DataGrid = ({
 		table.setColumnSizing((current) => ({ ...current, [columnId]: clamped }));
 	};
 
+	const activeCellId =
+		activeRow < 0 || activeColumn < 0
+			? undefined
+			: `${gridId}-cell-${activeRow}-${activeColumn}`;
+
 	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
 		// The header's sort buttons and resize handles are tab stops of their
 		// own and answer their own keys; the grid only answers for keys aimed
@@ -422,6 +465,18 @@ export const DataGrid = ({
 				event.preventDefault();
 				onRowActivate?.(activeRow);
 				return;
+			case " ": {
+				// JSON cells are not tab stops; Space on the active cell opens one.
+				const cell =
+					activeCellId === undefined
+						? null
+						: document.getElementById(activeCellId);
+				const trigger = cell?.querySelector<HTMLElement>("[data-cell-popover]");
+				if (trigger === null || trigger === undefined) return;
+				event.preventDefault();
+				trigger.click();
+				return;
+			}
 			default:
 				break;
 		}
@@ -435,11 +490,6 @@ export const DataGrid = ({
 			);
 		}
 	};
-
-	const activeCellId =
-		activeRow < 0 || activeColumn < 0
-			? undefined
-			: `${gridId}-cell-${activeRow}-${activeColumn}`;
 
 	return (
 		<div

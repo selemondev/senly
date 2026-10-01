@@ -47,7 +47,7 @@ const TIMESTAMP_TYPES: Record<string, true> = {
  * (`numeric(10,2)`), the array markers postgres spells two ways (`int4[]` and
  * the `_int4` udt name), and case.
  */
-const bareType = (dataType: string): string => {
+export const bareType = (dataType: string): string => {
 	const lowered = dataType.trim().toLowerCase();
 	const withoutPrecision = lowered.replace(/\(.*$/, "");
 	const withoutSuffix = withoutPrecision.replace(/(\s*\[\])+$/, "");
@@ -59,6 +59,10 @@ export const isNumericType = (dataType: string): boolean =>
 
 export const isTimestampType = (dataType: string): boolean =>
 	TIMESTAMP_TYPES[bareType(dataType)] === true;
+
+/** `4001…4267`: a uuid's head and tail, where seeded and v7 ids differ. */
+export const middleEllipsis = (value: string): string =>
+	value.length <= 12 ? value : `${value.slice(0, 4)}…${value.slice(-4)}`;
 
 /**
  * Postgres spells a handful of types in full words. The column header shows
