@@ -500,6 +500,37 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			);
 		});
 
+		test("the route refuses a canceled row as already canceled", async () => {
+			const subscription = await canceledRow();
+
+			const error = await expectApiError(() =>
+				invoke(updateSubscription(rateLimiters), {
+					method: "PUT",
+					params: { id: subscription.id },
+					body: { cancel_at_period_end: false },
+				}),
+			);
+
+			expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
+			expect(Number(error.statusCode)).toBe(400);
+		});
+
+		test("the route still refuses other inactive statuses as not active", async () => {
+			const subscription = await seedSubscription();
+			await setRow(subscription.id, { status: SubscriptionStatus.PAST_DUE });
+
+			const error = await expectApiError(() =>
+				invoke(updateSubscription(rateLimiters), {
+					method: "PUT",
+					params: { id: subscription.id },
+					body: { cancel_at_period_end: false },
+				}),
+			);
+
+			expect(error.errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
+			expect(Number(error.statusCode)).toBe(400);
+		});
+
 		test("the route answers 400 when the row was canceled after it read it", async () => {
 			const subscription = await canceledRow();
 			const staleRead = {
