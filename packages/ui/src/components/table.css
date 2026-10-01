@@ -10,7 +10,10 @@
 
 :where(.senly-table) {
 	width: 100%;
-	border-collapse: collapse;
+	/* Separate borders: a sticky cell's opaque fill covers collapsed row
+	 * borders, so each cell carries its own hairline instead. */
+	border-collapse: separate;
+	border-spacing: 0;
 	caption-side: bottom;
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
@@ -21,16 +24,27 @@
 }
 
 :where(.senly-table__row) {
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
 
-:where(.senly-table__body:last-child .senly-table__row:last-child) {
+:where(.senly-table__row > *) {
+	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-table__body:last-child .senly-table__row:last-child > *) {
 	border-bottom: none;
 }
 
-:where(.senly-table__body .senly-table__row:hover) {
+@media (hover: hover) {
+	:where(.senly-table__body .senly-table__row:hover) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
+}
+
+/* Keyboard focus on any control inside a row lights the whole row, so J/K
+ * row stepping is visible beyond the 16px link that holds focus. */
+:where(.senly-table__body .senly-table__row:has(:focus-visible)) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
@@ -65,13 +79,85 @@
 	vertical-align: middle;
 }
 
+:where(.senly-table[data-density="compact"]) :where(.senly-table__head) {
+	height: 2rem;
+}
+
+:where(.senly-table[data-density="compact"]) :where(.senly-table__cell) {
+	height: 2.25rem;
+	padding-block: 0;
+}
+
+/* A pinned cell paints the surface under it, or the scrolled columns show
+ * through; it repeats the row's hover and focus fill for the same reason. */
+:where(.senly-table[data-sticky-first])
+	:where(
+		.senly-table__head:first-child,
+		.senly-table__cell:first-child:not([colspan])
+	) {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background-color: var(--senly-color-card, #ffffff);
+	transition: background-color var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+:where(.senly-table[data-sticky-last])
+	:where(
+		.senly-table__head:last-child,
+		.senly-table__cell:last-child:not([colspan])
+	) {
+	position: sticky;
+	right: 0;
+	z-index: 1;
+	background-color: var(--senly-color-card, #ffffff);
+	transition: background-color var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+@media (hover: hover) {
+	:where(
+			.senly-table[data-sticky-first] .senly-table__body .senly-table__row:hover
+		)
+		> :where(.senly-table__cell:first-child),
+	:where(
+			.senly-table[data-sticky-last] .senly-table__body .senly-table__row:hover
+		)
+		> :where(.senly-table__cell:last-child) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
+}
+
+:where(
+		.senly-table[data-sticky-first]
+			.senly-table__body
+			.senly-table__row:has(:focus-visible)
+	)
+	> :where(.senly-table__cell:first-child),
+:where(
+		.senly-table[data-sticky-last]
+			.senly-table__body
+			.senly-table__row:has(:focus-visible)
+	)
+	> :where(.senly-table__cell:last-child) {
+	background-color: var(--senly-color-muted, #f0f0f2);
+}
+
 :where(.senly-table__footer) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 	font-weight: 500;
 }
 
-:where(.senly-table__footer .senly-table__row) {
+:where(.senly-table__footer .senly-table__row > *) {
 	border-bottom: none;
+}
+
+:where(
+	.senly-table[data-sticky-first] .senly-table__footer .senly-table__cell:first-child,
+	.senly-table[data-sticky-last] .senly-table__footer .senly-table__cell:last-child
+) {
+	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
 :where(.senly-table__caption) {
@@ -82,7 +168,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:where(.senly-table__row) {
+	:where(.senly-table__row, .senly-table__row > *) {
 		transition-duration: 0.01ms;
 	}
 }
