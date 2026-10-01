@@ -154,8 +154,12 @@
 }
 
 :where(
-	.senly-table[data-sticky-first] .senly-table__footer .senly-table__cell:first-child,
-	.senly-table[data-sticky-last] .senly-table__footer .senly-table__cell:last-child
+	.senly-table[data-sticky-first]
+		.senly-table__footer
+		.senly-table__cell:first-child,
+	.senly-table[data-sticky-last]
+		.senly-table__footer
+		.senly-table__cell:last-child
 ) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
