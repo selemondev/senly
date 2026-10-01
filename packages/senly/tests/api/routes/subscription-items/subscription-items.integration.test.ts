@@ -1,0 +1,228 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	CollectionMethod,
+	Currency,
+	Price,
+	Product,
+	SubscriptionStatus,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	createSubscriptionItem,
+	deleteSubscriptionItem,
+	updateSubscriptionItem,
+} from "@/core/api/routes/subscription-items/index";
+import { stripPrefix } from "@/core/db/utils";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: { emit: <T>(value: T) => value },
+			requestId: "subscription-items-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	const invoke = async (
+		endpoint: unknown,
+		input: {
+			method: "POST" | "PUT" | "DELETE";
+			body?: Record<string, unknown>;
+			params?: Record<string, string>;
+		},
+	) => {
+		// Better Call's concrete endpoint type is erased by the endpoint tree;
+		// direct calls restore only its call shape.
+		const response = (await (endpoint as DirectEndpoint)({
+			...input,
+			context,
+			request: new Request("https://merchant.example.com", {
+				method: input.method,
+			}),
+			asResponse: true,
+		})) as Response;
+		return response.json();
+	};
+
+	let seq = 0;
+	const seedPrice = async () => {
+		seq += 1;
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Plan ${Date.now()}-${seq}`,
+				type: Product.SERVICE,
+			}),
+		);
+		return kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 30_000,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+	};
+
+	const seedSubscription = async (fields: Record<string, unknown>) => {
+		seq += 1;
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `subscription-items-${Date.now()}-${seq}@example.com`,
+			first_name: "Achieng",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+		const firstPrice = await seedPrice();
+		const secondPrice = await seedPrice();
+		const subscription = await kit.internalAdapter.createSubscription({
+			customer_id: customer.id,
+			items: [
+				{ price_id: firstPrice.id, quantity: 1 },
+				{ price_id: secondPrice.id, quantity: 1 },
+			],
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+			cancel_at_period_end: false,
+		});
+
+		const entries = Object.entries(fields);
+		const assignments = entries
+			.map(([column], index) => `"${column}" = $${index + 2}`)
+			.join(", ");
+		await kit.pool.query(
+			`update subscriptions set ${assignments} where id = $1`,
+			[stripPrefix(subscription.id), ...entries.map(([, value]) => value)],
+		);
+
+		const items = await kit.internalAdapter.findSubscriptionItemsBySubscription(
+			subscription.id,
+		);
+		const item = items[0];
+		if (!item) throw new Error(`subscription ${subscription.id} has no items`);
+		return { subscription, item };
+	};
+
+	const canceledAt = new Date(Date.now() - DAY_MS);
+	const parents = [
+		{
+			label: "canceled",
+			fields: {
+				status: SubscriptionStatus.CANCELED,
+				canceled_at: canceledAt,
+				ended_at: canceledAt,
+			},
+			code: "SUBSCRIPTION_ALREADY_CANCELED",
+		},
+		{
+			label: "past-due",
+			fields: { status: SubscriptionStatus.PAST_DUE },
+			code: "SUBSCRIPTION_NOT_ACTIVE",
+		},
+	] as const;
+
+	describe.each(parents)("on a $label parent", ({ fields, code }) => {
+		test(`create refuses with ${code}`, async () => {
+			const { subscription } = await seedSubscription(fields);
+			const price = await seedPrice();
+
+			const error = await expectApiError(() =>
+				invoke(createSubscriptionItem(rateLimiters), {
+					method: "POST",
+					body: {
+						subscription_id: subscription.id,
+						price_id: price.id,
+						quantity: 1,
+					},
+				}),
+			);
+
+			expect(error.errorCode).toBe(code);
+			expect(Number(error.statusCode)).toBe(400);
+		});
+
+		test(`update refuses with ${code}`, async () => {
+			const { item } = await seedSubscription(fields);
+
+			const error = await expectApiError(() =>
+				invoke(updateSubscriptionItem(rateLimiters), {
+					method: "PUT",
+					params: { id: item.id },
+					body: { quantity: 2 },
+				}),
+			);
+
+			expect(error.errorCode).toBe(code);
+			expect(Number(error.statusCode)).toBe(400);
+		});
+
+		test(`delete refuses with ${code}`, async () => {
+			const { item } = await seedSubscription(fields);
+
+			const error = await expectApiError(() =>
+				invoke(deleteSubscriptionItem(rateLimiters), {
+					method: "DELETE",
+					params: { id: item.id },
+				}),
+			);
+
+			expect(error.errorCode).toBe(code);
+			expect(Number(error.statusCode)).toBe(400);
+		});
+	});
+});
