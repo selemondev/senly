@@ -102,6 +102,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This customer has no external ID",
 		body: "Usage events find their customer by external ID. Give this customer one, or record the event for a customer that has one.",
 	},
+	payment_in_progress: {
+		title: "A payment is in progress",
+		body: "The customer's M-Pesa payment for this subscription has not settled yet, so nothing was changed. The subscription has been reloaded; reopen the action once the payment shows its result.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
@@ -192,10 +196,12 @@ export const isStaleInvoiceWrite = (error: Error): boolean =>
 
 /**
  * A subscription action refused because the subscription moved on under the
- * page: the API, a renewal job or another tab changed its status first. The
- * page reloads it so the actions match what it allows now.
+ * page: the API, a renewal job or another tab changed its status first. A
+ * payment still in flight belongs here too, because its result can change
+ * the status. The page reloads it so the actions match what it allows now.
  */
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
+	payment_in_progress: true,
 	subscription_already_canceled: true,
 	subscription_status_changed: true,
 };

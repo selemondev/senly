@@ -139,6 +139,7 @@ describe("toSubscriptionDomainError", () => {
 				"proration_credit_not_supported",
 				400,
 			],
+			[409, "PAYMENT_IN_PROGRESS", "payment_in_progress", 409],
 			[400, "VALIDATION_ERROR", "invalid_input", 400],
 		];
 		for (const [status, sdkCode, laneCode, answered] of cases) {
