@@ -8,6 +8,8 @@
  * The context is described structurally, only the members the lane calls, so
  * an app on a different `@senly/core` release still type-checks.
  */
+import * as z from "zod";
+
 import {
 	checkoutSessionIdSchema,
 	CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -964,20 +966,28 @@ const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
  */
 const TRANSACTION_CURRENCY = "KES";
 
-/** A text field of a passthrough JSON object, or null when absent or blank. */
-const textAt = (value: unknown, key: string): string | null => {
-	if (value === null || typeof value !== "object") return null;
-	const field: unknown = Reflect.get(value, key);
-	return typeof field === "string" && field.trim() !== "" ? field : null;
-};
+/** Text with at least one visible character; a blank value reads as absent. */
+const visibleText = z.string().regex(/\S/);
+
+/** The one `provider_metadata` field the lane reads; the rest passes through. */
+const receiptMetadataSchema = z.object({
+	provider_receipt_number: visibleText,
+});
+
+/** The one `last_error` field the lane reads. */
+const lastErrorSchema = z.object({ message: visibleText });
 
 /** The M-Pesa receipt the worker writes when the callback confirms the push. */
-export const receiptNumberOf = (providerMetadata: unknown): string | null =>
-	textAt(providerMetadata, "provider_receipt_number");
+export const receiptNumberOf = (providerMetadata: unknown): string | null => {
+	const parsed = receiptMetadataSchema.safeParse(providerMetadata);
+	return parsed.success ? parsed.data.provider_receipt_number : null;
+};
 
 /** The failure's own words, from `last_error.message`. */
-export const failureMessageOf = (lastError: unknown): string | null =>
-	textAt(lastError, "message");
+export const failureMessageOf = (lastError: unknown): string | null => {
+	const parsed = lastErrorSchema.safeParse(lastError);
+	return parsed.success ? parsed.data.message : null;
+};
 
 /**
  * Status, type and trigger arrive as the Postgres enum labels, which the
@@ -2285,9 +2295,8 @@ const searchProducts = async (
 						row,
 						row.default_price_id === null
 							? null
-							: (defaultById.get(
-									`${PRICE_ID_PREFIX}${row.default_price_id}`,
-								) ?? null),
+							: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
+									null),
 					),
 				),
 			),

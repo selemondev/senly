@@ -69,12 +69,12 @@ import type { StudioAction } from "./action-registry";
 import { CommandPalette } from "./command-palette";
 import { ConnectionContext } from "./connection";
 import { connectionBanner } from "./connection-banner";
-import { ForgetPairingDialog } from "./forget-pairing-dialog";
 import {
 	ConnectorErrorState,
 	ConnectorLoading,
 	NotPairedState,
 } from "./connection-states";
+import { ForgetPairingDialog } from "./forget-pairing-dialog";
 import {
 	activeNavTo,
 	isUnmatched,
