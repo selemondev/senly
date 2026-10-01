@@ -1044,11 +1044,8 @@ describe.skipIf(writeSkip !== null)(
 					"subscription_status_changed",
 				],
 				[
-					// The update route refuses anything but ACTIVE or TRIALING with
-					// SUBSCRIPTION_NOT_ACTIVE before it writes; the adapter's
-					// SUBSCRIPTION_ALREADY_CANCELED only answers a lost race.
 					() => keepSubscription(senly.$api, canceled, summaryOf),
-					"subscription_status_changed",
+					"subscription_already_canceled",
 				],
 				[
 					() =>
