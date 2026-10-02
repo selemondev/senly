@@ -32,7 +32,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps the one request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -42,10 +41,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -60,8 +56,7 @@ afterEach(() => {
 
 describe("domain client writes", () => {
 	it("posts a create to the customers route and parses its 201", async () => {
-		// 201, not 200 — the client branches on `response.ok`, and this is the
-		// case that proves it, because keying on 200 would break create alone.
+		// 201, not 200: keying on 200 instead of `response.ok` would break create alone.
 		const calls = stubFetch(answer(CUSTOMER, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -83,8 +78,7 @@ describe("domain client writes", () => {
 	});
 
 	it("sends an update as PUT to the customer's own path", async () => {
-		// PUT, not PATCH: the lane mirrors the verb of the callable it delegates
-		// to (`PUT /customers/:id`), so studio and the API cannot disagree.
+		// PUT, not PATCH: the lane mirrors the callable's own verb (`PUT /customers/:id`).
 		const calls = stubFetch(answer({ ...CUSTOMER, firstName: "Ruthie" }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -131,8 +125,7 @@ describe("domain client writes", () => {
 	});
 
 	it("keeps a refused origin a connector error, not a lane error", async () => {
-		// The origin guard answers `{ error }`, the lane answers `{ code,
-		// message }`. The envelope is what tells them apart — both are 403.
+		// Both are 403; only the envelope (`{ error }` vs `{ code, message }`) tells the guard from the lane.
 		stubFetch(answer({ error: "origin not allowed" }, 403));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -170,9 +163,7 @@ describe("domain client writes", () => {
 
 describe("explainDomainError", () => {
 	it("shows whatever actionable sentence the lane sent with invalid_input", () => {
-		// Two sources, one code: the lane's own "<field>: <zod message>" when
-		// the payload never reached the instance, and the API's own 4xx
-		// sentence when it did — which is how a duplicate email arrives.
+		// One code, two sources: the lane's own field message, or the API's 4xx sentence such as a duplicate email.
 		expect(
 			explainDomainError(
 				new DomainLaneError(
@@ -194,8 +185,7 @@ describe("explainDomainError", () => {
 	});
 
 	it("never repeats a failed write's own message back to the reader", () => {
-		// Same discipline the lane's reads already keep: the driver's sentence
-		// goes to the connector's output, not to the screen.
+		// The driver's sentence goes to the connector's output, not the screen.
 		expect(
 			explainDomainError(
 				new DomainLaneError(

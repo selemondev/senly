@@ -1,10 +1,3 @@
-/**
- * The explorer's single toolbar row: view tabs and query controls on the left,
- * the lane's own numbers on the right. Nothing here holds view state that a
- * link should carry — the tabs, sort and filters all round-trip through the
- * URL, and only column visibility is component-local (it changes nothing the
- * lane would have to re-run).
- */
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
@@ -55,22 +48,18 @@ const VIEWS: { value: TableView; label: string }[] = [
 ];
 
 export type ExplorerToolbarProps = {
-	/** The face on screen, read from the route's validated search. */
 	view: TableView;
-	/** Switch the face; the page writes it into the URL. */
 	onViewChange: (next: TableView) => void;
-	/** Every column of the table, in order — the sort and columns pickers. */
 	columns: string[];
-	/** Column metadata the filter form needs; empty while the schema loads. */
+	/** Empty while the schema loads. */
 	filterColumns: ColumnMeta[];
 	filters: RowFilter[];
 	onFiltersChange: (next: RowFilter[]) => void;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
-	/** Columns the user folded away; absent keys are visible. */
+	/** Columns the user hid; absent keys are visible. */
 	hidden: Record<string, true>;
 	onHiddenChange: (next: Record<string, true>) => void;
-	/** `RowsPage.tookMs` for the page on screen. */
 	tookMs: number | null;
 	limit: number;
 	onLimitChange: (next: number) => void;
@@ -97,8 +86,7 @@ const SortPopover = ({
 	ExplorerToolbarProps,
 	"columns" | "sort" | "onSortChange"
 >): ReactElement => {
-	// Derived, never seeded: the picker mounts before the schema resolves, so
-	// a column captured at mount time would pin an empty string forever.
+	// Derived, not seeded: this mounts before the schema loads, so a captured column would stay empty.
 	const [draft, setDraft] = useState<string | null>(null);
 	const column = sort?.column ?? draft ?? columns[0] ?? "";
 	const direction = sort?.direction ?? "asc";
@@ -325,8 +313,6 @@ export const ExplorerToolbar = ({
 				</div>
 			) : null}
 
-			{/* The lane's own numbers ride the far edge; when the row is too
-			    narrow for every group they wrap under the controls. */}
 			<div className="db-toolbar__group db-toolbar__group--end">
 				{view === "data" ? (
 					<>
@@ -361,8 +347,7 @@ export const ExplorerToolbar = ({
 							</SelectContent>
 						</Select>
 
-						{/* A polite status: paging, resizing and counting all change
-						    this line without moving focus, so it announces itself. */}
+						{/* A status region, because paging and counting change this line without moving focus. */}
 						<span className="db-toolbar__range" role="status">
 							{rangeEnd === 0
 								? "No rows"
@@ -370,8 +355,7 @@ export const ExplorerToolbar = ({
 							{total === null ? null : ` of ${COUNT.format(total)}`}
 						</span>
 
-						{/* An exact total is a full scan, so it stays on demand: this
-						    button is the only thing that orders one. */}
+						{/* An exact total is a full scan, so it is only counted on request. */}
 						{total === null ? (
 							<Button
 								variant="ghost"

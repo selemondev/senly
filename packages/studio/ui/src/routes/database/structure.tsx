@@ -1,9 +1,4 @@
-/**
- * The table's shape, read straight off the schema snapshot the lane already
- * sent for the sidebar — so switching to this view costs no request. Every
- * cell here is a field of `TableMeta`; nothing is inferred or invented, and a
- * column the contract does not carry simply has no column on screen.
- */
+/** Reads the schema snapshot the sidebar already loaded, so this view costs no request. */
 import { Badge } from "@senly/ui/badge";
 import {
 	Table,

@@ -11,26 +11,17 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/**
- * The transactions list keeps its whole state in the URL, so a shared link or
- * a reload reproduces the exact page. Every field self-heals with
- * `.catch(...)`, so a hand-edited URL degrades to the newest page; the paging
- * model is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const transactionsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Direction filter; an unknown value self-heals to no filter. */
 	type: transactionTypeSchema.optional().catch(undefined),
-	/** Lifecycle filter; an unknown value self-heals to no filter. */
 	status: transactionStatusSchema.optional().catch(undefined),
-	/** Narrows to one customer's transactions; the id linked from. */
 	customer: z.string().min(1).optional().catch(undefined),
 });
 
 export type TransactionsSearch = z.infer<typeof transactionsSearchSchema>;
 
-/** The search a transactions link starts from: newest page, no filter. */
 export const initialTransactionsSearch: TransactionsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
@@ -49,23 +40,14 @@ export const transactionQueryFromSearch = (
 	return query;
 };
 
-/** A transaction's double entry, folded into the groups the detail renders. */
 export type LedgerGroup = {
 	entryGroupId: string;
 	legs: LedgerEntry[];
-	/**
-	 * Whether the group's debits and credits cancel. Display only: the
-	 * balance is the writer's invariant, surfaced here so a reader can see it
-	 * held, never re-derived as a correctness gate.
-	 */
+	/** Display only: balance is the writer's invariant, shown here, never used as a correctness gate. */
 	balanced: boolean;
 };
 
-/**
- * Fold a transaction's ledger legs into their entry groups, first-seen order
- * kept so the detail lists them as the writer wrote them. `balanced` sums a
- * DEBIT as positive and a CREDIT as negative — a settled group nets to zero.
- */
+/** Keeps first-seen order so the detail lists groups as the writer wrote them. */
 export const groupLedgerEntries = (entries: LedgerEntry[]): LedgerGroup[] => {
 	const groups: LedgerGroup[] = [];
 	const byId = new Map<string, LedgerGroup>();

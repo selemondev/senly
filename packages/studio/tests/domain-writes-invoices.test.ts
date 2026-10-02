@@ -1,15 +1,4 @@
-/**
- * The invoice and line writes.
- *
- * The pure half pins the lane's own edges: what it refuses before any
- * callable, which invoice id a line create sends, the ownership check that
- * keeps one invoice's path off another's line, whose name an answer carries,
- * and how a missing customer or invoice is reported. The Docker half runs
- * the app's real `$api` against PostgreSQL and Redis. What it asserts is
- * SDK behaviour the pages build on: evented, audited creates, totals
- * recalculated on every line write, the draft-only guards and the state
- * machine's refusals, each in the lane's own code.
- */
+// The Docker half runs the real `$api` because it checks SDK behaviour the pages rely on: totals, draft-only guards and state-machine refusals.
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -80,7 +69,6 @@ const sdkInvoice = {
 	created_at: 1_700_000_000,
 };
 
-/** A line as the item callables answer it. */
 const sdkLine = {
 	id: LINE_ID,
 	object: "invoice_item",
@@ -137,10 +125,7 @@ type InvoiceStep =
 	| "invoiceItems.update"
 	| "invoiceItems.delete";
 
-/**
- * A callable tree whose invoice and line callables record each call in order
- * and answer from `answers`. A step with no answer fails the case.
- */
+/** A step with no answer fails the case. */
 const invoiceApi = (
 	answers: Partial<Record<InvoiceStep, DomainWriteCallable>>,
 ) => {
@@ -193,7 +178,6 @@ const invoiceApi = (
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
 
-/** A name reader that records who it was asked about. */
 const names = () => {
 	const asked: string[] = [];
 	const nameOf: CustomerNameOf = async (customerId) => {
@@ -459,10 +443,7 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted as a user's would be: the totals, the
-		 * guards and the refusals asserted below are the SDK's, not the lane's.
-		 */
+		/** Booted like a user's app, since the totals, guards and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -495,22 +476,18 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the
-			// app module: studio mode skips schedulers and env validation.
+			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches the members it needs
-			// structurally, as the lane and the connector do.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-invoice-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-invoice-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -533,8 +510,7 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
+			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -651,8 +627,7 @@ describe.skipIf(writeSkip !== null)(
 				await finalizeInvoice(senly.$api, created.id, nameOf),
 			).toMatchObject({ status: "OPEN", amountDue: 7_500 });
 
-			// One write at a time: started together, a later refusal would land
-			// before its handler is attached and fail the run as unhandled.
+			// One write at a time: a later refusal started early would land before its handler and fail as unhandled.
 			for (const write of [
 				() =>
 					updateInvoice(

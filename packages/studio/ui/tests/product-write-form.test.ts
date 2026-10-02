@@ -76,8 +76,7 @@ describe("productCreatePlan without a price", () => {
 	});
 
 	it("trims, and leaves every empty box out of the body", () => {
-		// `Number("")` is 0, so an empty tax or dimension box that reached the
-		// body would be a real, wrong value rather than an absent one.
+		// `Number("")` is 0, so an empty box in the body would send a real, wrong value.
 		expect(productCreatePlan(named("  Shuka "))).toEqual({
 			kind: "single",
 			input: { name: "Shuka", type: "service", active: true },
@@ -157,8 +156,7 @@ describe("productCreatePlan without a price", () => {
 	});
 
 	it("drops the shipping fields once a good becomes a service", () => {
-		// The boxes keep what was typed, so switching back restores it, but a
-		// service has nothing to ship and the body must not say otherwise.
+		// The boxes keep their values for switching back, but a service has nothing to ship.
 		const verdict = productCreatePlan({
 			...good(FULL_DIMENSIONS),
 			type: "service",
@@ -273,8 +271,7 @@ describe("productCreatePlan with a first price", () => {
 	});
 
 	it("creates a Graduated price after the product, as its live default", () => {
-		// The sheet hides both switches for a first price, so whatever they
-		// hold, the plan asks for a live default.
+		// The sheet hides both switches for a first price, so the plan always asks for a live default.
 		const plan = productCreatePlan(
 			named("Shuka"),
 			price({
@@ -336,8 +333,7 @@ describe("firstPriceFailure", () => {
 	});
 
 	it("speaks of the price alone when the instance refused the write", () => {
-		// The generic write copy says nothing was saved, which the product
-		// page the reader lands on would contradict.
+		// The generic write copy says nothing was saved, which the product page would contradict.
 		const reason = firstPriceFailure(
 			new DomainLaneError(
 				"write_failed",
@@ -616,8 +612,7 @@ describe("productUpdatePatch", () => {
 	});
 
 	it("sends no default price when none was chosen", () => {
-		// `default_price` is not nullable, so an empty choice cannot unset the
-		// product's default and must not read as an edit.
+		// `default_price` isn't nullable, so an empty choice can't unset the default and isn't an edit.
 		expect(productUpdatePatch(shown, shown, PRICE_ID, null)).toEqual({
 			state: "unchanged",
 		});

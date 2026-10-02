@@ -6,7 +6,6 @@ import {
 	listTimeTitle,
 } from "../lib/domain-format";
 
-/** Every list time: one format, the full local instant one hover away. */
 export const TimeCell = ({
 	iso,
 	format = "datetime",

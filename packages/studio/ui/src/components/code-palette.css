@@ -1,21 +1,7 @@
 /*
- * One Light and One Dark Pro, declared once for every code surface in
- * Studio: the JSON viewer (`json-code.css`) and the SQL console's editor
- * (`routes/database/console/editor.css`) both read these and neither
- * defines a colour. A reader who switches themes finds the same grammar in
- * the same roles, and a reader who switches languages finds the same
- * palette.
- *
- * Contrast, measured against the worse light surface (`#f0f0f2`) and the
- * worse dark one (`#212126`): key 4.62/5.02, string 4.62/7.95,
- * number 4.63/6.51, literal 5.37/5.44, keyword 5.37/5.44, type 4.63/9.28,
- * function 4.62/6.78. `type` and `number` share a light value because One
- * Light's two yellows converge once both are dragged to 4.5:1; they stay
- * distinct in dark, where there is room.
- *
- * Comments, operators and punctuation are quiet text rather than grammar
- * colours, so they borrow the muted foreground the rest of the UI uses and
- * need no per-theme override.
+ * One Light and One Dark Pro, shared by the JSON viewer and the SQL editor.
+ * `type` and `number` share a light value: One Light's two yellows converge at 4.5:1 contrast.
+ * Comment and punctuation use the muted foreground, so dark mode needs no override.
  */
 :root,
 [data-senly-theme="light"] {

@@ -7,24 +7,16 @@ import {
 import type { PaymentIntentListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/**
- * The payment-intents list keeps its whole state in the URL, so a shared link
- * or a reload reproduces the exact page. Every field self-heals with
- * `.catch(...)`, so a hand-edited URL degrades to the newest page; the paging
- * model is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const paymentIntentsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Lifecycle filter; an unknown value self-heals to no filter. */
 	status: paymentIntentStatusSchema.optional().catch(undefined),
-	/** Narrows to one customer's intents; the id the list was linked from. */
 	customer: z.string().min(1).optional().catch(undefined),
 });
 
 export type PaymentIntentsSearch = z.infer<typeof paymentIntentsSearchSchema>;
 
-/** The search a payment-intents link starts from: newest page, no filter. */
 export const initialPaymentIntentsSearch: PaymentIntentsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };

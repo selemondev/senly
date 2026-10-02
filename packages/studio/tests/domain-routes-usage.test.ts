@@ -4,14 +4,6 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-/**
- * The meter and usage event routes: which op and lane method each path and
- * verb resolve to, the 404/405 split, the query each read forwards, the
- * status each refusal answers with, and the read-only connector refusing
- * every write before it reaches the lane while the journal still names the
- * op. No database: `matchDomainRoute` is pure, the refusals come from fake
- * callables, and the connector gate runs before any lane method.
- */
 import {
 	createDomainLane,
 	domainRoutes,
@@ -52,19 +44,16 @@ const USAGE = `/meters/${METER_ID}/usage?customer=${CUSTOMER_ID}&start=${SEPT}&e
 
 type Recorded = { method: string; args: unknown[] };
 
-/** A lane whose every method records its call and answers a marker. */
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
-			// SAFETY: the routes only forward what the lane answers, so a marker
-			// stands in for every return type.
+			// SAFETY: routes only forward the lane's answer, so a marker stands in for every return type.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	// SAFETY: only the meter and usage event routes run here, and each
-	// reaches only the methods this lane defines.
+	// SAFETY: only the meter and usage event routes run here, and they reach only the methods defined below.
 	const lane = {
 		listMeters: record("listMeters"),
 		getMeter: record("getMeter"),
@@ -254,7 +243,6 @@ describe("studio domain meter and usage event routes", () => {
 			expect(refused.status, path).toBe(400);
 			expect(refused.body, path).toMatchObject({ code: "invalid_query" });
 		}
-		// Each decode failed first: the lane was never asked to read.
 		expect(calls).toHaveLength(3);
 	});
 });
@@ -271,11 +259,7 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 			cause: Object.assign(new Error(message), { statusCode, errorCode }),
 		});
 
-	/**
-	 * A real lane over callables that all refuse with `refusal`. `writes`
-	 * records which write callables were reached. Its one customer carries
-	 * `externalId`.
-	 */
+	/** Its one customer carries `externalId`. */
 	const refusingLane = (
 		refusal: Error,
 		externalId: string | null = "ada-ext",
@@ -328,8 +312,7 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 			},
 			meterEvents: { create: reject("meterEvents.create") },
 		};
-		// SAFETY: only `createUsageEvent` reads the context, and it reads only
-		// this customer.
+		// SAFETY: only `createUsageEvent` reads the context, and only this customer.
 		const ctx = {
 			internalAdapter: {
 				findCustomerById: async () => ({
@@ -472,9 +455,7 @@ describe("studio domain meter and usage event writes on a read-only connector", 
 			// SAFETY: the journal writes one entry per line.
 			.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-	// The journal lands from the response's `finish` listener a tick after
-	// `fetch` resolves, so poll the observable condition and let a failure
-	// name it, rather than sleep a guessed duration.
+	// The journal lands from the `finish` listener a tick after `fetch` resolves, so poll instead of sleeping.
 	const entries = async (
 		root: string,
 		expected: number,

@@ -1,8 +1,3 @@
-/**
- * The invoice lane's own decisions, pure: which name an invoice row shows,
- * where `daysUntilDue` comes from when the SDK stores only a due date, the
- * seconds-to-ISO edge, and which lane code each SDK refusal becomes.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toInvoiceDomainError } from "../src/lanes/domain/errors";

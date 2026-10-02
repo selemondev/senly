@@ -1,15 +1,4 @@
-/**
- * The connector's five database routes: the guard applies before the lane
- * runs, the query string is parsed with the contract's own decoder, the two
- * console routes read a body only after the guard and the method gate have
- * passed, and every lane error code lands on its documented status.
- *
- * The lane is stubbed here on purpose — the SQL behaviour is proven against
- * real postgres in `database-lane.test.ts`; this file is about the wire. The
- * one exception is the schema hash, whose stability is a property of what
- * the lane serves rather than of postgres, so it is pinned against a fake
- * introspection pass below.
- */
+// The lane is stubbed: SQL behaviour is proven in database-lane.test.ts, and this file covers the wire.
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,8 +85,7 @@ const SNAPSHOT: SchemaSnapshot = {
 	],
 	capturedAt: "2026-09-10T00:00:00.000Z",
 	readOnly: true,
-	// Any 32-hex value stands in for the lane's md5 on the wire; the real
-	// computation is pinned against the lane itself, further down.
+	// Any 32-hex value stands in for the md5; the real hash is checked against the lane below.
 	schemaHash: "1f".repeat(16),
 };
 
@@ -118,27 +106,14 @@ const COUNT: RowCount = {
 	tookMs: 1,
 };
 
-/**
- * One lane for the whole file, with a settable failure. The connectors below
- * stay up for the suite: booting and stopping a connector per test recycles
- * ports inside the narrow studio range, and fetch's keep-alive pool then
- * hands a later request a socket it opened against the stopped server —
- * undici reports that as UND_ERR_SOCKET.
- */
 const laneState: {
 	failure: DatabaseErrorCode | null;
-	/**
-	 * A whole error to throw as-is — the codes a bare `failure` cannot
-	 * dress, i.e. the ones carrying a preview or partial results.
-	 */
+	/** A full error to throw, for codes that carry a preview or partial results. */
 	failureError: StudioDatabaseError | null;
 	/** Parks `query` inside the run so a test can act while it is in flight. */
 	hold: Promise<void> | null;
-	/** Every runId `cancel` was told to stop. */
 	cancelled: string[];
-	/** Every parsed request `query` received, oldest first. */
 	seen: QueryRequest[];
-	/** The result `query` answers, when a case needs one the fixture is not. */
 	result: QueryResult | null;
 } = {
 	failure: null,
@@ -149,16 +124,7 @@ const laneState: {
 	result: null,
 };
 
-/**
- * One-shot signals the stub lane resolves as it is called, so a test waits on
- * the connector's own work rather than on the clock or on event-loop turns.
- *
- * The abandoned-run case needs this: the cancel it waits for is triggered by a
- * socket tearing down, which happens whenever the kernel and the server get
- * round to it — later under a loaded suite than in a lone file. Polling turned
- * that into a race and the case failed about once per three full runs. A
- * promise the lane resolves has no such bound: it settles on the call itself.
- */
+// Tests wait on signals the stub lane resolves, not the clock: polling for the abandoned-run cancel failed about one run in three.
 const laneSignals = new Map<string, PromiseWithResolvers<void>>();
 
 const laneSignal = (subject: string): PromiseWithResolvers<void> => {
@@ -169,19 +135,11 @@ const laneSignal = (subject: string): PromiseWithResolvers<void> => {
 	return created;
 };
 
-/** From inside the stub lane: the connector has just asked for `subject`. */
 const announce = (subject: string): void => {
 	laneSignal(subject).resolve();
 };
 
-/**
- * Await a lane call, whether or not it has already happened.
- *
- * Nothing here expires, and that is the point: this promise settles when the
- * connector makes the call, so the only way it does not settle is that the
- * call never comes — the bug the case exists to catch. Vitest's own test
- * timeout ends that run; load cannot.
- */
+/** No timeout on purpose: it fails to settle only when the call never comes, which is the bug under test. */
 const reached = (subject: string): Promise<void> => laneSignal(subject).promise;
 
 const answer = <T>(value: T): T => {
@@ -225,7 +183,6 @@ const QUERY_RESULT: QueryResult = {
 	totalMs: 1.2,
 };
 
-/** One applied write, as the second statement of a confirmed document. */
 const APPLIED_WRITE: StatementResult = {
 	index: 1,
 	startLine: 2,
@@ -241,7 +198,6 @@ const APPLIED_WRITE: StatementResult = {
 	tookMs: 0.4,
 };
 
-/** What a run that died after its only write reports as already applied. */
 const PARTIALS: StatementResult[] = [
 	{
 		index: 0,
@@ -259,13 +215,11 @@ const PARTIALS: StatementResult[] = [
 	APPLIED_WRITE,
 ];
 
-/** A whole confirmed write run's answer. */
 const WRITE_RESULT: QueryResult = {
 	statements: [APPLIED_WRITE],
 	totalMs: 0.6,
 };
 
-/** The preview a `confirmation_required` refusal carries. */
 const PREVIEW: WritePreview = {
 	statements: [
 		{
@@ -287,9 +241,7 @@ const stubLane: DatabaseLane = {
 		laneState.seen.push(request);
 		announce(`start ${request.runId}`);
 		await laneState.hold;
-		// A case-supplied result wins; the default echoes the sql back on the
-		// first statement so a test can prove the parsed body reached the
-		// lane.
+		// The default echoes the sql so a test can prove the parsed body reached the lane.
 		const result =
 			laneState.result === null
 				? {
@@ -304,10 +256,7 @@ const stubLane: DatabaseLane = {
 	cancel: async (runId: string) => {
 		laneState.cancelled.push(runId);
 		announce(`cancel ${runId}`);
-		// Not `answer`: a cancel is not the run, and the real lane's cancel
-		// cannot reject — an abandoned failing run still needs its cancel
-		// answered, or the floating call the connector makes on close would
-		// turn into an unhandled rejection.
+		// Never rejects, like the real cancel, or the connector's floating cancel on close would be an unhandled rejection.
 		return { cancelled: runId === "run-live0001" };
 	},
 	refresh: async () => answer(SNAPSHOT),
@@ -379,9 +328,7 @@ describe("studio database routes", () => {
 		);
 		const snapshot = await response.json();
 		expect(snapshot).toEqual(SNAPSHOT);
-		// Parsed through the contract, not just compared to the stub's
-		// fixture: the 32-hex shape is the wire's promise, and it is what
-		// the console's drift guard anchors a confirmation to.
+		// Parse through the contract: the 32-hex shape is what the console's drift guard binds to.
 		expect(schemaSnapshotSchema.parse(snapshot).schemaHash).toMatch(
 			/^[0-9a-f]{32}$/,
 		);
@@ -413,8 +360,7 @@ describe("studio database routes", () => {
 		expect(await count.json()).toEqual(COUNT);
 	});
 
-	// An over-max `limit` is a client error, not a silently shortened page:
-	// the 400 names the constraint instead of returning rows nobody asked for.
+	// An over-max `limit` is a 400 naming the constraint, not a silently shortened page.
 	it("rejects an over-max limit as a query the contract cannot parse", async () => {
 		const response = await fetch(
 			`${served.url}${DATABASE_LANE_BASE}/rows?table=customers&limit=${ROWS_LIMIT_MAX + 1}`,
@@ -472,13 +418,7 @@ describe("studio database routes", () => {
 	});
 });
 describe("the schema hash the write handshake binds to", () => {
-	/**
-	 * A pool whose connection answers the lane's introspection pass with
-	 * exactly the tables it was handed and nothing else: no columns, no
-	 * indexes, no foreign keys, no estimates. The fence probe and the budget
-	 * statements the executor sends around each read get the empty answer
-	 * they ignore.
-	 */
+	/** Answers introspection with only the given tables, so the hash depends on nothing else. */
 	const introspectingPool = (
 		tables: Array<{ table_schema: string; table_name: string }>,
 	) => {
@@ -495,13 +435,7 @@ describe("the schema hash the write handshake binds to", () => {
 	};
 
 	it("hashes one snapshot source to one value across builds", async () => {
-		// Two lanes over one shared source, plus the first lane's own
-		// re-capture, must all name the same schema. The system clock is
-		// pinned a second apart across the two captures — their
-		// `capturedAt` values provably differ, so only a hash that leaves
-		// the wall clock out can come out equal — and the third build
-		// runs on the real clock, so the pin does not lean on the fake
-		// one either.
+		// Captures are pinned a second apart, so only a hash that ignores `capturedAt` matches; the third uses the real clock.
 		const pool = introspectingPool([
 			{ table_schema: "public", table_name: "customers" },
 		]);
@@ -549,9 +483,7 @@ describe("studio sql console routes", () => {
 		served = await boot(stubLane);
 	});
 
-	// `init` first: a caller's extra header is merged into the defaults below,
-	// and spreading it last would replace the whole `headers` object — token
-	// included — so every case would read as a 401.
+	// `init` goes first: spreading it last would replace the whole `headers` object, token included.
 	const post = (path: string, body: unknown, init: RequestInit = {}) =>
 		fetch(`${served.url}${DATABASE_LANE_BASE}${path}`, {
 			...init,
@@ -579,9 +511,7 @@ describe("studio sql console routes", () => {
 		expect(foreign.status).toBe(403);
 		expect((await laneBody(foreign)).code).toBeUndefined();
 
-		// The guard runs before a byte of body is read: this document is past
-		// the lane's own 512 KiB cap, so a connector that buffered first would
-		// answer 400 `invalid_query` about the size instead of 401.
+		// The body is past the lane's 512 KiB cap, so a 401 proves the guard ran before reading it.
 		const oversize = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -599,7 +529,6 @@ describe("studio sql console routes", () => {
 		});
 		expect(got.status).toBe(400);
 		expect((await laneBody(got)).code).toBe("invalid_query");
-		// The verb that would have worked, without reading a doc.
 		expect(got.headers.get("allow")).toBe("POST");
 
 		const posted = await fetch(`${served.url}${DATABASE_LANE_BASE}/rows`, {
@@ -631,9 +560,7 @@ describe("studio sql console routes", () => {
 		expect((await laneBody(short)).code).toBe("invalid_query");
 	});
 
-	// The lane's body cap exists so the contract's character maximum is
-	// reachable: 100_000 characters is 512 KiB only in the worst UTF-8 case,
-	// and a document at the maximum has to be answered, not refused.
+	// The 512 KiB cap is sized for 100,000 characters of worst-case UTF-8, so a document at the maximum must be accepted.
 	it("accepts sql at the contract's maximum and refuses one past it", async () => {
 		const atMax = await post("/query", {
 			sql: "s".repeat(QUERY_SQL_MAX_CHARS),
@@ -666,15 +593,7 @@ describe("studio sql console routes", () => {
 		expect(body.statements[0]?.sql).toBe("select 1 as n;\nselect 2 as n");
 	});
 
-	/**
-	 * Losing the client cancels the run; answering it does not.
-	 *
-	 * The listener belongs on the response: an `IncomingMessage` has already
-	 * emitted `close` by the time its body has been read, so a listener on the
-	 * request never fires and an abandoned run keeps its statement on the
-	 * server. Nothing else in this file can see that, because every other
-	 * case lets the response finish.
-	 */
+	// The cancel listener must be on the response: the request emits `close` as soon as its body is read.
 	it("cancels a run the client abandoned, and only that one", async () => {
 		const kept = await post("/query", {
 			sql: "select 1",
@@ -692,8 +611,7 @@ describe("studio sql console routes", () => {
 			{ signal: controller.signal },
 		).catch(() => undefined);
 
-		// Abort only once the run is genuinely in flight, so the cancel has
-		// something to reach.
+		// Abort only once the run is in flight, so the cancel has something to reach.
 		await reached("start run-dropped1");
 		controller.abort();
 		await reached("cancel run-dropped1");
@@ -714,9 +632,7 @@ describe("studio sql console routes", () => {
 		const expected: Array<[DatabaseErrorCode, number]> = [
 			["too_many_statements", 400],
 			["write_statement", 403],
-			// The lane's answer to a write document on a read-only connector:
-			// permission, so the console's reads keep running under
-			// `--read-only` while its writes are refused before any handshake.
+			// Permission, so reads keep running under `--read-only` while writes are refused before any handshake.
 			["read_only_connector", 403],
 			["cancelled", 499],
 		];
@@ -732,9 +648,7 @@ describe("studio sql console routes", () => {
 		}
 	});
 
-	// The refusal the confirm sheet opens on: a preview lost between the
-	// lane and the wire leaves the sheet nothing to list, and the write can
-	// never be confirmed.
+	// Without the preview the confirm sheet has nothing to list and the write can't be confirmed.
 	it("carries the preview on a confirmation_required refusal", async () => {
 		laneState.failureError = new StudioDatabaseError(
 			"confirmation_required",
@@ -754,8 +668,7 @@ describe("studio sql console routes", () => {
 		);
 	});
 
-	// The resubmission is this same route with one field more; a connector
-	// that dropped it would hand every confirm back as a fresh preview.
+	// A connector that dropped the token would turn every confirm into a fresh preview.
 	it("forwards a confirmation token to the lane untouched", async () => {
 		const token = "fedcba9876543210fedcba9876543210";
 		const response = await post("/query", {
@@ -765,12 +678,10 @@ describe("studio sql console routes", () => {
 		});
 
 		expect(response.status).toBe(200);
-		// The whole parsed request reached the lane, token included.
 		expect(laneState.seen.at(-1)?.confirmationToken).toBe(token);
 	});
 
-	// A run that died mid-document answers with what it already did, so the
-	// reader is not left to guess which statements the instance kept.
+	// The reader needs to know which statements the instance kept.
 	it("carries the partial results a dead run already applied", async () => {
 		laneState.failureError = new StudioDatabaseError(
 			"query_failed",
@@ -801,10 +712,7 @@ describe("studio sql console journal", () => {
 	}> => {
 		const root = await mkdtemp(join(tmpdir(), "studio-console-journal-"));
 		const base = createRpcJournal({ root });
-		// The abandoned-write case's line is written only once its run
-		// settles, so a bare `flush()` can race the record itself; the
-		// announcement gives that case the same wait-on-work every other
-		// case has.
+		// The abandoned-write line is written only once its run settles, so a bare `flush()` could race it.
 		const journal: RpcJournal = {
 			record: (entry) => {
 				announce("journal line");
@@ -853,8 +761,7 @@ describe("studio sql console journal", () => {
 		await served.journal.flush();
 
 		const lines = await journalLines(served.root);
-		// An answered response emits `finish` AND `close`, and both reach the
-		// hook: one run is one line.
+		// An answered response emits both `finish` and `close`; one run must still be one line.
 		expect(lines).toHaveLength(1);
 		const entry = JSON.parse(lines[0] ?? "{}");
 
@@ -866,21 +773,12 @@ describe("studio sql console journal", () => {
 			outcome: "ok",
 			status: 200,
 		});
-		// A reader learns a run happened and how it ended, and cannot
-		// reconstruct what it read.
+		// The line says a run happened and how it ended, never what it read.
 		expect(lines.join("\n")).not.toContain("ada@example.com");
 		expect(lines.join("\n")).not.toContain("select");
 	});
 
-	/**
-	 * The entry a caller cannot decline.
-	 *
-	 * `finish` fires only once an answer has been fully written, so a client
-	 * that starts a run and then drops its socket had its statement executed
-	 * against the developer's database and left nothing behind — omission at
-	 * the option of the party the journal exists to record, which is a
-	 * different thing from an audit trail that occasionally misses.
-	 */
+	// `finish` never fires for a dropped socket, so without this an abandoned run would leave no journal entry.
 	it("records a run the client abandoned, as cancelled", async () => {
 		const served = await bootJournaled();
 		const held = Promise.withResolvers<void>();
@@ -897,15 +795,13 @@ describe("studio sql console journal", () => {
 			signal: controller.signal,
 		}).catch(() => undefined);
 
-		// Drop it only once the run is genuinely in flight: an entry for a
-		// request that never reached the lane proves nothing.
+		// Drop it only once the run reached the lane; an entry for a request that never did proves nothing.
 		await reached("start run-jrnl0001");
 		controller.abort();
 		await reached("cancel run-jrnl0001");
 		held.resolve();
 		await dropped;
-		// The line is deferred until the run settles, so wait on the record
-		// itself — a bare flush could return before the entry is queued.
+		// The line is deferred until the run settles, so wait for it; a bare flush could return first.
 		await reached("journal line");
 		await served.journal.flush();
 
@@ -945,8 +841,7 @@ describe("studio sql console journal", () => {
 			outcome: "ok",
 			writeCount: 1,
 		});
-		// The count is the whole fact recorded; the statement's text stays
-		// out of the line.
+		// Only the count is recorded; the statement text stays out.
 		expect(lines.join("\n")).not.toContain("update customers");
 	});
 
@@ -965,9 +860,7 @@ describe("studio sql console journal", () => {
 
 		const lines = await journalLines(served.root);
 		expect(lines).toHaveLength(1);
-		// The exact bytes of a read run's line — same keys in the same order,
-		// optional fields absent — pinned so a new field cannot arrive
-		// silently on a reader's parse.
+		// Exact bytes, so a new field can't silently reach a reader's parse.
 		const at = JSON.parse(lines[0] ?? "{}").at;
 		expect(lines[0]).toBe(
 			`{"at":${JSON.stringify(at)},"lane":"database",` +
@@ -977,10 +870,7 @@ describe("studio sql console journal", () => {
 		);
 	});
 
-	// The write-side counterpart of the abandonment case above, on the half
-	// where the client stays connected to receive the error — the cancel
-	// button, Esc: the lane's 499 is answered, and the line says how much
-	// of the document the instance had already kept when the run died.
+	// The client stays connected for the 499 (cancel button, Esc), and the line records how much was applied.
 	it("records how much a cancelled run it answered for had already applied", async () => {
 		const served = await bootJournaled();
 		laneState.failureError = new StudioDatabaseError(
@@ -1004,9 +894,7 @@ describe("studio sql console journal", () => {
 		});
 		await served.journal.flush();
 
-		// The answer carries the partials themselves; the line carries their
-		// count — one write applied, and the read in the partials does not
-		// count.
+		// The answer carries the partials; the line counts only applied writes, not the read.
 		expect(response.status).toBe(499);
 		expect(databaseErrorSchema.parse(await response.json()).statements).toEqual(
 			PARTIALS,
@@ -1023,15 +911,7 @@ describe("studio sql console journal", () => {
 		expect(lines.join("\n")).not.toContain("update customers");
 	});
 
-	/**
-	 * The half no answer reaches: the client is gone, so the journal line
-	 * is the only record the run will ever get. `close` fires the moment
-	 * the socket dies — mid-run, before the outcome exists — and a line
-	 * latched there would read "applied nothing" even though the instance
-	 * kept the write, which on an irreversible action is the one answer an
-	 * audit trail must not guess at. The hook waits for the run to settle,
-	 * so the 499 carries what was actually applied.
-	 */
+	// `close` fires mid-run when the socket dies, so the hook waits for the run to settle before recording the applied count.
 	it("journals the applied count of a run the client abandoned mid-document", async () => {
 		const served = await bootJournaled();
 		const held = Promise.withResolvers<void>();
@@ -1058,17 +938,14 @@ describe("studio sql console journal", () => {
 			signal: controller.signal,
 		}).catch(() => undefined);
 
-		// Abandon mid-document, and release the hold only once the cancel
-		// the abandonment issued has landed — the line has to survive being
-		// latched before the run's outcome exists.
+		// Release the hold only after the cancel lands, so the line is latched before the outcome exists.
 		await reached("start run-applied002");
 		controller.abort();
 		await reached("cancel run-applied002");
 		held.resolve();
 
 		await dropped;
-		// The deferred record, not the clock: the wait ends when the line is
-		// handed to the journal, and flush settles everything behind it.
+		// Wait for the deferred record, not the clock.
 		await reached("journal line");
 		await served.journal.flush();
 
@@ -1080,7 +957,6 @@ describe("studio sql console journal", () => {
 			outcome: "error",
 			applied: 1,
 		});
-		// Counts only, still: the document's text never reaches the line.
 		expect(lines.join("\n")).not.toContain("update customers");
 	});
 });

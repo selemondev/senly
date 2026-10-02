@@ -21,26 +21,18 @@ export const eventNameSearch = z
 	.optional()
 	.catch(undefined);
 
-/**
- * The meters list keeps its whole state in the URL, so a shared link or a
- * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
- * so a hand-edited URL degrades to the first unfiltered page; the paging
- * model is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const metersSearchSchema = z
 	.object({
 		limit: pageSizeField,
 		...cursorSearchFields,
-		// The lane refuses a cursor that is not a meter id, so a hand-edited
-		// one heals to the first page instead of an invalid_query.
+		// The lane rejects a cursor that is not a meter id, so a bad one falls back to the first page.
 		starting_after: meterIdSchema.optional().catch(undefined),
 		ending_before: meterIdSchema.optional().catch(undefined),
 		active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
 		event_name: eventNameSearch,
 	})
-	// The lane refuses both cursors at once, and the pager reads a page with
-	// `ending_before` as a backward read, so a URL carrying both keeps the
-	// older page.
+	// The lane rejects both cursors together, so a URL carrying both keeps only `starting_after`.
 	.transform((search) =>
 		search.starting_after === undefined
 			? search
@@ -49,7 +41,6 @@ export const metersSearchSchema = z
 
 export type MetersSearch = z.infer<typeof metersSearchSchema>;
 
-/** The search a meters link starts from: first page, no filter. */
 export const initialMetersSearch: MetersSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
@@ -71,7 +62,7 @@ export const meterQueryFromSearch = (
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
-/** What a date input holds. The round trip catches `2026-02-30`, which engines roll into March. */
+/** Engines roll `2026-02-30` into March, so the round trip rejects it. */
 export const isCalendarDay = (text: string): boolean => {
 	if (!DAY.test(text)) return false;
 	const at = new Date(`${text}T00:00:00.000Z`);
@@ -89,7 +80,6 @@ const utcNextDay = (day: string): string => {
 
 const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
-/** The calendar month `now` falls in, in UTC, as a period's two date boxes hold it. */
 export const currentMonthUtc = (now: Date): { from: string; to: string } => {
 	const year = now.getUTCFullYear();
 	const month = now.getUTCMonth();
@@ -107,10 +97,7 @@ export type UsagePeriod =
 	| { state: "invalid"; from?: string; to?: string }
 	| { state: "ready"; query: MeterUsageQuery };
 
-/**
- * One customer's usage over whole UTC days, the To day included. The SDK's
- * window is `[start, end)`, so `end` is the day after `to`.
- */
+/** The SDK's window is `[start, end)`, so `end` is the day after `to` to include it. */
 export const usagePeriodQuery = (
 	customer: string | null,
 	from: string,
@@ -136,10 +123,7 @@ export type UsageFiguresView =
 	| { state: "loading" }
 	| { state: "shown"; usage: MeterUsage };
 
-/**
- * What the usage card shows under the period row. Figures only ever sit
- * beside the dates they were read for, so an invalid period shows none.
- */
+/** Figures only show beside the dates they were read for, so an invalid period shows none. */
 export const usageFiguresView = (
 	customer: string | null,
 	period: UsagePeriod,

@@ -20,12 +20,7 @@ import {
 /** The row's real link to its record; J/K step through the same elements. */
 const ROW_LINK = ".domain-rows__link";
 
-/**
- * A click anywhere in a row follows its primary link, unless it landed on a
- * control of its own or ends a text selection, so copying a cell's text never
- * navigates. Clicking the real `<Link>` keeps its state, and the link itself
- * already handles Cmd/Ctrl- and middle-click.
- */
+/** A row click follows its link, except on its own controls or after a text selection, so copying never navigates. */
 const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 	if (
 		event.target instanceof Element &&
@@ -56,7 +51,6 @@ export const DomainEmpty = ({
 );
 
 export type DomainListTableProps<T extends { id: string }> = {
-	/** The table's accessible name, e.g. "Customers". */
 	label: string;
 	columns: ReadonlyArray<DomainColumn<T>>;
 	rows: ReadonlyArray<T>;
@@ -67,7 +61,6 @@ export type DomainListTableProps<T extends { id: string }> = {
 	limit: number;
 	/** The `.domain-rows` element `useListHotkeys` steps through. */
 	rowsRef?: RefObject<HTMLDivElement | null>;
-	/** Shown in one full-width row when there are no rows. */
 	empty: ReactNode;
 };
 

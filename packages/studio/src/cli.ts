@@ -36,8 +36,6 @@ export const main = async (args: string[]): Promise<number> => {
 		await session.stop();
 		return 0;
 	} catch (error) {
-		// Instance/flag/port failures exit non-zero with a plain message —
-		// never a stack-trace-less hang.
 		console.error(error instanceof Error ? error.message : String(error));
 		return 1;
 	}

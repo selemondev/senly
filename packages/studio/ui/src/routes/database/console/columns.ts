@@ -1,20 +1,6 @@
 /**
- * The console's header row, and the one definition of it: the grid, the
- * column model and the json export all key on these names, so the results
- * view and all three export formats have to agree on one list.
- */
-
-/**
- * A join can return two columns called `id`; a table cannot, which is why the
- * explorer never meets this. A repeat would make one drag resize two columns
- * and one json key swallow the other. The first occurrence keeps the bare
- * name — the common case reads unchanged — and later ones are numbered from
- * two, stepping over a suffix the statement already used itself.
- *
- * A `Set` rather than a `Record<string, true>` because the names come from
- * user SQL: `select 1 as "__proto__"` is legal, and on a plain object that
- * key writes through the inherited setter, so the name would never read back
- * as taken and the function would hand out the collision it exists to stop.
+ * Numbers repeated names from `#2` so a join's duplicate columns don't share a resize or json key.
+ * A Set, not an object, because user SQL can alias a column `__proto__`.
  */
 export const uniqueColumnNames = (columns: string[]): string[] => {
 	const taken = new Set<string>();

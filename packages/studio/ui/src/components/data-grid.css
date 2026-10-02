@@ -1,15 +1,4 @@
-/*
- * Grid chrome: 32px rows, hairline borders, no zebra striping — density first,
- * like a database client rather than a report. The geometry and typography
- * match a professional SQL explorer (32px rhythm, monospace 12px/16px cells
- * tracked with `--senly-tracking-caps` like every mono value in the explorer,
- * sans 12px/500 headers); the colors come from the `--senly-color-*` token
- * layer with no literal fallbacks, so both themes are covered by the same
- * rules.
- */
-
-/* The 32px row rhythm is measured by the virtualizer, so borders must sit
-   inside the box whether or not the host app ships a global reset. */
+/* The virtualizer measures the 32px rows, so borders must sit inside the box even without a global reset. */
 .senly-grid,
 .senly-grid *,
 .senly-grid *::before,
@@ -29,12 +18,11 @@
 	font-variant-numeric: tabular-nums;
 	outline: none;
 	overscroll-behavior: contain;
-	/* Lets the empty state size itself to the visible width (`cqw`). */
+	/* Lets the empty state and busy bar size to the visible width (`cqw`). */
 	container-type: inline-size;
 }
 
-/* Inset: the grid is a scroll container, so an outer ring would be clipped
-   by whatever holds it. */
+/* Inset because an outer ring would be clipped by the scroll container's parent. */
 .senly-grid:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -46,8 +34,7 @@
 	z-index: 2;
 }
 
-/* 32px, kept in lockstep with `ROW_HEIGHT` in data-grid.tsx: the virtualizer
-   positions rows from that number, so the two must not drift. */
+/* Must match `ROW_HEIGHT` in data-grid.tsx, which the virtualizer positions rows from. */
 .senly-grid__row {
 	display: flex;
 	align-items: stretch;
@@ -60,8 +47,6 @@
 	background-color: var(--senly-color-card);
 }
 
-/* Width is measured from the widest visible row number and applied inline, so
-   a 40-row page does not pay for a six-digit gutter. */
 .senly-grid__gutter {
 	position: sticky;
 	left: 0;
@@ -71,8 +56,7 @@
 	align-items: center;
 	justify-content: flex-end;
 	padding: 0 8px;
-	/* Inherits the row's state colors, so hover and the active row read as one
-	   band across the sticky boundary. */
+	/* Inherits the row colour so hover and the active row read as one band across the sticky edge. */
 	background-color: inherit;
 	border-right: 1px solid var(--senly-color-border);
 	color: var(--senly-color-muted-foreground);
@@ -81,8 +65,7 @@
 	line-height: var(--senly-leading-sm);
 }
 
-/* Holds the header's own surface even while the row is hovered, so the sticky
-   corner never lights up with the data rows. */
+/* Keeps the header surface on hover so the sticky corner never lights up with the data rows. */
 .senly-grid__gutter--head {
 	z-index: 3;
 	background-color: var(--senly-color-card);
@@ -103,11 +86,7 @@
 	letter-spacing: var(--senly-tracking-caps);
 }
 
-/* Headers are label type, not data type: sans, one weight step up, muted.
-   The cell does not clip — its resize handle reaches into the next column —
-   so the button inside does the clipping instead. The 15px right padding
-   (inside the 1px border) is the handle's inward grab area, so the button
-   ends exactly where the handle begins. */
+/* The resize handle reaches into the next column, so the button clips instead of the cell; the 15px padding is the handle's grab area. */
 .senly-grid__cell--head {
 	position: relative;
 	padding-right: 15px;
@@ -119,8 +98,7 @@
 	letter-spacing: normal;
 }
 
-/* The cursor cell is a keyboard affordance, so its ring shows only while the
-   grid holds focus — an unfocused grid on first paint has no cursor to show. */
+/* The active-cell ring shows only while the grid has focus, so first paint shows no cursor. */
 .senly-grid:focus-within .senly-grid__cell[data-active="true"] {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -161,9 +139,7 @@
 	outline-offset: -2px;
 }
 
-/* The name ellipsises only once the type beside it is gone, so the key badges
-   and sort arrow stay visible in a column dragged narrower than its header.
-   The full type stays in the title. */
+/* The name ellipsises only after the type is gone, so key badges and the sort arrow stay visible. */
 .senly-grid__head-name {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -173,15 +149,8 @@
 	color: var(--senly-color-foreground);
 }
 
-/* The physical type rides beside the name as a lighter monospace annotation
-   (`name varchar(15)`), so the column's shape is readable without a click.
-   Lighter means the regular weight against the name's 500 and the muted
-   colour, which is already the floor for 4.5:1. */
 .senly-grid__head-type {
-	/* A zero basis keeps the type out of the shrink share: it only grows into
-	   what the name, badges and arrow leave, so it always gives way first. A
-	   weighted shrink would still take a fraction of a pixel from the name
-	   and paint its ellipsis. */
+	/* A zero basis makes the type give way first; a weighted shrink would still ellipsise the name. */
 	flex: 1 1 0;
 	max-width: max-content;
 	min-width: 0;
@@ -214,12 +183,7 @@
 	height: 12px;
 }
 
-/* A 6px bar pinned to the inside of its header cell's right border; the
-   `::before` widens the grab area to 24px, 15px back over the cell's own
-   right padding and 9px on into the next column (its 1px border and 8px left
-   padding), so it ends where the next header button starts and overlaps no
-   other control. `z-index: 1` lifts it over the next cell within the sticky
-   header's stacking context, still under the header gutter's `z-index: 3`. */
+/* The `::before` widens the grab area to 24px and stops where the next header button starts; `z-index: 1` stays under the gutter's 3. */
 .senly-grid__resizer {
 	position: absolute;
 	top: 0;
@@ -239,9 +203,7 @@
 	inset: 0 -9px;
 }
 
-/* The last column has no neighbour to reach into, and bleeding past it would
-   add horizontal scroll to a grid that exactly fills its viewport: the whole
-   24px sits inward instead, over a matching right padding. */
+/* Bleeding past the last column would add horizontal scroll, so its grab area sits inward. */
 .senly-grid__cell--head:last-child {
 	padding-right: 24px;
 }
@@ -250,8 +212,6 @@
 	inset: 0 0 0 -18px;
 }
 
-/* Only a 2px rule lights up, not the grab area, so the hint reads as a
-   column edge rather than a block of brand color. */
 .senly-grid__cell--head[data-resizing="true"] .senly-grid__resizer {
 	box-shadow: inset -2px 0 0 0 var(--senly-color-ring);
 }
@@ -262,9 +222,7 @@
 	}
 }
 
-/* Keyboard focus rings the whole 6px bar rather than lighting the 2px rule,
-   so focus reads apart from a hover and holds without a pointer. Inset
-   because the header row clips at the grid's edges. */
+/* Focus rings the whole bar so it reads apart from hover; inset because the header row clips at the edges. */
 .senly-grid__resizer:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -287,17 +245,12 @@
 	left: 0;
 }
 
-/* Rows stay mounted while a page loads: only the paint dims, so nothing in
-   the viewport moves between pages. */
+/* Rows stay mounted while a page loads, so nothing moves between pages. */
 .senly-grid[data-fetching="true"] .senly-grid__body {
 	opacity: 0.55;
 }
 
-/* Hangs off the bottom edge of the sticky header instead of taking flow
-   space (the negative margin gives its 2px back), so switching pages never
-   moves a row by the bar's height. The head is as wide as every column, so
-   the bar takes the viewport's width (`cqw`) and sticks to the left edge:
-   the sweep stays in view however far the table is scrolled sideways. */
+/* The negative margin keeps the bar out of flow so rows never shift; `cqw` and sticky keep it in view when scrolled sideways. */
 .senly-grid__busy {
 	position: sticky;
 	left: 0;
@@ -327,7 +280,7 @@
 	}
 }
 
-/* Only the movement goes: a solid full-width bar still says "loading". */
+/* A solid bar still says "loading" without the motion. */
 @media (prefers-reduced-motion: reduce) {
 	.senly-grid__busy::after {
 		animation: none;
@@ -335,10 +288,7 @@
 	}
 }
 
-/* The body is as wide as every column together, so centring in it would
-   park the sentence off screen on a wide table. It takes the viewport's
-   width instead (the grid is its own query container) and sticks to the
-   left edge, so it stays centred under whatever part of the header shows. */
+/* The body spans every column, so centring in it would hide the text on a wide table; it uses the viewport width instead. */
 .senly-grid__empty {
 	position: sticky;
 	left: 0;

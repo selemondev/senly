@@ -3,18 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * The studio fixture's seeded events must agree with their seeded deliveries.
- *
- * Studio is verified by hand against `apps/studio-fixture`, so an event whose
- * counters claim deliveries that no `webhook_deliveries` row backs reads as a
- * lane bug on the event detail page. The SDK's worker is the reference: every
- * delivery attempt bumps `delivery_count` and exactly one of
- * `successful_deliveries` / `failed_deliveries`, stamps `last_delivered_at`
- * and `last_delivery_status`, and writes the same attempt onto its delivery
- * row. This runs the real seed script against a throwaway database and reads
- * every event back through the lane.
- */
+// Studio is checked by hand against the fixture, so event counters must match their delivery rows the way the SDK worker writes them.
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,

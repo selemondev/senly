@@ -5,12 +5,7 @@ export type VisibilitySource = Pick<
 	"visibilityState" | "addEventListener" | "removeEventListener"
 >;
 
-/**
- * Calls `onTick` on each `intervalMs` boundary of the wall clock while the
- * page is visible. A hidden tab is not woken; on its return the clock ticks
- * at once, so text read against it never shows the time it was hidden at.
- * Returns the unsubscribe.
- */
+/** A hidden tab is not woken; it ticks at once on return so text never shows the time it was hidden at. Returns the unsubscribe. */
 export const watchClock = (
 	intervalMs: number,
 	onTick: (now: Date) => void,
@@ -41,7 +36,6 @@ export const watchClock = (
 	};
 };
 
-/** The current time, re-read on each `intervalMs` boundary (a minute by default). */
 export const useNow = (intervalMs = 60_000): Date => {
 	const [now, setNow] = useState(() => new Date());
 	useEffect(() => watchClock(intervalMs, setNow), [intervalMs]);
