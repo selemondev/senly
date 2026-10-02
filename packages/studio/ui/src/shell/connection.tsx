@@ -7,10 +7,7 @@ export type StudioConnection = {
 	handshake: Handshake;
 };
 
-/**
- * Only mounted once the handshake succeeded, so every page below can read the
- * connector's identity without re-handling the not-connected states.
- */
+/** Mounted only after a successful handshake, so pages never re-handle the not-connected states. */
 export const ConnectionContext = createContext<StudioConnection | null>(null);
 
 export const useConnection = (): StudioConnection => {

@@ -46,7 +46,6 @@ const route = getRouteApi("/usage-events");
 
 const COUNT = new Intl.NumberFormat();
 
-/** The metered number a reader scans for, apart from the other properties. */
 export const splitQuantity = (
 	properties: Record<string, string | number>,
 ): { quantity: number | null; rest: string } => {
@@ -150,7 +149,6 @@ const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 	},
 ];
 
-/** One value for the cell: the bag as `key=value` pairs in stored order. */
 export const formatProperties = (
 	properties: Record<string, string | number>,
 ): string => {
@@ -160,10 +158,7 @@ export const formatProperties = (
 	return pairs.length === 0 ? "—" : pairs.join(", ");
 };
 
-/**
- * The event's customer, linked. A usage event has no page of its own, so
- * this link is the row's one `domain-rows__link`.
- */
+/** A usage event has no page of its own, so this link is the row's one `domain-rows__link`. */
 export const UsageEventCustomer = ({
 	event,
 }: {
@@ -192,10 +187,8 @@ const draftOf = (bounds: DateBounds): DateDraft => ({
 });
 
 /**
- * The two date boxes hold what is typed; the URL, which updates a render
- * later, gets only a finished, ordered pair, so its echo never lands on a
- * half-typed year. The boxes take the URL's pair whenever it changes to one
- * this page did not send: Clear filters, Back, Forward, a pasted link.
+ * The URL gets only a finished, ordered pair, so its echo never lands on a half-typed year.
+ * The boxes take the URL's pair when it changes from elsewhere: Clear filters, Back, a pasted link.
  */
 const useDateDraft = (
 	url: DateBounds,
@@ -226,11 +219,7 @@ const useDateDraft = (
 	return { draft, toError: dateDraftVerdict(draft, url).toError, edit };
 };
 
-/**
- * A whole-day bound, labelled in its addon: a date box has no placeholder.
- * Its error sits under the toolbar (`errorId`), so a message never resizes or
- * shifts the controls in the row.
- */
+/** A date box has no placeholder, so the label sits in the addon; errors sit under the toolbar so the row never shifts. */
 const DateFilter = ({
 	label,
 	text,
@@ -265,10 +254,7 @@ const DateFilter = ({
 	</InputGroup>
 );
 
-/**
- * A committed `YYYY-MM-DD` bound as the filter names it. Read as local
- * midnight, not UTC, so a zone west of UTC does not print the day before.
- */
+/** Read as local midnight, not UTC, so a zone west of UTC does not print the day before. */
 const boundLabel = (day: string): string => formatListDate(`${day}T00:00:00`);
 
 export const UsageEventsListPage = (): ReactElement => {
@@ -402,8 +388,7 @@ export const UsageEventsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Record usage event — unavailable, this connector is read-only"

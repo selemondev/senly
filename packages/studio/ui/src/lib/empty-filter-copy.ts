@@ -1,8 +1,4 @@
-/**
- * One filter a list applies, as the reader would say it. `value` is already
- * the display label or customer name, never a raw enum or id; a `term` is
- * text the reader typed and is quoted back to them.
- */
+/** `value` is already a display label, never a raw enum or id; a `term` is quoted back as typed. */
 export type ListFilter = {
 	kind: "term" | "value";
 	label: string;
@@ -22,7 +18,6 @@ const LIST = new Intl.ListFormat("en-US", {
 
 const quoted = (value: string): string => `“${value}”`;
 
-/** The filtered-empty state every list shows; null when nothing filters it. */
 export const emptyFilterCopy = (
 	plural: string,
 	filters: readonly ListFilter[],

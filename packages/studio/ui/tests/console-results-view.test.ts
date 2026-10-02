@@ -67,11 +67,7 @@ describe("uniqueColumnNames, through the grid columns it feeds", () => {
 
 describe("consoleGridColumns", () => {
 	it("types only the columns the run proved, and says so with null elsewhere", () => {
-		// `null` and `"unknown"` are different facts: the console has no type
-		// for a column its values did not prove, while the explorer's
-		// `"unknown"` (routes/database/table.tsx) marks the rare column its
-		// snapshot is missing and still earns a badge. Only `null` suppresses
-		// one.
+		// `null` means the run proved no type and hides the badge; the explorer's `"unknown"` still shows one.
 		expect(consoleGridColumns(["region", "at"], [null, "timestamp"])).toEqual([
 			{
 				id: "region",
@@ -111,8 +107,7 @@ describe("sortRows", () => {
 	});
 
 	it("sorts numeric strings, the shape count(*) and int8 arrive in", () => {
-		// bigint, numeric and money cross the wire as text, and as text
-		// `100` falls between `10` and `2`.
+		// bigint, numeric and money arrive as text, where `100` sorts between `10` and `2`.
 		const counts: CellValue[][] = [["10"], ["2"], ["9"], ["100"]];
 		expect(sortRows(counts, 0, "asc").map((row) => row[0])).toEqual([
 			"2",
@@ -149,8 +144,7 @@ describe("sortRows", () => {
 	});
 
 	it("gives a numeric string and a number one partition", () => {
-		// A json column holds `1` in one row and `"2"` in the next; two
-		// partitions would sort those as `1, 3, "2"`.
+		// A json column can hold `1` in one row and `"2"` in the next; two partitions would sort `1, 3, "2"`.
 		const mixed: CellValue[][] = [[1], ["2"], [3], ["-0.5"]];
 		expect(sortRows(mixed, 0, "asc").map((row) => row[0])).toEqual([
 			"-0.5",
@@ -173,14 +167,10 @@ describe("sortRows", () => {
 	});
 
 	it("leaves text a plain decimal cannot explain in the text kind", () => {
-		// Reading `1e5` as a hundred thousand or `$4.00` as four is a guess:
-		// numeric never prints an exponent, and money's symbol and
-		// separators follow lc_monetary. `NaN` is how encodeCell spells a
-		// non-finite float8, and it has no place in a numeric order.
+		// `1e5` and `$4.00` would be guesses, and `NaN` is encodeCell's non-finite float8, so all stay text.
 		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
 		const sorted = sortRows(loose, 0, "asc").map((row) => row[0]);
-		// The three land behind every number, in the text kind, where their
-		// order is the collator's business and not this module's claim.
+		// They sort after every number, in collator order.
 		expect(sorted.slice(0, 2)).toEqual([5, "20"]);
 		expect([...sorted.slice(2)].sort()).toEqual(["$4.00", "1e5", "NaN"]);
 	});
@@ -249,8 +239,7 @@ describe("rowCountLabel", () => {
 	});
 
 	it("never prints a capped count as a plain total", () => {
-		// The cap bit; 500 is where the console stopped reading, not the size
-		// of the result, and the label may not claim otherwise.
+		// 500 is where the console stopped reading, not the result's size.
 		expect(
 			rowCountLabel(
 				statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
@@ -283,8 +272,7 @@ describe("exportScopeLabel", () => {
 		).toBe("Export 500 rows (capped)");
 	});
 
-	// The label sits one click from a bar reading "8 MiB budget"; a cap is
-	// the one cause a byte-stopped result was not stopped by.
+	// The label sits next to an "8 MiB budget" bar, so it must name the budget, not a cap.
 	it("names the budget, not a cap, for a byte-stopped result", () => {
 		expect(
 			exportScopeLabel(
@@ -322,9 +310,7 @@ describe("gridEmptyMessage", () => {
 		);
 	});
 
-	// Nothing came back because the statement was stopped, which is a
-	// different fact from a query that matched nothing — and the notice
-	// directly above the grid is where the cause is already spelled out.
+	// A stopped statement isn't an empty result, and the notice above the grid already says why.
 	it("does not call a stopped statement an empty one, whatever stopped it", () => {
 		for (const stopped of [
 			statement({
@@ -383,9 +369,7 @@ describe("truncationNotice", () => {
 		expect(notice).toContain("reorders only these 500 rows");
 	});
 
-	// The warning is about the page, not about a row count: the budget stops a
-	// statement at the bytes it spent, and naming rows here is what makes a
-	// size limit read as a row cap.
+	// The budget stops at bytes, so naming rows would make a size limit read as a row cap.
 	it("warns about a sorted page the budget stopped without counting rows", () => {
 		const notice = truncationNotice(
 			statement({ rowCount: 20, truncated: true, truncatedBy: "bytes" }),
@@ -410,10 +394,7 @@ describe("statementSummary", () => {
 	});
 
 	it("prefers the developer's own words over the punctuation around them", () => {
-		// The summary is the tab's accessible name, and the tab itself is a
-		// bare ordinal, so a label of `--` would leave a screen reader with
-		// nothing. A comment naming the statement is a better summary than
-		// its `select` is; it just has to read as words.
+		// The summary is the tab's accessible name, so a comment naming the statement beats its `select`, and `--` alone says nothing.
 		expect(statementSummary("-- rebuild the rollup\nselect 1")).toBe(
 			"rebuild the rollup",
 		);

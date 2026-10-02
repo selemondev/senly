@@ -1,8 +1,3 @@
-/**
- * JSON rendered as code rather than as a wall of one colour. The palette is
- * in `json-code.css` — no caller picks a colour, and no other file in the
- * tree defines one.
- */
 import type { ReactElement } from "react";
 
 import { tokenizeJson } from "./json-tokens";

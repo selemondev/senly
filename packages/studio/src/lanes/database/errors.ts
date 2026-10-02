@@ -1,8 +1,4 @@
-/**
- * The lane's one error type. Every failure the UI can act on carries a stable
- * {@link DatabaseErrorCode}; driver failures are translated here so a postgres
- * stack never reaches the wire.
- */
+// Driver failures are translated here so a Postgres stack never reaches the wire.
 import type {
 	DatabaseErrorCode,
 	StatementLocation,
@@ -12,21 +8,11 @@ import type {
 
 export class StudioDatabaseError extends Error {
 	readonly code: DatabaseErrorCode;
-	/**
-	 * Which statement of a console run this failure belongs to, when it belongs
-	 * to one. The wire carries it so the editor can underline the statement
-	 * instead of the whole document; a lane read never sets it.
-	 */
+	/** The console statement this failure belongs to, so the editor can underline it; lane reads leave it null. */
 	readonly statement: StatementLocation | null;
-	/**
-	 * The preview a `confirmation_required` refusal carries, and no other
-	 * code does: the statements the token it issues would run.
-	 */
+	/** Set only on `confirmation_required`: the statements the issued token would run. */
 	readonly preview: WritePreview | null;
-	/**
-	 * The results a run that died mid-document leaves behind, in document
-	 * order. Set only by a confirmed run that stopped partway.
-	 */
+	/** Results of a confirmed run that stopped partway, in document order. */
 	readonly statements?: StatementResult[];
 
 	constructor(
@@ -46,7 +32,7 @@ export class StudioDatabaseError extends Error {
 }
 
 export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
-	// The instance simply cannot serve raw reads: not the caller's mistake.
+	// The instance cannot serve raw reads, which is not the caller's mistake.
 	no_sql_access: 501,
 	unsupported_dialect: 501,
 	unknown_table: 400,
@@ -55,32 +41,23 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	timeout: 504,
 	query_failed: 400,
 	too_many_statements: 400,
-	// Conflict, not bad request: the document is exactly what the lane read,
-	// and its write is one confirmed resubmission away. The expiry-family
-	// codes share it — the answer is state, not a mistake.
+	// 409, not 400: the document is valid and needs only a confirmed resubmission.
 	confirmation_required: 409,
 	confirmation_expired: 409,
-	// The schema the token was issued against is gone; retrying against the
-	// moved one silently is the failure mode the guard exists to prevent.
+	// The token's schema is gone; silently retrying against the new one is what this guard prevents.
 	schema_drift: 409,
 	// The connector serves reads only: permission, not conflict.
 	read_only_connector: 403,
-	// Not 400: the request is well-formed and the lane understood it exactly.
-	// It is refused because the statement is not DML — a database's shape is
-	// not a console decision.
+	// 403, not 400: the request is valid, but the console refuses statements that are not DML.
 	write_statement: 403,
-	// nginx's "client closed request". The caller asked for this outcome, so it
-	// is reported rather than dressed up as a server failure.
+	// nginx's "client closed request": the caller chose this outcome, so it is not a server failure.
 	cancelled: 499,
 };
 
 /** Postgres `query_canceled` — what a blown `statement_timeout` reports. */
 const QUERY_CANCELED = "57014";
 
-/**
- * Translate a driver rejection into a lane error. A cancelled statement is the
- * lane's own timeout firing; everything else is a rejected query.
- */
+/** Maps a driver rejection to a lane error, reading SQLSTATE 57014 as the lane's timeout. */
 export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
 	if (cause instanceof StudioDatabaseError) return cause;
 
@@ -95,8 +72,7 @@ export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
 		);
 	}
 
-	// First line only: driver messages carry hints, positions and stacks after
-	// it, and none of that belongs on the wire.
+	// First line only: the rest of a driver message carries hints, positions and stacks.
 	const raw =
 		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	return new StudioDatabaseError(

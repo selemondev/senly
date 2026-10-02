@@ -21,7 +21,6 @@ export const COLLECTION_METHOD_LABELS: Record<InvoiceCollectionMethod, string> =
 		SEND_INVOICE: "Send invoice",
 	};
 
-/** What the days box holds before the reader types, shown for Send invoice. */
 const DEFAULT_DAYS_UNTIL_DUE = "30";
 
 const CUSTOMER_REQUIRED = "Choose a customer";
@@ -36,11 +35,7 @@ const LINE_TOO_LARGE =
 
 const WHOLE = /^\d+$/u;
 
-/**
- * A count of 1 or more that fits the Postgres `integer` it lands in; `null`
- * for anything else. The number box lets `1.5` through so it earns this
- * message rather than quietly becoming `15`.
- */
+/** Fits the Postgres `integer` it lands in; the box accepts `1.5` so it gets an error, not a silent `15`. */
 export const positiveWhole = (text: string): number | null => {
 	const trimmed = text.trim();
 	if (!WHOLE.test(trimmed)) return null;
@@ -80,10 +75,7 @@ export const emptyInvoiceForm = (): InvoiceFormValues => ({
 const numberOrText = (parsed: number | null, text: string): number | string =>
 	parsed ?? text.trim();
 
-/**
- * What a save could send, as comparable text: trimmed, the days a number
- * when they parse, and left out unless Send invoice uses them.
- */
+/** Feeds the dirty check, so hidden days or `030` vs `30` never count as unsaved work. */
 const invoiceTrace = (values: InvoiceEditValues): string =>
 	JSON.stringify([
 		values.collectionMethod,
@@ -95,7 +87,6 @@ const invoiceTrace = (values: InvoiceEditValues): string =>
 
 const EMPTY_INVOICE_TRACE = invoiceTrace(emptyInvoiceForm());
 
-/** Whether closing the sheet would throw work away. */
 export const invoiceCreateDirty = (values: InvoiceFormValues): boolean =>
 	values.customerId !== null || invoiceTrace(values) !== EMPTY_INVOICE_TRACE;
 
@@ -131,11 +122,7 @@ export const invoiceEditForm = (invoice: InvoiceFull): InvoiceEditValues => ({
 	description: invoice.description ?? "",
 });
 
-/**
- * Only what changed. The SDK's update refuses `SEND_INVOICE` without
- * `days_until_due`, so a switch to Send invoice carries the days with it;
- * with Charge automatically the days box is hidden and never sent.
- */
+/** The SDK rejects `SEND_INVOICE` without `days_until_due`, so switching to it sends the days too. */
 export const invoiceUpdatePatch = (
 	shown: InvoiceEditValues,
 	values: InvoiceEditValues,
@@ -168,7 +155,6 @@ export const invoiceEditDirty = (
 	values: InvoiceEditValues,
 ): boolean => invoiceTrace(values) !== invoiceTrace(shown);
 
-/** What choosing a line's price hands the sheet: the price and whose it is. */
 export type PickedPrice = { price: PriceSummary; productName: string };
 
 /** Amounts are major units as typed; counts are text until validated. */
@@ -208,10 +194,7 @@ export const lineFormFrom = (line: InvoiceLine): LineFormValues => ({
 	unitAmount: majorText(line.unitAmount),
 });
 
-/**
- * A picked price names the line after its product and bills the price's
- * unit amount; both boxes stay editable. Unlinking keeps what they hold.
- */
+/** A picked price fills the line's description and unit amount; both stay editable, and unlinking keeps them. */
 export const withPickedPrice = (
 	values: LineFormValues,
 	pick: PickedPrice | null,

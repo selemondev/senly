@@ -27,13 +27,8 @@ export type StudioGuard = {
 
 const utf8 = new TextEncoder();
 
-/**
- * Constant-time token comparison. This is the one check standing between a
- * caller and arbitrary SQL, so it must not leak how much of the token was
- * guessed through how long the compare took. `timingSafeEqual` throws on a
- * length mismatch, so lengths are checked first: the length of a fixed-width
- * per-boot token is not the secret, its bytes are.
- */
+// This check guards arbitrary SQL, so compare in constant time. Lengths go first
+// because timingSafeEqual throws on a mismatch, and the length is not the secret.
 const tokenMatches = (presented: string | null, token: string): boolean => {
 	if (presented === null) return false;
 	const offered = utf8.encode(presented);
@@ -57,8 +52,7 @@ export const createStudioGuard = (
 			};
 		}
 
-		// Origin pinning closes the Drizzle hole: a token leaked into another
-		// page's fetches still cannot pass the browser-enforced origin check.
+		// A token leaked to another page still fails, because the browser sets Origin.
 		const origin = request.headers.get("origin");
 		if (origin !== null && !allowedOrigins.includes(origin)) {
 			return { ok: false, status: 403, reason: `origin ${origin} not allowed` };

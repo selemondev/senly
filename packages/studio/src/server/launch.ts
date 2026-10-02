@@ -7,9 +7,6 @@ import { createSystemLane } from "../lanes/system";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
-// The classifier comes from the handshake module directly rather than through
-// the connector's re-export barrel: it is flag logic, and the connector is
-// only a consumer of the value it feeds.
 import { resolveEnvironment } from "./handshake";
 import type { StudioEnvironment } from "./handshake";
 import { resolveInstance, StudioInstanceError } from "./instance";
@@ -25,11 +22,7 @@ export type StudioFlags = {
 	host?: string;
 	open: boolean;
 	readOnly: boolean;
-	/**
-	 * Port of a local Vite dev server running the Studio UI from source. Set
-	 * it and the CLI prints a pairing URL for that server, so working on the
-	 * UI does not mean hand-splicing the run's token into a localhost URL.
-	 */
+	/** Port of a local Vite dev server for the Studio UI; the CLI prints a pairing URL for it. */
 	devUiPort?: number;
 };
 
@@ -69,8 +62,7 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 		} else if (arg === "--read-only") {
 			flags.readOnly = true;
 		} else if (arg === "--dev-ui") {
-			// The port is optional, so the next argument is consumed only when it
-			// is a bare number — `--dev-ui ./app.ts` must keep the instance path.
+			// Take the next argument only when it is a bare number, so `--dev-ui ./app.ts` keeps the instance path.
 			const candidate = args[index + 1];
 			if (candidate !== undefined && /^\d+$/.test(candidate)) {
 				flags.devUiPort = Number.parseInt(candidate, 10);
@@ -90,11 +82,7 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 	return flags;
 };
 
-/**
- * `--read-only` is the default outside Development, and an explicit
- * `--read-only` always wins. `"unknown"` is deliberately not Development, so
- * one typo in a deploy script cannot hand a hosted UI write access.
- */
+/** Read-only outside development or when the flag is set, so a typo in NODE_ENV never grants writes. */
 export const resolveReadOnly = (input: {
 	flag: boolean;
 	environment: StudioEnvironment | "unknown";
@@ -109,22 +97,14 @@ export type StudioSession = {
 	stop(): Promise<void>;
 };
 
-// Studio's bundled @senly/core can be a different release than the app's, so
-// the api version fallback (`$schema.schemaVersion`) reads the imported
-// instance, never studio's own copy, and `$context` is typed as studio's own
-// `ReferenceContext`: what matters is that the object structurally carries
-// what generation reads.
+// The app's @senly/core can differ from studio's, so these fields are typed structurally and read off the imported instance.
 type VersionedInstance = ResolvedInstance["instance"] & {
 	$schema?: {
 		schemaVersion?: string;
 		tables?: ReadonlyArray<{ name: string }>;
 	};
 	$context?: Promise<ReferenceContext>;
-	/**
-	 * The params-aware callable tree. Optional for the same reason the two
-	 * above are: the app's @senly/core may predate it, and an instance without
-	 * it must still get a connector whose reads all work.
-	 */
+	/** Optional because the app's @senly/core may predate it; reads must still work without it. */
 	$api?: DomainWriteCallables;
 };
 
@@ -145,10 +125,7 @@ export const launchStudio = async (input: {
 	pickPort(preferred?: number): Promise<number>;
 	openBrowser(url: string): Promise<void>;
 }): Promise<StudioSession> => {
-	// The worker/scheduler boot gate reads process.env live, so the studio
-	// sentinel must be set there too — a library caller may pass a detached
-	// env object the gate would never see. Studio processes are single-tenant,
-	// so the sentinel stays set for the process lifetime.
+	// The worker/scheduler boot gate reads process.env live, and a library caller may pass a detached env.
 	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
 		cwd: input.cwd,
@@ -160,10 +137,7 @@ export const launchStudio = async (input: {
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
-	// Resolved once, here: the handshake is what every consumer reads the
-	// value from (the shell banner, the bug report, and the connector's own
-	// mutation gate via `ctx.handshake.readOnly`), so the raw flag must not
-	// reach any of them.
+	// Resolved once from the flag and NODE_ENV, so no consumer ever sees the raw --read-only flag.
 	const environment = resolveEnvironment(input.env.NODE_ENV);
 	const readOnly = resolveReadOnly({
 		flag: input.flags.readOnly,
@@ -177,19 +151,14 @@ export const launchStudio = async (input: {
 		readOnly,
 	});
 
-	// `options.database` is the caller's original driver object, preserved
-	// verbatim by createPaymentContext — the only raw-read handle a booted
-	// instance leaves behind.
+	// `options.database` is the caller's original driver, the only raw-read handle a booted instance keeps.
 	const database = createDatabaseLane({
 		database: instance.options.database,
 		schemaIR: instance.$schema,
 		readOnly,
 	});
 
-	// The reference lane owns its own failure: an instance whose context never
-	// boots — or one predating `$context` — must still leave a running
-	// connector with a working explorer, and answer `no_reference` on the
-	// reference routes only. So the promise is handed over unawaited.
+	// Handed over unawaited so a context that never boots fails only the reference routes, with `no_reference`.
 	const reference = createReferenceLane({
 		ctxPromise:
 			instance.$context ??
@@ -201,9 +170,7 @@ export const launchStudio = async (input: {
 		options: { pinnedVersion: apiVersion },
 	});
 
-	// Same reasoning for the domain lane: it reads Senly objects through the
-	// booted context, so an instance whose context never resolves degrades to
-	// `domain_unavailable` on its own routes instead of failing the boot.
+	// Same for the domain lane: a missing context degrades its routes to `domain_unavailable`.
 	const domainLane = createDomainLane({
 		ctxPromise:
 			instance.$context ??
@@ -215,16 +182,10 @@ export const launchStudio = async (input: {
 		api: instance.$api ?? null,
 	});
 
-	// Rooted at the cwd the cli was launched from, next to the repair
-	// journal's `.senly/reports`: the record belongs to the checkout being
-	// inspected, not to the studio package.
+	// Rooted at the launch cwd because the record belongs to the inspected checkout, not the studio package.
 	const journal = createRpcJournal({ root: input.cwd });
 
-	// Same reasoning for the system lane: its events tail reads the booted
-	// context's runtime-event bus (its logs tail reads the logger's
-	// module-level stream, which needs no context), so an instance whose
-	// context never resolves still gets a connector whose every other route
-	// works — the tail degrades to `no_context` on its own route.
+	// Same for the system lane: only its events tail needs the context, and it degrades to `no_context`.
 	const system = createSystemLane({
 		ctxPromise:
 			instance.$context ??

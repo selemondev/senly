@@ -1,17 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-/**
- * The console's results surface as the reader sees it. The rules behind the
- * grid are proven in `console-results-view.test.ts`; what is proven here is
- * what a whole panel says — that a run which failed puts its reason on this
- * surface rather than leaving the idle sentence up, since the app-wide
- * mutation toast is deliberately off for a run (`meta.surface` in
- * lib/queries.ts) and this panel is the only surface it has, and that a
- * statement the lane stopped is reported by the limit that stopped it, since
- * the counter, the badge and the notice are three places one wrong cause can
- * send the reader to the wrong edit.
- */
+// A failed run must show its reason here: the mutation toast is off for runs (`meta.surface` in lib/queries.ts).
 import type {
 	StatementResult,
 	WritePreview,
@@ -37,12 +27,7 @@ const ROW_CAP_NOTICE =
 const cells = (count: number): StatementResult["rows"] =>
 	Array.from({ length: count }, (_unused, row) => [`row ${row}`]);
 
-/**
- * One statement, rendered by the panel the console page puts under the
- * editor. React escapes the apostrophe in a sentence like `the run's budget`;
- * the reader is shown the apostrophe, so it is read back as one and these
- * assertions can quote the copy as written.
- */
+/** React escapes apostrophes, so the markup is read back unescaped and the copy can be quoted as written. */
 const panel = (patch: Partial<StatementResult>): string =>
 	renderToStaticMarkup(
 		<QueryResults
@@ -71,11 +56,7 @@ const panel = (patch: Partial<StatementResult>): string =>
 		/>,
 	).replaceAll("&#x27;", "'");
 
-/**
- * The whole path a rejected run takes: what the mutation rejected with, as
- * the page maps it (`consoleRunError`), rendered by the panel that the page
- * puts under the editor.
- */
+/** Renders a rejection the way the page maps it (`consoleRunError`) under the editor. */
 const surface = (rejection: Error | null): string =>
 	renderToStaticMarkup(
 		<QueryResults
@@ -133,8 +114,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	// `post` parses the body of a 2xx after the status checks, so a connector
-	// answering 200 with a non-JSON body rejects with the parser's own error.
+	// `post` parses a 2xx body after the status checks, so a non-JSON 200 rejects with the parser's own error.
 	it("still shows an error the client did not classify", () => {
 		const markup = surface(new SyntaxError("Unexpected end of JSON input"));
 
@@ -143,9 +123,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	// The console reads `invalid_query` as being about the statement the
-	// reader typed, which only happens if the lane's error is still retyped
-	// on its way to the panel (errors.tsx `CONSOLE_COPY`).
+	// `invalid_query` reads as about the typed statement only if the lane error is still retyped (errors.tsx `CONSOLE_COPY`).
 	it("keeps the console's reading of a lane refusal", () => {
 		const markup = surface(
 			new DatabaseLaneError(
@@ -178,9 +156,7 @@ describe("QueryResults, when the lane stopped a statement short", () => {
 		expect(markup).toContain(ROW_CAP_NOTICE);
 	});
 
-	// The 8 MiB ledger stops a `bytea` page a long way inside the 500-row
-	// cap, and the edit that answers it is the one edit the row-cap copy does
-	// not name.
+	// The 8 MiB budget stops a `bytea` page well inside the row cap, and its fix is one the row-cap copy doesn't name.
 	it("sends a byte-budget truncation at the projection, not at the rows", () => {
 		const markup = panel({
 			sql: "select payload from console_blobs",
@@ -201,9 +177,7 @@ describe("QueryResults, when the lane stopped a statement short", () => {
 		expect(markup).not.toContain("a cap, not the size of the result");
 	});
 
-	// Text-format EXPLAIN arrives as a rows statement of postgres's own
-	// `QUERY PLAN` column and has no row cap of its own, so the only thing
-	// that can stop one is the budget — and what it lost are plan lines.
+	// Text EXPLAIN has no row cap, so only the budget stops it, and what's lost are plan lines.
 	it("talks about plan lines, not rows, for a stopped text plan", () => {
 		const markup = panel({
 			sql: "explain (analyze, buffers) select body from console_notes",
@@ -223,10 +197,7 @@ describe("QueryResults, when the lane stopped a statement short", () => {
 		expect(markup).not.toContain("capped at");
 	});
 
-	// `truncatedBy` is optional on the wire: a connector from another release
-	// can report the bit without the cause. Guessing one would send the
-	// reader to an edit that may not help, so the panel states the fact both
-	// causes share and prescribes nothing.
+	// `truncatedBy` is optional on the wire, so with no cause the panel prescribes no fix.
 	it("names no cause when the answer did not carry one", () => {
 		const markup = panel({
 			rows: cells(20),
@@ -240,9 +211,7 @@ describe("QueryResults, when the lane stopped a statement short", () => {
 		expect(markup).not.toContain("narrower projection");
 		expect(markup).not.toContain("There are more rows");
 	});
-	// The budget is a per-run ledger: nine blob statements spend it and the
-	// tenth comes back with nothing at all. An empty grid under that notice
-	// may not read as "your query matched nothing".
+	// The budget is per run, so a late statement can come back empty; that must not read as "matched nothing".
 	it("does not tell the reader a stopped plan came back empty", () => {
 		const markup = panel({
 			sql: "explain analyze select * from customers",
@@ -287,7 +256,6 @@ describe("QueryResults, when the statement came back whole", () => {
 	});
 });
 
-/** One write document the connector would ask to confirm, as the lane parses it. */
 const PREVIEW: WritePreview = {
 	statements: [
 		{
@@ -310,9 +278,7 @@ const PREVIEW: WritePreview = {
 const WRITE_SQL = "update customers set tier = 'gold' where id = 1";
 
 describe("the confirm sheet's statement list", () => {
-	// The portal means the sheet itself is driven in the browser, not in
-	// static markup; the list is what the reader confirms against, so it is
-	// what has to be verbatim here.
+	// The sheet is a portal, so it's checked in the browser; the list is what the reader confirms, so it's checked verbatim here.
 	it("renders each statement's kind, targets and text verbatim", () => {
 		const markup = renderToStaticMarkup(
 			<WritePreviewList statements={PREVIEW.statements} />,
@@ -322,8 +288,7 @@ describe("the confirm sheet's statement list", () => {
 		expect(markup).toContain("delete");
 		expect(markup).toContain("customers");
 		expect(markup).toContain("audit_log");
-		// The exact text, newline and apostrophe included: a confirmation of
-		// anything else would be a confirmation of nothing.
+		// The exact text matters: confirming anything else confirms nothing.
 		expect(markup).toContain("update customers\nset tier = 'gold'");
 		expect(markup).toContain("interval '30 days'");
 	});
@@ -343,8 +308,7 @@ describe("which surface owns a confirmation_required rejection", () => {
 		).toBe(PREVIEW);
 	});
 
-	// No preview, no sheet: the panel's fallback copy is the surface, and
-	// the sheet must not open over a reply it cannot show.
+	// With no preview the panel's fallback copy is the surface, so the sheet must not open.
 	it("leaves a preview-less confirmation to the panel", () => {
 		expect(
 			sheetPreview(
@@ -368,11 +332,7 @@ describe("which surface owns a confirmation_required rejection", () => {
 	});
 });
 
-/**
- * What a three-statement document had already answered when its third
- * statement died mid-run: one applied write, one answered read, document
- * order kept — exactly what the lane sends on the error body.
- */
+/** What the lane sends when the third statement dies: one applied write and one answered read, in document order. */
 const PARTIALS: StatementResult[] = [
 	{
 		index: 0,
@@ -404,9 +364,7 @@ const PARTIALS: StatementResult[] = [
 ];
 
 describe("QueryResults, when a run died mid-document", () => {
-	// The cancelled copy promises "the results and the connector's journal
-	// say how far it got"; this list is the results it means, on the only
-	// surface a run has. Without it the sentence points at nothing.
+	// The cancelled copy points at these results; without the list it points at nothing.
 	it("lists the statements that had already answered, verbatim", () => {
 		const markup = surface(
 			new DatabaseLaneError(
@@ -422,16 +380,12 @@ describe("QueryResults, when a run died mid-document", () => {
 		expect(markup).toContain(
 			"write statements that had already applied stay applied",
 		);
-		// The exact text, newline and apostrophe included: the reader
-		// recognises how far it got by the statements they typed.
+		// The reader recognises how far it got by the statements they typed.
 		expect(markup).toContain("update customers\nset tier = 'gold'");
 		expect(markup).toContain("select id from customers where tier = 'gold'");
 	});
 
-	// A write wears the kind the classifier parsed and the tables it
-	// targeted — the same badge-and-targets head the confirm sheet shows
-	// before a write runs — while a read wears the kind its own results
-	// carry and names no table.
+	// A write shows its parsed kind and targets like the confirm sheet; a read shows only its kind.
 	it("badges a write by its kind and targets, a read by its kind alone", () => {
 		const markup = surface(
 			new DatabaseLaneError("cancelled", "stopped", 499, undefined, PARTIALS),
@@ -442,9 +396,7 @@ describe("QueryResults, when a run died mid-document", () => {
 		expect(markup).toContain("customers");
 	});
 
-	// A cancel that landed before the first statement answered carries no
-	// statements, and so does every refusal that executed nothing: the
-	// copy's promise is about results, and there are none to show.
+	// A cancel before the first answer, or a refusal that ran nothing, has no statements to show.
 	it("keeps the sentence alone when nothing had answered", () => {
 		const markup = surface(
 			new DatabaseLaneError(
@@ -468,9 +420,7 @@ describe("QueryResults, when the confirm handshake named a code", () => {
 		expect(markup).toContain(
 			"The schema changed since the preview — reload the schema, then run it again.",
 		);
-		// The title fits only one of the code's two cases; the lane's own
-		// sentence is what says which — a cold lane never previewed a
-		// schema for anything to have moved.
+		// The title fits only one of the code's two cases; the lane's sentence says which.
 		expect(markup).toContain("the hash moved on");
 		expect(markup).not.toContain(IDLE);
 	});
@@ -511,11 +461,7 @@ describe("QueryResults, when the confirm handshake named a code", () => {
 });
 
 describe("the client's confirm round trip", () => {
-	/**
-	 * A connector that answers every `/query` with the same 409 preview.
-	 * `fetch` is swapped, not stubbed at the network layer, so the client's
-	 * own status handling runs exactly as it does in the app.
-	 */
+	/** Answers every `/query` with the same 409 preview; swapping `fetch` keeps the client's status handling real. */
 	const laneClient = () => {
 		const calls: string[] = [];
 		const original = globalThis.fetch;
@@ -556,16 +502,14 @@ describe("the client's confirm round trip", () => {
 			await lane.client.runQuery({ sql: WRITE_SQL, runId: "run-ask-0001" });
 			expect.unreachable();
 		} catch (error) {
-			// The client parses the reply, so the preview on the rejection
-			// is a new object: same statements, token and expiry.
+			// Parsed off the wire, so compare by value.
 			expect(sheetPreview(error as Error)).toEqual(PREVIEW);
 		} finally {
 			lane.restore();
 		}
 	});
 
-	// The confirm button's resubmission in one wire shape: the token rides
-	// the same document, byte for byte — the binding the lane checks.
+	// The token rides the same document text byte for byte, which is the binding the lane checks.
 	it("puts the token on the confirming resubmission of the same text", async () => {
 		const lane = laneClient();
 		try {
@@ -588,9 +532,7 @@ describe("the client's confirm round trip", () => {
 });
 
 describe("the client's cancelled round trip", () => {
-	// The lane sends the partial statements on the error body for every
-	// mid-document death; the client and the console's re-wrap must both
-	// keep them for the panel to show.
+	// The partial statements must survive both the client and the console's re-wrap.
 	it("keeps the statements the death carried on the rejection", async () => {
 		const original = globalThis.fetch;
 		globalThis.fetch = (async () =>

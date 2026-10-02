@@ -318,7 +318,6 @@ describe("validateDiscountCreate", () => {
 	});
 });
 
-/** A scoped fixed-amount discount, as the detail read has it. */
 const DISCOUNT: DiscountFull = {
 	id: "di_40010000-000d-4000-8000-00000000d001",
 	code: "KARIBU20",
