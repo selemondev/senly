@@ -390,17 +390,13 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 			{back}
 
 			<div className="domain-detail__heading">
-				<div className="domain-detail__head">
-					<h1
-						ref={heading}
-						className="domain-detail__title domain-detail__title--id"
-						translate="no"
-						tabIndex={-1}
-					>
-						{session.id}
+				<div className="domain-detail__title">
+					<h1 ref={heading} className="domain-detail__amount" tabIndex={-1}>
+						{formatSessionAmount(session)}
 					</h1>
 				</div>
 				<div className="domain-detail__meta">
+					<CheckoutSessionStatusBadge status={session.status} />
 					<IdChip id={session.id} label="Copy session id" />
 				</div>
 			</div>
