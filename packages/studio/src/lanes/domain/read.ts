@@ -650,8 +650,6 @@ type PriceRow = {
 /** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
-/** The `transactions` columns Total paid reads: bare uuid, minor units. */
-type TransactionAmountRow = { customer_id: string; amount: number };
 /** The `subscriptions` columns the customer snapshot reads. */
 type SubscriptionSnapshotRow = {
 	id: string;
@@ -708,12 +706,12 @@ export type DomainContext = {
 			groupBy: string;
 			where?: DomainWhere[];
 		}): Promise<Array<{ key: string | number; count: number }>>;
-		findMany(data: {
+		sumBy(data: {
 			model: "transactions";
+			groupBy: string;
+			field: string;
 			where?: DomainWhere[];
-			limit?: number;
-			sortBy?: { field: string; direction: "asc" | "desc" };
-		}): Promise<Array<Partial<TransactionAmountRow>>>;
+		}): Promise<Array<{ key: string | number; sum: number }>>;
 		findMany(data: {
 			model: "subscriptions";
 			where?: DomainWhere[];
@@ -2787,17 +2785,17 @@ const readCustomerNames = async (
 const PAID_TRANSACTION = { status: "COMPLETED", type: "PAYMENT" } as const;
 
 // The adapter caps a `findMany` without a limit at 100 rows, which would
-// silently undercount a page's payments and miss subscriptions.
+// silently miss subscriptions.
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
 type CustomerSnapshot = Pick<CustomerListRow, "subscription" | "totalPaid">;
 
 /**
  * Each listed customer's newest subscription (status and first item's
- * product) and what they have paid. Batched over the page: one transactions
- * read, and one read each for subscriptions, their items, the items' prices
- * and those prices' product names. The adapter has a grouped count but no
- * grouped sum, so Total paid is summed here from the page's rows.
+ * product) and what they have paid. Batched over the page: one grouped sum
+ * for Total paid, so its cost follows the page rather than payment history,
+ * and one read each for subscriptions, their items, the items' prices and
+ * those prices' product names.
  */
 const readCustomerSnapshots = async (
 	ctx: DomainContext,
@@ -2820,15 +2818,16 @@ const readCustomerSnapshots = async (
 		operator: "in",
 	};
 
-	const [payments, subscriptions] = await Promise.all([
-		ctx.adapter.findMany({
+	const [paid, subscriptions] = await Promise.all([
+		ctx.adapter.sumBy({
 			model: "transactions",
+			groupBy: "customer_id",
+			field: "amount",
 			where: [
 				owned,
 				{ field: "status", value: PAID_TRANSACTION.status },
 				{ field: "type", value: PAID_TRANSACTION.type },
 			],
-			limit: UNCAPPED,
 		}),
 		ctx.adapter.findMany({
 			model: "subscriptions",
@@ -2838,13 +2837,9 @@ const readCustomerSnapshots = async (
 		}),
 	]);
 
-	for (const payment of payments) {
-		if (payment.customer_id === undefined || payment.amount === undefined)
-			continue;
-		const snapshot = snapshots.get(
-			`${CUSTOMER_ID_PREFIX}${payment.customer_id}`,
-		);
-		if (snapshot !== undefined) snapshot.totalPaid.amount += payment.amount;
+	for (const { key, sum } of paid) {
+		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${key}`);
+		if (snapshot !== undefined) snapshot.totalPaid.amount = sum;
 	}
 
 	// Rows arrive newest first, so the first one per customer is its newest.
