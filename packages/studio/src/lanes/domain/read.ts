@@ -101,6 +101,7 @@ import type {
 	SubscriptionItem,
 	SubscriptionList,
 	SubscriptionListQuery,
+	SubscriptionPlan,
 	SubscriptionStatus,
 	SubscriptionSummary,
 	TransactionDetail,
@@ -1507,6 +1508,31 @@ const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
 });
 
 /**
+ * Whether a customer row matches a typed term: every whitespace-separated
+ * word must appear in the email, the phone (a leading `+` ignored, so
+ * `+254700` and `254700` find the same E.164 number), the first name or the
+ * last name. "Grace Chebet" spans two columns, which a whole-term match
+ * never finds.
+ */
+export const customerMatchesTerm = (
+	row: Pick<CustomerRow, "email" | "phone_number" | "first_name" | "last_name">,
+	term: string,
+): boolean =>
+	term
+		.toLowerCase()
+		.split(/\s+/)
+		.filter((word) => word !== "")
+		.every((word) => {
+			const phoneWord = word.startsWith("+") ? word.slice(1) : word;
+			return (
+				includesTerm(row.email, word) ||
+				includesTerm(row.phone_number, phoneWord) ||
+				includesTerm(row.first_name, word) ||
+				includesTerm(row.last_name, word)
+			);
+		});
+
+/**
  * One page of customers matching a search term. `listCustomers` filters only
  * by single-column equality, so this runs through the model-typed adapter and
  * reproduces its contract: `id` descending, {@link cursorWindow}'s cursors,
@@ -1520,17 +1546,22 @@ const searchCustomers = async (
 	query: CustomerListQuery,
 	term: string,
 ): Promise<CustomerList> => {
-	const lowered = term.toLowerCase();
-	const phoneTerm = lowered.startsWith("+") ? lowered.slice(1) : lowered;
-	const phonePattern = term.startsWith("+") ? term.slice(1) : term;
+	// The SQL narrows by one word, the longest and so the most selective: the
+	// store cannot ask "every word in some column", so
+	// {@link customerMatchesTerm} checks them all.
+	const lead = term
+		.trim()
+		.split(/\s+/)
+		.reduce((longest, word) => (word.length > longest.length ? word : longest));
+	const phonePattern = lead.startsWith("+") ? lead.slice(1) : lead;
 
 	// One clause per searched column, all OR-connected: the reader has one
 	// term and does not know (or care) which column their person lives in.
 	const or: DomainWhere[] = [
-		{ field: "email", value: caseFoldedPattern(term) },
+		{ field: "email", value: caseFoldedPattern(lead) },
 		{ field: "phone_number", value: caseFoldedPattern(phonePattern) },
-		{ field: "first_name", value: caseFoldedPattern(term) },
-		{ field: "last_name", value: caseFoldedPattern(term) },
+		{ field: "first_name", value: caseFoldedPattern(lead) },
+		{ field: "last_name", value: caseFoldedPattern(lead) },
 	].map((clause) => ({
 		...clause,
 		operator: "contains" as const,
@@ -1561,16 +1592,7 @@ const searchCustomers = async (
 		const rows = page as CustomerRow[];
 
 		for (const row of rows) {
-			// `phoneTerm` drops a leading `+`, so a reader who types `+254700`
-			// and one who types `254700` find the same E.164 number.
-			if (
-				includesTerm(row.email, lowered) ||
-				includesTerm(row.phone_number, phoneTerm) ||
-				includesTerm(row.first_name, lowered) ||
-				includesTerm(row.last_name, lowered)
-			) {
-				matched.push(row);
-			}
+			if (customerMatchesTerm(row, term)) matched.push(row);
 		}
 
 		// One row past the page is all `hasMore` needs, and a short batch means
@@ -1641,7 +1663,7 @@ export const readCustomerDetail = async (
 	}
 
 	const where = { customer_id: customer.id };
-	const [subscriptions, paymentIntents, invoices, transactions] =
+	const [subscriptions, paymentIntents, invoices, transactions, events] =
 		await Promise.all([
 			ctx.internalAdapter.listSubscriptions(
 				CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -1667,6 +1689,15 @@ export const readCustomerDetail = async (
 				undefined,
 				where,
 			),
+			ctx.internalAdapter.listEvents(
+				CUSTOMER_DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{
+					object_type: "customer",
+					object_id: customer.id,
+				},
+			),
 		]);
 
 	return {
@@ -1678,6 +1709,7 @@ export const readCustomerDetail = async (
 		paymentIntents: paymentIntents.data.map(toPaymentIntent),
 		invoices: invoices.data.map(toInvoice),
 		transactions: transactions.data.map(toCustomerTransaction),
+		events: events.data.map(toEventSummary),
 	};
 };
 
@@ -3142,10 +3174,11 @@ export type SdkSubscriptionRow = Pick<
 	| "created_at"
 > & {
 	items: Array<
-		Pick<SdkSubscriptionItem, "id" | "created_at"> & {
+		Pick<SdkSubscriptionItem, "id" | "created_at" | "quantity"> & {
 			price: Pick<
 				SdkPrice,
 				| "product_id"
+				| "type"
 				| "unit_amount"
 				| "currency"
 				| "billing_interval"
@@ -3153,6 +3186,50 @@ export type SdkSubscriptionRow = Pick<
 			>;
 		}
 	>;
+};
+
+type ItemPrice = SdkSubscriptionRow["items"][number]["price"];
+
+const sameCadence = (a: ItemPrice, b: ItemPrice): boolean =>
+	a.currency === b.currency &&
+	a.billing_interval === b.billing_interval &&
+	(a.billing_interval_count ?? 1) === (b.billing_interval_count ?? 1);
+
+/**
+ * What a subscription bills each period: every licensed item sharing the
+ * first item's currency and cadence, at its quantity. Metered items are left
+ * out, as Senly's renewal leaves them out of the subtotal; usage is invoiced
+ * on its own. A tiered price has no unit amount, so one tiered item leaves the
+ * total unknown rather than short, and so does a plan with no licensed item.
+ */
+export const planOf = (
+	items: SdkSubscriptionRow["items"],
+	productNames: ReadonlyMap<string, string>,
+): SubscriptionPlan | null => {
+	const ordered = itemsInOrder({ items });
+	const [first] = ordered;
+	if (first === undefined) return null;
+	const billed = ordered.filter(
+		(item) =>
+			item.price.type !== "METERED" && sameCadence(item.price, first.price),
+	);
+	let amount: number | null = billed.length === 0 ? null : 0;
+	for (const item of billed) {
+		amount =
+			amount === null || item.price.unit_amount === null
+				? null
+				: amount + item.price.unit_amount * item.quantity;
+	}
+	return {
+		productName: productNameOf(first.price, productNames),
+		unitAmount: first.price.unit_amount,
+		quantity: first.quantity,
+		amount,
+		itemCount: billed.length,
+		currency: first.price.currency,
+		interval: first.price.billing_interval,
+		intervalCount: first.price.billing_interval_count,
+	};
 };
 
 /**
@@ -3164,23 +3241,12 @@ export const toSubscriptionSummary = (
 	subscription: SdkSubscriptionRow,
 	customerName: string | null,
 	productNames: ReadonlyMap<string, string>,
-): SubscriptionSummary => {
-	const [first] = itemsInOrder(subscription);
-	return {
+): SubscriptionSummary => ({
 		id: subscription.id,
 		customerId: subscription.customer_id,
 		customerName,
 		status: subscription.status as SubscriptionStatus,
-		plan:
-			first === undefined
-				? null
-				: {
-						productName: productNameOf(first.price, productNames),
-						unitAmount: first.price.unit_amount,
-						currency: first.price.currency,
-						interval: first.price.billing_interval,
-						intervalCount: first.price.billing_interval_count,
-					},
+		plan: planOf(subscription.items, productNames),
 		collectionMethod: subscription.collection_method as InvoiceCollectionMethod,
 		cancelAtPeriodEnd: subscription.cancel_at_period_end,
 		canceledAt: isoOrNull(subscription.canceled_at),
@@ -3188,8 +3254,7 @@ export const toSubscriptionSummary = (
 		currentPeriodEnd: isoFromUnix(subscription.current_period_end),
 		trialEnd: isoOrNull(subscription.trial_end),
 		createdAt: isoFromUnix(subscription.created_at),
-	};
-};
+});
 
 /**
  * Product names by public id. Read from the rows rather than through
