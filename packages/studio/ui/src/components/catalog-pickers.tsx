@@ -1014,7 +1014,6 @@ export const LinePricePicker = ({
 			>
 				<ComboboxInput
 					name={name}
-					aria-label="Product whose price the line bills"
 					placeholder="Search products by name"
 					autoComplete="off"
 					spellCheck={false}
