@@ -88,12 +88,24 @@ export const DiscountStateBadge = ({
 );
 
 /** "4 / 100" against a cap, or the bare count when there is none. */
-const redemptionsLabel = (
+export const redemptionsLabel = (
 	discount: Pick<DiscountSummary, "timesRedeemed" | "maxUses">,
 ): string =>
 	discount.maxUses === null
 		? COUNT.format(discount.timesRedeemed)
 		: `${COUNT.format(discount.timesRedeemed)} / ${COUNT.format(discount.maxUses)}`;
+
+/** The date that decides whether a code works: its start while scheduled, else its expiry. */
+export const discountExpiry = (
+	discount: Pick<DiscountSummary, "state" | "startsAt" | "expiresAt">,
+): { kind: "starts" | "expires"; at: string } | null => {
+	if (discount.state === "scheduled" && discount.startsAt !== null) {
+		return { kind: "starts", at: discount.startsAt };
+	}
+	return discount.expiresAt === null
+		? null
+		: { kind: "expires", at: discount.expiresAt };
+};
 
 /** A labelled value in a card; `—` when there is none. */
 const Field = ({
