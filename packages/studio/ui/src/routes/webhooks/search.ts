@@ -2,21 +2,15 @@ import * as z from "zod";
 
 import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
-	DOMAIN_LIST_LIMIT_MAX,
+	deliveryStatusSchema,
 	webhookDeliveryIdSchema,
+	webhookEndpointIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
 	DeliveryListQueryInput,
 	WebhookEndpointListQueryInput,
 } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
-
-/**
- * The webhook-endpoints list keeps its whole state in the URL, so a shared
- * link or a reload reproduces the exact page; the paging model is
- * `lib/cursor-pager.ts`'s.
- */
-export const PAGE_SIZES = [25, 50, 100] as const;
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 /**
  * The active filter crosses the URL as a string ("true"/"false") but arrives
@@ -29,21 +23,28 @@ export const toActive = (value: unknown): boolean | undefined => {
 	return undefined;
 };
 
+/**
+ * The webhooks page keeps its whole state in the URL, so a shared link or a
+ * reload reproduces the exact page; the paging model is `lib/cursor-pager.ts`'s.
+ */
 export const webhooksSearchSchema = z.object({
-	limit: z.coerce
-		.number()
-		.int()
-		.min(1)
-		.max(DOMAIN_LIST_LIMIT_MAX)
-		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Enabled/disabled filter; an unknown value self-heals to no filter. */
+	/** Enabled/disabled filter on the endpoints view. */
 	active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
-	/**
-	 * Which webhooks view is on screen — the endpoints table or the live
-	 * delivery queue. A hand-edited or stale value self-heals to the table.
-	 */
-	view: z.enum(["endpoints", "queue"]).catch("endpoints"),
+	/** Which view is on screen. The retired `queue` view became `deliveries`. */
+	view: z
+		.preprocess(
+			(value) => (value === "queue" ? "deliveries" : value),
+			z.enum(["endpoints", "deliveries"]),
+		)
+		.catch("endpoints"),
+	/** Deliveries view: one delivery status. */
+	status: deliveryStatusSchema.optional().catch(undefined),
+	/** Deliveries view: one endpoint. */
+	endpoint: webhookEndpointIdSchema.optional().catch(undefined),
+	/** Deliveries view: "24h" keeps the last 24 hours. */
+	window: z.enum(["24h"]).optional().catch(undefined),
 });
 
 export type WebhooksSearch = z.infer<typeof webhooksSearchSchema>;
@@ -65,6 +66,38 @@ export const webhookEndpointQueryFromSearch = (
 	if (search.active !== undefined) query.active = search.active;
 	return query;
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The deliveries view's lane query. The window starts at the top of the
+ * current minute, so the query (and its cache key) holds still for a minute
+ * instead of changing on every render.
+ */
+export const deliveriesQueryFromSearch = (
+	search: WebhooksSearch,
+	now: Date,
+): DeliveryListQueryInput => {
+	const query: DeliveryListQueryInput = {
+		limit: search.limit,
+		startingAfter: search.starting_after,
+		endingBefore: search.ending_before,
+	};
+	if (search.status !== undefined) query.status = search.status;
+	if (search.endpoint !== undefined) query.endpointId = search.endpoint;
+	if (search.window === "24h") {
+		const minute = Math.floor(now.getTime() / 60_000) * 60_000;
+		query.createdAfter = new Date(minute - DAY_MS).toISOString();
+	}
+	return query;
+};
+
+/**
+ * An empty event list receives nothing: dispatch matches an endpoint by
+ * containment, and there is no wildcard event type.
+ */
+export const listeningLabel = (count: number): string =>
+	count === 0 ? "No events" : count === 1 ? "1 event" : `${count} events`;
 
 /**
  * The endpoint's own url as a reader scans it: host and path, without the

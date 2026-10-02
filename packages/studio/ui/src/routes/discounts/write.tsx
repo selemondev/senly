@@ -612,7 +612,7 @@ export const DiscountCreateSheet = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New discount</SheetTitle>
+					<SheetTitle>Create discount</SheetTitle>
 					<SheetDescription>
 						Creates a discount code on this instance.
 					</SheetDescription>

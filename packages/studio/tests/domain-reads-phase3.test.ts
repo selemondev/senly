@@ -29,6 +29,7 @@ import {
 	deliveryListQuerySchema,
 	eventListQuerySchema,
 	paymentIntentListQuerySchema,
+	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
 } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
@@ -473,6 +474,71 @@ describe.skipIf(skip !== null)(
 			expect(page.data[0]?.customerId).toBe(ownerId);
 		});
 
+		it("names each intent's customer and carries its phone", async () => {
+			const page = await readPaymentIntents(
+				ctx,
+				paymentIntentListQuerySchema.parse({}),
+			);
+			expect(page.data[0]?.customerName).toBe("Ada Lovelace");
+			expect(page.data[0]?.phoneNumber).toBe("+254700000001");
+		});
+
+		it("names each transaction's customer and carries its provider reference", async () => {
+			const page = await readTransactions(
+				ctx,
+				transactionListQuerySchema.parse({}),
+			);
+			const oldest = page.data.find((row) => row.id === `txn_${TXN[0]}`);
+			expect(oldest?.customerName).toBe("Ada Lovelace");
+			expect(oldest?.providerReference).toBe("DAR-REF-0000");
+		});
+
+		it("counts each endpoint's events and its failed deliveries in the last 24 hours", async () => {
+			const page = await readWebhookEndpoints(
+				ctx,
+				webhookEndpointListQuerySchema.parse({}),
+				at(2 * HOUR),
+			);
+			const active = page.data.find((row) => row.id === `we_${WE_ACTIVE}`);
+			const inactive = page.data.find((row) => row.id === `we_${WE_INACTIVE}`);
+			expect(active?.enabledEventCount).toBe(1);
+			expect(active?.failedDeliveries24h).toBe(1);
+			expect(inactive?.failedDeliveries24h).toBe(0);
+			const later = await readWebhookEndpoints(
+				ctx,
+				webhookEndpointListQuerySchema.parse({}),
+				at(30 * HOUR),
+			);
+			expect(
+				later.data.find((row) => row.id === `we_${WE_ACTIVE}`)
+					?.failedDeliveries24h,
+			).toBe(0);
+		});
+
+		it("cuts the deliveries list at createdAfter and ends the walk there", async () => {
+			const windowed = await readWebhookDeliveries(
+				ctx,
+				deliveryListQuerySchema.parse({
+					limit: 2,
+					createdAfter: at(90 * MINUTE + SECOND).toISOString(),
+				}),
+			);
+			expect(windowed.data.map((row) => row.id)).toEqual([
+				`whd_${WHD[2]}`,
+				`whd_${WHD[1]}`,
+			]);
+			expect(windowed.hasMore).toBe(false);
+			const narrow = await readWebhookDeliveries(
+				ctx,
+				deliveryListQuerySchema.parse({
+					limit: 1,
+					createdAfter: at(90 * MINUTE + SECOND).toISOString(),
+				}),
+			);
+			expect(narrow.data.map((row) => row.id)).toEqual([`whd_${WHD[2]}`]);
+			expect(narrow.hasMore).toBe(true);
+		});
+
 		it("walks the intent list with startingAfter into older rows and back", async () => {
 			const first = await readPaymentIntents(
 				ctx,
@@ -640,6 +706,7 @@ describe.skipIf(skip !== null)(
 			const active = await readWebhookEndpoints(
 				ctx,
 				webhookEndpointListQuerySchema.parse({ active: true }),
+				at(2 * HOUR),
 			);
 
 			expect(active.data).toHaveLength(1);
@@ -650,6 +717,7 @@ describe.skipIf(skip !== null)(
 			const all = await readWebhookEndpoints(
 				ctx,
 				webhookEndpointListQuerySchema.parse({}),
+				at(2 * HOUR),
 			);
 			expect(all.data.map((row) => row.id).sort()).toEqual([
 				`we_${WE_ACTIVE}`,

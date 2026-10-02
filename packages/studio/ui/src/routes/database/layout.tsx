@@ -28,6 +28,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type { TableMeta } from "../../../../src/lanes/database/contract";
+import {
+	TABLE_LIST_COLLAPSED_KEY,
+	usePersistedFlag,
+} from "../../lib/persisted-flag";
 import { useSchemaSnapshot } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -56,12 +60,12 @@ const DATABASE_PREFIX = "/database/";
 const MIN_SHELL_HEIGHT = 360;
 
 /**
- * Below this shell width (40rem, the app's two-column breakpoint) a 14rem
- * rail would leave the grid a sliver, so the table list leaves the grid and
- * opens as a sheet instead. It is the shell that is measured, not the
+ * Below an 880px shell (a 1024px window with the nav rail docked) a 14rem
+ * table list would leave the grid too few columns, so the list leaves the grid
+ * and opens as a sheet instead. It is the shell that is measured, not the
  * window: the app's own nav rail decides how much of the window we get.
  */
-const COMPACT_SHELL_WIDTH = 640;
+const COMPACT_SHELL_WIDTH = 880;
 
 /** Which half of the table list the sidebar shows. */
 type Scope = "all" | "senly" | "host";
@@ -185,7 +189,10 @@ export const DatabaseLayout = (): ReactElement => {
 	const [needle, setNeedle] = useState("");
 	const [scope, setScope] = useState<Scope>("all");
 	const [pickedSchema, setPickedSchema] = useState<string | null>(null);
-	const [collapsed, setCollapsed] = useState(false);
+	const [collapsed, setCollapsed] = usePersistedFlag(
+		TABLE_LIST_COLLAPSED_KEY,
+		false,
+	);
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);

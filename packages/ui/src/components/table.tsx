@@ -5,20 +5,39 @@ import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
 
-const Table = forwardRef<HTMLTableElement, ComponentPropsWithoutRef<"table">>(
-	function Table({ className, ...props }, ref) {
-		return (
-			<div data-slot="table-container" className="senly-table__container">
-				<table
-					ref={ref}
-					data-slot="table"
-					className={cn("senly-table", className)}
-					{...props}
-				/>
-			</div>
-		);
+type TableProps = ComponentPropsWithoutRef<"table"> & {
+	/** `compact`: 36px rows and a 32px header, for dense single-line lists. */
+	density?: "default" | "compact";
+	/** Pin the first column while the table scrolls sideways. */
+	stickyFirstColumn?: boolean;
+	/** Pin the last column (row actions) while the table scrolls sideways. */
+	stickyLastColumn?: boolean;
+};
+
+const Table = forwardRef<HTMLTableElement, TableProps>(function Table(
+	{
+		className,
+		density = "default",
+		stickyFirstColumn = false,
+		stickyLastColumn = false,
+		...props
 	},
-);
+	ref,
+) {
+	return (
+		<div data-slot="table-container" className="senly-table__container">
+			<table
+				ref={ref}
+				data-slot="table"
+				data-density={density === "compact" ? "compact" : undefined}
+				data-sticky-first={stickyFirstColumn ? "" : undefined}
+				data-sticky-last={stickyLastColumn ? "" : undefined}
+				className={cn("senly-table", className)}
+				{...props}
+			/>
+		</div>
+	);
+});
 
 const TableHeader = forwardRef<
 	HTMLTableSectionElement,
@@ -118,6 +137,7 @@ const TableCaption = forwardRef<
 	);
 });
 
+export type { TableProps };
 export {
 	Table,
 	TableBody,

@@ -22,11 +22,11 @@ import type {
 	PriceTier,
 } from "../../../../src/lanes/domain/contract";
 import { JsonCode } from "../../components/json-code";
+import { TimelineCard } from "../../components/related-cards";
 import {
 	formatDate,
 	formatDateTime,
 	formatMoney,
-	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { usePrice } from "../../lib/queries";
@@ -114,7 +114,7 @@ const TiersTable = ({
 			(b.upTo ?? Number.POSITIVE_INFINITY),
 	);
 	return (
-		<Table className="domain-related-table">
+		<Table className="domain-related-table" density="compact">
 			<TableHeader>
 				<TableRow>
 					<TableHead className="domain-cell--amount">From</TableHead>
@@ -467,59 +467,7 @@ export const PriceDetailPage = (): ReactElement => {
 				</div>
 			</Card>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">
-					Timeline
-					<Badge variant="secondary">{events.length}</Badge>
-				</h2>
-				{events.length === 0 ? (
-					<p className="domain-panel__empty">
-						No events reference this price yet.
-					</p>
-				) : (
-					<Table className="domain-related-table">
-						<TableHeader>
-							<TableRow>
-								<TableHead>Event</TableHead>
-								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Succeeded</TableHead>
-								<TableHead className="domain-cell--amount">Failed</TableHead>
-								<TableHead>Created</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{events.map((event) => (
-								<TableRow key={event.id}>
-									<TableCell>
-										<Link
-											to="/events/$id"
-											params={{ id: event.id }}
-											className="domain-row-link"
-											title={`Open ${event.id}`}
-										>
-											<span className="domain-row-link__id" translate="no">
-												{shortId(event.id)}
-											</span>
-										</Link>
-									</TableCell>
-									<TableCell className="domain-cell--muted">
-										{event.type}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.successfulDeliveries)}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.failedDeliveries)}
-									</TableCell>
-									<TableCell title={event.createdAt}>
-										{formatDateTime(event.createdAt)}
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				)}
-			</Card>
+			<TimelineCard events={events} record="price" />
 
 			<PriceEditSheet price={price} open={editing} onOpenChange={setEditing} />
 			<PriceArchiveDialog

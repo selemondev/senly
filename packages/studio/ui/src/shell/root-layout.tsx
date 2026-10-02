@@ -30,7 +30,13 @@ import {
 import { Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
-import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+	Link,
+	Outlet,
+	useLocation,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
 import {
 	ArrowUpRight,
 	ChevronDown,
@@ -50,6 +56,7 @@ import {
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type { Handshake } from "../lib/connector";
+import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake } from "../lib/queries";
 import { useTheme } from "../lib/theme";
 import type { Theme } from "../lib/theme";
@@ -67,7 +74,14 @@ import {
 	ConnectorLoading,
 	NotPairedState,
 } from "./connection-states";
-import { activeNavTo, NAV_GROUPS, pageTitle, routableNavItems } from "./nav";
+import { ForgetPairingDialog } from "./forget-pairing-dialog";
+import {
+	activeNavTo,
+	isUnmatched,
+	NAV_GROUPS,
+	pageTitle,
+	routableNavItems,
+} from "./nav";
 import type { NavGroup, NavIconHandle, NavItem } from "./nav";
 import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
@@ -76,7 +90,6 @@ import type { StudioSession } from "./session";
 
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
-const REFRESH_HOTKEY: RawHotkey = { key: "R", mod: true, shift: true };
 
 /**
  * Below this width the rail stops being a column beside the page and becomes
@@ -439,7 +452,14 @@ const SettingsMenu = ({
 					label="Pairing"
 					description="Drop this token and disconnect"
 					control={
-						<Button variant="outline" size="xs" onClick={onUnpair}>
+						<Button
+							variant="outline"
+							size="xs"
+							onClick={() => {
+								setOpen(false);
+								onUnpair();
+							}}
+						>
 							Forget
 						</Button>
 					}
@@ -471,6 +491,7 @@ const ConnectedShell = ({
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
+	const [confirmingUnpair, setConfirmingUnpair] = useState(false);
 	// Only sections the reader has actually clicked land here; everything
 	// else falls back to the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
@@ -482,12 +503,13 @@ const ConnectedShell = ({
 		() => window.matchMedia(COMPACT_QUERY).matches,
 		() => false,
 	);
-	const [railOpen, setRailOpen] = useState(true);
+	const [railOpen, setRailOpen] = usePersistedFlag(RAIL_OPEN_KEY, true);
 	const [drawerOpen, setDrawerOpen] = useState(false);
 	useEffect(() => {
 		if (!compact) setDrawerOpen(false);
 	}, [compact]);
 	const navigate = useNavigate();
+	const router = useRouter();
 	const location = useLocation();
 	const mainRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -497,6 +519,12 @@ const ConnectedShell = ({
 	// `dialog` when a settings row opens a dialog, which takes focus itself —
 	// handing it back to the header's trigger would pull it out of that dialog.
 	const drawerExit = useRef<"main" | "dialog" | null>(null);
+	// Where the forget confirm sends focus on close. From settings, the row
+	// that opened it is gone, so the gear (the header trigger on a phone)
+	// takes it like the other settings dialogs. From the palette, the element
+	// the palette handed focus back to: Base UI's own return would swap a
+	// focused `main` for its first tabbable, the page's search box.
+	const unpairReturn = useRef<HTMLElement | "settings" | null>(null);
 	const firstPath = useRef(true);
 
 	// A route change names the tab and, after the first load, moves focus to
@@ -504,7 +532,9 @@ const ConnectedShell = ({
 	// the control that left the old one. A route that opened its own dialog
 	// (a detail sheet) keeps the focus that dialog took.
 	useEffect(() => {
-		document.title = pageTitle(location.pathname);
+		document.title = pageTitle(location.pathname, {
+			notFound: isUnmatched(router, location.pathname),
+		});
 		if (firstPath.current) {
 			firstPath.current = false;
 			return;
@@ -515,7 +545,7 @@ const ConnectedShell = ({
 			mainRef.current?.focus({ preventScroll: true });
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [location.pathname]);
+	}, [location.pathname, router]);
 
 	// The reference is a separate app the connector hosts, so it pairs the
 	// same way the shell did: token in the fragment, which it strips on
@@ -549,7 +579,6 @@ const ConnectedShell = ({
 				id: "connector.refresh",
 				label: "Refresh connector status",
 				group: "Studio",
-				hotkey: REFRESH_HOTKEY,
 				keywords: ["reload", "handshake"],
 				run: () => {
 					void refetch();
@@ -557,10 +586,17 @@ const ConnectedShell = ({
 			},
 			{
 				id: "connector.unpair",
-				label: "Forget this pairing",
+				label: "Forget pairing…",
 				group: "Studio",
 				keywords: ["token", "re-pair", "sign out"],
-				run: onUnpair,
+				run: () => {
+					const focused = document.activeElement;
+					unpairReturn.current =
+						focused instanceof HTMLElement && focused !== document.body
+							? focused
+							: null;
+					setConfirmingUnpair(true);
+				},
 			},
 		];
 
@@ -578,7 +614,7 @@ const ConnectedShell = ({
 			});
 		}
 		return list;
-	}, [theme, onToggleTheme, onUnpair, refetch, navigate]);
+	}, [theme, onToggleTheme, refetch, navigate]);
 
 	useRegisterActions(actions);
 
@@ -706,7 +742,12 @@ const ConnectedShell = ({
 					onRefresh={() => {
 						void refetch();
 					}}
-					onUnpair={onUnpair}
+					onUnpair={() => {
+						if (compact) drawerExit.current = "dialog";
+						unpairReturn.current = "settings";
+						setDrawerOpen(false);
+						setConfirmingUnpair(true);
+					}}
 				/>
 			</SidebarFooter>
 		</>
@@ -786,6 +827,23 @@ const ConnectedShell = ({
 				handshake={handshake}
 				target={session.client.target}
 				finalFocus={compact ? triggerRef : gearRef}
+			/>
+			<ForgetPairingDialog
+				open={confirmingUnpair}
+				onOpenChange={setConfirmingUnpair}
+				onConfirm={onUnpair}
+				finalFocus={() => {
+					const target =
+						unpairReturn.current === "settings"
+							? compact
+								? triggerRef.current
+								: gearRef.current
+							: unpairReturn.current;
+					unpairReturn.current = null;
+					if (target?.isConnected !== true) return true;
+					target.focus({ preventScroll: true });
+					return false;
+				}}
 			/>
 			<CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 			<ActionHotkeys />

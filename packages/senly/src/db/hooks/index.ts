@@ -156,6 +156,20 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const sumBy = async <M extends ModelName>(
+		model: M,
+		groupBy: string,
+		field: string,
+		where?: Where[],
+	): Promise<Array<{ key: string | number; sum: number }>> => {
+		return (await getCtx()).sumBy({
+			model,
+			groupBy,
+			field,
+			where: getOptionalWhere(where),
+		});
+	};
+
 	const transaction = async <R>(
 		fn: (trx: DBTransactionAdapter) => Promise<R>,
 	): Promise<R> => {
@@ -177,6 +191,7 @@ export const getAdapterOperations = (
 		remove,
 		removeMany,
 		countBy,
+		sumBy,
 		transaction,
 	};
 };

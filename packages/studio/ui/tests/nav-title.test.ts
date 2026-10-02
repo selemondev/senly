@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { pageTitle } from "../src/shell/nav";
+import { createStudioRouter } from "../src/router";
+import { isUnmatched, pageTitle } from "../src/shell/nav";
 
 describe("pageTitle", () => {
 	it("names a list by its nav destination", () => {
@@ -41,5 +42,20 @@ describe("pageTitle", () => {
 			"mtr_400d…5d40 · Usage · Senly Studio",
 		);
 		expect(pageTitle("/usage-events")).toBe("Usage events · Senly Studio");
+	});
+});
+
+describe("isUnmatched", () => {
+	const router = createStudioRouter();
+
+	it("passes a path a route renders, list or record", () => {
+		expect(isUnmatched(router, "/customers")).toBe(false);
+		expect(isUnmatched(router, "/customers/cus_1a2b")).toBe(false);
+		expect(isUnmatched(router, "/database/customers")).toBe(false);
+	});
+
+	it("flags a path nothing matches, even under a real section", () => {
+		expect(isUnmatched(router, "/nope-route")).toBe(true);
+		expect(isUnmatched(router, "/customers/a/b")).toBe(true);
 	});
 });

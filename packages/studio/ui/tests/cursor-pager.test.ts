@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { cursorPager, showingLabel } from "../src/lib/cursor-pager";
+import {
+	cursorPager,
+	isPageSize,
+	pageSizeField,
+	showingLabel,
+} from "../src/lib/cursor-pager";
 
 const rows = (...ids: string[]): Array<{ id: string }> =>
 	ids.map((id) => ({ id }));
@@ -146,5 +151,19 @@ describe("showingLabel", () => {
 			hasMore: true,
 		});
 		expect(showingLabel(second, 37)).toBe("Showing 3–4 of 37");
+	});
+});
+
+describe("pageSizeField", () => {
+	it("keeps an offered size and heals anything else to 50", () => {
+		expect(pageSizeField.parse("100")).toBe(100);
+		expect(pageSizeField.parse(25)).toBe(25);
+		expect(pageSizeField.parse("10")).toBe(50);
+		expect(pageSizeField.parse("abc")).toBe(50);
+		expect(pageSizeField.parse(undefined)).toBe(50);
+	});
+	it("treats only the offered sizes as page sizes", () => {
+		expect(isPageSize(50)).toBe(true);
+		expect(isPageSize(200)).toBe(false);
 	});
 });
