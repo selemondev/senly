@@ -48,6 +48,23 @@ describe("deliveryColumns", () => {
 		expect(event[0]?.id).toBe("endpoint");
 		expect(event[0]?.priority).toBe(1);
 	});
+
+	it("hides Endpoint before Attempts on the all-deliveries list, so P1 and P2 fit a 1024 window", () => {
+		const priority = (id: string): number | undefined =>
+			deliveryColumns("all").find((c) => c.id === id)?.priority;
+		expect(priority("endpoint")).toBe(3);
+		expect(priority("attempts")).toBe(2);
+	});
+
+	it("keeps three columns at P1 in every scope, so a narrow card fits", () => {
+		const p1 = (scope: "all" | "endpoint" | "event"): string[] =>
+			deliveryColumns(scope)
+				.filter((c) => c.priority === 1)
+				.map((c) => c.id);
+		expect(p1("all")).toEqual(["event", "status", "code"]);
+		expect(p1("endpoint")).toEqual(["event", "status", "code"]);
+		expect(p1("event")).toEqual(["endpoint", "status", "code"]);
+	});
 });
 
 describe("responseCodeTone", () => {

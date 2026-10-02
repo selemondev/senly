@@ -100,7 +100,8 @@ export const deliveryColumns = (
 					id: "endpoint",
 					header: "Endpoint",
 					kind: "text",
-					priority: 2,
+					// The widest column; at P2 the deliveries list scrolled sideways at 1024.
+					priority: 3,
 					title: (delivery) => delivery.url,
 					cell: (delivery) => (
 						<Link
@@ -152,7 +153,8 @@ export const deliveryColumns = (
 			id: "when",
 			header: "Next retry / Delivered",
 			kind: "datetime",
-			priority: 1,
+			// P2 so the narrowest cards hold their three P1 columns without scrolling.
+			priority: 2,
 			cell: (delivery) => {
 				const when = deliveryWhen(delivery);
 				if (when === null) return muted();
