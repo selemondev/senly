@@ -13,10 +13,7 @@ import {
 } from "@/core/ledger/postings";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-// A minimal adapter that records every `create` call and echoes the row back.
-// `postLedgerGroup` resolves the current adapter via AsyncLocalStorage and,
-// outside a transaction, falls back to the one passed in — so this fake sees
-// exactly the rows the writer would insert.
+// Outside a transaction postLedgerGroup falls back to the adapter passed in, so this fake sees every row it inserts.
 const createRecordingAdapter = () => {
 	const rows: Array<Record<string, unknown>> = [];
 	const adapter = {
@@ -70,7 +67,6 @@ describe("postLedgerGroup validation", () => {
 			}),
 		).rejects.toBeInstanceOf(LedgerGroupUnbalancedError);
 
-		// Nothing written when validation fails.
 		expect(rows).toHaveLength(0);
 	});
 

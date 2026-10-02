@@ -1,9 +1,3 @@
-/**
- * A "success" STK callback whose reported amount does not match the request must
- * NOT settle: drives the real `handlePaymentCallbackDurable` on real Postgres and
- * asserts no terminal status, ledger post or provider-event record.
- */
-
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 
@@ -30,8 +24,7 @@ describe(
 		let database: TestDatabase;
 		const warnings: string[] = [];
 
-		// Minimal context: the rejection path only reads the payment intent and logs a warning
-		// before returning, so a capturing logger is all it needs.
+		// The rejection path only reads the intent and logs a warning, so a capturing logger is enough.
 		const context = {
 			logger: {
 				warn: (message: string) => warnings.push(message),

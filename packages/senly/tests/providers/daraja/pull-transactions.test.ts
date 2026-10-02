@@ -66,8 +66,7 @@ describe("parsePullTransactionsResponse", () => {
 			],
 		});
 		expect(parsed.transactions.map((t) => t.transaction_id)).toEqual(["GOOD"]);
-		// total_returned counts the RAW rows (2), not the surviving one — this is what
-		// pagination keys off so a dropped row never ends the sweep early.
+		// total_returned counts raw rows; pagination keys off it so a dropped row never ends the sweep early.
 		expect(parsed.total_returned).toBe(2);
 	});
 

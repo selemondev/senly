@@ -306,9 +306,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				// One-in-flight backstop: the partial unique
-				// `refunds_in_flight_idx` rejects a second PENDING/PROCESSING refund
-				// for the same payment intent.
+				// `refunds_in_flight_idx` allows one PENDING/PROCESSING refund per payment intent.
 				if (
 					isUniqueConstraintViolation(error) &&
 					error instanceof Error &&
@@ -333,10 +331,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					error instanceof Error &&
 					error.message.includes("refunds_idempotency_key_idx")
 				) {
-					// The idempotency scope is per-payment-intent
-					// (`refund.create:${payment_intent_id}`) but the
-					// `refunds.idempotency_key` column unique is global. Only return the
-					// raced refund when it belongs to this request's payment intent.
+					// The idempotency scope is per payment intent but the column unique is global,
+					// so only a refund on this payment intent is returned.
 					const existing =
 						await ctx.context.internalAdapter.findRefundByIdempotencyKey(
 							idempotencyKey,
@@ -430,8 +426,6 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			}
 
 			const previousStatus = existing.status;
-			// PENDING → PROCESS, FAILED → RETRY. transitionRefund validates the guard
-			// and raises the appropriate machine error otherwise.
 			const event =
 				existing.status === RefundStatus.FAILED
 					? ({ type: "RETRY" } as const)

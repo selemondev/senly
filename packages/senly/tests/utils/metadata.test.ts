@@ -19,7 +19,6 @@ describe("metadataSchema", () => {
 
 		const parsed = metadataSchema.parse(input);
 
-		// Types survive the round-trip — nothing is stringified.
 		expect(parsed.tags).toEqual(["beta", "vip"]);
 		expect(Array.isArray(parsed.tags)).toBe(true);
 		expect(parsed.priority).toBe(5);

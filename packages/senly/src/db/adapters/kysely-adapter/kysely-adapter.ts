@@ -24,16 +24,11 @@ import type {
 } from "kysely";
 
 interface KyselyAdapterConfig {
-	/**
-	 * Whether to execute multiple operations in a transaction.
-	 * @default true
-	 */
+	/** Whether to run multiple operations in a transaction. @default true */
 	transaction?: boolean | undefined;
 }
 
-// Dynamic-schema boundary: Senly resolves models at runtime and ships no generated
-// Kysely DB type, so `any` is quarantined in these aliases (and `DynamicKyselyDatabase`)
-// and result rows are narrowed back to model types via `asModel`.
+// Models resolve at runtime with no generated Kysely type, so `any` stays in these aliases and rows are narrowed by `asModel`.
 type AnyExpressionBuilder = ExpressionBuilder<any, any>;
 type AnySelectBuilder = SelectQueryBuilder<any, any, any>;
 type AnyUpdateBuilder = UpdateQueryBuilder<any, any, any, any>;
@@ -87,10 +82,7 @@ const buildExpression = (
 
 type FieldNameResolver = (opts: { model: string; field: string }) => string;
 
-/**
- * Must be called immediately after db.selectFrom(model), before .select(), .limit(),
- * .orderBy() etc., to keep the builder type consistent and avoid Kysely's union type error.
- */
+// Call right after `selectFrom(model)`, before `.select()` or `.limit()`, or Kysely's builder type becomes a failing union.
 const applyWhereToSelect = (
 	query: AnySelectBuilder,
 	model: string,
@@ -224,7 +216,7 @@ const bigintToNumber = (val: bigint): number => {
 		: Number(val);
 };
 
-// The deliberate dynamic-schema boundary; see the note on the `Any*Builder` aliases.
+// The deliberate dynamic-schema boundary; see the `Any*Builder` aliases.
 type DynamicKyselyDatabase = Kysely<any>;
 
 export const kyselyAdapter = (
@@ -239,8 +231,7 @@ export const kyselyAdapter = (
 		return ({ schema }): CustomAdapter => {
 			const getFieldName = initGetFieldName({ schema });
 
-			// STRUCTURAL: the one place a row from `Kysely<any>` is asserted to the caller's
-			// model type; `T` is inferred from each method's declared return type.
+			// STRUCTURAL: the one place a `Kysely<any>` row is asserted to the caller's model type.
 			const asModel = <T>(value: unknown): T => value as T;
 
 			return {
@@ -284,8 +275,7 @@ export const kyselyAdapter = (
 						const sortColumn = getFieldName({ model, field: sortBy.field });
 						const idColumn = getFieldName({ model, field: "id" });
 						query = query.orderBy(sortColumn, sortBy.direction);
-						// Rows that tie on the sort field come back in `id` order, in the
-						// same direction, so every page of a sorted list is deterministic.
+						// Ties on the sort field fall back to `id`, so every sorted page is deterministic.
 						if (sortColumn !== idColumn) {
 							query = query.orderBy(idColumn, sortBy.direction);
 						}
@@ -303,8 +293,7 @@ export const kyselyAdapter = (
 
 				async update({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Widen the table to `string`: a union `model` makes Kysely resolve
-						// `.set()` against every table at once and hit TS2589.
+						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),
@@ -318,8 +307,7 @@ export const kyselyAdapter = (
 
 				async updateMany({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Widen the table to `string`: a union `model` makes Kysely resolve
-						// `.set()` against every table at once and hit TS2589.
+						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),

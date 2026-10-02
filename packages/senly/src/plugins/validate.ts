@@ -42,10 +42,7 @@ const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-// Table IR carries the physical name as `name`; older fixtures used
-// `modelName`. Reading both keeps the diagnostic honest against real
-// TableBuilder/TableIR values, where falling back to the map key would
-// compare a property name against physical table names and silently pass.
+// Prefer the physical `name`; falling back to the map key would compare a property name and silently pass.
 const getSchemaTableName = (key: string, value: unknown) => {
 	if (!isPlainObject(value)) return key;
 	if (typeof value["name"] === "string") return value["name"];
@@ -53,11 +50,7 @@ const getSchemaTableName = (key: string, value: unknown) => {
 	return key;
 };
 
-/**
- * Whole-graph validation. Unlike a first-failure loop, every problem across
- * the plugin set is collected and reported in one error, so a broken setup
- * is fixed in one pass instead of error-by-error.
- */
+/** Collects every problem across the plugin set into one error, so a broken setup is fixed in one pass. */
 export const validatePluginGraph = (
 	graph: SenlyPluginGraph,
 	coreTableNames: ReadonlySet<string>,

@@ -1,7 +1,4 @@
-/**
- * Version manifest: 2026-08-27, the base release. Every table is declared
- * under `added`, and this pin compiles under current portability rules.
- */
+// The base release declares every table under `added`.
 import { defineTableVersionManifest } from "../../versioning.js";
 
 export default defineTableVersionManifest({

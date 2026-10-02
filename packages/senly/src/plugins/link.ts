@@ -185,10 +185,7 @@ const applyPluginMiddlewares = (
 	return wrapped;
 };
 
-// STRUCTURAL: the decode boundary for plugin-declared payloads. The schema
-// arrives from a plugin's own event or job declaration, so the value it yields
-// is typed by that plugin's `SenlyPayloadSchema` output and the host has no
-// domain type of its own to name for the result.
+// STRUCTURAL: the schema comes from the plugin's own declaration, so the host has no domain type for the result.
 const parseWithPayloadSchema = async (
 	schema: SenlyPayloadSchema,
 	value: unknown,
@@ -280,8 +277,7 @@ export type ResolvedSenlyPlugin = {
 	/** Populated by the run phase once the worker has been started. */
 	jobWorker?: Worker | undefined;
 	plugin: SenlyAnyPlugin;
-	// The per-plugin context, retained so post-commit lifecycle hooks (e.g.
-	// onBenefitGranted) can be dispatched to the plugin after initialization.
+	// Kept so post-commit lifecycle hooks (e.g. onBenefitGranted) can reach the plugin after init.
 	pluginContext: SenlyPluginContext;
 };
 
@@ -454,10 +450,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 	};
 };
 
-/**
- * Link phase: build per-plugin contexts, evaluate contribution factories,
- * collision-check endpoints and fill frozen registries. No plugin `init` runs here.
- */
+/** Builds plugin contexts and registries and checks endpoint collisions; no plugin `init` runs here. */
 export const linkPlugins = <Options extends SenlyOptions>(
 	ctx: PaymentContext<Options>,
 	graph: SenlyPluginGraph,
@@ -488,7 +481,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 		};
 	});
 
-	// Whole-set endpoint collision check before anything registers.
+	// Check the whole set for endpoint collisions before anything registers.
 	const signatures = new Map(coreEndpointSignatures);
 	const diagnostics: string[] = [];
 
@@ -555,9 +548,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 				jobQueue = new Queue(queueName, { connection });
 				entry.setJobQueue(jobQueue);
 
-				// The worker is only STARTED by the run phase, after every plugin's
-				// `init` has completed — otherwise jobs persisted from a previous
-				// run could execute against a not-yet-initialized plugin.
+				// Started only by the run phase, so persisted jobs never run against an uninitialized plugin.
 				startJobWorker = () => {
 					const worker = new Worker(
 						queueName,

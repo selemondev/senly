@@ -76,10 +76,7 @@ describe("paymentCapturedPosting", () => {
 	});
 
 	it("books a whole-shilling over-collection as a customer credit (settlement difference)", () => {
-		// Intent amount 1050 minor units (10.50 KES) is collected at the ceil'd
-		// shilling (1100), so 50 minor units are received in excess. The MPESA_CLEARING
-		// debit must equal the cash that actually moved (1100), and the extra 50 is a
-		// customer credit — never dropped, never revenue.
+		// 1050 is collected at the ceil'd shilling (1100): clearing debits the cash that moved and the extra 50 is customer credit.
 		const group = paymentCapturedPosting({
 			amount: 1050,
 			tax: 0,

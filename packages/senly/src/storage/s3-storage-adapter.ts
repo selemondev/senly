@@ -15,39 +15,25 @@ import type {
 const DEFAULT_EXPIRES_SECONDS = 300;
 
 export interface S3StorageConfig {
-	/** Bucket that holds benefit files. */
 	bucket: string;
-	/** AWS region (or the region your S3-compatible provider expects). */
+	/** The region your S3-compatible provider expects. */
 	region: string;
-	/**
-	 * Custom endpoint for S3-compatible providers — Cloudflare R2, MinIO,
-	 * Backblaze B2, etc. Omit for AWS S3 itself.
-	 */
+	/** For S3-compatible providers such as R2, MinIO or B2; omit for AWS S3. */
 	endpoint?: string;
-	/**
-	 * Force path-style addressing (`endpoint/bucket/key` rather than
-	 * `bucket.endpoint/key`). Required by MinIO and some self-hosted gateways.
-	 */
+	/** Required by MinIO and some self-hosted gateways. */
 	forcePathStyle?: boolean;
-	/**
-	 * Static credentials. Optional — omit to let the AWS SDK resolve credentials
-	 * from the ambient provider chain (env, IAM role, profile).
-	 */
+	/** Omit to let the AWS SDK resolve credentials from the ambient provider chain. */
 	credentials?: {
 		accessKeyId: string;
 		secretAccessKey: string;
 		sessionToken?: string;
 	};
-	/** Optional key prefix, e.g. "benefits/" — namespaces objects in a shared bucket. */
+	/** Namespaces objects in a shared bucket, e.g. "benefits/". */
 	keyPrefix?: string;
-	/** Injectable client for tests; defaults to a real S3Client from the config. */
 	client?: S3Client;
 }
 
-/**
- * S3-compatible StorageAdapter (AWS S3, Cloudflare R2, MinIO, Backblaze B2). Downloads
- * are short-lived presigned GET URLs, so files stream straight from the bucket.
- */
+/** Downloads are short-lived presigned GET URLs, so files stream straight from the bucket. */
 export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 	if (!config.bucket) {
 		throw new Error("s3StorageAdapter: `bucket` is required");
@@ -84,7 +70,7 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 			const command = new GetObjectCommand({
 				Bucket: config.bucket,
 				Key: fullKey(key),
-				// Force a friendly download filename rather than the opaque key.
+				// A friendly download filename instead of the opaque key.
 				ResponseContentDisposition: options?.downloadFilename
 					? `attachment; filename="${options.downloadFilename.replace(/"/g, "")}"`
 					: undefined,

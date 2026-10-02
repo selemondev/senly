@@ -1,15 +1,6 @@
-/**
- * Credentials come from the factory options, never process env, so one Senly
- * instance can host several isolated GitHub apps.
- */
+// Credentials come from the factory options, never process env, so one instance can host several GitHub apps.
 
-/**
- * Minimal `fetch` contract the GitHub client depends on, injectable for tests.
- *
- * STRUCTURAL: `json()` is the still-undecoded HTTP body; every GitHub route
- * returns a different shape, so the client parses each body at its own
- * boundary instead of this contract claiming a type it cannot know.
- */
+/** Minimal `fetch` the client needs. STRUCTURAL: each GitHub route returns a different shape, so `json()` stays undecoded. */
 export type GithubFetch = (
 	url: string,
 	init?: {
@@ -29,18 +20,11 @@ export type CreateGithubClientConfig = {
 	apiBase?: string;
 	/** Injected fetch; defaults to the platform `fetch`. */
 	fetchImpl?: GithubFetch;
-	/**
-	 * `User-Agent` sent on EVERY GitHub request — GitHub rejects requests without
-	 * one. Defaults to a Senly identifier; override to name the merchant app.
-	 */
+	/** Sent on every request because GitHub rejects requests without one; defaults to a Senly identifier. */
 	userAgent?: string;
 };
 
-/**
- * OAuth token grant returned by `POST /login/oauth/access_token`. GitHub OAuth
- * apps do NOT issue a refresh token by default, so there is no `refresh_token`
- * or `expires_in` here — the access token is long-lived.
- */
+/** OAuth grant from `POST /login/oauth/access_token`; OAuth apps issue no refresh token, so the access token is long-lived. */
 export type GithubTokenResponse = {
 	access_token: string;
 	scope: string;
@@ -53,10 +37,6 @@ export type GithubUser = {
 	login: string;
 };
 
-/**
- * Result of a collaborator add — distinguishes a freshly-sent invitation from a
- * user who is already a collaborator.
- */
 export type AddCollaboratorResult = {
 	/** true when GitHub returned 201 (invitation created), false on 204 (already a collaborator). */
 	invited: boolean;
@@ -90,11 +70,7 @@ export type GithubPluginOptions = {
 	clientId: string;
 	/** OAuth2 client secret. Used only server-side, never logged. */
 	clientSecret: string;
-	/**
-	 * The MERCHANT's GitHub token (PAT or App installation token) with repo-admin
-	 * rights on the target repository, used to invite collaborators. This is
-	 * config, never DB-persisted, and never logged.
-	 */
+	/** The merchant's GitHub token (PAT or installation token) with repo-admin rights, used to invite collaborators. Never stored or logged. */
 	token: string;
 	/** Injected HTTP client for tests; defaults to `createGithubClient()`. */
 	client?: GithubClient;

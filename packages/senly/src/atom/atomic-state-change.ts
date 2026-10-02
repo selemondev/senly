@@ -13,13 +13,7 @@ type AtomicChangeInput<TResult, TPostCommit> = {
 	}) => Promise<TPostCommit>;
 };
 
-/**
- * Applies a state change and its domain event inside a single DB transaction.
- * The persistence write, the event row, and `afterEvent` all run INSIDE the
- * transaction and commit or roll back together — `afterEvent` is for writes
- * that must be atomic with the change (audit logs, idempotency completion),
- * not for network side effects. Use `runPostCommitEffects` for those.
- */
+/** Commits the change, its event and `afterEvent` in one transaction; network side effects belong in `runPostCommitEffects`. */
 export const atomicStateChange = async <TResult, TAfterEvent = void>(
 	adapter: DBAdapter<SenlyOptions>,
 	internalAdapter: InternalAdapter,

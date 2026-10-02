@@ -5,9 +5,7 @@ import type { AdapterFactoryConfig } from "../adapter-factory.interface";
 import type { CustomAdapter, DBAdapterSchemaCreation } from "../db.interface";
 
 export type Where = {
-	/**
-	 * @default eq
-	 */
+	/** @default eq */
 	operator?:
 		| (
 				| "eq"
@@ -26,9 +24,7 @@ export type Where = {
 		| undefined;
 	value: string | number | boolean | string[] | number[] | Date | null;
 	field: string;
-	/**
-	 * @default AND
-	 */
+	/** @default AND */
 	connector?: ("AND" | "OR") | undefined;
 };
 
@@ -42,7 +38,6 @@ export type DBTransactionAdapter<Options extends SenlyOptions = SenlyOptions> =
 export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 	id: string;
 
-	/** @param file - file path if provided by the user */
 	createSchema?:
 		| ((options: Options, file?: string) => Promise<DBAdapterSchemaCreation>)
 		| undefined;

@@ -1,7 +1,3 @@
-/**
- * Transaction (provider-movement) methods of the internal adapter.
- */
-
 import type { AdapterOperations } from "@/core/db/hooks";
 import type { TransactionResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";

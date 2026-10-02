@@ -1,23 +1,13 @@
 import type { SenlyOptions } from "@/core/types/init";
 
-/**
- * Integer tax allocation: revenue/tax splits and proportional refund un-booking
- * must be exact non-negative integers summing to the whole, which largest-remainder
- * allocation guarantees.
- */
+// Splits must be exact non-negative integers summing to the whole, which largest-remainder allocation guarantees.
 
 export type VatBasis = "cash" | "accrual";
 
-/** The configured VAT recognition basis; cash basis by default. */
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
 
-/**
- * Split `total` across the given integer `weights` so the parts are
- * non-negative integers summing EXACTLY to `total`. Each part gets its floored
- * proportional quota; the leftover units go to the largest fractional
- * remainders, ties broken by earlier index (deterministic).
- */
+/** Parts sum exactly to `total`; leftover units go to the largest remainders, ties to the earlier index. */
 export const largestRemainderSplit = (
 	total: number,
 	weights: readonly number[],
@@ -46,11 +36,7 @@ export const largestRemainderSplit = (
 	return result;
 };
 
-/**
- * VAT portion of a captured gross amount for the VAT_PAYABLE leg: the invoice's
- * exact `tax` on full payment (the sub-shilling rail residual stays in REVENUE),
- * a proportional slice only for a genuine partial payment.
- */
+/** On full payment this is the invoice's exact `tax`, so the sub-shilling residual stays in REVENUE. */
 export const captureTaxPortion = ({
 	gross,
 	invoiceTotal,
@@ -64,8 +50,7 @@ export const captureTaxPortion = ({
 		return 0;
 	}
 	if (invoiceTax > invoiceTotal) {
-		// A malformed invoice (tax exceeds total) would feed a negative weight into
-		// the allocator and silently mis-book. Fail loud and clear at the source.
+		// Tax above total would feed the allocator a negative weight and mis-book silently.
 		throw new Error(
 			`Invoice tax (${invoiceTax}) exceeds invoice total (${invoiceTotal}).`,
 		);
@@ -79,13 +64,7 @@ export const captureTaxPortion = ({
 	])[1]!;
 };
 
-/**
- * The VAT portion to un-book for one refund of `refundAmount`, given the
- * original capture's posted split and what prior refunds already un-booked.
- * Proportional per refund, capped at the remaining un-booked VAT, and forced
- * to drain the remainder exactly on the final refund so cumulative refunds
- * never leave phantom VAT_PAYABLE from per-refund rounding.
- */
+/** The final refund drains the remaining VAT exactly, so rounding never leaves phantom VAT_PAYABLE. */
 export const refundTaxPortion = ({
 	refundAmount,
 	capturedGross,
@@ -104,10 +83,7 @@ export const refundTaxPortion = ({
 	if (remainingTax <= 0 || capturedTax <= 0 || refundAmount <= 0) {
 		return 0;
 	}
-	// Final (or over-) refund settles the last of the captured gross: drain the
-	// exact remaining VAT so the sum of refund VAT legs equals capturedTax. This
-	// is provably <= refundAmount because the lower bound below keeps
-	// remainingTax <= remainingGross after every prior refund.
+	// The lower bound below keeps remainingTax <= remainingGross, so this never exceeds refundAmount.
 	if (refundAmount >= remainingGross) {
 		return remainingTax;
 	}
@@ -115,11 +91,7 @@ export const refundTaxPortion = ({
 		capturedGross - capturedTax,
 		capturedTax,
 	])[1]!;
-	// Never leave more un-booked VAT than the gross that will remain after this
-	// refund — otherwise a later, smaller refund would owe more tax than its own
-	// gross and fail assertTaxWithinGross. Draining at least this much preserves
-	// the remainingTax <= remainingGross invariant (base case: capturedTax <=
-	// capturedGross, enforced at capture), so the final refund never over-drains.
+	// Keeps remainingTax <= remainingGross, or a later smaller refund would owe more tax than its gross.
 	const minToPreserveInvariant = remainingTax - (remainingGross - refundAmount);
 	const lowerBound = Math.max(0, minToPreserveInvariant);
 	const upperBound = Math.min(refundAmount, remainingTax);

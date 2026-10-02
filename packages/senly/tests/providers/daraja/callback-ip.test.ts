@@ -3,11 +3,7 @@ import { describe, expect, it } from "vitest";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
-/**
- * Daraja callbacks are unsigned, so the Safaricom gateway IP allowlist is the primary
- * authenticity control. The STK and C2B callback routes both enforce it through these
- * two shared functions, rejecting with DARAJA_CALLBACK_SOURCE_IP_MISSING / _FORBIDDEN.
- */
+// Daraja callbacks are unsigned, so the Safaricom gateway IP allowlist is the main authenticity check.
 
 const OFFICIAL_GATEWAY_IPS = [
 	"196.201.214.200",
@@ -40,8 +36,6 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 	});
 
 	it("the STK route guard passes an allowlisted caller and blocks a forged one", () => {
-		// Reproduces the route's resolve-then-check: a request from an allowlisted
-		// IP is accepted, a forged one is rejected exactly as the route 403s.
 		const settle = (sourceIp: string) => {
 			const ip = getTrustedRequestIp(
 				new Headers({ "x-senly-client-ip": sourceIp }),
@@ -58,8 +52,7 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 	});
 
 	it("resists x-forwarded-for spoofing by trusting only the rightmost hop", () => {
-		// A client prepends a spoofed allowlisted IP; the real edge-proxy peer is
-		// the rightmost entry and must win, so the spoof is not honored.
+		// The rightmost entry is the real proxy peer, so a prepended spoofed IP is ignored.
 		const ip = getTrustedRequestIp(
 			new Headers({ "x-forwarded-for": "196.201.214.200, 203.0.113.7" }),
 			{ trustedIpHeaders: ["x-forwarded-for"] },

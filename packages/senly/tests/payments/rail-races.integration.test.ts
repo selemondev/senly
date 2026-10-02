@@ -1,10 +1,4 @@
-/**
- * Rail-race integration tests on real PostgreSQL: the worker's settlement sequence
- * (provider-event insert -> status CAS -> ledger post -> invoice CAS) runs under
- * real concurrency, asserting the durable outcome and invariants I1–I3. A duplicate
- * rail event either loses the CAS or trips the unique index; no money moves twice.
- * Skips when Docker is unavailable.
- */
+// A duplicate rail event must either lose the status CAS or trip the unique index, so no money moves twice.
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -46,16 +40,13 @@ import {
 
 const skip = integrationUnavailableReason();
 
-// The concurrent tests guard AsyncLocalStorage isolation: without it, concurrent
-// `runWithTransaction` flows cross transaction contexts, orphaning a connection
-// `idle in transaction` and breaking settlement atomicity.
+// Without AsyncLocalStorage isolation, concurrent runWithTransaction flows cross transaction contexts and break atomicity.
 const AWAITING_ALS_FIX = false;
 const concurrencyBlocked = AWAITING_ALS_FIX
 	? "blocked on the ALS-polyfill concurrency fix (phase-3 finding)"
 	: false;
 
-// Hard fail-fast guard so an un-skipped concurrent test can never hang CI: a settlement
-// batch that has not resolved in time is the deadlock, surfaced as a failure not a hang.
+// Fails a hung settlement batch as a deadlock instead of hanging CI.
 const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 	Promise.race([
 		work,
@@ -75,8 +66,7 @@ const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 const AMOUNT = 1500;
 const PROVIDER = PaymentProviders.DARAJA;
 const PROVIDER_ACCOUNT_ID = "600000";
-// The non-terminal statuses the worker's success CAS accepts. A FAILED result
-// arriving late must NOT list SUCCEEDED here — that is the terminal guard.
+// Non-terminal statuses the success CAS accepts; leaving out SUCCEEDED is the terminal guard.
 const SETTLE_FROM = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.REQUIRES_ACTION,
@@ -103,7 +93,6 @@ describe(
 			await kit.reset();
 		});
 
-		/** Seed a customer, an OPEN invoice (total = AMOUNT), and a PROCESSING intent. */
 		const seed = async () => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `payer-${Date.now()}@example.com`,
@@ -142,10 +131,7 @@ describe(
 			return { customer, intent, invoice };
 		};
 
-		/**
-		 * One settlement attempt — the worker's success path reproduced verbatim
-		 * inside a single transaction. Returns whether this attempt won the CAS.
-		 */
+		/** The worker's success path in one transaction; returns whether this attempt won the CAS. */
 		const settle = async (args: {
 			intentId: string;
 			invoiceId: string;
@@ -177,8 +163,7 @@ describe(
 						);
 
 					if (!transitioned) {
-						// Lost the CAS — the intent was already settled. Record the event as
-						// ignored and post no money. This is the reconciliation-vs-live loser.
+						// Lost the CAS because the intent already settled: record the event as ignored and post no money.
 						await kit.internalAdapter.updateProviderEventRecord(
 							providerEvent.id,
 							{
@@ -192,8 +177,7 @@ describe(
 						};
 					}
 
-					// Won the CAS — post the balanced capture and clear the invoice, both in
-					// this same transaction so the settlement is all-or-nothing.
+					// Post the capture and clear the invoice in this same transaction so settlement is all-or-nothing.
 					await postLedgerGroup(
 						kit.adapter,
 						paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
@@ -212,8 +196,7 @@ describe(
 					return { providerEventId: args.providerEventId, transitioned: true };
 				});
 			} catch (error) {
-				// A duplicate provider_event_id trips the unique index and rolls the whole
-				// transaction back — no partial money state survives.
+				// A duplicate provider_event_id trips the unique index and rolls the whole transaction back.
 				if (isUniqueConstraintViolation(error)) {
 					return { providerEventId: args.providerEventId, transitioned: false };
 				}
@@ -252,13 +235,7 @@ describe(
 			return rows.map((row) => row.entry_group_id);
 		};
 
-		/**
-		 * Project provider_event_records into settlement rows: a `processed` record is
-		 * the one that drove the (single) ledger group; every other record settled no
-		 * money and carries a null ledger group. If the code ever let two records
-		 * settle, both would be `processed` and both would carry a non-null group,
-		 * which I2 flags as a double settlement.
-		 */
+		/** Only the processed record carries the ledger group, so two processed records would fail I2 as a double settlement. */
 		const readSettlements = async (): Promise<SettlementRow[]> => {
 			const groupIds = await distinctLedgerGroupIds();
 			const { rows } = await kit.pool.query<{
@@ -393,8 +370,7 @@ describe(
 					settlements: await readSettlements(),
 					paymentIntents: [finalIntent],
 				};
-				// Reuse the shared invariant predicates directly: no unbalanced group (I1)
-				// and no intent settled twice (I2).
+				// No unbalanced group (I1) and no intent settled twice (I2).
 				assertInvariants(snapshot, [conservation, oneToOneSettlement]);
 			},
 		);
@@ -447,7 +423,6 @@ describe(
 		it("keeps a SUCCEEDED intent terminal when a FAILED result arrives after it", async () => {
 			const { intent, invoice } = await seed();
 
-			// First settle successfully (records the SUCCEEDED transition).
 			const success = await settle({
 				intentId: intent.id,
 				invoiceId: invoice.id,
@@ -497,9 +472,6 @@ describe(
 			);
 		});
 
-		// Shared setup for the refund VAT tests: a SUCCEEDED intent with a
-		// VAT-bearing capture posted, plus a helper to reproduce the worker's refund
-		// settlement mini-sequence in one transaction.
 		const CAPTURE_GROSS = 11700;
 		const CAPTURE_TAX = 1608;
 
@@ -546,11 +518,7 @@ describe(
 			return { credits, debits, balance: credits - debits, legs };
 		};
 
-		// Guard test: concurrent partial refunds on one intent are UNREACHABLE because
-		// `refunds_in_flight_idx` (UNIQUE(payment_intent_id) WHERE status IN
-		// ('PENDING','PROCESSING')) allows only one in-flight refund per intent. This
-		// is what makes resolveRefundTaxPortion's read-then-post race-free without a
-		// lock. If that index is ever dropped, this test fails loudly.
+		// refunds_in_flight_idx allows one in-flight refund per intent, which keeps resolveRefundTaxPortion race-free without a lock.
 		it("the schema forbids a second in-flight refund on one intent", async () => {
 			const { customer, intent } = await seedCapturedIntentWithVat();
 
@@ -589,9 +557,7 @@ describe(
 			assert.equal(first.status, RefundStatus.PENDING);
 		});
 
-		// Sequential correctness: the normal reachable flow (one refund fully settles,
-		// then the next is created) drains VAT_PAYABLE to exactly the captured tax and
-		// never negative — the second refund reads the first's committed legs.
+		// The second refund reads the first's committed legs, so sequential partials drain VAT_PAYABLE exactly.
 		it("sequential partial refunds drain VAT_PAYABLE to exactly the captured tax", async () => {
 			const { customer, intent } = await seedCapturedIntentWithVat();
 
@@ -625,7 +591,6 @@ describe(
 						kit.adapter,
 						refundSettledPosting({ amount, tax, sourceId: created.id }),
 					);
-					// Never drive VAT negative at any step.
 					const mid = await readVatBalance();
 					assert.ok(
 						mid.balance >= 0,

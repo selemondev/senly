@@ -1,10 +1,4 @@
-/**
- * The drizzle adapter composes a mixed where list as `(AND…) AND (OR…)`.
- *
- * Runs against a real Postgres through the harness's drizzle adapter. Each
- * seeded customer matches only one of the two groups, except one that
- * matches both, so a query that loses either group returns the wrong rows.
- */
+// Each seeded customer matches one group (one matches both), so a query losing either group returns the wrong rows.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Where } from "@/core/types/db/adapter";
@@ -22,7 +16,6 @@ const BOTH = "00000000-0000-4000-8000-000000000001";
 const AND_ONLY = "00000000-0000-4000-8000-000000000002";
 const OR_ONLY = "00000000-0000-4000-8000-000000000003";
 
-// Not deleted, and named Ada or holding an example.org address.
 const mixed: Where[] = [
 	{ field: "deleted", value: false },
 	{ field: "first_name", value: "Ada", operator: "contains", connector: "OR" },
