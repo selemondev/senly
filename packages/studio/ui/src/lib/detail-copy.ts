@@ -1,4 +1,4 @@
-/** Copy and formatting decisions every detail page shares, kept pure so the wording and cap arithmetic are tested once. */
+/** Copy and formatting shared by every detail page, kept pure so it is tested once. */
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -107,12 +107,7 @@ const minifyJson = (text: string): string => {
 	return out;
 };
 
-/**
- * A JSON block's text, or null when there is nothing to show. A string that
- * parses as an object or array is pretty-printed only when that reproduces
- * it exactly, because a response body must read as the bytes the endpoint
- * sent and re-serialising rounds big integers and drops repeated keys.
- */
+/** A JSON block's text, or null when empty; JSON strings are pretty-printed only if that reproduces them exactly, since re-serialising rounds big integers and drops repeated keys. */
 export const jsonText = (value: unknown): string | null => {
 	if (typeof value === "string") {
 		const trimmed = value.trim();

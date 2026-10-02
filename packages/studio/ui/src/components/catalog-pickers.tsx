@@ -40,11 +40,7 @@ const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
-/**
- * What the sheet hands every picker. `name` lands on the search box, so a
- * sheet's invalid-submit walk can put focus here as on any text box; the
- * sheet's `Field` supplies the visible label and the error.
- */
+/** `name` lands on the search box so the sheet's invalid-submit walk can focus it. */
 export type CatalogPickerProps = {
 	name: string;
 	value: readonly string[];
@@ -53,12 +49,10 @@ export type CatalogPickerProps = {
 	onValueChange: (ids: string[]) => void;
 };
 
-/** Id to the name a chip shows, remembered when the item is chosen. */
 type Labels = Readonly<Record<string, string>>;
 
 type PickerOption = { id: string; label: string; hint: string | null };
 
-/** Every sentence a search picker says, written whole per noun. */
 type Wording = {
 	label: string;
 	placeholder: string;
@@ -99,10 +93,7 @@ const CUSTOMER_WORDING: Wording = {
 	chosen: "Chosen customers",
 };
 
-/**
- * A polite region that is always rendered, so a screen reader is already
- * listening when its text changes.
- */
+/** Always rendered so a screen reader is already listening when the text changes. */
 const Announcer = ({ text }: { text: string }): ReactElement => (
 	<p className="studio-visually-hidden" role="status">
 		{text}
@@ -124,11 +115,7 @@ const LoadFailed = ({
 	</div>
 );
 
-/**
- * The chosen items as removable chips. Removing one hands focus to the
- * search box, so a keyboard reader is not dropped onto the page body when
- * the button they pressed disappears.
- */
+/** Removing a chip moves focus to the search box so keyboard users aren't dropped onto the body. */
 const ChosenChips = ({
 	ids,
 	labels,
@@ -182,7 +169,6 @@ const ChosenChips = ({
 		</ul>
 	);
 
-/** What a search answered, in the shape the multi-select renders. */
 type Found = {
 	options: readonly PickerOption[] | undefined;
 	hasMore: boolean;
@@ -191,12 +177,7 @@ type Found = {
 	retry: () => void;
 };
 
-/**
- * A search box over a lane list, multi-select, with the picks as chips
- * beneath. The lane already matched the term, so the list is not filtered
- * twice; a pick keeps its label after the search moves on, which is why the
- * labels are remembered here rather than read from the current results.
- */
+/** Labels are remembered here because a pick must keep its name after the search moves on. */
 const MultiSearch = ({
 	name,
 	value,
@@ -312,7 +293,6 @@ const MultiSearch = ({
 	);
 };
 
-/** Products a discount applies to, searched by name. */
 export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
 	const [applied, setApplied] = useState("");
@@ -375,7 +355,6 @@ const anyCustomerOption = (customer: CustomerSummary): CustomerChoice => ({
 	disabled: false,
 });
 
-/** Customers a discount is limited to, through the customers list search. */
 export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 	const client = useDomainClient();
 	const [applied, setApplied] = useState("");
@@ -404,19 +383,12 @@ export const CustomerPicker = (props: CatalogPickerProps): ReactElement => {
 	);
 };
 
-/** Where the customer box's value stands in resolving to a customer. */
 export type CustomerLookup = {
 	customer: CustomerSummary | undefined;
 	pending: boolean;
 };
 
-/**
- * What the customer box shows for `id`: the name a search result or a pick
- * gave it, else the looked-up customer's, named as the lists name it. Blank
- * while that lookup runs, so a reload does not flash the id the name is
- * about to replace; the id itself when the lookup finds nobody, as the list
- * keeps filtering on it. `lookup` is null for an id that is not the value.
- */
+/** Blank while the lookup runs so a reload doesn't flash the id; the id itself if nobody is found. */
 export const customerSelectLabel = (
 	id: string,
 	known: string | undefined,
@@ -428,12 +400,7 @@ export const customerSelectLabel = (
 	return lookup.pending ? "" : id;
 };
 
-/**
- * One customer, searched by name, email or phone: the invoice sheet's
- * customer and the invoice and subscription lists' filter. A pick keeps its
- * name after the search moves on; an id that arrived in the URL is looked up
- * for its name.
- */
+/** An id that arrived in the URL is looked up for its name. */
 export const CustomerSelect = ({
 	name,
 	label,
@@ -458,7 +425,6 @@ export const CustomerSelect = ({
 	requireExternalId?: boolean;
 	/** `label` is the picked option's name as the box shows it; null when cleared. */
 	onValueChange: (id: string | null, label: string | null) => void;
-	/** Every change to the box's text, typed or restored by the combobox. */
 	onInputValueChange?: (text: string) => void;
 }): ReactElement => {
 	const client = useDomainClient();
@@ -602,11 +568,7 @@ const priceCountSentence = (
 		: `${count} active prices for ${product}.`;
 };
 
-/**
- * The chosen product's active prices as checkboxes. Its own component so the
- * prices are read only once a product is chosen: before that there is
- * nothing to scope the list to, and no picker loads a list it cannot bound.
- */
+/** A separate component so prices load only once a product bounds the list. */
 const PriceChecklist = ({
 	product,
 	value,
@@ -689,12 +651,6 @@ const PriceChecklist = ({
 	);
 };
 
-/**
- * Prices a discount applies to, in two steps: search for a product, then
- * check its active prices. Picks from several products accumulate as chips,
- * each naming its product, so moving to another product never hides what
- * was already chosen.
- */
 export const PricePicker = ({
 	name,
 	value,
@@ -831,11 +787,7 @@ export const PricePicker = ({
 	);
 };
 
-/**
- * A product's active prices that bill one unit amount, as radios. A line
- * bills quantity × unit amount, so a tiered or volume price has nothing to
- * put in the box and is left out.
- */
+/** Tiered and volume prices are left out because a line bills quantity × unit amount. */
 const LinePriceChoices = ({
 	product,
 	value,
@@ -918,10 +870,7 @@ const LinePriceChoices = ({
 	);
 };
 
-/**
- * A saved line's price, named the way choosing one names it. The line's VAT
- * note reads the same price, so this shares its request.
- */
+/** Shares the VAT note's request for the same price. */
 const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
 	const client = useDomainClient();
 	const detail = usePrice(client, priceId);
@@ -938,11 +887,7 @@ const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
 	);
 };
 
-/**
- * A line's optional price: search a product, then choose one of its prices.
- * Choosing hands the sheet the price and the product's name; Unlink price
- * turns the line back into free text and leaves the boxes as they are.
- */
+/** Unlink price turns the line back into free text and leaves the boxes as they are. */
 export const LinePricePicker = ({
 	name,
 	priceId,

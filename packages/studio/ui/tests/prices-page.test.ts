@@ -41,7 +41,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps every request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -51,10 +50,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -101,8 +97,7 @@ describe("pricesSearchSchema", () => {
 	});
 
 	it("drops a product filter the lane would refuse as malformed", () => {
-		// The lane checks the product id's shape; a hand-edited one would
-		// answer invalid_query instead of a page.
+		// The lane checks the product id's shape and answers invalid_query for a malformed one.
 		expect(
 			pricesSearchSchema.parse({ product: "prod_nope" }).product,
 		).toBeUndefined();
@@ -193,8 +188,7 @@ describe("domain client prices", () => {
 	});
 
 	it("parses a 201 partial body to the partial variant", async () => {
-		// The price exists but a later step failed: still a 201, and the page
-		// has to say what exists rather than treat it as an error.
+		// The price exists but a later step failed: still a 201 the page must report, not an error.
 		const partial = {
 			priceId: ID,
 			failedStep: "make_default",
@@ -216,8 +210,7 @@ describe("domain client prices", () => {
 	});
 
 	it("archives through its own action path", async () => {
-		// The lane journals `prices.archive` under its own op; it carries no
-		// body because archiving is final and takes nothing.
+		// The lane journals `prices.archive` as its own op, and archiving takes no body.
 		const calls = stubFetch(answer({ id: ID, archived: true }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
