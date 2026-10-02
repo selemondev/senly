@@ -14,14 +14,22 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
+import { TimelineCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
 import {
-	formatDate,
 	formatDateTime,
 	formatMoney,
 	orDash,
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
+import {
+	providerLabel,
+	sentenceCase,
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -29,12 +37,10 @@ import { IdChip } from "../customers/copy";
 import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
-import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
+import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
-
-const COUNT = new Intl.NumberFormat();
 
 /** Passthrough JSON the provider owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -101,6 +107,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 			) : (
 				(() => {
 					const { intent, events, transactions, refunds } = detail.data;
+					const mpesa = mpesaFields(intent.providerMetadata);
 					return (
 						<>
 							<div className="domain-detail__title">
@@ -120,7 +127,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
-									<Field label="Provider">{intent.provider}</Field>
+									<Field label="Provider">{providerLabel(intent.provider)}</Field>
 									<Field label="Customer" id={intent.customerId}>
 										{intent.customerId === null ? (
 											"—"
@@ -134,7 +141,6 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 											</Link>
 										)}
 									</Field>
-									<Field label="Phone">{orDash(intent.phoneNumber)}</Field>
 									<Field label="Description">
 										{orDash(intent.description)}
 									</Field>
@@ -158,6 +164,26 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 											: formatDateTime(intent.canceledAt)}
 									</Field>
 								</div>
+								<h3 className="domain-card__subtitle">M-Pesa</h3>
+								<div className="domain-fields">
+									<Field label="Phone">
+										<span translate="no">{orDash(intent.phoneNumber)}</span>
+									</Field>
+									<Field label="Receipt" id={mpesa.receipt}>
+										{orDash(mpesa.receipt)}
+									</Field>
+									<Field label="Checkout request ID" id={mpesa.checkoutRequestId}>
+										{orDash(mpesa.checkoutRequestId)}
+									</Field>
+									<Field label="Merchant request ID" id={mpesa.merchantRequestId}>
+										{orDash(mpesa.merchantRequestId)}
+									</Field>
+									<Field label="Result">{orDash(mpesa.result)}</Field>
+								</div>
+								<div className="domain-card__json">
+									<h3 className="domain-card__subtitle">Provider metadata</h3>
+									<JsonCode value={toJson(intent.providerMetadata)} />
+								</div>
 								{intent.lastError === null ||
 								intent.lastError === undefined ? null : (
 									<div className="domain-card__json">
@@ -171,66 +197,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 								</div>
 							</Card>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">
-									Timeline
-									<Badge variant="secondary">{events.length}</Badge>
-								</h2>
-								{events.length === 0 ? (
-									<p className="domain-panel__empty">
-										No events reference this intent yet.
-									</p>
-								) : (
-									<Table className="domain-related-table">
-										<TableHeader>
-											<TableRow>
-												<TableHead>Event</TableHead>
-												<TableHead>Type</TableHead>
-												<TableHead className="domain-cell--amount">
-													Succeeded
-												</TableHead>
-												<TableHead className="domain-cell--amount">
-													Failed
-												</TableHead>
-												<TableHead>Created</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{events.map((event) => (
-												<TableRow key={event.id}>
-													<TableCell>
-														<Link
-															to="/events/$id"
-															params={{ id: event.id }}
-															className="domain-row-link"
-															title={`Open ${event.id}`}
-														>
-															<span
-																className="domain-row-link__id"
-																translate="no"
-															>
-																{shortId(event.id)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell className="domain-cell--muted">
-														{event.type}
-													</TableCell>
-													<TableCell className="domain-cell--amount">
-														{COUNT.format(event.successfulDeliveries)}
-													</TableCell>
-													<TableCell className="domain-cell--amount">
-														{COUNT.format(event.failedDeliveries)}
-													</TableCell>
-													<TableCell title={event.createdAt}>
-														{formatDateTime(event.createdAt)}
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								)}
-							</Card>
+							<TimelineCard events={events} record="intent" />
 
 							<Card className="domain-card">
 								<h2 className="domain-card__title">
@@ -242,7 +209,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										No transactions settled this intent.
 									</p>
 								) : (
-									<Table className="domain-related-table">
+									<Table className="domain-related-table" density="compact">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Transaction</TableHead>
@@ -264,28 +231,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 															className="domain-row-link"
 															title={`Open ${txn.id}`}
 														>
-															<span className="domain-row-link__id">
+															<span className="domain-row-link__id" translate="no">
 																{shortId(txn.id)}
 															</span>
 														</Link>
 													</TableCell>
 													<TableCell className="domain-cell--muted">
-														{txn.type}
+														{TRANSACTION_TYPE_LABELS[txn.type]}
 													</TableCell>
 													<TableCell>
-														<Badge
-															variant="secondary"
-															className="domain-status"
-															data-tone={statusTone(txn.status)}
-														>
-															{txn.status}
-														</Badge>
+														<StatusBadge tone={statusTone(txn.status)}>
+															{TRANSACTION_STATUS_LABELS[txn.status]}
+														</StatusBadge>
 													</TableCell>
 													<TableCell className="domain-cell--amount">
 														{formatMoney(txn.amount, txn.currency)}
 													</TableCell>
-													<TableCell title={txn.createdAt}>
-														{formatDate(txn.createdAt)}
+													<TableCell>
+														<TimeCell iso={txn.createdAt} />
 													</TableCell>
 												</TableRow>
 											))}
@@ -304,7 +267,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 										No refunds against this intent.
 									</p>
 								) : (
-									<Table className="domain-related-table">
+									<Table className="domain-related-table" density="compact">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Refund</TableHead>
@@ -326,13 +289,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 														{shortId(refund.id)}
 													</TableCell>
 													<TableCell>
-														<Badge
-															variant="secondary"
-															className="domain-status"
-															data-tone={statusTone(refund.status)}
-														>
-															{refund.status}
-														</Badge>
+														<StatusBadge tone={statusTone(refund.status)}>
+															{sentenceCase(refund.status)}
+														</StatusBadge>
 													</TableCell>
 													<TableCell className="domain-cell--amount">
 														{formatMoney(refund.amount, refund.currency)}
@@ -345,8 +304,8 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 															{orDash(refund.reason)}
 														</span>
 													</TableCell>
-													<TableCell title={refund.createdAt}>
-														{formatDate(refund.createdAt)}
+													<TableCell>
+														<TimeCell iso={refund.createdAt} />
 													</TableCell>
 												</TableRow>
 											))}
