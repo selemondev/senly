@@ -33,7 +33,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import type { CellValue } from "../../../src/lanes/database/contract";
 import { cellToClipboardText, compactType } from "./cell-text";
 import { CellValueView } from "./cell-value";
-import { initialColumnWidth } from "./data-grid-width";
+import { headerTypeFits, initialColumnWidth } from "./data-grid-width";
 
 import "./data-grid.css";
 
@@ -558,8 +558,10 @@ export const DataGrid = ({
 									</span>
 									{/* The physical type reads as part of the label, the way a
 									    schema line does: `name varchar(15)`. The tooltip above
-									    still carries the type as postgres spells it. */}
-									{meta.dataType === null ? null : (
+									    still carries the type as postgres spells it, which is
+									    all a column too narrow for the label shows. */}
+									{meta.dataType === null ||
+									!headerTypeFits(meta, header.getSize()) ? null : (
 										<span className="senly-grid__head-type">
 											{compactType(meta.dataType)}
 										</span>
