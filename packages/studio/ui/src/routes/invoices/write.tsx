@@ -293,7 +293,7 @@ export const InvoiceCreateSheet = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New invoice</SheetTitle>
+					<SheetTitle>Create invoice</SheetTitle>
 					<SheetDescription>
 						Creates a draft. Add its lines on the invoice's page, then finalize
 						it.
