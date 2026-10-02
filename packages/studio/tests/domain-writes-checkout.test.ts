@@ -1,11 +1,3 @@
-/**
- * The checkout session writes.
- *
- * The pure half pins the lane's own edges: the exact body and header create
- * sends, the path alone for expire, and what each refuses before any
- * callable. The Docker half runs the app's real `$api` against PostgreSQL
- * and Redis and checks the rows and events each write leaves behind.
- */
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -51,7 +43,6 @@ const BODY = {
 	idempotencyKey: "studio-7f3a",
 };
 
-/** The row the lane reads back after a write. */
 const summary: CheckoutSessionSummary = {
 	id: SESSION_ID,
 	customerId: CUSTOMER_ID,
@@ -89,11 +80,7 @@ const refuse: DomainWriteCallable = async () => {
 
 type Step = "checkout.sessions.create" | "checkout.sessions.expire" | "summary";
 
-/**
- * A callable tree whose checkout callables record each call in order and
- * answer from `answers`, and a summary reader that records its reads in the
- * same log. A step with no answer fails the case.
- */
+/** Calls and summary reads share one ordered log; a step with no answer fails the case. */
 const checkoutApi = (
 	answers: Partial<Record<Exclude<Step, "summary">, DomainWriteCallable>>,
 ) => {
@@ -230,10 +217,7 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted as a user's would be: the statuses
-		 * and refusals asserted below are the SDK's, not the lane's.
-		 */
+		/** Booted like a user's app, since the statuses and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -248,10 +232,8 @@ describe.skipIf(writeSkip !== null)(
 
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
-		/** The public id of the row a create callable answers. */
 		const createdId = async (pending: Promise<unknown>): Promise<string> => {
-			// SAFETY: every create callable called here resolves to the row it
-			// created, and each row carries its public `id`.
+			// SAFETY: every create callable here resolves to the created row, which carries its public `id`.
 			const row = (await pending) as { id: string };
 			return row.id;
 		};
@@ -280,16 +262,13 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches the members it needs
-			// structurally, as the lane and the connector do.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-checkout-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-checkout-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

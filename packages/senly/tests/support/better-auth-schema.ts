@@ -1,16 +1,6 @@
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
-/**
- * Plugin-owned bridge table linking an auth subject to a Senly customer.
- * Core tables are never extended; the bridge holds the relationship.
- *
- * `customer_id` carries a real foreign key into `customers.id`: both sides
- * are Senly-visible, so referential integrity belongs in the database — an
- * orphaned link would silently break session→customer resolution. It is
- * declared through the deferred resolver so the compiler binds it against
- * the core table during composition (the bridge compiles inside the same
- * `buildSchema` call as core tables via the schema-bridge).
- */
+/** Bridge table linking an auth subject to a customer; a real customer_id FK stops links from orphaning. */
 export const customerAuthLinksSchema = defineTable(
 	"customer_auth_links",
 	{

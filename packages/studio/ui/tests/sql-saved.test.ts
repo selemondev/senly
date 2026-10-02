@@ -146,8 +146,7 @@ describe("saved queries", () => {
 		});
 
 		expect(atCap.refused).toBeNull();
-		// Truncating would silently save over whichever query shares the first
-		// 80 characters, so the store refuses rather than guesses.
+		// Truncating would silently overwrite a query sharing the first 80 characters, so the store refuses.
 		expect(overCap.refused).toBe("overlong");
 		expect(overCap.saved).toBeNull();
 		expect(store.list().map((row) => row.id)).toEqual(["q-1"]);

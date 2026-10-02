@@ -1,11 +1,8 @@
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
+/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-tooltip__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: shadow-floating is the only edge; inverted ink. */
 :where(.senly-tooltip) {
 	box-sizing: border-box;
 	max-width: 18rem;

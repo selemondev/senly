@@ -15,12 +15,8 @@ afterEach(async () => {
 	await Promise.all(servers.splice(0).map((stop) => stop()));
 });
 
-// Each test boots its connector on a fresh port inside the studio range.
-// Sharing one port lets fetch's keep-alive pool hand a later test the socket
-// it opened against the previous (now-stopped) server, which undici surfaces
-// as UND_ERR_SOCKET; distinct ports mean distinct origins and fresh sockets.
-// Probing for a free one (rather than counting up from the range floor) also
-// keeps the suite green while a developer runs their own connector.
+// Each test takes a fresh free port: a reused port lets fetch's keep-alive pool
+// hand back a socket to the stopped server, which undici reports as UND_ERR_SOCKET.
 
 const bootConnector = async (
 	readOnly = false,
@@ -41,9 +37,7 @@ const bootConnector = async (
 			token,
 			handshake,
 			domain,
-			// `/` serves the shell bundle wherever one is built, so these
-			// cases aim at a root that never exists: what they are about is
-			// the banner page the connector falls back to.
+			// A root that never exists, so `/` serves the fallback banner page.
 			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
 		}),
 	);
@@ -75,8 +69,7 @@ describe("studio connector", () => {
 			headers: { "x-studio-token": token },
 		});
 		expect(granted.status).toBe(200);
-		// SAFETY: The connector serves this route as JSON; only two fields are
-		// asserted, so the parsed body is read through a string-indexed view.
+		// SAFETY: the route returns JSON and only two fields are read.
 		const info = (await granted.json()) as Record<string, unknown>;
 		expect(info.protocolVersion).toBe("1.0");
 		expect(info.apiVersion).toBe("2026-08-27");
@@ -114,7 +107,6 @@ describe("studio connector", () => {
 });
 
 describe("studio connector domain dispatch", () => {
-	/** A route table that records what the connector handed it. */
 	const stubRoutes = () => {
 		const seen: Array<{ op: string; body: unknown }> = [];
 		const routes: DomainRoute[] = [
@@ -198,8 +190,7 @@ describe("studio connector domain dispatch", () => {
 		expect(updated.status).toBe(200);
 		expect(await updated.json()).toEqual({ id: "cus_1", updated: true });
 
-		// A delete sends nothing, and "nothing" has to reach the route as
-		// `undefined` rather than as an empty string it would have to parse.
+		// A delete has no body, which must reach the route as `undefined`, not an empty string.
 		const deleted = await fetch(detail, {
 			method: "DELETE",
 			headers: { "x-studio-token": token },
@@ -225,10 +216,8 @@ describe("studio connector domain dispatch", () => {
 
 		expect(response.status).toBe(403);
 		expect(await response.json()).toMatchObject({ code: "read_only" });
-		// Nothing ran: not the route, and not a partial write behind it.
 		expect(seen).toEqual([]);
 
-		// Reads are unaffected — read-only is not "closed".
 		const read = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
 			headers: { "x-studio-token": token },
 		});
@@ -239,11 +228,7 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(true, "read-only-order", routes);
 
-		// An upload that is opened and never finished. A connector that read
-		// the body before deciding would still be waiting for the last chunk
-		// when this assertion runs, so an answer here is the ordering proof
-		// the previous case cannot give: a short body fits in the socket
-		// buffer whether or not anyone reads it.
+		// A never-finished upload: an answer here proves the connector refuses before reading the body.
 		let finish: (() => void) | undefined;
 		const body = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -256,8 +241,7 @@ describe("studio connector domain dispatch", () => {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: streaming a request body needs `duplex`, which node
-			// implements and the dom's `RequestInit` does not yet name.
+			// SAFETY: node needs `duplex` to stream a body, and the DOM `RequestInit` type doesn't name it.
 			duplex: "half",
 		} as RequestInit);
 
@@ -303,9 +287,7 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(false, "huge-chunked", routes);
 
-		// No `content-length`: the declared-size check above cannot fire, so
-		// only the counter over the stream stands between the connector and
-		// an unbounded buffer.
+		// No content-length, so only the byte counter over the stream enforces the cap.
 		const chunk = new TextEncoder().encode("x".repeat(8 * 1024));
 		let sent = 0;
 		const body = new ReadableStream<Uint8Array>({
@@ -323,8 +305,7 @@ describe("studio connector domain dispatch", () => {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: streaming a request body needs `duplex`, which node
-			// implements and the dom's `RequestInit` does not yet name.
+			// SAFETY: node needs `duplex` to stream a body, and the DOM `RequestInit` type doesn't name it.
 			duplex: "half",
 		} as RequestInit);
 
@@ -335,9 +316,7 @@ describe("studio connector domain dispatch", () => {
 		};
 		expect(refused.code).toBe("invalid_input");
 		expect(refused.message).toMatch(/65536 bytes/);
-		// How much of the upload the client had already pushed into the socket
-		// is not the connector's to decide; what is, is that nothing behind
-		// the cap ran.
+		// The client may have sent part of the upload; what matters is that no route ran.
 		expect(seen).toEqual([]);
 	});
 

@@ -1,11 +1,4 @@
-/**
- * Turns a value into a SQL literal.
- *
- * Generated artifacts establish the parser, character-set, timezone, strict
- * write, and collation settings they rely on. MySQL runs with
- * `NO_BACKSLASH_ESCAPES`, so both dialects use SQL-standard quote doubling and
- * a backslash always denotes a backslash in authored data.
- */
+// MySQL runs with NO_BACKSLASH_ESCAPES, so both dialects double quotes and a backslash stays literal.
 import type { Dialect } from "../ir.js";
 import { isPortableSqlText } from "../patterns.js";
 export const assertDialect = (value: unknown): void => {
@@ -16,7 +9,6 @@ export const assertDialect = (value: unknown): void => {
 	}
 };
 
-/** A SQL string literal within the portable UTF-8 text domain. */
 export const stringLiteral = (_dialect: Dialect, value: string): string => {
 	if (!isPortableSqlText(value)) {
 		throw new Error(
@@ -40,13 +32,7 @@ export const requiredSessionSQL = (dialect: Dialect): string[] =>
 				"set session sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,NO_BACKSLASH_ESCAPES,NO_AUTO_VALUE_ON_ZERO,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';",
 			];
 
-/**
- * A scalar rendered as a SQL literal.
- *
- * Booleans render as `true`/`false`, which both targets accept (MySQL treats
- * them as aliases for 1/0). Numbers and bigints render bare. Everything else is
- * a string literal, escaped for the dialect.
- */
+/** Booleans render as `true`/`false`, which MySQL accepts as aliases for 1/0. */
 export const scalarLiteral = (
 	dialect: Dialect,
 	value: string | number | bigint | boolean | null,

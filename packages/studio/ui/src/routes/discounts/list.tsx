@@ -147,15 +147,13 @@ export const DiscountsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// As on the customers list: the URL takes the settled code untrimmed, and
-	// a new code lands on the first page.
+	// Untrimmed, so typing a space between words survives; a new code resets the cursor to page one.
 	const box = useSearchTerm(search.code, (term) =>
 		setSearch({ code: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The code the rows on screen were fetched with, which the box runs ahead
-	// of while the reader types: the empty state names what the lane answered.
+	// The box runs ahead of the fetch, so the empty state names the code the lane answered.
 	const committed = search.code.trim();
 
 	const rows = list.data?.data ?? [];
@@ -244,7 +242,7 @@ export const DiscountsListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term; the reader keeps typing.
+										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -271,8 +269,7 @@ export const DiscountsListPage = (): ReactElement => {
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create discount — unavailable, this connector is read-only"

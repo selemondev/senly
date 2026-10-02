@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 
 import { initialCustomersSearch } from "../routes/customers/search";
 
-/** A route nothing matches: say where the reader is and give one way out. */
 export const NotFoundPage = (): ReactElement => {
 	const { pathname } = useLocation();
 	return (

@@ -26,14 +26,8 @@ afterEach(async () => {
 	);
 });
 
-// The three cases carrying a 30s bound reach resolveInstance's dynamic
-// import, which transpiles and loads a TypeScript module out of a temp dir
-// through the same transform pipeline the rest of the suite is queueing on:
-// 29ms measured in isolation, 5.1s measured on a box running Docker
-// containers and sibling suites. Under vitest's 5s default that bound
-// reports the machine's load rather than the resolution behaviour, so it is
-// widened to a figure only a hang reaches. The two not-found cases throw
-// before importing anything and keep the default.
+// Cases that import a TypeScript module get a 30s bound: the transform took 5.1s on a loaded box, past vitest's 5s default.
+// The two not-found cases throw before importing and keep the default.
 
 describe("resolveInstance", () => {
 	it("resolves a default-exported instance and sets the studio flag on env", async () => {
@@ -105,8 +99,7 @@ describe("resolveInstance", () => {
 		});
 		await expect(attempt).rejects.toThrowError(StudioInstanceError);
 		await expect(attempt).rejects.toThrowError(missing);
-		// The explicit-path branch names the given path and must not claim a
-		// default was tried.
+		// The explicit-path branch must not claim a default was tried.
 		await expect(attempt).rejects.not.toThrowError("tried the default");
 	});
 });

@@ -197,10 +197,7 @@ const getPaymentMethodErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	};
 };
 
-// Maps a Postgres unique-violation on a payment-method index to the same
-// ApiError the pre-checks throw, so a concurrent request that slips past the
-// check-then-act SELECT gets a clean 4xx instead of a raw 500. Matches on the
-// index name in the driver's error message (mirrors the customers route).
+// A concurrent request can slip past the SELECT pre-check, so its unique violation maps to the same 4xx.
 const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
 	if (!(cause instanceof Error)) return null;
 	const message = cause.message;

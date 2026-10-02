@@ -2,24 +2,16 @@ import type { DrizzleProvider } from "./compiler";
 
 export type DetectedProvider = "pg" | "mysql" | null;
 
-/**
- * Best-effort detection of the database provider from a driver client, or null.
- *
- * STRUCTURAL: the client is whatever driver object the application already
- * constructed, so detection has to sniff it before any driver type is known.
- */
+/** STRUCTURAL: the client is any driver object the app built, so it is sniffed before a driver type is known. */
 export const detectProvider = (client: unknown): DetectedProvider => {
 	if (typeof client !== "object" || client === null) return null;
 
 	const obj = client as Record<string, unknown>;
 	const ctorName = obj.constructor?.name;
 
-	// pg Pool has `totalCount`, `idleCount`, `waitingCount` properties
 	if ("totalCount" in obj || ctorName === "Pool" || ctorName === "BoundPool") {
-		// Distinguish pg Pool from mysql2 Pool by checking for pg-specific properties
 		if ("totalCount" in obj || "idleCount" in obj || "waitingCount" in obj)
 			return "pg";
-		// pg Client has `connection` and `query` as function
 		if (ctorName === "Client" && typeof obj.query === "function") return "pg";
 	}
 
@@ -30,7 +22,6 @@ export const detectProvider = (client: unknown): DetectedProvider => {
 	)
 		return "pg";
 
-	// mysql2 pool has `pool` property or its constructor is PoolNamespace
 	if (ctorName === "PoolNamespace" || ctorName === "PoolConnection")
 		return "mysql";
 	if (
@@ -48,10 +39,7 @@ export const detectProvider = (client: unknown): DetectedProvider => {
 	return null;
 };
 
-/**
- * STRUCTURAL: the client is only forwarded to `detectProvider`, which sniffs an
- * arbitrary driver object, so no driver type can be required here either.
- */
+/** STRUCTURAL: the client only goes to `detectProvider`, which accepts any driver object. */
 export const resolveProvider = (
 	client: unknown,
 	explicit?: DrizzleProvider,

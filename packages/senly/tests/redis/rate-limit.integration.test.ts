@@ -1,8 +1,3 @@
-/**
- * Real-Redis admission tests for the atomic, bounded sliding-window limiter.
- * Exercises the ioRedisAdapter against a throwaway `redis:7-alpine` container.
- */
-
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
@@ -110,11 +105,9 @@ describe(
 			const keyA = uniqueKey("a");
 			const keyB = uniqueKey("b");
 
-			// Exhaust key A's window.
 			for (let i = 0; i < 3; i += 1) await adapter.consume(keyA, 3, 60);
 			assert.equal((await adapter.consume(keyA, 3, 60)).admitted, false);
 
-			// Key B is unaffected.
 			assert.equal((await adapter.consume(keyB, 3, 60)).admitted, true);
 		});
 

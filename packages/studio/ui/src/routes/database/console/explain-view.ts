@@ -1,22 +1,11 @@
-/**
- * The plan tree's arithmetic, kept out of the component so it can be proven
- * without a DOM.
- *
- * Three numbers do the work. `actualMs` is inclusive wall time — the
- * connector already multiplied postgres' per-loop `Actual Total Time` by
- * `Actual Loops` — so a node's own cost is that minus its children's, and
- * that is what "expensive" means in a plan: ranking by inclusive time always
- * answers "the root". `rowsPlanned` and `rowsActual` stay per-loop exactly as
- * postgres reports them, so their ratio is the estimate error and nothing
- * else.
- */
+/* `actualMs` is inclusive and already multiplied by loops; row counts stay per-loop, so their ratio is the estimate error. */
 import { explainNodeSchema } from "../../../../../src/lanes/database/contract";
 import type {
 	ExplainNode,
 	StatementResult,
 } from "../../../../../src/lanes/database/contract";
 
-/** An order of magnitude: the divergence an EXPLAIN reader is hunting for. */
+/** An order of magnitude: the divergence an EXPLAIN reader looks for. */
 export const MISESTIMATE_FACTOR = 10;
 /** A plan this size or smaller opens whole. */
 export const AUTO_COLLAPSE_ROWS = 40;
@@ -34,7 +23,7 @@ const explainNodesSchema = explainNodeSchema.array();
 export type ExplainMisestimate = "none" | "over" | "under";
 
 export type ExplainRow = {
-	/** Index path — `"0.1.0"` — stable across folds, and the React key. */
+	/** Index path like `"0.1.0"`; stable across folds and used as the React key. */
 	path: string;
 	depth: number;
 	label: string;
@@ -44,7 +33,7 @@ export type ExplainRow = {
 	rowsActual: number | null;
 	/** Inclusive time, loops included. */
 	actualMs: number | null;
-	/** Inclusive time less the children's: this node's own cost. */
+	/** Inclusive time minus the children's: this node's own cost. */
 	selfMs: number | null;
 	selfShare: number;
 	subtreeShare: number;
@@ -71,14 +60,7 @@ export type TreeIntent = {
 	path: string;
 };
 
-/**
- * The plan as it arrives: `kind: "explain"` carries one row of one cell, and
- * that cell is the node array the connector's `parseExplainJson` produced.
- * It is validated here rather than trusted, because this is where a wire
- * value becomes a domain value and because a connector from another release
- * could send something else. A payload that does not validate returns `null`
- * and the caller shows the statement as the json it is.
- */
+/** The plan's nodes, validated because another connector release may differ; null means show it as json. */
 export const explainNodes = (
 	statement: StatementResult,
 ): ExplainNode[] | null => {
@@ -89,15 +71,7 @@ export const explainNodes = (
 	return parsed.success ? parsed.data : null;
 };
 
-/**
- * A materialized CTE is the one branch postgres charges twice: its time is
- * reported on the producing `InitPlan` *and* inside the `CTE Scan` that
- * reads it, so subtracting both leaves the parent that did the work at zero.
- * The test is the `CTE …` subplan name and nothing broader — a scalar
- * `InitPlan` and a correlated `SubPlan` are each counted once, and excluding
- * those would invent self time the node never spent. The root carries no
- * `Parent Relationship` key at all, hence the null-safe call.
- */
+// Postgres reports a materialized CTE's time on both its InitPlan and the CTE Scan, so it is subtracted once.
 const isMaterializedCte = (node: ExplainNode): boolean =>
 	node.subplanName?.startsWith("CTE ") === true;
 
@@ -110,11 +84,7 @@ const childMs = (node: ExplainNode): number => {
 	return total;
 };
 
-/**
- * Clamped at zero: postgres rounds every node's time to three decimals, so a
- * parent can land a few microseconds under the sum of its children without
- * anything being wrong.
- */
+/** Clamped at zero because Postgres rounds each node's time, so children can sum slightly above the parent. */
 const selfMsOf = (node: ExplainNode): number | null =>
 	node.actualMs === null ? null : Math.max(0, node.actualMs - childMs(node));
 
@@ -153,7 +123,7 @@ const walk = (
 	return count;
 };
 
-/** Pre-order, which is plan order: the order the tree renders in. */
+/** Pre-order, which is plan order. */
 const visitPlan = (nodes: ExplainNode[]): Visit[] => {
 	const visits: Visit[] = [];
 	walk(nodes, "", 0, visits);
@@ -170,11 +140,7 @@ const isHidden = (path: string, collapsed: Record<string, true>): boolean => {
 	return false;
 };
 
-/**
- * The node that spent the most time on itself. Ties go to the first in plan
- * order, which is the shallowest and leftmost — the one a reader scanning
- * downwards meets first.
- */
+/** The node with the most self time; ties go to the first in plan order. */
 export const slowestPath = (nodes: ExplainNode[]): string | null => {
 	let best: string | null = null;
 	let bestMs = -1;
@@ -192,8 +158,7 @@ export const misestimateOf = (
 ): { verdict: ExplainMisestimate; factor: number | null } => {
 	const planned = node.rowsPlanned;
 	const actual = node.rowsActual;
-	// Postgres never plans fewer than one row, so a zero or absent estimate is
-	// a node without an estimate rather than an infinite error.
+	// Postgres never plans fewer than one row, so a zero estimate means no estimate.
 	if (planned === null || actual === null || planned <= 0) {
 		return { verdict: "none", factor: null };
 	}
@@ -210,17 +175,8 @@ export const misestimateOf = (
 };
 
 /**
- * What a big plan opens as. Nothing is hidden from a plan that already fits;
- * past that, whole subtrees accounting for under 1% of the run fold — never a
- * depth cut, because depth is where the expensive leaf lives, and never the
- * branch holding the slowest node, so the one row the reader came for is
- * always on screen. If 1% is not enough to get under the cap the rest
- * scrolls: hiding a node that cost real time would be worse.
- *
- * A plan taken without ANALYZE opens whole whatever its size: with nothing
- * measured every share is zero and the slowest-node guard has no node to
- * protect, so folding by cost would fold the root and hide the plan behind a
- * single `+N nodes · 0.0%` row.
+ * Past the row cap, folds subtrees under 1% of the run, never the slowest node's branch.
+ * A plan without ANALYZE opens whole, because every share is zero and the root would fold.
  */
 export const defaultCollapsedPaths = (
 	nodes: ExplainNode[],
@@ -238,8 +194,7 @@ export const defaultCollapsedPaths = (
 	for (const visit of visits) {
 		if (visit.descendants === 0) continue;
 		if (slowest !== null && slowest.startsWith(`${visit.path}.`)) continue;
-		// An already-folded ancestor hides this one; a second entry would
-		// linger when the reader expands that ancestor.
+		// Skip under a folded ancestor, or the entry would linger after the reader expands it.
 		if (isHidden(visit.path, collapsed)) continue;
 		const share = (visit.node.actualMs ?? 0) / total;
 		if (share < limits.minShare) collapsed[visit.path] = true;
@@ -307,11 +262,6 @@ export const explainView = (
 	};
 };
 
-/**
- * The tree's keyboard model as a function of the visible rows, so it is
- * proven here rather than clicked at. It mirrors the grid's own key switch
- * and the standard tree bindings.
- */
 export const treeKeyIntent = (
 	rows: ExplainRow[],
 	path: string,
@@ -353,10 +303,7 @@ export const treeKeyIntent = (
 	}
 };
 
-/**
- * Precision follows magnitude: a fast index probe really does take 0.017ms,
- * and rounding would print a plan's cheapest half as `0`.
- */
+/** Precision follows magnitude so a 0.017ms index probe doesn't print as `0`. */
 export const formatMs = (ms: number | null): string => {
 	if (ms === null) return "—";
 	if (ms < 1) return ms.toFixed(3);
@@ -370,7 +317,6 @@ export const formatPlanRows = (rows: number | null): string =>
 export const formatCost = (cost: number | null): string =>
 	cost === null ? "—" : COST.format(cost);
 
-/** The chip's sentence — the divergence, in words rather than in a ratio. */
 export const misestimateLabel = (row: ExplainRow): string | null => {
 	if (row.misestimate === "none" || row.misestimateFactor === null) return null;
 	const factor = COUNT.format(row.misestimateFactor);

@@ -1,13 +1,6 @@
 /**
- * Atomically applies a sliding-window log limit to `KEYS[1]`.
- *
- * `ARGV` contains the current epoch time, window length, request limit, and a
- * unique request member, in that order. The script removes expired members,
- * stores admitted requests only, and refreshes the key TTL on every call.
- *
- * Returns `[admitted, count, remaining, resetAt]`. `admitted` is `0` or `1`;
- * `resetAt` is the earliest epoch millisecond when another request can pass if
- * no newer requests arrive.
+ * Sliding-window log limit on KEYS[1]; ARGV is [now, windowMs, max, member] and only admitted requests are stored.
+ * Returns [admitted (0|1), count, remaining, reset], where reset is the earliest epoch ms another request can pass.
  */
 export const RATE_LIMIT_CONSUME_SCRIPT = `
 local now = tonumber(ARGV[1])

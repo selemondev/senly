@@ -83,9 +83,7 @@ export const createDarajaClient = (config?: {
 			baseURL(),
 			config?.getTunnelURL?.(),
 		);
-		// Opt-in per-transaction token as a query param on the CallBackURL. The
-		// callback route re-derives and verifies it (defense-in-depth on top of the
-		// IP allowlist). Absent token → unchanged URL.
+		// Opt-in token on the CallBackURL; the callback route verifies it on top of the IP allowlist.
 		const callbackUrl = input.callback_token
 			? `${baseCallbackUrl}?t=${encodeURIComponent(input.callback_token)}`
 			: baseCallbackUrl;
@@ -95,7 +93,6 @@ export const createDarajaClient = (config?: {
 			Password: password,
 			Timestamp: timestamp,
 			TransactionType: "CustomerPayBillOnline",
-			// Internal amounts are minor units (cents); M-PESA takes whole shillings.
 			Amount: minorUnitsToShillings(request.amount),
 			PartyA: phoneNumber,
 			PartyB: ENV.DARAJA_BUSINESS_SHORT_CODE,
@@ -116,7 +113,7 @@ export const createDarajaClient = (config?: {
 		return response.data as STKPushResponse;
 	};
 
-	/** Query an STK Push's status; use when its callback never arrived. */
+	/** For when an STK Push callback never arrived. */
 	const stkQuery = async (
 		request: STKQueryRequest,
 	): Promise<STKQueryResponse> => {
@@ -180,7 +177,6 @@ export const createDarajaClient = (config?: {
 		const payload = {
 			ShortCode: Number(normalizeShortCode(input.short_code)),
 			CommandID: input.command_id,
-			// Internal amounts are minor units (cents); M-PESA takes whole shillings.
 			Amount: minorUnitsToShillings(input.amount),
 			Msisdn: Number(normalizePhoneNumber(input.msisdn)),
 			BillRefNumber: input.bill_ref_number ?? "",
@@ -201,7 +197,7 @@ export const createDarajaClient = (config?: {
 		return response.data as C2BSimulateResponse;
 	};
 
-	/** One-time registration of the Pull callback for a live C2B shortcode. */
+	/** One-time registration for a live C2B shortcode. */
 	const registerPullUrls = async (
 		request: PullRegisterUrlsRequest,
 	): Promise<PullRegisterUrlsResponse> => {
@@ -228,11 +224,7 @@ export const createDarajaClient = (config?: {
 		return response.data as PullRegisterUrlsResponse;
 	};
 
-	/**
-	 * Query one page of pulled C2B transactions. The window is capped at 48h by
-	 * Daraja; `offset` is row-offset pagination — loop, incrementing it, until a
-	 * page returns fewer rows than the page size (or ResponseCode 1001 = empty).
-	 */
+	/** Daraja caps the window at 48h; page by row `offset` until a short page or ResponseCode 1001. */
 	const pullTransactions = async (
 		request: PullTransactionsRequest,
 	): Promise<PullTransactionsResponse> => {
@@ -308,14 +300,7 @@ export const createDarajaClient = (config?: {
 		return response.data as TransactionStatusQueryResponse;
 	};
 
-	/**
-	 * Initiate a Daraja Reversal (refund) of a completed transaction.
-	 *
-	 * The response is only an acknowledgement — the authoritative outcome arrives
-	 * asynchronously at ResultURL as a `Result` payload (same shape as the
-	 * transaction-status result), correlated back to the refund via the returned
-	 * OriginatorConversationID/ConversationID.
-	 */
+	/** Returns only an acknowledgement; the outcome arrives later at ResultURL, matched by the conversation ids. */
 	const reversalRequest = async (
 		request: ReversalRequest,
 	): Promise<ReversalResponse> => {
@@ -334,7 +319,6 @@ export const createDarajaClient = (config?: {
 			SecurityCredential: resolveSecurityCredential(),
 			CommandID: "TransactionReversal",
 			TransactionID: input.transaction_id,
-			// Internal amounts are minor units (cents); M-PESA takes whole shillings.
 			Amount: minorUnitsToShillings(input.amount),
 			ReceiverParty: receiverParty,
 			// Daraja misspells this parameter name; it must be sent verbatim.

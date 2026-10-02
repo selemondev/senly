@@ -19,11 +19,7 @@ export const initRuntimeLogging = async (
 	});
 };
 
-/**
- * The one place app-level loggers are built from Senly options, so the
- * bootstrap fields stay identical across the instance logger and the
- * payment-context logger.
- */
+/** The one place app loggers are built, so the instance and payment-context loggers stay identical. */
 export const createServiceAppLogger = (options: {
 	appName?: string | undefined;
 	version?: string | undefined;

@@ -16,10 +16,7 @@ const DiscountIdRequestSchema = z.object({
 	id: DiscountIdSchema,
 });
 
-// `times_redeemed` and `valid` are computed from discount_redemptions and
-// `expires_at`. `product_ids`, `price_ids` and `customer_ids` populate the
-// discount_* junction tables. `code`, `type` and `value` are immutable after
-// creation because changing them would break existing redemptions.
+// `code`, `type` and `value` cannot be updated because changing them would break existing redemptions.
 export const discountCreateRequestSchema = z
 	.object({
 		code: z.string().min(1).max(50),

@@ -3,14 +3,11 @@ import { relations } from "drizzle-orm";
 import type { SchemaIR } from "./drizzle-ir";
 import { toCamelIdentifier } from "./identifier";
 
-// Omit that distributes across a union, so each member keeps its own keys
-// (a plain `Omit<Union, K>` collapses to the members' common properties).
+// A plain `Omit` on a union keeps only the members' shared keys.
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>
 	: never;
 
-// One planned relation between two compiled tables. The forward ("one") side
-// always carries the joining columns; the reverse ("many") side never does.
 type PlannedRelation =
 	| {
 			key: string;
@@ -27,8 +24,6 @@ type PlannedRelation =
 			relationName: string;
 	  };
 
-// Look up a value that is guaranteed present by construction; throw a clear
-// error instead of silently producing `undefined` if that invariant is broken.
 const required = <K, V>(map: Map<K, V>, key: K, what: string): V => {
 	const value = map.get(key);
 	if (value === undefined) {
@@ -50,9 +45,7 @@ const uniqueKey = (base: string, used: Set<string>): string => {
 	return candidate;
 };
 
-// Plan the forward (one) and reverse (many) relations implied by every
-// single-column foreign key in the schema. A shared `relationName` pairs the two
-// sides, which also lets multiple foreign keys between the same two tables coexist.
+// A shared `relationName` pairs both sides and lets several foreign keys join the same two tables.
 const planRelations = (
 	ir: SchemaIR,
 	propsByTable: Map<string, Map<string, string>>,
@@ -117,15 +110,12 @@ export const compileRelations = (
 	const plan = planRelations(ir, propsByTable);
 	const result: Record<string, unknown> = {};
 
-	// STRUCTURAL: Drizzle's `relations` generics describe the exact relation map,
-	// which the compiler builds dynamically from the IR, so the `one`/`many`
-	// helpers it hands the callback have no statically known shape here.
+	// STRUCTURAL: the relation map is built from the IR at runtime, so the `one`/`many` helpers have no static shape.
 	type RelationHelpers = {
 		one: (...args: unknown[]) => unknown;
 		many: (...args: unknown[]) => unknown;
 	};
-	// STRUCTURAL: that same dynamic map makes `relations`' own overloads
-	// uncallable, so this view names the call without claiming its types.
+	// STRUCTURAL: the dynamic map makes the `relations` overloads uncallable, so this view names the call without its types.
 	const makeRelations = relations as unknown as (
 		table: unknown,
 		callback: (helpers: RelationHelpers) => Record<string, unknown>,
@@ -179,7 +169,7 @@ export const generateRelationsSource = (
 	if (plan.size === 0) return "";
 
 	const blocks: string[] = [];
-	// Emit in table declaration order for stable output.
+	// Table declaration order keeps the output stable.
 	for (const table of Object.values(ir.tables)) {
 		const planned = plan.get(table.tableName);
 		if (!planned || planned.length === 0) continue;

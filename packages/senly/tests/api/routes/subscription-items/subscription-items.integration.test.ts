@@ -87,8 +87,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			params?: Record<string, string>;
 		},
 	) => {
-		// Better Call's concrete endpoint type is erased by the endpoint tree;
-		// direct calls restore only its call shape.
+		// The endpoint tree erases Better Call's endpoint type; direct calls restore only its call shape.
 		const response = (await (endpoint as DirectEndpoint)({
 			...input,
 			context,

@@ -53,8 +53,7 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 	},
 };
 
-// Aggressive early for transient failures, plateauing at 18h for sustained
-// outages: ~72h across the whole schedule.
+// Aggressive early for transient failures, plateauing at 18h for outages: about 72h in total.
 
 export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 	0,
@@ -70,15 +69,7 @@ export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 
 export const MAX_WEBHOOK_ATTEMPTS = WEBHOOK_RETRY_SCHEDULE_SECONDS.length;
 
-/**
- * Get the retry delay for a given attempt number.
- * Adds jitter (±25% by default) to prevent thundering herd
- * when an endpoint recovers and queued deliveries retry simultaneously.
- *
- * @param attempt - Zero-based attempt index (0 = first retry after initial failure)
- * @param jitter - Jitter factor (0.25 = ±25% of base delay)
- * @returns Delay in milliseconds
- */
+/** Adds ±25% jitter by default so deliveries do not all retry at once when an endpoint recovers. */
 export const getWebhookRetryDelay = (
 	attempt: number,
 	jitter = 0.25,
@@ -96,8 +87,7 @@ export const getWebhookRetryDelay = (
 export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 	webhook: {
 		attempts: MAX_WEBHOOK_ATTEMPTS,
-		// Custom retry curve: BullMQ resolves the "custom" backoff type via the
-		// webhook worker's settings.backoffStrategy (getWebhookRetryDelay).
+		// BullMQ resolves "custom" through the webhook worker's settings.backoffStrategy.
 		backoffType: "custom",
 		backoffDelay: 0,
 		jitter: 0,

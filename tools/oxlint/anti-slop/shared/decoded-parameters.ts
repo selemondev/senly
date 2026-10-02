@@ -2,12 +2,7 @@ import type { ESTree } from "@oxlint/plugins";
 
 type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 
-/**
- * The decoder method names a boundary uses. A function whose body hands the
- * parameter straight to one of these IS the I/O boundary the message asks for,
- * so its input must stay `unknown`: claiming a domain type would assert the
- * payload is already valid, which is the thing being checked.
- */
+/** A function that hands its parameter straight to one of these is the I/O boundary, so its input must stay `unknown`. */
 const DECODER_METHODS = new Set([
 	"parse",
 	"parseAsync",
@@ -62,7 +57,6 @@ function searchBody(
 	return false;
 }
 
-/** Whether this function body decodes the named parameter at its boundary. */
 export function isDecodedInBody(
 	body: ESTree.Node | null | undefined,
 	name: string,

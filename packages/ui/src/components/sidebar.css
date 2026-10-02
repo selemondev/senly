@@ -7,7 +7,6 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Static surface: border on the inner edge, no shadow. */
 :where(.senly-sidebar) {
 	display: flex;
 	flex-direction: column;
@@ -24,8 +23,7 @@
 		visibility 0s;
 }
 
-/* Collapsed: hidden once the width transition ends, so nothing inside stays
- * focusable or announced (the component also sets `inert` at once). */
+/* Hidden once the width transition ends so nothing inside stays focusable; the component also sets inert at once. */
 :where(.senly-sidebar[data-state="collapsed"]) {
 	width: 0;
 	border-right-color: transparent;
@@ -113,8 +111,7 @@
 	font-weight: 500;
 }
 
-/* Full-width rows inside a scrolling column: the ring insets so the
- * column's overflow edge can't clip it. */
+/* The ring insets so the scrolling column's overflow edge can't clip it. */
 :where(.senly-sidebar__menu-button:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
@@ -131,7 +128,6 @@
 	flex-shrink: 0;
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-sidebar__trigger) {
 	display: inline-flex;
 	align-items: center;

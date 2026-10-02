@@ -1,9 +1,3 @@
-/**
- * The invoice additions to the domain lane's wire contract, as pure zod: the
- * id shapes (a line id is the SDK's row number, not a uuid), the list query's
- * round-trip and its number search, and the SDK write schemas the lane
- * validates against, with a line create's invoice id left to the path.
- */
 import { describe, expect, it } from "vitest";
 
 import {

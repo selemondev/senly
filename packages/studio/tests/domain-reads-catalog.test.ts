@@ -1,17 +1,8 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-/**
- * The catalog product, price, meter and discount reads against a real
- * instance.
- *
- * Products, prices and discounts are seeded through `senly.$api` — the
- * SDK's own write path — so every row is exactly what a user's app would
- * write: uuidv7 ids, the default-price join, the archive stamp, the target
- * joins. The searched path reads rows through the model-typed adapter and
- * rebuilds the SDK's shape itself, so the one thing worth proving is that
- * both paths answer the same product.
- */
+// Rows are seeded through `senly.$api` so they match what an app writes; the searched path
+// rebuilds the SDK's shape itself, so both paths must answer the same product.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -53,13 +44,11 @@ import type { DomainContext } from "../src/lanes/domain/read";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
-/** One `$api` callable as the suite invokes it. */
 type Callable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
 }) => Promise<{ id: string }>;
 
-/** Assert the read rejected, and hand back the error for code assertions. */
 const rejection = async (
 	run: () => Promise<unknown>,
 ): Promise<StudioDomainError> => {
@@ -89,21 +78,15 @@ describe.skipIf(skip !== null)(
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
 		let ctx: DomainContext;
-		/** Seeded product ids by name. */
 		const ids: Record<string, string> = {};
-		/** The detail product's prices, by role. */
 		const prices: Record<string, string> = {};
-		/** Seeded meter ids, by role. */
 		const meters: Record<string, string> = {};
-		/** Seeded discount ids, by code. */
 		const discounts: Record<string, string> = {};
-		/** The customers the wide discount targets, oldest first. */
 		const customers: string[] = [];
 
 		const list = (input: ProductListQueryInput): Promise<ProductList> =>
 			readProducts(ctx, productListQuerySchema.parse(input));
 
-		/** Walk every page newest-first, as the explorer's pager does. */
 		const walk = async (input: ProductListQueryInput) => {
 			const pages: ProductList[] = [];
 			let cursor: string | undefined;
@@ -122,7 +105,6 @@ describe.skipIf(skip !== null)(
 		const priceIds = (page: PriceList): string[] =>
 			page.data.map((price) => price.id);
 
-		/** Walk every price page newest-first, as the prices pager does. */
 		const walkPrices = async (input: PriceListQueryInput) => {
 			const pages: PriceList[] = [];
 			let cursor: string | undefined;
@@ -145,21 +127,18 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the
-			// app module: studio mode skips schedulers and env validation.
+			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches its members structurally.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-catalog-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-catalog-reads-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
@@ -181,8 +160,7 @@ describe.skipIf(skip !== null)(
 			await create("Legacy bundle", { active: false });
 			await create("Travel Kit", {});
 			await create("Kitchen scale", {});
-			// Deleted with only an inactive price: the api refuses to delete a
-			// product that still has active ones, so the price outlives it.
+			// The api refuses to delete a product with active prices, so this one keeps only an inactive price.
 			const removed = await create("Removed kit", {});
 			prices.orphan = (
 				await senly.$api.prices.create({
@@ -229,10 +207,8 @@ describe.skipIf(skip !== null)(
 				pricing_model: "TIERED",
 				usage_aggregation: "SUM",
 			});
-			// Straight into the table: the SDK's tier create inserts no `id`
-			// into a `bigint` key with no default, so it cannot write a row on
-			// Postgres. Inserted unbounded-first, so only the read's own
-			// ordering can answer them sorted.
+			// Raw insert: the SDK's tier create omits `id` on a bigint key with no default, so it fails on Postgres.
+			// Inserted unbounded-first so only the read's own ordering can sort them.
 			await kit.pool.query(
 				`insert into "price_tiers"
 					("id", "price_id", "up_to", "unit_amount", "flat_amount")
@@ -260,8 +236,7 @@ describe.skipIf(skip !== null)(
 				await senly.$api.prices.archive({ params: { id } });
 			}
 
-			// The fixture's six discounts, one per state the list tells apart,
-			// oldest first.
+			// Six discounts, one per state the list tells apart, oldest first.
 			const discount = async (code: string, body: Record<string, unknown>) => {
 				const created = await senly.$api.discounts.create({
 					body: {
@@ -311,8 +286,7 @@ describe.skipIf(skip !== null)(
 				});
 				customers.push(customer.id);
 			}
-			// No `$api` makes redemptions — checkout and invoicing do — so the
-			// SDK's own redemption write stands in for them.
+			// No `$api` creates redemptions (checkout and invoicing do), so the SDK's internal write stands in.
 			for (const amount of [10_000, 7_500]) {
 				await kit.internalAdapter.createDiscountRedemption({
 					discount_id: launch.slice("di_".length),
@@ -320,8 +294,7 @@ describe.skipIf(skip !== null)(
 					discount_amount: amount,
 				});
 			}
-			// One past the targets cap, so the detail has to cap and count. Its
-			// prices span two products and a deleted one, so each says whose.
+			// One past the targets cap so the detail must cap and count; its prices span two products and a deleted one.
 			await discount("VIP", {
 				applies_to_all_customers: false,
 				customer_ids: customers,
@@ -330,8 +303,7 @@ describe.skipIf(skip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
+			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -370,8 +342,7 @@ describe.skipIf(skip !== null)(
 			expect(names).toContain("Starter kit");
 			expect(names).not.toContain("Pro plan");
 
-			// The searched row is rebuilt from columns; it must be the very
-			// row the SDK's own list answers, default price included.
+			// The searched row is rebuilt from columns, so it must equal the SDK list's row, default price included.
 			const listed = await list({});
 			const fromList = listed.data.find((p) => p.name === "Starter kit");
 			const fromSearch = found.data.find((p) => p.name === "Starter kit");
@@ -390,7 +361,6 @@ describe.skipIf(skip !== null)(
 				pages.flatMap((page) => page.data.map((product) => product.name)),
 			).toEqual(["Kitchen scale", "Travel Kit", "Starter kit"]);
 
-			// Back from the last page: the adjacent newer page, newest first.
 			const back = await list({
 				search: "kit",
 				limit: 1,
@@ -404,7 +374,7 @@ describe.skipIf(skip !== null)(
 			const page = await list({ limit: 100 });
 			const count = (name: string) =>
 				page.data.find((row) => row.id === ids[name])?.priceCount;
-			// Starter kit: its default price and `prices.active`; the inactive and archived ones do not count.
+			// Starter kit: default price and `prices.active`; inactive and archived ones don't count.
 			expect(count("Starter kit")).toBe(2);
 			// Pro plan: graduated and metered; both archived prices do not count.
 			expect(count("Pro plan")).toBe(2);
@@ -412,9 +382,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("orders a search as the list does, by id rather than created_at", async () => {
-			// uuidv7 ids follow creation, so the two orders only part when a
-			// row's created_at does not: back-date the newest product. Both
-			// reads page on id, so neither may move it.
+			// uuidv7 ids follow creation, so back-date the newest product to make the id and created_at orders differ.
 			const newest = [(ids["Kitchen scale"] ?? "").slice("prod_".length)];
 			await kit.pool.query(
 				"update products set created_at = created_at - interval '1 day' where id = $1",

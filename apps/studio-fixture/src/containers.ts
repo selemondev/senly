@@ -1,8 +1,4 @@
-/**
- * Long-lived fixture containers, unlike the per-suite test harnesses: fixed
- * non-default host ports, and a named Postgres volume so seeded rows survive
- * `down`/`up`.
- */
+// Long-lived, unlike the per-suite test harnesses: fixed host ports and a named Postgres volume so seeded rows survive down/up.
 import { execFileSync, spawnSync } from "node:child_process";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
@@ -51,10 +47,7 @@ const containerState = (name: string): string | null => {
 	return result.stdout.trim();
 };
 
-/**
- * Bring one container up without disturbing it when it is already up: reuse a
- * running container, restart a stopped one, create it only when absent.
- */
+/** Reuses a running container, restarts a stopped one, and creates it only when absent. */
 const ensureContainer = (name: string, runArgs: string[]): void => {
 	const state = containerState(name);
 	if (state === "running") {
@@ -85,7 +78,7 @@ const waitFor = async (label: string, probe: string[]): Promise<void> => {
 	);
 };
 
-/** Start both containers and return only once each answers a real probe. */
+/** Resolves only once each container answers a real probe. */
 export const startContainers = async (): Promise<void> => {
 	assertDockerAvailable();
 
@@ -123,11 +116,7 @@ export const startContainers = async (): Promise<void> => {
 	await waitFor("Redis", ["exec", REDIS_CONTAINER, "redis-cli", "ping"]);
 };
 
-/**
- * Remove both containers. The Postgres volume is deliberately left behind so
- * `up` after `down` still has the seeded rows; `docker volume rm` is the
- * explicit way to throw the data away.
- */
+/** Leaves the Postgres volume so up after down keeps the seeded rows; `docker volume rm` discards them. */
 export const stopContainers = (): void => {
 	assertDockerAvailable();
 	for (const name of [POSTGRES_CONTAINER, REDIS_CONTAINER]) {

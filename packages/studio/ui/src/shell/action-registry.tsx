@@ -21,18 +21,13 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
-/**
- * The command registry every Studio surface contributes to. One declaration
- * per action feeds both the ⌘K palette and the global hotkey bindings, so a
- * feature cannot ship a button that the palette does not know about.
- */
+/** One declaration feeds both the ⌘K palette and the hotkeys, so no button can ship that the palette does not know. */
 export type StudioAction = {
 	id: string;
 	label: string;
 	group: string;
 	/** Hotkey in object form; the string union is too large for TS to spread. */
 	hotkey?: RawHotkey;
-	/** Keys pressed one after another, e.g. `["G", "I"]`. */
 	sequence?: HotkeySequence;
 	keywords?: string[];
 	run: () => void;
@@ -108,7 +103,6 @@ const useActionStore = (): ActionStore => {
 	return store;
 };
 
-/** Contribute actions for as long as the calling component is mounted. */
 export const useRegisterActions = (actions: StudioAction[]): void => {
 	const store = useActionStore();
 	useEffect(() => store.register(actions), [store, actions]);
@@ -135,7 +129,6 @@ const bindingKeys = (action: StudioAction, platform: Platform): string[] => {
 	return keys;
 };
 
-/** Every pair of actions that would answer the same hotkey or sequence. */
 export const findHotkeyConflicts = (
 	actions: StudioAction[],
 	platform: Platform = detectPlatform(),
@@ -160,13 +153,7 @@ export const findHotkeyConflicts = (
 	return conflicts;
 };
 
-/**
- * Tracks sequence progress the way the library's sequence manager does, so a
- * key that arrives while a sequence is part-way through can be withheld from
- * single-key bindings: the two managers both see every keydown and neither
- * knows about the other, so without this `G` then `E` would both navigate and
- * open a page's Edit.
- */
+/** Withholds a key that continues a sequence from single-key bindings; otherwise `G` then `E` would both navigate and open Edit. */
 export const createSequenceGuard = (
 	platform: Platform = detectPlatform(),
 	timeout: number = DEFAULT_SEQUENCE_TIMEOUT,
@@ -174,7 +161,6 @@ export const createSequenceGuard = (
 	let progress = new Map<string, number>();
 	let lastMatch = 0;
 	return {
-		/** Whether this key belongs to a sequence already in progress. */
 		observe(
 			sequences: HotkeySequence[],
 			event: KeyboardEvent,
@@ -225,14 +211,11 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 	return target instanceof HTMLElement && target.isContentEditable;
 };
 
-// A bare key pressed inside an open dialog, menu or listbox is meant for it,
-// not for the page underneath. A Select popup keeps focus on its options and
-// does not stop the keydown, so its listbox has to be matched here.
+// Bare keys inside an overlay are meant for it; a Select listbox keeps focus without stopping the keydown, so it is matched here.
 const OVERLAY_SELECTOR =
 	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-// Matched on the @senly/ui slots rather than on focus: a modal can lose focus
-// to <body> (a click on its padding), and the page behind it is still inert.
+// Matched on @senly/ui slots, not focus, because a modal can lose focus to <body> while the page stays inert.
 const MODAL_SELECTOR = [
 	"dialog-content",
 	"sheet-content",
@@ -242,7 +225,6 @@ const MODAL_SELECTOR = [
 	.map((slot) => `[data-slot="${slot}"][data-open]`)
 	.join(", ");
 
-/** Whether a modal dialog, sheet or drawer is open over the page. */
 export const isModalOpen = (): boolean =>
 	document.querySelector(MODAL_SELECTOR) !== null;
 
@@ -284,7 +266,6 @@ const ActionSequence = ({ action }: { action: SequenceBinding }) => {
 	return null;
 };
 
-/** Binds every registered action that declares a hotkey or a sequence. */
 export const ActionHotkeys = () => {
 	const actions = useActions();
 	const keys: KeyBinding[] = [];
@@ -307,8 +288,7 @@ export const ActionHotkeys = () => {
 				claimed.current = event;
 			}
 		};
-		// Capture on window runs before the library's document listeners, so a
-		// claim is settled by the time a single-key binding sees the event.
+		// Window capture runs before the library's document listeners, so a claim settles before single-key bindings see the event.
 		window.addEventListener("keydown", onKeyDown, { capture: true });
 		return () => {
 			window.removeEventListener("keydown", onKeyDown, { capture: true });

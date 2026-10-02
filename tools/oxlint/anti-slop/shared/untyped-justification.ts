@@ -1,13 +1,6 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 
-/**
- * Some inputs and outputs genuinely have no domain type: a deep-clone or
- * deep-equal primitive whose contract is "any value", and a hand-written view
- * of a foreign API whose real signatures are not callable. Those are not slop,
- * but a rule cannot tell them apart from slop — so the author states the reason
- * in a marker comment, the same way `require-safety-comment-for-type-assertion`
- * makes an assertion state its invariant.
- */
+/** Some values truly have no domain type (deep-clone primitives, views of foreign APIs), so a marker comment states why. */
 export const DEFAULT_UNTYPED_MARKERS = ["STRUCTURAL"] as const;
 
 const commentOwnerKinds = new Set([
@@ -46,11 +39,7 @@ export function untypedMarkerPattern(markers: readonly string[]): RegExp {
 	);
 }
 
-/**
- * Whether a marker comment justifies this node. The comment may sit on the
- * node, on the statement that declares it, or on that statement's `export`,
- * which is where a reader looking for the reason would put it.
- */
+/** The marker may sit on the node, on its declaring statement, or on that statement's `export`. */
 export function hasUntypedJustification(
 	sourceCode: SourceCode,
 	node: ESTree.Node,

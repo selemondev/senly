@@ -1,11 +1,3 @@
-/**
- * Real-Postgres fencing tests for idempotency ownership.
- *
- * Proves the two audited invariants against the actual database:
- *  1. a stale owner cannot complete/fail after a legitimate takeover, and
- *  2. a stale completion inside a transaction rolls the whole transaction back.
- */
-
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 

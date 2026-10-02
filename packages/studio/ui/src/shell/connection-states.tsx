@@ -17,7 +17,6 @@ export const ConnectorLoading = () => (
 	</div>
 );
 
-/** Shown before any pairing exists: nothing to talk to yet. */
 export const NotPairedState = () => (
 	<div className="studio-state">
 		<h1 className="studio-state__title">Pair with a local connector</h1>

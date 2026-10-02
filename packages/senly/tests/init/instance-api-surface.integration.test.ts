@@ -1,16 +1,5 @@
-/**
- * The in-process callable surface Studio's domain lane drives.
- *
- * Two claims, both about `:id` routes:
- *  - `senly.$api` carries the params-aware callables, so `PUT /customers/:id`
- *    is reachable in process and its write lands in Postgres.
- *  - the flattened top-level surface (`senly.customers.*`, built by
- *    `wrapEndpoints`) does not, and cannot be made to — it forwards only
- *    `body`/`query`, which is the whole reason `$api` exists.
- *
- * Real Postgres and real Redis: the point is that the write commits through
- * the same handler the HTTP router serves, and a fake adapter cannot show that.
- */
+// senly.$api reaches :id routes in process; the flattened senly.customers.* surface forwards only body/query and cannot.
+// Real Postgres and Redis, because only a committed write proves the call ran the router's handler.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -44,8 +33,7 @@ describeIntegration("instance in-process api surface", () => {
 	let senly: Payment<SenlyOptions>;
 
 	beforeAll(async () => {
-		// The worker/scheduler boot gate and the environment validator both read
-		// process.env live, so the sentinel must be set before createSenly runs.
+		// The boot gate and environment validator read process.env live, so set it before createSenly.
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
 
@@ -57,8 +45,7 @@ describeIntegration("instance in-process api surface", () => {
 			lazyConnect: true,
 		});
 		await client.connect();
-		// init() installs a module-level Redis singleton; reset it so this suite
-		// owns a clean boot regardless of execution order.
+		// init() installs a module-level Redis singleton, so reset it for a clean boot in any order.
 		resetRedis();
 
 		senly = createSenly<SenlyOptions>({
@@ -66,24 +53,18 @@ describeIntegration("instance in-process api surface", () => {
 			baseURL: "http://127.0.0.1:0",
 			secret: "instance-api-surface-secret",
 			version: DEFAULT_VERSION,
-			// `database` accepts a DBAdapterInstance factory; the harness adapter is already
-			// bound to the disposable database.
 			database: () => database.adapter,
-			// SAFETY: bridge ioredis' overloaded method signatures onto the
-			// adapter's structural client surface — init-studio-mode.test.ts and
-			// the rate-limit suite do the same; the client is fully compatible.
+			// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
 			redis: ioRedisAdapter({ client: client as never }),
 		});
 
-		// Fail loudly here if the instance never boots, rather than inside a
-		// route call where the failure reads as a route bug.
+		// Fail here if the instance never boots, not inside a route call where it reads as a route bug.
 		await senly.$context;
 		// Two containers plus a full instance boot exceed vitest's 10s hook default.
 	}, 120_000);
 
 	afterAll(async () => {
-		// BullMQ Queue instances hold ioredis connections; close them so the
-		// suite exits cleanly even when an assertion fails.
+		// Queues hold ioredis connections; close them so the suite exits even when an assertion fails.
 		const queues = await senly?.$queues;
 		await Promise.allSettled(
 			Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -103,8 +84,7 @@ describeIntegration("instance in-process api surface", () => {
 		await database.reset();
 	});
 
-	// No `asResponse`: the wrapper forces it false, so the 201 is not observable in
-	// process. The payload is the route's validated CustomerResponse.
+	// The wrapper forces asResponse false, so the 201 is not observable in process.
 	const createThroughApi = async (email: string) => {
 		const created = (await senly.$api.customers.create({
 			body: { email, first_name: "Ada" },
@@ -124,8 +104,7 @@ describeIntegration("instance in-process api surface", () => {
 
 		expect(updated).toMatchObject({ id: created.id, first_name: "Grace" });
 
-		// The update committed, not just echoed: read it back through the
-		// harness's own adapter, outside the instance.
+		// Read back through the harness adapter to prove the update committed, not just echoed.
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
 		).toMatchObject({ id: created.id, first_name: "Grace" });
@@ -140,8 +119,7 @@ describeIntegration("instance in-process api surface", () => {
 	it("cannot reach a :id route through the flattened top-level surface", async () => {
 		const created = await createThroughApi("flattened@example.com");
 
-		// `wrapEndpoints` replaces each endpoint with a closure forwarding only
-		// `body`/`query`, so it carries no route identity and cannot populate `ctx.params`.
+		// wrapEndpoints forwards only body/query, so the closure has no route identity to fill ctx.params.
 		expect(Object.hasOwn(senly.$api.customers.update, "path")).toBe(true);
 		expect(Object.hasOwn(senly.customers.update, "path")).toBe(false);
 
@@ -149,8 +127,6 @@ describeIntegration("instance in-process api surface", () => {
 			senly.customers.update({ first_name: "Hopper" }),
 		).rejects.toThrow();
 
-		// And nothing was written — the flattened surface is not a slower path
-		// to the same result, it is no path at all.
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
 		).toMatchObject({ id: created.id, first_name: "Ada" });

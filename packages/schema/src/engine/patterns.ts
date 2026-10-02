@@ -22,11 +22,7 @@ export interface PortableRegexPattern {
 	literal: string;
 }
 
-/**
- * Parse the regex subset that PostgreSQL and MySQL can lower without using
- * their different regex engines. The subset is one non-empty literal substring
- * with an optional start anchor. Regex metacharacters must be escaped.
- */
+/** Parses the only regex form both engines can lower: one escaped literal substring, optionally start-anchored. */
 export const parsePortableRegexPattern = (
 	pattern: string,
 ): PortableRegexPattern | undefined => {

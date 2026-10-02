@@ -95,9 +95,7 @@ export const createPaymentMiddleware = createMiddleware.create({
 
 			return {};
 		}),
-		/**
-		 * Only use for post hooks
-		 */
+		// Only carries the post-hook context type.
 		createMiddleware(async () => {
 			return {} as {
 				returned?: unknown | undefined;

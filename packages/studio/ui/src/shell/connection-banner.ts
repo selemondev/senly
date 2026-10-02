@@ -1,11 +1,8 @@
 import type { Handshake } from "../lib/connector";
 
 /**
- * The shell's banner text, or null when there is nothing to warn about.
- * Non-development environments always get one, since editing production
- * believing it is local is the mistake it exists to stop. A read-only
- * connector gets one in any environment, so every disabled action has its
- * reason on screen, not only in its accessible name.
+ * Non-development always warns, so production is never mistaken for local.
+ * Read-only warns everywhere, so every disabled action has its reason on screen.
  */
 export const connectionBanner = (
 	handshake: Pick<Handshake, "environment" | "readOnly" | "appName">,

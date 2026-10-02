@@ -1,9 +1,4 @@
-/**
- * The studio fixture's invoices must agree with their seeded line items the
- * way the SDK computes them, or Studio's invoice detail shows totals that its
- * own lines contradict. Runs the real seed script against a throwaway
- * database.
- */
+// Invoice totals must match their lines as the SDK computes them, or the detail page contradicts itself.
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

@@ -20,11 +20,7 @@ import { getBaseURL, getOrigin } from "../utils/url";
 import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
 
-// STRUCTURAL: the structural view of an endpoint as the SDK reaches it — after
-// `getEndpoints` has erased per-route types into a `Record`. Each endpoint
-// declares and parses its own body/query schema, and this wrapper is generic
-// over every route in the router, so no single payload or result type exists
-// at this layer.
+// STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
 type WrappedEndpoint = {
 	(data?: unknown): Promise<unknown>;
 	path?: string | undefined;
@@ -61,9 +57,7 @@ const wrapEndpoints = (
 	for (const [key, value] of Object.entries(endpoints)) {
 		if (typeof value === "function" || "path" in value) {
 			const endpoint = value as WrappedEndpoint;
-			// STRUCTURAL: the RPC dispatch edge. `data` is forwarded verbatim as
-			// the resolved endpoint's `query` or `body`, and that endpoint owns the
-			// schema that parses it; the wrapper never sees which route it is.
+			// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
 			wrapped[key] = async (data?: unknown) => {
 				const method = endpoint.options?.method;
 				if (method === "GET" || method === "DELETE") {
@@ -99,18 +93,14 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 	namespace: string,
 	path: string[] = [],
 ): SenlyWrappedEndpoint => {
-	// STRUCTURAL: this callable is returned as a `SenlyWrappedEndpoint`, whose
-	// published signature is `(data?: unknown) => Promise<unknown>` because the
-	// route is resolved by name from a plugin's namespace tree at call time.
+	// STRUCTURAL: the route is resolved by name from the plugin's namespace tree at call time.
 	const callable = async (data?: unknown) => {
 		const paymentContext = await ctx;
 		const namespaceTree = paymentContext.pluginApiNamespaces[namespace];
 		const route = getNestedValue(namespaceTree, path);
 
 		if (typeof route !== "function") {
-			// The namespace proxy is mounted for every plugin that declares
-			// endpoints (rpc-ness is unknowable before the context resolves), so
-			// distinguish "plugin has no SDK surface" from a plain typo.
+			// The proxy is mounted for every plugin with endpoints, so tell "no SDK surface" apart from a typo.
 			if (!namespaceTree || Object.keys(namespaceTree).length === 0) {
 				throw new SenlyError(
 					`Plugin namespace '${namespace}' declares no rpc-scoped endpoints; '${namespace}.${path.join(".")}' is not callable from the SDK.`,
@@ -142,10 +132,7 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		},
 	}) as SenlyWrappedEndpoint;
 };
-/**
- * The schema CLI (`senly generate --instance`) only reads `options`, so
- * construction in that subprocess must not connect to Redis or start workers.
- */
+// `senly generate --instance` only reads `options`, so that subprocess must not connect to Redis or start workers.
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
 
@@ -153,10 +140,8 @@ export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	// Runtime logging is already initialized synchronously by the init flow.
 	const logger = createServiceAppLogger(options);
-	// Under introspection the context promise never settles: nothing may boot,
-	// and the CLI exits after reading `options` without awaiting anything.
+	// Under introspection nothing may boot, so the context promise never settles.
 	const senlyContext = isSchemaIntrospectionRun()
 		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
 		: initFn(options);
@@ -183,17 +168,14 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
-	// Accrual VAT needs the finalization model, which is not implemented; reject it
-	// rather than silently mis-booking tax under the cash-basis capture split.
+	// Accrual VAT needs the unimplemented finalization model, so reject it rather than mis-book tax.
 	if (options.tax?.vatBasis === "accrual") {
 		throw new SenlyError(
 			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
 		);
 	}
 
-	// Fail fast on a misconfigured environment rather than deep in a money operation.
-	// Skipped under introspection and for Studio (local dev) runs; money paths still
-	// fail loudly at use.
+	// Skipped for introspection and local Studio runs, where money paths still fail loudly at use.
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		const environment = validateEnvironment(process.env, {
@@ -206,9 +188,7 @@ export const initSenly = <Options extends SenlyOptions>(
 			);
 		}
 
-		// The security boundary is the network perimeter (no in-process auth). Warn when
-		// production has no trusted origins so the absent CSRF layer is not mistaken for
-		// access control.
+		// There is no in-process auth, so warn when production has no trusted origins to stop CSRF.
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
 			...(options.trustedOrigins ?? []),
@@ -240,9 +220,7 @@ export const initSenly = <Options extends SenlyOptions>(
 			]),
 	);
 
-	// Compile at the selected version with plugin tables in the same compilation, so
-	// `senly generate --instance` emits them without CLI-side plugin awareness. No
-	// plugin code runs here, so SENLY_INTROSPECT stays side-effect-free.
+	// Plugin tables compile here so `senly generate --instance` emits them without running plugin code.
 	const $schema = buildSchema({
 		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
 		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
@@ -275,8 +253,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
 		$queues: senlyContext.then((ctx) => ctx.internalQueues),
 		$schema,
-		// The tree `wrapEndpoints` flattens below, published so callers can address `:id`
-		// routes; a second tree could drift from the one the router serves.
+		// The same tree the router serves, so `:id` routes stay addressable without a copy that could drift.
 		$api: api,
 		logger,
 		...wrappedApi,

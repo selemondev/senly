@@ -1,8 +1,3 @@
-/**
- * Unit coverage for the license-key management endpoints, invoked directly with a
- * hand-built context and a stubbed internal adapter (no Redis/Postgres).
- */
-
 import { ApiError, EndpointError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
@@ -89,7 +84,6 @@ const expectApiError = async (
 	throw new Error("expected the endpoint to throw");
 };
 
-// A stateful license-key adapter stub modelling one key + its activations.
 const statefulAdapter = (initial: LicenseRow) => {
 	let row = { ...initial };
 	const activations: Array<{
@@ -238,9 +232,7 @@ describe("PATCH /license_keys/:id (management)", () => {
 	});
 
 	it("treats a status equal to the current status as a no-op (returns 200)", async () => {
-		// With three states and REVOKED terminal, every non-equal move among
-		// GRANTED/DISABLED is legal; the 400 guard is defensive. A same-status
-		// request is skipped and returns the key unchanged.
+		// With REVOKED terminal, every GRANTED/DISABLED move is legal, so the 400 guard is only defensive.
 		const adapter = statefulAdapter(makeLicense({ status: "GRANTED" }));
 		const endpoint = updateLicenseKey(stubRateLimiters);
 		const res = (await endpoint({
@@ -319,13 +311,11 @@ describe("POST /license_keys/validate (usage enforcement)", () => {
 		const body = (await res.json()) as any;
 		expect(body.valid).toBe(false);
 		expect(body.code).toBe("LICENSE_KEY_USAGE_LIMIT");
-		// Usage must NOT have been bumped.
 		expect(adapter._get().usage).toBe(8);
 	});
 
 	it("returns USAGE_LIMIT when the atomic CAS loses the race (increment returns null)", async () => {
-		// Pre-read usage is within the limit, but the CAS bump returns null,
-		// modelling a concurrent writer that consumed the remaining budget.
+		// Usage is within the limit before the bump, but a concurrent writer took the rest, so the CAS returns null.
 		const adapter = {
 			...statefulAdapter(makeLicense({ limit_usage: 10, usage: 5 })),
 			incrementLicenseKeyUsage: async () => null,
@@ -420,7 +410,6 @@ describe("license-key activations endpoints", () => {
 		})) as Response;
 		const body = (await res.json()) as any;
 		expect(body.deleted).toBe(true);
-		// Slot freed.
 		expect(await adapter.countLicenseKeyActivations()).toBe(0);
 	});
 

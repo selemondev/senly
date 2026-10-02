@@ -1,8 +1,4 @@
-/**
- * Disposable MySQL harness for live-dialect parity checks. Exposes only a raw
- * `mysql2` connection and DDL helpers: the Senly query-layer stack is Postgres-only,
- * so MySQL's part is proving it accepts the generated DDL.
- */
+// The Senly query layer is Postgres-only, so this harness only proves MySQL accepts the generated DDL.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -29,21 +25,11 @@ const sleep = (ms: number): Promise<void> =>
 const randomPort = (): number =>
 	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
-/**
- * Skip-aware guard, mirroring `pg-harness.ts`. Returns the reason the harness
- * cannot run, or `null` when it can.
- */
+/** Returns why the harness cannot run, or null when it can. */
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 
-/**
- * Expand a generated statement list into what the `mysql` client would send.
- *
- * `delimiter $$` / `delimiter ;` are client directives, not SQL: the
- * statements between them are MySQL trigger bodies terminated with `$$`, which
- * must reach the server as single statements with the `$$` stripped. Applied
- * here exactly as the shared oracle does for the same generated artifact.
- */
+/** delimiter lines are client directives, so each $$-terminated trigger body is sent as one statement without the $$. */
 export const expandMysqlStatements = (
 	statements: readonly string[],
 ): string[] => {
@@ -58,11 +44,9 @@ export const expandMysqlStatements = (
 };
 
 export interface MySQLHarness {
-	/** mysql2 connection to the disposable database. */
 	connection: Connection;
 	/** Apply generated SQL statements, expanding DELIMITER regions first. */
 	apply(statements: readonly string[]): Promise<void>;
-	/** Stop the container and close the connection. */
 	teardown(): Promise<void>;
 }
 

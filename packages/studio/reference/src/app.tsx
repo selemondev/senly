@@ -25,8 +25,7 @@ import { useAsync } from "./lib/use-async.ts";
 import { OpenAPIPage } from "./openapi.ts";
 
 export const App = () => {
-	// Runs before any other hook so the credentials are banked and stripped
-	// from the address bar on the very first render.
+	// Runs first so the token is saved and stripped from the address bar on the first render.
 	const [pairing, setPairing] = useState<Pairing | null>(
 		capturePairingFromBrowser,
 	);
@@ -36,10 +35,7 @@ export const App = () => {
 		setPairing(null);
 	}, []);
 
-	// Following a fresh pairing link from an already-open reference is a
-	// hash-only navigation: the document never reloads, so without this the
-	// page keeps showing "not paired" (or a stale 401) while the address bar
-	// carries perfectly good credentials.
+	// A pairing link opened in an already-open tab only changes the hash, so the page never reloads.
 	useEffect(() => {
 		const onHashChange = (): void => {
 			const captured = capturePairingFromBrowser();
@@ -51,9 +47,7 @@ export const App = () => {
 
 	return (
 		<RootProvider
-			// No search index exists for a runtime-fetched document, and the base
-			// provider's default would mount a fetcher against a route this app
-			// does not serve.
+			// A runtime-fetched document has no search index, and the default would fetch a route this app doesn't serve.
 			search={{ enabled: false }}
 		>
 			{pairing === null ? (
@@ -74,11 +68,7 @@ export const App = () => {
 	);
 };
 
-/**
- * Stage one: which versions exist, and which one this instance pins. Splitting
- * it from the document fetch keeps `version` a plain string below, so no
- * downstream hook has to defend against "not known yet".
- */
+/** Loads the version list first so `version` below is always a known string. */
 const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 	const { route, navigate } = useRoute();
 
@@ -115,9 +105,6 @@ const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 	);
 };
 
-/**
- * Stage two: the document for the selected version, plus the shell around it.
- */
 const VersionedReference = (props: {
 	pairing: Pairing;
 	versions: ApiVersionList;
@@ -125,8 +112,7 @@ const VersionedReference = (props: {
 	navigate: (next: ReferenceRoute) => void;
 	onForgetToken: () => void;
 }) => {
-	// An absent `version` in the hash means "whatever this instance pins", so a
-	// link stays correct after the instance is upgraded.
+	// No version in the hash means the pinned one, so links stay correct after an upgrade.
 	const version = props.route.version ?? props.versions.current;
 
 	const document = useAsync(`schema:${props.pairing.token}:${version}`, () =>
@@ -188,10 +174,7 @@ const VersionedReference = (props: {
 							value={version}
 							current={props.versions.current}
 							onChange={(next) => {
-								// The operation id survives a version switch: the same
-								// endpoint in another version is the same page. Selecting
-								// `current` clears the parameter so the link keeps tracking
-								// whatever the instance pins.
+								// Keep the operation across versions; picking `current` clears the param so the link tracks the pinned version.
 								navigate({
 									operationId: route.operationId,
 									version: next === props.versions.current ? null : next,
@@ -222,8 +205,7 @@ const VersionedReference = (props: {
 						path={selected.path}
 						method={selected.method}
 						title={selected.title}
-						// Remount on operation change: Fumadocs keeps per-operation
-						// state (selected example, playground input) internally.
+						// Remount per operation: Fumadocs keeps per-operation state internally.
 						key={`${version}:${selected.id}`}
 					/>
 				)}
@@ -248,19 +230,15 @@ const OperationView = (props: {
 					<span className="uppercase">{props.method}</span> {props.path}
 				</p>
 			</header>
-			{/* The header above stays outside the boundary: when a render fails the
-			    reader still needs to see which endpoint they are looking at. The key
-			    is derived from the operation itself, so an error can never leak into
-			    the next endpoint even if the parent stops remounting this view. */}
+			{/* The header stays outside the boundary so a failed render still shows the endpoint.
+			    Keying by operation stops an error leaking into the next endpoint. */}
 			<RenderErrorBoundary
 				method={props.method}
 				path={props.path}
 				key={`${props.method}:${props.path}`}
 			>
 				<OpenAPIPage
-					// SAFETY: the fumadocs `Document` type pins `openapi` to the literal
-					// `"3.2.0"`; the renderer accepts any 3.x document and the connector
-					// emits `"3.1.0"`, so only the literal is narrower than reality.
+					// SAFETY: fumadocs types `openapi` as the literal "3.2.0", but the renderer accepts any 3.x document.
 					payload={{ bundled: props.document as unknown as Document }}
 					operations={[{ path: props.path, method: props.method }]}
 					showTitle={false}

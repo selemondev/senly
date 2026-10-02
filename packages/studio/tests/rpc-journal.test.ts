@@ -35,16 +35,7 @@ afterEach(async () => {
 	);
 });
 
-/**
- * Wait for a condition the connector reaches on its own schedule.
- *
- * The journal is written from the response's `finish` listener and through a
- * serialized append chain, so the entry can land a tick after `fetch`
- * resolves. Fake timers cannot drive this: the work being waited on is a real
- * http server plus real filesystem writes, not a timer in code under test.
- * So every case polls the observable condition instead of sleeping a guessed
- * duration — a failure then names the condition, not a timeout.
- */
+/** The entry lands after `fetch` resolves, through real http and fs work fake timers can't drive, so poll the condition. */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -58,8 +49,7 @@ const until = async (
 	throw new Error(`${what} never happened`);
 };
 
-// Two routes on one path, so the journal has to pick the op by method and
-// not merely by pathname.
+// Two routes on one path, so the journal must pick the op by method, not just pathname.
 const ROUTES: DomainRoute[] = [
 	{
 		method: "GET",
@@ -150,8 +140,7 @@ describe("studio rpc journal", () => {
 				outcome: "ok",
 				status: 200,
 				method: "GET",
-				// The query string never lands in the journal: it is a place a
-				// token can appear.
+				// The query string never lands in the journal because a token can appear there.
 				path: `${DOMAIN_LANE_BASE}/customers`,
 			});
 			expect(journaled[0]?.at).toMatch(
@@ -210,7 +199,6 @@ describe("studio rpc journal", () => {
 
 			const journaled = await entries(root, 2);
 			expect(journaled).toHaveLength(2);
-			// The first entry is byte-identical: the second request appended.
 			expect(
 				(await readFile(journalPath(root), "utf8")).startsWith(afterFirst),
 			).toBe(true);
@@ -234,10 +222,7 @@ describe("studio rpc journal", () => {
 			const page = await fetch(connector.url);
 			expect(page.status).toBe(200);
 
-			// A later rpc is the deterministic marker: requests are answered
-			// in order, so once the lane's entry is on disk the shell's
-			// response has long since finished. One entry on disk therefore
-			// means the shell contributed none.
+			// Requests are answered in order, so once this later entry is on disk the shell's response has finished.
 			const answered = await fetch(
 				`${connector.url}${DOMAIN_LANE_BASE}/customers`,
 				{ headers: { "x-studio-token": connector.token } },
@@ -286,7 +271,7 @@ describe("studio rpc journal", () => {
 			method: "GET",
 			path: `${DOMAIN_LANE_BASE}/customers`,
 		};
-		// One entry fits, two do not — measured, not guessed.
+		// Sized so one entry fits and two don't.
 		const width = Buffer.byteLength(`${JSON.stringify(first)}\n`);
 		const journal = createRpcJournal({ root, maxBytes: width + 1 });
 		journal.record(first);

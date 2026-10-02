@@ -1,9 +1,3 @@
-/**
- * Ledger conservation reconciliation on real Postgres: the aggregate check passes on
- * a writer-built ledger and CATCHES a breach injected by raw SQL that bypasses
- * `postLedgerGroup`'s write-time guard.
- */
-
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 
@@ -72,14 +66,12 @@ describe(
 		});
 
 		it("CATCHES an unbalanced group injected past the writer's guard", async () => {
-			// A legitimate, balanced group first.
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
 			);
 
-			// Raw-SQL injection that the writer would have rejected: debits (1000) != credits (500).
-			// entry_group_id is a uuid column, so use a valid uuid literal.
+			// Debits (1000) != credits (500), which the writer would reject; entry_group_id is a uuid column.
 			const badGroup = "00000000-0000-4000-8000-000000000001";
 			await kit.pool.query(
 				`insert into ledger_entries
@@ -105,8 +97,6 @@ describe(
 				"the violation must name the tampered group",
 			);
 
-			// The legitimate (balanced) group must NOT be implicated: every violation names
-			// the tampered group.
 			assert.ok(
 				violations.every(
 					(v) =>

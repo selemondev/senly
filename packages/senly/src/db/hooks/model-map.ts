@@ -1,5 +1,4 @@
-// Pure types, kept apart from `./index` so the adapter contract can import
-// ModelMap/ModelName without an import cycle (adapter <-> db/hooks).
+// Kept apart from ./index so the adapter contract can import these types without a cycle.
 
 import type {
 	DbAgentAuthorizationPolicy,

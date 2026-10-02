@@ -3,8 +3,7 @@ import { AgentOrderStatus } from "@senly/shared";
 
 import type { AgentOrderRecord } from "../types/context";
 
-// Agent orders move through a small, explicit lifecycle. Senly centralizes
-// legal transitions here so API routes and async workers cannot drift apart.
+// Legal transitions live here so API routes and workers cannot drift apart.
 type AgentOrderUpdateInput = {
 	status?: AgentOrderStatus;
 	approved_at?: number | null;

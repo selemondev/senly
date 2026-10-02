@@ -1,15 +1,9 @@
-/**
- * This module centralizes the MySQL key planning, predicate simplification,
- * enum checks, and blocked-column analysis consumed by generators and
- * validators. Keeping one descriptor prevents paths from deriving
- * different database shapes.
- */
+// One shared MySQL planner, so generators and validators can't derive different database shapes.
 import type { ColumnIR, ExpressionIR, TableIR } from "../ir.js";
 import { mysqlEnumCheckName } from "../validators/derived-names.js";
 import { quoteIdentifier } from "../validators/identifiers.js";
 import { stringLiteral } from "./literals.js";
 
-/** Every column name an expression reads. */
 export const expressionColumns = (
 	expression: ExpressionIR,
 	into: Set<string> = new Set(),
@@ -127,15 +121,8 @@ export const renderColumnType = (
 	);
 };
 
-/**
- * InnoDB caps an index key at 3072 bytes and refuses to index a BLOB/TEXT
- * column without a prefix length. PostgreSQL has neither limit.
- *
- * A non-unique index is only an access path, so prefix key parts can make it
- * portable without changing accepted writes. A unique index is a constraint;
- * prefixing or hashing would weaken exact equality. The compiler refuses a
- * unique key that cannot fit in full.
- */
+// InnoDB caps keys at 3072 bytes and needs a prefix for TEXT; PostgreSQL has neither limit.
+// Only non-unique indexes get prefixes, since a prefix would weaken a unique key's equality.
 
 /** InnoDB's hard maximum index key length, in bytes (DYNAMIC row format). */
 export const MYSQL_MAX_KEY_BYTES = 3072;
@@ -144,11 +131,7 @@ export const MYSQL_BYTES_PER_CHAR = 4;
 /** Prefix length for non-unique key parts: 191 * 4 = 764 bytes, always legal. */
 export const MYSQL_INDEX_PREFIX_CHARS = 191;
 
-/**
- * MySQL types that have no bounded length and therefore cannot be a whole
- * index key part — InnoDB refuses to index them without a prefix length
- * (`ER_BLOB_KEY_WITHOUT_LENGTH`). See {@link mysqlKeyBytes}.
- */
+/** Types InnoDB refuses to index without a prefix length (`ER_BLOB_KEY_WITHOUT_LENGTH`). */
 export const MYSQL_UNBOUNDED_KEY_TYPES = new Set([
 	"json",
 	"text",
@@ -159,15 +142,10 @@ export const MYSQL_UNBOUNDED_KEY_TYPES = new Set([
 	"longblob",
 ]);
 
-/**
- * Bytes a column contributes to an index key, or `null` when the type has no
- * bound (TEXT/BLOB) and therefore cannot be a whole key part at all.
- */
+/** Bytes a column adds to an index key, or `null` for unbounded TEXT/BLOB types. */
 export const mysqlKeyBytes = (column: ColumnIR | undefined): number | null => {
 	if (!column) return null;
-	// ENUM storage uses a 1- or 2-byte internal index, not the member text.
-	// Handle it before rendered-type parsing so `enum(...)` does not consume the
-	// unknown-type fallback's full key budget.
+	// ENUM stores a 1- or 2-byte index, so handle it before the unknown-type fallback takes the whole budget.
 	if (column.type === "enum" && !column.array && column.enumValues?.length) {
 		return column.enumValues.length <= 255 ? 1 : 2;
 	}
@@ -187,22 +165,14 @@ export const mysqlKeyBytes = (column: ColumnIR | undefined): number | null => {
 };
 
 export interface MysqlKeyPart {
-	/** The column this member came from. */
 	column: string;
 	bytes: number;
-	/** Set when the member had to be narrowed to a prefix key part. */
 	prefixed: boolean;
 	/** Legacy pinned schemas add a hash column behind a narrowed unique member. */
 	hashed: boolean;
 }
 
-/**
- * Turn an index's column members into MySQL key parts that fit InnoDB's rules.
- *
- * Unbounded (TEXT) members must always be repaired; bounded members are only
- * repaired if the key as a whole exceeds the byte budget, widest first, so the
- * emitted DDL stays as close to the declaration as MySQL permits.
- */
+/** Fits index members into InnoDB key parts: TEXT is always narrowed, bounded members only when over budget. */
 export const mysqlKeyParts = (
 	table: TableIR,
 	members: readonly { name: string }[],
@@ -223,15 +193,12 @@ export const mysqlKeyParts = (
 			(candidate) => candidate.name === member.name,
 		);
 		const bytes = mysqlKeyBytes(column);
-		// An unbounded member (TEXT/BLOB) can never be a whole key part at all.
 		if (bytes === null) return narrow(member.name);
 		return { column: member.name, bytes, prefixed: false, hashed: false };
 	});
 
 	const total = () =>
 		parts.reduce((sum, part) => sum + part.bytes, reservedBytes);
-	// Narrow the widest member that narrowing would actually shrink, until the
-	// key fits.
 	while (total() > MYSQL_MAX_KEY_BYTES) {
 		let widest = -1;
 		for (const [position, part] of parts.entries()) {
@@ -252,16 +219,7 @@ export const mysqlKeyParts = (
 	return parts;
 };
 
-/**
- * Drop `<column> IS NOT NULL` conjuncts naming a column that is itself a member
- * of the unique key.
- *
- * MySQL's unique indexes treat every NULL key part as distinct, so such a row
- * is already outside the constraint and the term is redundant. Removing it
- * keeps the emulation legal: a generated column may not read a column that a
- * foreign key sets to NULL on delete (`ER_CANNOT_ADD_FOREIGN`). When nothing is
- * left, the predicate disappears and a plain unique index is emitted.
- */
+/** Drops `IS NOT NULL` on key members (MySQL treats NULL keys as distinct), avoiding `ER_CANNOT_ADD_FOREIGN`. */
 export const simplifyMysqlPredicate = (
 	where: ExpressionIR,
 	keyColumns: ReadonlySet<string>,
@@ -280,42 +238,21 @@ export const simplifyMysqlPredicate = (
 	return { ...where, expressions: kept };
 };
 
-/** The enum columns the MySQL lowering adds an independent domain CHECK to. */
 export const mysqlEnumCheckedColumns = (table: TableIR): ColumnIR[] =>
 	Object.values(table.columns).filter(
 		(column) =>
 			column.type === "enum" && !column.array && !!column.enumValues?.length,
 	);
 
-/** One MySQL enum-domain CHECK. See {@link mysqlEnumDomainChecks}. */
 export interface MysqlEnumDomainCheck {
-	/** Derived constraint name. Schema-wide unique, per MySQL error 3822. */
+	/** Must be unique schema-wide (MySQL error 3822). */
 	name: string;
-	/** Physical column the domain constrains. */
 	column: string;
-	/** `\`col\` in ('A', 'B')`, already quoted and escaped for MySQL. */
+	/** Already quoted and escaped for MySQL. */
 	expression: string;
 }
 
-/**
- * A CHECK per enum column, restating the domain the ENUM type already names.
- *
- * MySQL's ENUM enforcement depends on `sql_mode`, a session variable: under
- * `set session sql_mode=''` an out-of-list value is silently stored as `''`
- * (measured on mysql 9.7.2), and the default mode only rejects it because
- * strict mode promotes warning 1265 to an error. Any connection can relax its
- * own session after migration, so the domain also needs a CHECK, which is not
- * `sql_mode`-dependent (ERROR 3819).
- *
- * The ENUM stays alongside it: the drizzle generator emits `mysqlEnum(...)`,
- * and ENUM's index ordering matches PostgreSQL's declaration-order enum sort,
- * which a varchar's lexical sort would lose. PostgreSQL needs no CHECK: its
- * named enum type rejects out-of-list values itself.
- *
- * Returned as data because two MySQL artifacts must carry these checks: the
- * SQL generator's `schema.sql` and the drizzle schema that `drizzle-kit`
- * builds migrations from.
- */
+/** Enum CHECKs, since MySQL's ENUM only rejects bad values under a strict `sql_mode` that any session can relax. */
 export const mysqlEnumDomainChecks = (table: TableIR): MysqlEnumDomainCheck[] =>
 	mysqlEnumCheckedColumns(table).map((column) => ({
 		name: mysqlEnumCheckName(table.name, column.name),

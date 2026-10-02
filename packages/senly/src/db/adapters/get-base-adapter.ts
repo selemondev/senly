@@ -15,8 +15,7 @@ export const getBaseAdapter = async (
 		adapter = await handleDirectDatabase(options);
 	}
 
-	// Fail closed: settlement, ledger, and event writes depend on atomicity, so a
-	// misconfigured adapter must stop the process at boot rather than degrade.
+	// Settlement and ledger writes need atomicity, so fail at boot rather than degrade.
 	if (!adapter.transaction) {
 		throw new Error(
 			`Database adapter "${adapter.id}" does not implement transaction(). Senly requires atomic transactions for money-safe writes (settlement, ledger posting, idempotency); running without them would corrupt state under partial failure. Provide a transaction() implementation.`,

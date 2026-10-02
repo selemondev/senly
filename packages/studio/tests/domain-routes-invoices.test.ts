@@ -4,14 +4,6 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-/**
- * The invoice routes: which op and lane method each path and verb resolve
- * to, the 404/405 split, the query the list forwards, the status each
- * invoice refusal answers with, and the read-only connector refusing every
- * invoice write before it reaches the lane while the journal still names
- * the op. No database: `matchDomainRoute` is pure, the refusals come from
- * fake callables, and the connector gate runs before any lane method.
- */
 import {
 	createDomainLane,
 	domainRoutes,
@@ -36,19 +28,16 @@ const LINE_ID = "il_7";
 
 type Recorded = { method: string; args: unknown[] };
 
-/** A lane whose every method records its call and answers a marker. */
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
-			// SAFETY: the routes only forward what the lane answers, so a marker
-			// stands in for every return type.
+			// SAFETY: routes only forward the lane's answer, so a marker stands in for every return type.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	// SAFETY: only the invoice routes run here, and each reaches only the
-	// invoice methods this lane defines.
+	// SAFETY: only the invoice routes run here, and they reach only the methods defined below.
 	const lane = {
 		listInvoices: record("listInvoices"),
 		getInvoice: record("getInvoice"),
@@ -234,7 +223,6 @@ describe("studio domain invoice routes", () => {
 		const refused = await list("status=PENDING");
 		expect(refused.status).toBe(400);
 		expect(refused.body).toMatchObject({ code: "invalid_query" });
-		// The decode failed first: the lane was never asked to read.
 		expect(calls).toHaveLength(1);
 	});
 });
@@ -251,11 +239,7 @@ describe("studio domain invoice refusals over the routes", () => {
 			cause: Object.assign(new Error(message), { statusCode, errorCode }),
 		});
 
-	/**
-	 * A real lane over callables that all refuse with `refusal`, except the
-	 * line lookup, which finds the line on {@link INVOICE_ID}. `writes` records
-	 * which write callables were reached.
-	 */
+	/** Every callable refuses with `refusal` except the line lookup, which finds the line. */
 	const refusingLane = (refusal: Error) => {
 		const writes: string[] = [];
 		const reject =
@@ -414,9 +398,7 @@ describe("studio domain invoice writes on a read-only connector", () => {
 			// SAFETY: the journal writes one entry per line.
 			.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-	// The journal lands from the response's `finish` listener a tick after
-	// `fetch` resolves, so poll the observable condition and let a failure
-	// name it, rather than sleep a guessed duration.
+	// The journal lands from the `finish` listener a tick after `fetch` resolves, so poll instead of sleeping.
 	const entries = async (
 		root: string,
 		expected: number,

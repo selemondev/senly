@@ -3,12 +3,7 @@ import { ENV, isDevelopment } from "@senly/std-env";
 import type { CloudflareClient } from "./cloudflare";
 import { createCloudflareClient } from "./cloudflare";
 
-/**
- * Stateless reconcile: derive everything from deterministic identifiers and
- * the Cloudflare API on every boot. Cloudflare is the source of truth —
- * nothing is persisted locally, so a wiped database or a lost file changes
- * nothing. The tunnel object is permanent, which is what pins the URL.
- */
+// Cloudflare is the source of truth and nothing is stored locally; the permanent tunnel object pins the URL.
 
 export type TunnelConfig = {
 	accountId: string;

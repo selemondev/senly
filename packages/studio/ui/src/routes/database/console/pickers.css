@@ -1,19 +1,11 @@
-/*
- * The pickers borrow the command palette's shell (`.studio-palette*` in
- * styles/studio.css) so the two surfaces drive identically. Only the row's
- * two-line shape, the hint strip and the save dialog's footer are new, which
- * is why they live here rather than in the shared sheet.
- */
+/* The pickers reuse the command palette's shell (`.studio-palette*`) so the two surfaces behave the same. */
 .studio-picker__row {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 2px;
 }
 
-/*
- * `align-items: flex-start` sizes both lines to their content, so the
- * `max-width` is what bounds them back to the row and lets the ellipsis land.
- */
+/* `flex-start` sizes lines to their content, so `max-width` is what lets the ellipsis land. */
 .studio-picker__label {
 	max-width: 100%;
 	overflow: hidden;
@@ -23,11 +15,7 @@
 	text-overflow: ellipsis;
 }
 
-/*
- * Muted against the palette's resting row and against its active row: 6.3:1
- * and 5.5:1 light, 6.9:1 and 5.6:1 dark, so the de-emphasis never costs
- * legibility on either surface a row can be painted on.
- */
+/* Muted ink still clears 5.5:1 on both resting and active rows in both themes. */
 .studio-picker__meta {
 	max-width: 100%;
 	overflow: hidden;
@@ -38,8 +26,7 @@
 	text-overflow: ellipsis;
 }
 
-/* Inset 10px, the palette row's own inset, so the hint's text starts on the
-   same line as the row labels above it; the dialog's padding is the rest. */
+/* 10px matches the palette row's inset, so the hint lines up with the row labels. */
 .studio-picker__hint {
 	margin: 0;
 	padding: 8px 10px 0;
@@ -48,8 +35,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* The dialog's padding already frames the footer, so the buttons' right edge
-   meets the input's. */
 .studio-picker__actions {
 	display: flex;
 	flex-wrap: wrap;

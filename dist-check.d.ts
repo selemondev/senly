@@ -1,4 +1,2 @@
-// The ui package's emitted declarations re-export component CSS via side-effect
-// imports (`import "./components/x.css"`). Bundlers handle these at build time;
-// teach the dist type-check that a .css import is a valid (opaque) module.
+// The ui package's emitted declarations import component CSS for side effects, so .css must type-check as a module.
 declare module "*.css";

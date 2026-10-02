@@ -1,4 +1,3 @@
-/* Rest control: border, no shadow. */
 :where(.senly-checkbox) {
 	box-sizing: border-box;
 	display: inline-flex;
@@ -54,8 +53,7 @@
 	border-color: var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. Base UI renders a <span> and
- * marks it `data-disabled`, so `:disabled` alone never matches. */
+/* Base UI renders a <span> marked data-disabled, so :disabled alone never matches. */
 :where(.senly-checkbox:disabled, .senly-checkbox[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;

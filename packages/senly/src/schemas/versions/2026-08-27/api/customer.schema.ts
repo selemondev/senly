@@ -1,8 +1,3 @@
-/**
- * Customer schemas. `id` is Senly's canonical identifier (callers may supply
- * their own UUIDv7), returned with the `cus_` prefix. `external_id` links the
- * customer to an identifier owned by the integrating system.
- */
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -23,10 +18,7 @@ const ExternalIdSchema = z
 	.min(1, "External ID cannot be empty")
 	.max(255, "External ID must be 255 characters or fewer");
 
-/**
- * `id` is optional so Senly can generate the UUIDv7; `external_id` need not
- * follow Senly's ID format.
- */
+/** `id` is optional so Senly can generate the UUIDv7; `external_id` need not follow Senly's ID format. */
 export const customerCreateSchema = z.object({
 	id: z.uuid({ version: "v7" }).optional(),
 	phone_number: PhoneNumberSchema.optional(),
@@ -41,10 +33,7 @@ export const customerRetrieveSchema = z.object({
 	id: CustomerIdSchema,
 });
 
-/**
- * `id` is immutable; `external_id` can change when an application migrates
- * identity providers.
- */
+/** `external_id` can change when an application migrates identity providers. */
 export const customerUpdateSchema = z
 	.object({
 		first_name: z.string().min(1).max(50).optional(),

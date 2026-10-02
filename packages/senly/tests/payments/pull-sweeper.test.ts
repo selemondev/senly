@@ -21,9 +21,7 @@ const page = (
 	ids: string[],
 	{
 		empty = false,
-		// Raw rows the provider returned, before malformed ones were dropped from
-		// `transactions`. Defaults to the surviving-row count (no drops); pass a
-		// larger value to simulate a full page that lost rows to parsing.
+		// Raw rows before parsing; defaults to the surviving count, so pass more to simulate a lossy full page.
 		rawCount,
 	}: { empty?: boolean; rawCount?: number } = {},
 ): ParsedPullTransactions => ({
@@ -124,9 +122,7 @@ describe("sweepPulledTransactions", () => {
 	});
 
 	it("does not end early when a full page has rows dropped by parsing", async () => {
-		// First page is a FULL provider page (pageSize raw rows) but one row failed
-		// to parse, so only 2 survive. Keying termination off the surviving count
-		// would break here and skip the second page; keying off total_returned walks on.
+		// A full raw page lost a row to parsing; termination must key off total_returned, not the survivors.
 		const pages = [
 			page(["a", "b"], { rawCount: 3 }), // full raw page of 3, 1 dropped
 			page(["c"]), // short page → last

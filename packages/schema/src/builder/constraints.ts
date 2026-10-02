@@ -113,19 +113,7 @@ type AllLocalColumnsNullable<TColumns extends readonly AnyColumnRef[]> =
 			: true
 		: false;
 
-/**
- * The actions valid for `on delete` / `on update`.
- *
- * `set_null` is offered only when every local column is nullable (setting a NOT
- * NULL column to NULL is rejected by both targets). It is valid for BOTH events:
- * PostgreSQL supports `ON UPDATE SET NULL`, and so does MySQL InnoDB — "Both
- * `ON DELETE SET NULL` and `ON UPDATE SET NULL` clauses are supported"
- * (https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html).
- *
- * `set_default` is deliberately ABSENT from `ReferentialAction` itself: MySQL
- * InnoDB "reject[s] table definitions containing ON DELETE SET DEFAULT or ON
- * UPDATE SET DEFAULT clauses" (same page), so it cannot be enforced portably.
- */
+// `set_null` needs every local column nullable; `set_default` is omitted because MySQL InnoDB rejects it.
 type NullableActionFor<TColumns extends readonly AnyColumnRef[]> =
 	| "cascade"
 	| "restrict"
@@ -223,22 +211,14 @@ export function check(
 	return makeCheck(name, expressionOrFactory);
 }
 
-/**
- * `column > 0`. A NULL value evaluates to NULL, which a CHECK accepts on both
- * targets. If NULL must not satisfy the rule, use `notNull()` or
- * {@link positiveWhenPresent}.
- */
+/** `column > 0`; NULL passes, since a CHECK accepts NULL on both targets. */
 export const positive = (name: string, column: AnyColumnRef): CheckIR =>
 	makeCheck(name, gt(asExpression(column), 0), { invariant: "positive" });
 
-/**
- * `column >= 0`. A NULL value passes for the same reason as {@link positive}.
- * See {@link nonNegativeWhenPresent} for the explicit form.
- */
+/** `column >= 0`; NULL passes, as with {@link positive}. */
 export const nonNegative = (name: string, column: AnyColumnRef): CheckIR =>
 	makeCheck(name, gte(asExpression(column), 0), { invariant: "non_negative" });
 
-/** `column IS NULL OR column > 0` — NULL is explicitly allowed. */
 export const positiveWhenPresent = (
 	name: string,
 	column: AnyColumnRef,
@@ -247,7 +227,6 @@ export const positiveWhenPresent = (
 		invariant: "positive_when_present",
 	});
 
-/** `column IS NULL OR column >= 0` — NULL is explicitly allowed. */
 export const nonNegativeWhenPresent = (
 	name: string,
 	column: AnyColumnRef,
@@ -256,10 +235,7 @@ export const nonNegativeWhenPresent = (
 		invariant: "non_negative_when_present",
 	});
 
-/**
- * `start < end`. By default, either side can be NULL and the predicate passes.
- * If both values are required, pass `nullable: false`.
- */
+/** `start < end`; a NULL on either side passes unless `nullable: false`. */
 export const dateRange = (
 	name: string,
 	input: { start: AnyColumnRef; end: AnyColumnRef; nullable?: boolean },
@@ -318,7 +294,6 @@ export const exclusiveFields = (
 	);
 };
 
-/** At least one of `columns` must be non-NULL. No NULL caveat: a NULL simply does not satisfy it. */
 export const atLeastOne = (
 	name: string,
 	columns: readonly AnyColumnRef[],
@@ -327,29 +302,7 @@ export const atLeastOne = (
 		invariant: "at_least_one",
 	});
 
-/**
- * Mark a table as an **immutable record table**: reject `UPDATE` and `DELETE`.
- * Rows may only be inserted. Return it from the `defineTable` extras callback;
- * it is stored as the table's single {@link MutationGuardIR} and consumed by
- * the trigger emitter.
- *
- * ## Enforced scope — read this before relying on it
- *
- * Row-level `BEFORE` triggers reject `UPDATE` and `DELETE`. PostgreSQL also
- * emits a statement-level TRUNCATE trigger. MySQL emits an empty sentinel
- * table with an inbound foreign key, because MySQL has no statement trigger
- * and does not fire row triggers for TRUNCATE. Both targets therefore reject
- * TRUNCATE on guarded tables.
- *
- * - **MySQL cascaded FK actions** — MySQL does not activate row triggers for
- *   native cascades, so guarded actions are lowered through parent-trigger DML.
- *   The ordinary child write then activates the mutation guard.
- * - **MySQL row-based replication** — the replica applies row events without
- *   firing triggers. PostgreSQL's guards are `ENABLE ALWAYS` and fire.
- * - **Both: privileged DDL** — `DROP TABLE`, dropping a partition,
- *   `DROP TRIGGER`/`DISABLE TRIGGER`. The application role must not hold
- *   those privileges.
- */
+/** Rejects UPDATE, DELETE and TRUNCATE with triggers; MySQL row-based replication and privileged DDL bypass it. */
 export const immutable = (): MutationGuardIR => ({
 	kind: "mutation_guard",
 	name: "immutable",
@@ -358,18 +311,7 @@ export const immutable = (): MutationGuardIR => ({
 	metadata: { guard: "immutable" },
 });
 
-/**
- * Mark a table as **undeletable**: reject `DELETE` while leaving `UPDATE`
- * legal. For evidence tables that carry live bookkeeping columns which the app
- * still updates in normal operation (e.g. `events` webhook-delivery counters,
- * `provider_event_records` status lifecycle) — the row can be maintained in
- * place but never destroyed. Return it from the `defineTable` extras callback;
- * stored as the table's single {@link MutationGuardIR} and consumed by the
- * trigger emitter.
- *
- * Enforced scope: identical to {@link immutable}'s — read its limits. Every
- * one of them applies here.
- */
+/** Rejects DELETE but allows UPDATE, with the same limits as {@link immutable}. */
 export const undeletable = (): MutationGuardIR => ({
 	kind: "mutation_guard",
 	name: "undeletable",
@@ -386,20 +328,7 @@ type FreezeColumnRef<TColumn extends ColumnIR> = TColumn extends {
 		? never
 		: AnyColumnRef<TColumn>;
 
-/**
- * Apply a **terminal freeze** to a table: reject `UPDATE`/`DELETE` when the
- * *old* row's `column` already holds one of `values`. Because it keys on the
- * old row, the transition *into* one of those values is still permitted; every
- * subsequent write is rejected. `values` are checked against the column's own
- * value type, so `freezeWhen(table.status, ["SUCCEEDED", "CANCELED"])` rejects
- * an out-of-domain status at compile time.
- *
- * A nullable freeze column uses `NULL` as a non-terminal value. SQL membership
- * does not treat `NULL` as a member, so a row whose old value is `NULL` remains
- * writable. `TRUNCATE` is refused unconditionally on a `freezeWhen` table:
- * MySQL cannot inspect old rows before TRUNCATE, so both targets choose the
- * conservative portable behavior rather than risk deleting terminal rows.
- */
+/** Rejects UPDATE/DELETE once the old row's `column` is in `values`; a NULL value stays writable and TRUNCATE is always refused. */
 export const freezeWhen = <TColumn extends ColumnIR>(
 	column: FreezeColumnRef<TColumn>,
 	values: readonly [ColumnValue<TColumn>, ...ColumnValue<TColumn>[]],
@@ -434,9 +363,7 @@ const eraseReferenceResolver = <
 >(
 	resolver: (schema: DefinedSchemaContext<TSchemaContext>) => TReferenced,
 ): SchemaReferenceResolver => {
-	// ForeignKeyIR stores resolvers in an erased runtime form so the registry can
-	// execute them after every plugin has contributed to the schema graph. The
-	// public builder keeps the precise schema context and column compatibility.
+	// Resolvers are stored erased so the registry can run them after every plugin has contributed.
 	return (schema: RuntimeSchemaReference) =>
 		resolver(schema as DefinedSchemaContext<TSchemaContext>);
 };

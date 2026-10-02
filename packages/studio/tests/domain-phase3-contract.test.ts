@@ -1,9 +1,3 @@
-/**
- * The domain lane's wire contract for payments, events and webhooks, as pure
- * zod: the id shapes, the list-query round-trips, and the delivery retry's
- * edges. No database sits behind these — they pin the shapes every route
- * and page compiles against.
- */
 import { describe, expect, it } from "vitest";
 
 import {
@@ -39,7 +33,6 @@ const ENDPOINT_ID = "we_01234567-89ab-cdef-0123-456789abcdef";
 const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
 const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
 
-/** Assert the run rejected with a lane error, and hand it back. */
 const rejection = async (
 	run: () => Promise<unknown>,
 ): Promise<StudioDomainError> => {
@@ -51,17 +44,12 @@ const rejection = async (
 	return failure as StudioDomainError;
 };
 
-/**
- * The endpoint fixture's payload-contract field. The wire's own name is
- * spelled as a value and typed as the schema's own key, so the fixture
- * cannot drift from the contract it feeds.
- */
+/** Typed as the schema's own key so the fixture can't drift from the contract. */
 const payloadContractKey: keyof WebhookEndpointSummary = "eventShape";
 describe("phase 3 id shapes", () => {
 	it("accepts only a pi_-prefixed uuid as a payment intent id", () => {
 		expect(paymentIntentIdSchema.safeParse(INTENT_ID).success).toBe(true);
-		// Another resource's prefix is a caller error the lane can name, not
-		// a uuid parse failure deep in the driver.
+		// A wrong prefix is a caller error the lane can name, not a uuid parse failure in the driver.
 		expect(
 			paymentIntentIdSchema.safeParse(
 				"txn_01234567-89ab-cdef-0123-456789abcdef",
@@ -112,8 +100,7 @@ describe("phase 3 list queries", () => {
 		);
 		expect(parsed.success).toBe(true);
 		if (!parsed.success) throw new Error("expected the query to parse");
-		// `limit` resolves to its default on the way in: a page that sends
-		// only a filter still gets a bounded page.
+		// `limit` gets its default, so a filter-only request still gets a bounded page.
 		expect(parsed.data).toEqual({ limit: 50, customer: CUSTOMER_ID });
 	});
 
@@ -124,9 +111,7 @@ describe("phase 3 list queries", () => {
 			query: T,
 		): boolean => decode(new URLSearchParams(encode(query))).success;
 
-		// The five pairs are hand-written beside each other; one swapped
-		// wire name (an `endpoint` for an `endpoint_id`) would silently drop
-		// the filter on every page that uses it.
+		// The pairs are hand-written, and one swapped wire name would silently drop a filter.
 		expect(
 			roundTrip(encodeTransactionListQuery, decodeTransactionListQuery, {
 				customer: CUSTOMER_ID,
@@ -155,8 +140,7 @@ describe("phase 3 list queries", () => {
 			}),
 		).toBe(true);
 
-		// An `active` that is neither true nor false is a caller error, not
-		// a filter silently dropped.
+		// An `active` that is neither true nor false is a caller error, not a silently dropped filter.
 		expect(
 			decodeWebhookEndpointListQuery(new URLSearchParams("active=maybe"))
 				.success,
@@ -307,7 +291,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 		updated_at: 1_757_907_200,
 	});
 
-	/** A callable tree that records what the retry sent. */
 	const replayApi = (
 		replay: DomainWriteCallable,
 	): {
@@ -367,8 +350,7 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 
 		const summary = await retryWebhookDelivery(api, DELIVERY_ID);
 
-		// `POST /webhook-deliveries/:id/replay` reads `ctx.params`; the id
-		// is a path parameter, never a body field.
+		// The id is a path parameter in `ctx.params`, never a body field.
 		expect(contexts).toEqual([{ params: { id: DELIVERY_ID } }]);
 		expect(summary).toEqual({
 			id: DELIVERY_ID,
@@ -405,8 +387,7 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			const failure = await rejection(() =>
 				retryWebhookDelivery(api, DELIVERY_ID),
 			);
-			// This write's not-found verdict names its own resource; the
-			// api's sentence still crosses unchanged.
+			// The not-found code names this resource; the api's message passes through unchanged.
 			expect(failure.code).toBe("unknown_webhook_delivery");
 			expect(failure.message).toBe(`Webhook delivery ${DELIVERY_ID} not found`);
 			expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(404);

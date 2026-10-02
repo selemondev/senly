@@ -11,11 +11,7 @@ export type HandshakeInfo = {
 
 export const PROTOCOL_VERSION = "1.0" as const;
 
-/**
- * Classify NODE_ENV. Anything unrecognised resolves to "unknown", NOT to
- * development, so a misspelled environment can never unlock writes. An
- * absent or blank NODE_ENV is development, per node's own convention.
- */
+/** Blank NODE_ENV is development; anything unrecognised is "unknown", so a typo never unlocks writes. */
 export const resolveEnvironment = (
 	nodeEnv: string | undefined,
 ): StudioEnvironment | "unknown" => {
@@ -39,9 +35,7 @@ export const buildHandshake = (input: {
 		protocolVersion: PROTOCOL_VERSION,
 		apiVersion: input.apiVersion,
 		appName: input.appName,
-		// The wire enum has no "unknown" member, so an environment we cannot
-		// classify is reported as the strictest one we have, consistent with
-		// the read-only value resolved beside it.
+		// The wire enum has no "unknown", so report the strictest one, matching readOnly.
 		environment: resolved === "unknown" ? "production" : resolved,
 		readOnly: input.readOnly,
 	};
