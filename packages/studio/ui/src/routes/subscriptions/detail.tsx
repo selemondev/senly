@@ -209,11 +209,7 @@ const SubscriptionFields = ({
 );
 
 /** How often a price bills, or a muted "—" for one that does not recur. */
-const BillingCell = ({
-	price,
-}: {
-	price: BilledPrice;
-}): ReactElement => {
+const BillingCell = ({ price }: { price: BilledPrice }): ReactElement => {
 	const cadence = formatBilledCadence(price);
 	return cadence === null ? (
 		<TableCell className="domain-cell--muted">—</TableCell>

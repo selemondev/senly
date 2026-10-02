@@ -182,7 +182,9 @@ export const CustomersListPage = (): ReactElement => {
 	});
 
 	const filters: ListFilter[] =
-		committed === "" ? [] : [{ kind: "term", label: "search", value: committed }];
+		committed === ""
+			? []
+			: [{ kind: "term", label: "search", value: committed }];
 	const filtered = emptyFilterCopy("customers", filters);
 	const clearFilters = box.clear;
 
