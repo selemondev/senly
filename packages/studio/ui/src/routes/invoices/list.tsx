@@ -264,8 +264,8 @@ export const InvoicesListPage = (): ReactElement => {
 						<InputGroupInput
 							ref={searchInput}
 							value={box.term}
-							placeholder="Search by number"
-							aria-label="Search invoices by number"
+							placeholder="Exact number, e.g. INV-1001"
+							aria-label="Search invoices by exact number, e.g. INV-1001"
 							autoComplete="off"
 							spellCheck={false}
 							translate="no"

@@ -603,7 +603,7 @@ export const ProductCreateDialog = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New product</SheetTitle>
+					<SheetTitle>Create product</SheetTitle>
 					<SheetDescription>
 						Creates a product on this instance, with its first price if you add
 						one.

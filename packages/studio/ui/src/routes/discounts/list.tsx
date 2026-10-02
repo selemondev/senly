@@ -223,8 +223,8 @@ export const DiscountsListPage = (): ReactElement => {
 						<InputGroupInput
 							ref={searchInput}
 							value={box.term}
-							placeholder="Search by code"
-							aria-label="Search discounts by code"
+							placeholder="Search by exact code"
+							aria-label="Search discounts by exact code"
 							autoComplete="off"
 							spellCheck={false}
 							translate="no"

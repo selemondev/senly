@@ -39,6 +39,7 @@ import { useConnection } from "../../shell/connection";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { InvoiceStatusBadge } from "../invoices/detail";
+import { showsAmountDue } from "../invoices/format";
 import { paymentIntentStatusLabel } from "../payment-intents/format";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { useBackToList } from "./back-to-list";
@@ -632,10 +633,17 @@ export const CustomerDetailPage = (): ReactElement => {
 							{formatMoney(invoice.total, invoice.currency)}
 						</TableCell>
 						<TableCell className="domain-cell--amount">
-							{formatMoney(invoice.amountDue, invoice.currency)}
+							{showsAmountDue(invoice.status) ? (
+								formatMoney(invoice.amountDue, invoice.currency)
+							) : (
+								<span className="domain-cell--muted">—</span>
+							)}
 						</TableCell>
 						<TableCell>
-							<TimeCell iso={invoice.dueDate} format="date" />
+							<TimeCell
+								iso={showsAmountDue(invoice.status) ? invoice.dueDate : null}
+								format="date"
+							/>
 						</TableCell>
 						<TableCell>
 							<TimeCell iso={invoice.createdAt} />
