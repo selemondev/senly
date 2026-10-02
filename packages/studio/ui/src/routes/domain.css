@@ -330,6 +330,12 @@
 	white-space: normal;
 }
 
+/* The empty state is not a data row: hovering it or tabbing to its "Clear
+ * filters" button must not paint it like a selected row. */
+.domain-rows__row--empty:is(:hover, :has(:focus-visible)) {
+	background-color: transparent;
+}
+
 /*
  * When the columns are wider than the scroller, the empty state spans the
  * scroller's visible width (less the cell's inline padding) and stays put
@@ -491,15 +497,6 @@
 .domain-detail__title:focus,
 .domain-detail__amount:focus {
 	outline: none;
-}
-
-/*
- * A title that is a raw id: monospace, and broken anywhere so a 40-character
- * `sub_<uuid>` fits a 320px frame instead of widening the page.
- */
-.domain-detail__title--id {
-	font-family: var(--senly-font-mono);
-	overflow-wrap: anywhere;
 }
 
 /*
