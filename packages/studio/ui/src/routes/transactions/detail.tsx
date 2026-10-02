@@ -210,7 +210,7 @@ export const TransactionDetailPage = (): ReactElement => {
 													{group.balanced ? "balanced" : "unbalanced"}
 												</Badge>
 											</div>
-											<Table className="domain-related-table">
+											<Table className="domain-related-table" density="compact">
 												<TableHeader>
 													<TableRow>
 														<TableHead>Account</TableHead>
