@@ -63,16 +63,21 @@ const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
 	...CHECKOUT_SESSION_STATUS_LABELS,
 };
 
-/** "in 3 days" while open; "Expired 2 days ago" once past; nothing once completed. */
+/**
+ * "in 3 days" while open; "Expired 2 days ago" once past; nothing once
+ * completed. A session expired before its `expiresAt` (Studio's Expire action
+ * leaves the date in the future) reads "Expired" alone, never "Expired in …".
+ */
 export const expiresText = (
 	session: Pick<CheckoutSessionSummary, "status" | "pastExpiry" | "expiresAt">,
 	now: Date,
 ): string | null => {
 	if (session.status === "COMPLETE") return null;
 	const relative = formatRelativeTime(session.expiresAt, now);
-	return session.status === "EXPIRED" || session.pastExpiry
-		? `Expired ${relative}`
-		: relative;
+	if (session.status !== "EXPIRED" && !session.pastExpiry) return relative;
+	return new Date(session.expiresAt).getTime() > now.getTime()
+		? "Expired"
+		: `Expired ${relative}`;
 };
 
 const sessionColumns = (

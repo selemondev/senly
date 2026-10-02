@@ -185,6 +185,20 @@ describe("expiresText", () => {
 			),
 		).toBe("Expired 2 days ago");
 	});
+	it("reads a bare Expired when the session expired before its expiry date", () => {
+		expect(
+			expiresText(
+				{ status: "EXPIRED", pastExpiry: false, expiresAt: inDays(1) },
+				now,
+			),
+		).toBe("Expired");
+		expect(
+			expiresText(
+				{ status: "OPEN", pastExpiry: true, expiresAt: inDays(1) },
+				now,
+			),
+		).toBe("Expired");
+	});
 	it("has no expiry to show once completed", () => {
 		expect(
 			expiresText(
