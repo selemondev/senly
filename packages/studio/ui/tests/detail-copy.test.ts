@@ -71,12 +71,21 @@ describe("orderMenuItems", () => {
 
 describe("jsonText", () => {
 	it("skips values with nothing to show", () => {
-		for (const empty of [null, undefined, "  ", {}, [], "{}"])
+		for (const empty of [null, undefined, "  ", {}, []])
 			expect(jsonText(empty)).toBeNull();
+	});
+	it("shows a response body's exact bytes", () => {
+		expect(jsonText("{}")).toBe("{}");
+		expect(jsonText('{"id":12345678901234567890}')).toBe(
+			'{"id":12345678901234567890}',
+		);
 	});
 	it("pretty-prints objects and JSON strings alike", () => {
 		expect(jsonText({ received: true })).toBe('{\n  "received": true\n}');
 		expect(jsonText('{"received":true}')).toBe('{\n  "received": true\n}');
+		expect(jsonText('{ "error": "not found" }')).toBe(
+			'{\n  "error": "not found"\n}',
+		);
 	});
 	it("keeps a body that is not JSON as it was sent", () => {
 		expect(jsonText("Bad Gateway")).toBe("Bad Gateway");

@@ -1,6 +1,7 @@
 import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { Copy, Pencil } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -302,6 +303,13 @@ export const PriceDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit price",
+								icon: (
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
+								),
 								disabledReason:
 									readOnly ??
 									(archived ? "an archived price can't change" : null),
@@ -311,6 +319,9 @@ export const PriceDetailPage = (): ReactElement => {
 								id: "duplicate",
 								label: "Duplicate",
 								name: "Duplicate price",
+								icon: (
+									<Copy size={13} aria-hidden="true" data-icon="inline-start" />
+								),
 								// A price belongs to a product; once that product is deleted
 								// there is nowhere to put the copy.
 								disabledReason:

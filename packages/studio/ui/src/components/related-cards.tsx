@@ -146,6 +146,8 @@ export type RelatedCardProps<T extends { id: string }> = {
 	summary?: ReactNode;
 	/** Under the table: totals, "Show archived". */
 	footer?: ReactNode;
+	/** While a new page of rows loads over the previous one. */
+	busy?: boolean;
 	stickyLastColumn?: boolean;
 };
 
@@ -162,11 +164,12 @@ export const RelatedCard = <T extends { id: string }>({
 	summary,
 	footer,
 	stickyLastColumn = false,
+	busy = false,
 }: RelatedCardProps<T>): ReactElement => {
 	const count = { shown: rows.length, limit, total };
 	const note = relatedCapNote(count);
 	return (
-		<Card className="domain-card">
+		<Card className="domain-card" aria-busy={busy}>
 			<div className="domain-related__head">
 				<h2 className="domain-card__title">
 					{title}

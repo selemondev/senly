@@ -287,7 +287,8 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		kind: "date",
 		priority: 2,
 		cell: (invoice) => {
-			const stamp = dueOrPaid(invoice);
+			const stamp =
+				invoice.status === "UNCOLLECTIBLE" ? null : dueOrPaid(invoice);
 			return stamp === null ? (
 				muted
 			) : (
@@ -428,6 +429,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 				<FieldGrid>
 					<Field
 						label="Customer"
+						mono={subscription.customerName === null}
 						value={
 							<Link
 								className="domain-field__link"
@@ -435,7 +437,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 								params={{ id: subscription.customerId }}
 								title={subscription.customerId}
 							>
-								{subscription.customerName ?? subscription.customerId}
+								{subscription.customerName ?? shortId(subscription.customerId)}
 							</Link>
 						}
 					/>
