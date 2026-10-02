@@ -47,6 +47,7 @@ import {
 	useCreateInvoice,
 	useCreateInvoiceLine,
 	useDeleteInvoiceLine,
+	useFinalizeInvoice,
 	useMarkInvoiceUncollectible,
 	usePrice,
 	useProduct,
@@ -718,34 +719,45 @@ export const InvoiceLineSheet = ({
 	);
 };
 
-export type FinalAction = "void" | "mark_uncollectible";
+export type FinalAction = "finalize" | "void" | "mark_uncollectible";
 
 const FINAL_ACTIONS: Record<
 	FinalAction,
 	{
-		title: string;
+		title: (number: string) => string;
 		body: (number: string) => string;
 		button: string;
+		/** Red only where the step cannot be undone and loses something. */
+		variant: "default" | "destructive";
 		done: string;
 	}
 > = {
+	finalize: {
+		title: (number) => `Finalize ${number}?`,
+		body: () => "Its lines and totals lock and it can't return to draft.",
+		button: "Finalize invoice",
+		variant: "default",
+		done: "Invoice finalized",
+	},
 	void: {
-		title: "Void this invoice?",
+		title: () => "Void this invoice?",
 		body: (number) =>
 			`Voiding ${number} is final: it can't be edited, finalized or paid afterwards. Nothing is charged or refunded.`,
 		button: "Void invoice",
+		variant: "destructive",
 		done: "Invoice voided",
 	},
 	mark_uncollectible: {
-		title: "Mark this invoice uncollectible?",
+		title: () => "Mark this invoice uncollectible?",
 		body: (number) =>
 			`Marking ${number} uncollectible is final: it records that its amount due won't be collected. Nothing is charged or refunded.`,
 		button: "Mark uncollectible",
+		variant: "destructive",
 		done: "Invoice marked uncollectible",
 	},
 };
 
-/** Void and Mark uncollectible are final, so both are confirmed. */
+/** Finalize, Void and Mark uncollectible can't be undone, so each is confirmed. */
 export const InvoiceFinalActionDialog = ({
 	invoice,
 	action,
@@ -761,9 +773,15 @@ export const InvoiceFinalActionDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
+	const finalizeInvoice = useFinalizeInvoice(client, invoice.id);
 	const voidInvoice = useVoidInvoice(client, invoice.id);
 	const markUncollectible = useMarkInvoiceUncollectible(client, invoice.id);
-	const mutation = action === "void" ? voidInvoice : markUncollectible;
+	const mutation =
+		action === "finalize"
+			? finalizeInvoice
+			: action === "void"
+				? voidInvoice
+				: markUncollectible;
 	const copy = FINAL_ACTIONS[action];
 	const moved = useRef(false);
 
@@ -793,7 +811,7 @@ export const InvoiceFinalActionDialog = ({
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
 				<AlertDialogHeader>
-					<AlertDialogTitle>{copy.title}</AlertDialogTitle>
+					<AlertDialogTitle>{copy.title(invoice.number)}</AlertDialogTitle>
 					<AlertDialogDescription>
 						{copy.body(invoice.number)}
 					</AlertDialogDescription>
@@ -803,7 +821,7 @@ export const InvoiceFinalActionDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
-						variant="destructive"
+						variant={copy.variant}
 						size="sm"
 						disabled={mutation.isPending}
 						aria-busy={mutation.isPending}
