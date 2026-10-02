@@ -1,6 +1,4 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
+// Adapted from lucide-animated (pqoqubbw/icons, MIT).
 import { motion, useAnimation } from "motion/react";
 import type React from "react";
 import type { HTMLAttributes } from "react";

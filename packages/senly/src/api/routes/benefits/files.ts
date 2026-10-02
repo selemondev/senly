@@ -1,9 +1,4 @@
-/**
- * Merchant-facing file management for FILE_DOWNLOADS benefits. Bytes go to the
- * injected StorageAdapter and are only ever downloaded through the portal's
- * short-lived signed URLs. Every endpoint returns 501 when no StorageAdapter is
- * configured, rather than accepting an upload that could never be served.
- */
+// Every endpoint returns 501 without a StorageAdapter, rather than accept an upload it could never serve.
 
 import { ApiError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
@@ -30,14 +25,10 @@ type FileRouteContext = {
 	request?: Request;
 };
 
-// `request.formData()` buffers the whole body in memory, so this caps
-// worst-case memory per upload.
-const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024; // 500 MB
+// `request.formData()` buffers the whole body in memory, so this caps memory per upload.
+const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024;
 
-// Reduce an uploaded filename to a safe key segment: strip any directory parts
-// (a client could send `../../evil` or an absolute path), drop control/odd
-// characters, and bound the length — so it can never inject path segments into
-// the storage key (matters for filesystem-backed StorageAdapters).
+// Strips directory parts and odd characters so a filename cannot inject path segments into the storage key.
 const sanitizeFilename = (raw: string): string => {
 	const base = (raw || "download").split(/[/\\]/).pop() ?? "download";
 	const cleaned = base
@@ -47,9 +38,7 @@ const sanitizeFilename = (raw: string): string => {
 	return cleaned.length > 0 ? cleaned : "download";
 };
 
-// Fail loud when storage was never configured. A FILE_DOWNLOADS merchant MUST
-// inject `createSenly({ storage })`; without it, accepting an upload (or issuing
-// a download URL) would silently drop the bytes on the floor.
+// Without `createSenly({ storage })` an upload would silently drop the bytes, so fail loud.
 const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
 	if (!storage) {
@@ -62,8 +51,6 @@ const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
 	return storage;
 };
 
-// Load the benefit and assert it is FILE_DOWNLOADS. Files may only be attached
-// to a downloadable benefit; any other type is a 400 (or 404 if it is missing).
 const requireFileDownloadsBenefit = async (
 	ctx: FileRouteContext,
 	benefitId: string,
@@ -76,9 +63,7 @@ const requireFileDownloadsBenefit = async (
 			404,
 		);
 	}
-	// The versioned BenefitResponse zod enum still lists only the four original
-	// benefit types, but the DB `benefit_type` enum (and the shared BenefitType)
-	// carry FILE_DOWNLOADS, so the runtime value is real — compare as strings.
+	// The versioned zod enum lacks FILE_DOWNLOADS but the DB enum has it, so compare as strings.
 	if ((benefit.type as string) !== BenefitType.FILE_DOWNLOADS) {
 		throw new ApiError(
 			`Benefit ${benefitId} is not a FILE_DOWNLOADS benefit; files can only be attached to downloadable benefits`,
@@ -138,8 +123,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			const storage = requireStorage(ctx);
 			await requireFileDownloadsBenefit(ctx, id);
 
-			// better-call surfaces the raw Fetch Request; multipart is not a JSON body
-			// so we parse it here rather than via a body schema.
+			// Multipart is not a JSON body, so it is parsed from the raw request here.
 			const request = ctx.request;
 			if (!request) {
 				throw new ApiError(
@@ -149,11 +133,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Bound memory BEFORE parsing: `request.formData()` materializes the whole
-			// body in memory, so an unbounded upload would OOM the process. The only
-			// pre-parse signal is Content-Length, so we REQUIRE it — a chunked upload
-			// with no length could otherwise slip past this check and OOM at parse
-			// time. Clients uploading a file always know its size.
+			// `formData()` buffers the whole body, so Content-Length is required to bound memory before parsing.
 			const rawLength = request.headers.get("content-length");
 			const declaredLength =
 				rawLength === null ? Number.NaN : Number(rawLength);
@@ -192,8 +172,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Defence-in-depth: a Content-Length header may be absent or understate
-			// the real size; re-check against the parsed file.
+			// Content-Length may understate the real size.
 			if (file.size > MAX_BENEFIT_FILE_BYTES) {
 				throw new ApiError(
 					"File exceeds the maximum upload size.",
@@ -202,14 +181,12 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Keep the original filename for display; only the storage-key segment is
-			// sanitized. The download path URL-encodes the name into the signed URL.
+			// Only the storage-key segment is sanitized; the original name is kept for display.
 			const displayName = (file.name || "download").slice(0, 255);
 			const keySegment = sanitizeFilename(file.name);
 			const contentType = file.type || undefined;
 			const body = new Uint8Array(await file.arrayBuffer());
-			// Namespaced, collision-proof key: the UUID segment guarantees uniqueness
-			// even when the same filename is uploaded twice to one benefit.
+			// The UUID keeps keys unique when the same filename is uploaded twice.
 			const storageKey = `benefits/${id}/${randomUUID()}/${keySegment}`;
 
 			await storage.put({
@@ -307,9 +284,7 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Best-effort storage cleanup: a bucket hiccup must not strand the row and
-			// leave a permanently undeletable file. The row is the source of truth for
-			// entitlement, so removing it (below) is what actually revokes access.
+			// Best effort: deleting the row is what revokes access, so a bucket error must not strand it.
 			try {
 				await storage.delete(file.storage_key);
 			} catch (error) {

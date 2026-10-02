@@ -1,9 +1,4 @@
-/*
- * Studio app chrome. Component styling lives in @senly/ui; everything here is
- * layout plus reads of the `--senly-*` token layer, with no literal
- * fallbacks: a light-theme literal would be wrong in dark, and every token
- * read here is defined for both themes.
- */
+/* Tokens only, no literal fallbacks: a light-theme literal would be wrong in dark. */
 
 *,
 *::before,
@@ -24,15 +19,11 @@ body {
 	font-family: var(--senly-font-sans);
 	font-size: var(--senly-text-base);
 	line-height: var(--senly-leading-base);
-	/* Once, here, for every surface — never per component. */
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/*
- * Off-screen until focused, then pinned over the header's top-left corner:
- * the first thing Tab reaches, and a way past the rail to the page.
- */
+/* The first Tab stop: a way past the rail to the page. */
 .studio-skip-link {
 	position: fixed;
 	top: 8px;
@@ -134,12 +125,7 @@ body {
 	width: 180px;
 }
 
-/*
- * The library's sidebar provider grows with its content (`min-height: 100%`),
- * so a nav taller than the window pushed the whole app into a document
- * scroll. Studio owns the viewport instead: the frame is exactly one screen
- * tall and the nav scrolls inside its own column.
- */
+/* The library provider grows with its content, so a tall nav scrolled the whole document; the frame stays one screen and the nav scrolls inside. */
 .senly-sidebar-provider {
 	height: 100%;
 	min-height: 0;
@@ -157,20 +143,13 @@ body {
 	overscroll-behavior: contain;
 }
 
-/*
- * One height for every interactive line in the rail — heading, link, exit —
- * and one gap between them. The row height is the library's own menu-button
- * height, so the heading is sized to match the rows rather than the reverse.
- */
+/* The row height is the library's menu-button height, so the heading matches the rows. */
 .studio-sidebar {
 	--studio-nav-row: 2rem;
 	--studio-nav-gap: 2px;
 }
 
-/*
- * 4px inline, not the library's 8: a row pads its own 8, so its icon and the
- * section labels land on the header's 12px text edge instead of 4px inside it.
- */
+/* 4px, not the library's 8: a row pads its own 8, so icons land on the header's 12px text edge. */
 .studio-sidebar [data-slot="sidebar-content"] {
 	gap: 0;
 	padding: 8px 4px;
@@ -190,12 +169,7 @@ body {
 	padding-top: var(--studio-nav-gap);
 }
 
-/*
- * A section heading is the library's group label — small, muted — over rows
- * at full contrast, the hierarchy the sidebar ships with. It is also the
- * disclosure control, so it takes the full width of the rail, a row's height
- * for the pointer and the thumb, and pushes its arrow to the far edge.
- */
+/* The heading is also the disclosure control, so it spans the rail at a row's height. */
 .studio-nav__section {
 	display: flex;
 	align-items: center;
@@ -212,18 +186,13 @@ body {
 	outline-offset: 2px;
 }
 
-/*
- * A hairline per section, the same rule that marks the reference off at the
- * foot: with sections that fold, the band is what tells you where one ends
- * and the next begins when both are closed.
- */
+/* With folding sections, the rule shows where one ends and the next begins when both are closed. */
 .studio-sidebar [data-slot="sidebar-group"] + [data-slot="sidebar-group"] {
 	margin-top: 8px;
 	padding-top: 8px;
 	border-top: 1px solid var(--senly-color-border);
 }
 
-/* Points down when open, at the row when closed. */
 .studio-nav__disclosure {
 	flex: none;
 	color: var(--senly-color-muted-foreground);
@@ -245,15 +214,7 @@ body {
 	transform: rotate(-90deg);
 }
 
-/*
- * The icon column: one size, never shrinking, and a step quieter than its
- * own label so a run of sixteen rows does not read as a wall of glyphs.
- * It takes the row's colour on hover and where the row is active.
- *
- * The gesture itself is not here: each icon is a Motion component from
- * lucide-animated with its own authored animation, played from the row's
- * hover. This wrapper only has to hold the glyph still in the layout.
- */
+/* Each icon is a lucide-animated Motion component played from the row's hover; this wrapper only holds it still. */
 .studio-nav__icon {
 	display: flex;
 	flex: none;
@@ -280,14 +241,8 @@ body {
 }
 
 /*
- * The reference leaves the application, so it is pinned to the foot of the
- * rail against a hairline rather than trailing the database section, where
- * the same gap would read as a section it had lost its heading to.
- *
- * The hairline is a ruled `::before` rather than the `border-top` every other
- * section gets: `margin-top: auto` collapses to nothing once the rail fills,
- * which would leave a border flush under the Database heading, while a rule
- * with its own margins keeps the gap at any height.
+ * Pinned to the rail's foot because it leaves the app.
+ * A `::before` rule rather than `border-top`, since `margin-top: auto` collapses once the rail fills.
  */
 .studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
 	margin-top: auto;
@@ -337,22 +292,12 @@ body {
 	border-top: 1px solid var(--senly-color-border);
 }
 
-/*
- * Sits next to the label, not pushed to the row's edge: it qualifies the
- * destination rather than annotating the row.
- */
 .studio-nav__external {
 	margin-left: 2px;
 	color: var(--senly-color-muted-foreground);
 }
 
-/*
- * Geometry lifted from Drizzle Studio's own settings menu: a 288px popover,
- * rows of a label and description pair with the control hard right. The
- * popover keeps the library's 16px padding; rows bleed 12px of it for their
- * hover fill and pad it back, so their text starts on the title's edge and
- * the fill sits 4px inside the popover — radius-small inside radius-large.
- */
+/* Rows bleed 12px of the popover padding for their hover fill and pad it back, so text starts on the title's edge. */
 .studio-settings {
 	display: flex;
 	flex-direction: column;
@@ -370,7 +315,6 @@ body {
 	border-radius: var(--senly-radius-small);
 }
 
-/* A row that opens a surface: the whole row is the control. */
 .studio-setting--link {
 	border: 0;
 	background: transparent;
@@ -407,17 +351,12 @@ body {
 	line-height: var(--senly-leading-base);
 }
 
-/*
- * The line that makes the menu readable without a manual — the caveat lives
- * here so the label never has to grow to hold it.
- */
 .studio-setting__description {
 	color: var(--senly-color-muted-foreground);
 	font-size: var(--senly-text-sm);
 	line-height: var(--senly-leading-sm);
 }
 
-/* Key left, value right, on one line — the same shape as the rows above. */
 .studio-settings__facts {
 	display: flex;
 	flex-direction: column;
@@ -447,10 +386,7 @@ body {
 	overflow-wrap: anywhere;
 }
 
-/*
- * Same 498px surface as personalization, so the two dialogs the gear opens
- * are the same object at the same size.
- */
+/* Same width as personalization so the gear's two dialogs match. */
 .studio-report {
 	width: min(498px, calc(100vw - 32px));
 	max-width: min(498px, calc(100vw - 32px));
@@ -469,10 +405,7 @@ body {
 	resize: vertical;
 }
 
-/*
- * Collapsed by default but never hidden: the reporter can read exactly what
- * they are attaching before it goes anywhere.
- */
+/* Collapsed but never hidden, so the reporter can read what they attach. */
 .studio-report__diagnostics {
 	border: 1px solid var(--senly-color-border);
 	border-radius: var(--senly-radius-control);
@@ -503,7 +436,6 @@ body {
 	gap: 12px;
 }
 
-/* Says where the button goes, next to the button that goes there. */
 .studio-report__note {
 	color: var(--senly-color-muted-foreground);
 	font-size: var(--senly-text-sm);
@@ -517,14 +449,9 @@ body {
 	margin-left: auto;
 }
 
-/*
- * Modelled on Drizzle Studio's 498px dialog: the cards are 217x122 at
- * radius 8, and the chosen one takes a 3px ring rather than a tint, so the
- * selection survives both themes.
- */
+/* The chosen card takes a ring rather than a tint so the selection survives both themes. */
 .studio-personalization {
-	/* The shared dialog caps at 28rem; two 217px cards plus their gutter and
-	   the 24px padding need 498, which is where Drizzle lands too. */
+	/* The shared dialog caps at 28rem; two 217px cards, gutter and padding need 498px. */
 	width: min(498px, calc(100vw - 32px));
 	max-width: min(498px, calc(100vw - 32px));
 	display: flex;
@@ -553,8 +480,7 @@ body {
 .studio-theme-card {
 	display: flex;
 	flex-direction: column;
-	/* 12, not 8: the selected card's 3px ring grows outward and would
-	   otherwise close the gap onto the caption. */
+	/* 12, not 8: the selected card's 3px ring grows outward into the gap. */
 	gap: 12px;
 	padding: 0;
 	border: 0;
@@ -591,7 +517,6 @@ body {
 	font-family: var(--senly-font-mono);
 }
 
-/* The miniature: a rail, a chip for the active row, and a grid of rows. */
 .studio-theme-card__rail {
 	display: flex;
 	width: 34%;
@@ -684,11 +609,7 @@ body {
 	color: var(--senly-color-secondary-foreground);
 }
 
-/*
- * The frame every route renders into. It scrolls both ways on its own, and
- * `min-width: 0` up the chain (here and `.studio-main`) lets a page's wide
- * table scroll inside its own wrapper instead of stretching the frame.
- */
+/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame. */
 .studio-content {
 	flex: 1;
 	min-width: 0;
@@ -697,11 +618,7 @@ body {
 	overflow: auto;
 }
 
-/*
- * The frame takes focus on route changes and from the skip link so the next
- * Tab starts inside the page. It is a landmark, not a control — nothing to
- * ring; the focus is the reader's position, not something to act on.
- */
+/* Takes focus on route changes so the next Tab starts in the page; it is a landmark, so no ring. */
 .studio-content:focus,
 .studio-bare__main:focus {
 	outline: none;
@@ -713,20 +630,12 @@ body {
 	}
 }
 
-/*
- * Under 48rem the rail is a left sheet over the page, not a column beside
- * it. The sheet's close control sits in its top corner, so the instance name
- * stops short of it rather than running under it.
- */
+/* Under 48rem the rail is a sheet with its close control top-right, so the name stops short of it. */
 .studio-drawer .studio-sidebar__header {
 	padding-right: 2.5rem;
 }
 
-/*
- * The library's dialog and input, with the list under them. Rows, group
- * labels and the empty line all start their text where the input's does:
- * the input's 0.75rem padding plus its 1px border.
- */
+/* Rows, labels and the empty line align with the input text: its 0.75rem padding plus 1px border. */
 .studio-palette {
 	--studio-palette-inset: calc(0.75rem + 1px);
 	display: flex;

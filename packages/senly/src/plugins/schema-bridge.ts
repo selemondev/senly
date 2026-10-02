@@ -1,12 +1,4 @@
-/**
- * Converts runtime plugin manifests (`schema.tables`) into `@senly/schema`
- * plugins so `buildSchema({ tables, plugins })` compiles them into the same IR
- * as core tables.
- *
- * The compiler plugin name is the camelized namespace because compiler plugin
- * names must be portable identifiers, while runtime ids may contain hyphens or
- * scopes ("better-auth", "@senly/xero").
- */
+// Compiler plugin names must be portable identifiers, so runtime ids like "@senly/xero" are camelized.
 import type { SchemaPlugin, TableBuilder, TableIR } from "@senly/schema/engine";
 
 import { pluginIdToNamespace } from "./collect";
@@ -22,9 +14,7 @@ export const pluginSchemasToSchemaPlugins = (
 					{
 						name: pluginIdToNamespace(plugin.id),
 						tables: () =>
-							// Manifest tables may be TableBuilders or hand-built TableIR; the
-							// compiler's input validation accepts both. The cast confines the
-							// manifest's loose `Record<string, unknown>` typing to this boundary.
+							// Manifests may hold TableBuilders or hand-built TableIR; the compiler accepts both.
 							(plugin.schema?.tables ?? {}) as unknown as Record<
 								string,
 								TableBuilder | TableIR

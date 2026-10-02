@@ -23,8 +23,7 @@ describe("Tabs", () => {
 		expect(markup).toContain("Account");
 	});
 
-	// tabs.css paints the selected segment from `[data-active]`; if Base UI
-	// renames the attribute again the selected style silently goes dead.
+	// tabs.css styles the selected segment from [data-active], so a Base UI attribute rename would silently break it.
 	it("marks only the active trigger with the attribute tabs.css targets", () => {
 		const markup = renderToStaticMarkup(
 			<Tabs defaultValue="billing">

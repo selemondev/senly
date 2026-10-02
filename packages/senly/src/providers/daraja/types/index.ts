@@ -18,7 +18,7 @@ export interface STKPushRequest {
 	amount: number;
 	account_reference: string;
 	transaction_desc?: string;
-	/** Per-transaction callback token appended to the CallBackURL (opt-in). */
+	/** Opt-in token appended to the CallBackURL. */
 	callback_token?: string;
 }
 
@@ -203,7 +203,7 @@ export interface ParsedTransactionStatusResult {
 	result_parameters: Record<string, string | undefined>;
 	transaction_status?: string;
 	receipt_no?: string;
-	/** Internal minor units (normalized from the provider's whole shillings). */
+	/** Minor units, converted from the provider's whole shillings. */
 	amount?: number;
 }
 
@@ -242,7 +242,7 @@ export interface PullRegisterUrlsResponse {
 
 export interface PullTransactionsRequest {
 	short_code?: string;
-	/** "YYYY-MM-DD HH:mm:ss" — window capped at 48h of history by Daraja. */
+	/** "YYYY-MM-DD HH:mm:ss"; Daraja caps the window at 48h of history. */
 	start_date: string;
 	end_date: string;
 	/** Offset pagination (row to start from), not a page number. */
@@ -253,7 +253,6 @@ export interface PullTransactionsResponse {
 	[key: string]: unknown;
 }
 
-/** One pulled C2B transaction, normalized (amount in internal minor units). */
 export interface ParsedPullTransaction {
 	transaction_id: string;
 	trx_date: string;
@@ -262,20 +261,15 @@ export interface ParsedPullTransaction {
 	msisdn: string;
 	transaction_type: string;
 	bill_ref_number: string;
-	/** Internal minor units (normalized from the provider's whole shillings). */
+	/** Minor units, converted from the provider's whole shillings. */
 	amount: number;
 }
 
 export interface ParsedPullTransactions {
 	response_code: string;
-	/** ResponseCode 1001 (or a zero-row page) — empty, NOT an error. */
+	/** ResponseCode 1001 or a zero-row page: empty, not an error. */
 	empty: boolean;
-	/**
-	 * Count of rows the provider actually returned on this page, BEFORE malformed
-	 * rows are dropped from `transactions`. Pagination must page on this raw count
-	 * (short-page detection and offset advance) — using the surviving-row count
-	 * would end the sweep early and drift the offset whenever any row fails to parse.
-	 */
+	/** Rows returned before malformed ones are dropped; pagination must use this or the sweep ends early. */
 	total_returned: number;
 	transactions: ParsedPullTransaction[];
 }

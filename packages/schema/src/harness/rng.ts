@@ -1,13 +1,6 @@
-/**
- * Deterministic pseudo-randomness for the harness.
- *
- * Every random choice this package's test infrastructure makes is a pure
- * function of a 32-bit seed, so a failure is replayable from the seed alone and
- * the shrinker can re-run a candidate byte-for-byte. `Math.random` is never
- * used anywhere under `src/harness/`.
- */
+// Every harness choice is a pure function of a 32-bit seed, so failures replay from the seed alone; never use `Math.random`.
 
-/** Mulberry32 — small, fast, and passes gjrand for the sizes we generate. */
+/** Mulberry32: small, fast, and passes gjrand at these sizes. */
 export class Rng {
 	private state: number;
 	readonly seed: number;
@@ -17,7 +10,7 @@ export class Rng {
 		this.state = this.seed;
 	}
 
-	/** A fresh generator on the same seed — used to replay a candidate. */
+	/** A generator on seed + offset; offset 0 replays this one. */
 	fork(offset = 0): Rng {
 		return new Rng((this.seed + offset * 0x9e3779b9) >>> 0);
 	}
@@ -83,14 +76,7 @@ export class Rng {
 	}
 }
 
-/**
- * The seeds a property run uses when none is given.
- *
- * A fixed base means an unseeded local run and an unseeded CI run explore the
- * same space, so "it passes on my machine" is not a thing that can happen for a
- * reason nobody can reproduce. Override with an unsigned decimal
- * `SENLY_SCHEMA_SEED`.
- */
+/** A fixed default base so local and CI runs explore the same space; override with `SENLY_SCHEMA_SEED`. */
 export const baseSeed = (): number => {
 	const fromEnv = process.env.SENLY_SCHEMA_SEED;
 	if (fromEnv && /^\d+$/.test(fromEnv)) return Number(fromEnv) >>> 0;

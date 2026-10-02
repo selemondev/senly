@@ -5,10 +5,7 @@ import { Pool } from "pg";
 
 import { POSTGRES_URL } from "./containers";
 
-/**
- * The DDL the Senly test suite generates from the compiled schema — the same
- * 49 tables a real deployment gets, enums, checks and foreign keys included.
- */
+/** DDL the Senly test suite generates from the compiled schema: the same tables, enums, checks and keys a real deployment gets. */
 const SCHEMA_SQL_PATH = fileURLToPath(
 	new URL(
 		"../../../packages/senly/tests/support/schema.pg.sql",
@@ -16,23 +13,13 @@ const SCHEMA_SQL_PATH = fileURLToPath(
 	),
 );
 
-/**
- * One pool shared by the seed script and the Senly instance. `DATABASE_URL`
- * lets the fixture point at any Postgres; by default it is the container
- * `bun run up` started.
- */
+/** Shared by the seed script and the Senly instance; `DATABASE_URL` overrides the fixture container. */
 export const pool = new Pool({
 	connectionString: process.env.DATABASE_URL ?? POSTGRES_URL,
 	max: 10,
 });
 
-/**
- * Apply the Senly DDL unless it is already there.
- *
- * The DDL is not idempotent (`create type` / `create table` without
- * `if not exists`), so the presence of `customers` is the marker for "already
- * applied". Returns whether this call created the schema.
- */
+/** The DDL is not idempotent, so an existing `customers` table marks it applied; returns whether this call created it. */
 export const applySchema = async (): Promise<boolean> => {
 	const probe = await pool.query<{ applied: boolean }>(
 		`select exists (

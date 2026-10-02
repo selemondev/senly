@@ -2,11 +2,7 @@ import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
 import { DomainLaneError } from "./domain-client";
 
-/**
- * What each failure the domain lane can name means, in a sentence the reader
- * can act on. Shared by the in-page `DomainErrorPanel` for a read that failed
- * and the shell's toast for a write that failed.
- */
+/** Shared by `DomainErrorPanel` for failed reads and the shell toast for failed writes. */
 export type LaneCopy = { title: string; body: string };
 
 const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
@@ -118,19 +114,12 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This connector is read-only",
 		body: "It was started with --read-only, so the lane answers reads and refuses every write. Restart it without the flag to make changes from Studio.",
 	},
-	// The lane's message policy decides which of these two the reader sees.
-	// `invalid_input` always carries an actionable sentence — the lane's own
-	// "<field>: <zod message>" when the payload never reached the instance, or
-	// the API's own 4xx sentence when it did, which is how a duplicate email
-	// arrives here reading "Customer with this email already exists". So this
-	// body is a fallback that a well-behaved lane never shows.
+	// `invalid_input` always carries the lane's or the API's own field sentence, so this body is only a fallback.
 	invalid_input: {
 		title: "The lane rejected these values",
 		body: "One of the fields is not something the API accepts.",
 	},
-	// `write_failed` is the opposite case: the instance was reached, the write
-	// was refused, and the reason is not the reader's to fix. Its message is a
-	// fixed sentence server-side, so there is nothing to render but this.
+	// `write_failed` has a fixed server-side message, so this copy is all there is to show.
 	write_failed: {
 		title: "The write did not go through",
 		body: "The instance refused this change and nothing was saved. The connector's own output carries the reason.",
@@ -159,10 +148,7 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof DomainLaneError) {
 		const copy = LANE_COPY[error.code];
-		// A rejected body is the one case where the lane's own message beats
-		// the generic sentence: it names the field, which is the whole of what
-		// the reader has to fix. Every other code's message is either a fixed
-		// sentence or detail that belongs in the connector's output.
+		// Only `invalid_input` shows the lane's message, because it names the field to fix.
 		return error.code === "invalid_input"
 			? { title: copy.title, body: error.message }
 			: copy;
@@ -178,13 +164,7 @@ export const explainDomainError = (error: Error): LaneCopy => {
 	return { title: "Something went wrong", body: error.message };
 };
 
-/**
- * An invoice write refused because the invoice moved on under the page: the
- * API or another tab finalized, voided or edited it first. The page reloads
- * the invoice rather than keep a form that can only fail again. No lines
- * belongs here too: Finalize is disabled on a draft the page shows as empty.
- * So does a payment in flight, because its result can mark the invoice paid.
- */
+/** The invoice changed under the page, or a pending payment may mark it paid, so the page reloads it instead of keeping a doomed form. */
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invoice_has_no_lines: true,
 	invoice_not_draft: true,
@@ -196,12 +176,7 @@ const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleInvoiceWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_INVOICE_CODES[error.code] === true;
 
-/**
- * A subscription action refused because the subscription moved on under the
- * page: the API, a renewal job or another tab changed its status first. A
- * payment still in flight belongs here too, because its result can change
- * the status. The page reloads it so the actions match what it allows now.
- */
+/** The status changed under the page, or a pending payment may change it, so the page reloads it. */
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,
 	subscription_already_canceled: true,
@@ -212,10 +187,7 @@ export const isStaleSubscriptionWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_SUBSCRIPTION_CODES[error.code] === true;
 
-/**
- * An expire refused because the session left OPEN under the page: the buyer
- * paid or it expired first. The page reloads it with its current status.
- */
+/** The buyer paid or the session expired first, so the page reloads it. */
 const STALE_CHECKOUT_SESSION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	checkout_session_not_open: true,
 };

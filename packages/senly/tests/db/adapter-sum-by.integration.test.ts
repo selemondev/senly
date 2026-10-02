@@ -1,7 +1,3 @@
-/**
- * `sumBy` sums a column per group in the database, through both the drizzle
- * adapter and the kysely adapter, over a real Postgres.
- */
 import { Kysely, PostgresDialect } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -49,7 +45,9 @@ describeIntegration("adapter sumBy", () => {
 
 	beforeAll(async () => {
 		database = await createTestDatabase();
-		kysely = new Kysely({ dialect: new PostgresDialect({ pool: database.pool }) });
+		kysely = new Kysely({
+			dialect: new PostgresDialect({ pool: database.pool }),
+		});
 	}, 120_000);
 
 	afterAll(async () => {

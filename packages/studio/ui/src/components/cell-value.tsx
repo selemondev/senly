@@ -1,9 +1,3 @@
-/**
- * Dense, truthful rendering of one database cell. Every branch keeps the
- * distinction the raw value carries: `NULL` never looks like the string
- * "NULL", a numeric string keeps its digits, and a truncated value always
- * exposes the untruncated original through `title` or the popover.
- */
 import { Button } from "@senly/ui/button";
 import {
 	Popover,
@@ -30,11 +24,7 @@ import { JsonCode } from "./json-code";
 
 import "./cell-value.css";
 
-/**
- * A clipped value keeps its full text in `title`; one that fits gets none, so
- * a short cell never pops a tooltip. Measured on hover rather than at render
- * because the clip depends on the column's width, which the user can drag.
- */
+// Measured on hover because the clip depends on the column width, which the user can drag.
 const titleWhenClipped = (event: MouseEvent<HTMLElement>): void => {
 	const element = event.currentTarget;
 	if (element.scrollWidth > element.clientWidth) {
@@ -44,7 +34,7 @@ const titleWhenClipped = (event: MouseEvent<HTMLElement>): void => {
 	}
 };
 
-/** A json preview never needs more than one row's worth of characters. */
+// One grid row never shows more json characters than this.
 const PREVIEW_LIMIT = 200;
 
 const StructuredCell = ({
@@ -68,18 +58,14 @@ const StructuredCell = ({
 
 	return (
 		<Popover
-			// The grid trigger is not a tab stop, so a Tab out of a non-modal
-			// popup would land at the top of the page. Trapping keeps Tab inside
-			// until Escape hands focus back to the grid; Base UI traps only while
-			// a Close part is rendered, hence the grid-only Close button.
+			// The grid trigger is not a tab stop, so Tab out of the popup would jump to the page top.
+			// Base UI traps focus only while a Close part renders, hence the grid-only Close button.
 			modal={grid ? "trap-focus" : false}
 			onOpenChange={(open) => {
 				if (!open) setCopied(false);
 			}}
 		>
-			{/* In the grid the cell is not a tab stop: the grid owns focus and
-			    Space opens this from the active cell. A detail view has no grid,
-			    so there the trigger stays reachable by Tab. */}
+			{/* The grid owns focus and opens this on Space; a detail view keeps the trigger tabbable. */}
 			<PopoverTrigger
 				ref={triggerRef}
 				className={`senly-cell senly-cell--json${blockClass}`}
@@ -93,10 +79,8 @@ const StructuredCell = ({
 				ref={popupRef}
 				className="senly-cell-popover"
 				align="start"
-				// Back to the grid, not the trigger: the grid answers the arrow
-				// keys only when it holds focus itself. A function here replaces
-				// Base UI's own check, so it repeats it: focus the reader already
-				// moved elsewhere (a click on the search box, a Tab out) stays put.
+				// Return focus to the grid, which handles arrow keys only while focused.
+				// This replaces Base UI's own check, so focus the user moved elsewhere must stay put.
 				finalFocus={() => {
 					const focused = document.activeElement;
 					const unmoved =
@@ -125,9 +109,7 @@ const StructuredCell = ({
 								);
 							}}
 						>
-							{/* Contextual swap: the outgoing icon pops out of layout
-							    while the incoming one blurs and scales in, so the
-							    button never jumps and the change reads as feedback. */}
+							{/* `popLayout` takes the outgoing icon out of layout so the button never jumps. */}
 							<AnimatePresence mode="popLayout" initial={false}>
 								<motion.span
 									key={copied ? "copied" : "copy"}
@@ -172,22 +154,12 @@ const StructuredCell = ({
 	);
 };
 
-/**
- * How a scalar value is framed. `reference` marks a foreign-key value, which
- * reads as a small pill: it points at a row somewhere else, so it is a handle
- * rather than prose. Structured, binary and NULL cells keep their own
- * presentation — a pill around `NULL` would claim a target that is not there.
- */
+/** `reference` shows a foreign-key value as a pill; NULL, binary and structured cells never get one. */
 export type CellValueVariant = "plain" | "reference";
 
-/**
- * Where the value lives. `cell` clips to one line for the grid's 32px rhythm;
- * `block` is for a detail view (the row sheet), where the whole value is read,
- * so it wraps and every form reads from the leading edge.
- */
+/** `cell` clips to one line for the grid; `block` wraps for a detail view such as the row sheet. */
 export type CellValueLayout = "cell" | "block";
 
-/** Class list for one scalar cell, in the order the stylesheet expects. */
 const cellClass = (
 	modifiers: string,
 	variant: CellValueVariant,
@@ -277,8 +249,7 @@ export const CellValueView = ({
 		}
 	}
 
-	// The grid shows a uuid's head and tail, where seeded ids differ; a detail
-	// view reads the whole value, so it keeps the full text.
+	// Only the grid shortens uuids; a detail view reads the whole value.
 	if (layout === "cell" && dataType !== null && bareType(dataType) === "uuid") {
 		return (
 			<span className={cellClass("", variant, block)} title={value}>
@@ -287,8 +258,7 @@ export const CellValueView = ({
 		);
 	}
 
-	// A numeric column arriving as text (`numeric`, `int8`) keeps every digit,
-	// so it is rendered verbatim and aligned with the other numbers.
+	// Numeric types can arrive as text (`numeric`, `int8`), so they render verbatim to keep every digit.
 	const numeric = dataType !== null && isNumericType(dataType);
 	return (
 		<span

@@ -10,11 +10,7 @@ import {
 import { Button } from "@senly/ui/button";
 import type { ReactElement } from "react";
 
-/**
- * Forgetting drops the session token, and getting back needs the connector's
- * printed link: one Enter in the palette must not do that unasked. Focus
- * opens on Cancel, the least destructive choice.
- */
+/** Undoing a forget needs the connector's printed link, so it asks first and focus opens on Cancel. */
 export const ForgetPairingDialog = ({
 	open,
 	onOpenChange,

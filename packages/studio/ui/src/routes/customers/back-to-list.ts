@@ -6,10 +6,6 @@ export type BackToListClick = Pick<
 	"defaultPrevented" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey"
 >;
 
-/**
- * Whether a back-link click should walk history back instead of following the
- * link: only a plain primary click, from the list, with an entry to return to.
- */
 export const shouldGoBackToList = (
 	event: BackToListClick,
 	from: string | undefined,
@@ -24,11 +20,7 @@ export const shouldGoBackToList = (
 	from === "list" &&
 	canGoBack;
 
-/**
- * The back link's onClick: returns the reader to the exact filtered page they
- * opened the detail from, keeping the list's scroll and search, rather than
- * pushing a fresh copy of its first page.
- */
+/** Walks history back so the list keeps its scroll and filters instead of reopening at page one. */
 export const useBackToList = (): ((event: MouseEvent) => void) => {
 	const router = useRouter();
 	const location = useLocation();

@@ -1003,9 +1003,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					error,
 					itemId: ctx.params.id,
 				});
-				// Usage records reference subscription items with onDelete: restrict, so
-				// deleting an item that has recorded usage surfaces a raw FK violation.
-				// Map it to a clean 409 instead of leaking the constraint name.
+				// Usage records restrict deletes, so an item with usage hits an FK violation; map it to a 409.
 				const message = error instanceof Error ? error.message : String(error);
 				if (
 					message.includes(

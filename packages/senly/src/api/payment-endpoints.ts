@@ -66,10 +66,7 @@ type UserInputContext = Partial<
 		EndpointContext<string, EndpointOptions>
 >;
 
-/**
- * Wraps an endpoint tree with PaymentContext injection, ApiError handling,
- * response formatting and per-call request-state isolation.
- */
+/** Wraps endpoints with context injection, ApiError handling, response formatting and per-call request state. */
 export const toPaymentEndpoints = <E extends EndpointTree>(
 	endpoints: E,
 	ctx: PaymentContext | Promise<PaymentContext>,
@@ -105,7 +102,6 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 				};
 
 				return runWithEndpointContext(internalContext, async () => {
-					// Middleware runs via better-call's `use` chain.
 					internalContext.asResponse = false;
 					internalContext.returnHeaders = true;
 					internalContext.returnStatus = true;

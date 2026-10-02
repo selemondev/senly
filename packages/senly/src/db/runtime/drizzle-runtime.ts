@@ -12,32 +12,20 @@ import { toDrizzleIR } from "./drizzle-ir";
 import { resolveProvider } from "./provider";
 
 export interface DrizzleRuntimeOptions {
-	/**
-	 * Explicit provider. When omitted, the provider is detected from the
-	 * connection (pg vs mysql2 style clients).
-	 */
+	/** Detected from the connection when omitted. */
 	provider?: DrizzleProvider;
 
-	/**
-	 * A precompiled Drizzle schema object — typically the schema the Senly CLI
-	 * generates from the Portable Schema and the application imports at runtime.
-	 */
+	/** A precompiled Drizzle schema, usually the one the Senly CLI generates. */
 	schema?: Record<string, unknown>;
 
-	/**
-	 * A Portable Schema (DSL input, Schema IR, or already-lowered Drizzle IR)
-	 * compiled when the runtime is constructed.
-	 */
+	/** A Portable Schema (DSL input, Schema IR or Drizzle IR), compiled when the runtime is built. */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
 const isDrizzleIR = (value: SchemaIR | SchemaInput): value is SchemaIR =>
 	typeof value === "object" && value !== null && "irVersion" in value;
 
-/**
- * Create a {@link DatabaseRuntime} backed by Drizzle. It resolves the dialect,
- * compiles the schema, and binds transactions, but implements no CRUD.
- */
+/** Builds a Drizzle-backed runtime with dialect, compiled schema and transactions, but no CRUD. */
 export const createDrizzleRuntime = (
 	connection: DatabaseConnection,
 	options: DrizzleRuntimeOptions = {},
@@ -45,8 +33,7 @@ export const createDrizzleRuntime = (
 	const provider = resolveProvider(connection, options.provider);
 	const dialect = providerToDialect(provider);
 
-	// The single boundary where an arbitrary driver is narrowed to the
-	// structural surface the Query Layer relies on.
+	// The one place an arbitrary driver is narrowed to the surface the query layer uses.
 	const client = connection as RuntimeClient;
 
 	const compiledSchema: CompiledDrizzleSchema | null = options.portableSchema

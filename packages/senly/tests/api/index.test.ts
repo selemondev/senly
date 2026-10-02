@@ -32,8 +32,7 @@ describe("versioned endpoint validation", () => {
 		let error: unknown;
 		try {
 			await endpoint({
-				// Intentionally invalid body — the test asserts validation rejects it
-				// at runtime; the cast only bypasses the compile-time shape check.
+				// Invalid on purpose; the cast only skips the compile-time check so validation can reject it.
 				body: { name: "Acme" } as never,
 				context: {
 					options: {
@@ -122,8 +121,7 @@ describe("versioned endpoint validation", () => {
 	});
 
 	test("keeps concurrent router requests on their own parsed body", async () => {
-		// The router hands every request the same context object, so both requests
-		// are held at a gate and resumed together to interleave their middleware.
+		// The router shares one context object across requests, so a gate interleaves both requests' middleware.
 		const gate = Promise.withResolvers<void>();
 		let arrived = 0;
 		const holdUntilBothArrive = createMiddleware(async () => {

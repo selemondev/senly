@@ -31,7 +31,6 @@ describe("secret-box", () => {
 		const a = sealSecret(plaintext, SECRET);
 		const b = sealSecret(plaintext, SECRET);
 		expect(a).not.toBe(b);
-		// ...but both decrypt back to the same plaintext.
 		expect(openSecret(a, SECRET)).toBe(plaintext);
 		expect(openSecret(b, SECRET)).toBe(plaintext);
 	});
@@ -44,7 +43,6 @@ describe("secret-box", () => {
 	it("detects tampering with the ciphertext (GCM auth)", () => {
 		const sealed = sealSecret("token", SECRET);
 		const parts = sealed.split(".");
-		// Flip a byte in the ciphertext segment.
 		const ct = Buffer.from(parts[3]!, "base64url");
 		ct[0] = ct[0]! ^ 0x01;
 		parts[3] = ct.toString("base64url");

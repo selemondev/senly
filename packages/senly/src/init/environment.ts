@@ -1,9 +1,4 @@
-/**
- * Boot-time environment validation: reports every problem at once so a
- * misconfigured deployment stops with an actionable message instead of failing
- * deep in a money operation. The four Daraja credentials are required; optional
- * integrations are flagged only when present but empty.
- */
+// Reports every problem at once so a bad deployment stops at boot, not deep in a money operation.
 import * as z from "zod";
 
 const requiredSecret = z.string().trim().min(1, "must be set and non-empty");
@@ -13,11 +8,9 @@ export const environmentSchema = z.object({
 	DARAJA_CONSUMER_SECRET: requiredSecret,
 	DARAJA_BUSINESS_SHORT_CODE: requiredSecret,
 	DARAJA_PASS_KEY: requiredSecret,
-	// Money-out credentials: optional, non-empty when provided.
 	DARAJA_INITIATOR_NAME: requiredSecret.optional(),
 	DARAJA_SECURITY_CREDENTIAL: requiredSecret.optional(),
 	DARAJA_INITIATOR_PASSWORD: requiredSecret.optional(),
-	// Optional integrations / callback base URL — non-empty when provided.
 	RESEND_API_KEY: requiredSecret.optional(),
 	SENLY_URL: requiredSecret.optional(),
 });
@@ -32,10 +25,7 @@ export interface EnvironmentValidation {
 	issues: EnvironmentIssue[];
 }
 
-/**
- * Validate an environment source against {@link environmentSchema}, returning
- * every issue rather than just the first.
- */
+/** Returns every issue rather than just the first. */
 export const validateEnvironment = (
 	source: Record<string, string | undefined>,
 	options?: { production?: boolean; baseURL?: string },
@@ -54,9 +44,7 @@ export const validateEnvironment = (
 		}
 	}
 
-	// Money-out credentials are a pair: the initiator name AND a security credential
-	// (pre-encrypted or derived from the initiator password). A half-configured pair
-	// fails at the first refund, so flag it at boot.
+	// The initiator name and a security credential work as a pair; half a pair fails at the first refund.
 	const hasInitiator = Boolean(source.DARAJA_INITIATOR_NAME?.trim());
 	const hasCredential =
 		Boolean(source.DARAJA_SECURITY_CREDENTIAL?.trim()) ||
@@ -72,10 +60,7 @@ export const validateEnvironment = (
 		});
 	}
 
-	// In production the Daraja callback base URL is `options.baseURL` when set,
-	// otherwise SENLY_URL. If it is unset the first STK push throws deep in a money
-	// op; if it is not https:// Daraja silently drops every callback (payments never
-	// confirm). Fail fast at boot.
+	// Without a callback URL the first STK push throws, and Daraja silently drops callbacks to non-https URLs.
 	if (options?.production) {
 		const optionBase = options.baseURL?.trim();
 		const envBase = source.SENLY_URL?.trim();
@@ -111,6 +96,5 @@ export const validateEnvironment = (
 	return { ok: issues.length === 0, issues };
 };
 
-/** Render issues as an indented, human-readable list for a boot error message. */
 export const formatEnvironmentIssues = (issues: EnvironmentIssue[]): string =>
 	issues.map((issue) => `  - ${issue.variable}: ${issue.message}`).join("\n");

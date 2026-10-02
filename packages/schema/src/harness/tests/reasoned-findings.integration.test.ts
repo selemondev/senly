@@ -1,8 +1,4 @@
-/**
- * Verify tracked cross-database findings against live servers. Rejection cases
- * assert the returned SQLSTATE. Acceptance cases prove that a server accepts
- * the write silently instead of returning an unrelated error.
- */
+// Acceptance cases prove the server accepts the write silently, not that it fails with an unrelated error.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
@@ -207,9 +203,7 @@ describe.skipIf(skip !== undefined)(
 			expect(pg.error?.message).toBeUndefined();
 			expect(my.error?.message).toBeUndefined();
 
-			// is_final NULL, finalized_at NULL. `(NULL = true) != true` is NULL, the
-			// right disjunct is false, NULL OR false is NULL — and a CHECK is satisfied
-			// unless it is FALSE. The row a helper called "requiredWhen" is accepted.
+			// `(NULL = true) != true` is NULL, and a CHECK passes unless FALSE, so this "requiredWhen" row is accepted.
 			const pgInsert = await runPostgres(
 				postgres,
 				"insert into invoices (is_final, finalized_at) values (NULL, NULL);",
@@ -224,8 +218,7 @@ describe.skipIf(skip !== undefined)(
 			).toBe(true);
 			expect(myInsert.ok, "MySQL accepts it too — the two agree").toBe(true);
 
-			// And the control: with is_final = true it IS rejected, so the check is
-			// doing something and the finding is about NULL specifically.
+			// Control: with is_final = true the row is rejected, so the finding is about NULL specifically.
 			const pgReject = await runPostgres(
 				postgres,
 				"insert into invoices (is_final, finalized_at) values (true, NULL);",
@@ -244,8 +237,7 @@ describe.skipIf(skip !== undefined)(
 					value: column.string("value", { length: 64 }),
 				},
 				(table) => [
-					// An authored LIKE pattern reaches SQL verbatim: `%` is a
-					// wildcard, so this reads "starts with ABC and ends with b".
+					// An authored LIKE pattern reaches SQL verbatim, so `%` is a wildcard.
 					check("wildcard_like", table.value.like("ABC%b")),
 					check("starts_with_literal", table.value.matches("^ABC")),
 				],
@@ -258,8 +250,6 @@ describe.skipIf(skip !== undefined)(
 			).toBeUndefined();
 			expect(my.error, `mysql rejected: ${my.error?.message}`).toBeUndefined();
 
-			// The wildcard spans arbitrary text — the pattern is a pattern, not a
-			// literal to be found inside the value.
 			const accepted =
 				"insert into portable_patterns (value) values ('ABCxyzb');";
 			expect((await runPostgres(postgres, accepted)).ok).toBe(true);

@@ -10,14 +10,7 @@ type State = {
 	error: Error | null;
 };
 
-/**
- * The document renderer is third-party code fed a document generated
- * elsewhere, so a single unsupported operation can throw mid-render. Without a
- * boundary React unmounts the whole root for that: the reader loses the
- * sidebar and the version picker too, and is left with a blank page. Catching
- * the throw here keeps the shell alive so the next endpoint is one click away,
- * and puts the error where whoever has to fix it can read it.
- */
+/** Catches a renderer throw for one operation so the sidebar and version picker stay usable. */
 export class RenderErrorBoundary extends Component<Props, State> {
 	state: State = { error: null };
 
@@ -28,8 +21,7 @@ export class RenderErrorBoundary extends Component<Props, State> {
 	}
 
 	componentDidCatch(error: Error, info: ErrorInfo) {
-		// The panel below shows the reader what broke; this keeps the component
-		// stack — which the panel has no room for — in the console for a bug report.
+		// The panel has no room for the component stack, so log it for bug reports.
 		console.error(
 			`[senly reference] rendering ${this.props.method} ${this.props.path} failed`,
 			error,

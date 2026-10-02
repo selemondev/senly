@@ -1,8 +1,3 @@
-/**
- * Real-product-schema smoke test: the current registry compiles through
- * `@senly/schema` with no error-level issues, renders DDL for both dialects, and
- * (with Docker) applies on live PostgreSQL and MySQL with the expected table set.
- */
 import assert from "node:assert/strict";
 
 import type { SchemaIR } from "@senly/schema/engine";
@@ -54,8 +49,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			const sql = generateSQL({ dialect, schema }).sql.join("\n");
 			assert.ok(sql.length > 0, `${dialect} DDL was empty`);
 
-			// A render that produced no table definitions means something was
-			// silently dropped — the product schema must render every table.
+			// A render with no table definitions means a table was silently dropped.
 			for (const table of schema.tables) {
 				assert.ok(
 					sql.includes(table.name),
@@ -105,9 +99,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 		}, 120_000);
 	});
 
-	// The harness boots a real mysql:9.7 container; first boot alone exceeds
-	// bun's default 5s hook timer, so the container is created INSIDE the test
-	// and the timeout rides on the it() (honored by bun), not on before().
+	// First mysql boot exceeds bun's 5s hook timer, so the container starts inside the test, where the timeout applies.
 	const describeMysql = skipMysqlLive ? describe.skip : describe;
 	describeMysql("live: applies cleanly to real MySQL", () => {
 		let kit: MySQLHarness | undefined;

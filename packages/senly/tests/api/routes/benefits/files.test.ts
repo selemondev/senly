@@ -1,11 +1,3 @@
-/**
- * Unit coverage for the merchant FILE_DOWNLOADS file API: the
- * storage-not-configured fail-loud path, the FILE_DOWNLOADS type guard, and a
- * memoryStorageAdapter-backed multipart upload that lands both a stored object
- * and a benefit_files row. Endpoints are invoked directly with a hand-built
- * context (no Redis/Postgres).
- */
-
 import { ApiError, EndpointError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
@@ -69,9 +61,7 @@ const multipartRequest = (
 	form.set("file", new File([bytes], filename, { type: contentType }));
 	return new Request("https://merchant.example.com/api/billing/benefits", {
 		method: "POST",
-		// Real multipart clients send Content-Length for a buffered body; the
-		// handler requires it (chunked-without-length uploads are rejected to keep
-		// memory bounded). A representative value is enough here.
+		// The handler rejects uploads without Content-Length to keep memory bounded.
 		headers: { "content-length": String(bytes.length + 256) },
 		body: form,
 	});
@@ -139,7 +129,6 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 		expect(body.size).toBe(Buffer.byteLength("zip-bytes-here"));
 		expect(body.content_type).toBe("application/zip");
 
-		// The bytes landed in storage under a namespaced, uuid-bearing key.
 		expect(storage.size()).toBe(1);
 		expect(body.storage_key.startsWith(`benefits/${FILE_BENEFIT_ID}/`)).toBe(
 			true,
@@ -154,7 +143,7 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 		form.set("file", new File(["x"], "a.zip", { type: "application/zip" }));
 		const noLengthRequest = new Request(
 			"https://merchant.example.com/api/billing/benefits",
-			{ method: "POST", body: form }, // deliberately no content-length header
+			{ method: "POST", body: form },
 		);
 		const endpoint = uploadBenefitFile(stubRateLimiters);
 		const err = await expectApiError(() =>
@@ -184,9 +173,7 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 		})) as Response;
 
 		const body = (await res.json()) as any;
-		// Display name is the original, untouched.
 		expect(body.filename).toBe("Q3 Report (final).pdf");
-		// Storage key segment is sanitized (no spaces/parens) — never injects path.
 		expect(body.storage_key.endsWith("/Q3_Report__final_.pdf")).toBe(true);
 		expect(body.storage_key).not.toContain(" ");
 	});

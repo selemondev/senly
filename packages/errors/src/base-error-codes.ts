@@ -1,4 +1,3 @@
-/** All Senly error codes; callers match on `error.code`, e.g. `"CUSTOMER_NOT_FOUND"`. */
 import { defineErrorCodes } from "./types/error-codes";
 export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INTERNAL_SERVER_ERROR: "An unexpected internal error occurred",

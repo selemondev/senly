@@ -1,4 +1,3 @@
-/* Rest control: border, no shadow. */
 :where(.senly-textarea) {
 	box-sizing: border-box;
 	display: block;
@@ -43,12 +42,10 @@
 
 :where(.senly-textarea[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second destructive ring doubles the edge, so invalid differs from rest
-	 * by weight, not hue alone. */
+	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-textarea:disabled) {
 	opacity: 0.5;
 	cursor: default;

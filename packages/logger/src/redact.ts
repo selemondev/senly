@@ -1,4 +1,3 @@
-/** Controls key-based and value-based removal of sensitive log data. */
 export interface RedactionConfig {
 	enabled?: boolean;
 	includeRawPayloads?: boolean;
@@ -8,11 +7,7 @@ export interface RedactionConfig {
 	keys?: string[];
 	/** Maximum object traversal depth. Defaults to 32. */
 	maxDepth?: number;
-	/**
-	 * Replaces the default phone patterns (E.164 + Kenyan MSISDN) so other
-	 * countries' subscriber formats can be masked. Normalize with
-	 * `ensureGlobalRegExp` (done automatically for `logger.redact` config).
-	 */
+	/** Replaces the default E.164 and Kenyan MSISDN patterns, so other countries' formats can be masked. */
 	phonePatterns?: RegExp[];
 	/** Additional value patterns; matches are replaced with "[redacted]". */
 	patterns?: RegExp[];
@@ -203,9 +198,7 @@ const redactURL = (
 	return changed ? next.toString() : value;
 };
 
-// STRUCTURAL: the redaction walker over caller-supplied log fields, which are
-// whatever the application chose to log — it descends through any value and
-// hands back the same shape with sensitive parts replaced.
+// STRUCTURAL: walks whatever value the caller chose to log and returns the same shape redacted.
 const redactValue = (
 	value: unknown,
 	config: RedactionConfig,
@@ -306,8 +299,7 @@ const redactValue = (
 	}
 };
 
-// STRUCTURAL: the entry point to that walker, so its input and output are the
-// caller's log value before and after redaction.
+// STRUCTURAL: entry point to the walker; takes and returns the caller's log value.
 export const redactLogValue = (
 	value: unknown,
 	config: RedactionConfig = {},

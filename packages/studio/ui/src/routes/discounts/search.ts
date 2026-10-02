@@ -7,25 +7,13 @@ import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 /** `discountListQuerySchema`'s own cap on `code`, measured after trimming. */
 const CODE_TERM_MAX = 50;
 
-/**
- * The discounts list keeps its whole state in the URL, so a shared link or a
- * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
- * so a hand-edited URL degrades to the first unfiltered page; the paging model
- * is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const discountsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/**
-	 * The SDK's `active` flag only, not the derived state: a switched-on code
-	 * may still be expired or used up. "all" sends no filter.
-	 */
+	/** The SDK's `active` flag, not the derived state: an active code may still be expired or used up. */
 	active: z.enum(["active", "inactive", "all"]).default("all").catch("all"),
-	/**
-	 * Code search, as typed; trimmed only on its way to the lane. Held to the
-	 * lane's cap on the trimmed term, so an over-long hand-edited code heals
-	 * to no search instead of an invalid_query.
-	 */
+	/** Held to the lane's cap on the trimmed term, so an over-long hand-edited code heals to no search. */
 	code: z
 		.string()
 		.refine((term) => term.trim().length <= CODE_TERM_MAX)
@@ -36,7 +24,6 @@ export const discountsSearchSchema = z.object({
 export type DiscountsSearch = z.infer<typeof discountsSearchSchema>;
 export type DiscountActiveFilter = DiscountsSearch["active"];
 
-/** The search a discounts link starts from: first page, no filter. */
 export const initialDiscountsSearch: DiscountsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 	active: "all",
@@ -53,8 +40,7 @@ export const discountQueryFromSearch = (
 	};
 	if (search.active !== "all") query.active = search.active === "active";
 	const term = search.code.trim();
-	// An empty box is no search: the lane's schema rejects `""`, and sending
-	// it would turn a cleared box into an invalid_query.
+	// The lane rejects an empty term, so a cleared box sends no search.
 	if (term !== "") query.code = term;
 	return query;
 };

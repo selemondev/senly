@@ -31,7 +31,6 @@
 	padding-left: 0;
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-carousel__button) {
 	position: absolute;
 	top: 50%;
@@ -98,7 +97,6 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-carousel__button:disabled) {
 	opacity: 0.5;
 	cursor: default;

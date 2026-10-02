@@ -1,19 +1,4 @@
-/**
- * Tenant-scoped payment attempts — executable cross-dialect parity.
- *
- * The fixture from `tenant-payments.ts` is installed on PostgreSQL and MySQL,
- * and every `SemanticCase` runs against both. A case only passes when:
- *
- *   1. both targets give the SAME accept/reject for the same data;
- *   2. that agreement matches the declared `expected`.
- *
- * A disagreement is not a "failing case", it is a portability defect: the same
- * logical schema decided differently on the two servers. Assertion (1) is what
- * makes this a *conformance* test rather than two tests that happen to share
- * fixtures — if the MySQL generated-column emulation of a partial unique
- * silently let a duplicate through, the PostgreSQL side would reject and the
- * two would disagree.
- */
+// A disagreement between targets is a portability defect, e.g. MySQL's partial-unique emulation letting a duplicate through.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CaseOutcomes } from "@/harness/conformance/semantic-runner";

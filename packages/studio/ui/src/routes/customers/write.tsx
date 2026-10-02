@@ -60,31 +60,18 @@ import type {
 	MetadataRow,
 } from "./write-form";
 
-/**
- * A customer as the edit sheet needs it: the summary the list and the detail
- * header both hold, plus the metadata only the detail read carries.
- */
+/** Only the detail read carries `metadata`, so it is optional. */
 type EditableCustomer = CustomerSummary & { metadata?: unknown };
 
-/**
- * The one country code the schema accepts (`/^\+254\d{9}$/`), painted beside
- * the box rather than typed.
- */
+/** The only country code the schema accepts, shown beside the box rather than typed. */
 const PHONE_PREFIX = "+254";
 
-/**
- * The number the schema wants, out of the digits the reader typed. An empty
- * box stays an empty number rather than a bare prefix: phone is optional, and
- * `+254` on its own is not a number the callable would take. A pasted number
- * that already carries the country code loses it here instead of doubling it.
- */
+/** An empty box stays empty since `+254` alone fails the schema; a pasted country code is not doubled. */
 const phoneValue = (typed: string): string => {
 	const digits = typed.replace(/\D/gu, "");
 	const national =
 		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;
-	// The national trunk form and the E.164 form name the same number: the 0 of
-	// 0712345678 stands in for +254, so it is a prefix rather than a tenth
-	// subscriber digit and the schema wants the number without it.
+	// The leading 0 of 0712345678 is the trunk prefix for +254, not a subscriber digit.
 	const local =
 		national.length === 10 && national.startsWith("0")
 			? national.slice(1)
@@ -101,14 +88,10 @@ const FIELD_ORDER: readonly CustomerTextField[] = [
 	"external_id",
 ];
 
-/**
- * A metadata box's field name. Rows are addressed by their own id rather than
- * their position, so removing one leaves the survivors' names alone.
- */
+/** Addressed by row id, not position, so removing a row leaves the others' names alone. */
 export const metaName = (id: string, part: "key" | "value"): string =>
 	`metadata.${id}.${part}`;
 
-/** The part of any sheet's errors the metadata editor reads. */
 export type MetadataErrors = Pick<
 	CustomerFormErrors,
 	"metadata" | "metadataRows"
@@ -119,15 +102,13 @@ const firstInvalidName = (
 	errors: MetadataErrors,
 	rows: MetadataRow[],
 ): string | undefined => {
-	// A dotted name is walked into the errors object, so a group of boxes
-	// (`packageDimensions.height`) is found the way a flat field is.
+	// Dotted names walk into nested errors, so `packageDimensions.height` is found like a flat field.
 	const field = order.find(
 		(name) =>
 			name.split(".").reduce<unknown>(
 				(node, part) =>
 					typeof node === "object" && node !== null
-						? // SAFETY: a non-null object; a key it lacks reads as
-							// undefined, which is the walk's "no error here" answer.
+						? // SAFETY: a non-null object; a missing key reads as undefined, meaning no error.
 							(node as Record<string, unknown>)[part]
 						: undefined,
 				errors,
@@ -138,17 +119,12 @@ const firstInvalidName = (
 		rows.find(
 			(candidate) => errors.metadataRows?.[candidate.id] !== undefined,
 		) ??
-		// A message about the map as a whole belongs to the row the reader is
-		// most likely to have to fix, and the first one is the one on screen.
+		// A whole-map error goes to the first row, which is the one on screen.
 		(errors.metadata === undefined ? undefined : rows[0]);
 	return row === undefined ? undefined : metaName(row.id, "key");
 };
 
-/**
- * Focuses the first invalid control on submit: the sheet body scrolls, so an
- * error sections above the footer would go unseen. Controls are found by the
- * `name` the field primitive sets, avoiding one ref per input.
- */
+/** The sheet body scrolls, so focus the first invalid control, found by its `name` rather than a ref per input. */
 export const useInvalidFocus = (
 	order: readonly string[],
 ): [
@@ -206,10 +182,7 @@ const TextField = ({
 	</Field>
 );
 
-/**
- * Rows are keyed by id: keyed by index, removing a row would re-key every row
- * below it and take the reader's focus with it.
- */
+/** Keyed by id: index keys would re-key the rows below a removal and lose focus. */
 export const MetadataEditor = ({
 	rows,
 	errors,
@@ -224,8 +197,7 @@ export const MetadataEditor = ({
 	<>
 		<div className="customer-sheet__meta">
 			{rows.length === 0 ? null : (
-				// Visible column labels for the boxes below; each box also names
-				// its own row for a screen reader, so this row is hidden from it.
+				// Each box names its own row for screen readers, so these visible labels are hidden from them.
 				<div className="customer-sheet__meta-row" aria-hidden="true">
 					<span className="customer-sheet__meta-head">Key</span>
 					<span className="customer-sheet__meta-head">Value</span>
@@ -272,8 +244,7 @@ export const MetadataEditor = ({
 						<Button
 							variant="ghost"
 							size="icon"
-							// Named, not just "Remove": a column of identical buttons
-							// tells a screen reader nothing about which key goes.
+							// Named per key: a column of identical "Remove" buttons tells a screen reader nothing.
 							aria-label={`Remove metadata ${named}`}
 							disabled={disabled}
 							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
@@ -302,11 +273,7 @@ export const MetadataEditor = ({
 	</>
 );
 
-/**
- * The box holds the nine digits after the country code and the prefix is
- * painted beside it, so the value in state stays the `+254…` string the
- * schema matches while the reader never types a character of it.
- */
+/** The box takes only the nine digits; state keeps the full `+254…` string the schema matches. */
 const PhoneField = ({
 	value,
 	error,
@@ -352,11 +319,6 @@ const PhoneField = ({
 	);
 };
 
-/**
- * Both sheets hold the same form, in the same four sections, because a
- * customer is the same object whichever call writes it: a reader who learned
- * the create form has already learned the edit form.
- */
 const CustomerSheetBody = ({
 	bodyRef,
 	values,
@@ -444,11 +406,7 @@ const CustomerSheetBody = ({
 	</div>
 );
 
-/**
- * A backdrop click and an Escape both close a sheet, and either is one slip
- * away from a form the reader has been typing into for a minute. A form with
- * nothing in it closes without a word.
- */
+/** A backdrop click or Escape is one slip from losing typed work, so a dirty form asks first. */
 export const DiscardGuard = ({
 	open,
 	onOpenChange,
@@ -479,11 +437,7 @@ export const DiscardGuard = ({
 	</AlertDialog>
 );
 
-/**
- * A failed write leaves the sheet open with the typed values intact — the
- * toast the mutation cache raises explains it, and closing the sheet would
- * throw away work the reader would only have to retype.
- */
+/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const CustomerCreateDialog = ({
 	open,
 	onOpenChange,
@@ -515,9 +469,7 @@ export const CustomerCreateDialog = ({
 				});
 				setValues(EMPTY_CUSTOMER_FORM);
 				onOpenChange(false);
-				// The reader created this person in order to do something with
-				// them, and the list they came from is a page of rows this one is
-				// somewhere in. Their own screen is the useful place to land.
+				// Land on the new customer, since the reader created them to act on them.
 				void navigate({ to: "/customers/$id", params: { id: customer.id } });
 			},
 		});
@@ -612,10 +564,7 @@ export const CustomerEditDialog = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
-	// The sheet outlives one editing session, so opening it again has to re-read
-	// the row. An update replaces the metadata column outright rather than
-	// merging into it, and a stale map here would send keys the customer no
-	// longer has — or drop keys another writer added since.
+	// Re-read the row on each open: the update replaces the metadata column, so a stale map would lose keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -626,9 +575,7 @@ export const CustomerEditDialog = ({
 
 	const submit = (): void => {
 		const verdict = customerUpdatePatch(form);
-		// Nothing changed is not an error and not a request: closing is the
-		// honest answer to a reader who opened the form and thought better of
-		// it, and the callable refuses an empty body anyway.
+		// The callable rejects an empty body, so an unchanged form just closes.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -720,11 +667,7 @@ export const CustomerEditDialog = ({
 	);
 };
 
-/**
- * The delete dialog every domain page shares. Delete has no undo, so the
- * reader types `target` before it becomes pressable; Enter in the box deletes
- * once the transcription matches.
- */
+/** Delete has no undo, so the reader must type `target` before the button enables. */
 export const ConfirmDeleteDialog = ({
 	open,
 	onOpenChange,
@@ -750,8 +693,7 @@ export const ConfirmDeleteDialog = ({
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		// The disabled button already refuses Enter; this is the gate itself,
-		// so a submit can never run a delete the button would not.
+		// Checked here too, so a form submit can never delete what the disabled button would not.
 		if (confirmed && !pending) onDelete();
 	};
 
@@ -762,8 +704,7 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
-				{/* Only the box sits in the form; the button joins it by id, so the
-				    dialog's column keeps its own children and spacing. */}
+				{/* Only the box sits in the form; the button joins by id so the dialog keeps its own layout. */}
 				<form id={formId} onSubmit={submit}>
 					<Field name="confirmation">
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
@@ -806,10 +747,6 @@ export const ConfirmDeleteDialog = ({
 	);
 };
 
-/**
- * A customer is confirmed by their email address, or their id when they have
- * none. Subscriptions and invoices they own stay.
- */
 export const CustomerDeleteDialog = ({
 	customer,
 	open,

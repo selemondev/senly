@@ -1,8 +1,4 @@
-/**
- * Unit coverage for handleBenefitFulfillmentSweep with a hand-built context and a
- * stubbed adapter (no Redis/Postgres): re-drive vs terminal-fail, plus per-row
- * error isolation. The real SQL and cross-connection CAS races are not covered here.
- */
+// The stubbed adapter leaves the real SQL and cross-connection CAS races uncovered here.
 
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
@@ -163,7 +159,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 1, failed: 0, retried: 0 });
-		// Re-drive replays the grant lifecycle hook with the real benefit type...
 		expect(hookCalls).toEqual([
 			{
 				benefitGrantId: GRANT_ID,
@@ -173,7 +168,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 				subscriptionId: SUBSCRIPTION_ID,
 			},
 		]);
-		// ...and never touches the fulfillment status or emits an event.
 		expect(spies.casCalls).toHaveLength(0);
 		expect(spies.createdEvents).toHaveLength(0);
 	});
@@ -199,7 +193,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 1, retried: 0 });
-		// CAS PENDING -> FAILED with the exhausted-attempts reason.
 		expect(spies.casCalls).toHaveLength(1);
 		expect(spies.casCalls[0]?.current).toEqual([
 			BenefitFulfillmentStatus.PENDING,
@@ -208,7 +201,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			status: BenefitFulfillmentStatus.FAILED,
 			last_error: "exceeded max delivery attempts",
 		});
-		// Durable event persisted for webhook fan-out; no re-drive.
 		expect(spies.createdEvents).toEqual([
 			{ type: "benefit_fulfillment.failed", object_id: "bfl_0001" },
 		]);
@@ -284,7 +276,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			status: BenefitFulfillmentStatus.PENDING,
 			last_error: null,
 		});
-		// Re-driven via the grant hook; no terminal-fail event.
 		expect(hookCalls).toHaveLength(1);
 		expect(spies.createdEvents).toHaveLength(0);
 	});
@@ -325,7 +316,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			API_VERSION,
 		);
 
-		// Scanned both; the failing row is swallowed, the healthy row re-drives.
 		expect(result).toEqual({ scanned: 2, redriven: 1, failed: 0, retried: 0 });
 		expect(hookCalls).toHaveLength(1);
 	});

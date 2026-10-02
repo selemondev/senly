@@ -1,6 +1,5 @@
 import type { InternalQueues } from "../types/queues.interface";
 import { enqueueWebhookReconciliation } from "./queues/jobs";
-/** Registers the recurring BullMQ jobs; call once after queue initialization. */
 export const registerScheduledJobs = async (
 	queues: InternalQueues,
 ): Promise<void> => {
@@ -126,8 +125,7 @@ export const registerScheduledJobs = async (
 		},
 	);
 
-	// Inbound-C2B recovery sweep — opt-in. Only scheduled when a Pull nominated
-	// number is configured, so deployments without Pull access aren't polled.
+	// Opt-in: only deployments with a Pull nominated number are polled.
 	if (process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim()) {
 		await queues.payment.upsertJobScheduler(
 			"pull-recovery-sweep",

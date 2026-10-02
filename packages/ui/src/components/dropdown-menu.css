@@ -1,11 +1,9 @@
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
+/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-menu__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: shadow-floating is the only edge. Shared by dropdown, context and menubar menus. */
+/* Shared by dropdown, context and menubar menus. */
 :where(.senly-menu) {
 	box-sizing: border-box;
 	min-width: 8rem;
@@ -79,7 +77,6 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-menu__item[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;

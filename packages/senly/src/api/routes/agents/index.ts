@@ -1157,9 +1157,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 				created: boolean;
 			}>(ctx.context.adapter, ctx.context.internalAdapter, {
 				execute: async () => {
-					// Re-assert the identity is still ACTIVE inside the mutating tx: the
-					// quote-time check can be stale by the time the order is placed, and a
-					// revoked identity must not spawn a chargeable order.
+					// The quote-time check can be stale, and a revoked identity must not create a chargeable order.
 					await assertActiveAgentIdentity(
 						ctx.context,
 						stripPrefix(quote.agent_identity_id),
@@ -2235,9 +2233,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						// Re-assert identity + policy inside the mutating transaction.
-						// Revocation, a lower max amount, or a removed provider must stop
-						// checkout even after a human approved the order.
+						// Re-checked in the tx so revocation or a tighter policy stops checkout even after approval.
 						await assertActiveAgentIdentity(
 							ctx.context,
 							stripPrefix(order.agent_identity_id),

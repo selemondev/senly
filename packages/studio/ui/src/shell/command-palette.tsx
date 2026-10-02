@@ -52,15 +52,11 @@ export const CommandPalette = ({
 	}
 	const active = visible[Math.min(activeIndex, visible.length - 1)];
 
-	// An action runs once the palette has finished closing, after focus is
-	// back where it was, so an action that moves focus or opens a sheet of its
-	// own is not undone by the return.
+	// Run the action after the palette closes and restores focus, so an action that moves focus is not undone.
 	const chosen = useRef<StudioAction | null>(null);
 
-	// The dialog's own return focus swaps a non-tabbable element (the route's
-	// `main`, focused after navigation) for its first tabbable descendant, so
-	// the next J would type into a search box instead of moving rows. Record
-	// the element before the popup mounts and put focus back on it ourselves.
+	// Base UI's return focus swaps a non-tabbable `main` for its first tabbable child, so J would type into a search box.
+	// Record the opener before the popup mounts and restore it ourselves.
 	const opener = useRef<HTMLElement | null>(null);
 	useLayoutEffect(() => {
 		if (!open) return;
@@ -73,12 +69,10 @@ export const CommandPalette = ({
 
 	useEffect(() => {
 		if (!open) return;
-		// Reopening before the close finished cancels it without a completion
-		// callback; a choice left pending would run on the next plain dismiss.
+		// Reopening mid-close skips the completion callback, so clear any pending choice.
 		chosen.current = null;
 		setQuery("");
 		setActiveIndex(0);
-		// The dialog mounts its content on open, so the ref is live here.
 		inputRef.current?.focus();
 	}, [open]);
 
@@ -117,12 +111,11 @@ export const CommandPalette = ({
 					ref={inputRef}
 					placeholder="Search actions…"
 					value={query}
-					// The palette owns arrow/enter so the roving highlight stays in
-					// sync with the rendered list; Escape is Base UI's to handle.
 					onChange={(event) => {
 						setQuery(event.target.value);
 						setActiveIndex(0);
 					}}
+					// The palette owns arrows and Enter to keep the highlight in sync; Escape stays with Base UI.
 					onKeyDown={(event) => {
 						if (event.key === "ArrowDown") {
 							event.preventDefault();

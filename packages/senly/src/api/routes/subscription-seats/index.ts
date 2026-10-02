@@ -155,9 +155,7 @@ const ensureSubscriptionSeatable = (subscription: SubscriptionResponse) => {
 	}
 };
 
-// The partial unique index that guarantees at most one live ASSIGNED seat per
-// (subscription_item_id, external_seat_id). A 23505 on this index means the
-// caller tried to assign an external_seat_id that is already assigned.
+// `subscription_seats_assigned_idx` allows one ASSIGNED seat per item and external_seat_id.
 const isSeatAlreadyAssignedConflict = (cause: unknown): boolean => {
 	if (!(cause instanceof Error)) return false;
 	return cause.message.includes("subscription_seats_assigned_idx");

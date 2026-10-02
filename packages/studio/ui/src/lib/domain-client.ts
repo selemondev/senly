@@ -154,21 +154,7 @@ import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
-/**
- * Typed reads for the domain lane.
- *
- * Same discipline as `createDatabaseClient`: every response is parsed here so
- * no screen ever touches a raw payload, transport failures stay
- * `ConnectorError` (the shell already has recovery screens for those), and a
- * non-2xx `{ code, message }` body becomes a `DomainLaneError` the pages
- * branch on — an unknown customer is a different screen from a lane that
- * cannot read the instance at all.
- *
- * Reads go straight to the lane. Writes go to the lane's write routes, which
- * do not touch the adapter either: they call the SDK's own callables, so
- * validation, events, webhook fan-out and ledger writes all fire exactly as
- * they do for an API request.
- */
+/** The lane's `{ code, message }` error body; pages branch on its code, since an unknown customer needs a different screen from an unreadable instance. */
 export class DomainLaneError extends Error {
 	readonly code: DomainErrorCode;
 	readonly status: number;
@@ -234,7 +220,6 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<WebhookDeliveryDetail>;
-	/** The money half's one write: re-queue a delivery through the SDK. */
 	retryWebhookDelivery(
 		id: string,
 		signal?: AbortSignal,
@@ -263,10 +248,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<PriceList>;
 	getPrice(id: string, signal?: AbortSignal): Promise<PriceDetail>;
-	/**
-	 * Answers `partial` when the price exists but a later step of the lane's
-	 * create sequence failed; both variants are a 201, never a rejection.
-	 */
+	/** Answers `partial` when the price exists but a later create step failed; both are a 201, never a rejection. */
 	createPrice(
 		input: PriceCreateInputDraft,
 		signal?: AbortSignal,
@@ -278,7 +260,6 @@ export type DomainClient = {
 	): Promise<PriceSummary>;
 	/** Final: an archived price can never be reactivated. */
 	archivePrice(id: string, signal?: AbortSignal): Promise<PriceArchived>;
-	/** A page of meters, filtered by status and event name. */
 	listMeters(
 		query: MeterListQueryInput,
 		signal?: AbortSignal,
@@ -434,9 +415,7 @@ export const createDomainClient = (
 				response.status,
 			);
 		}
-		// The connector's origin guard answers `{ error }` and the lane answers
-		// `{ code, message }` — and both can be a 403, because a read-only lane
-		// refuses a write with one. The envelope decides, not the status.
+		// A read-only lane also refuses a write with 403, so the envelope decides, not the status.
 		if (response.status === 403) {
 			throw new ConnectorError(
 				"forbidden",
@@ -451,7 +430,6 @@ export const createDomainClient = (
 		);
 	};
 
-	/** A write's verb and payload. Absent for the reads, which stay GETs. */
 	type Write = { method: "POST" | "PUT" | "DELETE"; body?: unknown };
 
 	const request = async <T>(
@@ -463,8 +441,7 @@ export const createDomainClient = (
 		const headers: Record<string, string> = {
 			"x-studio-token": pairing.token,
 		};
-		// Only a request that carries one: a DELETE with a content-type header
-		// and no body is a request the connector has to guess about.
+		// A DELETE with a content-type but no body leaves the connector guessing.
 		if (write?.body !== undefined) headers["content-type"] = "application/json";
 
 		let response: Response;
@@ -629,8 +606,6 @@ export const createDomainClient = (
 				webhookDeliveryDetailSchema,
 				signal,
 			),
-		// An empty body: the retry carries nothing the lane does not already
-		// know — the id in the path is the whole of the request.
 		retryWebhookDelivery: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/webhook-deliveries/${encodeURIComponent(id)}/retry`,
@@ -664,8 +639,7 @@ export const createDomainClient = (
 				signal,
 				{ method: "PUT", body: patch },
 			),
-		// Action paths rather than a PUT of `active`: the lane journals each
-		// under the op the user meant, and neither carries a body.
+		// Action paths rather than a PUT of `active`, so the lane journals the op the user meant.
 		archiveProduct: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}/archive`,
@@ -713,8 +687,7 @@ export const createDomainClient = (
 				signal,
 				{ method: "PUT", body: patch },
 			),
-		// An action path rather than a DELETE: the lane journals it under the
-		// op the user meant, and the price keeps its page once archived.
+		// An action path rather than a DELETE, so the lane journals the op the user meant and the price keeps its page.
 		archivePrice: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/prices/${encodeURIComponent(id)}/archive`,
@@ -783,8 +756,7 @@ export const createDomainClient = (
 				method: "PUT",
 				body: patch,
 			}),
-		// Action paths without a body, as the products' archive: the lane
-		// journals each under the op the reader meant.
+		// Action paths, like the product archive, so the lane journals the op the user meant.
 		finalizeInvoice: (id, signal) =>
 			request(`${invoicePath(id)}/finalize`, invoiceSummarySchema, signal, {
 				method: "POST",

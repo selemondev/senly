@@ -11,14 +11,7 @@ import type { Handshake } from "../lib/connector";
 
 const REPO = "https://github.com/selemondev/senly";
 
-/**
- * Studio has no endpoint to post to, so a report opens as a pre-filled
- * GitHub issue. A fake submit that dropped reports would be worse, and the
- * button says where it goes.
- *
- * The diagnostics ride along so nobody is asked for their connector
- * version, and the reporter sees the block before it leaves.
- */
+/** Studio has no endpoint, so a report opens as a pre-filled GitHub issue with diagnostics the reporter sees first. */
 const diagnostics = (handshake: Handshake, target: string): string =>
 	[
 		`- Environment: ${handshake.environment}${handshake.readOnly ? " (read-only)" : ""}`,
@@ -53,15 +46,13 @@ export const ReportIssueDialog = ({
 }): ReactElement => {
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
-	// Raised by a submit without a title, cleared by typing one: the button
-	// stays live so pressing it says what is missing instead of doing nothing.
+	// The button stays live so pressing it says what is missing instead of doing nothing.
 	const [titleMissing, setTitleMissing] = useState(false);
 
 	const report = diagnostics(handshake, target);
 
 	const submit = () => {
-		// The title is the one field a maintainer cannot reconstruct, so it is
-		// the only one a draft needs.
+		// The title is the one field a maintainer cannot reconstruct.
 		if (title.trim().length === 0) {
 			setTitleMissing(true);
 			return;
@@ -92,8 +83,6 @@ export const ReportIssueDialog = ({
 							setTitle(event.target.value);
 							if (event.target.value.trim().length > 0) setTitleMissing(false);
 						}}
-						// Enter submits from a single-line field, the way every
-						// other one-line form on the web behaves.
 						onKeyDown={(event) => {
 							if (event.key === "Enter") submit();
 						}}

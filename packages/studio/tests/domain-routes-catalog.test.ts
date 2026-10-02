@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-/**
- * The catalog's product, price, meter and discount routes: which op and lane
- * method each path and verb resolve to, and the 404/405 split the connector
- * owes a caller.
- *
- * `matchDomainRoute` is pure and each route answers its own malformed query,
- * so a lane whose methods only record their calls is enough. Two routes share
- * `products.update` (the edit and the unarchive), so the op alone cannot tell
- * them apart; each case also runs its route and names the lane method it
- * reached.
- */
+// Two routes share `products.update` (the edit and the unarchive), so each case also names the lane method it reached.
 import {
 	createDomainLane,
 	domainRoutes,
@@ -34,19 +24,16 @@ const DISCOUNT_ID = "di_00000000-0000-4000-8000-000000007200";
 
 type Recorded = { method: string; args: unknown[] };
 
-/** A lane whose every method records its call and answers a marker. */
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
-			// SAFETY: the routes only forward what the lane answers, so a marker
-			// stands in for every return type.
+			// SAFETY: routes only forward the lane's answer, so a marker stands in for every return type.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	// SAFETY: only the catalog routes run here, and each reaches only the
-	// catalog methods this lane defines.
+	// SAFETY: only the catalog routes run here, and they reach only the methods defined below.
 	const lane = {
 		listProducts: record("listProducts"),
 		getProduct: record("getProduct"),
@@ -164,7 +151,6 @@ describe("studio domain catalog product routes", () => {
 		}
 		expect([...match.allow].sort()).toEqual(["DELETE", "GET", "PUT"]);
 
-		// The action paths exist under POST only.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -210,7 +196,6 @@ describe("studio domain catalog product routes", () => {
 		const refused = await list("starting_after=cus_1");
 		expect(refused.status).toBe(400);
 		expect(refused.body).toMatchObject({ code: "invalid_query" });
-		// The decode failed first: the lane was never asked to read.
 		expect(calls).toHaveLength(1);
 	});
 });
@@ -403,12 +388,7 @@ describe("studio domain price update", () => {
 		updated_at: null,
 	});
 
-	/**
-	 * A lane over a context that holds one price (or none) and its product
-	 * (or none, as after a soft delete), and a callable tree that records
-	 * the update. The price update's answer cannot say whether the product
-	 * points at the price; the lane has to read that.
-	 */
+	/** The price update's answer doesn't say whether the product points at the price, so the lane must read it. */
 	const laneOver = (world: {
 		price: SdkPrice | null;
 		product: SdkProduct | null;
@@ -491,8 +471,7 @@ describe("studio domain price update", () => {
 			status: 200,
 			body: { id: PRICE_ID, active: true, isDefault: true },
 		});
-		// An archived price is still a price to read: the api decides what
-		// an archived price may change, not the lane's context read.
+		// An archived price is still read: the api, not the lane, decides what it may change.
 		expect(reads).toEqual([
 			[
 				"findPriceById",
@@ -539,8 +518,7 @@ describe("studio domain price update", () => {
 				code: "invalid_input",
 				message: expect.stringMatching(/^active: /),
 			});
-			// The same verdict the product and customer updates give: the
-			// payload is judged before the instance is asked anything.
+			// Like the product and customer updates, the payload is judged before the instance is asked anything.
 			expect(reads, label).toHaveLength(0);
 			expect(writes, label).toHaveLength(0);
 		}
@@ -614,8 +592,7 @@ describe("studio domain catalog discount routes", () => {
 
 	it("answers a verb a discount path lacks with its allow list", () => {
 		const routes = domainRoutes(recordingLane().lane);
-		// Studio's update stays PUT like its siblings, whatever verb the api's
-		// own route takes: a PATCH here is a 405, not a second way in.
+		// Studio's update stays PUT like its siblings whatever the api uses, so PATCH is a 405.
 		const detail = matchDomainRoute(
 			routes,
 			domainUrl(`/discounts/${DISCOUNT_ID}`),
@@ -673,16 +650,12 @@ describe("studio domain catalog discount routes", () => {
 		const refused = await list(`starting_after=${PRICE_ID}`);
 		expect(refused.status).toBe(400);
 		expect(refused.body).toMatchObject({ code: "invalid_query" });
-		// The decode failed first: the lane was never asked to read.
 		expect(calls).toHaveLength(1);
 	});
 });
 
 describe("studio domain discount state on the lane's clock", () => {
-	/**
-	 * Far enough ahead that the real clock reads the code as live: only the
-	 * lane's injected clock, one second past it, can call it expired.
-	 */
+	/** Far enough ahead that only the lane's injected clock, one second later, can call it expired. */
 	const EXPIRES_AT = 4_000_000_000;
 	const LATER = new Date((EXPIRES_AT + 1) * 1000);
 
@@ -712,11 +685,6 @@ describe("studio domain discount state on the lane's clock", () => {
 		updated_at: null,
 	};
 
-	/**
-	 * A lane over a context holding one discount with no targets and a
-	 * callable tree whose discount writes answer it, on a clock that reads
-	 * {@link LATER}.
-	 */
 	const laneAt = () => {
 		const unexpected = async (): Promise<never> => {
 			throw new Error("no such write under test here");

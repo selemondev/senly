@@ -1,16 +1,4 @@
-/**
- * The catalog's product, price and discount writes.
- *
- * The pure half pins the lane's own edges — what it refuses before the
- * callable, what it hands the callable, how it words the callable's verdicts,
- * and the order and failure handling of the tiered-price sequence.
- * The Docker half runs the app's real `$api` against PostgreSQL and Redis,
- * because what it asserts is the SDK behaviour studio's catalog surface is
- * built on: that a studio write is evented and audited like an api write,
- * that archiving cascades to the prices, that delete is refused while a
- * price is live, that a tier table the api refuses leaves no live price, and
- * that a discount's targets land in its junction rows.
- */
+// The Docker half runs the real `$api` because it checks SDK behaviour studio relies on: events, audit, the archive cascade and the delete refusal.
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -70,7 +58,6 @@ const sdkProduct = {
 	updated_at: null,
 };
 
-/** A standard price as the callable answers it. */
 const sdkPrice = {
 	id: PRICE_ID,
 	object: "price",
@@ -152,7 +139,6 @@ const discountInput = {
 	product_ids: [PRODUCT_ID],
 };
 
-/** The clock a discount's state is read against in the pure cases. */
 const NOW = new Date(1_700_000_100 * 1000);
 
 /** An `ApiError` as the SDK throws it, wrapped one link deep. */
@@ -166,7 +152,6 @@ const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
 };
 
-/** A callable tree whose product callables answer `answer` and record. */
 const recorder = (answer: DomainWriteCallable) => {
 	const calls: Array<{ op: string; context: unknown }> = [];
 	const record =
@@ -228,10 +213,7 @@ type PriceCall = {
 	context: Parameters<DomainWriteCallable>[0];
 };
 
-/**
- * A callable tree for the price sequence: every step it reaches is recorded
- * in order, and a step with no answer fails the case.
- */
+/** A step with no answer fails the case. */
 const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 	const calls: PriceCall[] = [];
 	const record =
@@ -283,7 +265,6 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
 
-/** A callable tree whose discount callables answer `answer` and record. */
 const discountRecorder = (answer: DomainWriteCallable) => {
 	const calls: Array<{ op: string; context: unknown }> = [];
 	const record =
@@ -333,14 +314,12 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 	return { api, calls };
 };
 
-/** The body the recorded call for `op` carried. */
 const bodyOf = (calls: PriceCall[], op: PriceStep): unknown => {
 	const call = calls.find((entry) => entry.op === op);
 	if (call === undefined) throw new Error(`${op} was never called`);
 	return call.context.body;
 };
 
-/** The lane error a write rejected with; anything else fails the case. */
 const rejection = async (
 	pending: Promise<unknown>,
 ): Promise<StudioDomainError> => {
@@ -432,8 +411,7 @@ describe("catalog product writes without an instance", () => {
 	});
 
 	it("reports a missing meter on create as the payload's fault", async () => {
-		// The production path: the adapter's meter check throws a plain Error,
-		// no status, which the lane's not-found fallback catches.
+		// The adapter's meter check throws a plain Error with no status, which the lane's not-found fallback catches.
 		const { api } = recorder(async () => {
 			throw new Error("Meter mtr_x not found");
 		});
@@ -721,8 +699,7 @@ describe("catalog discount writes without an instance", () => {
 	});
 
 	it("reports a missing target on create as the payload's fault", async () => {
-		// Nothing addresses the discount yet: a 404 is a product, price or
-		// customer the payload named.
+		// Nothing addresses the discount yet, so a 404 means a product, price or customer the payload named.
 		const sentence = `Product '${PRODUCT_ID}' not found`;
 		const { api } = discountRecorder(async () => {
 			throw apiError(404, sentence);
@@ -840,10 +817,7 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted as a user's would be: the cascade and
-		 * the delete refusal asserted below are the SDK's, not the lane's.
-		 */
+		/** Booted like a user's app, since the cascade and delete refusal under test are the SDK's. */
 		let senly: {
 			$context: Promise<unknown>;
 			$api: DomainWriteCallables;
@@ -857,22 +831,18 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the
-			// app module: studio mode skips schedulers and env validation.
+			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches the members it needs
-			// structurally, as the lane and the connector do.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-catalog-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-catalog-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -880,8 +850,7 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
+			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
