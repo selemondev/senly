@@ -55,10 +55,7 @@ export const getWebhookCircuitBreaker = (
 	return webhookBreakers.get(endpointId)!;
 };
 
-/**
- * Shutdown all webhook circuit breakers.
- * Call during graceful shutdown.
- */
+/** Call during graceful shutdown. */
 export const shutdownWebhookBreakers = async (): Promise<void> => {
 	webhookBreakers.forEach((breaker) => {
 		breaker.shutdown();

@@ -1,9 +1,3 @@
-/**
- * Lost-callback recovery against real PostgreSQL: the status sweep converges a stuck
- * intent idempotently via CAS and never writes money state for a confirmed payment.
- * Skips when Docker is unavailable.
- */
-
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 

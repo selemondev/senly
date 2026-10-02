@@ -1,11 +1,5 @@
-/**
- * Read side of the append-only ledger: runs CONSERVATION (I1) and INTEGER-MONEY (I5)
- * over every posted leg. Performs no writes; a violation is an alert, never an
- * auto-correction.
- *
- * A windowed variant MUST window by complete `entry_group_id` sets, or it would
- * split a balanced group and report a false imbalance.
- */
+// Read only: a violation is an alert, never an auto-correction. A windowed variant must
+// window by whole `entry_group_id` sets, or it reports false imbalances.
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { LedgerLeg, Violation } from "@/core/invariants";
@@ -17,7 +11,6 @@ import {
 } from "@/core/invariants";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
-/** Read every posted ledger leg, projected onto the invariant module's LedgerLeg. */
 export const readLedgerLegs = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<LedgerLeg[]> => {
@@ -34,10 +27,6 @@ export const readLedgerLegs = async (
 	}));
 };
 
-/**
- * Run I1 + I5 over the whole ledger; returns the violations found (empty = balanced
- * and integer-clean).
- */
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {

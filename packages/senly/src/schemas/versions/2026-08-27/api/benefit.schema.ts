@@ -30,7 +30,6 @@ const BenefitGrantStatusSchema = z.enum([
 	"FAILED",
 ]);
 
-// A URL/CLI-friendly slug: lowercase alphanumerics and hyphens.
 const SlugSchema = z
 	.string()
 	.min(1)
@@ -69,14 +68,10 @@ export const featureFlagBenefitPropertiesSchema = z
 	.object({ flag: z.string().min(1).max(255) })
 	.strict();
 
-// File downloads carry no inline properties: the distributed files live in the
-// benefit_files table, uploaded/managed through the dedicated file API. The
-// properties object is intentionally empty (reserved for future options).
+// Files live in benefit_files and are managed through the file API, so properties stay empty.
 export const fileDownloadsBenefitPropertiesSchema = z.object({}).strict();
 
-// Discord: which guild to invite the customer into, and an optional role to
-// assign. Delivery (guild-member add + role) is handled by the opt-in discord
-// plugin reacting to the grant lifecycle.
+// Delivered by the opt-in discord plugin reacting to the grant lifecycle.
 export const discordBenefitPropertiesSchema = z
 	.object({
 		guild_id: z.string().min(1).max(64),
@@ -84,10 +79,7 @@ export const discordBenefitPropertiesSchema = z
 	})
 	.strict();
 
-// GitHub repository access: the customer is invited as a collaborator on
-// `owner/repository` with the given permission. Delivery (collaborator invite)
-// is handled by the opt-in github plugin using the merchant's GitHub token; the
-// customer's OAuth (read:user) only resolves their login.
+// The opt-in github plugin invites with the merchant's token; the customer's OAuth only resolves their login.
 export const githubRepositoryBenefitPropertiesSchema = z
 	.object({
 		owner: z.string().min(1).max(100),
@@ -98,9 +90,7 @@ export const githubRepositoryBenefitPropertiesSchema = z
 	})
 	.strict();
 
-// Slack Connect: the customer is invited (by the email Senly already holds) to
-// a shared channel. No OAuth — delivery is handled by the opt-in slack plugin
-// using the merchant's bot token via conversations.inviteShared.
+// No OAuth: the opt-in slack plugin invites the customer's email with the merchant's bot token.
 export const slackConnectBenefitPropertiesSchema = z
 	.object({
 		channel_id: z.string().min(1).max(64),
@@ -120,9 +110,7 @@ export const benefitPropertiesSchemas = {
 
 export type BenefitTypeName = keyof typeof benefitPropertiesSchemas;
 
-// The Zod schema that validates `properties` for a given benefit type. Used by
-// the update route, where `type` is immutable and comes from the stored row
-// rather than the request body (so a discriminated union cannot be used).
+// For updates, where `type` comes from the stored row, so a discriminated union cannot be used.
 export const benefitPropertiesSchemaFor = (type: BenefitTypeName) =>
 	benefitPropertiesSchemas[type];
 
@@ -196,8 +184,7 @@ export const benefitCreateSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
-// `properties` is validated per-type in the route against the stored benefit
-// type; here it is only shape-checked as a JSON object.
+// Validated per type in the route against the stored type; only shape-checked here.
 export const benefitUpdateSchema = z
 	.object({
 		name: NameSchema.optional(),

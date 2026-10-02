@@ -1,12 +1,5 @@
-/**
- * GitHub Repository benefit plugin: invites the customer as a collaborator for
- * a `GITHUB_REPOSITORY` benefit. The GitHub API is flaky, so delivery runs in
- * its own BullMQ jobs, never inside a DB transaction.
- *
- * The customer's OAuth token (scope `read:user`, only to learn their login) is
- * sealed before any write; the invite itself uses the merchant's repo-admin
- * token from config. No token or client secret is ever logged.
- */
+// Delivery runs in BullMQ jobs, never inside a DB transaction, because the GitHub API is flaky.
+// The customer's token only learns their login and is sealed before any write; the invite uses the merchant's token. Tokens are never logged.
 
 import { ApiError } from "@senly/errors";
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
@@ -33,8 +26,7 @@ export type {
 	GithubUser,
 } from "./types";
 
-// Least privilege: `read:user` gives us the login to target the invite. No repo
-// scope, no email — the merchant token (not the customer's) performs the write.
+// Least privilege: `read:user` for the login only; the merchant's token performs the write.
 const SCOPES = "read:user";
 const PROVIDER = "GITHUB_REPOSITORY" as const;
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
@@ -42,9 +34,7 @@ const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const redirect = (location: string): Response =>
 	new Response(null, { status: 302, headers: { Location: location } });
 
-// Assumes the portal shares the API's origin (API at `https://host/api/billing`,
-// portal at `https://host/benefits/:token`). If the portal ever moves to its own
-// origin, thread it through the factory options.
+// Assumes the portal shares the API's origin; pass it through the factory options if that changes.
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=github`;
 
@@ -54,9 +44,7 @@ const buildRedirectUri = (baseURL: string): string =>
 export const github = (options: GithubPluginOptions) => {
 	const client = options.client ?? createGithubClient();
 
-	// Runs from the OAuth callback as soon as the customer's identity lands, so
-	// benefits granted BEFORE they connected (parked at PENDING with no link)
-	// get delivered without waiting for another grant event.
+	// Called from the OAuth callback so benefits granted before the customer connected deliver without another grant.
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
 		customerId: string,
@@ -66,9 +54,7 @@ export const github = (options: GithubPluginOptions) => {
 
 		for (const fulfillment of fulfillments) {
 			if (fulfillment.provider !== PROVIDER) continue;
-			// FAILED is included on purpose: this IS the retry path. A hard-failed
-			// delivery would otherwise have no recovery route (the sweep only scans
-			// PENDING, and the exhausted BullMQ job is removed).
+			// FAILED is retried here on purpose: the sweep only scans PENDING and the exhausted job is gone.
 			if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) continue;
 
 			const grant = await ctx.internalAdapter.findBenefitGrantById(
@@ -97,11 +83,7 @@ export const github = (options: GithubPluginOptions) => {
 		version: "1.0.0",
 
 		endpoints: (ctx) => ({
-			/**
-			 * Portal entry: verify the portal token, then send the browser to
-			 * GitHub's consent screen. The signed `state` binds the flow to this
-			 * customer.
-			 */
+			/** Portal entry: verifies the portal token and redirects to GitHub's consent screen; the signed `state` binds the flow to this customer. */
 			connect: createSenlyEndpoint(
 				"/github/connect",
 				{
@@ -167,9 +149,7 @@ export const github = (options: GithubPluginOptions) => {
 						return new Response("Invalid portal token", { status: 400 });
 					}
 
-					// The token exchange hits GitHub and can fail (bad/expired code,
-					// GitHub 5xx). Don't give the customer a raw 500 mid-connect —
-					// bounce back to the portal with an error flag so it can retry.
+					// The exchange can fail (expired code, GitHub 5xx), so bounce back to the portal with an error flag instead of a raw 500.
 					try {
 						const tokens = await client.exchangeCode({
 							code: query.code,
@@ -180,9 +160,7 @@ export const github = (options: GithubPluginOptions) => {
 
 						const user = await client.getCurrentUser(tokens.access_token);
 
-						// Seal the access token before it touches the DB: a dump of
-						// `benefit_oauth_links` must never yield a usable token. GitHub
-						// OAuth apps issue no refresh token by default -> store null.
+						// Seal the token so a dump of `benefit_oauth_links` never yields a usable one; GitHub OAuth apps issue no refresh token.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 
 						await ctx.internalAdapter.upsertBenefitOauthLink({
@@ -258,15 +236,8 @@ export const github = (options: GithubPluginOptions) => {
 
 		jobs: () => ({
 			/**
-			 * Invite the customer as a collaborator. Idempotent + retry-safe:
-			 * DELIVERED is a no-op, a missing OAuth link stays PENDING (the callback
-			 * re-enqueues on connect), and any API failure records FAILED then
-			 * rethrows so BullMQ retries with backoff.
-			 *
-			 * Semantics: for a non-collaborator, GitHub creates a PENDING INVITATION
-			 * (201) the user must accept — we cannot accept for them. DELIVERED
-			 * therefore means the invitation was SENT; an existing collaborator
-			 * (204) is also DELIVERED.
+			 * Idempotent: DELIVERED is a no-op, an unlinked customer stays PENDING, and API errors record FAILED then rethrow for retry.
+			 * DELIVERED means the invitation was sent; a new collaborator must still accept it.
 			 */
 			deliver: defineSenlyJob<GithubJobPayload>({
 				handler: async (payload, jobCtx) => {
@@ -305,8 +276,7 @@ export const github = (options: GithubPluginOptions) => {
 						payload.customerId,
 						PROVIDER,
 					);
-					// Not connected yet: stay PENDING. The callback re-enqueues as
-					// soon as the customer links GitHub.
+					// Not connected yet: stay PENDING; the callback re-enqueues once the customer links GitHub.
 					if (!link) {
 						jobCtx.logger.debug(
 							"github deliver: customer not linked, leaving PENDING",
@@ -324,8 +294,7 @@ export const github = (options: GithubPluginOptions) => {
 							);
 						}
 
-						// Invite by the customer's GitHub LOGIN (external_username), not
-						// their numeric id — the collaborators endpoint keys on login.
+						// The collaborators endpoint keys on login, not the numeric id.
 						const username = link.external_username;
 						if (!username) {
 							throw new ApiError(
@@ -343,9 +312,7 @@ export const github = (options: GithubPluginOptions) => {
 							token: options.token,
 						});
 
-						// Guard the transition before the CAS. `status` is a string
-						// union; the values match the enum and DELIVERED is excluded
-						// above.
+						// `status` is a string union matching the enum, and DELIVERED is excluded above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -362,8 +329,7 @@ export const github = (options: GithubPluginOptions) => {
 									external_ref: username,
 								},
 							);
-						// Emit only when THIS run won the CAS; a lost race must not
-						// re-emit.
+						// Emit only when this run won the CAS, so a lost race never re-emits.
 						if (delivered) {
 							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
 						}
@@ -380,15 +346,14 @@ export const github = (options: GithubPluginOptions) => {
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
 							);
-						// Emit only on a winning CAS, best-effort: the emit must never
-						// mask the real delivery error we rethrow below.
+						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
 						if (failed) {
 							try {
 								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
 									error: { message },
 								});
 							} catch {
-								// swallow: the original error still propagates.
+								// Best-effort: the original error still propagates.
 							}
 						}
 						// Rethrow so BullMQ retries with backoff.
@@ -398,20 +363,10 @@ export const github = (options: GithubPluginOptions) => {
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs. The callback and the sweep BOTH re-enqueue
-					// `deliver` with the same stable jobId, and BullMQ dedupes a
-					// re-add against any retained job of that id — a completed
-					// pre-connect run would otherwise swallow every later re-drive.
-					// Double-delivery is prevented by the fulfillment-status CAS, so
-					// dropping is safe.
 				},
 			}),
 
-			/**
-			 * Revoke: remove the collaborator or cancel the invitation, best-effort.
-			 * Errors are logged, not thrown: an unreachable GitHub must not wedge
-			 * the queue.
-			 */
+			/** Removes the collaborator or cancels the invitation; logs errors so an unreachable GitHub can't wedge the queue. */
 			revoke: defineSenlyJob<GithubJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const link = await jobCtx.internalAdapter.findBenefitOauthLink(

@@ -10,7 +10,7 @@ const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = [
 ] as const;
 const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
 
-/** The headers trusted to carry the client IP: the configured ones, else the environment default. */
+/** The configured headers, else the environment default. */
 export const resolveTrustedIpHeaders = (
 	options?: Pick<SenlyOptions, "trustedIpHeaders">,
 ): readonly string[] =>
@@ -19,10 +19,7 @@ export const resolveTrustedIpHeaders = (
 		? DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS
 		: DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS);
 
-/**
- * Resolve the client IP from the configured trusted headers, or null when none
- * of them carries one.
- */
+/** Resolves the client IP from the trusted headers, or null when none carries one. */
 export const getTrustedRequestIp = (
 	headers: Headers,
 	options?: Pick<SenlyOptions, "trustedIpHeaders">,
@@ -40,10 +37,8 @@ export const getTrustedRequestIp = (
 		}
 
 		if (normalizedHeaderName === "x-forwarded-for") {
-			// Take the RIGHTMOST entry: proxies append the peer address they saw,
-			// so the last entry is the one written by our own edge proxy. The
-			// leftmost entries are client-supplied and spoofable — trusting them
-			// would let anyone forge a Daraja callback source IP.
+			// Take the rightmost entry, written by our own edge proxy; the leftmost ones are spoofable
+			// and would let anyone forge a Daraja callback source IP.
 			const lastIp = headerValue
 				.split(",")
 				.map((part) => part.trim())
@@ -62,7 +57,6 @@ export const getTrustedRequestIp = (
 	return null;
 };
 
-/** The eight 16-bit groups of a valid IPv6 address, with `::` and an IPv4 tail expanded. */
 const expandIPv6 = (address: string): number[] => {
 	let text = address.toLowerCase();
 	const ipv4Tail = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
@@ -85,11 +79,7 @@ const expandIPv6 = (address: string): number[] => {
 	);
 };
 
-/**
- * The identity a client is rate limited under, or null for anything that is not an IP.
- * IPv6 clients are counted by their /64, because a host rotates privacy addresses
- * inside the prefix it was given; IPv4-mapped IPv6 counts as the IPv4 address.
- */
+/** IPv6 counts by /64 because hosts rotate privacy addresses inside their prefix; null for non-IPs. */
 export const toRateLimitClientId = (ip: string): string | null => {
 	if (isIPv4(ip)) {
 		return ip;

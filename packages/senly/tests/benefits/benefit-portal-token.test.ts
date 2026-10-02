@@ -39,10 +39,8 @@ describe("benefit-portal-token", () => {
 	});
 
 	it("is domain-separated from a bare HMAC of the id", () => {
-		// The token must not verify if someone signs the id WITHOUT the info prefix.
 		const token = signBenefitPortalToken(CUSTOMER, SECRET);
 		expect(token.startsWith(`${CUSTOMER}.`)).toBe(true);
-		// Sanity: a completely different id does not verify.
 		expect(
 			verifyBenefitPortalToken(
 				signBenefitPortalToken("other-customer", SECRET),

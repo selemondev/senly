@@ -6,25 +6,14 @@ import { ENV } from "@senly/std-env";
 import type { MpesaEnvironment } from "./certificates";
 import { getMpesaCertificate } from "./certificates";
 
-/**
- * M-Pesa authenticates money-out operations by decrypting a `SecurityCredential`:
- * the initiator password RSA-encrypted with the environment's certificate using
- * PKCS #1 v1.5 padding (NOT OAEP), base64-encoded. The padding is random, so
- * the output differs on every call; that is expected.
- */
+// Daraja requires PKCS #1 v1.5 padding, not OAEP; the padding is random, so the output differs on every call.
 
 export interface GenerateSecurityCredentialOptions {
-	/** Override the auto-selected (`NODE_ENV`-derived) environment certificate. */
+	/** Defaults to the `NODE_ENV`-derived environment. */
 	environment?: MpesaEnvironment;
-	/** Override the certificate PEM directly (e.g. for a rotated certificate). */
 	certificate?: string;
 }
 
-/**
- * Encrypt an initiator password into a Daraja `SecurityCredential` (base64).
- *
- * @throws if `initiatorPassword` is empty.
- */
 export const generateSecurityCredential = (
 	initiatorPassword: string,
 	options?: GenerateSecurityCredentialOptions,
@@ -47,11 +36,7 @@ export const generateSecurityCredential = (
 	return encrypted.toString("base64");
 };
 
-/**
- * Prefers a pre-computed credential (`explicit`, then
- * `DARAJA_SECURITY_CREDENTIAL`) used verbatim, else generates one from
- * `DARAJA_INITIATOR_PASSWORD`. Returns `undefined` when neither is configured.
- */
+/** A pre-computed credential wins over generating one; `undefined` when neither is configured. */
 export const resolveSecurityCredential = (
 	explicit?: string,
 ): string | undefined => {

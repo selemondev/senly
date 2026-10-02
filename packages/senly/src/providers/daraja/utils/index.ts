@@ -36,10 +36,7 @@ export const generatePassword = (timestamp: string): string => {
 	).toString("base64");
 };
 
-/**
- * Normalize Kenyan phone numbers to 254XXXXXXXXX.
- * Accepts common mobile forms such as 254..., +254..., 07..., 7..., 01..., and 1...
- */
+/** Normalizes to 254XXXXXXXXX from forms like 254..., +254..., 07..., 7..., 01... and 1.... */
 export const normalizePhoneNumber = (phoneNumber: string): string => {
 	let normalizedPhoneNumber = phoneNumber
 		.replace(/\s+/g, "")
@@ -98,11 +95,7 @@ const resolveDarajaPathUrl = (
 	);
 };
 
-/**
- * Base URL Safaricom can reach. In development the tunnel forwards to the local
- * server's origin, so the base path is carried onto the tunnel origin; without a
- * tunnel the baseURL is returned as-is.
- */
+/** In development the tunnel forwards to the local origin, so the base path moves onto the tunnel origin. */
 export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 	if (!isDevelopment() || !tunnelURL) {
 		return baseUrl;
@@ -112,7 +105,6 @@ export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 	return new URL(basePath, tunnelURL).toString();
 };
 
-/** STK Push CallBackURL under the instance base path. */
 export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
 	if (isDevelopment() && !tunnelURL) {
 		throw new Error(
@@ -147,10 +139,7 @@ export const resolveC2BUrls = (
 	};
 };
 
-/**
- * Transaction-status results and timeouts go to the shared Daraja callback
- * route, whose handler processes both body shapes; there is no dedicated route.
- */
+/** Results and timeouts both go to the shared callback route, which handles both body shapes. */
 export const resolveTransactionStatusUrls = (
 	baseUrl?: string,
 	input?: {

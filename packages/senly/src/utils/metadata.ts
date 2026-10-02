@@ -1,7 +1,4 @@
-/**
- * Metadata is a true JSON object; persistence, webhooks and API responses preserve
- * value types verbatim.
- */
+// Metadata is a real JSON object, so persistence, webhooks and responses keep value types verbatim.
 import * as z from "zod";
 
 export type JsonValue =
@@ -23,7 +20,6 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 	]),
 );
 
-/** A metadata bag: string keys mapped to arbitrary JSON values. */
 export const metadataSchema = z.record(z.string(), jsonValueSchema);
 
 export type Metadata = Record<string, JsonValue>;

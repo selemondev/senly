@@ -4,36 +4,21 @@ import type { DatabaseRuntime } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
-/**
- * A native `mysql2` pool (callback or promise flavour).
- *
- * STRUCTURAL: typed structurally so the framework does not require `mysql2` to
- * be installed unless a MySQL runtime is actually constructed, which means the
- * connection and teardown handles it returns cannot be named here.
- */
+/** STRUCTURAL: a native `mysql2` pool typed by shape, so `mysql2` is needed only when a MySQL runtime is built. */
 export interface MySqlPool {
 	getConnection: (...args: never[]) => unknown;
 	end: (...args: never[]) => unknown;
 }
 
 export interface MySqlRuntimeOptions {
-	/**
-	 * A precompiled Drizzle schema object — typically the schema the Senly CLI
-	 * generates from the Portable Schema and the application imports at runtime.
-	 */
+	/** A precompiled Drizzle schema, usually the one the Senly CLI generates. */
 	schema?: Record<string, unknown>;
 
-	/**
-	 * A Portable Schema (canonical DSL input / Schema IR, or an
-	 * already-lowered Drizzle IR) compiled when the runtime is constructed.
-	 */
+	/** A Portable Schema (DSL input, Schema IR or Drizzle IR), compiled when the runtime is built. */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
-/**
- * Create a {@link DatabaseRuntime} from a native `mysql2` pool. The driver (and
- * `mysql2` itself) is loaded only when a MySQL runtime is actually constructed.
- */
+/** Builds a runtime from a native `mysql2` pool; the driver loads only when this runs. */
 export const createMySqlRuntime = async (
 	pool: MySqlPool,
 	options: MySqlRuntimeOptions = {},

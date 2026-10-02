@@ -70,8 +70,7 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		// Better Call's concrete endpoint type is erased by the endpoint tree;
-		// direct calls restore only its call shape.
+		// The endpoint tree erases Better Call's endpoint type; direct calls restore only its call shape.
 		const invoke = async (
 			endpoint: unknown,
 			input: { params: Record<string, string>; body: Record<string, unknown> },
@@ -363,8 +362,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("resume before the period ends", () => {
-			// Paused ten days into a thirty-day period, with the cycle invoice in
-			// `cycleStatus`.
+			// Paused ten days into a thirty-day period, with the cycle invoice in cycleStatus.
 			const pausedMidPeriod = async (cycleStatus: string) => {
 				const { subscription, invoiceId } = await seedBilledSubscription();
 				const periodStart = new Date(Date.now() - 10 * DAY_MS);

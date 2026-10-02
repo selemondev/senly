@@ -30,15 +30,7 @@ const reconciled = (
 	detail: "Provider and local state agree.",
 });
 
-/**
- * Compare a provider's authoritative view of one reference against our local
- * record(s) and classify any drift, with a repair strategy.
- *
- * Fintech invariant: money-unsafe outcomes (amount mismatch, provider says the
- * money is gone but we recorded it as collected) are `QUARANTINE`d and never
- * auto-corrected. Only safe, idempotent convergence (back-fill a confirmed
- * payment, re-query a pending one) is `autoRepairable`.
- */
+/** Money-unsafe drift is quarantined, never auto-corrected; only idempotent convergence is `autoRepairable`. */
 export const reconcile = (input: ReconciliationInput): Discrepancy => {
 	const { provider, locals } = input;
 	const staleThresholdMs = input.staleThresholdMs ?? DEFAULT_STALE_THRESHOLD_MS;
@@ -46,8 +38,7 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 		provider?.providerReference ?? locals[0]?.providerReference ?? null;
 	const localIds = locals.map((local) => local.id);
 
-	// More than one local row for a single provider reference. The DB unique
-	// constraint should prevent this; if it ever happens it is never auto-resolved.
+	// The DB unique should prevent this, so it is never auto-resolved.
 	if (locals.length > 1) {
 		return {
 			kind: DiscrepancyKind.DUPLICATE_LOCAL,
@@ -61,7 +52,6 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 
 	const local: LocalTransactionView | null = locals[0] ?? null;
 
-	// Neither side has a record — nothing to reconcile.
 	if (!provider && !local) {
 		return reconciled(reference, localIds);
 	}
@@ -77,8 +67,7 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 				detail: "Provider reports a completed payment with no local record.",
 			};
 		}
-		// Provider knows of a non-completed attempt we never persisted — no money
-		// moved, nothing to back-fill.
+		// A non-completed attempt we never persisted moved no money.
 		return reconciled(reference, localIds);
 	}
 
@@ -107,11 +96,10 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 					: "Pending local record still within the stale window.",
 			};
 		}
-		// Local FAILED/REVERSED with no provider record — consistent.
+		// Local FAILED/REVERSED with no provider record is consistent.
 		return reconciled(reference, localIds);
 	}
 
-	// Both sides have a record (provider and local are both defined here).
 	const remote = provider as ProviderTransactionView;
 	const localRecord = local as LocalTransactionView;
 
@@ -130,8 +118,7 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 		return reconciled(reference, localIds);
 	}
 
-	// States disagree. Provider is authoritative for convergence, but only safe
-	// directions auto-repair.
+	// The provider is authoritative, but only safe directions auto-repair.
 	if (
 		remote.status === TransactionStatus.COMPLETED &&
 		!isTerminal(localRecord.status)
@@ -146,8 +133,7 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 		};
 	}
 
-	// Any disagreement where local already reached a terminal state (e.g. local
-	// COMPLETED but provider FAILED/REVERSED) is money-unsafe — quarantine it.
+	// Local is already terminal but the provider disagrees (e.g. local COMPLETED, provider FAILED): money-unsafe.
 	return {
 		kind: DiscrepancyKind.STATE_MISMATCH,
 		repair: RepairStrategy.QUARANTINE,
@@ -158,6 +144,5 @@ export const reconcile = (input: ReconciliationInput): Discrepancy => {
 	};
 };
 
-/** Whether a reconciliation outcome represents real drift (not `RECONCILED`). */
 export const isDiscrepancy = (result: Discrepancy): boolean =>
 	result.kind !== DiscrepancyKind.RECONCILED;

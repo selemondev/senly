@@ -36,10 +36,7 @@ export type {
 
 const DEFAULT_PROVIDER = "better-auth";
 
-/**
- * Split an auth user into Senly's required first/last name fields. Falls
- * back to the email local part when the auth provider has no name.
- */
+/** Splits an auth user into Senly's first/last name, falling back to the email local part when there is no name. */
 export const deriveCustomerNames = (
 	user: Pick<BetterAuthUser, "email"> & { name?: string | null },
 ): { first_name: string; last_name?: string } => {
@@ -65,10 +62,7 @@ const constantTimeEqual = (left: string, right: string): boolean => {
 	);
 };
 
-/**
- * HTTP-only guard for the inbound webhook receiver. Rejects everything when
- * no secret is configured — auth-side deletion cleanup is opt-in.
- */
+// Rejects every request when no secret is set, so auth-side cleanup stays opt-in.
 const verifyWebhookSignature =
 	(secret: string | undefined) => async (context: unknown) => {
 		const headers = (context as { headers?: Headers }).headers;
@@ -91,10 +85,7 @@ const serializeSession = (session: BetterAuthSession) => ({
 	},
 });
 
-/**
- * Bridges an existing Better Auth instance to Senly by linking the auth subject
- * to a Senly customer. Auth flows (sign in/up, providers, MFA) stay in Better Auth.
- */
+/** Links Better Auth subjects to Senly customers; sign-in, providers and MFA stay in Better Auth. */
 export const betterAuth = (options: BetterAuthPluginOptions) => {
 	const provider = options.provider ?? DEFAULT_PROVIDER;
 	const autoCreateCustomer = options.autoCreateCustomer !== false;
@@ -108,11 +99,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return session;
 	};
 
-	/**
-	 * Better Auth is the source of truth for identity, so email/name drift is
-	 * corrected on the customer immediately. Historical billing records keep
-	 * their own copies by design.
-	 */
+	// Better Auth owns identity, so profile drift is fixed on the customer; past billing records keep their own copies.
 	const syncCustomerProfile = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; email: string; first_name: string },
@@ -150,10 +137,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return updated;
 	};
 
-	/**
-	 * The core resolution flow: session subject → bridge link → customer,
-	 * creating the customer and link on first sight when auto-create is on.
-	 */
+	// Creates the customer and link on first sight when auto-create is on.
 	const resolveCustomerForSubject = async (
 		ctx: SenlyPluginContext,
 		user: BetterAuthUser,
@@ -237,10 +221,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * rpc — the linked customer for the authenticated subject, or null
-			 * when no link exists. Never creates anything.
-			 */
+			/** rpc: the linked customer, or null when no link exists; never creates anything. */
 			getCustomer: createSenlyEndpoint(
 				"/better-auth/customer",
 				{
@@ -279,10 +260,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * rpc — resolve the authenticated subject to a customer, creating the
-			 * customer and bridge link on first sight (unless auto-create is off).
-			 */
+			/** rpc: resolves the subject to a customer, creating it and the link on first sight unless auto-create is off. */
 			requireCustomer: createSenlyEndpoint(
 				"/better-auth/customer/resolve",
 				{
@@ -301,11 +279,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * server — the auth bridge consumed by other plugins via
-			 * `ctx.endpoints.require("betterAuth")`. Never HTTP-routed, never in
-			 * the SDK.
-			 */
+			/** server: the auth bridge other plugins reach via `ctx.endpoints.require("betterAuth")`; never HTTP-routed or in the SDK. */
 			resolveSubject: createSenlyEndpoint(
 				"/better-auth/internal/resolve-subject",
 				{
@@ -323,11 +297,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * http — inbound webhook from the auth side when a subject is
-			 * deleted. Signature-checked by the plugin middleware; the actual
-			 * cleanup runs on the plugin's own queue.
-			 */
+			/** http: subject-deleted webhook; signature-checked, with cleanup on the plugin's own queue. */
 			subjectDeleted: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-deleted",
 				{
@@ -343,11 +313,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/**
-			 * http — inbound webhook from the auth side when a subject's profile
-			 * changes (email/name). Drift is corrected urgently rather than
-			 * waiting for the subject's next session resolve.
-			 */
+			/** http: subject-updated webhook, so drift is fixed now rather than at the next session resolve. */
 			subjectUpdated: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-updated",
 				{
@@ -409,10 +375,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				options: { attempts: 3 },
 			}),
 
-			/**
-			 * Drift remediation from the subject-updated webhook: re-syncs the
-			 * linked customer's profile from the pushed auth data.
-			 */
 			syncSubject: defineSenlyJob({
 				handler: async (payload: {
 					auth_subject_id: string;
@@ -454,10 +416,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				options: { attempts: 3 },
 			}),
 
-			/**
-			 * Operator-triggered audit: logs customers that have more than one
-			 * link for this provider (a sign of subject churn on the auth side).
-			 */
+			/** Operator-triggered: logs customers with more than one link for this provider, a sign of subject churn. */
 			auditLinks: defineSenlyJob({
 				handler: async (payload: { customer_id: string }) => {
 					const links = await findLinksByCustomer(

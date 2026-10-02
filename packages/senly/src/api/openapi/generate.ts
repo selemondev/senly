@@ -1,9 +1,5 @@
-/**
- * Senly's own OpenAPI 3.1 document generator. better-call's `generator()` can't
- * be used: it shares a module-level `paths` accumulator, emits only GET and
- * POST, collides methods on one path, and leaves rou3 `:id` syntax in the
- * document. This one is pure: two calls with the same context deep-equal.
- */
+// better-call's `generator()` shares module-level state, emits only GET and POST, collides
+// methods on one path and leaves rou3 `:id` syntax in the document, so Senly has its own.
 
 import { SenlyError } from "@senly/errors";
 import * as z from "zod";
@@ -42,17 +38,15 @@ export type OpenApiDocument = {
 export type BuildOpenApiDocumentInput<
 	Options extends SenlyOptions = SenlyOptions,
 > = {
-	/** The booted instance's `$context`. */
 	ctx: PaymentContext<Options>;
-	/** Date-based API version to document; defaults to `ctx.options.version`. */
+	/** Defaults to `ctx.options.version`. */
 	version?: string;
-	/** Playground/server URL; defaults to `baseURL` + `basePath`. */
+	/** Defaults to `baseURL` + `basePath`. */
 	serverUrl?: string;
 };
 
 type JsonRecord = Record<string, unknown>;
 
-/** The registered schema exports `getSchema` can resolve. */
 type RegisteredSchemaName = Parameters<typeof getSchema>[1];
 
 /** OpenAPI operation keys, in the order they are emitted under a path item. */
@@ -78,19 +72,12 @@ const OPENAPI_METHODS: Record<string, true> = {
 	trace: true,
 };
 
-/**
- * better-call's `Method` union includes `"*"`, which accepts any of the five
- * HTTP methods it routes. OpenAPI has no wildcard operation, so a wildcard
- * endpoint is documented as those five concrete operations.
- */
+// OpenAPI has no wildcard operation, so a `"*"` endpoint is documented as these five methods.
 const WILDCARD_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
 const COMPONENT_REF_PREFIX = "#/components/schemas/";
 
-/**
- * Display names for first path segments whose humanized form would be wrong.
- * Everything else is humanized (`payment_intents` -> `Payment Intents`).
- */
+/** First path segments whose humanized tag name would be wrong. */
 const TAG_DISPLAY_NAMES: Record<string, string> = {
 	checkout: "Checkout Sessions",
 	invoice_line_items: "Invoice Items",
@@ -103,11 +90,7 @@ const REQUEST_SCHEMA_PATTERN =
 /** The only media type Senly's endpoints accept a body in. */
 const JSON_MEDIA_TYPE = "application/json";
 
-/**
- * Methods whose request body has no defined semantics. A synthesized body is
- * suppressed for these, so a wildcard endpoint (`"*"`, expanded to five
- * operations) never documents a GET body.
- */
+/** Methods with no body semantics, so an expanded wildcard endpoint never documents a GET body. */
 const BODYLESS_METHODS: Record<string, true> = {
 	get: true,
 	head: true,
@@ -141,11 +124,7 @@ const nextWildcardName = (used: string[], base: string): string => {
 	return `${base}${index}`;
 };
 
-/**
- * Converts rou3 route syntax to an OpenAPI path template and reports the path
- * parameters it found: `:id` -> `{id}`, `**:rest` -> `{rest}`, and the unnamed
- * wildcards `**`/`*` -> `{path}`/`{wildcard}` (suffixed when repeated).
- */
+/** Converts rou3 syntax to an OpenAPI template: `:id` -> `{id}`, `**:rest` -> `{rest}`, `**`/`*` -> `{path}`/`{wildcard}`. */
 export const toOpenApiPathTemplate = (path: string): PathTemplate => {
 	const params: string[] = [];
 	const segments = path.split("/").map((segment) => {
@@ -191,19 +170,13 @@ type DocumentedEndpoint = {
 	methods: string[];
 	operationId: string | null;
 	openapi: JsonRecord;
-	/**
-	 * The endpoint's declared body schema, when the router still carries it.
-	 * Registered schemas are erased to `z.any()` at runtime; those arrive as
-	 * `bodySchemaName` instead.
-	 */
+	/** Registered schemas are erased to `z.any()` at runtime and arrive as `bodySchemaName` instead. */
 	body: unknown;
 	/** Export name of the registered body schema the runtime options erased. */
 	bodySchemaName: string | null;
 };
 
-// STRUCTURAL: `method` is read off the router's runtime options record, which
-// keeps no declared type, so whatever is there is normalized rather than
-// trusted.
+// STRUCTURAL: `method` comes from the router's untyped runtime options, so it is normalized, not trusted.
 const readMethods = (value: unknown): string[] => {
 	const declared = Array.isArray(value) ? value : [value];
 	const methods: string[] = [];
@@ -231,16 +204,8 @@ const readMethods = (value: unknown): string[] => {
 	return METHOD_ORDER.filter((method) => methods.includes(method));
 };
 
-/**
- * Reads one flat-map entry. Endpoints are callable objects, so the `typeof`
- * guard must accept functions. Returns `null` for entries that are not
- * documentable: no route path, no method, `metadata.SERVER_ONLY`, or
- * `metadata.hideFromReference` (provider callbacks merchants never call).
- *
- * STRUCTURAL: the flat map's entries are the router's own runtime objects,
- * which carry no type once the endpoint tree is flattened, so each candidate
- * is proven here before it is read.
- */
+// STRUCTURAL: flat-map entries are untyped router objects; endpoints are callable, so functions pass.
+// Returns null when undocumentable: no path or method, `SERVER_ONLY`, or `hideFromReference`.
 const readEndpoint = (
 	key: string,
 	value: unknown,
@@ -304,8 +269,7 @@ const slugifyOperationId = (method: string, template: string): string => {
 	return path.length > 0 ? `${method}_${path}` : method;
 };
 
-// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON carried
-// on a `JsonRecord`, so neither the list nor its entries have a declared shape.
+// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON with no declared shape.
 const readDeclaredPathParams = (parameters: unknown): string[] => {
 	if (!Array.isArray(parameters)) {
 		return [];
@@ -351,10 +315,7 @@ const buildParameters = (
 	return [...structuredClone(declared), ...derived];
 };
 
-/**
- * Declared tags win; otherwise the tag is derived from the first path segment
- * so a Stripe-style sidebar can group the operation.
- */
+// Declared tags win; otherwise the first path segment becomes the tag so the sidebar can group it.
 const readTags = (openapi: JsonRecord, template: string): string[] => {
 	const declared = Array.isArray(openapi.tags)
 		? openapi.tags.filter(
@@ -381,9 +342,7 @@ const readTags = (openapi: JsonRecord, template: string): string[] => {
 	return derived.length > 0 ? [derived] : [];
 };
 
-// STRUCTURAL: this walks a generated JSON Schema document of arbitrary depth,
-// where every node is an object, an array or a scalar and none of them has a
-// type of its own.
+// STRUCTURAL: walks a generated JSON Schema document of arbitrary depth with no node types.
 const collectRefs = (node: unknown, out: Set<string>) => {
 	if (Array.isArray(node)) {
 		for (const item of node) {
@@ -406,8 +365,7 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 	}
 };
 
-// STRUCTURAL: the same arbitrary JSON Schema document, rebuilt node by node
-// with the renamed `$ref`s, so input and output are as untyped as the document.
+// STRUCTURAL: rebuilds the same untyped JSON Schema document with renamed `$ref`s.
 const rewriteRefs = (
 	node: unknown,
 	renames: Record<string, string>,
@@ -433,12 +391,8 @@ const rewriteRefs = (
 	return result;
 };
 
-/**
- * zod emits shared/recursive sub-schemas into a schema-local `$defs` block with
- * `#/$defs/__schema0` refs. Those refs dangle once the schema is inlined under
- * `components.schemas`, so each def is hoisted to its own component and the
- * refs are rebased onto `#/components/schemas/…`.
- */
+// zod puts shared sub-schemas in a local `$defs` block whose refs dangle once inlined under
+// `components.schemas`, so each def is hoisted to its own component.
 const hoistDefs = (
 	componentName: string,
 	schema: JsonRecord,
@@ -477,15 +431,10 @@ const hoistDefs = (
 	return hoisted;
 };
 
-/**
- * Marker `override` leaves on a schema whose `default` zod is about to compute
- * by calling a getter. zod writes `default` AFTER `override` runs, so the
- * value cannot be blanked in place; `dropComputedDefaults` removes both keys.
- */
+// zod writes a computed `default` after `override` runs, so `override` marks it for `dropComputedDefaults`.
 const COMPUTED_DEFAULT = "x-senly-computed-default";
 
-// STRUCTURAL: another walk over the arbitrary JSON Schema document, dropping
-// the marker key and the default zod computed beside it.
+// STRUCTURAL: walks the untyped JSON Schema document to drop the marker and its computed default.
 const dropComputedDefaults = (node: unknown): unknown => {
 	if (Array.isArray(node)) {
 		return node.map(dropComputedDefaults);
@@ -508,12 +457,8 @@ const dropComputedDefaults = (node: unknown): unknown => {
 	return result;
 };
 
-/**
- * Converts a Zod schema to JSON Schema, dropping computed defaults. zod calls a
- * function default while converting, so a default that differs across two
- * reads or is a `Date` is removed; `.default(() => new Date())` would otherwise
- * stamp generation time into the document. Literal defaults are kept.
- */
+// zod calls function defaults while converting, so unstable or `Date` defaults are dropped
+// to keep generation time out of the document.
 const toJsonSchema = (
 	schema: z.ZodType,
 	io: "input" | "output",
@@ -543,10 +488,7 @@ const toJsonSchema = (
 	return isRecord(normalized) ? normalized : null;
 };
 
-/**
- * `getSchema` throws for a deprecated version or a missing export; neither
- * should turn the document into a 500, so this returns `null` instead.
- */
+/** Returns `null` instead of throwing for a deprecated version or missing export, so the document never 500s. */
 export const readVersionedSchema = (
 	version: ApiVersion,
 	schemaName: RegisteredSchemaName,
@@ -561,11 +503,7 @@ export const readVersionedSchema = (
 	return schema instanceof z.ZodType ? schema : null;
 };
 
-/**
- * Resolves one `#/components/schemas/<name>` target through the version
- * registry and converts the Zod schema to JSON Schema. Returns `null` when the
- * component has no registered schema — the dangling-`$ref` check reports it.
- */
+// Returns `null` when the component has no registered schema; the dangling-`$ref` check reports it.
 const resolveComponent = (
 	version: ApiVersion,
 	componentName: string,
@@ -596,12 +534,8 @@ const componentNameFromRef = (ref: string): string | null =>
 		? ref.slice(COMPONENT_REF_PREFIX.length)
 		: null;
 
-/**
- * The component a registered request schema is emitted under, or `null` when a
- * `$ref` would not round-trip: the component name must resolve back to this
- * same export, and `resolveComponent` must convert it with `io: "input"`, or
- * the reference would point at the response view of a request schema.
- */
+// Returns `null` unless the component name resolves back to this export and converts with
+// `io: "input"`; otherwise the `$ref` would point at the response view.
 const componentNameForRequestSchema = (schemaName: string): string | null => {
 	if (!REQUEST_SCHEMA_PATTERN.test(schemaName)) {
 		return null;
@@ -613,11 +547,7 @@ const componentNameForRequestSchema = (schemaName: string): string | null => {
 		: null;
 };
 
-/**
- * Synthesizes an endpoint's request body from the Zod schema it validates.
- * Registered schemas are erased to `z.any()` at runtime and resolved by export
- * name for the requested version; route-local schemas convert inline.
- */
+// Registered schemas are erased to `z.any()` at runtime, so they are resolved by export name.
 const buildRequestBody = (
 	version: ApiVersion,
 	endpoint: DocumentedEndpoint,
@@ -627,12 +557,7 @@ const buildRequestBody = (
 	let componentName: string | null = null;
 
 	if (schemaName) {
-		// SAFETY: `metadata.senly.bodySchemaName` is written by
-		// `buildRuntimeEndpointOptions` from `getSchemaNameForValue`, whose
-		// return type IS the registered-name union; better-call's `metadata`
-		// index signature widens it to `string` on the way back out.
-		// `readVersionedSchema` returns `null` rather than throwing if this
-		// version does not register the name after all.
+		// SAFETY: `bodySchemaName` comes from `getSchemaNameForValue`; better-call's metadata widens it to `string`.
 		const registeredName = schemaName as RegisteredSchemaName;
 		schema = readVersionedSchema(version, registeredName);
 		componentName = componentNameForRequestSchema(registeredName);
@@ -661,10 +586,7 @@ const buildRequestBody = (
 	return requestBody;
 };
 
-/**
- * Resolves the transitive closure of component refs reachable from `paths`,
- * because a converted component can itself reference further components.
- */
+// Follows refs transitively because a converted component can reference further components.
 const buildComponentSchemas = (
 	version: ApiVersion,
 	paths: Record<string, unknown>,
@@ -720,11 +642,7 @@ const buildComponentSchemas = (
 	return sorted;
 };
 
-/**
- * Walks the finished document and fails loudly on any `$ref` that does not
- * resolve to an emitted component. A document with a dangling ref renders as a
- * broken, silently empty schema in the reference UI.
- */
+/** Throws on any `$ref` without an emitted component, which would render as an empty schema in the reference UI. */
 export const assertNoDanglingRefs = (document: OpenApiDocument) => {
 	const refs = new Set<string>();
 	collectRefs(document.paths, refs);
@@ -794,14 +712,9 @@ const resolveServerUrl = <Options extends SenlyOptions>(
 	return `${origin}${basePath}` || "/";
 };
 
-/** Version metadata `listApiVersions` reads; the registry is the real source. */
 type ApiVersionSummary = { deprecated: boolean };
 
-/**
- * The versions a document consumer may choose from. Deprecated versions are
- * excluded because `getSchema` refuses them. `registry` is injectable so tests
- * can reach the deprecated branch.
- */
+/** Excludes deprecated versions because `getSchema` refuses them; `registry` is injectable for tests. */
 export const listApiVersions = (
 	registry: Record<string, ApiVersionSummary> = API_VERSIONS,
 ): { versions: string[]; current: string } => {
@@ -872,8 +785,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.parameters = structuredClone(parameters);
 			}
 
-			// An endpoint's hand-written body always wins over the synthesized
-			// one; the generator never second-guesses declared metadata.
+			// A hand-written body always wins over the synthesized one.
 			if (isRecord(endpoint.openapi.requestBody)) {
 				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
 			} else if (requestBody && !BODYLESS_METHODS[method]) {

@@ -67,9 +67,7 @@ export const enqueuePaymentCallback = async (
 ) => {
 	const jobData: PaymentJobData = { type: "callback", data };
 	return queues.payment.add(`payment:callback:${data.provider}`, jobData, {
-		// BullMQ/Redis jobId dedupe is best-effort duplicate-work reduction only.
-		// Durable replay protection remains provider_event_records plus guarded DB
-		// payment state transitions in the worker.
+		// jobId dedupe only reduces duplicate work; provider_event_records and guarded transitions stop replays.
 		jobId: `cb-${data.provider_event_id}`,
 		priority: 1,
 		...opts,
@@ -107,8 +105,7 @@ export const enqueueRefundResult = async (
 ) => {
 	const jobData: PaymentJobData = { type: "refund_result", data };
 	return queues.payment.add(`refund:result:${data.provider}`, jobData, {
-		// Durable replay protection is provider_event_records + guarded CAS in the
-		// worker; this jobId only reduces best-effort duplicate work.
+		// jobId dedupe only reduces duplicate work; provider_event_records and guarded CAS stop replays.
 		jobId: `refund-result-${data.provider_event_id}`,
 		priority: 1,
 		...opts,
@@ -158,8 +155,7 @@ export const enqueueSubscriptionRenewal = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "renewal", data };
 	return queues.subscription.add("subscription:renewal", jobData, {
-		// Scoped to the billing period: a lingering completed job from the last
-		// period must not block the next period's renewal.
+		// Scoped to the period so a lingering completed job cannot block the next renewal.
 		jobId: `sub-renew-${data.subscription_id}-${data.period_end}`,
 		...opts,
 	});
@@ -240,7 +236,6 @@ export const enqueueEmail = async (
 	});
 };
 
-/** Schedule a subscription renewal at period_end or trial_end. */
 export const scheduleSubscriptionRenewal = async (
 	queues: InternalQueues,
 	data: SubscriptionRenewalJobData,
@@ -250,10 +245,7 @@ export const scheduleSubscriptionRenewal = async (
 	return enqueueSubscriptionRenewal(queues, data, { delay });
 };
 
-/**
- * Schedule a trial end job at the trial_end date.
- * Creates the first invoice and transitions to active/past_due.
- */
+/** The trial-end job creates the first invoice and moves the subscription to active or past_due. */
 export const scheduleSubscriptionTrialEnd = async (
 	queues: InternalQueues,
 	data: SubscriptionTrialEndJobData,
@@ -263,7 +255,7 @@ export const scheduleSubscriptionTrialEnd = async (
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
 
-/** Schedule the next dunning attempt: 1, 3, 5, then 7 days after attempts 1–4. */
+/** Waits 1, 3, 5, then 7 days after attempts 1 to 4. */
 export const scheduleNextDunningAttempt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
@@ -281,16 +273,13 @@ export const scheduleNextDunningAttempt = async (
 	return enqueueSubscriptionDunning(queues, data, { delay });
 };
 
-/** Poll the provider after a delay in case the callback never arrives. */
+/** In case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
 	delayMs: number = 30_000,
 ) => enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
 
-/**
- * Schedule a trial ending reminder email N days before trial ends.
- */
 export const scheduleTrialEndingEmail = async (
 	queues: InternalQueues,
 	data: {

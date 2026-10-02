@@ -1,10 +1,6 @@
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
-/**
- * Plugin-owned bridge table linking an auth subject to a Senly customer; core
- * tables are never extended. `customer_id` is a real foreign key because an
- * orphaned link would silently break session→customer resolution.
- */
+/** Plugin-owned bridge table; `customer_id` is a real FK because an orphaned link breaks session-to-customer lookup. */
 export const customerAuthLinksSchema = defineTable(
 	"customer_auth_links",
 	{
@@ -19,7 +15,7 @@ export const customerAuthLinksSchema = defineTable(
 		customerAuthLinkSubjectIdxUnique: unique("customer_auth_link_subject_idx")
 			.on(table.authProvider, table.authSubjectId)
 			.when(table.authProvider.isNotNull()),
-		// Reverse lookup (`findLinksByCustomer`) and the MySQL FK-index rule.
+		// Serves `findLinksByCustomer` and MySQL's rule that foreign keys need an index.
 		customerAuthLinkCustomerIdxIndex: index(
 			"customer_auth_link_customer_idx",
 		).on(table.customerId),
