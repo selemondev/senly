@@ -12,6 +12,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
+import { pagerVisible } from "../../components/domain-pager";
 import { JsonCode } from "../../components/json-code";
 import { cursorPager, showingLabel } from "../../lib/cursor-pager";
 import { formatDateTime, orDash } from "../../lib/domain-format";
@@ -201,43 +202,45 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											}
 										/>
 
-										<div className="domain-pager">
-											<span className="domain-pager__range">
-												{showingLabel(pager)}
-											</span>
-											<div className="domain-pager__controls">
-												<Button
-													variant="outline"
-													size="icon"
-													aria-label="Newer deliveries"
-													disabled={!canNewer || first === undefined}
-													focusableWhenDisabled
-													onClick={() =>
-														setDeliveriesSearch({
-															deliveriesCursor: first?.id,
-															deliveriesDirection: "newer",
-														})
-													}
-												>
-													<ChevronLeft size={14} aria-hidden="true" />
-												</Button>
-												<Button
-													variant="outline"
-													size="icon"
-													aria-label="Older deliveries"
-													disabled={!canOlder || last === undefined}
-													focusableWhenDisabled
-													onClick={() =>
-														setDeliveriesSearch({
-															deliveriesCursor: last?.id,
-															deliveriesDirection: "older",
-														})
-													}
-												>
-													<ChevronRight size={14} aria-hidden="true" />
-												</Button>
+										{pagerVisible(pager, deliveries.isPending) ? (
+											<div className="domain-pager">
+												<span className="domain-pager__range">
+													{showingLabel(pager)}
+												</span>
+												<div className="domain-pager__controls">
+													<Button
+														variant="outline"
+														size="icon"
+														aria-label="Newer deliveries"
+														disabled={!canNewer || first === undefined}
+														focusableWhenDisabled
+														onClick={() =>
+															setDeliveriesSearch({
+																deliveriesCursor: first?.id,
+																deliveriesDirection: "newer",
+															})
+														}
+													>
+														<ChevronLeft size={14} aria-hidden="true" />
+													</Button>
+													<Button
+														variant="outline"
+														size="icon"
+														aria-label="Older deliveries"
+														disabled={!canOlder || last === undefined}
+														focusableWhenDisabled
+														onClick={() =>
+															setDeliveriesSearch({
+																deliveriesCursor: last?.id,
+																deliveriesDirection: "older",
+															})
+														}
+													>
+														<ChevronRight size={14} aria-hidden="true" />
+													</Button>
+												</div>
 											</div>
-										</div>
+										) : null}
 									</>
 								)}
 							</Card>

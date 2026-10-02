@@ -79,22 +79,39 @@ describe("paymentIntentStatusLabel", () => {
 });
 
 describe("mpesaFields", () => {
-	it("reads the worker's keys from the callback-shaped metadata", () => {
+	it("reads Daraja's own keys on an intent the STK status query recovered", () => {
+		// The worker spreads the STK query response and adds only
+		// checkout_request_id; merchant_request_id and the receipt stay unset.
 		expect(
 			mpesaFields({
+				ResponseCode: "0",
+				ResponseDescription:
+					"The service request has been accepted successsfully",
 				MerchantRequestID: "29115-34620561-1",
 				CheckoutRequestID: "ws_CO_2600811",
-				ResultCode: 0,
+				ResultCode: "0",
 				ResultDesc: "The service request is processed successfully.",
-				merchant_request_id: "29115-34620561-1",
 				checkout_request_id: "ws_CO_2600811",
-				provider_receipt_number: "Q2Z7NH",
 			}),
 		).toEqual({
-			receipt: "Q2Z7NH",
+			receipt: null,
 			checkoutRequestId: "ws_CO_2600811",
 			merchantRequestId: "29115-34620561-1",
 			result: "The service request is processed successfully.",
+		});
+	});
+	it("falls back to Daraja's CheckoutRequestID and prefers the worker's keys", () => {
+		expect(
+			mpesaFields({
+				MerchantRequestID: "daraja-merchant",
+				CheckoutRequestID: "ws_CO_daraja",
+				merchant_request_id: "worker-merchant",
+			}),
+		).toEqual({
+			receipt: null,
+			checkoutRequestId: "ws_CO_daraja",
+			merchantRequestId: "worker-merchant",
+			result: null,
 		});
 	});
 	it("answers nulls for metadata that is absent or not an object", () => {
