@@ -345,11 +345,11 @@ describe("invoiceTotalsRows", () => {
 		amountDue: 1_160_000,
 		currency: "KES",
 	};
-	const shape = (rows: TotalsRow[]) =>
+	const layout = (rows: TotalsRow[]) =>
 		rows.map((row) => [row.label, row.emphasis, row.rule]);
 
 	it("leaves out zero discount and payments, and stresses what is due", () => {
-		expect(shape(invoiceTotalsRows(base))).toEqual([
+		expect(layout(invoiceTotalsRows(base))).toEqual([
 			["Subtotal", false, false],
 			["VAT", false, false],
 			["Total", false, true],
@@ -363,7 +363,7 @@ describe("invoiceTotalsRows", () => {
 			amountPaid: 1_160_000,
 			amountDue: 0,
 		};
-		expect(shape(invoiceTotalsRows(paid))).toEqual([
+		expect(layout(invoiceTotalsRows(paid))).toEqual([
 			["Subtotal", false, false],
 			["VAT", false, false],
 			["Total", true, true],
