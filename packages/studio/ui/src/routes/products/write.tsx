@@ -87,21 +87,14 @@ import {
 import type { ProductFormErrors, ProductFormValues } from "./write-form";
 
 declare module "@tanstack/react-router" {
-	/**
-	 * What a product create tells the page it lands on when the first price
-	 * did not finish: why it failed, or which later step did not happen.
-	 */
+	/** Set by a product create whose first price did not finish. */
 	interface HistoryState {
 		priceError?: string;
 		pricePartial?: PartialPrice;
 	}
 }
 
-/**
- * Reading order of the boxes an invalid submit can land in, which is also the
- * order it walks them in. The dimension boxes are named by path, so the focus
- * walk finds `errors.packageDimensions.height` the way it finds `errors.name`.
- */
+/** Invalid-box focus order; dimension boxes are named by path, like `packageDimensions.height`. */
 const FIELD_ORDER: readonly string[] = [
 	"name",
 	"description",
@@ -122,7 +115,6 @@ const TYPE_ITEMS: Record<ProductFormValues["type"], string> = {
 	good: "Good",
 };
 
-/** One entry of the edit sheet's "Default price" select. */
 export type DefaultPriceOption = { id: string; label: string };
 
 type Patch = (patch: Partial<ProductFormValues>) => void;
@@ -170,10 +162,7 @@ const TextField = ({
 	</Field>
 );
 
-/**
- * `products.tax` is a VAT rate in whole percent that invoicing applies to every
- * price of the product. The update api has no `tax`, so the edit sheet locks it.
- */
+/** The update API has no `tax`, so the edit sheet locks it. */
 const VatRateField = ({
 	value,
 	error,
@@ -216,11 +205,7 @@ const VatRateField = ({
 	</Field>
 );
 
-/**
- * Features are a list the reader builds, one line each. Rows are keyed by
- * position: the form holds plain strings, and a feature has no identity of
- * its own beyond where it sits.
- */
+/** Rows are keyed by position: a feature is a plain string with no identity of its own. */
 const FeaturesEditor = ({
 	features,
 	error,
@@ -283,12 +268,7 @@ const FeaturesEditor = ({
 	</div>
 );
 
-/**
- * Both sheets hold the same form in the same sections, because a product is
- * the same object whichever call writes it. The two differences are the
- * edit's: tax is read-only (the update schema has no `tax`), and a Pricing
- * section chooses the default price, passed in as `pricing`.
- */
+/** Edit differs only in a read-only tax (the update schema has no `tax`) and a Pricing section. */
 const ProductSheetBody = ({
 	bodyRef,
 	values,
@@ -456,13 +436,7 @@ const ProductSheetBody = ({
 
 const EMPTY_PRICE = JSON.stringify(emptyPriceForm());
 
-/**
- * A failed write leaves the sheet open with the typed values intact — the
- * toast the mutation cache raises explains it, and closing would throw away
- * work the reader would only have to retype. Once the product exists, the
- * sheet closes whatever its first price did: the product's page says what
- * became of the price.
- */
+/** A failed write keeps the sheet open with its values; once the product exists, it closes whatever the price did. */
 export const ProductCreateDialog = ({
 	open,
 	onOpenChange,
@@ -479,8 +453,7 @@ export const ProductCreateDialog = ({
 	const [errors, setErrors] = useState<ProductFormErrors>({});
 	const [priceErrors, setPriceErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	// The price boxes sit between the product's and its metadata, and no
-	// error key is shared, so one walk over both reads the sheet in order.
+	// Product and price error keys never clash, so one walk covers both forms in order.
 	const [body, focusInvalid] = useInvalidFocus([
 		...FIELD_ORDER,
 		...(price === null ? [] : priceFieldOrder(price.tiers)),
@@ -501,8 +474,7 @@ export const ProductCreateDialog = ({
 		toast({ title: "Product created", description: product.name });
 		reset();
 		onOpenChange(false);
-		// The reader created this product to do something with it — add
-		// its prices first of all — so its own screen is where to land.
+		// The reader's next step is adding prices, which happens on the product's page.
 		void navigate({
 			to: "/products/$id",
 			params: { id: product.id },
@@ -668,9 +640,7 @@ export const ProductEditDialog = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
-	// The sheet outlives one editing session, so opening it again re-reads the
-	// product: metadata is assigned rather than merged, and a stale map would
-	// send keys the product no longer has.
+	// Re-read on open: metadata is assigned, not merged, so a stale map would resend deleted keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -807,11 +777,7 @@ export const ProductEditDialog = ({
 	);
 };
 
-/**
- * Archive cascades: the SDK deactivates every price on the product, and
- * unarchiving does not bring them back, so the confirmation says so before
- * the reader commits.
- */
+/** Archiving deactivates every price, and unarchiving does not restore them, so the dialog warns first. */
 export const ProductArchiveDialog = ({
 	product,
 	priceCount,
