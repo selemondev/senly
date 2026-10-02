@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	Combobox,
@@ -15,26 +14,29 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type {
+	PriceListRow,
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate, shortId, statusTone } from "../../lib/domain-format";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { shortId, statusTone } from "../../lib/domain-format";
+import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useProduct, usePriceList, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useDomainClient } from "../customers/client";
@@ -43,12 +45,12 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import {
 	formatBilling,
-	formatPriceAmount,
+	formatPriceMoney,
 	PRICING_MODEL_LABELS,
 } from "../products/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { priceStatus } from "./detail";
-import { PAGE_SIZES, priceQueryFromSearch } from "./search";
+import { priceQueryFromSearch } from "./search";
 import type {
 	PriceModelFilter,
 	PricesSearch,
@@ -58,20 +60,10 @@ import type {
 
 const route = getRouteApi("/prices/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
-
-const HEADERS = [
-	"Price",
-	"Default",
-	"Product",
-	"Model",
-	"Billing",
-	"Status",
-	"Created",
-];
-
-/** "All" is the lane's default, which leaves archived prices out. */
+/**
+ * The unset status is the lane's default, which leaves archived prices out:
+ * archiving is final, so an archived price shows only under Archived.
+ */
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
 	all: "Active and inactive",
 	active: "Active",
@@ -160,7 +152,7 @@ const ProductPicker = ({
 							? "Searching products…"
 							: committed === ""
 								? "No products yet."
-								: `No product name contains "${committed}".`}
+								: `No product name contains “${committed}”.`}
 					</ComboboxEmpty>
 					<ComboboxList>
 						{(id: string) => (
@@ -188,6 +180,93 @@ const ProductPicker = ({
 	);
 };
 
+const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (price) => (
+			<Link
+				to="/prices/$id"
+				params={{ id: price.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{formatPriceMoney(price)}
+			</Link>
+		),
+	},
+	{
+		id: "product",
+		header: "Product",
+		kind: "text",
+		priority: 1,
+		title: (price) => price.productName ?? undefined,
+		cell: (price) =>
+			// The product was soft-deleted; its page is gone.
+			price.productName === null ? (
+				<span className="domain-cell--muted">Deleted product</span>
+			) : (
+				<Link
+					to="/products/$id"
+					params={{ id: price.productId }}
+					className="domain-row-link"
+				>
+					<span className="domain-cell__clip">{price.productName}</span>
+				</Link>
+			),
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 2,
+		cell: (price) => formatBilling(price),
+	},
+	{
+		id: "model",
+		header: "Model",
+		kind: "text",
+		priority: 3,
+		className: "domain-cell--muted",
+		cell: (price) => PRICING_MODEL_LABELS[price.model],
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (price) => {
+			const status = priceStatus(price);
+			return (
+				<StatusCell>
+					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
+					{price.isDefault ? (
+						<StatusBadge tone="neutral">Default</StatusBadge>
+					) : null}
+				</StatusCell>
+			);
+		},
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (price) => <TimeCell iso={price.createdAt} />,
+	},
+	{
+		id: "id",
+		header: "ID",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		title: (price) => price.id,
+		cell: (price) => <span translate="no">{shortId(price.id)}</span>,
+	},
+];
+
 export const PricesListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
@@ -196,19 +275,15 @@ export const PricesListPage = (): ReactElement => {
 
 	const query = useMemo(() => priceQueryFromSearch(search), [search]);
 	const list = usePriceList(client, query);
+	// The picker reads the chosen product too; this shares its cached answer.
+	const chosenProduct = useProduct(
+		client,
+		search.product ?? "",
+		search.product !== undefined,
+	);
 
 	const setSearch = (patch: Partial<PricesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-	};
-
-	const clearFilters = (): void => {
-		setSearch({
-			product: undefined,
-			status: "all",
-			type: "all",
-			model: "all",
-			...firstPage,
-		});
 	};
 
 	const rows = list.data?.data ?? [];
@@ -219,34 +294,57 @@ export const PricesListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
-	// Every filter in force, named, so an empty page says which ones to undo.
-	const applied = [
-		search.product === undefined ? null : "this product",
-		search.status === "all" ? null : `status ${STATUS_ITEMS[search.status]}`,
-		search.type === "all" ? null : `billing ${TYPE_ITEMS[search.type]}`,
-		search.model === "all" ? null : `model ${MODEL_ITEMS[search.model]}`,
-	].filter((part) => part !== null);
-	const filtered = applied.length > 0;
-	const emptyTitle = filtered
-		? "No prices match these filters"
-		: "No prices yet";
-	const emptyBody = filtered
-		? `Nothing matches ${applied.join(", ")}.`
-		: "Prices appear here once a product has one. Add them from a product's page.";
-
-	const openPrice = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/prices/$id",
-			params: { id },
-			state: { from: "list" },
+	const filters: ListFilter[] = [];
+	if (search.product !== undefined) {
+		// Named as the picker names it. Until that read lands, a row on this
+		// page carries the name; with neither, the id stands in.
+		filters.push({
+			kind: "value",
+			label: "product",
+			value:
+				chosenProduct.data?.product.name ??
+				rows[0]?.productName ??
+				shortId(search.product),
+		});
+	}
+	if (search.status !== "all") {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: STATUS_ITEMS[search.status],
+		});
+	}
+	if (search.type !== "all") {
+		filters.push({
+			kind: "value",
+			label: "billing",
+			value: TYPE_ITEMS[search.type],
+		});
+	}
+	if (search.model !== "all") {
+		filters.push({
+			kind: "value",
+			label: "model",
+			value: MODEL_ITEMS[search.model],
+		});
+	}
+	const filtered = emptyFilterCopy("prices", filters);
+	const clearFilters = (): void => {
+		setSearch({
+			product: undefined,
+			status: "all",
+			type: "all",
+			model: "all",
+			...firstPage,
 		});
 	};
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Prices</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Prices</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<ProductPicker
@@ -266,7 +364,7 @@ export const PricesListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by status"
+							aria-label={STATUS_FILTER_LABEL}
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -350,199 +448,49 @@ export const PricesListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{filtered ? (
+					{filtered === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
-					) : null}
+					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line domain-line--id" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((price) => {
-										const status = priceStatus(price);
-										return (
-											<TableRow
-												key={price.id}
-												className="domain-rows__row domain-rows__row--link"
-												// The whole row opens the price for the pointer; the
-												// amount is the real link, so Tab, Enter and Cmd/Ctrl-
-												// or middle-click behave as on any link. The product
-												// cell is a link of its own and keeps its click.
-												onClick={(event) => {
-													if (
-														event.target instanceof Element &&
-														event.target.closest("a") !== null
-													)
-														return;
-													openPrice(price.id);
-												}}
-											>
-												<TableCell className="domain-rows__name">
-													<Link
-														to="/prices/$id"
-														params={{ id: price.id }}
-														state={{ from: "list" }}
-														className="domain-rows__link"
-													>
-														{formatPriceAmount(price)}
-													</Link>
-												</TableCell>
-												{price.isDefault ? (
-													<TableCell>Yes</TableCell>
-												) : (
-													<TableCell className="domain-cell--muted">
-														—
-													</TableCell>
-												)}
-												<TableCell>
-													{price.productName === null ? (
-														// The product was soft-deleted; its page is gone.
-														<span className="domain-cell--muted">
-															Deleted product
-														</span>
-													) : (
-														<Link
-															to="/products/$id"
-															params={{ id: price.productId }}
-															className="domain-row-link"
-															title={price.productName}
-														>
-															<span className="domain-cell__clip">
-																{price.productName}
-															</span>
-														</Link>
-													)}
-												</TableCell>
-												<TableCell className="domain-cell--muted">
-													{PRICING_MODEL_LABELS[price.model]}
-												</TableCell>
-												<TableCell className="domain-cell--muted">
-													{formatBilling(price)}
-												</TableCell>
-												<TableCell>
-													<Badge
-														variant="secondary"
-														className="domain-status"
-														data-tone={statusTone(status)}
-													>
-														{status}
-													</Badge>
-												</TableCell>
-												<TableCell
-													className="domain-rows__created"
-													title={price.createdAt}
-												>
-													{formatDate(price.createdAt)}
-												</TableCell>
-											</TableRow>
-										);
-									})
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Prices per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Prices"
+						columns={PRICE_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No prices yet"
+									body="Prices appear here once a product has one. Add them from a product’s page."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Prices"
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 		</div>
