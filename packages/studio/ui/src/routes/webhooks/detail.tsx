@@ -1,26 +1,29 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useMemo, useRef } from "react";
+import type { ReactElement } from "react";
 
 import { deliveryColumns } from "../../components/delivery-columns";
 import {
-	DomainEmpty,
-	DomainListTable,
-} from "../../components/domain-list-table";
-import { pagerVisible } from "../../components/domain-pager";
-import { JsonCode } from "../../components/json-code";
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { JsonCard } from "../../components/json-card";
+import { RelatedCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { cursorPager, showingLabel } from "../../lib/cursor-pager";
-import { formatDateTime, orDash } from "../../lib/domain-format";
+import { sentenceCase } from "../../lib/domain-labels";
 import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-
-import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import {
 	DELIVERIES_LIMIT,
@@ -32,24 +35,13 @@ import type { EndpointDeliveriesSearch } from "./search";
 
 const route = getRouteApi("/webhooks/$id");
 
-/** Passthrough JSON the provider owns; the detail displays, never interprets. */
-const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
-
-/** A labelled field in the Details card; `—` when the value is absent. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
-
 const DELIVERY_COLUMNS = deliveryColumns("endpoint");
+
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 6 },
+	{ kind: "table", title: "Deliveries", rows: 5 },
+	{ kind: "json", title: "Metadata" },
+];
 
 export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -57,6 +49,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const detail = useWebhookEndpoint(client, id);
+	const heading = useRef<HTMLHeadingElement>(null);
 
 	const deliveriesQuery = useMemo(
 		() => deliveryQueryFromEndpointSearch(id, search),
@@ -64,6 +57,35 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	);
 	const deliveries = useDeliveryList(client, deliveriesQuery);
 
+	const back = (
+		<DetailBackLink
+			to="/webhooks"
+			search={{ ...initialWebhooksSearch, view: "endpoints" }}
+		>
+			Webhook endpoints
+		</DetailBackLink>
+	);
+
+	if (detail.error !== null) {
+		return (
+			<DetailError
+				back={back}
+				section="Webhook endpoints"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	// The first page of deliveries is part of the first paint: a table that
+	// lands after the page would first claim the endpoint has no deliveries.
+	if (
+		detail.data === undefined ||
+		(deliveries.data === undefined && deliveries.error === null)
+	) {
+		return <DetailSkeleton back={back} cards={SKELETON} />;
+	}
+
+	const { endpoint } = detail.data;
 	const setDeliveriesSearch = (
 		patch: Partial<EndpointDeliveriesSearch>,
 	): void => {
@@ -81,173 +103,131 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const canNewer = goingNewer ? hasMore : search.deliveriesCursor !== undefined;
 	// The card's cursor carries no page number, so past the first page the
 	// label counts the rows on screen rather than guessing a range.
-	const pager = cursorPager(
-		{
-			starting_after: goingNewer ? undefined : search.deliveriesCursor,
-			ending_before: goingNewer ? search.deliveriesCursor : undefined,
-		},
-		DELIVERIES_LIMIT,
-		deliveries.data,
+	const range = showingLabel(
+		cursorPager(
+			{
+				starting_after: goingNewer ? undefined : search.deliveriesCursor,
+				ending_before: goingNewer ? search.deliveriesCursor : undefined,
+			},
+			DELIVERIES_LIMIT,
+			deliveries.data,
+		),
 	);
+	const host = hostOf(endpoint.url);
 
 	return (
-		<div className="domain-detail">
-			<div className="domain-detail__head">
-				<Link
-					to="/webhooks"
-					search={initialWebhooksSearch}
-					className="domain-detail__back"
-				>
-					<ArrowLeft size={14} aria-hidden="true" />
-					Webhook endpoints
-				</Link>
-			</div>
-
-			{detail.error !== null ? (
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			) : detail.isPending ? (
-				<Skeleton className="domain-detail__skeleton" />
+		<DetailPage title={host} section="Webhook endpoints">
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={host}
+				titleHint={endpoint.url}
+				status={
+					<StatusBadge tone={endpoint.isActive ? "positive" : "neutral"}>
+						{endpoint.isActive ? "Active" : "Inactive"}
+					</StatusBadge>
+				}
+				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
+				id={endpoint.id}
+				idLabel="Copy webhook endpoint id"
+			/>
+			<Card className="domain-card">
+				<h2 className="domain-card__title">Details</h2>
+				<FieldGrid>
+					<Field label="URL" value={endpoint.url} span="full" mono />
+					<Field label="Description" value={endpoint.description} />
+					<Field label="Event shape" value={sentenceCase(endpoint.eventShape)} />
+					<Field label="API version" value={endpoint.apiVersion} mono />
+					<Field label="Updated" value={timeValue(endpoint.updatedAt)} />
+					<Field
+						label="Enabled events"
+						span="full"
+						value={
+							// Dispatch matches with jsonb containment, so an empty list
+							// subscribes to nothing rather than to everything.
+							endpoint.enabledEvents.length === 0 ? (
+								"None, so this endpoint receives no deliveries."
+							) : (
+								<span className="domain-chip-group">
+									{endpoint.enabledEvents.map((eventType) => (
+										<Badge
+											key={eventType}
+											variant="outline"
+											className="domain-chip"
+										>
+											<span className="domain-chip__value" translate="no">
+												{eventType}
+											</span>
+										</Badge>
+									))}
+								</span>
+							)
+						}
+					/>
+				</FieldGrid>
+			</Card>
+			{deliveries.error !== null ? (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Deliveries</h2>
+					<DomainErrorPanel
+						error={deliveries.error}
+						onRetry={() => void deliveries.refetch()}
+						showBack={false}
+					/>
+				</Card>
 			) : (
-				(() => {
-					const { endpoint } = detail.data;
-					return (
-						<>
-							<div className="domain-detail__title">
-								<h1 className="webhook-endpoint__host" title={endpoint.url}>
-									{hostOf(endpoint.url)}
-								</h1>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={endpoint.isActive ? "positive" : "neutral"}
-								>
-									{endpoint.isActive ? "Active" : "Inactive"}
-								</Badge>
-								<IdChip id={endpoint.id} label="Copy webhook endpoint id" />
-							</div>
-
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Details</h2>
-								<div className="domain-fields">
-									<Field label="URL">{endpoint.url}</Field>
-									<Field label="Description">
-										{orDash(endpoint.description)}
-									</Field>
-									<Field label="Event shape">{endpoint.eventShape}</Field>
-									<Field label="API version">{endpoint.apiVersion}</Field>
-									<Field label="Created">
-										{formatDateTime(endpoint.createdAt)}
-									</Field>
-									<Field label="Updated">
-										{formatDateTime(endpoint.updatedAt)}
-									</Field>
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Enabled events</h3>
-									{endpoint.enabledEvents.length === 0 ? (
-										<p className="domain-panel__empty">
-											This endpoint subscribes to no event types, so it receives
-											no deliveries.
-										</p>
-									) : (
-										<div className="domain-chip-group">
-											{endpoint.enabledEvents.map((eventType) => (
-												<Badge
-													key={eventType}
-													variant="outline"
-													className="domain-chip"
-												>
-													<span className="domain-chip__value">
-														{eventType}
-													</span>
-												</Badge>
-											))}
-										</div>
-									)}
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Metadata</h3>
-									<JsonCode value={toJson(endpoint.metadata)} />
-								</div>
-							</Card>
-
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Deliveries</h2>
-								{deliveries.error !== null ? (
-									<DomainErrorPanel
-										error={deliveries.error}
-										onRetry={() => {
-											void deliveries.refetch();
-										}}
-									/>
-								) : (
-									<>
-										<DomainListTable
-											label="Deliveries"
-											columns={DELIVERY_COLUMNS}
-											rows={rows}
-											pending={deliveries.isPending}
-											fetching={deliveries.isFetching}
-											limit={DELIVERIES_LIMIT}
-											empty={
-												<DomainEmpty
-													title="No deliveries yet"
-													body="Deliveries to this endpoint appear here."
-												/>
-											}
-										/>
-
-										{pagerVisible(pager, deliveries.isPending) ? (
-											<div className="domain-pager">
-												<span className="domain-pager__range">
-													{showingLabel(pager)}
-												</span>
-												<div className="domain-pager__controls">
-													<Button
-														variant="outline"
-														size="icon"
-														aria-label="Newer deliveries"
-														disabled={!canNewer || first === undefined}
-														focusableWhenDisabled
-														onClick={() =>
-															setDeliveriesSearch({
-																deliveriesCursor: first?.id,
-																deliveriesDirection: "newer",
-															})
-														}
-													>
-														<ChevronLeft size={14} aria-hidden="true" />
-													</Button>
-													<Button
-														variant="outline"
-														size="icon"
-														aria-label="Older deliveries"
-														disabled={!canOlder || last === undefined}
-														focusableWhenDisabled
-														onClick={() =>
-															setDeliveriesSearch({
-																deliveriesCursor: last?.id,
-																deliveriesDirection: "older",
-															})
-														}
-													>
-														<ChevronRight size={14} aria-hidden="true" />
-													</Button>
-												</div>
-											</div>
-										) : null}
-									</>
+				<RelatedCard
+					title="Deliveries"
+					columns={DELIVERY_COLUMNS}
+					rows={rows}
+					empty="No deliveries to this endpoint yet."
+					footer={
+						canNewer || canOlder ? (
+							<div className="domain-pager">
+								{range === null ? null : (
+									<span className="domain-pager__range">{range}</span>
 								)}
-							</Card>
-						</>
-					);
-				})()
+								<div className="domain-pager__controls">
+									<Button
+										variant="outline"
+										size="icon"
+										aria-label="Newer deliveries"
+										disabled={!canNewer || first === undefined}
+										focusableWhenDisabled
+										onClick={() =>
+											setDeliveriesSearch({
+												deliveriesCursor: first?.id,
+												deliveriesDirection: "newer",
+											})
+										}
+									>
+										<ChevronLeft size={14} aria-hidden="true" />
+									</Button>
+									<Button
+										variant="outline"
+										size="icon"
+										aria-label="Older deliveries"
+										disabled={!canOlder || last === undefined}
+										focusableWhenDisabled
+										onClick={() =>
+											setDeliveriesSearch({
+												deliveriesCursor: last?.id,
+												deliveriesDirection: "older",
+											})
+										}
+									>
+										<ChevronRight size={14} aria-hidden="true" />
+									</Button>
+								</div>
+							</div>
+						) : null
+					}
+				/>
 			)}
-		</div>
+			<JsonCard
+				title="Metadata"
+				sections={[{ label: "Metadata", value: endpoint.metadata }]}
+			/>
+		</DetailPage>
 	);
 };
