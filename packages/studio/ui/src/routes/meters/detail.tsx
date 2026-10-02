@@ -124,10 +124,7 @@ const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
 	);
 };
 
-/**
- * One customer's usage over whole UTC days. The SDK computes it per call, so
- * nothing is read until a customer is picked.
- */
+/** The SDK computes usage per call, so nothing is read until a customer is picked. */
 const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	const client = useDomainClient();
 	const [picked, setPicked] = useState<{
@@ -355,8 +352,7 @@ export const MeterDetailPage = (): ReactElement => {
 	const detail = useMeter(client, id);
 	const [renaming, setRenaming] = useState(false);
 	const [toggling, setToggling] = useState(false);
-	// Retire and Reactivate swap the button that opened them; focus lands here
-	// rather than falling to the document.
+	// Retire and Reactivate swap the button that opened them, so focus lands here instead.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;

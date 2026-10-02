@@ -1,10 +1,4 @@
-/**
- * The domain lane's writes. Every mutation runs the instance's own endpoint
- * (`senly.$api.*`), so a studio write is validated, evented, audited and
- * webhook-fanned exactly as an api one; writing through the adapter would skip
- * all four. The payload is parsed against the SDK's schema on the way in, and a
- * rejection becomes a `StudioDomainError` on the way out.
- */
+// Writes go through `senly.$api` so they are validated, evented, audited and webhooked like api calls.
 import * as z from "zod";
 
 import {
@@ -95,11 +89,7 @@ import type {
 	UsageCustomer,
 } from "./read";
 
-/**
- * One callable as studio invokes it: better-call's `UserInputContext` narrowed
- * to the members a studio write supplies. Structural, so an app whose
- * `@senly/core` is a different release than studio's still type-checks.
- */
+/** Structural so an app on a different `@senly/core` release still type-checks. */
 export type DomainWriteCallable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
@@ -107,7 +97,6 @@ export type DomainWriteCallable = (context: {
 	query?: Record<string, unknown>;
 }) => Promise<unknown>;
 
-/** The slice of `senly.$api` this lane reaches. */
 export type DomainWriteCallables = {
 	customers: {
 		create: DomainWriteCallable;
@@ -170,10 +159,7 @@ export type DomainWriteCallables = {
 	};
 };
 
-/**
- * A payload the SDK's schema refused, reported the way the lane already
- * reports a refused query: the first issue, with the field in front of it.
- */
+/** Reports the first schema issue with its field, like a refused query. */
 export const invalidInput = (error: z.ZodError): StudioDomainError => {
 	const issue = error.issues[0];
 	return new StudioDomainError(
@@ -190,11 +176,7 @@ const hasId = (value: unknown): value is { id: string } =>
 	"id" in value &&
 	typeof value.id === "string";
 
-/**
- * The route already validated its answer; the guard catches a route answering
- * something that is not a customer, which must not reach the wire as a
- * half-filled row.
- */
+/** Keeps a route answering a non-customer from reaching the wire as a half-filled row. */
 const customerFrom = (value: unknown): SdkCustomer => {
 	if (!hasId(value)) {
 		throw new StudioDomainError(
@@ -234,11 +216,7 @@ export const recodeNotFound = (
 		? new StudioDomainError(code, error.message)
 		: error;
 
-/**
- * Create a customer. Answers the list row rather than the detail: a customer
- * one call old has no subscriptions, invoices or intents, and a detail shape
- * would have to invent three empty lists to say so.
- */
+/** Answers the list row: a new customer has no subscriptions, invoices or intents to show. */
 export const createCustomer = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -255,11 +233,7 @@ export const createCustomer = async (
 	}
 };
 
-/**
- * Update a customer. The id is not pre-validated here: `PUT /customers/:id`
- * answers 404 for an id that resolves to nothing, and one verdict from one
- * place is what keeps studio and the api saying the same thing.
- */
+/** The id is not pre-validated so the route's 404 stays the single verdict. */
 export const updateCustomer = async (
 	api: DomainWriteCallables,
 	customerId: string,
@@ -324,12 +298,7 @@ type SdkDelivery = {
 	created_at: number;
 };
 
-/**
- * Whether the callable's answer carries every summary field. `status` and
- * `trigger` are checked as strings only: they are the route's own enum
- * values, validated by the route that produced them — the guard is for a
- * route answering something else entirely after an upgrade.
- */
+/** `status` and `trigger` are checked only as strings because the route already validated them. */
 const isDelivery = (value: unknown): value is SdkDelivery => {
 	if (typeof value !== "object" || value === null) return false;
 	// SAFETY: a non-null object; every member is optional and `unknown`,
@@ -352,10 +321,7 @@ const isDelivery = (value: unknown): value is SdkDelivery => {
 	);
 };
 
-/**
- * Maps the route-validated answer to the wire's camelCase, ISO-timestamped row,
- * because no read-side mapper runs after a write.
- */
+/** No read-side mapper runs after a write, so this maps to the wire row. */
 const deliveryFrom = (value: unknown): DeliverySummary => {
 	if (!isDelivery(value)) {
 		throw new StudioDomainError(
@@ -414,12 +380,7 @@ const productFrom = (value: unknown): SdkProduct => {
 	return value as unknown as SdkProduct;
 };
 
-/**
- * Create a product, with its first price when the payload carries
- * `default_price_data`. A 404 here is not this product missing — nothing
- * addresses it yet — but a row the payload references (a meter), so it is
- * the payload's fault and says so in the api's words.
- */
+/** A 404 here is a meter the payload named, so it is the payload's fault. */
 export const createProduct = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -436,11 +397,7 @@ export const createProduct = async (
 	}
 };
 
-/**
- * The one product update call: an edit and an archive differ only in the
- * body they send. The id is not pre-validated, for `updateCustomer`'s
- * reason: the route's 404 is the one verdict.
- */
+/** The id is not pre-validated so the route's 404 stays the single verdict. */
 const patchProduct = async (
 	api: DomainWriteCallables,
 	productId: string,
@@ -470,23 +427,14 @@ export const updateProduct = async (
 	return patchProduct(api, productId, parsed.data);
 };
 
-/**
- * Archive or unarchive a product. The same call as {@link updateProduct};
- * a separate export because the journal names it `products.archive`.
- * Archiving also deactivates every price on the product — the SDK cascades
- * it — while unarchiving reactivates none of them.
- */
+/** Archiving deactivates every price on the product; unarchiving reactivates none. */
 export const setProductActive = (
 	api: DomainWriteCallables,
 	productId: string,
 	active: boolean,
 ): Promise<ProductSummary> => patchProduct(api, productId, { active });
 
-/**
- * Soft-delete a product. The route refuses one with an active price (409
- * `PRODUCT_HAS_ACTIVE_PRICES`), which reaches the caller as `invalid_input`
- * in the api's words.
- */
+/** The route's 409 for a product with an active price reaches the caller as `invalid_input`. */
 export const deleteProduct = async (
 	api: DomainWriteCallables,
 	productId: string,
@@ -521,10 +469,7 @@ const priceFrom = (value: unknown): SdkPrice => {
 	return value as unknown as SdkPrice;
 };
 
-/**
- * The api's sentences do not agree on a closing full stop, and the lane
- * embeds them mid-message, so it drops whichever one is there.
- */
+/** The api's messages end inconsistently, so drop the stop before embedding one. */
 const withoutStop = (text: string): string => text.replace(/[.!?]+$/, "");
 
 /**
@@ -550,12 +495,7 @@ const partial = (
 	};
 };
 
-/**
- * Create a price. A graduated or volume price is created inactive and only
- * activated once its tiers are in, so no price is live without an amount. If
- * the tiers fail, the price is archived and the error says so; a failure after
- * that leaves a valid price behind and answers `partial`.
- */
+/** Tiered prices start inactive and activate once their tiers exist, so none goes live without an amount. */
 export const createPrice = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -638,12 +578,7 @@ export const createPrice = async (
 	};
 };
 
-/**
- * Update a price's `active` or `metadata`, the only two fields the api lets
- * a price change. The callable's answer is the price row alone, which
- * cannot say whether its product points at it, so the caller supplies the
- * product's default price id; the update itself never changes that.
- */
+/** The answer can't say whether the product points at this price, so the caller supplies the default price id. */
 export const updatePrice = async (
 	api: DomainWriteCallables,
 	priceId: string,
@@ -668,11 +603,7 @@ export const updatePrice = async (
 	}
 };
 
-/**
- * Archive a price: the SDK's delete for a price, and final. The api also
- * clears it as its product's default. Archiving an archived price is the
- * route's 400, which reaches the caller as `invalid_input`.
- */
+/** Final; the api also clears it as its product's default. */
 export const archivePrice = async (
 	api: DomainWriteCallables,
 	priceId: string,
@@ -701,11 +632,7 @@ const discountFrom = (value: unknown): SdkDiscount => {
 	return value as unknown as SdkDiscount;
 };
 
-/**
- * Create a discount with its product, price and customer targets. A taken
- * code is the route's 409, which reaches the caller as `invalid_input` in
- * the api's words. `now` decides the answer's state, as on the reads.
- */
+/** `now` decides the answer's state, as on the reads. */
 export const createDiscount = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -726,12 +653,7 @@ export const createDiscount = async (
 	}
 };
 
-/**
- * Update a discount's name, description, `active` or metadata. The SDK's
- * schema drops every other field — the code and its terms are fixed once it
- * can be redeemed — so they never reach the callable. The id is not
- * pre-validated, for `updateCustomer`'s reason.
- */
+/** The SDK schema drops every other field because a redeemable code's terms are fixed. */
 export const updateDiscount = async (
 	api: DomainWriteCallables,
 	discountId: string,
@@ -783,11 +705,7 @@ export const deleteDiscount = async (
  */
 export type CustomerNameOf = (customerId: string) => Promise<string | null>;
 
-/**
- * A read that runs after the instance already made the write failed. Its
- * error never reaches the caller, who must not take the write for failed and
- * retry it, so it goes to the connector's output instead.
- */
+/** The write already happened, so a failed read is logged, not thrown, to avoid a retry. */
 const logReadAfterWrite = (error: unknown): void => {
 	const raw = error instanceof Error ? error.message : String(error);
 	console.error(
@@ -842,11 +760,7 @@ const invoiceLineFrom = (value: unknown): SdkInvoiceLine => {
 	return value as unknown as SdkInvoiceLine;
 };
 
-/**
- * The invoice routes read `:id` unchecked, so a malformed id would reach a
- * uuid comparison and read as the instance failing; it gets the verdict a
- * missing invoice gets instead.
- */
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
 const requireInvoiceId = (invoiceId: string): void => {
 	if (!invoiceIdSchema.safeParse(invoiceId).success) {
 		throw new StudioDomainError(
@@ -865,7 +779,6 @@ const requireLineId = (lineId: string): void => {
 	}
 };
 
-/** Run one invoice callable and translate its refusal into the invoice codes. */
 const invoiceCall = async (
 	call: () => Promise<unknown>,
 ): Promise<SdkInvoice> => {
@@ -876,10 +789,7 @@ const invoiceCall = async (
 	}
 };
 
-/**
- * Create a draft. The name is read before the write: once the draft exists,
- * a failed read must not look like a failed create and invite a second one.
- */
+/** The name is read first so a failed read can't look like a failed create. */
 export const createInvoice = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -901,10 +811,6 @@ export const createInvoice = async (
 	}
 };
 
-/**
- * Edit a draft's description, collection method or days until due. The name
- * is read after the write, when the answer says whose invoice it is.
- */
 export const updateInvoice = async (
 	api: DomainWriteCallables,
 	invoiceId: string,
@@ -924,11 +830,7 @@ export const updateInvoice = async (
 	);
 };
 
-/**
- * One status action. The body is `{}`, never absent: finalize's route
- * validates an object (its `auto_advance`, which Studio leaves unset) and
- * the other two ignore it.
- */
+/** The body is `{}` because finalize's route validates an object. */
 const invoiceAction = async (
 	callable: DomainWriteCallable,
 	invoiceId: string,
@@ -994,11 +896,7 @@ export const createInvoiceLine = async (
 	}
 };
 
-/**
- * The item routes address a line by its own id alone, so the lane checks
- * that the line sits on the path's invoice first. Without the check, a stale
- * url would change another invoice's line.
- */
+/** Item routes address a line by id alone, so check it belongs to the path's invoice. */
 const requireLineOnInvoice = async (
 	api: DomainWriteCallables,
 	invoiceId: string,
@@ -1067,11 +965,7 @@ export const deleteInvoiceLine = async (
 	}
 };
 
-/**
- * The row a subscription action answers with, read after the write: none of
- * the callables name the customer or the product, and a release's cancel
- * from before it answered the whole row answers a fraction of it.
- */
+/** The callables don't name the customer or product, so the row is read after the write. */
 export type SubscriptionSummaryOf = (
 	subscriptionId: string,
 ) => Promise<SubscriptionSummary>;
@@ -1104,12 +998,7 @@ const sdkSubscriptionItemSchema = z.object({
 	}),
 });
 
-/**
- * The row an action's own answer gives when the read after it fails: no
- * customer name, and the product named by its id, as the reads name one
- * whose row they cannot find. The plan is null when an item's price does not
- * carry one; the whole answer is null when it is not a row at all.
- */
+/** Fallback row when the read after the write fails; null if the answer is not a row. */
 const summaryFromAnswer = (answer: unknown): SubscriptionSummary | null => {
 	const row = sdkSubscriptionRowSchema.safeParse(answer);
 	if (!row.success) return null;
@@ -1121,11 +1010,7 @@ const summaryFromAnswer = (answer: unknown): SubscriptionSummary | null => {
 	);
 };
 
-/**
- * The row a subscription action answers with. A failed read cannot undo the
- * action, so the action's own answer stands in for the row; only an answer
- * too thin to be one leaves the read's error to the caller.
- */
+/** A failed read can't undo the action, so the action's own answer stands in. */
 const summaryAfterWrite = async (
 	summaryOf: SubscriptionSummaryOf,
 	subscriptionId: string,
@@ -1141,11 +1026,7 @@ const summaryAfterWrite = async (
 	}
 };
 
-/**
- * The subscription routes read `:id` unchecked, so a malformed id would reach
- * a uuid comparison and read as the instance failing; it gets the verdict a
- * missing subscription gets instead.
- */
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
 const requireSubscriptionId = (subscriptionId: string): void => {
 	if (!subscriptionIdSchema.safeParse(subscriptionId).success) {
 		throw new StudioDomainError(
@@ -1155,10 +1036,6 @@ const requireSubscriptionId = (subscriptionId: string): void => {
 	}
 };
 
-/**
- * Run one subscription callable, translate its refusal into the subscription
- * codes, and check the answer names a subscription before the row is read.
- */
 const subscriptionCall = async (
 	call: () => Promise<unknown>,
 ): Promise<{ id: string }> => {
@@ -1177,11 +1054,7 @@ const subscriptionCall = async (
 	return answer;
 };
 
-/**
- * The credit an immediate cancel wrote, as the cancel answer carries it. An
- * SDK release from before the answer carried it leaves the field out, which
- * reads as no credit.
- */
+/** Older SDK releases omit the credit, which reads as none. */
 type SdkProrationCredit = {
 	invoice_id: string;
 	invoice_number: string | null;
@@ -1203,10 +1076,7 @@ const creditFrom = (answer: {
 			};
 };
 
-/**
- * Cancel at period end or now. A period-end cancel never asks for a credit:
- * nothing of the period is left unused when it ends.
- */
+/** A period-end cancel never credits: no part of the period is left unused. */
 export const cancelSubscription = async (
 	api: DomainWriteCallables,
 	subscriptionId: string,
@@ -1259,10 +1129,7 @@ const PAUSE_BEHAVIOR: Record<SubscriptionPauseInput["invoices"], string> = {
 	uncollectible: "MARK_UNCOLLECTIBLE",
 };
 
-/**
- * ACTIVE → PAUSED. No `resumes_at`: the SDK stores it but nothing resumes a
- * subscription when it passes.
- */
+/** No `resumes_at`: the SDK stores it but nothing acts on it. */
 export const pauseSubscription = async (
 	api: DomainWriteCallables,
 	subscriptionId: string,
@@ -1282,11 +1149,7 @@ export const pauseSubscription = async (
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
 
-/**
- * PAUSED → ACTIVE. The rest of the period goes onto the next invoice only
- * when asked; `ALWAYS_INVOICE` is never sent, because it can charge the
- * customer at once.
- */
+/** `ALWAYS_INVOICE` is never sent because it can charge the customer at once. */
 export const resumeSubscription = async (
 	api: DomainWriteCallables,
 	subscriptionId: string,
@@ -1308,18 +1171,12 @@ export const resumeSubscription = async (
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
 
-/**
- * The row a checkout session write answers with, read after the write:
- * neither callable names the customer or prices the lines.
- */
+/** Neither callable names the customer or prices the lines, so the row is read after the write. */
 export type CheckoutSessionSummaryOf = (
 	sessionId: string,
 ) => Promise<CheckoutSessionSummary>;
 
-/**
- * The checkout routes read `:id` unchecked, so a malformed id gets the
- * verdict a missing session gets rather than reaching a uuid comparison.
- */
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
 const requireCheckoutSessionId = (sessionId: string): void => {
 	if (!checkoutSessionIdSchema.safeParse(sessionId).success) {
 		throw new StudioDomainError(
@@ -1329,10 +1186,6 @@ const requireCheckoutSessionId = (sessionId: string): void => {
 	}
 };
 
-/**
- * Run one checkout callable, translate its refusal into the checkout codes,
- * and check the answer names a session before the row is read.
- */
 const checkoutCall = async (
 	call: () => Promise<unknown>,
 ): Promise<{ id: string }> => {
@@ -1351,12 +1204,7 @@ const checkoutCall = async (
 	return answer;
 };
 
-/**
- * Create a payment-mode session, the only mode whose sessions can complete.
- * The form's idempotency key rides as the header, so a double submit makes
- * one session. The read after has no fallback: a retry is safe, because the
- * same key replays the same session.
- */
+/** Only payment-mode sessions can complete; the idempotency key makes a retry replay the same session. */
 export const createCheckoutSession = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -1388,10 +1236,7 @@ export const createCheckoutSession = async (
 	return summaryOf(answer.id);
 };
 
-/**
- * OPEN → EXPIRED. The read after has no fallback: a retry answers
- * `checkout_session_not_open`.
- */
+/** No fallback read: a retry answers `checkout_session_not_open`. */
 export const expireCheckoutSession = async (
 	api: DomainWriteCallables,
 	sessionId: string,
@@ -1404,7 +1249,6 @@ export const expireCheckoutSession = async (
 	return summaryOf(answer.id);
 };
 
-/** Run one meter or usage event callable and translate its refusal. */
 const meterCall = async (
 	call: () => Promise<unknown>,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
@@ -1416,10 +1260,7 @@ const meterCall = async (
 	}
 };
 
-/**
- * The meter routes read `:id` unchecked, so a malformed id gets the verdict
- * a missing meter gets rather than reaching a uuid comparison.
- */
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
 const requireMeterId = (meterId: string): void => {
 	if (!meterIdSchema.safeParse(meterId).success) {
 		throw new StudioDomainError(
@@ -1520,11 +1361,6 @@ export const updateMeter = async (
 	return toMeterSummary(meterFrom(answer));
 };
 
-/**
- * One customer's measured, credited and billable usage over one period.
- * The bounds go as `Date`s, which the query schema's date coercion takes
- * as they are.
- */
 export const meterUsage = async (
 	api: DomainWriteCallables,
 	meterId: string,
@@ -1568,12 +1404,7 @@ export type UsageCustomerOf = (
 	customerId: string,
 ) => Promise<UsageCustomer | null>;
 
-/**
- * Record one usage event. The SDK finds the customer by external id, so a
- * customer without one is refused here, before the call. The form's key
- * rides in the body, so a replay answers the first event. The timestamp is
- * always sent, as a `Date`: the form's, or the lane clock's.
- */
+/** The SDK finds customers by external id, so one without it is refused before the call. */
 export const createUsageEvent = async (
 	api: DomainWriteCallables,
 	input: unknown,

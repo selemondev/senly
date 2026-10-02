@@ -91,11 +91,7 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 	YEAR: ["year", "years"],
 };
 
-/**
- * What a price charges, as one cell. The tiered models carry no unit amount —
- * their amounts live in tiers the summary does not hold — so they are named
- * rather than priced, in the same word the Model column uses.
- */
+/** Tiered models have no unit amount in the summary, so they show the model's name instead. */
 export const formatPriceAmount = (price: PriceSummary): string => {
 	if (price.model === "TIERED" || price.model === "VOLUME")
 		return PRICING_MODEL_LABELS[price.model];
@@ -134,11 +130,7 @@ export const formatBilling = (price: PriceSummary): string => {
 		: `${period.charAt(0).toUpperCase()}${period.slice(1)}`;
 };
 
-/**
- * A price's amount as a column shows it: money only, so amounts align on
- * their trailing edge. A tiered price has no unit amount and is named by its
- * model, in the same word the Model column uses.
- */
+/** Money only, so column amounts align on their trailing edge; tiered prices show the model's name. */
 export const formatPriceMoney = (price: PriceSummary): string => {
 	if (price.model === "TIERED" || price.model === "VOLUME")
 		return PRICING_MODEL_LABELS[price.model];
@@ -160,7 +152,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Metadata" },
 ];
 
-/** What the product page can do to one price row. */
 type PriceRowActions = {
 	readOnly: boolean;
 	/** Duplicate reads the whole price first; the price whose read is running. */
@@ -297,8 +288,7 @@ export const ProductDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Off once the delete lands, before the invalidation reaches it: the
-	// reader never sees a flash of "No such product" on the way to the list.
+	// Set when the delete lands, so the reader never sees a "No such product" flash.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useProduct(client, id, !deleted);
 	const unarchive = useUnarchiveProduct(client, id);
@@ -308,8 +298,7 @@ export const ProductDetailPage = (): ReactElement => {
 	const [removing, setRemoving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
 	const queryClient = useQueryClient();
-	// A create that landed here with its first price unfinished says so in
-	// the history entry, so the alert survives a reload until it is settled.
+	// An unfinished first price rides in the history entry, so its alert survives a reload.
 	const landing = useLocation({ select: (location) => location.state });
 	const [adding, setAdding] = useState(false);
 	const [prefill, setPrefill] = useState<PriceFormValues | undefined>();
@@ -319,9 +308,7 @@ export const ProductDetailPage = (): ReactElement => {
 		partial: PartialPrice;
 		makeDefault: boolean;
 	} | null>(null);
-	// Duplicate needs the price's every setting and its tiers, which the rows
-	// here do not carry. The read runs as a mutation for its pending state
-	// and the shared failure toast; it fills the price page's cache entry.
+	// Duplicate needs every setting and tier, which the rows lack; a mutation gives a pending state and the shared toast.
 	const readPrice = useMutation({
 		mutationFn: (priceId: string) =>
 			queryClient.fetchQuery({
@@ -752,8 +739,7 @@ export const ProductDetailPage = (): ReactElement => {
 			<ProductEditDialog
 				product={product}
 				defaultPriceOptions={prices
-					// The current default stays listed even when inactive, so the
-					// select can name what is chosen rather than show a bare id.
+					// The current default stays listed even when inactive, so the select can name it.
 					.filter((price) => price.active || price.isDefault)
 					.map((price) => ({
 						id: price.id,

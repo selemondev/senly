@@ -1,8 +1,3 @@
-/**
- * The subscription additions to the domain lane's wire contract, as pure zod:
- * the list query's bounds, filters, cursors and round-trip, the three action
- * bodies, and the cancel answer's credit.
- */
 import { describe, expect, it } from "vitest";
 
 import {

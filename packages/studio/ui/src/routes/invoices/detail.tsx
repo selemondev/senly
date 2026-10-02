@@ -73,13 +73,7 @@ const ADD_LINE_HOTKEY: RawHotkey = { key: "A" };
 
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The status the SDK stores, never a claim that money moved: Paid is set
- * only after the provider confirms. Uncollectible is the one failure; Void
- * is a decision, so it stays quiet. An open invoice past its due date reads
- * "Past due" in the warning tone: the word changes too, so colour is not the
- * only signal.
- */
+// Paid is set only after the provider confirms; past-due changes the word too, so colour is not the only signal.
 export const INVOICE_STATUSES: Record<
 	InvoiceStatus,
 	{ label: string; tone: StatusTone }
@@ -111,11 +105,7 @@ export const InvoiceStatusBadge = ({
 	return <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>;
 };
 
-/**
- * The header's one date, worded as the list words it: when a paid invoice
- * was paid, or when a draft or open one falls due. An uncollectible or void
- * invoice will not be paid, so a due date would read as a promise.
- */
+// An uncollectible or void invoice will not be paid, so it shows no due date.
 const InvoiceDueStamp = ({
 	invoice,
 }: {
@@ -141,7 +131,6 @@ const InvoiceDueStamp = ({
 	return null;
 };
 
-/** A line with the invoice's currency, so the column cells need nothing else. */
 type LineRow = InvoiceLine & { currency: string };
 
 const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
@@ -160,7 +149,6 @@ const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
 		header: "Price",
 		kind: "id",
 		priority: 3,
-		// A custom line bills no price.
 		cell: (line) =>
 			line.priceId === null ? (
 				<span className="domain-cell--muted">—</span>
@@ -207,7 +195,6 @@ const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
 	},
 ];
 
-/** A draft's row actions: Edit and Remove, each named after its line. */
 const lineActionsColumn = ({
 	readOnly,
 	onEdit,
@@ -280,7 +267,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useInvoice(client, id);
 	const [editing, setEditing] = useState(false);
-	// Each keeps its line while closing, so the exit never shows another title.
+	// Each keeps its line while closing, so the exit animation never shows another title.
 	const [lineSheet, setLineSheet] = useState<LineTarget>({
 		open: false,
 		line: null,
@@ -293,8 +280,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 		open: boolean;
 		action: FinalAction;
 	}>({ open: false, action: "void" });
-	// A status change unmounts the button that made it; focus lands here
-	// rather than falling to the document.
+	// A status change unmounts the button that made it, so focus lands here rather than on the document.
 	const heading = useRef<HTMLHeadingElement>(null);
 
 	const loaded =
@@ -441,7 +427,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 				}),
 			]
 		: LINE_COLUMNS;
-	// Nothing more can arrive once the invoice is settled or written off.
 	const settled =
 		invoice.status === "PAID" ||
 		invoice.status === "VOID" ||
@@ -587,7 +572,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 					) : undefined
 				}
 				footer={
-					// The totals add up the table above; with no lines they'd be all zeros.
+					// With no lines the totals would be all zeros.
 					lines.length === 0 ? undefined : (
 						<dl className="domain-totals">
 							{invoiceTotalsRows(invoice).map((row) => (
