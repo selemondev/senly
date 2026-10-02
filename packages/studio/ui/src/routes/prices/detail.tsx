@@ -284,7 +284,11 @@ export const PriceDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={price.createdAt} />,
 					price.archivedAt === null ? null : (
 						<DetailStamp key="archived">
-							<TimeCell iso={price.archivedAt} format="date" prefix="Archived" />
+							<TimeCell
+								iso={price.archivedAt}
+								format="date"
+								prefix="Archived"
+							/>
 						</DetailStamp>
 					),
 				]}

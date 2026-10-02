@@ -7,6 +7,7 @@ import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
 import { deliveryColumns } from "../../components/delivery-columns";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -16,7 +17,6 @@ import {
 	DetailSkeleton,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
@@ -136,7 +136,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 				<FieldGrid>
 					<Field label="URL" value={endpoint.url} span="full" mono />
 					<Field label="Description" value={endpoint.description} />
-					<Field label="Event shape" value={sentenceCase(endpoint.eventShape)} />
+					<Field
+						label="Event shape"
+						value={sentenceCase(endpoint.eventShape)}
+					/>
 					<Field label="API version" value={endpoint.apiVersion} mono />
 					<Field label="Updated" value={timeValue(endpoint.updatedAt)} />
 					<Field

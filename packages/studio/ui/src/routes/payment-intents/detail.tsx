@@ -241,7 +241,10 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						hideWhenNull
 						value={
 							intent.subscriptionId === null ? null : (
-								<RecordLink to="/subscriptions/$id" id={intent.subscriptionId} />
+								<RecordLink
+									to="/subscriptions/$id"
+									id={intent.subscriptionId}
+								/>
 							)
 						}
 					/>
