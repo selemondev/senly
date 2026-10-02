@@ -21,6 +21,10 @@ const INTENT = {
 	amount: 2500,
 	currency: "KES",
 	customerId: "cus_40010000-000d-4000-8000-0000000f424d",
+	customerName: "Ruth Achieng",
+	phoneNumber: "+254715343819",
+	receiptNumber: null,
+	failureMessage: null,
 	description: "third seeded intent",
 	createdAt: "2026-09-01T09:00:00.000Z",
 };

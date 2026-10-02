@@ -7,17 +7,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -25,52 +16,142 @@ import {
 	transactionStatusSchema,
 	transactionTypeSchema,
 } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
+import type { TransactionSummary } from "../../../../src/lanes/domain/contract";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import type { DomainColumn } from "../../components/domain-columns";
 import {
-	formatDate,
-	formatMoney,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useTransactionList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { PAGE_SIZES, transactionQueryFromSearch } from "./search";
+import { transactionQueryFromSearch } from "./search";
 import type { TransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/");
-
-const SKELETON_ROWS = 8;
-const HEADERS = [
-	"Transaction",
-	"Type",
-	"Status",
-	"Customer",
-	"Payment intent",
-	"Amount",
-	"Provider",
-	"Created",
-];
 
 /** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const TYPE_ITEMS: Record<string, string> = {
 	[ALL]: "All types",
-	...Object.fromEntries(
-		transactionTypeSchema.options.map((type) => [type, type]),
-	),
+	...TRANSACTION_TYPE_LABELS,
 };
 
 const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: "All statuses",
-	...Object.fromEntries(
-		transactionStatusSchema.options.map((status) => [status, status]),
-	),
+	[ALL]: ALL_STATUSES_LABEL,
+	...TRANSACTION_STATUS_LABELS,
 };
+
+/** A refund reads as money leaving: U+2212, not a hyphen. */
+export const signedAmount = (
+	transaction: Pick<TransactionSummary, "type" | "amount" | "currency">,
+): string => {
+	const money = formatMoney(transaction.amount, transaction.currency);
+	return transaction.type === "REFUND" ? `−${money}` : money;
+};
+
+const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
+	{
+		id: "id",
+		header: "Transaction",
+		kind: "id",
+		priority: 1,
+		title: (txn) => txn.id,
+		cell: (txn) => (
+			<Link
+				to="/transactions/$id"
+				params={{ id: txn.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+				translate="no"
+			>
+				{shortId(txn.id)}
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (txn) => (
+			<StatusBadge tone={statusTone(txn.status)}>
+				{TRANSACTION_STATUS_LABELS[txn.status]}
+			</StatusBadge>
+		),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => TRANSACTION_TYPE_LABELS[txn.type],
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => <CustomerCell id={txn.customerId} name={txn.customerName} />,
+	},
+	{
+		id: "reference",
+		header: "Reference",
+		kind: "id",
+		priority: 3,
+		title: (txn) =>
+			`${txn.provider.toUpperCase() === "DARAJA" ? "M-Pesa receipt" : "Provider reference"} ${txn.providerReference}`,
+		cell: (txn) => <span translate="no">{txn.providerReference}</span>,
+	},
+	{
+		id: "paymentIntent",
+		header: "Payment intent",
+		kind: "id",
+		priority: 3,
+		cell: (txn) => (
+			<Link
+				to="/payment-intents/$id"
+				params={{ id: txn.paymentIntentId }}
+				className="domain-row-link"
+				translate="no"
+			>
+				{shortId(txn.paymentIntentId)}
+			</Link>
+		),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (txn) => signedAmount(txn),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 1,
+		cell: (txn) => <TimeCell iso={txn.createdAt} />,
+	},
+];
 
 export const TransactionsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -79,6 +160,7 @@ export const TransactionsListPage = (): ReactElement => {
 
 	const query = useMemo(() => transactionQueryFromSearch(search), [search]);
 	const list = useTransactionList(client, query);
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<TransactionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -91,27 +173,39 @@ export const TransactionsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
-	const openTransaction = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/transactions/$id",
-			params: { id },
-			state: { from: "list" },
+	const filters: ListFilter[] = [];
+	if (search.type !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "type",
+			value: TRANSACTION_TYPE_LABELS[search.type],
 		});
-	};
-
-	// What the view is narrowed by, named in the empty state that it explains.
-	const filters: string[] = [];
-	if (search.type !== undefined) filters.push(`type ${search.type}`);
-	if (search.status !== undefined) filters.push(`status ${search.status}`);
-	if (search.customer !== undefined) {
-		filters.push(`customer ${search.customer}`);
 	}
+	if (search.status !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: TRANSACTION_STATUS_LABELS[search.status],
+		});
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
+	const filtered = emptyFilterCopy("transactions", filters);
+	const clearFilters = (): void =>
+		setSearch({
+			type: undefined,
+			status: undefined,
+			customer: undefined,
+			...firstPage,
+		});
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Transactions</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Transactions</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<Select
@@ -135,10 +229,10 @@ export const TransactionsListPage = (): ReactElement => {
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value={ALL}>All types</SelectItem>
+							<SelectItem value={ALL}>{TYPE_ITEMS[ALL]}</SelectItem>
 							{transactionTypeSchema.options.map((type) => (
 								<SelectItem key={type} value={type}>
-									{type}
+									{TRANSACTION_TYPE_LABELS[type]}
 								</SelectItem>
 							))}
 						</SelectContent>
@@ -160,15 +254,15 @@ export const TransactionsListPage = (): ReactElement => {
 						>
 							<SelectTrigger
 								className="domain-filter"
-								aria-label="Filter by status"
+								aria-label={STATUS_FILTER_LABEL}
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={ALL}>All statuses</SelectItem>
+								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
 								{transactionStatusSchema.options.map((status) => (
 									<SelectItem key={status} value={status}>
-										{status}
+										{TRANSACTION_STATUS_LABELS[status]}
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -196,8 +290,8 @@ export const TransactionsListPage = (): ReactElement => {
 						className="domain-chip"
 						title={search.customer}
 					>
-						<span className="domain-chip__value" translate="no">
-							customer {search.customer}
+						<span className="domain-chip__value domain-chip__value--name">
+							customer <span translate="no">{customerLabel}</span>
 						</span>
 					</Badge>
 					<Button
@@ -217,216 +311,50 @@ export const TransactionsListPage = (): ReactElement => {
 					onRetry={() => {
 						void list.refetch();
 					}}
-				/>
+				>
+					{filtered === null ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
+						</Button>
+					)}
+				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header}
-											className={
-												header === "Amount" ? "domain-cell--amount" : undefined
-											}
-										>
-											{header}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{filters.length === 0
-														? "No transactions yet"
-														: "No transactions match these filters"}
-												</p>
-												<p className="domain-empty__body">
-													{filters.length === 0
-														? "Transactions appear here as payment intents settle."
-														: `Filtered by ${filters.join(" and ")}.`}
-												</p>
-												{filters.length === 0 ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={() =>
-															setSearch({
-																type: undefined,
-																status: undefined,
-																customer: undefined,
-																...firstPage,
-															})
-														}
-													>
-														Clear filters
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((txn) => (
-										<TableRow
-											key={txn.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the transaction for the pointer;
-											// the id is the real link, so Tab, Enter and Cmd/Ctrl-
-											// or middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openTransaction(txn.id);
-											}}
-										>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.id}
-												translate="no"
-											>
-												<Link
-													to="/transactions/$id"
-													params={{ id: txn.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													aria-label={`Open transaction ${txn.id}`}
-												>
-													{shortId(txn.id)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{txn.type}
-											</TableCell>
-											<TableCell>
-												<Badge
-													variant="secondary"
-													className="domain-status"
-													data-tone={statusTone(txn.status)}
-												>
-													{txn.status}
-												</Badge>
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.customerId ?? undefined}
-												translate="no"
-											>
-												{txn.customerId === null
-													? "—"
-													: shortId(txn.customerId)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={txn.paymentIntentId}
-												translate="no"
-											>
-												<Link
-													className="domain-row-link"
-													to="/payment-intents/$id"
-													params={{ id: txn.paymentIntentId }}
-												>
-													{shortId(txn.paymentIntentId)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{formatMoney(txn.amount, txn.currency)}
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{txn.provider}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={txn.createdAt}
-											>
-												{formatDate(txn.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Transactions per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Transactions"
+						columns={TRANSACTION_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No transactions yet"
+									body="Transactions appear here as payment intents settle."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Transactions"
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 		</div>

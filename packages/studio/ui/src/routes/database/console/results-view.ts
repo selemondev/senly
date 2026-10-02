@@ -63,26 +63,30 @@ const isPlanText = (statement: StatementResult): boolean =>
 	LEADING_EXPLAIN.test(statement.sql);
 
 /**
- * The console has no schema metadata for an arbitrary statement: the wire
- * carries `columns: string[]` and nothing else, because a join or an
- * expression has no `TableMeta` to look up. `null` says exactly that, and
- * the header then prints the name alone.
+ * The console has no schema metadata for an arbitrary statement: a join or an
+ * expression has no `TableMeta` to look up. The wire carries only what the
+ * driver's values prove — a timestamp column — so that column reformats its
+ * instants as the explorer does, and every other column is `null`, which
+ * prints the name alone.
  *
  * It deliberately does not borrow the explorer's `"unknown"`: there the
  * badge marks the rare column its snapshot is missing, so it carries
  * information. Here it would be on every column of every result, which is
  * how a reader learns to stop seeing it.
  *
- * The cost is the timestamp reformat and the numeric alignment, both of which
- * read `dataType`; everything `CellValueView` decides from the value — NULL,
+ * The cost is the numeric alignment of numbers arriving as text, which reads
+ * `dataType`; everything `CellValueView` decides from the value — NULL,
  * booleans, numbers, bytes, json — is unaffected, which is why a json cell
  * looks the same here as in the explorer.
  */
-export const consoleGridColumns = (columns: string[]): DataGridColumn[] =>
-	uniqueColumnNames(columns).map((name) => ({
+export const consoleGridColumns = (
+	columns: string[],
+	columnTypes: readonly (string | null)[],
+): DataGridColumn[] =>
+	uniqueColumnNames(columns).map((name, index) => ({
 		id: name,
 		header: name,
-		dataType: null,
+		dataType: columnTypes[index] ?? null,
 		isPrimaryKey: false,
 		nullable: true,
 		foreignKey: null,

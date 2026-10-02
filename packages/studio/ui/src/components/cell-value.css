@@ -115,6 +115,12 @@
 	max-width: min(520px, 90vw);
 }
 
+.senly-cell-popover__actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
 .senly-cell-popover__bar {
 	display: flex;
 	align-items: center;

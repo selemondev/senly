@@ -14,12 +14,18 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
+import { StatusBadge } from "../../components/status-badge";
 import {
 	formatDateTime,
 	formatMoney,
 	orDash,
 	statusTone,
 } from "../../lib/domain-format";
+import {
+	providerLabel,
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { useTransaction } from "../../lib/queries";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -27,6 +33,7 @@ import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { signedAmount } from "./list";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
@@ -104,25 +111,26 @@ export const TransactionDetailPage = (): ReactElement => {
 						<>
 							<div className="domain-detail__title">
 								<h1 className="domain-detail__amount">
-									{formatMoney(transaction.amount, transaction.currency)}
+									{signedAmount(transaction)}
 								</h1>
-								<Badge variant="secondary" className="domain-status">
-									{transaction.type}
-								</Badge>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(transaction.status)}
-								>
-									{transaction.status}
-								</Badge>
+								<span className="domain-detail__stamp">
+									{TRANSACTION_TYPE_LABELS[transaction.type]}
+								</span>
+								<StatusBadge tone={statusTone(transaction.status)}>
+									{TRANSACTION_STATUS_LABELS[transaction.status]}
+								</StatusBadge>
 								<IdChip id={transaction.id} label="Copy transaction id" />
 							</div>
 
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
-									<Field label="Provider">{transaction.provider}</Field>
+									<Field label="Provider">
+										{providerLabel(transaction.provider)}
+									</Field>
+									<Field label="Reference" id={transaction.providerReference}>
+										{orDash(transaction.providerReference)}
+									</Field>
 									<Field label="Customer" id={transaction.customerId}>
 										{transaction.customerId === null ? (
 											"—"
@@ -147,12 +155,6 @@ export const TransactionDetailPage = (): ReactElement => {
 										>
 											{transaction.paymentIntentId}
 										</Link>
-									</Field>
-									<Field
-										label="Provider reference"
-										id={transaction.providerReference}
-									>
-										{orDash(transaction.providerReference)}
 									</Field>
 									<Field label="Description">
 										{orDash(transaction.description)}
@@ -208,7 +210,7 @@ export const TransactionDetailPage = (): ReactElement => {
 													{group.balanced ? "balanced" : "unbalanced"}
 												</Badge>
 											</div>
-											<Table className="domain-related-table">
+											<Table className="domain-related-table" density="compact">
 												<TableHeader>
 													<TableRow>
 														<TableHead>Account</TableHead>

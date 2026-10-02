@@ -1,25 +1,20 @@
 import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
-import { JsonCode } from "../../components/json-code";
 import {
-	formatDateTime,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+	deliveryColumns,
+	DeliveryStatusBadge,
+} from "../../components/delivery-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { JsonCode } from "../../components/json-code";
+import { formatDateTime, orDash } from "../../lib/domain-format";
 import { useEvent } from "../../lib/queries";
 import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
@@ -27,9 +22,11 @@ import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { initialEventsSearch, paymentIntentIdOfObjectRef } from "./search";
+import { initialEventsSearch, objectRoute } from "./search";
 
 const route = getRouteApi("/events/$id");
+
+const DELIVERY_COLUMNS = deliveryColumns("event");
 
 /** Passthrough JSON the SDK owns; the detail displays, never interprets. */
 const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -72,7 +69,11 @@ const Field = ({
 	);
 };
 
-/** The object an event happened to, linked where that object has a page. */
+/**
+ * The object an event happened to, in full: its type and whole id, linked to
+ * its page where `objectRoute` names one. The list's `ObjectLink` shortens
+ * both for a dense row; the record page keeps them readable and selectable.
+ */
 const ObjectRef = ({
 	objectType,
 	objectId,
@@ -80,28 +81,14 @@ const ObjectRef = ({
 	objectType: string | null;
 	objectId: string | null;
 }): ReactElement => {
-	if (objectType === null || objectId === null) return <>—</>;
-	const intentId = paymentIntentIdOfObjectRef(objectType, objectId);
-	if (intentId === null) {
-		return (
-			<>
-				{objectType}{" "}
-				<span className="events-object__id" translate="no">
-					{objectId}
-				</span>
-			</>
-		);
+	if (objectId === null) return <>—</>;
+	const ref = objectRoute(objectType, objectId);
+	if (ref === null) {
+		return <>{objectType === null ? objectId : `${objectType} ${objectId}`}</>;
 	}
 	return (
-		<Link
-			to="/payment-intents/$id"
-			params={{ id: intentId }}
-			className="domain-field__link"
-		>
-			{objectType}{" "}
-			<span className="events-object__id" translate="no">
-				{intentId}
-			</span>
+		<Link to={ref.to} params={{ id: ref.id }} className="domain-field__link">
+			{`${ref.objectType} ${ref.id}`}
 		</Link>
 	);
 };
@@ -150,13 +137,10 @@ export const EventDetailPage = (): ReactElement => {
 								<div className="domain-fields">
 									<Field
 										label="Object"
+										mono={event.objectId !== null}
 										id={
-											event.objectType === null
-												? null
-												: (paymentIntentIdOfObjectRef(
-														event.objectType,
-														event.objectId,
-													) ?? event.objectId)
+											objectRoute(event.objectType, event.objectId)?.id ??
+											event.objectId
 										}
 									>
 										<ObjectRef
@@ -198,13 +182,7 @@ export const EventDetailPage = (): ReactElement => {
 										{event.lastDeliveryStatus === null ? (
 											"—"
 										) : (
-											<Badge
-												variant="secondary"
-												className="domain-status"
-												data-tone={statusTone(event.lastDeliveryStatus)}
-											>
-												{event.lastDeliveryStatus}
-											</Badge>
+											<DeliveryStatusBadge status={event.lastDeliveryStatus} />
 										)}
 									</Field>
 									<Field label="Succeeded">{event.successfulDeliveries}</Field>
@@ -215,84 +193,30 @@ export const EventDetailPage = (): ReactElement => {
 											: formatDateTime(event.lastDeliveredAt)}
 									</Field>
 								</div>
-								{deliveries.length === 0 ? (
-									// The attempt counters above are the event row's own; the
-									// rows below are read separately. When the counters say an
-									// attempt happened but no row came back, saying nobody
-									// subscribed would contradict the card.
-									<p className="domain-panel__empty">
-										{event.deliveryCount === 0
-											? "No webhook was subscribed to this event."
-											: "No delivery records were found for this event."}
-									</p>
-								) : (
-									<Table className="domain-related-table">
-										<TableHeader>
-											<TableRow>
-												<TableHead>Delivery</TableHead>
-												<TableHead>Endpoint</TableHead>
-												<TableHead>Status</TableHead>
-												<TableHead className="domain-cell--amount">
-													Attempts
-												</TableHead>
-												<TableHead>Status code</TableHead>
-												<TableHead>Delivered at</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{deliveries.map((delivery) => (
-												<TableRow key={delivery.id}>
-													<TableCell>
-														<Link
-															to="/webhook-deliveries/$id"
-															params={{ id: delivery.id }}
-															className="domain-row-link"
-															title={delivery.id}
-														>
-															<span className="domain-row-link__id">
-																{shortId(delivery.id)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell>
-														<Link
-															to="/webhooks/$id"
-															params={{ id: delivery.endpointId }}
-															className="domain-row-link"
-															title={delivery.endpointId}
-														>
-															<span className="domain-row-link__id">
-																{shortId(delivery.endpointId)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell>
-														<Badge
-															variant="secondary"
-															className="domain-status"
-															data-tone={statusTone(delivery.status)}
-														>
-															{delivery.status}
-														</Badge>
-													</TableCell>
-													<TableCell className="domain-cell--amount">
-														{delivery.attempts}
-													</TableCell>
-													<TableCell className="domain-cell--muted">
-														{delivery.statusCode === null
-															? "—"
-															: delivery.statusCode}
-													</TableCell>
-													<TableCell title={delivery.deliveredAt ?? undefined}>
-														{delivery.deliveredAt === null
-															? "—"
-															: formatDateTime(delivery.deliveredAt)}
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								)}
+								<DomainListTable
+									label="Deliveries"
+									columns={DELIVERY_COLUMNS}
+									rows={deliveries}
+									pending={false}
+									fetching={false}
+									limit={deliveries.length}
+									// The counters above are the event row's own and the rows are
+									// read separately, so the empty copy follows the counters
+									// rather than contradicting them.
+									empty={
+										event.deliveryCount === 0 ? (
+											<DomainEmpty
+												title="No deliveries"
+												body="No webhook endpoint was subscribed to this event."
+											/>
+										) : (
+											<DomainEmpty
+												title="Delivery records are missing"
+												body="This event shows delivery attempts, but no delivery records were found for it."
+											/>
+										)
+									}
+								/>
 							</Card>
 						</>
 					);

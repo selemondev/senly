@@ -416,6 +416,7 @@ describe("console write contract", () => {
 			sql: "update customers set name = 'x' where id = 1 returning id",
 			kind: "write",
 			columns: ["id"],
+			columnTypes: [null],
 			rows: [[1]],
 			rowCount: 1,
 			truncated: false,
@@ -436,6 +437,7 @@ describe("console write contract", () => {
 			sql: "select id from customers",
 			kind: "rows",
 			columns: ["id"],
+			columnTypes: [null],
 			rows: [[1]],
 			rowCount: 1,
 			truncated: false,
@@ -551,6 +553,29 @@ describe("console runs", () => {
 		// Nothing was sent and no connection was taken: a run that cannot
 		// legally finish must not occupy one.
 		expect(sent).toEqual([]);
+	});
+
+	it("types a column the driver answered with timestamps, and leaves the rest untyped", async () => {
+		const { executor } = fakeExecutor((text) => {
+			const house = houseKeeping(text);
+			if (house !== null) return house;
+			return {
+				rows: [{ at: new Date("2026-01-05T09:00:00.000Z"), n: 1, s: null }],
+				fields: ["at", "n", "s"],
+			};
+		});
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql: "select now() as at, 1 as n, null as s" }),
+			signal: new AbortController().signal,
+		});
+
+		expect(result.statements[0]?.columnTypes).toEqual([
+			"timestamp",
+			null,
+			null,
+		]);
 	});
 
 	it("refuses a write by keyword and index, before anything is sent", async () => {
