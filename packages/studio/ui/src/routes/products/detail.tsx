@@ -1,50 +1,48 @@
 import { Alert, AlertDescription } from "@senly/ui/alert";
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
 import {
 	Archive,
-	ArchiveRestore,
-	ArrowLeft,
 	Copy,
 	LoaderCircle,
 	Pencil,
 	Plus,
-	Trash2,
 	TriangleAlert,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import type { ReactElement } from "react";
 
 import type {
 	BillingInterval,
 	PriceSummary,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
-import { JsonCode } from "../../components/json-code";
-import { TimelineCard } from "../../components/related-cards";
+import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import {
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
+import { JsonCard } from "../../components/json-card";
+import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import {
-	formatDate,
-	formatDateTime,
-	formatMoney,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+	disabledActionLabel,
+	physicalId,
+	READ_ONLY_REASON,
+} from "../../lib/detail-copy";
+import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
 	useProduct,
@@ -53,10 +51,8 @@ import {
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-import { DomainErrorPanel } from "../customers/errors";
+import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
 import { duplicatePriceForm } from "../prices/price-form";
@@ -77,7 +73,7 @@ import {
 const route = getRouteApi("/products/$id");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
-const ADD_PRICE_HOTKEY: RawHotkey = { key: "P" };
+const CREATE_PRICE_HOTKEY: RawHotkey = { key: "P" };
 
 /** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
@@ -98,16 +94,27 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 /**
  * What a price charges, as one cell. The tiered models carry no unit amount —
  * their amounts live in tiers the summary does not hold — so they are named
- * rather than priced.
+ * rather than priced, in the same word the Model column uses.
  */
 export const formatPriceAmount = (price: PriceSummary): string => {
-	if (price.model === "TIERED") return "Tiered";
-	if (price.model === "VOLUME") return "Volume";
+	if (price.model === "TIERED" || price.model === "VOLUME")
+		return PRICING_MODEL_LABELS[price.model];
 	if (price.unitAmount === null) return "—";
 	const amount = formatMoney(price.unitAmount, price.currency);
 	if (price.model === "PER_UNIT") return `${amount} per unit`;
 	if (price.model === "PACKAGE") return `${amount} per package`;
 	return amount;
+};
+
+/** A price page's headline: "KES 1,500.00 / month"; one-time prices alone. */
+export const priceHeadline = (price: PriceSummary): string => {
+	const amount = formatPriceAmount(price);
+	if (price.type === "ONE_TIME" || price.billingInterval === null) {
+		return amount;
+	}
+	const [one, many] = INTERVAL_NAMES[price.billingInterval];
+	const count = price.billingIntervalCount ?? 1;
+	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
 };
 
 /** How often a price bills: "One-time", "Every month", "Every 3 months". */
@@ -146,162 +153,144 @@ export const productBillingLabel = (price: PriceSummary): string =>
 		? formatBilling(price)
 		: `${PRICING_MODEL_LABELS[price.model]} · ${formatBilling(price)}`;
 
-/**
- * A labelled field in the Details card; `—` when the value is absent. A value
- * that carries an `id` stays on one line, cut with an ellipsis and whole in
- * its title.
- */
-const Field = ({
-	label,
-	id,
-	children,
-}: {
-	label: string;
-	id?: string | null;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span
-			className={
-				(id ?? "") !== ""
-					? "domain-field__value domain-field__value--truncate"
-					: "domain-field__value"
-			}
-			title={id ?? undefined}
-		>
-			{children}
-		</span>
-	</div>
-);
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 8 },
+	{ kind: "table", title: "Prices", rows: 3 },
+	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "json", title: "Metadata" },
+];
 
-/** A field holding several values, one per line. */
-const ListField = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode[];
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		{children.length === 0 ? (
-			<span className="domain-field__value domain-field__value--empty">—</span>
-		) : (
-			<ul className="domain-field__list">{children}</ul>
-		)}
-	</div>
-);
+/** What the product page can do to one price row. */
+type PriceRowActions = {
+	readOnly: boolean;
+	/** Duplicate reads the whole price first; the price whose read is running. */
+	readingId: string | null;
+	onDuplicate: (price: PriceSummary) => void;
+	onArchive: (price: PriceSummary) => void;
+};
 
-/**
- * A price row: the amount opens the price's page, and the trailing cell
- * holds what the product page can do to one price. An archived price is
- * final, so it offers Duplicate alone.
- */
-const PriceRow = ({
-	price,
+/** The Prices card's columns before the per-row actions; the Status cell names the default. */
+const priceColumns = (
+	defaultPriceId: string | null,
+): ReadonlyArray<DomainColumn<PriceSummary>> => [
+	{
+		id: "price",
+		header: "Price",
+		kind: "money",
+		priority: 1,
+		cell: (price) => (
+			<Link
+				to="/prices/$id"
+				params={{ id: price.id }}
+				className="domain-row-link"
+				title={`Open ${price.id}`}
+			>
+				{formatPriceMoney(price)}
+			</Link>
+		),
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 2,
+		className: "domain-cell--muted",
+		cell: formatBilling,
+	},
+	{
+		id: "model",
+		header: "Model",
+		kind: "text",
+		priority: 3,
+		className: "domain-cell--muted",
+		cell: (price) => PRICING_MODEL_LABELS[price.model],
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (price) => {
+			// Archived outranks inactive: an archived price is also inactive.
+			const status =
+				price.archivedAt !== null
+					? "Archived"
+					: price.active
+						? "Active"
+						: "Inactive";
+			return (
+				<StatusCell>
+					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
+					{price.id === defaultPriceId ? (
+						<StatusBadge tone="neutral">Default</StatusBadge>
+					) : null}
+				</StatusCell>
+			);
+		},
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (price) => <TimeCell iso={price.createdAt} />,
+	},
+];
+
+/** An archived price is final, so its row offers Duplicate alone. */
+const priceActionsColumn = ({
 	readOnly,
-	reading,
+	readingId,
 	onDuplicate,
 	onArchive,
-}: {
-	price: PriceSummary;
-	readOnly: boolean;
-	/** Duplicate reads the whole price first; this row's read is running. */
-	reading: boolean;
-	onDuplicate: () => void;
-	onArchive: () => void;
-}): ReactElement => {
-	const archived = price.archivedAt !== null;
-	// Archived outranks inactive: an archived price is also inactive.
-	const status = archived ? "Archived" : price.active ? "Active" : "Inactive";
-	// Tiered prices share an amount cell, so the id tells rows apart by ear.
-	const named = `${formatPriceAmount(price)} · ${formatBilling(price)} (${shortId(price.id)})`;
-	const actionLabel = (action: string): string =>
-		readOnly
-			? `${action} ${named} — unavailable, this connector is read-only`
-			: `${action} ${named}`;
-	return (
-		<TableRow>
-			<TableCell className="domain-cell--amount">
-				<Link
-					to="/prices/$id"
-					params={{ id: price.id }}
-					className="domain-row-link"
-					title={`Open ${price.id}`}
+}: PriceRowActions): DomainColumn<PriceSummary> => ({
+	id: "actions",
+	header: "Actions",
+	kind: "text",
+	priority: 1,
+	hideHeader: true,
+	className: "domain-cell--actions",
+	cell: (price) => {
+		const reading = readingId === price.id;
+		// Tiered prices share an amount cell, so the id tells rows apart by ear.
+		const named = `${formatPriceAmount(price)} · ${formatBilling(price)} (${shortId(price.id)})`;
+		const label = (action: string): string =>
+			readOnly
+				? disabledActionLabel(`${action} ${named}`, READ_ONLY_REASON)
+				: `${action} ${named}`;
+		return (
+			<span className="domain-cell__actions">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					disabled={readOnly || reading}
+					aria-busy={reading}
+					aria-label={label("Duplicate")}
+					title={label("Duplicate")}
+					onClick={() => onDuplicate(price)}
 				>
-					{formatPriceMoney(price)}
-				</Link>
-			</TableCell>
-			{price.isDefault ? (
-				<TableCell>Yes</TableCell>
-			) : (
-				<TableCell className="domain-cell--muted">—</TableCell>
-			)}
-			<TableCell className="domain-cell--muted">
-				{PRICING_MODEL_LABELS[price.model]}
-			</TableCell>
-			<TableCell className="domain-cell--muted">
-				{formatBilling(price)}
-			</TableCell>
-			<TableCell>
-				<Badge
-					variant="secondary"
-					className="domain-status"
-					data-tone={statusTone(status)}
-				>
-					{status}
-				</Badge>
-			</TableCell>
-			<TableCell>
-				<TimeCell iso={price.createdAt} />
-			</TableCell>
-			<TableCell className="domain-cell--actions">
-				<span className="domain-cell__actions">
+					{reading ? (
+						<LoaderCircle className="domain-spin" aria-hidden="true" />
+					) : (
+						<Copy aria-hidden="true" />
+					)}
+				</Button>
+				{price.archivedAt === null ? (
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						disabled={readOnly || reading}
-						aria-busy={reading}
-						aria-label={actionLabel("Duplicate")}
-						title={actionLabel("Duplicate")}
-						onClick={onDuplicate}
+						disabled={readOnly}
+						aria-label={label("Archive")}
+						title={label("Archive")}
+						onClick={() => onArchive(price)}
 					>
-						{reading ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : (
-							<Copy aria-hidden="true" />
-						)}
+						<Archive aria-hidden="true" />
 					</Button>
-					{archived ? null : (
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							disabled={readOnly}
-							aria-label={actionLabel("Archive")}
-							title={actionLabel("Archive")}
-							onClick={onArchive}
-						>
-							<Archive aria-hidden="true" />
-						</Button>
-					)}
-				</span>
-			</TableCell>
-		</TableRow>
-	);
-};
-
-/** "Delete" needs a reason in its name whenever it cannot be pressed. */
-const deleteLabel = (readOnly: boolean, activePrices: number): string => {
-	if (readOnly) return "Delete — unavailable, this connector is read-only";
-	if (activePrices === 1) {
-		return "Delete product — archive its 1 active price first";
-	}
-	if (activePrices > 1) {
-		return `Delete product — archive its ${activePrices} active prices first`;
-	}
-	return "Delete";
-};
+				) : null}
+			</span>
+		);
+	},
+});
 
 export const ProductDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -313,11 +302,11 @@ export const ProductDetailPage = (): ReactElement => {
 	const [deleted, setDeleted] = useState(false);
 	const detail = useProduct(client, id, !deleted);
 	const unarchive = useUnarchiveProduct(client, id);
+	const heading = useRef<HTMLHeadingElement>(null);
 	const [editing, setEditing] = useState(false);
 	const [archiving, setArchiving] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
-	const backToList = useBackToList();
 	const queryClient = useQueryClient();
 	// A create that landed here with its first price unfinished says so in
 	// the history entry, so the alert survives a reload until it is settled.
@@ -372,11 +361,11 @@ export const ProductDetailPage = (): ReactElement => {
 				run: () => setEditing(true),
 			},
 			{
-				id: "product.add_price",
-				label: "Add price",
+				id: "product.create_price",
+				label: "Create price",
 				group: "This page",
-				hotkey: ADD_PRICE_HOTKEY,
-				keywords: ["create", "new", "price"],
+				hotkey: CREATE_PRICE_HOTKEY,
+				keywords: ["add", "new", "price"],
 				run: () => {
 					setPrefill(undefined);
 					setAdding(true);
@@ -414,53 +403,61 @@ export const ProductDetailPage = (): ReactElement => {
 	}, [writable, archivable, unarchivable, restore, deletable]);
 	useRegisterActions(actions);
 
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const readingId = readPrice.isPending ? (readPrice.variables ?? null) : null;
+	const { mutate: readFullPrice } = readPrice;
+	const actionsColumn = useMemo(
+		() =>
+			priceActionsColumn({
+				readOnly: handshake.readOnly,
+				readingId,
+				onDuplicate: (price) => {
+					readFullPrice(price.id, {
+						onSuccess: (full) => {
+							setPrefill(duplicatePriceForm(full));
+							setAdding(true);
+						},
+					});
+				},
+				onArchive: (price) => {
+					setArchiveTarget(price);
+					setArchivingPrice(true);
+				},
+			}),
+		[handshake.readOnly, readingId, readFullPrice],
+	);
+	const defaultPriceId = detail.data?.product.defaultPrice?.id ?? null;
+	const columns = useMemo(
+		() => [...priceColumns(defaultPriceId), actionsColumn],
+		[defaultPriceId, actionsColumn],
+	);
+
 	const back = (
-		<Link
-			to="/products"
-			search={initialProductsSearch}
-			className="domain-detail__back"
-			onClick={backToList}
-		>
-			<ArrowLeft size={14} aria-hidden="true" />
+		<DetailBackLink to="/products" search={initialProductsSearch}>
 			Products
-		</Link>
+		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<div className="domain-detail">
-				{back}
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			</div>
+			<DetailError
+				back={back}
+				section="Products"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
 		);
 	}
 
 	if (detail.data === undefined) {
-		return (
-			<div className="domain-detail" aria-busy="true">
-				{back}
-				<div className="domain-detail__heading">
-					<Skeleton className="domain-line domain-line--title" />
-					<Skeleton className="domain-line domain-line--id" />
-				</div>
-				<Skeleton className="domain-detail__skeleton" />
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
 	const { product, prices, archivedPrices, archivedPriceCount, events } =
 		detail.data;
 	const activePrices = prices.filter((price) => price.active).length;
 	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
-	const writeLabel = (action: string): string =>
-		handshake.readOnly
-			? `${action} — unavailable, this connector is read-only`
-			: action;
+	const good = product.type === "good";
 	const landingPartial =
 		landing.pricePartial === undefined
 			? null
@@ -479,109 +476,99 @@ export const ProductDetailPage = (): ReactElement => {
 		});
 	};
 
-	const addPrice = (): void => {
+	const createPrice = (): void => {
 		setPrefill(undefined);
 		setAdding(true);
 	};
 
-	const duplicate = (price: PriceSummary): void => {
-		readPrice.mutate(price.id, {
-			onSuccess: (loaded) => {
-				setPrefill(duplicatePriceForm(loaded));
-				setAdding(true);
-			},
-		});
-	};
+	// The same button as the header's, so a read-only reason shows in a tooltip.
+	const createPriceButton = (
+		<DetailActions
+			menuLabel="More price actions"
+			secondary={[
+				{
+					id: "create-price",
+					label: "Create price",
+					icon: <Plus size={13} aria-hidden="true" data-icon="inline-start" />,
+					disabledReason: readOnly,
+					onSelect: createPrice,
+				},
+			]}
+		/>
+	);
 
 	return (
-		<div className="domain-detail">
-			{back}
-
-			<div className="domain-detail__heading">
-				<div className="domain-detail__head">
-					<h1 className="domain-detail__title">{product.name}</h1>
-					<div className="domain-detail__actions">
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={handshake.readOnly}
-							aria-label={writeLabel("Edit")}
-							onClick={() => setEditing(true)}
-						>
-							<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
-							Edit
-						</Button>
-						{product.active ? (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly}
-								aria-label={writeLabel("Archive")}
-								onClick={() => setArchiving(true)}
-							>
-								<Archive
-									size={13}
-									aria-hidden="true"
-									data-icon="inline-start"
-								/>
-								Archive
-							</Button>
-						) : (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly || unarchive.isPending}
-								aria-busy={unarchive.isPending}
-								aria-label={writeLabel("Unarchive")}
-								onClick={restore}
-							>
-								{unarchive.isPending ? (
-									<LoaderCircle
-										size={13}
-										className="domain-spin"
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								) : (
-									<ArchiveRestore
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								)}
-								Unarchive
-							</Button>
-						)}
-						<Button
-							variant="destructive"
-							size="sm"
-							disabled={handshake.readOnly || activePrices > 0}
-							// The reason lives in the name, so a keyboard reader has to be
-							// able to land on the button to hear it.
-							focusableWhenDisabled
-							aria-label={deleteLabel(handshake.readOnly, activePrices)}
-							onClick={() => setRemoving(true)}
-						>
-							<Trash2 size={13} aria-hidden="true" data-icon="inline-start" />
-							Delete
-						</Button>
-					</div>
-				</div>
-				<div className="domain-detail__meta">
-					<Badge
-						variant="secondary"
-						className="domain-status"
-						data-tone={product.active ? "positive" : "neutral"}
-					>
+		<DetailPage title={product.name} section="Products">
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={product.name}
+				status={
+					<StatusBadge tone={product.active ? "positive" : "neutral"}>
 						{product.active ? "Active" : "Archived"}
-					</Badge>
-					<IdChip id={product.id} label="Copy product id" />
-					<span
-						className="domain-detail__stamp"
-						title={product.createdAt}
-					>{`Created ${formatDate(product.createdAt)}`}</span>
-				</div>
-			</div>
+					</StatusBadge>
+				}
+				meta={[<CreatedStamp key="created" iso={product.createdAt} />]}
+				id={product.id}
+				idLabel="Copy product id"
+				actions={
+					<DetailActions
+						menuLabel="More product actions"
+						secondary={[
+							{
+								id: "edit",
+								label: "Edit",
+								name: "Edit product",
+								icon: (
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
+								),
+								disabledReason: readOnly,
+								onSelect: () => setEditing(true),
+							},
+						]}
+						menu={[
+							...(product.active
+								? []
+								: [
+										{
+											id: "unarchive",
+											label: "Unarchive product",
+											disabledReason: readOnly,
+											onSelect: () => {
+												if (!unarchive.isPending) restore();
+											},
+										},
+									]),
+							...(product.active
+								? [
+										{
+											id: "archive",
+											label: "Archive product…",
+											destructive: true,
+											disabledReason: readOnly,
+											onSelect: () => setArchiving(true),
+										},
+									]
+								: []),
+							{
+								id: "delete",
+								label: "Delete product…",
+								destructive: true,
+								disabledReason:
+									readOnly ??
+									(activePrices > 0
+										? `archive its ${activePrices} active price${activePrices === 1 ? "" : "s"} first`
+										: null),
+								onSelect: () => setRemoving(true),
+							},
+						]}
+					/>
+				}
+			/>
 
 			{landing.priceError === undefined ? null : (
 				<Alert variant="warning" className="price-partial">
@@ -590,17 +577,7 @@ export const ProductDetailPage = (): ReactElement => {
 						<p className="price-partial__message">
 							{`Product created. Its price wasn't: ${landing.priceError}`}
 						</p>
-						<div className="price-partial__actions">
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly}
-								aria-label={writeLabel("Add price")}
-								onClick={addPrice}
-							>
-								Add price
-							</Button>
-						</div>
+						<div className="price-partial__actions">{createPriceButton}</div>
 					</AlertDescription>
 				</Alert>
 			)}
@@ -621,173 +598,156 @@ export const ProductDetailPage = (): ReactElement => {
 
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
-				<div className="domain-fields">
-					<Field label="Description">{orDash(product.description)}</Field>
-					<Field label="Type">
-						{product.type === null
-							? "—"
-							: product.type === "good"
-								? "Good"
-								: "Service"}
-					</Field>
-					<Field label="URL" id={product.url}>
-						{product.url === null ? (
-							"—"
-						) : (
-							<a
-								className="domain-field__link"
-								href={product.url}
-								target="_blank"
-								rel="noreferrer"
-							>
-								{product.url}
-							</a>
-						)}
-					</Field>
-					<Field label="Shippable">
-						{product.shippable === null
-							? "—"
-							: product.shippable
-								? "Yes"
-								: "No"}
-					</Field>
-					<Field label="Package dimensions">
-						{product.packageDimensions === null
-							? "—"
-							: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`}
-					</Field>
-					<Field label="VAT rate">
-						{product.tax === null || product.tax === 0
-							? "None"
-							: `${product.tax}%`}
-					</Field>
-					<Field label="Created">
-						<span title={product.createdAt}>
-							{formatDateTime(product.createdAt)}
-						</span>
-					</Field>
-					<Field label="Updated">
-						<span title={product.updatedAt ?? undefined}>
-							{formatDateTime(product.updatedAt)}
-						</span>
-					</Field>
-					<ListField label="Marketing features">
-						{product.marketingFeatures.map((feature, index) => (
-							// Feature names need not be unique, so position is the key.
-							<li key={index}>{feature.name}</li>
-						))}
-					</ListField>
-					<ListField label="Images">
-						{product.images.map((image) => (
-							<li key={image}>
+				<FieldGrid>
+					<Field label="Description" value={product.description} />
+					<Field
+						label="Type"
+						value={product.type === null ? null : good ? "Good" : "Service"}
+					/>
+					<Field
+						label="URL"
+						truncate
+						title={product.url ?? undefined}
+						value={
+							product.url === null ? null : (
 								<a
 									className="domain-field__link"
-									href={image}
+									href={product.url}
 									target="_blank"
 									rel="noreferrer"
 								>
-									{image}
+									{product.url}
 								</a>
-							</li>
-						))}
-					</ListField>
-				</div>
-				<div className="domain-card__json">
-					<h3 className="domain-card__subtitle">Metadata</h3>
-					<JsonCode value={JSON.stringify(product.metadata ?? {}, null, 2)} />
-				</div>
-			</Card>
-
-			<Card className="domain-card">
-				<div className="domain-card__head">
-					<h2 className="domain-card__title">
-						Prices
-						<Badge variant="secondary">{prices.length}</Badge>
-					</h2>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={handshake.readOnly}
-						aria-label={writeLabel("Add price")}
-						onClick={addPrice}
-					>
-						<Plus size={13} aria-hidden="true" data-icon="inline-start" />
-						Add price
-					</Button>
-				</div>
-				{/* Always rendered, so the toggle's aria-controls names a real
-				    element even when every price is archived and hidden. */}
-				<div className="domain-card__region" id="product-prices">
-					{rows.length === 0 ? (
-						<p className="domain-panel__empty">
-							{archivedPriceCount === 0
-								? "No prices on this product yet."
-								: "Every price on this product is archived."}
-						</p>
-					) : (
-						<Table
-							className="domain-related-table"
-							density="compact"
-							stickyLastColumn
-						>
-							<TableHeader>
-								<TableRow>
-									<TableHead className="domain-cell--amount">Price</TableHead>
-									<TableHead>Default</TableHead>
-									<TableHead>Model</TableHead>
-									<TableHead>Billing</TableHead>
-									<TableHead>Status</TableHead>
-									<TableHead>Created</TableHead>
-									{/* Named, not captioned: an absolutely placed hidden label
-									    escapes the table's scroll box and widens the page. */}
-									<TableHead
-										className="domain-cell--actions"
-										aria-label="Actions"
-									/>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{rows.map((price) => (
-									<PriceRow
-										key={price.id}
-										price={price}
-										readOnly={handshake.readOnly}
-										reading={
-											readPrice.isPending && readPrice.variables === price.id
-										}
-										onDuplicate={() => duplicate(price)}
-										onArchive={() => {
-											setArchiveTarget(price);
-											setArchivingPrice(true);
-										}}
-									/>
-								))}
-							</TableBody>
-						</Table>
-					)}
-					{showArchived && archivedPriceCount > archivedPrices.length ? (
-						<p className="domain-panel__empty">
-							{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
-						</p>
+							)
+						}
+					/>
+					{good ? (
+						<>
+							<Field
+								label="Shippable"
+								value={
+									product.shippable === null
+										? null
+										: product.shippable
+											? "Yes"
+											: "No"
+								}
+							/>
+							<Field
+								label="Package dimensions"
+								value={
+									product.packageDimensions === null
+										? null
+										: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
+								}
+							/>
+						</>
 					) : null}
-				</div>
-				{archivedPriceCount === 0 ? null : (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="domain-card__toggle"
-						aria-expanded={showArchived}
-						aria-controls="product-prices"
-						onClick={() => setShowArchived(!showArchived)}
-					>
-						{showArchived
-							? `Hide archived (${archivedPriceCount})`
-							: `Show archived (${archivedPriceCount})`}
-					</Button>
-				)}
+					<Field
+						label="VAT rate"
+						value={
+							product.tax === null || product.tax === 0
+								? "None"
+								: `${product.tax}%`
+						}
+					/>
+					<Field label="Updated" value={timeValue(product.updatedAt)} />
+					<Field
+						label="Marketing features"
+						value={
+							product.marketingFeatures.length === 0 ? null : (
+								<ul className="domain-field__list">
+									{product.marketingFeatures.map((feature, index) => (
+										// Feature names need not be unique, so position is the key.
+										<li key={index}>{feature.name}</li>
+									))}
+								</ul>
+							)
+						}
+					/>
+					<Field
+						label="Images"
+						value={
+							product.images.length === 0 ? null : (
+								<ul className="domain-field__list">
+									{product.images.map((image) => (
+										<li key={image} className="domain-field__value--truncate">
+											<a
+												className="domain-field__link"
+												href={image}
+												title={image}
+												target="_blank"
+												rel="noreferrer"
+											>
+												{image}
+											</a>
+										</li>
+									))}
+								</ul>
+							)
+						}
+					/>
+				</FieldGrid>
 			</Card>
 
-			<TimelineCard events={events} record="product" />
+			<RelatedCard
+				title="Prices"
+				columns={columns}
+				rows={rows}
+				empty={
+					archivedPriceCount === 0
+						? "No prices on this product yet."
+						: "Every price on this product is archived."
+				}
+				actions={createPriceButton}
+				stickyLastColumn
+				footer={
+					archivedPriceCount === 0 ? null : (
+						<>
+							{showArchived && archivedPriceCount > archivedPrices.length ? (
+								<p className="domain-related__cap">
+									{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
+								</p>
+							) : null}
+							<Button
+								variant="ghost"
+								size="sm"
+								className="domain-card__toggle"
+								aria-expanded={showArchived}
+								onClick={() => setShowArchived(!showArchived)}
+							>
+								{showArchived
+									? `Hide archived (${archivedPriceCount})`
+									: `Show archived (${archivedPriceCount})`}
+							</Button>
+						</>
+					)
+				}
+			/>
+
+			<TimelineCard
+				events={events}
+				record="product"
+				viewAll={
+					<Link
+						to="/events"
+						search={{
+							...initialEventsSearch,
+							objectType: "product",
+							objectId: physicalId(product.id),
+						}}
+						className="domain-field__link"
+						aria-label="View all timeline events"
+					>
+						View all
+					</Link>
+				}
+			/>
+
+			<JsonCard
+				title="Metadata"
+				sections={[{ label: "Metadata", value: product.metadata }]}
+			/>
 
 			<ProductEditDialog
 				product={product}
@@ -837,6 +797,6 @@ export const ProductDetailPage = (): ReactElement => {
 					onOpenChange={setArchivingPrice}
 				/>
 			)}
-		</div>
+		</DetailPage>
 	);
 };

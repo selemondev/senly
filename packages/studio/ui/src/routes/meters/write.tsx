@@ -253,14 +253,30 @@ export const MeterRenameSheet = ({
 	);
 };
 
+const COUNT = new Intl.NumberFormat("en-US");
+
+/** What retiring stops: the prices billing on the meter stop accruing. */
+const retireConsequence = (activePrices: number): string => {
+	if (activePrices === 0) {
+		return "It stops accepting new usage events. You can reactivate it later.";
+	}
+	if (activePrices === 1) {
+		return "It stops accepting new usage events, so the 1 price that bills on it stops accruing. You can reactivate it later.";
+	}
+	return `It stops accepting new usage events, so the ${COUNT.format(activePrices)} prices that bill on it stop accruing. You can reactivate it later.`;
+};
+
 /** Retire and Reactivate change which events the SDK accepts, so each is confirmed. */
 export const MeterActiveDialog = ({
 	meter,
+	activePrices,
 	landing,
 	open,
 	onOpenChange,
 }: {
 	meter: MeterSummary;
+	/** The active prices that bill on this meter; retiring stops them accruing. */
+	activePrices: number;
 	/** Where focus lands once the status moved: the button that opened it is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
@@ -301,7 +317,7 @@ export const MeterActiveDialog = ({
 					</AlertDialogTitle>
 					<AlertDialogDescription>
 						{retiring
-							? "It stops accepting new usage events. You can reactivate it later."
+							? retireConsequence(activePrices)
 							: "It accepts new usage events again."}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
@@ -310,7 +326,7 @@ export const MeterActiveDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
-						variant={retiring ? "destructive" : "default"}
+						variant="default"
 						size="sm"
 						disabled={update.isPending}
 						aria-busy={update.isPending}

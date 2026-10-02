@@ -345,8 +345,7 @@ const webhookDetailRoute = createRoute({
 	component: WebhookEndpointDetailPage,
 });
 
-// A delivery is reached from an endpoint or an event, never listed on its
-// own, so this resource is a lone detail route.
+// A delivery's own page; the Deliveries tab on /webhooks lists them.
 const webhookDeliveriesRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/webhook-deliveries",

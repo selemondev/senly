@@ -184,6 +184,7 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: WebhookIcon,
 				to: "/webhooks",
 				goKey: "W",
+				alsoOwns: ["/webhook-deliveries"],
 			},
 		],
 	},
@@ -289,9 +290,9 @@ export const activeNavTo = (pathname: string): string | undefined => {
  * that lights the rail), and whatever path follows it leads. Under a domain
  * section that is a record id, shortened the way the tables show it so the
  * section name survives the tab's truncation; under the database explorer it
- * is a table name, kept whole. A path no nav item owns falls back to its own
- * first segment, so `/webhook-deliveries/<id>` still names what it is. A path
- * {@link isUnmatched} flags is titled as not found instead.
+ * is a table name, kept whole. A path only an `alsoOwns` claims falls back
+ * to its own first segment, so `/webhook-deliveries/<id>` still names what
+ * it is. A path {@link isUnmatched} flags is titled as not found instead.
  */
 export const pageTitle = (
 	pathname: string,

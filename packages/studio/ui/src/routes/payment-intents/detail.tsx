@@ -1,333 +1,311 @@
-import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { useRef } from "react";
+import type { ReactElement } from "react";
 
-import { JsonCode } from "../../components/json-code";
-import { TimelineCard } from "../../components/related-cards";
+import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
+import type { RefundSummary } from "../../../../src/lanes/domain/contract";
+import {
+	Field,
+	FieldGrid,
+	FieldGroup,
+	timeValue,
+} from "../../components/detail-fields";
+import {
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
+import { JsonCard } from "../../components/json-card";
+import {
+	RelatedCard,
+	TimelineCard,
+	TransactionsCard,
+} from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import {
-	formatDateTime,
-	formatMoney,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
-import {
-	providerLabel,
-	sentenceCase,
-	TRANSACTION_STATUS_LABELS,
-	TRANSACTION_TYPE_LABELS,
-} from "../../lib/domain-labels";
+import { physicalId } from "../../lib/detail-copy";
+import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import { providerLabel, refundReasonLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-import { DomainErrorPanel } from "../customers/errors";
-
-import "../domain.css";
+import { initialEventsSearch } from "../events/search";
 import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
 
-/** Passthrough JSON the provider owns; the detail displays, never interprets. */
-const toJson = (value: unknown): string => JSON.stringify(value, null, 2);
+const SECTION = "Payment intents";
 
-/**
- * A labelled field in the Details card; `—` when the value is absent. An
- * `id` field is an identifier: mono, one line, cut with an ellipsis and
- * whole in its title.
- */
-const Field = ({
-	label,
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 8 },
+	{ kind: "table", title: "Transactions", rows: 1 },
+	{ kind: "table", title: "Refunds", rows: 1 },
+	{ kind: "table", title: "Timeline", rows: 2 },
+	{ kind: "json", title: "Raw data" },
+];
+
+const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
+	{
+		id: "id",
+		header: "Refund",
+		kind: "id",
+		priority: 1,
+		title: (refund) => refund.id,
+		cell: (refund) => <span translate="no">{shortId(refund.id)}</span>,
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		// A refund is money going back, so it reads negative like a refund transaction.
+		cell: (refund) => `\u2212${formatMoney(refund.amount, refund.currency)}`,
+	},
+	{
+		id: "reason",
+		header: "Reason",
+		kind: "text",
+		priority: 2,
+		cell: (refund) => refundReasonLabel(refund.reason),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (refund) => <TimeCell iso={refund.createdAt} />,
+	},
+];
+
+/** A `shortId` link to a related record, the whole id in its title. */
+const RecordLink = ({
+	to,
 	id,
-	children,
 }: {
-	label: string;
-	id?: string | null;
-	children: ReactNode;
+	to: "/subscriptions/$id" | "/invoices/$id";
+	id: string;
 }): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span
-			className={
-				typeof id === "string" && id !== ""
-					? "domain-field__value domain-field__value--mono domain-field__value--truncate"
-					: "domain-field__value"
-			}
-			title={id ?? undefined}
-			translate={typeof id === "string" ? "no" : undefined}
-		>
-			{children}
-		</span>
-	</div>
+	<Link className="domain-field__link" to={to} params={{ id }} title={id}>
+		{shortId(id)}
+	</Link>
 );
 
 export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = usePaymentIntent(client, id);
-	const backToList = useBackToList();
+	const heading = useRef<HTMLHeadingElement>(null);
+	const back = (
+		<DetailBackLink to="/payment-intents" search={initialPaymentIntentsSearch}>
+			{SECTION}
+		</DetailBackLink>
+	);
 
+	if (detail.error !== null) {
+		return (
+			<DetailError
+				back={back}
+				section={SECTION}
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
+		);
+	}
+	if (detail.data === undefined) {
+		return <DetailSkeleton back={back} cards={SKELETON} />;
+	}
+
+	const { intent, events, transactions, refunds } = detail.data;
+	const amount = formatMoney(intent.amount, intent.currency);
+	const mpesa = mpesaFields(intent.providerMetadata);
+	const customerId = intent.customerId;
+	const customerLabel =
+		customerId === null ? null : (intent.customerName ?? shortId(customerId));
 	return (
-		<div className="domain-detail" aria-busy={detail.isPending}>
-			<div className="domain-detail__head">
-				<Link
-					to="/payment-intents"
-					search={initialPaymentIntentsSearch}
-					className="domain-detail__back"
-					onClick={backToList}
-				>
-					<ArrowLeft size={14} aria-hidden="true" />
-					Payment intents
-				</Link>
-			</div>
+		<DetailPage title={amount} section={SECTION}>
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={amount}
+				kind="money"
+				status={
+					<StatusBadge
+						tone={statusTone(intent.status)}
+						title={intent.failureMessage ?? undefined}
+					>
+						{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
+					</StatusBadge>
+				}
+				meta={[
+					intent.status === "FAILED" && intent.failureMessage !== null ? (
+						<span key="failure" className="domain-detail__failure">
+							{intent.failureMessage}
+						</span>
+					) : null,
+					customerId === null ? null : (
+						<DetailStamp key="customer">
+							{intent.customerName ?? (
+								<span translate="no">{shortId(customerId)}</span>
+							)}
+						</DetailStamp>
+					),
+					<CreatedStamp key="created" iso={intent.createdAt} />,
+				]}
+				id={intent.id}
+				idLabel="Copy payment intent id"
+			/>
 
-			{detail.error !== null ? (
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			) : detail.isPending ? (
-				<Skeleton className="domain-detail__skeleton" />
-			) : (
-				(() => {
-					const { intent, events, transactions, refunds } = detail.data;
-					const mpesa = mpesaFields(intent.providerMetadata);
-					return (
-						<>
-							<div className="domain-detail__title">
-								<h1 className="domain-detail__amount">
-									{formatMoney(intent.amount, intent.currency)}
-								</h1>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(intent.status)}
+			<Card className="domain-card">
+				<h2 className="domain-card__title">Details</h2>
+				<FieldGrid>
+					<Field
+						label="Customer"
+						mono={intent.customerName === null}
+						value={
+							customerId === null ? null : (
+								<Link
+									className="domain-field__link"
+									to="/customers/$id"
+									params={{ id: customerId }}
+									title={
+										intent.customerName === null
+											? customerId
+											: `${intent.customerName} · ${customerId}`
+									}
 								>
-									{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-								</Badge>
-								<IdChip id={intent.id} label="Copy payment intent id" />
-							</div>
+									{customerLabel}
+								</Link>
+							)
+						}
+					/>
+					<Field
+						label="Subscription"
+						mono
+						hideWhenNull
+						value={
+							intent.subscriptionId === null ? null : (
+								<RecordLink
+									to="/subscriptions/$id"
+									id={intent.subscriptionId}
+								/>
+							)
+						}
+					/>
+					<Field
+						label="Invoice"
+						mono
+						hideWhenNull
+						value={
+							intent.invoiceId === null ? null : (
+								<RecordLink to="/invoices/$id" id={intent.invoiceId} />
+							)
+						}
+					/>
+					<Field label="Provider" value={providerLabel(intent.provider)} />
+					<Field label="Description" value={intent.description} />
+					<Field
+						label="Completed"
+						value={timeValue(intent.completedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Canceled"
+						value={timeValue(intent.canceledAt)}
+						hideWhenNull
+					/>
+					<Field label="Updated" value={timeValue(intent.updatedAt)} />
+					<Field
+						label="Idempotency key"
+						value={intent.idempotencyKey}
+						title={intent.idempotencyKey ?? undefined}
+						mono
+						truncate
+						hideWhenNull
+					/>
+				</FieldGrid>
+				<FieldGroup title="M-Pesa">
+					<Field
+						label="Phone"
+						value={
+							intent.phoneNumber === null ? null : (
+								<span translate="no">{intent.phoneNumber}</span>
+							)
+						}
+					/>
+					<Field label="Receipt" value={mpesa.receipt} mono />
+					<Field
+						label="Checkout request ID"
+						value={mpesa.checkoutRequestId}
+						title={mpesa.checkoutRequestId ?? undefined}
+						mono
+						truncate
+					/>
+					<Field
+						label="Merchant request ID"
+						value={mpesa.merchantRequestId}
+						title={mpesa.merchantRequestId ?? undefined}
+						mono
+						truncate
+					/>
+					<Field label="Result" value={mpesa.result} />
+					{/* Daraja's checkout request id is the intent's provider id; repeat it only when they differ. */}
+					{intent.providerTransactionId === mpesa.checkoutRequestId ? null : (
+						<Field
+							label="Provider transaction ID"
+							value={intent.providerTransactionId}
+							title={intent.providerTransactionId ?? undefined}
+							mono
+							truncate
+							hideWhenNull
+						/>
+					)}
+				</FieldGroup>
+			</Card>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">Details</h2>
-								<div className="domain-fields">
-									<Field label="Provider">
-										{providerLabel(intent.provider)}
-									</Field>
-									<Field label="Customer" id={intent.customerId}>
-										{intent.customerId === null ? (
-											"—"
-										) : (
-											<Link
-												className="domain-field__link"
-												to="/customers/$id"
-												params={{ id: intent.customerId }}
-											>
-												{intent.customerId}
-											</Link>
-										)}
-									</Field>
-									<Field label="Description">
-										{orDash(intent.description)}
-									</Field>
-									<Field label="Idempotency key" id={intent.idempotencyKey}>
-										{orDash(intent.idempotencyKey)}
-									</Field>
-									<Field
-										label="Provider transaction id"
-										id={intent.providerTransactionId}
-									>
-										{orDash(intent.providerTransactionId)}
-									</Field>
-									<Field label="Completed at">
-										{intent.completedAt === null
-											? "—"
-											: formatDateTime(intent.completedAt)}
-									</Field>
-									<Field label="Canceled at">
-										{intent.canceledAt === null
-											? "—"
-											: formatDateTime(intent.canceledAt)}
-									</Field>
-								</div>
-								<h3 className="domain-card__subtitle">M-Pesa</h3>
-								<div className="domain-fields">
-									<Field label="Phone">
-										<span translate="no">{orDash(intent.phoneNumber)}</span>
-									</Field>
-									<Field label="Receipt" id={mpesa.receipt}>
-										{orDash(mpesa.receipt)}
-									</Field>
-									<Field
-										label="Checkout request ID"
-										id={mpesa.checkoutRequestId}
-									>
-										{orDash(mpesa.checkoutRequestId)}
-									</Field>
-									<Field
-										label="Merchant request ID"
-										id={mpesa.merchantRequestId}
-									>
-										{orDash(mpesa.merchantRequestId)}
-									</Field>
-									<Field label="Result">{orDash(mpesa.result)}</Field>
-								</div>
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Provider metadata</h3>
-									<JsonCode value={toJson(intent.providerMetadata)} />
-								</div>
-								{intent.lastError === null ||
-								intent.lastError === undefined ? null : (
-									<div className="domain-card__json">
-										<h3 className="domain-card__subtitle">Last error</h3>
-										<JsonCode value={toJson(intent.lastError)} />
-									</div>
-								)}
-								<div className="domain-card__json">
-									<h3 className="domain-card__subtitle">Metadata</h3>
-									<JsonCode value={toJson(intent.metadata)} />
-								</div>
-							</Card>
+			<TransactionsCard transactions={transactions} record="payment intent" />
 
-							<TimelineCard events={events} record="intent" />
+			<RelatedCard
+				title="Refunds"
+				columns={REFUND_COLUMNS}
+				rows={refunds}
+				limit={DETAIL_RELATED_LIMIT}
+				empty="No refunds for this payment intent yet."
+			/>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">
-									Transactions
-									<Badge variant="secondary">{transactions.length}</Badge>
-								</h2>
-								{transactions.length === 0 ? (
-									<p className="domain-panel__empty">
-										No transactions settled this intent.
-									</p>
-								) : (
-									<Table className="domain-related-table" density="compact">
-										<TableHeader>
-											<TableRow>
-												<TableHead>Transaction</TableHead>
-												<TableHead>Type</TableHead>
-												<TableHead>Status</TableHead>
-												<TableHead className="domain-cell--amount">
-													Amount
-												</TableHead>
-												<TableHead>Created</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{transactions.map((txn) => (
-												<TableRow key={txn.id}>
-													<TableCell>
-														<Link
-															to="/transactions/$id"
-															params={{ id: txn.id }}
-															className="domain-row-link"
-															title={`Open ${txn.id}`}
-														>
-															<span
-																className="domain-row-link__id"
-																translate="no"
-															>
-																{shortId(txn.id)}
-															</span>
-														</Link>
-													</TableCell>
-													<TableCell className="domain-cell--muted">
-														{TRANSACTION_TYPE_LABELS[txn.type]}
-													</TableCell>
-													<TableCell>
-														<StatusBadge tone={statusTone(txn.status)}>
-															{TRANSACTION_STATUS_LABELS[txn.status]}
-														</StatusBadge>
-													</TableCell>
-													<TableCell className="domain-cell--amount">
-														{formatMoney(txn.amount, txn.currency)}
-													</TableCell>
-													<TableCell>
-														<TimeCell iso={txn.createdAt} />
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								)}
-							</Card>
+			<TimelineCard
+				events={events}
+				record="payment intent"
+				viewAll={
+					<Link
+						to="/events"
+						search={{
+							...initialEventsSearch,
+							objectType: "payment_intent",
+							objectId: physicalId(intent.id),
+						}}
+						className="domain-field__link"
+						aria-label="View all timeline events"
+					>
+						View all
+					</Link>
+				}
+			/>
 
-							<Card className="domain-card">
-								<h2 className="domain-card__title">
-									Refunds
-									<Badge variant="secondary">{refunds.length}</Badge>
-								</h2>
-								{refunds.length === 0 ? (
-									<p className="domain-panel__empty">
-										No refunds against this intent.
-									</p>
-								) : (
-									<Table className="domain-related-table" density="compact">
-										<TableHeader>
-											<TableRow>
-												<TableHead>Refund</TableHead>
-												<TableHead>Status</TableHead>
-												<TableHead className="domain-cell--amount">
-													Amount
-												</TableHead>
-												<TableHead>Reason</TableHead>
-												<TableHead>Created</TableHead>
-											</TableRow>
-										</TableHeader>
-										<TableBody>
-											{refunds.map((refund) => (
-												<TableRow key={refund.id}>
-													<TableCell
-														className="domain-rows__id"
-														title={refund.id}
-													>
-														{shortId(refund.id)}
-													</TableCell>
-													<TableCell>
-														<StatusBadge tone={statusTone(refund.status)}>
-															{sentenceCase(refund.status)}
-														</StatusBadge>
-													</TableCell>
-													<TableCell className="domain-cell--amount">
-														{formatMoney(refund.amount, refund.currency)}
-													</TableCell>
-													<TableCell
-														className="domain-cell--muted"
-														title={refund.reason ?? undefined}
-													>
-														<span className="domain-cell__clip">
-															{orDash(refund.reason)}
-														</span>
-													</TableCell>
-													<TableCell>
-														<TimeCell iso={refund.createdAt} />
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								)}
-							</Card>
-						</>
-					);
-				})()
-			)}
-		</div>
+			<JsonCard
+				title="Raw data"
+				sections={[
+					{ label: "Provider metadata", value: intent.providerMetadata },
+					{ label: "Last error", value: intent.lastError },
+					{ label: "Metadata", value: intent.metadata },
+				]}
+			/>
+		</DetailPage>
 	);
 };

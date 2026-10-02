@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorClient } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import {
+	formatPriceAmount,
 	formatPriceMoney,
+	priceHeadline,
 	productBillingLabel,
 } from "../src/routes/products/detail";
 import {
@@ -232,5 +234,39 @@ describe("productBillingLabel", () => {
 				billingInterval: null,
 			}),
 		).toBe("One-time");
+	});
+});
+
+describe("formatPriceAmount", () => {
+	it("names tiered models with the same words as the Model column", () => {
+		expect(
+			formatPriceAmount({ ...base, model: "TIERED", unitAmount: null }),
+		).toBe("Graduated");
+		expect(
+			formatPriceAmount({ ...base, model: "VOLUME", unitAmount: null }),
+		).toBe("Volume");
+	});
+});
+
+describe("priceHeadline", () => {
+	it("puts the cadence after the amount", () => {
+		expect(priceHeadline(base)).toBe("KES\u00a01.00 per unit / month");
+		expect(priceHeadline({ ...base, billingIntervalCount: 3 })).toBe(
+			"KES\u00a01.00 per unit / 3 months",
+		);
+		expect(priceHeadline({ ...base, model: "TIERED", unitAmount: null })).toBe(
+			"Graduated / month",
+		);
+	});
+	it("is the amount alone for a one-time price", () => {
+		expect(
+			priceHeadline({
+				...base,
+				model: "FLAT",
+				type: "ONE_TIME",
+				billingInterval: null,
+				billingIntervalCount: null,
+			}),
+		).toBe("KES\u00a01.00");
 	});
 });

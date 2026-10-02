@@ -180,6 +180,7 @@ const answeredRow = {
 				id: "price_0199a0a0-0000-7000-8000-000000000025",
 				object: "price",
 				product_id: PRODUCT_ID,
+				type: "RECURRING",
 				unit_amount: 2_500,
 				currency: "KES",
 				billing_interval: "MONTH",
@@ -212,6 +213,10 @@ const summaryFromAnswer: SubscriptionSummary = {
 	plan: {
 		productName: PRODUCT_ID,
 		unitAmount: 2_500,
+		quantity: 1,
+		amount: 2_500,
+		itemCount: 1,
+		usageOnly: false,
 		currency: "KES",
 		interval: "MONTH",
 		intervalCount: 1,
