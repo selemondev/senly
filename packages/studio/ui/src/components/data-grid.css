@@ -161,12 +161,11 @@
 	outline-offset: -2px;
 }
 
-/* The name keeps its full width and the type beside it is what gives way in
-   a narrow column: the name is what the reader scans for, and the full type
-   stays in the header's title. */
+/* The name ellipsises only once the type beside it is gone, so the key badges
+   and sort arrow stay visible in a column dragged narrower than its header.
+   The full type stays in the title. */
 .senly-grid__head-name {
-	flex: 0 0 auto;
-	max-width: 100%;
+	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -179,7 +178,12 @@
    Lighter means the regular weight against the name's 500 and the muted
    colour, which is already the floor for 4.5:1. */
 .senly-grid__head-type {
-	flex: 0 1 auto;
+	/* A zero basis keeps the type out of the shrink share: it only grows into
+	   what the name, badges and arrow leave, so it always gives way first. A
+	   weighted shrink would still take a fraction of a pixel from the name
+	   and paint its ellipsis. */
+	flex: 1 1 0;
+	max-width: max-content;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;

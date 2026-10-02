@@ -572,7 +572,7 @@ describe("console runs", () => {
 		});
 
 		expect(result.statements[0]?.columnTypes).toEqual([
-			"timestamp with time zone",
+			"timestamp",
 			null,
 			null,
 		]);
