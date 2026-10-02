@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LedgerEntry } from "../../src/lanes/domain/contract";
+import { signedAmount } from "../src/routes/transactions/list";
 import {
 	groupLedgerEntries,
 	initialTransactionsSearch,
@@ -122,5 +123,17 @@ describe("groupLedgerEntries", () => {
 			leg("grp_a", "CREDIT", 40),
 		]);
 		expect(group.balanced).toBe(false);
+	});
+});
+
+describe("signedAmount", () => {
+	// formatMoney keeps the code and the number together with U+00A0.
+	it("prints a refund with a minus sign, the way a statement does", () => {
+		expect(
+			signedAmount({ type: "REFUND", amount: 531_250, currency: "KES" }),
+		).toBe("−KES\u00a05,312.50");
+		expect(
+			signedAmount({ type: "PAYMENT", amount: 531_250, currency: "KES" }),
+		).toBe("KES\u00a05,312.50");
 	});
 });
