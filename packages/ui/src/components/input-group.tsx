@@ -46,11 +46,7 @@ const inputGroupAddonVariants = cva("senly-input-group__addon", {
 type InputGroupAddonProps = ComponentPropsWithoutRef<"div"> &
 	VariantProps<typeof inputGroupAddonVariants>;
 
-/**
- * Follows the control in the DOM so assistive tech reads the field first; CSS
- * moves it to its visual side. A click on it focuses the control unless it
- * hit a button.
- */
+/** Follows the control in the DOM so assistive tech reads the field first; CSS moves it to its visual side. */
 const InputGroupAddon = forwardRef<HTMLDivElement, InputGroupAddonProps>(
 	function InputGroupAddon(
 		{ className, align = "inline-start", onClick, ...props },
@@ -66,8 +62,7 @@ const InputGroupAddon = forwardRef<HTMLDivElement, InputGroupAddonProps>(
 				onClick={(event: MouseEvent<HTMLDivElement>) => {
 					onClick?.(event);
 					if (event.defaultPrevented) return;
-					// SAFETY: a click inside the addon targets one of its element
-					// descendants (or the addon itself), never a bare text node.
+					// SAFETY: a click inside the addon always targets an element, never a bare text node.
 					if ((event.target as Element).closest("button")) return;
 					event.currentTarget.parentElement
 						?.querySelector<HTMLElement>(".senly-input-group__control")

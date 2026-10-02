@@ -2,9 +2,8 @@ import { BenefitFulfillmentStatus } from "@senly/shared";
 import { createMachine } from "xstate";
 
 /**
- * Tracks external delivery independently from the billing entitlement.
- *
- * `FAILED -> DELIVERED` is valid because a queue retry can succeed without emitting `RETRY`.
+ * Tracks external delivery separately from the billing entitlement.
+ * FAILED -> DELIVERED is valid because a queue retry can succeed without emitting RETRY.
  */
 export const benefitFulfillmentMachine = createMachine({
 	id: "benefit_fulfillment",

@@ -1,4 +1,3 @@
-/* Static surface: border, no shadow. */
 :where(.senly-kbd) {
 	box-sizing: border-box;
 	display: inline-flex;

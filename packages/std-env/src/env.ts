@@ -61,17 +61,12 @@ const currentNodeEnv = () => env.NODE_ENV ?? "";
 /** `NODE_ENV` snapshotted at module load. Prefer the live functions below. */
 export const nodeENV = currentNodeEnv();
 
-/**
- * `NODE_ENV === "production"` snapshotted at module load. Prefer
- * `isProductionEnv()` — the snapshot misses env vars loaded after import
- * (e.g. dotenv running after this module is first evaluated).
- */
+/** Snapshotted at module load, so it misses env loaded later (e.g. by dotenv); prefer `isProductionEnv()`. */
 export const isProduction = nodeENV === "production";
 
-/** Detect if `NODE_ENV` is `production`, read live on every call */
+/** Reads `NODE_ENV` live on every call. */
 export const isProductionEnv = () => currentNodeEnv() === "production";
 
-/** Detect if `NODE_ENV` environment variable is `dev` or `development` */
 export const isDevelopment = () => {
 	const nodeEnv = currentNodeEnv();
 	return nodeEnv === "dev" || nodeEnv === "development";
@@ -80,10 +75,8 @@ export const isDevelopment = () => {
 /** True when the process runs as a Senly Studio connector session. */
 export const isStudioRun = (): boolean => process.env.SENLY_STUDIO === "1";
 
-/** Detect if `NODE_ENV` environment variable is `test` */
 export const isTest = () => currentNodeEnv() === "test" || toBoolean(env.TEST);
 
-/** Returns an environment variable or the supplied fallback. */
 export function getEnvVar(key: string): string | undefined;
 export function getEnvVar(key: string, fallback: string): string;
 export function getEnvVar(
@@ -94,14 +87,12 @@ export function getEnvVar(key: string, fallback?: string): string | undefined {
 	return env[key] ?? fallback;
 }
 
-/** Parses an environment variable as a boolean. */
 export const getBooleanEnvVar = (key: string, fallback = true): boolean => {
 	const value = getEnvVar(key);
 	if (!value) return fallback;
 	return value !== "0" && value.toLowerCase() !== "false" && value !== "";
 };
 
-/** Environment variables used by Senly integrations. */
 export const ENV = Object.freeze({
 	get DARAJA_CONSUMER_KEY() {
 		return getEnvVar("DARAJA_CONSUMER_KEY");

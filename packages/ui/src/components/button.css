@@ -1,5 +1,5 @@
 :where(.senly-button) {
-	/* Text-side inline padding; each size overrides it (see icon sides). */
+	/* Each size overrides this; the icon-side padding is computed from it. */
 	--senly-button-padding-inline: 0.75rem;
 	box-sizing: border-box;
 	appearance: none;
@@ -55,10 +55,7 @@
 	border-color: var(--senly-color-destructive, #d02334);
 }
 
-/*
- * Descendant, not child: an icon wrapped for motion (a copy → check swap)
- * must size like any other, or it falls back to the glyph's own 24px.
- */
+/* Descendant, not child, so an icon wrapped for motion still sizes instead of falling back to the glyph's 24px. */
 :where(.senly-button svg) {
 	flex-shrink: 0;
 	pointer-events: none;
@@ -84,7 +81,6 @@
 	background-color: var(--senly-color-primary-hover, #bc4100);
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-button--outline) {
 	border-color: var(--senly-color-input, rgb(19 19 22 / 12%));
 	background-color: var(--senly-color-card, #ffffff);
@@ -177,7 +173,7 @@
 	padding: 0;
 }
 
-/* Icons step down with the control, as in shadcn's base-nova sizes. */
+/* Matches shadcn's base-nova icon sizes. */
 :where(
 	.senly-button--size-xs svg:not([class*="size-"]),
 	.senly-button--size-icon-xs svg:not([class*="size-"])
@@ -203,11 +199,7 @@
 	padding: 0;
 }
 
-/*
- * Optical balance for icon + text: the icon's side is 2px tighter than the
- * text side, or the icon reads as pushed away from the edge. Mark the icon
- * (or its wrapper) with data-icon="inline-start" or "inline-end".
- */
+/* The icon side is 2px tighter or the icon looks pushed from the edge; mark it with data-icon="inline-start" or "inline-end". */
 :where(
 	.senly-button:not([class*="--size-icon"]):has([data-icon="inline-start"])
 ) {
@@ -220,26 +212,19 @@
 	padding-inline-end: calc(var(--senly-button-padding-inline) - 2px);
 }
 
-/*
- * A box-centred icon hangs lower past the baseline than it rises past the
- * cap height, so a 0.75px lift makes it sit on the text's line. Icon-only
- * buttons stay geometrically centred.
- */
+/* A box-centred icon sits low against text, so lift it 0.75px; icon-only buttons stay centred. */
 :where(.senly-button:not([class*="--size-icon"]) [data-icon]) {
 	translate: 0 -0.75px;
 }
 
-/* Disabled: opacity only, never a fill change. `[data-disabled]` covers
- * `focusableWhenDisabled` buttons, which keep focus and so carry
- * `aria-disabled` instead of the native `disabled` attribute. */
+/* [data-disabled] covers focusableWhenDisabled buttons, which carry aria-disabled instead of disabled. */
 :where(.senly-button:disabled, .senly-button[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 	pointer-events: none;
 }
 
-/* A focused disabled button would halve its own ring (2.45:1 on dark), so it
- * dims its contents instead and keeps the ring at full strength. */
+/* Dimming a focused disabled button would halve its ring (2.45:1 on dark), so dim its contents instead. */
 :where(.senly-button[data-disabled]:focus-visible) {
 	opacity: 1;
 }

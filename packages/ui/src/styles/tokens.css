@@ -1,42 +1,6 @@
 /*
- * Senly design tokens — the shared token layer for @senly/ui.
- *
- * Import once at your app root:
- *   import "@senly/ui/tokens.css";
- *
- * Every component reads these `--senly-*` custom properties, so overriding a
- * token on any ancestor restyles all Senly components within that subtree.
- * Add `dark` or `data-senly-theme="dark"` to an ancestor for the dark palette;
- * `data-senly-theme="light"` re-asserts the light palette inside a dark subtree
- * (portaled surfaces inherit from wherever they mount, so theme that ancestor).
- *
- * The standard:
- *  - Type: Inter Variable, three sizes (sm 12 / base 13 / lg 16), weights
- *    400 body · 500 labels and controls · 600 titles; tracking is neutral at
- *    body sizes and tightens only on lg titles (Clerk component measurements).
- *  - Neutrals: one cool ramp; edges are alpha borders so they sit on any surface.
- *  - Brand: `primary` is the fill (white text, AA); `brand` is the accent hue.
- *  - Status: `destructive`, `success` and `warning` are fills with a
- *    `-foreground` for text on them (AA); `-subtle` is an opaque tint for
- *    badges and `-subtle-foreground` the tone's text colour, AA on `-subtle`
- *    and on background, card and popover. Destructive sits at OKLCH hue 23,
- *    ≥15° from the brand orange (40–43), so the two never read as one colour.
- *  - Edges: rest controls and static surfaces use a border and no shadow;
- *    primary fills use `shadow-raised`; floating surfaces use `shadow-floating`;
- *    `border-strong` is the opaque edge (≥3:1 on muted, raised, card,
- *    popover, background) for an edge that alone identifies a control or
- *    state: the selected tab, and the rest boundary of text fields, selects,
- *    number fields, date pickers, OTP slots, checkbox, radio, switch and
- *    slider thumb. `input` stays subtle for controls that also carry a label
- *    or icon: outline buttons, toggles, calendar, carousel, sidebar trigger.
- *  - States: hover steps the background one level up the ramp, focus is a 2px
- *    `ring` outline offset 2px (≥3:1 on every surface), disabled is opacity
- *    only, selected is `raised` + weight 500, and an invalid text field
- *    doubles its edge in `destructive` (border plus a 1px ring).
- *
- * Components also carry light-value fallbacks, so they still render (in light)
- * without this file — but importing it is what enables the font, theming and
- * dark mode.
+ * Import once at the app root; add `dark` or data-senly-theme="dark" to an ancestor for dark mode.
+ * Portaled surfaces inherit from where they mount, so theme that ancestor.
  */
 
 @import "@fontsource-variable/inter";
@@ -65,6 +29,7 @@
 	--senly-color-accent: #f0f0f2;
 	--senly-color-accent-foreground: #131316;
 	--senly-color-raised: #e6e6ea;
+	/* Hue 23 keeps destructive at least 15° from the brand orange so the two never read as one. */
 	--senly-color-destructive: #d02334;
 	--senly-color-destructive-foreground: #ffffff;
 	--senly-color-destructive-hover: #b01d2b;
@@ -80,6 +45,7 @@
 	--senly-color-warning-subtle-foreground: #955816;
 	--senly-color-border: rgb(19 19 22 / 8%);
 	--senly-color-input: rgb(19 19 22 / 12%);
+	/* At least 3:1, for an edge that alone identifies a control; input stays subtle beside a label or icon. */
 	--senly-color-border-strong: #82828a;
 	--senly-color-ring: #c94600;
 	--senly-color-disabled-foreground: #9a9aa5;

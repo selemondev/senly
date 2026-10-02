@@ -106,7 +106,6 @@ function BoldIcon() {
 	);
 }
 
-/** Inline label wrapper for boolean controls (checkbox, switch, radio). */
 function ControlLabel({
 	children,
 	text,
