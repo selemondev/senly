@@ -38,7 +38,6 @@ function Chevron({ orientation, className }: ChevronProps) {
 	);
 }
 
-/** Caption: month carries the weight, year sits quiet beside it. */
 function MonthCaption({
 	calendarMonth,
 	displayIndex: _displayIndex,

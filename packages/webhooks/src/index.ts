@@ -39,15 +39,14 @@ export interface WebhookDeliveryHeaders extends WebhookSignatureHeaders {
 
 export interface HeaderOptions {
 	secret: string;
-	/** Webhook delivery id (prefixed `whd_…`). Used as the signed message id and
-	 * emitted as the `webhook-id` header. */
+	/** Delivery id (whd_…), signed as the message id and sent as the webhook-id header. */
 	deliveryId: string;
 	body: string;
 	eventType: string;
 	apiVersion: string;
 	trigger: WebHookTrigger;
 	attempt: number;
-	/** Webhook endpoint id (prefixed `we_…`). Emitted as `senly-endpoint-id`. */
+	/** Endpoint id (we_…), sent as the senly-endpoint-id header. */
 	endpointId: string;
 }
 
