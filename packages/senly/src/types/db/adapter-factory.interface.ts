@@ -49,6 +49,21 @@ const normalizeWhere = (where: Where[]): RequiredWhere[] => {
 	});
 };
 
+// Postgres reports SUM over integers as int8/numeric and mysql as DECIMAL, both
+// as strings; a sum past 2^53 cannot be a JS number without rounding, so it
+// fails instead of reporting a wrong total.
+const sumToNumber = (sum: number | string | bigint | null): number => {
+	if (sum === null) return 0;
+	const value = Number(sum);
+	if (
+		!Number.isFinite(value) ||
+		(Number.isInteger(value) && !Number.isSafeInteger(value))
+	) {
+		throw new SenlyError(`Sum ${String(sum)} cannot be represented exactly`);
+	}
+	return value;
+};
+
 export const createAdapterFactory =
 	({
 		adapter: createAdapter,
@@ -134,6 +149,16 @@ export const createAdapterFactory =
 					where: where ? normalizeWhere(where) : undefined,
 					groupBy,
 				});
+			},
+
+			sumBy: async ({ model, where, groupBy, field }) => {
+				const groups = await adapterInstance.sumBy({
+					model,
+					where: where ? normalizeWhere(where) : undefined,
+					groupBy,
+					field,
+				});
+				return groups.map(({ key, sum }) => ({ key, sum: sumToNumber(sum) }));
 			},
 		};
 
