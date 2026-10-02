@@ -12,17 +12,7 @@ export { isSenlyPluginError, SenlyPluginError } from "./errors";
 export type { ResolvedSenlyPlugin } from "./link";
 export { dispatchPluginLifecycleHook } from "./run";
 
-/**
- * Plugin resolution runs as four explicit phases:
- *
- *   1. collect  — manifests → pure plugin graph (no plugin code runs)
- *   2. validate — whole-graph diagnostics, all reported at once
- *   3. link     — build contexts, evaluate contribution factories,
- *                 collision-check endpoints, fill registries, start jobs
- *   4. run      — execute each plugin's `init` in declared order
- *
- * Any failure in any phase aborts startup.
- */
+/** Resolves plugins in four phases (collect, validate, link, run); a failure in any phase aborts startup. */
 export const resolveSenlyPlugins = async <
 	Options extends SenlyOptions = SenlyOptions,
 >(
@@ -42,9 +32,7 @@ export const resolveSenlyPlugins = async <
 	);
 	validatePluginGraph(graph, coreTableNames);
 
-	// Event declarations gain runtime authority before link so that
-	// `internalAdapter.createEvent` accepts plugin event types during
-	// linking and initialization.
+	// Register declared events before link so `createEvent` accepts plugin event types during link and init.
 	const declaredPluginEvents: PaymentContext<Options>["pluginEvents"] = {};
 	for (const node of graph.nodes) {
 		declaredPluginEvents[node.plugin.id] = node.events;

@@ -2,8 +2,6 @@ import { createLogContext } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import CircuitBreaker from "opossum";
 
-/** Circuit breakers wrapping provider calls, e.g. `breakers.darajaFn.fire(stkPushFn)`. */
-
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
 		name: "provider:daraja",
@@ -11,8 +9,8 @@ export const createProviderCircuitBreakers = () => {
 		errorThresholdPercentage: 50,
 		resetTimeout: 30_000,
 		rollingCountTimeout: 60_000,
-		rollingCountBuckets: 6, // 10s per bucket
-		volumeThreshold: 5, // Min 5 requests before tripping
+		rollingCountBuckets: 6,
+		volumeThreshold: 5,
 	});
 
 	for (const breaker of [darajaFn]) {

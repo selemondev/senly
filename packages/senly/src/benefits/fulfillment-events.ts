@@ -6,8 +6,7 @@ import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import type { BenefitFulfillmentResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 
-// Structural so it accepts both a full PaymentContext and a plugin context, which
-// carry the same identity fields.
+// A plain interface so both a PaymentContext and a plugin context fit.
 export interface FulfillmentEventContext {
 	internalAdapter: InternalAdapter;
 	runtimeEvents: SenlyRuntimeEvents;
@@ -23,9 +22,7 @@ const EVENT_TYPE_BY_KIND = {
 	failed: EventsEnum.BENEFIT_FULFILLMENT_FAILED,
 } as const;
 
-// Persist a durable, webhook-eligible event row AND publish it on the runtime bus.
-// Best-effort at the call site: emitting must never undo the CAS that recorded
-// the delivery outcome.
+// Callers treat this as best effort: emitting must never undo the CAS that recorded the outcome.
 export const emitBenefitFulfillmentEvent = async (
 	ctx: FulfillmentEventContext,
 	fulfillment: BenefitFulfillmentResponse,
@@ -35,8 +32,7 @@ export const emitBenefitFulfillmentEvent = async (
 	const type = EVENT_TYPE_BY_KIND[kind];
 	const data = { benefit_fulfillment: fulfillment, ...extra };
 
-	// Key on `updated_at` so distinct transitions (e.g. after revoke+regrant) each
-	// emit while a duplicate emit of the same transition is deduped.
+	// Keyed on `updated_at` so each transition emits once, even after revoke and regrant.
 	const transitionMarker = fulfillment.updated_at ?? fulfillment.created_at;
 	await ctx.internalAdapter.createEvent({
 		type,

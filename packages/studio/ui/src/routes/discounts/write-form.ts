@@ -23,12 +23,7 @@ import {
 import type { MetadataRow } from "../customers/write-form";
 import { toMinorUnits } from "../prices/price-form";
 
-/**
- * The whole of the create form. Amounts are major units and counts are text,
- * because both are typed; dates are what a `datetime-local` input holds, a
- * wall-clock time in the reader's zone. The targets are ids alone: the
- * pickers own the names they show.
- */
+/** Amounts and counts are typed text; dates are `datetime-local` wall-clock values in the reader's zone. */
 export type DiscountFormValues = {
 	code: string;
 	name: string;
@@ -55,10 +50,7 @@ export type DiscountFormValues = {
 	metadata: MetadataRow[];
 };
 
-/**
- * A function rather than a constant, so no caller can share its arrays. Every
- * "applies to all" starts on, so an unscoped discount submits without targets.
- */
+/** A function so no caller shares its arrays; "applies to all" starts on, so an unscoped discount needs no targets. */
 export const emptyDiscountForm = (): DiscountFormValues => ({
 	code: "",
 	name: "",
@@ -83,11 +75,7 @@ export const emptyDiscountForm = (): DiscountFormValues => ({
 	metadata: [],
 });
 
-/**
- * The edit form holds only what `discountUpdateRequestSchema` accepts: code,
- * value, duration and targets are fixed once a code can be redeemed, so the
- * edit sheet shows them read-only and never measures them for a change.
- */
+/** Code, value, duration and targets are fixed once a code can be redeemed, so the edit form omits them. */
 export type DiscountEditValues = {
 	name: string;
 	description: string;
@@ -150,13 +138,9 @@ const MONTHS = "Enter a whole number of months, 1 or more";
 const DATE_FORMAT = "Enter a date and time";
 const WINDOW_ORDER = "Choose an expiry after the start";
 
-/** The SDK's cap on a code; the schema's own message names the parser. */
+/** The SDK's cap on a code, checked here because the schema's own message names the parser. */
 const CODE_MAX = 50;
 
-/**
- * Each "applies to all" beside the list it switches off, and the sentence a
- * scoped list with nothing in it earns.
- */
 const TARGETS = [
 	{
 		all: "appliesToAllProducts",
@@ -184,7 +168,7 @@ const TARGETS = [
 const WHOLE = /^\d+$/u;
 const GROUPED_WHOLE = /^\d{1,3}(?:,\d{3})+$/u;
 
-/** A count as the reader types it, commas allowed; `null` is not a count. */
+/** Commas allowed; null when the text is not a whole number. */
 const wholeFrom = (text: string): number | null => {
 	if (!WHOLE.test(text) && !GROUPED_WHOLE.test(text)) return null;
 	const number = Number(text.replaceAll(",", ""));
@@ -196,11 +180,7 @@ type Parsed<T> =
 	| { state: "invalid"; message: string }
 	| { state: "ok"; value: T };
 
-/**
- * Money in major units, told apart by what went wrong: a minus sign is no
- * formatting mistake, and "at most two decimals" is no instruction to
- * someone who typed `-5`.
- */
+/** A minus sign gets its own message, since "at most two decimals" means nothing to someone who typed `-5`. */
 const moneyFrom = (text: string, negative: string): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
@@ -245,12 +225,7 @@ const sameCalendarDay = (text: string, ms: number): boolean => {
 	);
 };
 
-/**
- * A `datetime-local` value as epoch milliseconds, or null. A date-time with
- * no offset parses as local time, which is what the reader chose. The shape
- * is checked first because `Date.parse` accepts far more than the input
- * produces, and a round trip catches a day the calendar does not have.
- */
+/** An offset-less date-time parses as local time; the shape check and round trip reject what `Date.parse` over-accepts. */
 export const localDateTimeMs = (text: string): number | null => {
 	const ms = LOCAL_DATE_TIME.test(text) ? Date.parse(text) : Number.NaN;
 	return Number.isNaN(ms) || !sameCalendarDay(text, ms) ? null : ms;
@@ -274,15 +249,10 @@ const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 	return money;
 };
 
-/**
- * A body as the form assembles it: only the SDK's keys, but any value, since
- * the schema is what decides whether a value is one it takes. The SDK types
- * `type` and `duration` as its own enums, which the lane's literals are not.
- */
+/** Any value per SDK key: the schema decides validity, and the SDK's enum types differ from the lane's literals. */
 type CreateBody = { [Key in keyof DiscountCreateInputDraft]?: unknown };
 type UpdateBody = { [Key in keyof DiscountUpdateInput]?: unknown };
 
-/** Everything the form asks "is anything in here" of. */
 type Bag =
 	| DiscountFormErrors
 	| CreateBody
@@ -292,12 +262,7 @@ type Bag =
 
 const hasKeys = (bag: Bag): boolean => Object.keys(bag).length > 0;
 
-/**
- * Validity is the SDK schema's where the schema can say which field is wrong;
- * its three refinements (percentage range, repeating months, window order)
- * report against the body as a whole, so the form checks those itself and
- * puts each message on the box that causes it.
- */
+/** The schema's refinements report against the whole body, so the form checks those itself and maps the rest per field. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	errors: DiscountFormErrors,
@@ -316,8 +281,7 @@ const issueErrors = (
 			case "metadata":
 				errors.metadata ??= issue.message;
 				break;
-			// Every other path is a number or id the form already vetted, and a
-			// message shown against the wrong box is worse than none.
+			// Other paths are numbers or ids the form already vetted; a message on the wrong box is worse than none.
 			default:
 				break;
 		}
@@ -325,13 +289,7 @@ const issueErrors = (
 	return errors;
 };
 
-/**
- * The body is built key by key so an omitted field is absent, not present as
- * `undefined`. Months go only with a repeating duration and ids only with a
- * scoped list. The months box keeps what was typed while hidden, so switching
- * back restores it, but a hidden box is never sent; target picks are dropped
- * when "All …" is ticked, so they are never sent either.
- */
+/** Builds the body key by key so omitted fields are absent; hidden months and target picks are never sent. */
 export const validateDiscountCreate = (
 	values: DiscountFormValues,
 ): DiscountCreateVerdict => {
@@ -417,12 +375,7 @@ export const validateDiscountCreate = (
 		: { state: "invalid", errors: issueErrors(parsed.error.issues, errors) };
 };
 
-/**
- * What the reader changed, measured against `shown` — the values on screen
- * when the sheet opened — so a refetch under an open sheet cannot turn an
- * external change into a reversion. Metadata is sent whole or not at all,
- * because the column is assigned rather than merged.
- */
+/** Diffs against `shown`, so a refetch under the sheet never becomes a revert; metadata is sent whole or not at all. */
 export const discountUpdatePatch = (
 	shown: DiscountEditValues,
 	values: DiscountEditValues,
@@ -430,8 +383,7 @@ export const discountUpdatePatch = (
 	const errors: DiscountFormErrors = {};
 	const patch: UpdateBody = {};
 
-	// `name` is not nullable in the update schema, so a cleared box is sent
-	// as "" — the one way the API offers to empty it. `description` is.
+	// The update schema makes `name` non-nullable, so "" is how it is cleared; `description` takes null.
 	const name = values.name.trim();
 	if (name !== shown.name.trim()) patch.name = name;
 	const description = values.description.trim();
@@ -452,11 +404,7 @@ export const discountUpdatePatch = (
 		: { state: "invalid", errors: issueErrors(parsed.error.issues, errors) };
 };
 
-/**
- * Everything a create could send, as comparable text: trimmed, untouched
- * metadata rows ignored, and hidden boxes (months off a repeat, picks under
- * "applies to all") left out, since they are never sent either.
- */
+/** Leaves out hidden boxes and untouched metadata rows, since those are never sent. */
 const createTrace = (values: DiscountFormValues): string =>
 	JSON.stringify([
 		values.code.trim(),
@@ -479,7 +427,6 @@ const createTrace = (values: DiscountFormValues): string =>
 
 const EMPTY_TRACE = createTrace(emptyDiscountForm());
 
-/** Whether closing the sheet would throw work away. */
 export const createFormDirty = (values: DiscountFormValues): boolean =>
 	createTrace(values) !== EMPTY_TRACE;
 
@@ -496,13 +443,9 @@ export const editFormDirty = (
 	values: DiscountEditValues,
 ): boolean => editTrace(values) !== editTrace(shown);
 
-/**
- * The SDK's discount carries no currency: its amounts are KES minor units,
- * KES being the one currency it accepts.
- */
+/** The SDK's discount has no currency field; amounts are KES minor units, the only currency it accepts. */
 export const DISCOUNT_CURRENCY = "KES";
 
-/** "20%", or a fixed amount formatted in its currency. */
 export const discountValueLabel = (
 	discount: Pick<DiscountSummary, "type" | "value">,
 ): string =>
@@ -510,22 +453,17 @@ export const discountValueLabel = (
 		? `${discount.value}%`
 		: formatMoney(discount.value, DISCOUNT_CURRENCY);
 
-/** "Once", "Forever", "3 months". */
 export const durationLabel = (
 	discount: Pick<DiscountSummary, "duration" | "durationInMonths">,
 ): string => {
 	if (discount.duration === "ONCE") return "Once";
 	if (discount.duration === "FOREVER") return "Forever";
 	const months = discount.durationInMonths;
-	// The SDK refuses a repeat without months; a row stored some other way
-	// still says what it is rather than inventing a count.
+	// The SDK rejects a repeat without months, but a row stored another way still gets a label.
 	if (months === null) return "Repeating";
 	return months === 1 ? "1 month" : `${months} months`;
 };
 
-/**
- * What the delete dialog makes the reader type: the code is what customers
- * enter and what the reader recognises, and every discount has one.
- */
+/** The code is what customers enter and the reader recognises, and every discount has one. */
 export const deleteConfirmationTarget = (discount: DiscountSummary): string =>
 	discount.code;

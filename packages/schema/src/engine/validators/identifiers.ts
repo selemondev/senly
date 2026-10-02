@@ -21,14 +21,7 @@ const reserved = new Set([
 	"user",
 ]);
 
-/**
- * The strictest identifier length across the dialects we generate for.
- *
- * Postgres truncates at 63 bytes SILENTLY — the object is created under a name
- * nobody wrote, behind drizzle-kit's back. MySQL's limit is 64 and it ERRORS
- * (1059). 63 is therefore the only length that is safe everywhere, and the one
- * a name must be checked against before it reaches either.
- */
+/** 63 is safe on both targets: PostgreSQL silently truncates past it and MySQL errors past 64. */
 export const IDENTIFIER_MAX_LENGTH = 63;
 
 export const truncateIdentifier = (value: string): string =>
@@ -57,9 +50,7 @@ export const quoteIdentifier = (dialect: Dialect, value: string): string => {
 	return `${quote}${truncateIdentifier(value)}${quote}`;
 };
 
-// STRUCTURAL: names reach here off objects that only claim to be IR — the
-// compiler's `toTableIR` checks a table's own name and nothing below it — so
-// `string` is the claim this call exists to check.
+// STRUCTURAL: names come off objects that only claim to be IR, so `string` is the claim this checks.
 export const validateIdentifier = (
 	issues: SchemaIssue[],
 	value: unknown,

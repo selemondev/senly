@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { openApiDocumentSchema } from "../src/lib/connector.ts";
 
-/**
- * The parsed document is forwarded whole to the renderer, which resolves
- * `$ref` pointers by looking them up in that same object. So validation that
- * drops a branch produces a document that is valid and unrenderable — which
- * is what happened: a strict object deleted `components`, every request-body
- * ref dangled, and the throw unmounted the page.
- */
+// The renderer resolves `$ref`s inside this same object, so dropping `components` leaves them dangling.
 const document = {
 	openapi: "3.1.0",
 	info: {

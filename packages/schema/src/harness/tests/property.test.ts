@@ -1,22 +1,5 @@
-/**
- * Randomized search over the invariant checker and the metamorphic relations.
- *
- * This is the part that catches unknown-unknowns: the invariants are stated
- * once and then attacked with generated input, rather than being demonstrated
- * on inputs chosen to demonstrate them.
- *
- * Failure policy:
- *
- *  - an `enforced` violation FAILS. The library claims to reject it and did not.
- *  - an `open` violation must map to a `KNOWN_FINDINGS` entry. One that does not
- *    FAILS because it is an untracked known defect.
- *  - a `divergence` violation is counted and printed. It is a property of the
- *    generated schema, not of the library.
- *  - a relation failure FAILS. Unconditionally.
- *
- * `SENLY_SCHEMA_SEED=<decimal>` replays a chosen unsigned base seed.
- * `SENLY_SCHEMA_RUNS=<n>` sets the search width.
- */
+// `enforced` violations and relation failures fail; `open` ones need a `KNOWN_FINDINGS` entry; `divergence` is only counted.
+// `SENLY_SCHEMA_SEED=<decimal>` replays a base seed; `SENLY_SCHEMA_RUNS=<n>` sets the search width.
 import { describe, expect, it } from "vitest";
 
 import { SchemaError } from "@/engine/errors/schema-error";
@@ -86,8 +69,7 @@ const search = (config: GenConfig, runs: number): RunSummary => {
 		const result = tryMaterialize(spec);
 		if (!result.ok) {
 			summary.rejected += 1;
-			// Record raw errors instead of swallowing them; callers rely on every
-			// rejection arriving through `SchemaError`.
+			// Callers rely on every rejection arriving through `SchemaError`, so raw errors are recorded.
 			if (!(result.error instanceof SchemaError)) {
 				summary.rawThrows.push({
 					seed,
@@ -131,8 +113,7 @@ const search = (config: GenConfig, runs: number): RunSummary => {
 				(summary.unattackable.get(entry.reason) ?? 0) + 1,
 			);
 		}
-		// Rendering must never throw: an unrenderable sequence is an untestable
-		// invariant, which is the failure this whole harness exists to prevent.
+		// An unrenderable sequence is an untestable invariant, so rendering must never throw.
 		for (const sequence of plan.sequences) {
 			for (const dialect of ["postgres", "mysql"] as const) {
 				for (const statement of [...sequence.setup, sequence.attack]) {
@@ -175,9 +156,7 @@ describe.each([
 	it("reports what it explored", () => {
 		report(label, summary);
 		expect(summary.compiled).toBeGreaterThan(0);
-		// Random generation excludes refused shapes, which belong in malformed
-		// cases. Any rejection here silently reduces the search space; teach the
-		// generator to avoid the shape instead of weakening this assertion.
+		// Any rejection here shrinks the search space; teach the generator to avoid the shape instead of weakening this.
 		expect(
 			summary.rejected,
 			"generator produced refused schemas — teach arbitrary.ts to avoid the shape and add it to malformed.ts",

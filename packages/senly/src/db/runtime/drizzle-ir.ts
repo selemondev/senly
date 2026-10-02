@@ -1,5 +1,4 @@
-// The Drizzle compile target of the Portable Schema. Derived by `toDrizzleIR()`,
-// never authored; the canonical Schema IR stays the single source of truth.
+// Derived by `toDrizzleIR()`, never authored; the canonical Schema IR is the source of truth.
 
 import type {
 	ColumnIR as CanonicalColumnIR,
@@ -15,7 +14,7 @@ import {
 	toSchemaIR,
 } from "@senly/schema/engine";
 
-// IR Version — bump when the IR shape changes in a breaking way
+// Bump when the IR shape changes in a breaking way.
 export const IR_VERSION = 2;
 
 export type ColumnType =
@@ -88,11 +87,7 @@ export interface IndexIR {
 	readonly name: string;
 	readonly columns: readonly string[];
 	readonly unique: boolean;
-	/**
-	 * Dialect-rendered partial-index predicate (PostgreSQL `WHERE`). MySQL DDL
-	 * lowers predicate uniques differently (generated predicate column); at
-	 * runtime the predicate carries no query-composition behavior.
-	 */
+	/** Dialect-rendered partial-index predicate (PostgreSQL `WHERE`); it has no effect on runtime queries. */
 	readonly where: string | null;
 }
 
@@ -322,11 +317,7 @@ const toDrizzleTable = (dialect: Dialect, table: CanonicalTableIR): TableIR => {
 	};
 };
 
-/**
- * Lower a Portable Schema (DSL input or canonical Schema IR) to the Drizzle
- * compile target. Check constraints and partial-index predicates are rendered
- * to SQL against the given dialect, so the result is dialect-specific.
- */
+/** Lowers a Portable Schema to the Drizzle target; checks and predicates render as SQL, so the result is dialect-specific. */
 export const toDrizzleIR = (
 	schema: SchemaInput,
 	options: ToDrizzleIROptions,

@@ -16,7 +16,6 @@
 	opacity: 0;
 }
 
-/* Modal surface: shadow-modal is the only edge; radius on inner corners only. */
 :where(.senly-sheet) {
 	position: fixed;
 	z-index: 51;

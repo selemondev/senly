@@ -9,27 +9,18 @@ import {
 import type { SubscriptionListQuery } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/**
- * The subscriptions list keeps its whole state in the URL, so a shared link
- * or a reload reproduces the exact page. Every field self-heals with
- * `.catch(...)`, so a hand-edited URL degrades to the first unfiltered page;
- * the paging model is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const subscriptionsSearchSchema = z
 	.object({
 		limit: pageSizeField,
 		...cursorSearchFields,
-		// The lane refuses a cursor that is not a subscription id, so a
-		// hand-edited one heals to the first page instead of an invalid_query.
+		// The lane rejects a cursor that is not a subscription id, so a bad one falls back to the first page.
 		starting_after: subscriptionIdSchema.optional().catch(undefined),
 		ending_before: subscriptionIdSchema.optional().catch(undefined),
 		status: subscriptionStatusSchema.optional().catch(undefined),
-		/** One customer's subscriptions, held to the lane's id shape. */
 		customer: customerIdSchema.optional().catch(undefined),
 	})
-	// The lane refuses both cursors at once, and the pager reads a page with
-	// `ending_before` as a backward read. A hand-edited URL carrying both
-	// heals to the older page, so the pager and the query agree.
+	// The lane rejects both cursors together, so a URL carrying both keeps only `starting_after`.
 	.transform((search) =>
 		search.starting_after === undefined
 			? search
@@ -38,7 +29,6 @@ export const subscriptionsSearchSchema = z
 
 export type SubscriptionsSearch = z.infer<typeof subscriptionsSearchSchema>;
 
-/** The search a subscriptions link starts from: first page, no filter. */
 export const initialSubscriptionsSearch: SubscriptionsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };

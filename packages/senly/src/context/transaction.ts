@@ -15,11 +15,7 @@ const ensureAsyncStorage = async () => {
 		.adapterAsyncStorage as AsyncLocalStorage<HookContext>;
 };
 
-/**
- * This is for internal use only. Most users should use `getCurrentAdapter` instead.
- *
- * It is exposed for advanced use cases where you need direct access to the AsyncLocalStorage instance.
- */
+/** Internal; prefer `getCurrentAdapter`. */
 export const getCurrentDBAdapterAsyncLocalStorage = () => ensureAsyncStorage();
 
 export const getCurrentAdapter = async (
@@ -90,7 +86,6 @@ export const runWithTransaction = async <R>(
 				return fn();
 			}
 
-			// Outermost call — open a new transaction
 			const pendingHooks: Array<() => Promise<void>> = [];
 			let result: Awaited<R>;
 			let error: unknown;
@@ -124,10 +119,7 @@ export const runWithTransaction = async <R>(
 		});
 };
 
-/**
- * Queue a hook to be executed after the current transaction commits.
- * If not in a transaction, the hook will execute immediately.
- */
+/** Runs the hook after the current transaction commits, or immediately outside one. */
 export const queueAfterTransactionHook = async (
 	hook: () => Promise<void>,
 ): Promise<void> => {

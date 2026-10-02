@@ -1,9 +1,4 @@
-/**
- * Studio's subscription detail reads each subscription's items and seats, and
- * its cancel/keep/pause flows run the SDK against them, so the fixture must
- * seed rows the SDK would accept. Runs the real seed script against a
- * throwaway database.
- */
+// The cancel, keep and pause flows run the SDK against these rows, so the fixture must seed rows it accepts.
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

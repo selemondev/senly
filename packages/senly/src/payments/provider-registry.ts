@@ -7,50 +7,35 @@ import type {
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
-/**
- * Operations a payment provider may implement. Routing is capability-driven: the
- * engine asks who can do something instead of branching on a provider name.
- */
+/** Routing is capability-driven, so the engine never branches on a provider name. */
 export enum ProviderCapability {
-	/** Initiate a customer-facing payment prompt (e.g. M-Pesa STK push). */
+	/** A customer-facing prompt such as an M-Pesa STK push. */
 	INITIATE_PUSH = "INITIATE_PUSH",
-	/** Accept customer-initiated (C2B/Paybill) payments. */
+	/** Customer-initiated C2B/Paybill payments. */
 	COLLECT_C2B = "COLLECT_C2B",
-	/** Query the authoritative state of a transaction from the provider. */
 	QUERY_STATUS = "QUERY_STATUS",
-	/** Reverse/refund a completed transaction. */
 	REVERSE = "REVERSE",
-	/** Batch-pull historical transactions for reconciliation. */
 	PULL_TRANSACTIONS = "PULL_TRANSACTIONS",
-	/** Register the provider's validation/confirmation callback URLs. */
 	REGISTER_CALLBACKS = "REGISTER_CALLBACKS",
 }
 
-/** Ambient dependencies a provider needs to initiate work. */
 export interface ProviderInitiationContext {
 	queues: InternalQueues;
 }
 
-/** A request to query the authoritative state of a provider transaction. */
 export interface ProviderStatusQuery {
-	/** The provider-side reference recorded on the intent/transaction. */
 	providerTransactionId: string;
 }
 
-/** A request to reverse (refund) a previously completed provider transaction. */
 export interface ProviderReversalRequest {
-	/** The provider-side transaction id of the original completed payment. */
 	providerTransactionId: string;
-	/** Amount to reverse, in the smallest currency unit. */
+	/** Minor units. */
 	amount: number;
 	remarks?: string;
 	occasion?: string;
 }
 
-/**
- * Synchronous acknowledgement of a reversal; the outcome arrives at the result
- * callback, correlated via `originatorConversationId`/`conversationId`.
- */
+/** The outcome arrives at the result callback, matched by `originatorConversationId`/`conversationId`. */
 export interface NormalizedReversalAck {
 	accepted: boolean;
 	originatorConversationId: string | null;
@@ -58,12 +43,7 @@ export interface NormalizedReversalAck {
 	raw: unknown;
 }
 
-/**
- * A provider's authoritative transaction state, normalized across providers.
- * `status === null` means the provider could not yet determine a terminal
- * outcome (still processing / indeterminate) — callers must not transition on
- * it. `raw` preserves the provider payload for audit.
- */
+/** `status === null` means the outcome is not yet known, so callers must not transition on it. */
 export interface NormalizedTransactionState {
 	status: TransactionStatus | null;
 	providerReference: string | null;
@@ -71,56 +51,40 @@ export interface NormalizedTransactionState {
 	raw: unknown;
 }
 
-/** The provider contract: a normalized, capability-gated surface over a concrete provider. */
 export interface PaymentProvider {
-	/** Stable provider identifier, matching `payment_intents.payment_provider`. */
+	/** Matches `payment_intents.payment_provider`. */
 	readonly id: ProviderId;
-	/** The capabilities this provider advertises. */
 	capabilities(): readonly ProviderCapability[];
-	/** Whether this provider advertises a given capability. */
 	supports(capability: ProviderCapability): boolean;
-	/**
-	 * Initiate a provider payment for an intent. Implementations enqueue the work
-	 * onto the async spine; no synchronous provider I/O happens here.
-	 */
+	/** Only enqueues; no synchronous provider I/O happens here. */
 	initiate(
 		context: ProviderInitiationContext,
 		intent: PaymentIntentResponse,
 	): Promise<void>;
-	/**
-	 * Query the authoritative transaction state, for lost-callback recovery and
-	 * reconciliation. Present only on providers advertising `QUERY_STATUS`.
-	 */
+	/** Present only with `QUERY_STATUS`; used for lost-callback recovery and reconciliation. */
 	queryStatus?(query: ProviderStatusQuery): Promise<NormalizedTransactionState>;
-	/**
-	 * Reverse (refund) a completed provider transaction. Present only on providers
-	 * advertising `REVERSE`. The call synchronously acknowledges acceptance; the
-	 * terminal outcome arrives asynchronously via the provider result callback.
-	 */
+	/** Present only with `REVERSE`; the terminal outcome arrives later via the result callback. */
 	reverse?(request: ProviderReversalRequest): Promise<NormalizedReversalAck>;
 }
 
-/** Routes payment work to a registered provider by id, gated on capability. */
 export class ProviderRegistry {
 	private readonly providers = new Map<ProviderId, PaymentProvider>();
 
-	/** Register (or replace) a provider implementation. */
+	/** Replaces any provider with the same id. */
 	register(provider: PaymentProvider): this {
 		this.providers.set(provider.id, provider);
 		return this;
 	}
 
-	/** Whether a provider is registered. */
 	has(id: ProviderId): boolean {
 		return this.providers.has(id);
 	}
 
-	/** All registered providers. */
 	list(): readonly PaymentProvider[] {
 		return [...this.providers.values()];
 	}
 
-	/** Resolve a provider by id, or throw `PAYMENT_PROVIDER_NOT_SUPPORTED`. */
+	/** Throws `PAYMENT_PROVIDER_NOT_SUPPORTED` for an unknown id. */
 	resolve(id: ProviderId): PaymentProvider {
 		const provider = this.providers.get(id);
 		if (!provider) {
@@ -133,15 +97,11 @@ export class ProviderRegistry {
 		return provider;
 	}
 
-	/** The capabilities advertised by a registered provider. */
 	capabilities(id: ProviderId): readonly ProviderCapability[] {
 		return this.resolve(id).capabilities();
 	}
 
-	/**
-	 * Resolve a provider and assert it supports a capability, or throw
-	 * `PAYMENT_CAPABILITY_UNSUPPORTED`. Returns the provider for chaining.
-	 */
+	/** Throws `PAYMENT_CAPABILITY_UNSUPPORTED` when the provider lacks the capability. */
 	assertSupports(
 		id: ProviderId,
 		capability: ProviderCapability,

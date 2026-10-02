@@ -15,14 +15,11 @@ const LicenseKeyStatusSchema = z.enum(["GRANTED", "REVOKED", "DISABLED"]);
 export const licenseKeyValidateSchema = z.object({
 	key: z.string().min(1).max(255),
 	activation_label: z.string().min(1).max(255).optional(),
-	// Amount to add to the key's consumed usage as part of this validation.
-	// 0 (default) validates without consuming usage.
+	// 0 validates without consuming usage.
 	increment_usage: z.number().int().min(0).default(0),
 });
 
-// Merchant management update. At least one field must be supplied. `null`
-// clears a nullable limit / expiry; positive integers set it (mirrors the DB
-// check constraints: limit_activations / limit_usage are null or > 0).
+// `null` clears a limit or expiry; limits mirror the DB checks (null or > 0).
 export const licenseKeyUpdateSchema = z
 	.object({
 		status: LicenseKeyStatusSchema.optional(),
@@ -87,8 +84,7 @@ export const licenseKeyListResponseSchema = z.object({
 	url: z.string(),
 });
 
-// The public validate response never leaks the full key. On success it echoes
-// the display key and activation; on failure it returns a structured code.
+// Never leaks the full key; failures return a structured code.
 export const licenseKeyValidateResponseSchema = z.object({
 	object: z.literal("license_key_validation"),
 	valid: z.boolean(),
@@ -116,7 +112,7 @@ export const licenseKeyValidateResponseSchema = z.object({
 	activation: licenseKeyActivationResponseSchema.nullable(),
 });
 
-// A key's activations (management). Excludes soft-deleted activations.
+// Excludes soft-deleted activations.
 export const licenseKeyActivationListResponseSchema = z.object({
 	object: z.literal("list"),
 	data: z.array(licenseKeyActivationResponseSchema),

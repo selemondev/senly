@@ -1,8 +1,4 @@
-/**
- * Compare the invariant registry with an independently maintained manifest.
- * Every other harness test consumes the registry, so a missing invariant would
- * otherwise remove its own detection.
- */
+// Every other harness test consumes the registry, so a missing invariant would remove its own detection.
 import { describe, expect, it } from "vitest";
 
 import { MANIFEST, RETIRED } from "@/harness/invariant-manifest";
@@ -63,8 +59,7 @@ describe("invariant registry vs frozen manifest", () => {
 	});
 
 	it("every KNOWN_FINDINGS key names a live invariant", () => {
-		// An orphaned finding entry silently permits nothing and can hide that no
-		// live invariant needs the tolerance.
+		// An orphaned finding entry permits nothing and can hide that no live invariant needs it.
 		const ids = registry.map((entry) => entry.id);
 		const orphans = Object.keys(KNOWN_FINDINGS).filter(
 			(id) => !ids.includes(id),

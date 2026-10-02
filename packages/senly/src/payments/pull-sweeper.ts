@@ -3,12 +3,7 @@ import type {
 	ParsedPullTransactions,
 } from "@/core/providers/daraja/types";
 
-/**
- * Inbound-C2B recovery: pages through the last 48h of pulled transactions and feeds
- * each through the idempotent capture path, so a discarded C2B confirmation still
- * settles; receipt/TransID dedup converges it with any later live callback. A
- * failing row is counted and skipped, never aborting the sweep.
- */
+// A discarded C2B confirmation still settles here; TransID dedup converges it with any later live callback.
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
 
 export interface PulledTransactionsSummary {
@@ -21,17 +16,11 @@ export interface PulledTransactionsSummary {
 }
 
 export interface SweepPulledTransactionsDeps {
-	/** Fetch one page of pulled transactions starting at `offset`. */
 	pullPage: (offset: number) => Promise<ParsedPullTransactions>;
-	/** Recover one pulled transaction through the idempotent capture path. */
 	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
-	/**
-	 * Expected maximum rows per page. When known, a shorter page ends the sweep
-	 * one fetch early; when omitted, the sweep relies solely on an empty page
-	 * (ResponseCode 1001) to terminate — correct for any provider page size.
-	 */
+	/** Lets a short page end the sweep early; without it only an empty page (ResponseCode 1001) ends it. */
 	pageSize?: number;
-	/** Safety bound on pages walked in one sweep (default 20). */
+	/** Safety bound on pages per sweep; defaults to 20. */
 	maxPages?: number;
 	logger?: {
 		warn: (message: string, fields?: Record<string, unknown>) => void;
@@ -87,9 +76,7 @@ export const sweepPulledTransactions = async (
 			}
 		}
 
-		// Key off the RAW row count, not parsed survivors: a full page with one dropped
-		// row would look short and skip the remaining pages. The offset advances by the
-		// raw count for the same reason.
+		// Use the raw row count: a full page with one dropped row would otherwise look short and end the sweep.
 		if (deps.pageSize != null && result.total_returned < deps.pageSize) {
 			break;
 		}

@@ -39,15 +39,11 @@ type RevokeScopeInput = {
 	subscriptionId: string;
 };
 
-// The shared detector is driver-agnostic; index-name matching alone would miss
-// MySQL, whose duplicate-entry message omits the index name.
+// MySQL's duplicate-entry message omits the index name, so match with the driver-agnostic detector.
 const isUniqueViolation = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
-// Runs the per-benefit-type side effect that materializes a granted benefit.
-// MUST be called only by the transaction that won the PENDING -> GRANTED CAS,
-// and inside that same transaction, so the effect commits atomically with the
-// status flip (or rolls back together on failure).
+// Call only from the transaction that won the PENDING -> GRANTED CAS, so the effect commits with the flip.
 const runGrantAction = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
@@ -74,8 +70,7 @@ const runGrantAction = async (
 					404,
 				);
 			}
-			// Credits are meter units, not KES, so no ledger posting; the balance lives in
-			// the append-only customer_meter_credits table.
+			// Credits are meter units, not KES, so there is no ledger posting.
 			await ctx.internalAdapter.insertCustomerMeterCredit({
 				customer_id: grant.customer_id,
 				meter_id: meter.id,
@@ -105,16 +100,13 @@ const runGrantAction = async (
 			});
 			return;
 		}
-		// CUSTOM and FEATURE_FLAG have no materialization: consumers react to the
-		// grant lifecycle (events/hooks) or read the flag from grant.properties.
+		// CUSTOM and FEATURE_FLAG have nothing to materialize; consumers read the grant lifecycle.
 		default:
 			return;
 	}
 };
 
-// Move an existing grant back to PENDING so it can be (re)executed. REVOKED
-// grants use REGRANT; FAILED grants use RETRY. Returns the PENDING grant, or
-// null if it could not be reset (lost race / unexpected status).
+// Returns null when the grant cannot be reset: already GRANTED, a lost race or an unexpected status.
 const resetGrantToPending = async (
 	ctx: GrantContext,
 	grant: BenefitGrantResponse,
@@ -139,13 +131,10 @@ const resetGrantToPending = async (
 		);
 	}
 
-	// GRANTED: nothing to do — already active.
 	return null;
 };
 
-// Find-or-create the scoped grant for (benefit, customer, subscription|null),
-// respecting the partial unique indexes. A REVOKED/FAILED grant is reset to
-// PENDING; a GRANTED one is returned as-is (caller skips it).
+// A GRANTED grant comes back as is and the caller skips it.
 const findOrCreatePendingGrant = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
@@ -172,7 +161,6 @@ const findOrCreatePendingGrant = async (
 			properties: (benefit.properties ?? {}) as Record<string, unknown>,
 		});
 	} catch (error) {
-		// Concurrent create hit the scoped unique index — re-read and reset.
 		if (isUniqueViolation(error)) {
 			const raced = await ctx.internalAdapter.findBenefitGrantByScope(
 				benefit.id,
@@ -210,8 +198,7 @@ const fireBenefitGrantedHook = async (
 	});
 };
 
-// Enqueue ONE "benefits ready" magic-link email, only when a grant newly became
-// GRANTED this run. Best-effort: email delivery must never fail the grant itself.
+// Best effort: email delivery must never fail the grant.
 const enqueueBenefitsReadyEmail = async (
 	ctx: GrantContext,
 	customerId: string,
@@ -233,9 +220,7 @@ const enqueueBenefitsReadyEmail = async (
 	});
 };
 
-// Grant every benefit attached to the purchased products. Idempotent via the
-// scoped uniques and the PENDING -> GRANTED CAS; each grant runs in its own
-// transaction so one failing benefit does not roll back the others.
+// Each grant runs in its own transaction so one failing benefit does not roll back the others.
 export const grantBenefitsForPurchase = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
@@ -277,7 +262,6 @@ export const grantBenefitsForPurchase = async (
 									error: null,
 								},
 							);
-						// Lost the CAS (another run already granted) — no-op, no effect.
 						if (!granted) return null;
 						await runGrantAction(ctx, benefit, granted);
 						return granted;
@@ -305,8 +289,7 @@ export const grantBenefitsForPurchase = async (
 				await fireBenefitGrantedHook(ctx, benefit, result);
 			}
 		} catch (error) {
-			// The action (or CAS) failed; the transaction rolled back so the grant is
-			// still PENDING. Record the failure so it can be retried later.
+			// The transaction rolled back, so the grant is still PENDING; mark it FAILED for a later retry.
 			const message = error instanceof Error ? error.message : String(error);
 			const failed =
 				await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
@@ -361,9 +344,7 @@ export const retryBenefitsForPayment = async (
 	});
 };
 
-// Revoke every GRANTED grant for a (customer, subscription) scope. Credits are
-// NOT clawed back — customer_meter_credits is append-only by design. License
-// keys are CAS-revoked. Each revoke runs in its own transaction.
+// Credits are not clawed back because customer_meter_credits is append-only; each revoke has its own transaction.
 export const revokeBenefitsForScope = async (
 	ctx: GrantContext,
 	input: RevokeScopeInput,
@@ -392,7 +373,6 @@ export const revokeBenefitsForScope = async (
 								},
 							);
 						if (!revoked) return null;
-						// License keys are the only per-type revoke action; credits stay.
 						const keys = await ctx.internalAdapter.findLicenseKeysByGrant(
 							revoked.id,
 						);
@@ -428,7 +408,7 @@ export const revokeBenefitsForScope = async (
 					type: EventsEnum.BENEFIT_GRANT_REVOKED,
 					data: { benefit_grant: result },
 				});
-				// Revoke hooks key their reversal off benefitType, so pass the real type.
+				// Revoke hooks key their reversal off benefitType.
 				const benefit = await ctx.internalAdapter.findBenefitById(
 					result.benefit_id,
 				);

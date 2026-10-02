@@ -20,15 +20,13 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
-// Intents that have not reached the provider, so cancelling them withdraws nothing
-// the customer can still pay.
+// Not yet at the provider, so cancelling withdraws nothing the customer can still pay.
 const CANCELABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 ];
 
-// An STK push is on the customer's phone; a success arriving after a cancel is
-// ignored by the callback, so the customer would be charged with nothing recorded.
+// The STK push is on the phone, and the callback ignores a success after cancel, so the charge would go unrecorded.
 const IN_FLIGHT_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
@@ -65,14 +63,7 @@ export interface VoidedInvoice {
 	paymentIntents: CanceledInvoicePaymentIntent[];
 }
 
-/**
- * Voids a DRAFT or OPEN invoice and cancels its REQUIRES_CONFIRMATION and FAILED
- * payment intents, writing the event and audit rows the void and cancel routes
- * write. Call it inside the caller's transaction; returns null when the invoice
- * was no longer voidable. Throws ApiError 409 PAYMENT_IN_PROGRESS, before voiding,
- * when an intent is PROCESSING or REQUIRES_ACTION; the caller must let its
- * transaction roll back.
- */
+/** Call inside the caller's transaction; returns null when no longer voidable, and throws 409 for in-flight intents. */
 export const voidInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
@@ -184,7 +175,6 @@ export const voidInvoiceInTransaction = async (
 const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
 const INVOICE_PAGE = 100;
 
-/** Voids every DRAFT and OPEN invoice of a subscription inside the caller's transaction. */
 export const voidSubscriptionInvoicesInTransaction = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string,
@@ -218,7 +208,7 @@ export const voidSubscriptionInvoicesInTransaction = async (
 	return voided;
 };
 
-/** After commit: webhooks and runtime events for each voided invoice and canceled intent. */
+/** Run after commit. */
 export const runVoidedInvoiceEffects = async (
 	context: PaymentContext & { requestId?: string },
 	voided: VoidedInvoice,

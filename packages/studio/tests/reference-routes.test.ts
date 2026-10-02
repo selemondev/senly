@@ -1,13 +1,4 @@
-/**
- * The connector's reference surface: the two guarded api routes, and the
- * unguarded hosting of the reference SPA's bundle.
- *
- * The api routes are checked against the REAL lane wherever the real lane can
- * answer without a booted context — version listing and version validation
- * both can, and a context that never boots is itself a behaviour worth
- * pinning. A stub lane covers the one case the real one cannot reach here: a
- * generated document crossing the wire.
- */
+// The api routes use the real lane where it can answer without a booted context; a stub covers a generated document crossing the wire.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,8 +95,7 @@ const laneBody = async (
 const buildBundle = (): string => {
 	const parent = mkdtempSync(join(tmpdir(), "senly-reference-"));
 	temporaryRoots.push(parent);
-	// The traversal target: a real file one level above the bundle root, so a
-	// passing escape would be observable rather than a 404 either way.
+	// A real file above the bundle root, so a successful escape would be visible rather than a 404 either way.
 	writeFileSync(join(parent, "secret.txt"), "secret");
 
 	const root = join(parent, "dist");
@@ -116,8 +106,7 @@ const buildBundle = (): string => {
 };
 
 describe("studio reference api routes", () => {
-	// The real lane, handed a context that never boots: version listing and
-	// validation still answer, generation degrades.
+	// A context that never boots: listing and validation still answer, and generation degrades.
 	const realLane = createReferenceLane({
 		ctxPromise: Promise.reject(new Error("context never booted")),
 		options: { pinnedVersion: "2026-08-27" },
@@ -169,8 +158,7 @@ describe("studio reference api routes", () => {
 		// SAFETY: the lane answers its own contract shape.
 		const body = (await response.json()) as ApiVersionList;
 		expect(body.versions).toContain("2026-08-27");
-		// The instance pins 2026-08-27, so that is the version the reference
-		// opens on — not whatever the registry considers newest.
+		// The reference opens on the pinned version, not the registry's newest.
 		expect(body.current).toBe("2026-08-27");
 	});
 
@@ -252,8 +240,7 @@ describe("studio reference bundle hosting", () => {
 	});
 
 	it("serves the bundle without a pairing token", async () => {
-		// No x-studio-token here on purpose: a browser fetching html and
-		// scripts cannot send one, so the asset lane must not ask for it.
+		// No token on purpose: a browser loading html and scripts can't send one.
 		const page = await fetch(`${hosted.url}${REFERENCE_APP_BASE}/`);
 		const script = await fetch(
 			`${hosted.url}${REFERENCE_APP_BASE}/assets/app-a1b2.js`,
@@ -295,8 +282,7 @@ describe("studio reference bundle hosting", () => {
 	});
 
 	it("refuses a path that escapes the bundle root", async () => {
-		// Percent-encoded, because the URL parser collapses literal `..`
-		// segments before any handler sees them.
+		// Percent-encoded because the URL parser collapses literal `..` segments before any handler sees them.
 		const escaped = await fetch(
 			`${hosted.url}${REFERENCE_APP_BASE}/%2e%2e%2fsecret.txt`,
 		);

@@ -1,8 +1,3 @@
-/**
- * Senly has no in-process authentication; its security boundary is the network
- * perimeter. `trustedOrigins` only mitigates browser CSRF, so production warns when
- * none are configured lest the absent CSRF layer be mistaken for access control.
- */
 export const PERIMETER_WARNING =
 	"No trustedOrigins configured. The billing API has NO in-process authentication — its " +
 	"security boundary is the network perimeter. Ensure the API port is not reachable from " +

@@ -35,23 +35,11 @@ export type DBFieldType =
 	| Array<LiteralString>;
 
 export type DBAdapterSchemaCreation = {
-	/**
-	 * Code to be inserted into the file
-	 */
 	code: string;
-	/**
-	 * Path to the file, including the file name and extension.
-	 * Relative paths are supported, with the current working directory of the developer's project as the base.
-	 */
+	/** File path with name and extension; relative paths resolve from the project's working directory. */
 	path: string;
-	/**
-	 * Append the file if it already exists.
-	 * Note: This will not apply if `overwrite` is set to true.
-	 */
+	/** Append when the file exists; ignored when `overwrite` is true. */
 	append?: boolean | undefined;
-	/**
-	 * Overwrite the file if it already exists
-	 */
 	overwrite?: boolean | undefined;
 };
 
@@ -108,10 +96,7 @@ export interface CustomAdapter {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
-	/**
-	 * `SUM(field)` per `groupBy` value. Drivers report wide sums as strings or
-	 * bigints; the adapter factory turns them into numbers.
-	 */
+	/** `SUM(field)` per `groupBy` value; the adapter factory turns drivers' string or bigint sums into numbers. */
 	sumBy: <M extends ModelName>(data: {
 		model: M;
 		where?: RequiredWhere[];
@@ -129,15 +114,9 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 	schema: SenlyDBSchema;
 	getModelName: (model: string) => string;
 	getFieldName: ({ model, field }: { model: string; field: string }) => string;
-	/**
-	 * Resolve a possibly customized `modelName` back to the schema's model key, so
-	 * `schema[model]` works.
-	 */
+	/** Maps a possibly customized `modelName` back to the schema's model key. */
 	getDefaultModelName: (model: string) => string;
-	/**
-	 * Resolve a possibly customized `fieldName` back to the schema's field key, so
-	 * `schema[model].fields[field]` works.
-	 */
+	/** Maps a possibly customized `fieldName` back to the schema's field key. */
 	getDefaultFieldName: ({
 		model,
 		field,
@@ -153,7 +132,7 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => DBFieldAttribute;
-	// The following functions are exposed primarily for the purpose of having wrapper adapters.
+	// Exposed for wrapper adapters.
 	transformInput: (
 		data: Record<string, unknown>,
 		defaultModelName: string,
@@ -187,39 +166,22 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 }) => CustomAdapter;
 
 export type DBFieldAttributeConfig = {
-	/**
-	 * If the field should be required on a new record.
-	 * @default true
-	 */
+	/** Whether the field is required on a new record. @default true */
 	required?: boolean | undefined;
 
-	/**
-	 * If the value should be returned on a response body.
-	 * @default true
-	 */
+	/** Whether the value is returned in response bodies. @default true */
 	returned?: boolean | undefined;
 
-	/**
-	 * If a value should be provided when creating a new record.
-	 * @default true
-	 */
+	/** Whether a value can be provided when creating a record. @default true */
 	input?: boolean | undefined;
 
-	/**
-	 * Default value applied when creating a record. It does not create a
-	 * database-level default.
-	 */
+	/** Default applied by the app on create; it is not a database-level default. */
 	defaultValue?: (DBPrimitive | (() => DBPrimitive)) | undefined;
 
-	/**
-	 * Update value for the field. Creates a database-level onUpdate trigger on
-	 * supported adapters.
-	 */
+	/** Value set on update; creates a database-level onUpdate trigger on supported adapters. */
 	onUpdate?: (() => DBPrimitive) | undefined;
 
-	/**
-	 * transform the value before storing it.
-	 */
+	/** Transforms the value on its way into (`input`) and out of (`output`) storage. */
 	transform?:
 		| {
 				input?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
@@ -227,23 +189,11 @@ export type DBFieldAttributeConfig = {
 		  }
 		| undefined;
 
-	/**
-	 * Reference to another model.
-	 */
 	references?:
 		| {
-				/**
-				 * The model to reference.
-				 */
 				model: string;
-				/**
-				 * The field on the referenced model.
-				 */
 				field: string;
-				/**
-				 * The action to perform when the reference is deleted.
-				 * @default "cascade"
-				 */
+				/** Action when the referenced row is deleted. @default "cascade" */
 				onDelete?:
 					| "no action"
 					| "restrict"
@@ -253,45 +203,23 @@ export type DBFieldAttributeConfig = {
 		  }
 		| undefined;
 
-	/**
-	 * Whether the field should be unique
-	 * @default false
-	 */
+	/** @default false */
 	unique?: boolean;
 
-	/**
-	 * If the field should be a bigint on the database instead of integer.
-	 */
 	bigint?: boolean | undefined;
 
-	/**
-	 * Optional runtime validation schemas.
-	 * Accepts any validation library that implements the Standard Schema v1
-	 * interface (https://standardschema.dev/).
-	 *
-	 * - `input`: validates raw input before processing/coercion
-	 * - `output`: validates the produced value before returning/storing
-	 */
+	/** Standard Schema v1 validators: `input` checks raw input before coercion, `output` the value before it is returned or stored. */
 	validator?: {
 		input?: StandardSchemaV1;
 		output?: StandardSchemaV1;
 	};
 
-	/**
-	 * The name of the field on the database.
-	 */
 	fieldName?: string | undefined;
 
-	/**
-	 * If the field should be sortable. Only applies to `text` fields, which become
-	 * varchar instead of text.
-	 */
+	/** Makes a `text` field sortable by storing it as varchar. */
 	sortable?: boolean | undefined;
 
-	/**
-	 * If the field should be indexed.
-	 * @default false
-	 */
+	/** @default false */
 	index?: boolean | undefined;
 };
 
@@ -311,24 +239,12 @@ type DBRelation =
 export type SenlyDBSchema = Record<
 	string,
 	{
-		/**
-		 * The name of the table in the database
-		 */
 		modelName: string;
 
-		/**
-		 * The fields of the table
-		 */
 		fields: Record<string, DBFieldAttribute>;
 
-		/**
-		 * Whether to disable migrations for this table
-		 * @default false
-		 */
+		/** @default false */
 		disableMigrations?: boolean | undefined;
-		/**
-		 * The order of the table
-		 */
 		order?: number | undefined;
 
 		constraints?: {

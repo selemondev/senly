@@ -4,7 +4,6 @@
 	gap: 0.5rem;
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-otp__slot) {
 	box-sizing: border-box;
 	width: 2.25rem;
@@ -46,12 +45,10 @@
 
 :where(.senly-otp__slot[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second destructive ring doubles the edge, so invalid differs from rest
-	 * by weight, not hue alone. */
+	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-otp__slot:disabled) {
 	opacity: 0.5;
 	cursor: default;

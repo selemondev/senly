@@ -250,8 +250,7 @@ export const MetersListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create meter — unavailable, this connector is read-only"

@@ -45,8 +45,7 @@ describe("subscriptionsSearchSchema", () => {
 	});
 
 	it("keeps only the older-page cursor when a url carries both", () => {
-		// The pager and the query must read the same cursor: with both, the
-		// pager would treat a forward page as a backward one.
+		// The pager and the query must read the same cursor, or a forward page reads as a backward one.
 		const search = subscriptionsSearchSchema.parse({
 			starting_after: ID,
 			ending_before: OLDER,

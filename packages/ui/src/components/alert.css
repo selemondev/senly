@@ -1,4 +1,3 @@
-/* Static surface: border, no shadow. */
 :where(.senly-alert) {
 	display: grid;
 	grid-template-columns: 1fr;
@@ -48,16 +47,11 @@
 	grid-column: 2;
 }
 
-/* Destructive: tints the edge, icon and title only; never a fill. */
 :where(.senly-alert--destructive) {
 	border-color: var(--senly-color-destructive, #d02334);
 	color: var(--senly-color-destructive-subtle-foreground, #c12633);
 }
 
-/*
- * Warning: something needs the reader's hand but nothing is broken. Same
- * treatment as destructive — edge, icon and title — in the warning tone.
- */
 :where(.senly-alert--warning) {
 	border-color: var(--senly-color-warning, #f5a420);
 	color: var(--senly-color-warning-subtle-foreground, #955816);

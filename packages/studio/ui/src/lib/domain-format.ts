@@ -1,15 +1,4 @@
-/**
- * The domain screens' generic presentation helpers. Money is the one that
- * has to be right: every amount Senly stores is an integer in the currency's
- * minor unit, so rendering the integer — or dividing it by a hard-coded 100 —
- * misstates the number for the currencies that do not have two decimals.
- */
-
-/**
- * The exponent comes from the runtime's own currency data rather than a
- * table we would have to maintain: JPY resolves to 0 fraction digits, BHD to
- * 3, and an unknown code falls back to 2 without throwing.
- */
+/** Reads the exponent from Intl (JPY 0, BHD 3) instead of a hand-kept table; an unknown code falls back to 2. */
 const minorUnitDigits = (currency: string): number => {
 	try {
 		const options = new Intl.NumberFormat("en-US", {
@@ -22,7 +11,7 @@ const minorUnitDigits = (currency: string): number => {
 	}
 };
 
-/** `1999, "usd"` -> `$19.99`; `1999, "jpy"` -> `¥1,999`. */
+/** Amounts are minor units, so `1999, "jpy"` is `¥1,999`, not `¥19.99`. */
 export const formatMoney = (minorUnits: number, currency: string): string => {
 	const code = currency.toUpperCase();
 	const digits = minorUnitDigits(code);
@@ -93,10 +82,7 @@ const parseInstant = (iso: string): Date | null => {
 	return Number.isNaN(at.getTime()) ? null : at;
 };
 
-/**
- * A list cell's time: `Jan 4, 5:02 PM` within the current year, where rows of
- * one day still order by eye, and `Jan 4, 2025` for anything older.
- */
+/** Shows the time within the current year so same-day rows still order by eye. */
 export const formatListTime = (
 	iso: string | null,
 	now: Date = new Date(),
@@ -109,7 +95,6 @@ export const formatListTime = (
 		: DATE.format(at);
 };
 
-/** A date-only cell (Due, Renews, Expires): `Jan 24`, or `Jan 24, 2025`. */
 export const formatListDate = (
 	iso: string | null,
 	now: Date = new Date(),
@@ -122,13 +107,11 @@ export const formatListDate = (
 		: DATE.format(at);
 };
 
-/** The hover text behind every list time: local with its zone, then the instant. */
 export const listTimeTitle = (iso: string): string => {
 	const at = parseInstant(iso);
 	return at === null ? iso : `${FULL.format(at)} · ${at.toISOString()}`;
 };
 
-/** `in 3 days`, `2 hours ago`, `tomorrow`: the largest whole unit. */
 export const formatRelativeTime = (
 	iso: string,
 	now: Date = new Date(),
@@ -143,7 +126,6 @@ export const formatRelativeTime = (
 	return RELATIVE.format(0, "second");
 };
 
-/** A response time: `139 ms`, or `30.0 s` from one second up. */
 export const formatDuration = (ms: number | null): string => {
 	if (ms === null) return "—";
 	return ms < 1_000
@@ -151,25 +133,18 @@ export const formatDuration = (ms: number | null): string => {
 		: `${SECONDS.format(ms / 1_000)} s`;
 };
 
-/** Whether a due date has already passed at `now`. */
 export const isPastDue = (dueDate: string | null, now: Date): boolean => {
 	if (dueDate === null) return false;
 	const at = parseInstant(dueDate);
 	return at !== null && at.getTime() < now.getTime();
 };
 
-/** ISO string in, local wall-clock out; an unparseable value stays visible. */
 export const formatDateTime = (iso: string | null): string => {
 	if (iso === null) return "—";
 	const at = new Date(iso);
 	return Number.isNaN(at.getTime()) ? iso : DATE_TIME.format(at);
 };
 
-/**
- * `Dec 25, 2025`: what a reader scanning a list of rows needs. The exact
- * instant is not lost — every caller puts the ISO string in a `title`, so the
- * precise value is one hover away instead of occupying a column.
- */
 export const formatDate = (iso: string | null): string => {
 	if (iso === null) return "—";
 	const at = new Date(iso);
@@ -177,11 +152,8 @@ export const formatDate = (iso: string | null): string => {
 };
 
 /**
- * Status vocabulary mapped onto a tone rather than a `@senly/ui` variant: the
- * library's status variants are fills, and a filled badge in every row is
- * louder than a status column should be. Tones are coloured in `domain.css`.
- * Warning marks a state the reader has to act on; a deliberate end
- * (Canceled, Void) stays neutral so red keeps meaning failure.
+ * Tones rather than `@senly/ui` variants, because a filled badge in every row is too loud.
+ * A deliberate end such as Canceled stays neutral so red keeps meaning failure.
  */
 export type StatusTone = "positive" | "negative" | "warning" | "neutral";
 
@@ -204,16 +176,10 @@ const STATUS_TONES: Record<string, StatusTone> = {
 export const statusTone = (status: string): StatusTone =>
 	STATUS_TONES[status.toUpperCase()] ?? "neutral";
 
-/** `null` and `""` both mean "nothing to show" in a dense table. */
 export const orDash = (value: string | null | undefined): string =>
 	value === null || value === undefined || value === "" ? "—" : value;
 
-/**
- * A long prefixed id (`pi_<uuid>`) shortened for a dense table cell: the type
- * prefix stays, the uuid collapses to its first and last four so rows are
- * still told apart by the tail. The full id rides the cell's `title`. An id
- * with no `_` prefix, or one too short to shorten, is returned unchanged.
- */
+/** Keeps the type prefix and the first and last four characters, so rows still differ by the tail. */
 export const shortId = (id: string): string => {
 	const underscore = id.indexOf("_");
 	const prefix = underscore === -1 ? "" : id.slice(0, underscore + 1);

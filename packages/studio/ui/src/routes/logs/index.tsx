@@ -46,16 +46,12 @@ const LEVEL_ITEMS = {
 /** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
 
-/** The action and its outcome as one cell, or `null` when the record has neither. */
 const actionText = (row: LogRow): string | null =>
 	[row.action, row.outcome]
 		.filter((part): part is string => part !== null)
 		.join(" · ") || null;
 
-/**
- * A filter box over one facet. The page owns its `box` so "Clear filters"
- * can drop a term still waiting to apply.
- */
+/** The page owns `box` so "Clear filters" can drop a term still waiting to apply. */
 const FilterInput = ({
 	label,
 	box,
@@ -85,8 +81,6 @@ export const LogsPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A settled term re-cuts the stream; the URL holds it trimmed, and an
-	// empty box is no filter.
 	const domainBox = useSearchTerm(search.domain ?? "", (term) =>
 		setSearch({ domain: term.trim() === "" ? undefined : term.trim() }),
 	);
@@ -94,8 +88,7 @@ export const LogsPage = (): ReactElement => {
 		setSearch({ outcome: term.trim() === "" ? undefined : term.trim() }),
 	);
 
-	// Only the three server-side facets cut the stream: a changed facet is a
-	// new tail, while `live` switches this one off and on without re-cutting it.
+	// `live` stays out of the query, so pausing never re-cuts the tail.
 	const query: LogStreamQueryInput = {
 		level: search.level,
 		domain: search.domain,
@@ -105,9 +98,7 @@ export const LogsPage = (): ReactElement => {
 	const { state, rows, retry } = useLogStream(query, search.live);
 	const view = useMemo(() => rows.map(logRowFrom), [rows]);
 
-	// `pinned` is the follow state, measured on scroll and read before an
-	// append: while the reader sits at the bottom new rows keep it there; the
-	// moment they scroll up the tail stops chasing and offers a way back.
+	// While the reader is at the bottom, new rows keep them there; scrolling up stops the follow.
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [pinned, setPinned] = useState(true);
 
@@ -221,8 +212,7 @@ export const LogsPage = (): ReactElement => {
 					) : (
 						view.map((row, index) => (
 							<details
-								// A tail row has no id of its own; its place in the
-								// capped buffer is its identity.
+								// A tail row has no id; its slot in the capped buffer is its identity.
 								// biome-ignore lint/suspicious/noArrayIndexKey: positional rows
 								key={index}
 								className="log-row"

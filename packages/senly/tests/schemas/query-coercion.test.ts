@@ -1,7 +1,4 @@
-/**
- * Query-string coercion: HTTP query strings are always strings, so every
- * request-side numeric query param must coerce (`?limit=2` must validate).
- */
+// Query strings are always strings, so every numeric query param must coerce (?limit=2 must validate).
 import { describe, expect, it } from "vitest";
 import type * as z from "zod";
 

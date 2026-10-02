@@ -53,10 +53,7 @@ export const subscriptionSchema = defineTable(
 			.notNull(),
 		daysUntilDue: column.integer("days_until_due"),
 		endedAt: column.timestamptz("ended_at"),
-		// Accumulated pending proration in KES minor units, applied to the next
-		// renewal invoice. Modeled as a plain integer (not bigint) so the value
-		// marshals as a JS number for atomic CAS arithmetic; KES minor units for a
-		// single subscription's proration fit comfortably within int4 range.
+		// A plain integer, not bigint, so it marshals as a JS number for CAS arithmetic.
 		pendingProrationAdjustment: column
 			.integer("pending_proration_adjustment")
 			.default(0)

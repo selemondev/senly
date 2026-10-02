@@ -20,10 +20,6 @@ export interface LogStream {
 	[Symbol.asyncIterator](): AsyncIterator<WideEvent>;
 }
 
-/**
- * Adapts evlog streams to WideEvent inputs, subscriber filters, isolated
- * asynchronous listeners, and filterable history.
- */
 export const createLogStream = (options: LogStreamOptions = {}): LogStream => {
 	const inner = createStreamDrain({
 		buffer: Math.max(0, options.buffer ?? 100),
@@ -73,7 +69,6 @@ export const subscribeToLogs = (
 export const getRecentLogs = (filter?: LogStreamFilter): WideEvent[] =>
 	defaultStream.recent(filter);
 
-/** The facets a runtime-event record keeps in its event payload. */
 const PAYLOAD_FACETS = ["domain", "action", "outcome"] as const;
 
 const objectOf = (value: unknown): Record<string, unknown> | undefined =>
@@ -84,11 +79,7 @@ const objectOf = (value: unknown): Record<string, unknown> | undefined =>
 const textOf = (value: unknown): string | undefined =>
 	typeof value === "string" ? value : undefined;
 
-/**
- * Lifts a runtime-event record's nested facets (`event.data` domain, action,
- * outcome; message from the last `requestLogs` entry, else `event.type`) to the
- * top level. Existing top-level fields win and non-strings read as absent.
- */
+/** Lifts event.data domain/action/outcome and a message (last requestLogs entry, else event.type) to the top level; existing fields win. */
 export const normalizeLogRecord = (
 	record: Record<string, unknown>,
 ): Record<string, unknown> => {

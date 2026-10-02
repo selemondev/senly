@@ -1,13 +1,5 @@
-/**
- * Cursor pagination for the internal adapter's id-cursor `list*` methods, with
- * Stripe's semantics: order is `id` descending (uuidv7, so creation order),
- * `starting_after` pages older, `ending_before` pages newer but is still served
- * newest first, and `has_more` looks in the direction being paged.
- *
- * The sort key must be the cursor key: sorting on `created_at` while comparing
- * `id` repeats and skips rows once the two orders disagree. Lists sorted on
- * another key page through {@link createKeysetPager} instead.
- */
+// Stripe-style cursors: `id` descending (uuidv7, so creation order); `starting_after` pages older, `ending_before` newer.
+// The sort key must be the cursor key or rows repeat and skip; other sorts use createKeysetPager.
 
 import type { AdapterOperations, ModelMap, ModelName } from "@/core/db/hooks";
 import type { Where } from "@/core/types/db/adapter";
@@ -21,11 +13,10 @@ export interface CursorPageRequest {
 export interface CursorPage<Row> {
 	/** At most `limit` rows, newest id first. */
 	rows: Row[];
-	/** At least one more row matched beyond this page. */
 	hasMore: boolean;
 }
 
-/** One page of `model` rows matching `filters`, per the convention above. */
+/** One page of `model` rows matching `filters`, newest id first. */
 export type CursorPager = <M extends ModelName>(
 	model: M,
 	filters: Where[],
@@ -39,8 +30,7 @@ export const createCursorPager =
 	async (model, filters, page) => {
 		const pageSize = page.limit ?? DEFAULT_PAGE_SIZE;
 		const where = [...filters];
-		// `ending_before` reads upward from its cursor so the page is the rows
-		// nearest it, then flips them back to newest first.
+		// `ending_before` reads upward so the page holds the rows nearest the cursor, then flips back to newest first.
 		const backward = Boolean(page.endingBefore);
 		if (page.startingAfter) {
 			where.push({ field: "id", value: page.startingAfter, operator: "lt" });
@@ -59,17 +49,12 @@ export const createCursorPager =
 		};
 	};
 
-/**
- * The order of a keyset-paged list: `field` first, then `id`, both in
- * `direction` (findMany adds the `id` tiebreak whenever it sorts on another
- * field, so the order is total).
- */
+/** Sort on `field` then `id`, both in `direction`; findMany adds the `id` tiebreak so the order is total. */
 export interface KeysetSort<M extends ModelName> {
 	field: Extract<keyof ModelMap[M]["select"], string>;
 	direction: "asc" | "desc";
 }
 
-/** One page of `model` rows matching `filters`, in `sort` order. */
 export type KeysetPager = <M extends ModelName>(
 	model: M,
 	filters: Where[],
@@ -78,16 +63,8 @@ export type KeysetPager = <M extends ModelName>(
 ) => Promise<CursorPage<ModelMap[M]["select"]>>;
 
 /**
- * Cursor pagination for a list sorted on a key other than `id`, with Stripe's
- * semantics read in list order. The public cursor stays a row id; the pager loads
- * that row and pages from its `(key, id)` pair. A cursor id that matches no row
- * serves the first page; if both cursors are given, `starting_after` wins.
- *
- * `(key, id) < (v, x)` is sent as `key <= v AND (key < v OR id < x)` because the
- * flat `Where` list has one OR group, which is why `filters` must be AND-only.
- *
- * Keys paged here must be written from the app: a database `now()` keeps
- * microseconds and compares unequal to the millisecond value read back.
+ * Stripe-style pages for a list sorted on a non-id key; `filters` must be AND-only because the keyset uses the one OR group.
+ * Paged keys must be written by the app: a database `now()` keeps microseconds that compare unequal once read back.
  */
 export const createKeysetPager =
 	({
@@ -109,8 +86,7 @@ export const createKeysetPager =
 
 		const where = [...filters];
 		if (cursor) {
-			// SAFETY: `sort.field` is a key of this model's row type and every
-			// key paged here is a column whose value is a `Where` value (a Date).
+			// SAFETY: `sort.field` is a row key whose paged column holds a `Where` value (a Date).
 			const value = cursor[sort.field] as Where["value"];
 			const [beyond, beyondOrAt] =
 				direction === "desc"

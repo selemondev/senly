@@ -58,7 +58,6 @@ describe("benefit create — per-type properties validation", () => {
 			}).success,
 		).toBe(true);
 
-		// missing units
 		expect(
 			benefitCreateSchema.safeParse({
 				type: "CREDITS",
@@ -68,7 +67,6 @@ describe("benefit create — per-type properties validation", () => {
 			}).success,
 		).toBe(false);
 
-		// non-positive units
 		expect(
 			benefitCreateSchema.safeParse({
 				type: "CREDITS",
@@ -89,7 +87,6 @@ describe("benefit create — per-type properties validation", () => {
 			}).success,
 		).toBe(true);
 
-		// lowercase prefix is rejected
 		expect(
 			benefitCreateSchema.safeParse({
 				type: "LICENSE_KEYS",

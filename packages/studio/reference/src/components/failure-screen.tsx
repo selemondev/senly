@@ -5,13 +5,7 @@ import { StateScreen } from "./state-screen.tsx";
 
 const PAIR_COMMAND = "bun run senly-studio ./src/senly.ts";
 
-/**
- * Maps a connector failure onto the recovery the reader has to perform. The
- * distinctions matter: an unreachable connector means "start the process", a
- * rejected token means "re-open the printed URL" (the connector mints a new
- * token on every run), and a malformed document means the generator and this
- * app disagree — none of which the same message would cover.
- */
+/** Maps each connector failure to the step the reader must take to recover. */
 export const FailureScreen = (props: {
 	error: unknown;
 	onForgetToken: () => void;

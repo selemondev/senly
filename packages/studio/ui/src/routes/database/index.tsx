@@ -19,8 +19,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 	const snapshot = useSchemaSnapshot(client);
 	const tables = snapshot.data?.tables ?? [];
 	const panel = useContext(LeftPanelContext);
-	// The Senly-owned tables are what a Senly developer opens first; the host
-	// app's own tables are one click away in the sidebar either way.
+	// Senly-owned tables are what a Senly developer opens first; the app's own are in the sidebar.
 	const suggestions = tables
 		.filter((table) => table.senlyOwned)
 		.slice(0, SUGGESTION_LIMIT);
@@ -43,9 +42,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 				{snapshot.isPending ? null : " to filter them."}
 			</p>
 
-			{/* A folded list — a narrow shell always starts that way — has no
-			    other way back on this page: the toolbar that owns the toggle
-			    only exists once a table is open. */}
+			{/* The toolbar's toggle exists only once a table is open, so a folded list needs a way back here. */}
 			{panel.collapsed ? (
 				<Button
 					variant="outline"

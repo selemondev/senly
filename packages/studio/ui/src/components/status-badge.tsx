@@ -3,7 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { StatusTone } from "../lib/domain-format";
 
-/** A status word in its tone; the tone layer is `.domain-status[data-tone]`. */
+/** Tone colours come from `.domain-status[data-tone]`. */
 export const StatusBadge = ({
 	tone,
 	title,
@@ -23,7 +23,6 @@ export const StatusBadge = ({
 	</Badge>
 );
 
-/** A status cell: its badge(s), and a muted note such as "Cancels Jan 24". */
 export const StatusCell = ({
 	children,
 	note,

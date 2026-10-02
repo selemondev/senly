@@ -2,11 +2,7 @@ import { createDomainClient } from "../../lib/domain-client";
 import type { DomainClient } from "../../lib/domain-client";
 import { useSession } from "../../shell/session";
 
-/**
- * The lane client is built per render rather than memoised: it is a closure
- * over the pairing, and every cache key it feeds is derived from `client.id`
- * (a string), so its identity is never load-bearing.
- */
+/** Built per render, not memoised: cache keys come from `client.id`, so its identity never matters. */
 export const useDomainClient = (): DomainClient => {
 	const { session } = useSession();
 	if (session === null) {

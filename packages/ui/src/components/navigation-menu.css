@@ -89,10 +89,7 @@
 	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
-/*
- * Inside a flyout, links are stacked rich items: strong is the title row,
- * any following inline content is the description.
- */
+/* Flyout links are rich items: <strong> is the title row and following inline content is the description. */
 :where(.senly-nav-menu__content .senly-nav-menu__link) {
 	display: flex;
 	flex-direction: column;
@@ -122,14 +119,11 @@
 	}
 }
 
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
+/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-nav-menu__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: shadow-floating is the only edge. */
 :where(.senly-nav-menu__popup) {
 	box-sizing: border-box;
 	border: none;

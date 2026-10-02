@@ -73,8 +73,7 @@ const collectRouteSignatures = (
 export const init = async <Options extends SenlyOptions>(
 	options: Options,
 ): Promise<PaymentContext<Options>> => {
-	// Runtime logging first — synchronously, before any adapter/redis work can
-	// emit, so early records are routed, sampled, and silenced per env.
+	// First, so records emitted during adapter and Redis setup are already routed per env.
 	await initRuntimeLogging(options.appName || "Senly", options.logger);
 
 	const redisConnection = initializeRedis(options.redis);
@@ -166,8 +165,7 @@ export const init = async <Options extends SenlyOptions>(
 			emailAdapter: options.email as EmailAdapter | undefined,
 		});
 
-		// Register the repeatable sweep schedulers once their workers exist. Idempotent
-		// and best-effort, so a Redis hiccup cannot tear down workers already running.
+		// Best effort, so a Redis error cannot tear down workers already running.
 		try {
 			await registerScheduledJobs(internalQueues);
 		} catch (error) {

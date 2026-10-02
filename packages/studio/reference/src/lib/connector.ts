@@ -2,12 +2,7 @@ import * as z from "zod";
 
 import type { Pairing } from "./pairing.ts";
 
-/**
- * Client for the connector's reference lane. Every response is validated
- * before it reaches React: the connector is a local process the developer can
- * restart, downgrade or point at a different instance mid-session, so a shape
- * mismatch is a normal runtime state rather than an impossible one.
- */
+// Responses are validated because the connector can be restarted or swapped mid-session.
 
 const VERSIONS_PATH = "/api/studio/reference/versions";
 const SCHEMA_PATH = "/api/studio/reference/schema";
@@ -19,20 +14,7 @@ export const apiVersionListSchema = z.object({
 
 export type ApiVersionList = z.infer<typeof apiVersionListSchema>;
 
-/**
- * The parts of the OpenAPI document this app reads itself: the tag list it
- * groups the sidebar by, and the path/method tree it turns into operations.
- * Everything below an operation is Fumadocs' business, so it stays `unknown`
- * here rather than being re-modelled.
- *
- * Every object here is loose, and that is load-bearing. A strict `z.object`
- * strips the keys it does not declare, and this document is forwarded whole
- * to the renderer: stripping deleted `components`, so all 20 request-body
- * operations pointed at `#/components/schemas/*` targets that no longer
- * existed, the renderer threw on the first one, and the page went blank.
- * `info.license` and `tags[].externalDocs` would have gone the same way.
- * This schema checks the parts we read; it never narrows what we forward.
- */
+/** Loose objects on purpose: the document is forwarded whole, and stripping components breaks every $ref. */
 export const openApiDocumentSchema = z.looseObject({
 	openapi: z.string().min(1),
 	info: z.looseObject({
@@ -54,11 +36,7 @@ export const openApiDocumentSchema = z.looseObject({
 
 export type OpenApiDocument = z.infer<typeof openApiDocumentSchema>;
 
-/**
- * Why a request did not produce a document. Each arm renders a different
- * recovery instruction, so they stay distinct instead of collapsing into one
- * error string.
- */
+/** Each failure kind renders its own recovery step, so they stay distinct. */
 export type ConnectorFailure =
 	| { kind: "unreachable"; detail: string }
 	| { kind: "unauthorized" }
@@ -82,10 +60,7 @@ const request = async (
 	search?: URLSearchParams,
 ): Promise<unknown> => {
 	const query = search === undefined ? "" : `?${search.toString()}`;
-	// Dev runs behind Vite's same-origin proxy: a browser fetch straight from
-	// the dev server's port carries an `Origin` the connector does not
-	// allowlist. The built app is served by the connector itself, so it can
-	// address the loopback port directly.
+	// Dev goes through Vite's proxy because the dev server's `Origin` isn't on the connector's allowlist.
 	const base = import.meta.env.DEV ? "" : `http://127.0.0.1:${pairing.port}`;
 	const url = `${base}${path}${query}`;
 
@@ -104,8 +79,7 @@ const request = async (
 		);
 	}
 
-	// The dev proxy answers 599 when the upstream connection is refused, which
-	// is the same situation as a failed direct fetch in production.
+	// The dev proxy answers 599 when the connector refuses the connection.
 	if (response.status === 599) {
 		throw new ConnectorError(
 			{ kind: "unreachable", detail: "connector refused the connection" },
@@ -157,11 +131,7 @@ const request = async (
 	return decoded;
 };
 
-/**
- * Error envelopes differ between the connector's own guard (`{ error: "..." }`)
- * and the lane's handlers (`{ code }` or `{ error: { code } }`), so probe every
- * shape rather than assuming one.
- */
+// The connector's guard and the lane's handlers use different error envelope shapes.
 const errorEnvelopeSchema = z.object({
 	code: z.string().min(1).optional(),
 	error: z
@@ -193,8 +163,7 @@ export const fetchVersions = async (
 			"The connector's version list did not match the expected shape",
 		);
 	}
-	// A `current` outside `versions` would leave the selector with no valid
-	// selection; fold it in rather than rendering an empty control.
+	// Fold `current` into the list so the selector always has a valid selection.
 	const list = parsed.data;
 	return list.versions.includes(list.current)
 		? list

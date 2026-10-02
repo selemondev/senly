@@ -1,16 +1,4 @@
-/**
- * Everything the SQL editor does that does not need a DOM.
- *
- * It is a separate module because this repo has no DOM test harness: an
- * `EditorView` cannot be built under vitest, but an `EditorState`, the Lezer
- * parse tree and a `CompletionContext` all can — so the completion sources,
- * the statement lookup and the token-to-class map are provable in a plain
- * node test, and `editor.tsx` is left holding only the wiring.
- *
- * There is no alias extraction: `schemaCompletionSource` already walks the
- * parse tree for `FROM x AS y`, through quoting and comments a regex cannot
- * see.
- */
+/** The SQL editor's DOM-free parts, split out so they can be tested without an `EditorView`. */
 import type { Completion, CompletionSource } from "@codemirror/autocomplete";
 import { PostgreSQL } from "@codemirror/lang-sql";
 import type { SQLNamespace } from "@codemirror/lang-sql";
@@ -26,19 +14,8 @@ import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract"
 export const sqlLanguage = PostgreSQL.language;
 
 /**
- * Class names, never colours: `syntaxHighlighting` emits these verbatim and
- * `editor.css` gives them the same `--senly-code-*` variables the JSON
- * viewer uses. That is what makes a theme switch a pure cascade event.
- *
- * The tags are the ones `@codemirror/lang-sql` actually assigns (its
- * `styleTags` block): `Builtin` is `standard(name)`, `QuotedIdentifier` is
- * `special(string)`, `SpecialVar` is `special(name)`. That last mapping is
- * dormant under Postgres — the dialect declares `specialVar: ""`, so `$1`
- * lexes as a bare `$` and a number rather than one placeholder token — and
- * it is kept because the class is what the dialect's own choice decides,
- * not this module's.
- * Plain `tags.name` is deliberately absent: an identifier is the text, and
- * colouring it too would leave nothing unpainted to read against.
+ * Class names, not colours, so `editor.css` themes them through the `--senly-code-*` variables.
+ * Plain `tags.name` stays uncoloured so identifiers read as plain text.
  */
 export const SQL_TAG_STYLES: readonly TagStyle[] = [
 	{ tag: tags.keyword, class: "senly-code__keyword" },
@@ -67,12 +44,7 @@ export const SQL_TAG_STYLES: readonly TagStyle[] = [
 	},
 ];
 
-/**
- * Which schema an unqualified table name means. `public` when the snapshot
- * has it, because that is what an unqualified name resolves to in a default
- * `search_path`; otherwise the first schema the snapshot carries, so a
- * single-schema app still completes bare names.
- */
+/** Prefers `public`, the default `search_path` schema, else the snapshot's first schema. */
 export const defaultSchemaOf = (snapshot: SchemaSnapshot): string => {
 	let first: string | null = null;
 	for (const table of snapshot.tables) {
@@ -82,11 +54,6 @@ export const defaultSchemaOf = (snapshot: SchemaSnapshot): string => {
 	return first ?? "public";
 };
 
-/**
- * The snapshot as `schemaCompletionSource` wants it: schema → table →
- * columns. `detail` is the column's physical type, so the popup answers
- * "what is this column" without a second lookup.
- */
 export const sqlNamespace = (snapshot: SchemaSnapshot): SQLNamespace => {
 	const namespace: Record<string, Record<string, Completion[]>> = {};
 	for (const table of snapshot.tables) {
@@ -103,7 +70,6 @@ export const sqlNamespace = (snapshot: SchemaSnapshot): SQLNamespace => {
 
 export type ColumnsBySource = Record<string, Completion[]>;
 
-/** The same columns, keyed `schema.table`, for the in-scope source below. */
 export const columnsBySource = (snapshot: SchemaSnapshot): ColumnsBySource => {
 	const columns: ColumnsBySource = {};
 	for (const table of snapshot.tables) {
@@ -133,12 +99,7 @@ const statementNodeAt = (tree: Tree, pos: number): SyntaxNode | null => {
 	return preceding ?? first;
 };
 
-/**
- * The statement the cursor is in. A cursor in the whitespace or comment
- * between two statements belongs to the one before it — that is where the
- * reader just finished typing. A cursor before the first statement gets the
- * first, because there is nothing behind it to mean.
- */
+/** The statement under the cursor; a cursor between statements belongs to the one before it. */
 export const statementAt = (
 	state: EditorState,
 	pos: number,
@@ -157,18 +118,11 @@ export const runTarget = (state: EditorState): string => {
 		: state.doc.sliceString(range.from, range.to).trim();
 };
 
-/** The clauses that introduce a table into a statement's scope. */
 const SOURCE_KEYWORDS = ["from", "join", "update", "into"];
 
 /**
- * One name as the server would store it. Postgres folds an unquoted
- * identifier to lower case and takes a quoted one literally, so `orders`
- * and `"orders"` are the same table while `orders` and `"Orders"` are not;
- * lower-casing both would invent a match the server would refuse. An inner
- * `""` is one escaped quote.
- *
- * Returns null for anything that is not a name — the `.` inside a
- * `CompositeIdentifier`, an operator, a stray comma.
+ * Postgres folds unquoted names to lower case and keeps quoted ones literal, so `"Orders"` is not `orders`.
+ * Null for anything that isn't a name.
  */
 const identifierText = (
 	state: EditorState,
@@ -180,7 +134,6 @@ const identifierText = (
 	return raw.slice(1, raw.endsWith('"') ? -1 : undefined).replaceAll('""', '"');
 };
 
-/** A `schema.table` key for `columnsBySource`, or null if this is neither. */
 const tableKey = (
 	state: EditorState,
 	node: SyntaxNode,
@@ -198,12 +151,7 @@ const tableKey = (
 	return parts.length === 2 ? `${parts[0]}.${parts[1]}` : null;
 };
 
-/**
- * Every table the statement's source clauses name. A source clause is a
- * list — `from customers c, public.orders as o` is two tables, and the
- * alias and the `as` sit between a table and the comma that extends the
- * list — so a comma re-arms the search and any other keyword ends it.
- */
+/** A comma continues the source list (`from a, b`); any keyword other than `as` ends it. */
 const tableRefsIn = (
 	state: EditorState,
 	statement: SyntaxNode,
@@ -244,23 +192,11 @@ const tableRefsIn = (
 	return refs;
 };
 
-/** Nodes whose text is prose or data, where no column name is a completion. */
 const OPAQUE_NODES = ["String", "LineComment", "BlockComment"];
 
 /**
- * Unqualified column completion, which `schemaCompletionSource` does not do:
- * it only descends behind a qualifier. This one reads the statement under
- * the cursor, resolves the tables its FROM/JOIN clauses name, and offers
- * their columns wherever a bare column name is legal — which is most of a
- * SELECT list and all of a WHERE clause.
- *
- * It stays silent in the three places a column name is not what the reader
- * is typing: right after a dot (a qualified lookup, which the schema source
- * owns), right after FROM or JOIN (that position wants tables), and inside
- * a string or a comment, where the text is data or prose and the parse tree
- * says so. Duplicate labels collapse to the first table that offered them;
- * `detail` still names that table, which is the honest answer for a name
- * that is ambiguous in SQL as well.
+ * Completes bare column names from the statement's source tables, which `schemaCompletionSource` doesn't.
+ * Silent after a dot, where the schema source completes, and inside strings or comments.
  */
 export const inScopeColumnSource =
 	(columns: ColumnsBySource, defaultSchema: string): CompletionSource =>

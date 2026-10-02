@@ -9,11 +9,7 @@ export interface SseConnection {
 	send(frame: string): void;
 }
 
-/**
- * Build a Server-Sent Events response with keepalive heartbeats and unified
- * cleanup. Cleanup runs once on request abort, stream cancellation, or
- * enqueue failure; `subscribe` returns the unsubscribe callback to run then.
- */
+/** Cleanup runs once on abort, stream cancel or enqueue failure, calling the unsubscribe `subscribe` returned. */
 export const createSseResponse = (
 	subscribe: (connection: SseConnection) => (() => void) | undefined,
 	options?: { signal?: AbortSignal; heartbeatMs?: number },

@@ -6,7 +6,6 @@
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 }
 
-/* Segmented control: muted track, no edge. */
 :where(.senly-tabs__list) {
 	display: inline-flex;
 	align-items: center;
@@ -50,8 +49,7 @@
 	}
 }
 
-/* Active (Base UI sets `data-active`): card fill, and an opaque edge so the
- * selected segment reads at ≥3:1 against the track, not by text colour alone. */
+/* An opaque edge so the selected segment reads at ≥3:1 against the track, not by text colour alone. */
 :where(.senly-tabs__trigger[data-active]) {
 	border-color: var(--senly-color-border-strong, #82828a);
 	background-color: var(--senly-color-card, #ffffff);

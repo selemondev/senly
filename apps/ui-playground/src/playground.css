@@ -1,8 +1,4 @@
-/*
- * Playground chrome only. All `pg-*` selectors style the harness — never the
- * components under test. @senly/ui ships its own namespaced `senly-*` styles and
- * flips to dark automatically under the `.dark` ancestor set on `.pg-root`.
- */
+/* Harness chrome only: pg-* selectors never style the @senly/ui components under test. */
 
 :root {
 	--pg-bg: var(--senly-color-background, #f7f7f8);
@@ -78,7 +74,6 @@ body {
 	letter-spacing: 0.06em;
 }
 
-/* Split: identical trees side by side, each pane scrolling with the page. */
 .pg-split {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,8 +1,5 @@
 import type { Endpoint } from "better-call";
-/**
- * Drops endpoints with `metadata.scope: "http"` (webhook and provider callbacks),
- * which are served only over HTTP, not via `billing.xyz()`.
- */
+/** Drops HTTP-only endpoints (`metadata.scope: "http"`, e.g. webhooks) from the programmatic API. */
 export type FilteredAPI<API> = Omit<
 	API,
 	API extends { [key in infer K]: Endpoint }

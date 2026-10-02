@@ -15,15 +15,7 @@ const WORDS: Record<string, JsonTokenKind> = {
 	null: "null",
 };
 
-/**
- * Scans, never parses. Studio prints values it did not produce — a merchant's
- * metadata column, a driver's error body — so malformed input has to come back
- * as plain text rather than an exception. Concatenating the tokens always
- * reproduces the source exactly, which is the property the test pins.
- *
- * A quoted run is a key when the next non-space character is a colon. That one
- * lookahead is why this is a scanner and not a pile of regexes.
- */
+/** Scans rather than parses, so malformed input comes back as plain text; joined tokens always equal the source. */
 export const tokenizeJson = (source: string): JsonToken[] => {
 	const tokens: JsonToken[] = [];
 	let index = 0;

@@ -11,7 +11,6 @@ import {
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";
 
-/** A single balanced-group leg: one account moved in one direction. */
 export interface LedgerLeg {
 	account: LedgerAccount;
 	direction: LedgerDirection;
@@ -20,10 +19,7 @@ export interface LedgerLeg {
 	currency?: Currency;
 }
 
-/**
- * A set of legs describing one economic event. The legs must balance —
- * sum(DEBIT) === sum(CREDIT) — and share a single `entryGroupId` once written.
- */
+/** The legs must balance: sum(DEBIT) === sum(CREDIT). */
 export interface LedgerGroup {
 	/** Generated (uuid v7) when omitted. */
 	entryGroupId?: string;
@@ -37,10 +33,7 @@ export interface LedgerGroup {
 const isPositiveInteger = (value: number): boolean =>
 	Number.isInteger(value) && value > 0;
 
-/**
- * Validates a balanced ledger group and appends its legs inside the caller's DB
- * transaction; nothing is written unless every check passes.
- */
+/** Runs inside the caller's transaction and writes nothing unless every check passes. */
 export const postLedgerGroup = async (
 	adapterOrTx: DBAdapter | DBTransactionAdapter,
 	group: LedgerGroup,
