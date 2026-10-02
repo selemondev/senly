@@ -3,8 +3,8 @@
  * layout plus reads of the `--senly-*` token layer, with no literal fallbacks:
  * a light literal would be wrong in dark, and tests/tokens-defined.test.ts
  * catches a renamed token. A record is a person, not a row, so the rhythm is
- * not the explorer's: 44px rows, sentence-case headers, and monospace only for
- * real identifiers.
+ * not the explorer's: the Table's compact 36px rows, sentence-case headers,
+ * and monospace only for real identifiers.
  */
 
 .domain-line {
@@ -16,29 +16,12 @@
 	height: 20px;
 }
 
-.domain-line--name {
-	width: 128px;
-	height: 13px;
-}
-
 .domain-line--email {
 	width: 176px;
 }
 
-.domain-line--phone {
-	width: 104px;
-}
-
 .domain-line--id {
 	width: 232px;
-}
-
-.domain-line--external {
-	width: 88px;
-}
-
-.domain-line--date {
-	width: 92px;
 }
 
 .domain-line--row {
@@ -60,21 +43,13 @@
 	container: domain-list / inline-size;
 }
 
-.domain-list__head {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	flex-wrap: wrap;
-}
-
 /*
- * A head with a heading area lays out in three areas: the title (and its
- * count or tabs), the tools, and the one primary action. Tools wrap inside
- * their own column, so Create never drops to a row of its own. Below a 40rem
- * list the title and Create share row 1 and the tools take the rows under it.
- * Heads without a heading area keep the flex layout above.
+ * A list head lays out in three areas: the title (and its count or tabs), the
+ * tools, and the one primary action. Tools wrap inside their own column, so
+ * Create never drops to a row of its own. Below a 40rem list the title and
+ * Create share row 1 and the tools take the rows under it.
  */
-.domain-list__head:has(> .domain-list__heading) {
+.domain-list__head {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
 	grid-template-areas: "heading tools primary";
@@ -91,7 +66,7 @@
 	min-height: 32px;
 }
 
-.domain-list__head:has(> .domain-list__heading) .domain-list__tools {
+.domain-list__head .domain-list__tools {
 	grid-area: tools;
 }
 
@@ -104,14 +79,29 @@
 }
 
 @container domain-list (width < 40rem) {
-	.domain-list__head:has(> .domain-list__heading) {
+	.domain-list__head {
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas:
 			"heading primary"
 			"tools tools";
 	}
 
-	.domain-list__head:has(> .domain-list__heading) .domain-list__tools {
+	.domain-list__head .domain-list__tools {
+		justify-content: flex-start;
+	}
+}
+
+/* Usage events has five tools, too many for the middle column of a list
+   under 64rem, so they take the full row under the title there. */
+@container domain-list (width < 64rem) {
+	.domain-list__head:has(.usage-date-filter) {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"heading primary"
+			"tools tools";
+	}
+
+	.domain-list__head:has(.usage-date-filter) .domain-list__tools {
 		justify-content: flex-start;
 	}
 }
@@ -318,14 +308,6 @@
 	cursor: pointer;
 }
 
-/*
- * The whole row opens the record for the pointer; the primary cell carries
- * the real link, so keyboard, Cmd/Ctrl-click and middle-click all work.
- */
-.domain-rows__row--link {
-	cursor: pointer;
-}
-
 .domain-rows__link {
 	color: inherit;
 	text-decoration: none;
@@ -369,18 +351,6 @@
 	white-space: nowrap;
 }
 
-.domain-rows__email {
-	max-width: 280px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.domain-rows__phone {
-	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-}
-
 /*
  * The id is the handle every API call and log line uses, so it is set in the
  * mono face and allowed to truncate: recognisable at a glance, complete in
@@ -394,13 +364,6 @@
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
-}
-
-.domain-rows__external {
-	font-family: var(--senly-font-mono);
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-	white-space: nowrap;
 }
 
 .domain-rows__created {
@@ -521,10 +484,12 @@
 }
 
 /*
- * A detail page moves focus to its title after a status change, like the
- * frame on a route change: a reading position, not a control, so no ring.
+ * A detail page moves focus to its title or headline figure after a status
+ * change, like the frame on a route change: a reading position, not a
+ * control, so no ring.
  */
-.domain-detail__title:focus {
+.domain-detail__title:focus,
+.domain-detail__amount:focus {
 	outline: none;
 }
 
@@ -602,6 +567,11 @@
 	font-family: var(--senly-font-mono);
 }
 
+/* A chip that shows a person's name keeps the chip's own sans face. */
+.domain-chip__value--name {
+	font-family: inherit;
+}
+
 /* The copy → check swap's slot: one icon wide, so the chip never jumps. */
 .domain-copy-icon {
 	display: inline-flex;
@@ -653,6 +623,12 @@
 	font-size: var(--senly-text-sm);
 	font-weight: 600;
 	color: var(--senly-color-muted-foreground);
+}
+
+/* A subtitle heads the fields under it as closely as a JSON block's: the
+   card's 16px gap less 10px leaves the same 6px. */
+.domain-card__subtitle + .domain-fields {
+	margin-block-start: -10px;
 }
 
 /*
@@ -1038,9 +1014,17 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
-/* Settled and inactive states stay quieter than live ones. */
+/*
+ * Settled and inactive states stay quieter than live ones: the muted text,
+ * eased toward the badge fill, sits under the positive tone's contrast in
+ * both themes while staying above 4.5:1.
+ */
 .domain-status[data-tone="neutral"] {
-	color: var(--senly-color-muted-foreground);
+	color: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground) 95%,
+		var(--senly-color-muted)
+	);
 }
 
 /*
@@ -1270,9 +1254,9 @@
 }
 
 /* The live-tail indicator every live surface shares through `LiveControl`
-   (events strip, webhooks queue, logs tail): a dot that pulses while a
-   stream is open. Its keyframe is named for the design system so a second
-   live surface reuses it rather than redefining. */
+   (events, deliveries, logs): a dot that pulses while a stream is open. Its
+   keyframe is named for the design system so a second live surface reuses it
+   rather than redefining. */
 .domain-live {
 	display: inline-flex;
 	align-items: center;
@@ -1284,6 +1268,12 @@
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
 	white-space: nowrap;
+}
+
+/* Sized for the longest state, "Reconnecting…" (dot, gap and word, ~103px),
+   so no state change shifts the toolbar beside it. */
+.domain-list__tools .domain-live--status {
+	min-width: 6.5rem;
 }
 
 .domain-live__dot {
@@ -1318,114 +1308,6 @@
 	}
 }
 
-/* The live delivery queue: the columns live on the scroller and every row is
-   a subgrid of them, so a narrow column scrolls the whole table sideways
-   inside its own box instead of pushing the page. The head row sticks so the
-   columns stay named while the feed scrolls. */
-.webhook-queue__capped {
-	margin: 0;
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
-.webhook-queue__rows {
-	display: grid;
-	grid-template-columns:
-		5rem 7rem minmax(8rem, 1fr) minmax(10rem, 2fr) 5rem
-		10rem;
-	align-content: start;
-	column-gap: 10px;
-	min-height: 0;
-	overflow: auto;
-	container-type: inline-size;
-	border: 1px solid var(--senly-color-border);
-	border-radius: var(--senly-radius-large);
-	background: var(--senly-color-card);
-	transition: opacity var(--senly-duration-control) ease;
-}
-
-.webhook-queue__rows[data-busy="true"] {
-	opacity: 0.6;
-}
-
-.webhook-queue__row {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	align-items: center;
-	padding: 10px 12px;
-	border-bottom: 1px solid var(--senly-color-border);
-}
-
-/* The empty state spans the grid but pins to the visible box, so its copy
-   stays centred in view when the columns are wider than the scroller. */
-.webhook-queue__rows > .domain-empty {
-	grid-column: 1 / -1;
-	position: sticky;
-	left: 0;
-	width: 100cqi;
-	box-sizing: border-box;
-}
-
-.webhook-queue__row:last-child {
-	border-bottom: 0;
-}
-
-.webhook-queue__row--head {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-	background: var(--senly-color-card);
-	font-size: var(--senly-text-sm);
-	font-weight: 500;
-	color: var(--senly-color-muted-foreground);
-}
-
-.webhook-queue__row--link {
-	color: inherit;
-	text-decoration: none;
-	cursor: pointer;
-	transition: background-color var(--senly-duration-control)
-		var(--senly-ease-control);
-}
-
-@media (hover: hover) {
-	.webhook-queue__row--link:hover {
-		background: var(--senly-color-muted);
-	}
-}
-
-.webhook-queue__row--link:focus-visible {
-	outline: 2px solid var(--senly-color-ring);
-	outline-offset: -2px;
-	background: var(--senly-color-muted);
-}
-
-.webhook-queue__cell {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.webhook-queue__cell--type,
-.webhook-queue__cell--host {
-	font-family: var(--senly-font-mono);
-	font-size: var(--senly-text-sm);
-}
-
-/* Attempts is a count: it aligns to the trailing edge, head and rows alike. */
-.webhook-queue__cell--num {
-	text-align: end;
-	font-variant-numeric: tabular-nums;
-}
-
-.webhook-queue__cell--delivered {
-	color: var(--senly-color-muted-foreground);
-	font-size: var(--senly-text-sm);
-	font-variant-numeric: tabular-nums;
-}
-
 /* A detail page's headline h1 when it is a name, not a figure: the event's
    type, the endpoint's host and path. Set in the title row's type, and one
    unbroken run, so it wraps anywhere rather than pushing the header past a
@@ -1439,17 +1321,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* The endpoint's delivery table dims while a page refetches, as the list
-   tables do, rather than blanking to a skeleton. */
-.webhook-endpoint__deliveries {
-	min-width: 0;
-	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
-}
-
-.webhook-endpoint__deliveries[data-busy="true"] {
-	opacity: 0.6;
-}
-
 /* A delivery's headers: names stay on one line; values (signatures, long
    tokens) wrap inside their cell instead of widening the table. */
 .webhook-delivery__header-name {
@@ -1459,57 +1330,6 @@
 .webhook-delivery__header-value {
 	white-space: normal;
 	overflow-wrap: anywhere;
-}
-
-/* The events list's live-tail strip: the pause/watch control and its state
-   on one line, the refresh/clear pair pushed to the end, wrapping under them
-   when the column is narrow. Each frame wraps its type · object · time
-   instead of running past the card on a long object id. */
-.events-live__bar {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.5rem 0.75rem;
-}
-
-.events-live__actions {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	margin-inline-start: auto;
-}
-
-.events-live__feed {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.events-live__frame {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	column-gap: 0.4rem;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-/* An events row stays one line: the type, the object (type plus a shortened
-   id, whole in its title) and the delivery counts never wrap, so a narrow
-   column scrolls the table sideways inside its card instead of stacking a
-   uuid into a five-line cell. */
-.events-rows__type,
-.events-rows__object,
-.events-rows__deliveries {
-	white-space: nowrap;
-}
-
-.events-object__id {
-	font-family: var(--senly-font-mono);
-	font-size: var(--senly-text-sm);
 }
 
 /* The product filter and its clear button as one toolbar item. */
@@ -1943,6 +1763,14 @@
 
 .domain-status-cell > .domain-note {
 	margin-left: 0;
+}
+
+/* A squeezed table lets the note drop under its badge rather than overflow. */
+@container (width < 56rem) {
+	.domain-rows .domain-status-cell {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
 }
 
 /* A customer that leads its row reads as the row's handle, not metadata. */

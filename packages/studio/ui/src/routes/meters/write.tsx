@@ -394,7 +394,7 @@ export const MeterCreateSheet = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New meter</SheetTitle>
+					<SheetTitle>Create meter</SheetTitle>
 					<SheetDescription>
 						Creates a usage meter. Its event name and aggregation can't change
 						later.
