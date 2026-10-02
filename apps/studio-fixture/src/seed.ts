@@ -193,6 +193,9 @@ const customerExternalId = (index: number) =>
 const customerCreatedAt = (index: number) =>
 	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
 
+/** Every thirteenth customer is soft-deleted; nothing live may point at one. */
+const isDeletedCustomer = (i: number) => i % 13 === 12;
+
 const seedCustomers = async () => {
 	const columns = [
 		"id",
@@ -213,7 +216,7 @@ const seedCustomers = async () => {
 		const first = FIRST_NAMES[i % FIRST_NAMES.length];
 		const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
 		const createdAt = customerCreatedAt(i);
-		const deleted = i % 13 === 12;
+		const deleted = isDeletedCustomer(i);
 		rows.push([
 			uuidFor(CUSTOMER, i),
 			i % 2 === 0 ? `pm_daraja_${(9_100 + i).toString(36)}` : null,
@@ -886,7 +889,7 @@ const seedDiscountRedemptions = async () => {
 	const { value, maxUses } = DISCOUNT_SPECS[launch];
 	const customers: number[] = [];
 	for (let i = 0; i < 40; i += 1) {
-		if (i % 13 !== 12) {
+		if (!isDeletedCustomer(i)) {
 			customers.push(i);
 		}
 	}
@@ -1205,6 +1208,86 @@ const intentAmount: number[] = [];
 const intentCustomer: number[] = [];
 const intentCreatedAt: number[] = [];
 
+/** One intent's M-Pesa receipt, shared with its transaction's metadata. */
+const receiptFor = (i: number) =>
+	`Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`;
+
+/** What the callback branch of the metadata needs from its intent row. */
+type CallbackFacts = { amount: number; phone: string; completedAt: number };
+
+/**
+ * `provider_metadata` as the worker writes it. Once the push is accepted:
+ * the STK push's two ids (`worker.ts:400-406`). Once the callback lands:
+ * the parsed callback, the raw body under `callback` (`process.ts:217-220`),
+ * and the ids and receipt on top (`worker.ts:651-656`).
+ */
+const intentProviderMetadata = (
+	i: number,
+	status: IntentStatus,
+	facts: CallbackFacts,
+) => {
+	if (status === "REQUIRES_CONFIRMATION") return null;
+	const ids = {
+		merchant_request_id: `29115-34620561-${i}`,
+		checkout_request_id: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+	};
+	const header = {
+		MerchantRequestID: ids.merchant_request_id,
+		CheckoutRequestID: ids.checkout_request_id,
+	};
+	if (status === "FAILED") {
+		const result_desc = "The balance is insufficient for the transaction.";
+		return {
+			...ids,
+			result_code: 1,
+			result_desc,
+			success: false,
+			callback: {
+				Body: {
+					stkCallback: { ...header, ResultCode: 1, ResultDesc: result_desc },
+				},
+			},
+		};
+	}
+	if (status !== "SUCCEEDED") return ids;
+
+	const result_desc = "The service request is processed successfully.";
+	const receipt = receiptFor(i);
+	const transactionDate = iso(facts.completedAt)
+		.slice(0, 19)
+		.replace(/[-:T]/g, "");
+	// Daraja sends the MSISDN without the plus and the amount in whole
+	// shillings; the parser keeps the digits and stores minor units.
+	const msisdn = facts.phone.slice(1);
+	return {
+		...ids,
+		result_code: 0,
+		result_desc,
+		success: true,
+		amount: facts.amount,
+		provider_receipt_number: receipt,
+		transaction_date: transactionDate,
+		phone_number: msisdn,
+		callback: {
+			Body: {
+				stkCallback: {
+					...header,
+					ResultCode: 0,
+					ResultDesc: result_desc,
+					CallbackMetadata: {
+						Item: [
+							{ Name: "Amount", Value: facts.amount / 100 },
+							{ Name: "MpesaReceiptNumber", Value: receipt },
+							{ Name: "TransactionDate", Value: Number(transactionDate) },
+							{ Name: "PhoneNumber", Value: Number(msisdn) },
+						],
+					},
+				},
+			},
+		},
+	};
+};
+
 const seedPaymentIntents = async () => {
 	const columns = [
 		"id",
@@ -1233,7 +1316,12 @@ const seedPaymentIntents = async () => {
 		const amount = 25_000 + ((i * 37_500) % 1_175_000);
 		const createdAt = EPOCH - (INTENT_COUNT - i) * 8 * HOUR_MS;
 		const subscription = i % 6 === 0 && i / 6 < 10 ? i / 6 : null;
-		const settled = status === "SUCCEEDED" || status === "PROCESSING";
+		const phone = `+2547${(10_000_000 + customer * 137_021).toString()}`;
+		const providerMetadata = intentProviderMetadata(i, status, {
+			amount,
+			phone,
+			completedAt: createdAt + 90_000,
+		});
 		intentStatus.push(status);
 		intentAmount.push(amount);
 		intentCustomer.push(customer);
@@ -1243,20 +1331,16 @@ const seedPaymentIntents = async () => {
 			uuidFor(CUSTOMER, customer),
 			amount,
 			"KES",
-			`+2547${(10_000_000 + customer * 137_021).toString()}`,
+			phone,
 			"DARAJA",
 			status,
 			subscription === null ? null : uuidFor(SUBSCRIPTION, subscription),
-			settled ? `ws_CO_${(2_600_000 + i * 811).toString()}` : null,
-			JSON.stringify({
-				provider: "DARAJA",
-				stkPush: {
-					merchantRequestId: `MR-${41_000 + i}`,
-					checkoutRequestId: `CR-${78_000 + i}`,
-					accountReference: `ACME-${1_000 + i}`,
-				},
-				callback: { received: settled, attempts: settled ? 1 : 0 },
-			}),
+			status === "REQUIRES_CONFIRMATION"
+				? null
+				: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+			// SQL NULL rather than a JSON null: the worker leaves the column
+			// unset until the push is accepted.
+			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
 			`Payment for order ACME-${1_000 + i}`,
 			status === "FAILED"
@@ -1800,7 +1884,7 @@ const seedTransactions = async () => {
 			"DARAJA",
 			`DAR${(700_000 + i * 13).toString()}`,
 			JSON.stringify({
-				receiptNumber: `Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`,
+				receiptNumber: receiptFor(i),
 				transactionDate: iso(createdAt).slice(0, 19).replace(/[-:T]/g, ""),
 				balance: { available: 0, reserved: 0 },
 			}),
@@ -1969,18 +2053,67 @@ const EVENT_OBJECTS = {
 } satisfies Record<EventType, string>;
 
 /**
- * The seeded row a product or discount event is about, keyed by how often
- * the type cycle has come round so each timeline spans several rows.
+ * The seeded row each event type (prices aside) is about, always of the
+ * type's own resource, so the events list links every object to a page that
+ * exists. Catalog events key on how often the type cycle has come round so
+ * each timeline spans several rows; the rest key on the event's index.
+ * Customer events skip soft-deleted customers, whose detail is not found.
  */
-const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
-	{
-		"product.created": (round) =>
-			uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
-		"product.updated": (round) =>
-			uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
-		"discount.created": (round) =>
-			uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
-	};
+const EVENT_SUBJECTS: Record<
+	Exclude<EventType, "price.created" | "price.deleted">,
+	{ catalog: boolean; id: (i: number, round: number) => string }
+> = {
+	"payment_intent.succeeded": {
+		catalog: false,
+		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
+	},
+	"payment_intent.failed": {
+		catalog: false,
+		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
+	},
+	"invoice.paid": {
+		catalog: false,
+		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
+	},
+	"invoice.created": {
+		catalog: false,
+		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
+	},
+	"customer.created": {
+		catalog: false,
+		id: (i) => {
+			const customer = i % 40;
+			return uuidFor(
+				CUSTOMER,
+				isDeletedCustomer(customer) ? customer - 1 : customer,
+			);
+		},
+	},
+	"subscription.updated": {
+		catalog: false,
+		id: (i) => uuidFor(SUBSCRIPTION, i % SUBSCRIPTION_STATUSES.length),
+	},
+	"transaction.completed": {
+		catalog: false,
+		id: (i) => uuidFor(TRANSACTION, i % INTENT_COUNT),
+	},
+	"webhook_endpoint.updated": {
+		catalog: false,
+		id: (i) => uuidFor(WEBHOOK_ENDPOINT, i % WEBHOOK_ENDPOINTS.length),
+	},
+	"product.created": {
+		catalog: true,
+		id: (_i, round) => uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
+	},
+	"product.updated": {
+		catalog: true,
+		id: (_i, round) => uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
+	},
+	"discount.created": {
+		catalog: true,
+		id: (_i, round) => uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
+	},
+};
 
 /**
  * Prices the `price.created` events announce, newest first. The archived
@@ -2036,15 +2169,12 @@ const eventSubject = (i: number): EventSubject => {
 			at: null,
 		};
 	}
-	const catalog = CATALOG_SUBJECTS[slot];
+	const subject = EVENT_SUBJECTS[slot];
 	return {
 		type: slot,
 		objectType: EVENT_OBJECTS[slot],
-		catalog: catalog !== undefined,
-		objectId:
-			catalog === undefined
-				? uuidFor(PAYMENT_INTENT, i % INTENT_COUNT)
-				: catalog(round),
+		catalog: subject.catalog,
+		objectId: subject.id(i, round),
 		at: null,
 	};
 };

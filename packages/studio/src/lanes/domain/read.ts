@@ -8,6 +8,8 @@
  * The context is described structurally, only the members the lane calls, so
  * an app on a different `@senly/core` release still type-checks.
  */
+import * as z from "zod";
+
 import {
 	checkoutSessionIdSchema,
 	CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -42,6 +44,7 @@ import type {
 	CustomerInvoice,
 	CustomerList,
 	CustomerListQuery,
+	CustomerListRow,
 	CustomerPaymentIntent,
 	CustomerSubscription,
 	CustomerSummary,
@@ -89,6 +92,7 @@ import type {
 	ProductFull,
 	ProductList,
 	ProductListQuery,
+	ProductListRow,
 	ProductSummary,
 	RefundSummary,
 	SeatSummary,
@@ -646,6 +650,21 @@ type PriceRow = {
 /** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
+/** The `subscriptions` columns the customer snapshot reads. */
+type SubscriptionSnapshotRow = {
+	id: string;
+	customer_id: string;
+	status: string;
+	created_at: Date;
+};
+/** The `subscription_items` columns the snapshot's product read needs. */
+type SubscriptionItemRow = {
+	id: string;
+	subscription_id: string;
+	price_id: string;
+	created_at: Date;
+};
+
 /**
  * What the lane needs from a booted `PaymentContext`. Methods (not function
  * properties) so a real context's generic `count` and `findMany` stay
@@ -682,6 +701,29 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PriceRow>>>;
+		countBy(data: {
+			model: "prices" | "webhook_deliveries";
+			groupBy: string;
+			where?: DomainWhere[];
+		}): Promise<Array<{ key: string | number; count: number }>>;
+		sumBy(data: {
+			model: "transactions";
+			groupBy: string;
+			field: string;
+			where?: DomainWhere[];
+		}): Promise<Array<{ key: string | number; sum: number }>>;
+		findMany(data: {
+			model: "subscriptions";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<SubscriptionSnapshotRow>>>;
+		findMany(data: {
+			model: "subscription_items";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<SubscriptionItemRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -883,7 +925,7 @@ const toSubscription = (
 	subscription: SdkSubscription,
 ): CustomerSubscription => ({
 	id: subscription.id,
-	status: subscription.status,
+	status: subscription.status as SubscriptionStatus,
 	collectionMethod: subscription.collection_method,
 	cancelAtPeriodEnd: subscription.cancel_at_period_end,
 	canceledAt:
@@ -907,7 +949,7 @@ const toPaymentIntent = (intent: SdkPaymentIntent): CustomerPaymentIntent => ({
 const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
 	id: invoice.id,
 	number: invoice.number,
-	status: invoice.status,
+	status: invoice.status as InvoiceStatus,
 	total: invoice.total,
 	amountDue: invoice.amount_due,
 	currency: invoice.currency,
@@ -922,12 +964,36 @@ const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
  */
 const TRANSACTION_CURRENCY = "KES";
 
+/** Text with at least one visible character; a blank value reads as absent. */
+const visibleText = z.string().regex(/\S/);
+
+/** The one `provider_metadata` field the lane reads; the rest passes through. */
+const receiptMetadataSchema = z.object({
+	provider_receipt_number: visibleText,
+});
+
+/** The one `last_error` field the lane reads. */
+const lastErrorSchema = z.object({ message: visibleText });
+
+/** The M-Pesa receipt the worker writes when the callback confirms the push. */
+export const receiptNumberOf = (providerMetadata: unknown): string | null => {
+	const parsed = receiptMetadataSchema.safeParse(providerMetadata);
+	return parsed.success ? parsed.data.provider_receipt_number : null;
+};
+
+/** The failure's own words, from `last_error.message`. */
+export const failureMessageOf = (lastError: unknown): string | null => {
+	const parsed = lastErrorSchema.safeParse(lastError);
+	return parsed.success ? parsed.data.message : null;
+};
+
 /**
  * Status, type and trigger arrive as the Postgres enum labels, which the
  * column constrains, so the casts below only re-attach the wire's union.
  */
 export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
+	customerName: string | null,
 ): PaymentIntentSummary => ({
 	id: intent.id,
 	status: intent.status as PaymentIntentSummary["status"],
@@ -935,21 +1001,28 @@ export const toPaymentIntentSummary = (
 	amount: intent.amount,
 	currency: intent.currency,
 	customerId: intent.customer_id,
+	customerName,
+	phoneNumber: intent.phone_number === "" ? null : intent.phone_number,
+	receiptNumber: receiptNumberOf(intent.provider_metadata),
+	failureMessage: failureMessageOf(intent.last_error),
 	description: intent.description,
 	createdAt: isoFromUnix(intent.created_at),
 });
 
 export const toTransactionSummary = (
 	transaction: SdkTransactionFull,
+	customerName: string | null,
 ): TransactionSummary => ({
 	id: transaction.id,
 	type: transaction.type as TransactionSummary["type"],
 	status: transaction.status as TransactionSummary["status"],
 	customerId: transaction.customer_id,
+	customerName,
 	paymentIntentId: transaction.payment_intent_id,
 	amount: transaction.amount,
 	currency: TRANSACTION_CURRENCY,
 	provider: transaction.payment_provider,
+	providerReference: transaction.provider_reference,
 	description: transaction.description,
 	createdAt: isoFromUnix(transaction.created_at),
 });
@@ -1230,6 +1303,7 @@ export const toInvoiceSummary = (
 	total: invoice.total,
 	amountDue: invoice.amount_due,
 	dueDate: isoOrNull(invoice.due_date),
+	paidAt: isoOrNull(invoice.paid_at),
 	createdAt: isoFromUnix(invoice.created_at),
 });
 
@@ -1248,7 +1322,6 @@ export const toInvoiceFull = (
 	periodStart: isoOrNull(invoice.period.start),
 	periodEnd: isoOrNull(invoice.period.end),
 	finalizedAt: isoOrNull(invoice.finalized_at),
-	paidAt: isoOrNull(invoice.paid_at),
 	voidedAt: isoOrNull(invoice.voided_at),
 	markedUncollectibleAt: isoOrNull(invoice.marked_uncollectible_at),
 });
@@ -1508,7 +1581,7 @@ const searchCustomers = async (
 
 	const cut = cursorPage(matched, query.limit, direction);
 	return {
-		data: cut.rows.map(rowToCustomerSummary),
+		data: await withSnapshots(ctx, cut.rows.map(rowToCustomerSummary)),
 		hasMore: cut.hasMore,
 	};
 };
@@ -1533,7 +1606,7 @@ export const readCustomers = async (
 	);
 
 	return {
-		data: page.data.map(toCustomerSummary),
+		data: await withSnapshots(ctx, page.data.map(toCustomerSummary)),
 		hasMore: page.has_more,
 	};
 };
@@ -1632,7 +1705,7 @@ export const readPaymentIntents = async (
 	);
 
 	return {
-		data: page.data.map(toPaymentIntentSummary),
+		data: await toPaymentIntentSummaries(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -1673,11 +1746,22 @@ export const readPaymentIntentDetail = async (
 		ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
 		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
 	]);
+	// The unpaged finders return storage order; a detail is a summary, so
+	// newest first and capped, like every related list on the customer detail.
+	const newestTransactions = [...transactions]
+		.sort((a, b) => b.created_at - a.created_at)
+		.slice(0, DETAIL_RELATED_LIMIT);
+	const [[summary], transactionSummaries] = await Promise.all([
+		toPaymentIntentSummaries(ctx, [intent]),
+		toTransactionSummaries(ctx, newestTransactions),
+	]);
+	if (summary === undefined) {
+		throw new Error("a payment intent mapped to no summary");
+	}
 
 	return {
 		intent: {
-			...toPaymentIntentSummary(intent),
-			phoneNumber: intent.phone_number,
+			...summary,
 			subscriptionId: intent.subscription_id,
 			invoiceId: intent.invoice_id,
 			providerTransactionId: intent.provider_transaction_id,
@@ -1692,13 +1776,7 @@ export const readPaymentIntentDetail = async (
 			updatedAt: isoFromUnix(intent.updated_at as number),
 		},
 		events: events.data.map(toEventSummary),
-		// The unpaged finders return storage order; a detail is a summary, so
-		// newest first and capped, like every related list on the customer
-		// detail.
-		transactions: [...transactions]
-			.sort((a, b) => b.created_at - a.created_at)
-			.slice(0, DETAIL_RELATED_LIMIT)
-			.map(toTransactionSummary),
+		transactions: transactionSummaries,
 		refunds: [...refunds]
 			.sort((a, b) => b.created_at - a.created_at)
 			.slice(0, DETAIL_RELATED_LIMIT)
@@ -1724,7 +1802,7 @@ export const readTransactions = async (
 	);
 
 	return {
-		data: page.data.map(toTransactionSummary),
+		data: await toTransactionSummaries(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -1756,11 +1834,17 @@ export const readTransactionDetail = async (
 	}
 
 	const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
-	const rows = await ctx.adapter.findMany({
-		model: "ledger_entries",
-		where: [{ field: "transaction_id", value: physicalId }],
-		sortBy: { field: "entry_group_id", direction: "asc" },
-	});
+	const [rows, [summary]] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "ledger_entries",
+			where: [{ field: "transaction_id", value: physicalId }],
+			sortBy: { field: "entry_group_id", direction: "asc" },
+		}),
+		toTransactionSummaries(ctx, [transaction]),
+	]);
+	if (summary === undefined) {
+		throw new Error("a transaction mapped to no summary");
+	}
 	// SAFETY: these are `ledger_entries` columns as the Senly schema declares
 	// them — every one the detail reads NOT NULL except `transaction_id`,
 	// `description` and the nullable ones the row type carries. The narrowing
@@ -1770,8 +1854,7 @@ export const readTransactionDetail = async (
 
 	return {
 		transaction: {
-			...toTransactionSummary(transaction),
-			providerReference: transaction.provider_reference,
+			...summary,
 			providerMetadata: transaction.provider_metadata,
 			metadata: transaction.metadata,
 			updatedAt: isoFromUnix(transaction.updated_at as number),
@@ -1853,10 +1936,39 @@ export const readEventDetail = async (
 	};
 };
 
+/** FAILED deliveries per endpoint since `since`: one grouped count for the page. */
+const readFailedDeliveryCounts = async (
+	ctx: DomainContext,
+	endpointIds: string[],
+	since: Date,
+): Promise<Map<string, number>> => {
+	if (endpointIds.length === 0) return new Map();
+	const groups = await ctx.adapter.countBy({
+		model: "webhook_deliveries",
+		groupBy: "endpoint_id",
+		where: [
+			{
+				field: "endpoint_id",
+				value: endpointIds.map((id) => id.slice(ENDPOINT_ID_PREFIX.length)),
+				operator: "in",
+			},
+			{ field: "status", value: STATUS.failedWebhook },
+			{ field: "created_at", value: since, operator: "gte" },
+		],
+	});
+	return new Map(
+		groups.map((group) => [
+			`${ENDPOINT_ID_PREFIX}${String(group.key)}`,
+			group.count,
+		]),
+	);
+};
+
 /** One page of webhook endpoints, filtered and cursor-walked by the SDK. */
 export const readWebhookEndpoints = async (
 	ctx: DomainContext,
 	query: WebhookEndpointListQuery,
+	now: Date,
 ): Promise<WebhookEndpointList> => {
 	const where: { is_active?: boolean } = {};
 	if (query.active !== undefined) where.is_active = query.active;
@@ -1868,8 +1980,17 @@ export const readWebhookEndpoints = async (
 		where,
 	);
 
+	const failed = await readFailedDeliveryCounts(
+		ctx,
+		page.data.map((endpoint) => endpoint.id),
+		new Date(now.getTime() - OVERVIEW_WINDOW_MS),
+	);
 	return {
-		data: page.data.map(toEndpointSummary),
+		data: page.data.map((endpoint) => ({
+			...toEndpointSummary(endpoint),
+			enabledEventCount: endpoint.enabled_events.length,
+			failedDeliveries24h: failed.get(endpoint.id) ?? 0,
+		})),
 		hasMore: page.has_more,
 	};
 };
@@ -1918,16 +2039,31 @@ export const readWebhookDeliveries = async (
 	if (query.endpointId !== undefined) where.endpoint_id = query.endpointId;
 	if (query.status !== undefined) where.status = query.status;
 
+	const createdAfter =
+		query.createdAfter === undefined ? null : Date.parse(query.createdAfter);
+	// Forward pages over-fetch one row: ids are uuidv7, so creation order is id
+	// order, and a row past the window proves nothing older belongs to it.
+	const forward = query.endingBefore === undefined;
+	const pageSize =
+		createdAfter !== null && forward ? query.limit + 1 : query.limit;
 	const page = await ctx.internalAdapter.listWebhookDeliveries(
-		query.limit,
+		pageSize,
 		query.startingAfter,
 		query.endingBefore,
 		where,
 	);
-
+	if (createdAfter === null) {
+		return { data: page.data.map(toDeliverySummary), hasMore: page.has_more };
+	}
+	const kept = page.data.filter(
+		(delivery) => delivery.created_at * 1000 >= createdAfter,
+	);
+	if (!forward) {
+		return { data: kept.map(toDeliverySummary), hasMore: page.has_more };
+	}
 	return {
-		data: page.data.map(toDeliverySummary),
-		hasMore: page.has_more,
+		data: kept.slice(0, query.limit).map(toDeliverySummary),
+		hasMore: kept.length > query.limit,
 	};
 };
 
@@ -2045,6 +2181,46 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
 	created_at: unixFromDate(row.created_at),
 });
 
+/** Active prices per product on the page: one grouped count. Archive sets `active = false`. */
+const readPriceCounts = async (
+	ctx: DomainContext,
+	productIds: string[],
+): Promise<Map<string, number>> => {
+	if (productIds.length === 0) return new Map();
+	const groups = await ctx.adapter.countBy({
+		model: "prices",
+		groupBy: "product_id",
+		where: [
+			{
+				field: "product_id",
+				value: productIds.map((id) => id.slice(PRODUCT_ID_PREFIX.length)),
+				operator: "in",
+			},
+			{ field: "active", value: true },
+		],
+	});
+	return new Map(
+		groups.map((group) => [
+			`${PRODUCT_ID_PREFIX}${String(group.key)}`,
+			group.count,
+		]),
+	);
+};
+
+const withPriceCounts = async (
+	ctx: DomainContext,
+	products: ProductSummary[],
+): Promise<ProductListRow[]> => {
+	const counts = await readPriceCounts(
+		ctx,
+		products.map((product) => product.id),
+	);
+	return products.map((product) => ({
+		...product,
+		priceCount: counts.get(product.id) ?? 0,
+	}));
+};
+
 /**
  * One page of products whose name contains a search term. `listProducts`
  * filters on equality only, so this reproduces its contract as
@@ -2109,14 +2285,17 @@ const searchProducts = async (
 	const defaultById = new Map(defaults.map((price) => [price.id, price]));
 
 	return {
-		data: pageRows.map((row) =>
-			toProductSummary(
-				productFromRow(
-					row,
-					row.default_price_id === null
-						? null
-						: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
-								null),
+		data: await withPriceCounts(
+			ctx,
+			pageRows.map((row) =>
+				toProductSummary(
+					productFromRow(
+						row,
+						row.default_price_id === null
+							? null
+							: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
+									null),
+					),
 				),
 			),
 		),
@@ -2146,7 +2325,7 @@ export const readProducts = async (
 	);
 
 	return {
-		data: page.data.map(toProductSummary),
+		data: await withPriceCounts(ctx, page.data.map(toProductSummary)),
 		hasMore: page.has_more,
 	};
 };
@@ -2602,6 +2781,172 @@ const readCustomerNames = async (
 	);
 };
 
+/** What counts as paid: money that arrived, not refunds or pending pushes. */
+const PAID_TRANSACTION = { status: "COMPLETED", type: "PAYMENT" } as const;
+
+// The adapter caps a `findMany` without a limit at 100 rows, which would
+// silently miss subscriptions.
+const UNCAPPED = Number.MAX_SAFE_INTEGER;
+
+type CustomerSnapshot = Pick<CustomerListRow, "subscription" | "totalPaid">;
+
+/**
+ * Each listed customer's newest subscription (status and first item's
+ * product) and what they have paid. Batched over the page: one grouped sum
+ * for Total paid, so its cost follows the page rather than payment history,
+ * and one read each for subscriptions, their items, the items' prices and
+ * those prices' product names.
+ */
+const readCustomerSnapshots = async (
+	ctx: DomainContext,
+	customerIds: string[],
+): Promise<Map<string, CustomerSnapshot>> => {
+	const snapshots = new Map<string, CustomerSnapshot>(
+		customerIds.map((id) => [
+			id,
+			{
+				subscription: null,
+				totalPaid: { amount: 0, currency: TRANSACTION_CURRENCY },
+			},
+		]),
+	);
+	if (customerIds.length === 0) return snapshots;
+	const bare = customerIds.map((id) => id.slice(CUSTOMER_ID_PREFIX.length));
+	const owned: DomainWhere = {
+		field: "customer_id",
+		value: bare,
+		operator: "in",
+	};
+
+	const [paid, subscriptions] = await Promise.all([
+		ctx.adapter.sumBy({
+			model: "transactions",
+			groupBy: "customer_id",
+			field: "amount",
+			where: [
+				owned,
+				{ field: "status", value: PAID_TRANSACTION.status },
+				{ field: "type", value: PAID_TRANSACTION.type },
+			],
+		}),
+		ctx.adapter.findMany({
+			model: "subscriptions",
+			where: [owned],
+			limit: UNCAPPED,
+			sortBy: { field: "created_at", direction: "desc" },
+		}),
+	]);
+
+	for (const { key, sum } of paid) {
+		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${key}`);
+		if (snapshot !== undefined) snapshot.totalPaid.amount = sum;
+	}
+
+	// Rows arrive newest first, so the first one per customer is its newest.
+	const newest = new Map<string, SubscriptionSnapshotRow>();
+	for (const row of subscriptions) {
+		if (
+			row.id === undefined ||
+			row.customer_id === undefined ||
+			row.status === undefined
+		)
+			continue;
+		if (row.created_at === undefined || newest.has(row.customer_id)) continue;
+		newest.set(row.customer_id, row as SubscriptionSnapshotRow);
+	}
+	const subscriptionIds = [...newest.values()].map((row) => row.id);
+	const items =
+		subscriptionIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "subscription_items",
+					where: [
+						{
+							field: "subscription_id",
+							value: subscriptionIds,
+							operator: "in",
+						},
+					],
+					limit: UNCAPPED,
+				});
+	// The plan a row shows is the first item's, as `itemsInOrder` decides it.
+	const firstItem = new Map<string, SubscriptionItemRow>();
+	for (const item of items) {
+		if (
+			item.id === undefined ||
+			item.subscription_id === undefined ||
+			item.price_id === undefined ||
+			item.created_at === undefined
+		) {
+			continue;
+		}
+		const current = firstItem.get(item.subscription_id);
+		const candidate = item as SubscriptionItemRow;
+		if (
+			current === undefined ||
+			candidate.created_at.getTime() < current.created_at.getTime() ||
+			(candidate.created_at.getTime() === current.created_at.getTime() &&
+				candidate.id.localeCompare(current.id) < 0)
+		) {
+			firstItem.set(item.subscription_id, candidate);
+		}
+	}
+	const priceIds = [
+		...new Set([...firstItem.values()].map((item) => item.price_id)),
+	];
+	const prices =
+		priceIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "prices",
+					where: [{ field: "id", value: priceIds, operator: "in" }],
+					limit: priceIds.length,
+				});
+	const productOfPrice = new Map(
+		prices.flatMap((price) =>
+			price.id === undefined || price.product_id === undefined
+				? []
+				: [[price.id, `${PRODUCT_ID_PREFIX}${price.product_id}`] as const],
+		),
+	);
+	const productNames = await readProductNames(ctx, [
+		...productOfPrice.values(),
+	]);
+
+	for (const [customerUuid, row] of newest) {
+		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${customerUuid}`);
+		if (snapshot === undefined) continue;
+		const item = firstItem.get(row.id);
+		const productId =
+			item === undefined ? undefined : productOfPrice.get(item.price_id);
+		snapshot.subscription = {
+			id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
+			status: row.status as SubscriptionStatus,
+			productName:
+				productId === undefined ? null : (productNames.get(productId) ?? null),
+		};
+	}
+	return snapshots;
+};
+
+const withSnapshots = async (
+	ctx: DomainContext,
+	customers: CustomerSummary[],
+): Promise<CustomerListRow[]> => {
+	const snapshots = await readCustomerSnapshots(
+		ctx,
+		customers.map((customer) => customer.id),
+	);
+	return customers.map((customer) => ({
+		...customer,
+		subscription: snapshots.get(customer.id)?.subscription ?? null,
+		totalPaid: snapshots.get(customer.id)?.totalPaid ?? {
+			amount: 0,
+			currency: TRANSACTION_CURRENCY,
+		},
+	}));
+};
+
 /** A page of invoices with their customers named: one customer read a page. */
 const toInvoiceSummaries = async (
 	ctx: DomainContext,
@@ -2613,6 +2958,37 @@ const toInvoiceSummaries = async (
 	);
 	return invoices.map((invoice) =>
 		toInvoiceSummary(invoice, names.get(invoice.customer_id) ?? null),
+	);
+};
+
+/** A page of intents with their customers named: one customer read a page. */
+const toPaymentIntentSummaries = async (
+	ctx: DomainContext,
+	intents: SdkPaymentIntentFull[],
+): Promise<PaymentIntentSummary[]> => {
+	const names = await readCustomerNames(
+		ctx,
+		intents.map((intent) => intent.customer_id),
+	);
+	return intents.map((intent) =>
+		toPaymentIntentSummary(intent, names.get(intent.customer_id) ?? null),
+	);
+};
+
+/** A page of transactions with their customers named: one customer read a page. */
+const toTransactionSummaries = async (
+	ctx: DomainContext,
+	transactions: SdkTransactionFull[],
+): Promise<TransactionSummary[]> => {
+	const names = await readCustomerNames(
+		ctx,
+		transactions.map((transaction) => transaction.customer_id),
+	);
+	return transactions.map((transaction) =>
+		toTransactionSummary(
+			transaction,
+			names.get(transaction.customer_id) ?? null,
+		),
 	);
 };
 
@@ -2710,10 +3086,12 @@ export const readInvoiceDetail = async (
 		lines: [...lines]
 			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
 			.map(toInvoiceLine),
-		paymentIntents: [...intents]
-			.sort((a, b) => b.created_at - a.created_at)
-			.slice(0, DETAIL_RELATED_LIMIT)
-			.map(toPaymentIntentSummary),
+		paymentIntents: await toPaymentIntentSummaries(
+			ctx,
+			[...intents]
+				.sort((a, b) => b.created_at - a.created_at)
+				.slice(0, DETAIL_RELATED_LIMIT),
+		),
 		timeline: events.data.map(toEventSummary),
 	};
 };
@@ -3030,10 +3408,12 @@ export const readSubscriptionDetail = async (
 			seats,
 		})),
 		invoices: await toInvoiceSummaries(ctx, invoices.data),
-		paymentIntents: [...intents]
-			.sort((a, b) => b.created_at - a.created_at)
-			.slice(0, DETAIL_RELATED_LIMIT)
-			.map(toPaymentIntentSummary),
+		paymentIntents: await toPaymentIntentSummaries(
+			ctx,
+			[...intents]
+				.sort((a, b) => b.created_at - a.created_at)
+				.slice(0, DETAIL_RELATED_LIMIT),
+		),
 		timeline: events.data.map(toEventSummary),
 	};
 };
@@ -3283,7 +3663,10 @@ export const readCheckoutSessionDetail = async (
 						},
 					];
 		}),
-		paymentIntent: intent === null ? null : toPaymentIntentSummary(intent),
+		paymentIntent:
+			intent === null
+				? null
+				: ((await toPaymentIntentSummaries(ctx, [intent]))[0] ?? null),
 		timeline: events.data.map(toEventSummary),
 	};
 };

@@ -546,7 +546,7 @@ export const CustomerCreateDialog = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New customer</SheetTitle>
+					<SheetTitle>Create customer</SheetTitle>
 					<SheetDescription>
 						Creates a customer on this instance.
 					</SheetDescription>

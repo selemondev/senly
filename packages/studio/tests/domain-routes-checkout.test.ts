@@ -84,7 +84,7 @@ describe("studio domain checkout session routes", () => {
 				method: "GET",
 				op: "checkout_sessions.list",
 				status: 200,
-				call: { method: "listCheckoutSessions", args: [{ limit: 25 }] },
+				call: { method: "listCheckoutSessions", args: [{ limit: 50 }] },
 			},
 			{
 				path: detail,

@@ -267,7 +267,7 @@ export const CheckoutSessionCreateSheet = ({
 		<Sheet open={open} onOpenChange={close}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
-					<SheetTitle>New checkout session</SheetTitle>
+					<SheetTitle>Create checkout session</SheetTitle>
 					<SheetDescription>
 						Creates a one-time payment session for a customer.
 					</SheetDescription>

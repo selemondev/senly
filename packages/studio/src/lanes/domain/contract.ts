@@ -28,7 +28,7 @@ import * as z from "zod";
 
 export const DOMAIN_LANE_BASE = "/api/studio/domain";
 
-export const CUSTOMERS_LIMIT_DEFAULT = 25;
+export const CUSTOMERS_LIMIT_DEFAULT = 50;
 export const CUSTOMERS_LIMIT_MAX = 100;
 
 /**
@@ -41,7 +41,7 @@ export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Page bounds the other domain lists share. */
-export const DOMAIN_LIST_LIMIT_DEFAULT = 25;
+export const DOMAIN_LIST_LIMIT_DEFAULT = 50;
 export const DOMAIN_LIST_LIMIT_MAX = 100;
 
 /** How many rows each related list on the other detail surfaces carries. */
@@ -180,55 +180,6 @@ export const customerSummarySchema = z.object({
 export type CustomerSummary = z.infer<typeof customerSummarySchema>;
 
 /**
- * What `GET /api/studio/domain/customers` answers.
- *
- * `hasMore` is the SDK's own over-fetch-by-one verdict, not a total-count
- * comparison: the lane never counts a table to page it.
- */
-export const customerListSchema = z.object({
-	data: z.array(customerSummarySchema),
-	hasMore: z.boolean(),
-});
-export type CustomerList = z.infer<typeof customerListSchema>;
-
-export const customerSubscriptionSchema = z.object({
-	id: z.string(),
-	status: z.string(),
-	collectionMethod: z.string(),
-	cancelAtPeriodEnd: z.boolean(),
-	canceledAt: z.string().nullable(),
-	currentPeriodStart: z.string(),
-	currentPeriodEnd: z.string(),
-	createdAt: z.string(),
-});
-export type CustomerSubscription = z.infer<typeof customerSubscriptionSchema>;
-
-export const customerPaymentIntentSchema = z.object({
-	id: z.string(),
-	status: z.string(),
-	provider: z.string(),
-	/** Minor units of {@link customerPaymentIntentSchema.shape.currency}. */
-	amount: z.number().int(),
-	currency: z.string(),
-	createdAt: z.string(),
-});
-export type CustomerPaymentIntent = z.infer<typeof customerPaymentIntentSchema>;
-
-export const customerInvoiceSchema = z.object({
-	id: z.string(),
-	number: z.string(),
-	status: z.string(),
-	/** Minor units of {@link customerInvoiceSchema.shape.currency}. */
-	total: z.number().int(),
-	/** Minor units, and what a "pay now" action would charge. */
-	amountDue: z.number().int(),
-	currency: z.string(),
-	dueDate: z.string().nullable(),
-	createdAt: z.string(),
-});
-export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
-
-/**
  * Each enum mirrors the labels of the Postgres type its comment names, kept as
  * literals because studio does not depend on `@senly/shared`.
  */
@@ -270,6 +221,99 @@ export type DeliveryStatus = z.infer<typeof deliveryStatusSchema>;
 /** `webhook_trigger`: what caused a delivery attempt. */
 export const deliveryTriggerSchema = z.enum(["SYSTEM", "MANUAL", "RETRY"]);
 export type DeliveryTrigger = z.infer<typeof deliveryTriggerSchema>;
+
+/** `InvoiceStatus` in `@senly/shared`. */
+export const invoiceStatusSchema = z.enum([
+	"DRAFT",
+	"OPEN",
+	"PAID",
+	"VOID",
+	"UNCOLLECTIBLE",
+]);
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
+
+/** `SubscriptionStatus` in `@senly/shared`. */
+export const subscriptionStatusSchema = z.enum([
+	"INCOMPLETE",
+	"INCOMPLETE_EXPIRED",
+	"TRIALING",
+	"ACTIVE",
+	"PAST_DUE",
+	"CANCELED",
+	"UNPAID",
+	"PAUSED",
+]);
+export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
+
+/** The newest subscription a customer holds, as the list's Subscription cell shows it. */
+export const customerSubscriptionSnapshotSchema = z.object({
+	id: z.string(),
+	status: subscriptionStatusSchema,
+	productName: z.string().nullable(),
+});
+export type CustomerSubscriptionSnapshot = z.infer<
+	typeof customerSubscriptionSnapshotSchema
+>;
+
+/**
+ * A customer as the list row shows it: the summary, the newest subscription,
+ * and what the customer has paid, the sum of COMPLETED PAYMENT transactions in
+ * minor units. Read in batches for the whole page, never per row.
+ */
+export const customerListRowSchema = customerSummarySchema.extend({
+	subscription: customerSubscriptionSnapshotSchema.nullable(),
+	totalPaid: z.object({ amount: z.number().int(), currency: z.string() }),
+});
+export type CustomerListRow = z.infer<typeof customerListRowSchema>;
+
+/**
+ * What `GET /api/studio/domain/customers` answers.
+ *
+ * `hasMore` is the SDK's own over-fetch-by-one verdict, not a total-count
+ * comparison: the lane never counts a table to page it.
+ */
+export const customerListSchema = z.object({
+	data: z.array(customerListRowSchema),
+	hasMore: z.boolean(),
+});
+export type CustomerList = z.infer<typeof customerListSchema>;
+
+export const customerSubscriptionSchema = z.object({
+	id: z.string(),
+	status: subscriptionStatusSchema,
+	collectionMethod: z.string(),
+	cancelAtPeriodEnd: z.boolean(),
+	canceledAt: z.string().nullable(),
+	currentPeriodStart: z.string(),
+	currentPeriodEnd: z.string(),
+	createdAt: z.string(),
+});
+export type CustomerSubscription = z.infer<typeof customerSubscriptionSchema>;
+
+export const customerPaymentIntentSchema = z.object({
+	id: z.string(),
+	status: z.string(),
+	provider: z.string(),
+	/** Minor units of {@link customerPaymentIntentSchema.shape.currency}. */
+	amount: z.number().int(),
+	currency: z.string(),
+	createdAt: z.string(),
+});
+export type CustomerPaymentIntent = z.infer<typeof customerPaymentIntentSchema>;
+
+export const customerInvoiceSchema = z.object({
+	id: z.string(),
+	number: z.string(),
+	status: invoiceStatusSchema,
+	/** Minor units of {@link customerInvoiceSchema.shape.currency}. */
+	total: z.number().int(),
+	/** Minor units, and what a "pay now" action would charge. */
+	amountDue: z.number().int(),
+	currency: z.string(),
+	dueDate: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
 
 /**
  * A transaction on the customer detail's Transactions list; the row links out
@@ -463,6 +507,14 @@ export const paymentIntentSummarySchema = z.object({
 	amount: z.number().int(),
 	currency: z.string(),
 	customerId: z.string().nullable(),
+	/** The customer's display name, null when the row names nobody. */
+	customerName: z.string().nullable(),
+	/** The M-Pesa MSISDN the push went to. */
+	phoneNumber: z.string().nullable(),
+	/** `provider_metadata.provider_receipt_number`, set once M-Pesa confirms. */
+	receiptNumber: z.string().nullable(),
+	/** `last_error.message`, for a FAILED intent's status tooltip. */
+	failureMessage: z.string().nullable(),
 	description: z.string().nullable(),
 	createdAt: z.string(),
 });
@@ -484,11 +536,13 @@ export const transactionSummarySchema = z.object({
 	type: transactionTypeSchema,
 	status: transactionStatusSchema,
 	customerId: z.string().nullable(),
+	customerName: z.string().nullable(),
 	paymentIntentId: z.string(),
 	/** Minor units of {@link transactionSummarySchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	provider: z.string(),
+	providerReference: z.string(),
 	description: z.string().nullable(),
 	createdAt: z.string(),
 });
@@ -545,9 +599,24 @@ export type WebhookEndpointSummary = z.infer<
 	typeof webhookEndpointSummarySchema
 >;
 
+/**
+ * An endpoint as the list row shows it. `enabledEventCount` is the number of
+ * event types the endpoint subscribes to; `failedDeliveries24h` counts FAILED
+ * deliveries created in the 24 hours before the read.
+ */
+export const webhookEndpointListRowSchema = webhookEndpointSummarySchema.extend(
+	{
+		enabledEventCount: z.number().int(),
+		failedDeliveries24h: z.number().int(),
+	},
+);
+export type WebhookEndpointListRow = z.infer<
+	typeof webhookEndpointListRowSchema
+>;
+
 /** What `GET …/webhook-endpoints` answers. */
 export const webhookEndpointListSchema = z.object({
-	data: z.array(webhookEndpointSummarySchema),
+	data: z.array(webhookEndpointListRowSchema),
 	hasMore: z.boolean(),
 });
 export type WebhookEndpointList = z.infer<typeof webhookEndpointListSchema>;
@@ -629,7 +698,6 @@ export type RefundSummary = z.infer<typeof refundSummarySchema>;
  * JSON — the provider's words are displayed, never interpreted.
  */
 export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
-	phoneNumber: z.string().nullable(),
 	subscriptionId: z.string().nullable(),
 	invoiceId: z.string().nullable(),
 	providerTransactionId: z.string().nullable(),
@@ -661,7 +729,6 @@ export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
  * provider's reference and both metadata blobs, as passthrough JSON.
  */
 export const transactionFullSchema = transactionSummarySchema.extend({
-	providerReference: z.string().nullable(),
 	providerMetadata: z.unknown(),
 	metadata: z.unknown(),
 	updatedAt: z.string(),
@@ -1033,6 +1100,7 @@ export const deliveryListQuerySchema = z
 		endingBefore: webhookDeliveryIdSchema.optional(),
 		endpointId: webhookEndpointIdSchema.optional(),
 		status: deliveryStatusSchema.optional(),
+		createdAfter: z.iso.datetime().optional(),
 	})
 	.refine(
 		(query) =>
@@ -1061,6 +1129,8 @@ export const encodeDeliveryListQuery = (
 		params.set("endpoint_id", query.endpointId);
 	}
 	if (query.status !== undefined) params.set("status", query.status);
+	if (query.createdAfter !== undefined)
+		params.set("created_after", query.createdAfter);
 	return params.toString();
 };
 
@@ -1077,6 +1147,7 @@ export const decodeDeliveryListQuery = (
 		endingBefore: params.get("ending_before") ?? undefined,
 		endpointId: params.get("endpoint_id") ?? undefined,
 		status: params.get("status") ?? undefined,
+		createdAfter: params.get("created_after") ?? undefined,
 	});
 };
 
@@ -1157,9 +1228,15 @@ export const productSummarySchema = z.object({
 });
 export type ProductSummary = z.infer<typeof productSummarySchema>;
 
+/** A product as the list row shows it: the summary and its active price count. */
+export const productListRowSchema = productSummarySchema.extend({
+	priceCount: z.number().int(),
+});
+export type ProductListRow = z.infer<typeof productListRowSchema>;
+
 /** What `GET …/products` answers. */
 export const productListSchema = z.object({
-	data: z.array(productSummarySchema),
+	data: z.array(productListRowSchema),
 	hasMore: z.boolean(),
 });
 export type ProductList = z.infer<typeof productListSchema>;
@@ -1778,16 +1855,6 @@ export const subscriptionIdSchema = z
 		"Expected a subscription id of the form sub_<uuid>",
 	);
 
-/** `InvoiceStatus` in `@senly/shared`. */
-export const invoiceStatusSchema = z.enum([
-	"DRAFT",
-	"OPEN",
-	"PAID",
-	"VOID",
-	"UNCOLLECTIBLE",
-]);
-export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
-
 /** `CollectionMethod` in `@senly/shared`. */
 export const invoiceCollectionMethodSchema = z.enum([
 	"CHARGE_AUTOMATICALLY",
@@ -1813,6 +1880,7 @@ export const invoiceSummarySchema = z.object({
 	total: z.number().int(),
 	amountDue: z.number().int(),
 	dueDate: z.string().nullable(),
+	paidAt: z.string().nullable(),
 	createdAt: z.string(),
 });
 export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
@@ -1856,7 +1924,6 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	periodStart: z.string().nullable(),
 	periodEnd: z.string().nullable(),
 	finalizedAt: z.string().nullable(),
-	paidAt: z.string().nullable(),
 	voidedAt: z.string().nullable(),
 	markedUncollectibleAt: z.string().nullable(),
 });
@@ -1985,19 +2052,6 @@ export const invoiceLineDeletedSchema = z.object({
 export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
 
 // Subscriptions: read, and moved between statuses through the SDK's actions.
-
-/** `SubscriptionStatus` in `@senly/shared`. */
-export const subscriptionStatusSchema = z.enum([
-	"INCOMPLETE",
-	"INCOMPLETE_EXPIRED",
-	"TRIALING",
-	"ACTIVE",
-	"PAST_DUE",
-	"CANCELED",
-	"UNPAID",
-	"PAUSED",
-]);
-export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 
 /**
  * What a subscription bills, read from its first item's price and product.
