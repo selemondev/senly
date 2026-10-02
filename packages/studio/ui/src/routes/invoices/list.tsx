@@ -12,32 +12,33 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ChevronLeft,
-	ChevronRight,
-	Plus,
-	RefreshCw,
-	Search,
-	X,
-} from "lucide-react";
+import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
-import type { InvoiceStatus } from "../../../../src/lanes/domain/contract";
+import type {
+	InvoiceStatus,
+	InvoiceSummary,
+} from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate, formatMoney, shortId } from "../../lib/domain-format";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { formatMoney } from "../../lib/domain-format";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useInvoiceList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
@@ -47,34 +48,100 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
-import { invoiceQueryFromSearch, NUMBER_TERM_MAX, PAGE_SIZES } from "./search";
+import { dueOrPaid, showsAmountDue } from "./format";
+import { invoiceQueryFromSearch, NUMBER_TERM_MAX } from "./search";
 import type { InvoicesSearch } from "./search";
 import { InvoiceCreateSheet } from "./write";
 
 const route = getRouteApi("/invoices/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
-
-const HEADERS = [
-	{ label: "Number", amount: false },
-	{ label: "Customer", amount: false },
-	{ label: "Status", amount: false },
-	{ label: "Total", amount: true },
-	{ label: "Amount due", amount: true },
-	{ label: "Due date", amount: false },
-	{ label: "Created", amount: false },
-] as const;
-
 /** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
-	all: "All statuses",
+	all: ALL_STATUSES_LABEL,
 	DRAFT: INVOICE_STATUSES.DRAFT.label,
 	OPEN: INVOICE_STATUSES.OPEN.label,
 	PAID: INVOICE_STATUSES.PAID.label,
 	VOID: INVOICE_STATUSES.VOID.label,
 	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
 };
+
+const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
+	{
+		id: "number",
+		header: "Number",
+		kind: "id",
+		priority: 1,
+		cell: (invoice) => (
+			<Link
+				to="/invoices/$id"
+				params={{ id: invoice.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+				translate="no"
+			>
+				{invoice.number}
+			</Link>
+		),
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 1,
+		cell: (invoice) => (
+			<CustomerCell id={invoice.customerId} name={invoice.customerName} />
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (invoice) => (
+			<InvoiceStatusBadge status={invoice.status} dueDate={invoice.dueDate} />
+		),
+	},
+	{
+		id: "total",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (invoice) => formatMoney(invoice.total, invoice.currency),
+	},
+	{
+		id: "amountDue",
+		header: "Amount due",
+		kind: "money",
+		priority: 3,
+		cell: (invoice) =>
+			showsAmountDue(invoice.status) ? (
+				formatMoney(invoice.amountDue, invoice.currency)
+			) : (
+				<span className="domain-cell--muted">—</span>
+			),
+	},
+	{
+		id: "duePaid",
+		header: "Due / Paid",
+		kind: "date",
+		priority: 2,
+		cell: (invoice) => {
+			const when = dueOrPaid(invoice);
+			return when === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				<TimeCell iso={when.at} format="date" prefix={when.prefix} />
+			);
+		},
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (invoice) => <TimeCell iso={invoice.createdAt} />,
+	},
+];
 
 export const InvoicesListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -101,11 +168,7 @@ export const InvoicesListPage = (): ReactElement => {
 	// it while the reader types, and the empty state names what the lane
 	// answered.
 	const committed = search.number.trim();
-
-	const clearFilters = (): void => {
-		box.clear();
-		setSearch({ status: undefined, customer: undefined });
-	};
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -117,45 +180,34 @@ export const InvoicesListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create invoice", run: () => setCreating(true) },
 	});
-	const filtered =
-		search.status !== undefined ||
-		search.customer !== undefined ||
-		committed !== "";
-	const status =
-		search.status === undefined
-			? null
-			: INVOICE_STATUSES[search.status].label.toLowerCase();
-	// Full sentences per case rather than fragments glued together.
-	const emptyTitle =
-		committed !== ""
-			? `No invoice has the number "${committed}"`
-			: search.customer !== undefined
-				? status === null
-					? "This customer has no invoices"
-					: `This customer has no ${status} invoices`
-				: status === null
-					? "No invoices yet"
-					: `No ${status} invoices`;
-	const emptyBody =
-		committed !== ""
-			? "The search matches a whole invoice number, like INV-1001."
-			: filtered
-				? "Clear the filters to see every invoice."
-				: "Invoices appear here as soon as your app, a subscription or Studio creates them.";
 
-	const openInvoice = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/invoices/$id",
-			params: { id },
-			state: { from: "list" },
+	const filters: ListFilter[] = [];
+	if (search.status !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: INVOICE_STATUSES[search.status].label,
 		});
+	}
+	if (committed !== "") {
+		filters.push({ kind: "term", label: "number", value: committed });
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
+	const filtered = emptyFilterCopy("invoices", filters);
+
+	const clearFilters = (): void => {
+		box.clear();
+		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Invoices</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Invoices</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<Select
@@ -171,12 +223,12 @@ export const InvoicesListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by status"
+							aria-label={STATUS_FILTER_LABEL}
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All statuses</SelectItem>
+							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
 							{invoiceStatusSchema.options.map((option) => (
 								<SelectItem key={option} value={option}>
 									{INVOICE_STATUSES[option].label}
@@ -254,8 +306,10 @@ export const InvoicesListPage = (): ReactElement => {
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
-						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
 						// Disabled, never hidden, with the reason where a screen reader
@@ -280,197 +334,49 @@ export const InvoicesListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{filtered ? (
+					{filtered === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
-					) : null}
+					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header.label}
-											className={
-												header.amount ? "domain-cell--amount" : undefined
-											}
-										>
-											{header.label}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header.label}>
-													<Skeleton className="domain-line domain-line--external" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((invoice) => (
-										<TableRow
-											key={invoice.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the invoice for the pointer; the
-											// number is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openInvoice(invoice.id);
-											}}
-										>
-											<TableCell className="domain-rows__name">
-												<Link
-													to="/invoices/$id"
-													params={{ id: invoice.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													title={invoice.id}
-												>
-													<span className="domain-row-link__id" translate="no">
-														{invoice.number}
-													</span>
-												</Link>
-											</TableCell>
-											<TableCell className="domain-rows__email">
-												<Link
-													to="/customers/$id"
-													params={{ id: invoice.customerId }}
-													className="domain-row-link"
-													title={invoice.customerName ?? invoice.customerId}
-												>
-													{invoice.customerName === null ? (
-														<span translate="no">
-															{shortId(invoice.customerId)}
-														</span>
-													) : (
-														<span className="domain-cell__clip">
-															{invoice.customerName}
-														</span>
-													)}
-												</Link>
-											</TableCell>
-											<TableCell>
-												<InvoiceStatusBadge status={invoice.status} />
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{formatMoney(invoice.total, invoice.currency)}
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{formatMoney(invoice.amountDue, invoice.currency)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={invoice.dueDate ?? undefined}
-											>
-												{formatDate(invoice.dueDate)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={invoice.createdAt}
-											>
-												{formatDate(invoice.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Invoices per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Invoices"
+						columns={INVOICE_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No invoices yet"
+									body="Invoices appear here as soon as your app, a subscription or Studio creates them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Invoices"
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 			<InvoiceCreateSheet open={creating} onOpenChange={setCreating} />
