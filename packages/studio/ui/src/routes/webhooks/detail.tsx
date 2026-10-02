@@ -2,26 +2,19 @@ import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { JsonCode } from "../../components/json-code";
+import { deliveryColumns } from "../../components/delivery-columns";
 import {
-	formatDateTime,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { JsonCode } from "../../components/json-code";
+import { cursorPager, showingLabel } from "../../lib/cursor-pager";
+import { formatDateTime, orDash } from "../../lib/domain-format";
 import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { IdChip } from "../customers/copy";
@@ -29,6 +22,7 @@ import { IdChip } from "../customers/copy";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import {
+	DELIVERIES_LIMIT,
 	deliveryQueryFromEndpointSearch,
 	hostOf,
 	initialWebhooksSearch,
@@ -54,14 +48,7 @@ const Field = ({
 	</div>
 );
 
-const DELIVERY_HEADERS = [
-	"Delivery",
-	"Status",
-	"Attempts",
-	"Status code",
-	"Delivered at",
-	"Trigger",
-];
+const DELIVERY_COLUMNS = deliveryColumns("endpoint");
 
 export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -91,13 +78,16 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const goingNewer = search.deliveriesDirection === "newer";
 	const canOlder = goingNewer ? rows.length > 0 : hasMore;
 	const canNewer = goingNewer ? hasMore : search.deliveriesCursor !== undefined;
-
-	const openDelivery = (deliveryId: string): void => {
-		void navigate({
-			to: "/webhook-deliveries/$id",
-			params: { id: deliveryId },
-		});
-	};
+	// The card's cursor carries no page number, so past the first page the
+	// label counts the rows on screen rather than guessing a range.
+	const pager = cursorPager(
+		{
+			starting_after: goingNewer ? undefined : search.deliveriesCursor,
+			ending_before: goingNewer ? search.deliveriesCursor : undefined,
+		},
+		DELIVERIES_LIMIT,
+		deliveries.data,
+	);
 
 	return (
 		<div className="domain-detail">
@@ -160,7 +150,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 									<h3 className="domain-card__subtitle">Enabled events</h3>
 									{endpoint.enabledEvents.length === 0 ? (
 										<p className="domain-panel__empty">
-											This endpoint subscribes to every event type.
+											This endpoint subscribes to no event types, so it receives no deliveries.
 										</p>
 									) : (
 										<div className="domain-chip-group">
@@ -195,102 +185,25 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 									/>
 								) : (
 									<>
-										<div
-											className="webhook-endpoint__deliveries"
-											data-busy={deliveries.isFetching}
-										>
-											<Table className="domain-related-table">
-												<TableHeader>
-													<TableRow>
-														{DELIVERY_HEADERS.map((header) => (
-															<TableHead key={header}>{header}</TableHead>
-														))}
-													</TableRow>
-												</TableHeader>
-												<TableBody>
-													{deliveries.isPending ? (
-														Array.from({ length: 6 }, (_, row) => (
-															<TableRow key={row} aria-busy>
-																{DELIVERY_HEADERS.map((header) => (
-																	<TableCell key={header}>
-																		<Skeleton className="domain-line" />
-																	</TableCell>
-																))}
-															</TableRow>
-														))
-													) : rows.length === 0 ? (
-														<TableRow className="domain-rows__row--empty">
-															<TableCell colSpan={DELIVERY_HEADERS.length}>
-																<p className="domain-panel__empty">
-																	No deliveries have been sent to this endpoint.
-																</p>
-															</TableCell>
-														</TableRow>
-													) : (
-														rows.map((delivery) => (
-															<TableRow
-																key={delivery.id}
-																className="domain-rows__row--link"
-																// The row opens the delivery for the pointer; the
-																// id is the real link for keyboard and new-tab use.
-																onClick={(event) => {
-																	if (
-																		event.target instanceof Element &&
-																		event.target.closest("a") !== null
-																	)
-																		return;
-																	openDelivery(delivery.id);
-																}}
-															>
-																<TableCell
-																	className="domain-rows__id"
-																	title={delivery.id}
-																	translate="no"
-																>
-																	<Link
-																		to="/webhook-deliveries/$id"
-																		params={{ id: delivery.id }}
-																		className="domain-rows__link"
-																		aria-label={`Open delivery ${delivery.id}`}
-																	>
-																		{shortId(delivery.id)}
-																	</Link>
-																</TableCell>
-																<TableCell>
-																	<Badge
-																		variant="secondary"
-																		className="domain-status"
-																		data-tone={statusTone(delivery.status)}
-																	>
-																		{delivery.status}
-																	</Badge>
-																</TableCell>
-																<TableCell>{delivery.attempts}</TableCell>
-																<TableCell className="domain-cell--muted">
-																	{delivery.statusCode === null
-																		? "—"
-																		: delivery.statusCode}
-																</TableCell>
-																<TableCell
-																	className="domain-cell--muted"
-																	title={delivery.deliveredAt ?? undefined}
-																>
-																	{delivery.deliveredAt === null
-																		? "—"
-																		: formatDateTime(delivery.deliveredAt)}
-																</TableCell>
-																<TableCell className="domain-cell--muted">
-																	{delivery.trigger}
-																</TableCell>
-															</TableRow>
-														))
-													)}
-												</TableBody>
-											</Table>
-										</div>
+										<DomainListTable
+											label="Deliveries"
+											columns={DELIVERY_COLUMNS}
+											rows={rows}
+											pending={deliveries.isPending}
+											fetching={deliveries.isFetching}
+											limit={DELIVERIES_LIMIT}
+											empty={
+												<DomainEmpty
+													title="No deliveries yet"
+													body="Deliveries to this endpoint appear here."
+												/>
+											}
+										/>
 
 										<div className="domain-pager">
-											<span className="domain-pager__range" />
+											<span className="domain-pager__range">
+												{showingLabel(pager)}
+											</span>
 											<div className="domain-pager__controls">
 												<Button
 													variant="outline"

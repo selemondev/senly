@@ -7,7 +7,6 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
@@ -25,8 +24,10 @@ import { ArrowLeft, RotateCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { DeliveryStatusBadge } from "../../components/delivery-columns";
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, orDash, statusTone } from "../../lib/domain-format";
+import { formatDateTime, formatDuration, orDash } from "../../lib/domain-format";
+import { DELIVERY_TRIGGER_LABELS } from "../../lib/domain-labels";
 import { useDelivery, useRetryDelivery } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -206,13 +207,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 								Webhook delivery {delivery.id}
 							</h1>
 							<div className="domain-detail__title">
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(delivery.status)}
-								>
-									{delivery.status}
-								</Badge>
+								<DeliveryStatusBadge status={delivery.status} />
 								<IdChip id={delivery.id} label="Copy delivery id" />
 								<div className="domain-detail__actions">
 									<RetryDeliveryButton
@@ -235,11 +230,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 										{delivery.statusCode === null ? "—" : delivery.statusCode}
 									</Field>
 									<Field label="Response time">
-										{delivery.responseTimeMs === null
-											? "—"
-											: `${delivery.responseTimeMs} ms`}
+										{formatDuration(delivery.responseTimeMs)}
 									</Field>
-									<Field label="Trigger">{delivery.trigger}</Field>
+									<Field label="Trigger">
+										{DELIVERY_TRIGGER_LABELS[delivery.trigger]}
+									</Field>
 									<Field label="Event" id={delivery.eventId}>
 										{event === null ? (
 											orDash(delivery.eventId)

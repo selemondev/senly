@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../src/lanes/domain/contract";
-import type { DeliverySummary } from "../../src/lanes/domain/contract";
-import { cutToWindow } from "../src/routes/webhooks/queue";
 import {
+	deliveriesQueryFromSearch,
 	deliveryQueryFromEndpointSearch,
 	endpointDeliveriesSearchSchema,
 	hostOf,
 	initialWebhooksSearch,
+	listeningLabel,
 	webhookEndpointQueryFromSearch,
 	webhooksSearchSchema,
 } from "../src/routes/webhooks/search";
@@ -76,13 +76,55 @@ describe("webhooksSearchSchema", () => {
 			}),
 		).toEqual({ limit: DOMAIN_LIST_LIMIT_DEFAULT, view: "endpoints" });
 	});
+});
 
-	it("keeps a real view and heals an unknown one to the endpoints tab", () => {
-		expect(webhooksSearchSchema.parse({ view: "queue" }).view).toBe("queue");
-		expect(webhooksSearchSchema.parse({ view: "bogus" }).view).toBe(
-			"endpoints",
+describe("webhooksSearchSchema views", () => {
+	it("heals the retired queue view to deliveries and unknown values to endpoints", () => {
+		expect(webhooksSearchSchema.parse({ view: "queue" }).view).toBe(
+			"deliveries",
 		);
-		expect(webhooksSearchSchema.parse({}).view).toBe("endpoints");
+		expect(webhooksSearchSchema.parse({ view: "nope" }).view).toBe("endpoints");
+	});
+	it("drops a status or endpoint it cannot read", () => {
+		const search = webhooksSearchSchema.parse({
+			view: "deliveries",
+			status: "LOST",
+			endpoint: "x",
+		});
+		expect(search.status).toBeUndefined();
+		expect(search.endpoint).toBeUndefined();
+	});
+});
+
+describe("deliveriesQueryFromSearch", () => {
+	const now = new Date("2026-10-01T12:34:56.789Z");
+	it("windows the last 24 hours from the start of the current minute", () => {
+		const query = deliveriesQueryFromSearch(
+			webhooksSearchSchema.parse({
+				view: "deliveries",
+				window: "24h",
+				status: "RETRYING",
+			}),
+			now,
+		);
+		expect(query.createdAfter).toBe("2026-09-30T12:34:00.000Z");
+		expect(query.status).toBe("RETRYING");
+	});
+	it("sends no window by default", () => {
+		expect(
+			deliveriesQueryFromSearch(
+				webhooksSearchSchema.parse({ view: "deliveries" }),
+				now,
+			).createdAfter,
+		).toBeUndefined();
+	});
+});
+
+describe("listeningLabel", () => {
+	it("reads an empty list as no events, since dispatch matches nothing against it", () => {
+		expect(listeningLabel(0)).toBe("No events");
+		expect(listeningLabel(1)).toBe("1 event");
+		expect(listeningLabel(3)).toBe("3 events");
 	});
 });
 
@@ -132,54 +174,5 @@ describe("hostOf", () => {
 
 	it("shows an unparseable url verbatim rather than dropping it", () => {
 		expect(hostOf("not a url")).toBe("not a url");
-	});
-});
-
-/** A delivery summary with only its window-relevant fields varied. */
-const delivery = (createdAt: string): DeliverySummary => ({
-	id: DELIVERY,
-	endpointId: "we_40060000-0000-4000-8000-0000000493e0",
-	eventId: "evt_40050000-0000-4000-8000-000000030d40",
-	eventType: null,
-	url: "https://example.test/webhooks",
-	status: "SUCCEEDED",
-	attempts: 1,
-	statusCode: 200,
-	responseTimeMs: 24,
-	deliveredAt: null,
-	nextRetryAt: null,
-	trigger: "SYSTEM",
-	createdAt,
-});
-
-describe("cutToWindow", () => {
-	const NOW = Date.parse("2026-09-15T12:00:00.000Z");
-	const DAY = 24 * 60 * 60 * 1000;
-
-	it("keeps rows inside the window and drops older ones", () => {
-		const fresh = delivery(new Date(NOW - 60_000).toISOString());
-		const edge = delivery(new Date(NOW - DAY + 1_000).toISOString());
-		const stale = delivery(new Date(NOW - DAY - 1_000).toISOString());
-		const cut = cutToWindow([fresh, edge, stale], NOW, DAY);
-		expect(cut.rows).toEqual([fresh, edge]);
-		expect(cut.capped).toBe(false);
-	});
-
-	it("caps only when a full page is entirely in the window", () => {
-		const iso = new Date(NOW - 60_000).toISOString();
-		const full = Array.from({ length: 100 }, () => delivery(iso));
-		expect(cutToWindow(full, NOW, DAY).capped).toBe(true);
-
-		const partial = full.slice();
-		partial[0] = delivery(new Date(NOW - DAY - 1_000).toISOString());
-		const cut = cutToWindow(partial, NOW, DAY);
-		expect(cut.rows).toHaveLength(99);
-		expect(cut.capped).toBe(false);
-	});
-
-	it("does not cap a page shorter than the fetch limit", () => {
-		const iso = new Date(NOW - 60_000).toISOString();
-		const short = Array.from({ length: 10 }, () => delivery(iso));
-		expect(cutToWindow(short, NOW, DAY).capped).toBe(false);
 	});
 });
