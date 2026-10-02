@@ -29,6 +29,7 @@ import {
 	formatDate,
 	formatDateTime,
 	formatMoney,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
@@ -48,6 +49,7 @@ import type { SubscriptionAction } from "./actions";
 import {
 	formatBilledAmount,
 	formatBilledCadence,
+	formatPlanAmount,
 	SUBSCRIPTION_STATUS_LABELS,
 } from "./format";
 import type { BilledPrice } from "./format";
@@ -207,7 +209,7 @@ const SubscriptionFields = ({
 );
 
 /** How often a price bills, or a muted "—" for one that does not recur. */
-export const BillingCell = ({
+const BillingCell = ({
 	price,
 }: {
 	price: BilledPrice;
@@ -491,17 +493,15 @@ export const SubscriptionDetailPage = (): ReactElement => {
 
 			<div className="domain-detail__heading">
 				<div className="domain-detail__head">
-					<h1
-						ref={heading}
-						className="domain-detail__title domain-detail__title--id"
-						translate="no"
-						tabIndex={-1}
-					>
-						{subscription.id}
+					<h1 ref={heading} className="domain-detail__title" tabIndex={-1}>
+						{`${subscription.customerName ?? shortId(subscription.customerId)} · ${subscription.plan?.productName ?? shortId(subscription.id)}`}
 					</h1>
 				</div>
 				<div className="domain-detail__meta">
 					<SubscriptionStatusBadge status={subscription.status} />
+					<span className="domain-detail__stamp">
+						{formatPlanAmount(subscription.plan)}
+					</span>
 					<IdChip id={subscription.id} label="Copy subscription id" />
 					<span
 						className="domain-detail__stamp"
