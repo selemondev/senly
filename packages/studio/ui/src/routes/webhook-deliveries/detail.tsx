@@ -291,7 +291,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 										No headers were recorded for this delivery.
 									</p>
 								) : (
-									<Table className="domain-related-table">
+									<Table className="domain-related-table" density="compact">
 										<TableHeader>
 											<TableRow>
 												<TableHead>Header</TableHead>

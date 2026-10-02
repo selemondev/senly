@@ -25,6 +25,7 @@ import {
 	PaymentIntentsCard,
 	TimelineCard,
 } from "../../components/related-cards";
+import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
 	formatDateTime,
@@ -227,7 +228,7 @@ const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
 		{items.length === 0 ? (
 			<p className="domain-panel__empty">This subscription has no items.</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Product</TableHead>
@@ -294,7 +295,7 @@ const SeatsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => {
 				</p>
 			) : (
 				<>
-					<Table className="domain-related-table">
+					<Table className="domain-related-table" density="compact">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Seat</TableHead>
@@ -351,7 +352,7 @@ const InvoicesCard = ({
 				No invoices for this subscription yet.
 			</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Invoice</TableHead>
@@ -376,13 +377,16 @@ const InvoicesCard = ({
 								</Link>
 							</TableCell>
 							<TableCell>
-								<InvoiceStatusBadge status={invoice.status} />
+								<InvoiceStatusBadge
+									status={invoice.status}
+									dueDate={invoice.dueDate}
+								/>
 							</TableCell>
 							<TableCell className="domain-cell--amount">
 								{formatMoney(invoice.total, invoice.currency)}
 							</TableCell>
-							<TableCell title={invoice.createdAt}>
-								{formatDate(invoice.createdAt)}
+							<TableCell>
+								<TimeCell iso={invoice.createdAt} />
 							</TableCell>
 						</TableRow>
 					))}
