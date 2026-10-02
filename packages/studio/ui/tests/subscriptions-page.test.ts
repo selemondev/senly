@@ -7,6 +7,9 @@ import { isStaleSubscriptionWrite } from "../src/lib/domain-errors";
 import {
 	formatBilledAmount,
 	formatBilledCadence,
+	formatPlanAmount,
+	periodEnd,
+	subscriptionStatusNote,
 } from "../src/routes/subscriptions/format";
 
 const PAIRING = { token: "tok-abcdef0123456789", port: 4983 };
@@ -237,5 +240,106 @@ describe("formatBilledCadence", () => {
 		expect(
 			formatBilledCadence({ ...monthly, interval: null, intervalCount: null }),
 		).toBeNull();
+	});
+});
+
+const local = (y: number, m: number, d: number): string =>
+	new Date(y, m, d, 12).toISOString();
+const NOW = new Date(2026, 9, 1, 12);
+const plan = {
+	productName: "Pro",
+	unitAmount: 450_000,
+	currency: "KES",
+	interval: "MONTH",
+	intervalCount: 1,
+};
+
+describe("formatPlanAmount", () => {
+	it("joins the amount and its cadence", () => {
+		expect(formatPlanAmount(plan)).toBe("KES\u00A04,500.00 / month");
+		expect(formatPlanAmount({ ...plan, intervalCount: 3 })).toBe(
+			"KES\u00A04,500.00 / 3 months",
+		);
+		expect(formatPlanAmount({ ...plan, interval: null })).toBe(
+			"KES\u00A04,500.00",
+		);
+		expect(formatPlanAmount(null)).toBe("—");
+	});
+});
+
+describe("subscriptionStatusNote", () => {
+	const row = {
+		status: "ACTIVE" as const,
+		cancelAtPeriodEnd: false,
+		currentPeriodEnd: local(2026, 9, 24),
+		trialEnd: null,
+	};
+	it("says when a cancelling subscription ends, then when a trial ends", () => {
+		expect(
+			subscriptionStatusNote({ ...row, cancelAtPeriodEnd: true }, NOW),
+		).toBe("Cancels Oct 24");
+		expect(
+			subscriptionStatusNote(
+				{ ...row, status: "TRIALING", trialEnd: local(2026, 9, 9) },
+				NOW,
+			),
+		).toBe("Trial ends Oct 9");
+		expect(subscriptionStatusNote(row, NOW)).toBeNull();
+	});
+
+	it("promises no cancel on a subscription that has already ended", () => {
+		for (const status of ["CANCELED", "INCOMPLETE_EXPIRED"] as const) {
+			expect(
+				subscriptionStatusNote({ ...row, status, cancelAtPeriodEnd: true }, NOW),
+			).toBeNull();
+		}
+	});
+});
+
+describe("periodEnd", () => {
+	const row = {
+		status: "ACTIVE" as const,
+		cancelAtPeriodEnd: false,
+		canceledAt: null,
+		currentPeriodEnd: local(2026, 9, 24),
+	};
+	it("labels the period end by what happens then", () => {
+		expect(periodEnd(row)).toEqual({
+			prefix: "Renews",
+			at: row.currentPeriodEnd,
+		});
+		expect(periodEnd({ ...row, cancelAtPeriodEnd: true })?.prefix).toBe("Ends");
+		expect(
+			periodEnd({ ...row, status: "CANCELED", canceledAt: local(2026, 8, 2) }),
+		).toEqual({
+			prefix: "Ended",
+			at: local(2026, 8, 2),
+		});
+		expect(periodEnd({ ...row, currentPeriodEnd: null })).toBeNull();
+	});
+
+	it("says Ended, not Renews, for an expired incomplete subscription", () => {
+		expect(periodEnd({ ...row, status: "INCOMPLETE_EXPIRED" })).toEqual({
+			prefix: "Ended",
+			at: row.currentPeriodEnd,
+		});
+		expect(
+			periodEnd({
+				...row,
+				status: "INCOMPLETE_EXPIRED",
+				cancelAtPeriodEnd: true,
+			})?.prefix,
+		).toBe("Ended");
+	});
+
+	it("dates a period-end cancel by the period's end, not the request", () => {
+		expect(
+			periodEnd({
+				...row,
+				status: "CANCELED",
+				cancelAtPeriodEnd: true,
+				canceledAt: local(2026, 8, 2),
+			}),
+		).toEqual({ prefix: "Ended", at: row.currentPeriodEnd });
 	});
 });
