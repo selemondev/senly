@@ -216,6 +216,7 @@ const summaryFromAnswer: SubscriptionSummary = {
 		quantity: 1,
 		amount: 2_500,
 		itemCount: 1,
+		usageOnly: false,
 		currency: "KES",
 		interval: "MONTH",
 		intervalCount: 1,
