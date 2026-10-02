@@ -85,6 +85,8 @@ describe.skipIf(skip !== null)(
 		let ctx: DomainContext;
 		let ada = "";
 		let bob = "";
+		let cy = "";
+		const CY_PAYMENTS = 2_000;
 		const prices: Record<string, string> = {};
 		const products: Record<string, string> = {};
 		/** Subscriptions by role, oldest first: seated, trial, bare. */
@@ -305,6 +307,31 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
+			cy = (
+				await kit.internalAdapter.createCustomer({
+					email: "cy@example.com",
+					first_name: "Cy",
+				})
+			).id;
+			const cyIntent = await kit.pool.query<{ id: string }>(
+				`insert into payment_intents
+				 (id, customer_id, amount, currency, phone_number, payment_provider,
+				  status, updated_at)
+				 values (gen_random_uuid(), $1, 10, 'KES', '+254700000002', 'DARAJA',
+				  'REQUIRES_CONFIRMATION', now())
+				 returning id`,
+				[rowId(cy)],
+			);
+			await kit.pool.query(
+				`insert into transactions
+				 (id, customer_id, payment_intent_id, amount, currency, type, status,
+				  payment_provider, provider_reference, created_at, updated_at)
+				 select gen_random_uuid(), $1, $2, n, 'KES', 'PAYMENT', 'COMPLETED',
+				  'DARAJA', 'MANY-' || n, now(), now()
+				 from generate_series(1, $3::int) as n`,
+				[rowId(cy), cyIntent.rows[0]?.id, CY_PAYMENTS],
+			);
+
 			await senly.$api.subscriptions.pause({
 				params: { id: sub("bare") },
 				body: { pause_behavior: "VOID" },
@@ -516,6 +543,55 @@ describe.skipIf(skip !== null)(
 			);
 			expect(page.data[0]?.totalPaid.amount).toBe(3_500);
 			expect(page.data[0]?.subscription?.id).toBe(sub("bare"));
+		});
+
+		it("totals every paying customer as the database groups and sums them", async () => {
+			const { rows } = await kit.pool.query<{
+				customer_id: string;
+				paid: string;
+			}>(
+				`select customer_id, sum(amount)::text as paid from transactions
+				 where status = 'COMPLETED' and type = 'PAYMENT'
+				 group by customer_id`,
+			);
+			const page = await readCustomers(ctx, customerListQuerySchema.parse({}));
+			const paying = page.data.filter((row) => row.totalPaid.amount > 0);
+			expect(
+				Object.fromEntries(
+					paying.map((row) => [rowId(row.id), row.totalPaid.amount]),
+				),
+			).toEqual(
+				Object.fromEntries(
+					rows.map((row) => [row.customer_id, Number(row.paid)]),
+				),
+			);
+			expect(paying.map((row) => row.id).sort()).toEqual([ada, cy].sort());
+		});
+
+		it("reads a customer's many payments as one summed row", async () => {
+			const answered: Array<{ key: string | number; sum: number }> = [];
+			const counting: DomainContext = {
+				...ctx,
+				adapter: {
+					...ctx.adapter,
+					sumBy: async (data) => {
+						const groups = await ctx.adapter.sumBy(data);
+						answered.push(...groups);
+						return groups;
+					},
+				},
+			};
+			const page = await readCustomers(
+				counting,
+				customerListQuerySchema.parse({ search: "cy@" }),
+			);
+			expect(page.data[0]?.totalPaid).toEqual({
+				amount: (CY_PAYMENTS * (CY_PAYMENTS + 1)) / 2,
+				currency: "KES",
+			});
+			expect(answered).toEqual([
+				{ key: rowId(cy), sum: (CY_PAYMENTS * (CY_PAYMENTS + 1)) / 2 },
+			]);
 		});
 
 		it("rejects a malformed and a missing id as unknown_subscription", async () => {

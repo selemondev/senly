@@ -100,6 +100,14 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
+	/** `SUM(field)` per `groupBy` value; a group whose values are all null sums to 0. */
+	sumBy: <M extends ModelName>(data: {
+		model: M;
+		where?: Where[];
+		groupBy: string;
+		field: string;
+	}) => Promise<Array<{ key: string | number; sum: number }>>;
+
 	transaction: <R>(
 		callback: (trx: DBTransactionAdapter<Options>) => Promise<R>,
 	) => Promise<R>;
