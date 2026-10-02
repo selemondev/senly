@@ -1,58 +1,61 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableFooter,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
-import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Fragment, useMemo, useRef, useState } from "react";
+import type { ReactElement } from "react";
 
 import type {
 	InvoiceFull,
 	InvoiceLine,
 	InvoiceStatus,
 } from "../../../../src/lanes/domain/contract";
+import { DetailActions } from "../../components/detail-actions";
+import type {
+	DetailAction,
+	DetailMenuItem,
+} from "../../components/detail-actions";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import {
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
 import {
 	PaymentIntentsCard,
+	RelatedCard,
 	TimelineCard,
 } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
-import { isStaleInvoiceWrite } from "../../lib/domain-errors";
+import { TimeCell } from "../../components/time-cell";
+import {
+	disabledActionLabel,
+	physicalId,
+	READ_ONLY_REASON,
+} from "../../lib/detail-copy";
 import {
 	formatDate,
-	formatDateTime,
-	formatListDate,
 	formatMoney,
 	isPastDue,
-	listTimeTitle,
-	orDash,
 	shortId,
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
-import { useFinalizeInvoice, useInvoice } from "../../lib/queries";
+import { useInvoice } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-import { DomainErrorPanel } from "../customers/errors";
-
-import "../domain.css";
+import { initialEventsSearch } from "../events/search";
 import { invoiceActionsFor } from "./actions";
 import type { InvoiceAction } from "./actions";
-import { dueOrPaid, showsAmountDue } from "./format";
+import { invoiceTotalsRows } from "./format";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -108,320 +111,161 @@ export const InvoiceStatusBadge = ({
 	return <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>;
 };
 
-/** A labelled value in a card. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
-
-/** A lifecycle timestamp, shown only once the invoice reached it. */
-const StampField = ({
-	label,
-	at,
-}: {
-	label: string;
-	at: string | null;
-}): ReactElement | null =>
-	at === null ? null : (
-		<Field label={label}>
-			<span title={at}>{formatDateTime(at)}</span>
-		</Field>
-	);
-
 /**
- * The header's one forward-looking fact: when an unpaid invoice falls due,
- * or, with no due date, what is still owed. A paid or void invoice owes
- * nothing, so it says nothing.
+ * The header's one date, worded as the list words it: when a paid invoice
+ * was paid, or when a draft or open one falls due. An uncollectible or void
+ * invoice will not be paid, so a due date would read as a promise.
  */
 const InvoiceDueStamp = ({
 	invoice,
 }: {
 	invoice: InvoiceFull;
 }): ReactElement | null => {
-	const when = dueOrPaid(invoice);
-	if (when?.prefix === "Due") {
+	if (invoice.status === "PAID" && invoice.paidAt !== null) {
 		return (
-			<time
-				className="domain-detail__stamp"
-				dateTime={when.at}
-				title={listTimeTitle(when.at)}
-			>{`Due ${formatListDate(when.at)}`}</time>
+			<DetailStamp>
+				<TimeCell iso={invoice.paidAt} format="date" prefix="Paid" />
+			</DetailStamp>
 		);
 	}
-	if (showsAmountDue(invoice.status) && invoice.amountDue > 0) {
+	if (
+		(invoice.status === "DRAFT" || invoice.status === "OPEN") &&
+		invoice.dueDate !== null
+	) {
 		return (
-			<span className="domain-detail__stamp">
-				{`${formatMoney(invoice.amountDue, invoice.currency)} due`}
-			</span>
+			<DetailStamp>
+				<TimeCell iso={invoice.dueDate} format="date" prefix="Due" />
+			</DetailStamp>
 		);
 	}
 	return null;
 };
 
-const periodLabel = (start: string | null, end: string | null): string =>
-	start === null && end === null
-		? "—"
-		: `${formatDate(start)}–${formatDate(end)}`;
+/** A line with the invoice's currency, so the column cells need nothing else. */
+type LineRow = InvoiceLine & { currency: string };
 
-const InvoiceFields = ({ invoice }: { invoice: InvoiceFull }): ReactElement => (
-	<div className="domain-fields">
-		<Field label="Customer">
-			<Link
-				className="domain-field__link"
-				to="/customers/$id"
-				params={{ id: invoice.customerId }}
-				title={invoice.customerId}
-			>
-				{invoice.customerName ?? invoice.customerId}
-			</Link>
-		</Field>
-		<Field label="Collection method">
-			{COLLECTION_METHOD_LABELS[invoice.collectionMethod]}
-		</Field>
-		<Field label="Due date">
-			{invoice.dueDate === null ? (
-				"—"
-			) : (
-				<span title={invoice.dueDate}>{formatDate(invoice.dueDate)}</span>
-			)}
-		</Field>
-		{invoice.daysUntilDue === null ? null : (
-			<Field label="Days until due">{COUNT.format(invoice.daysUntilDue)}</Field>
-		)}
-		<Field label="Period">
-			{periodLabel(invoice.periodStart, invoice.periodEnd)}
-		</Field>
-		<Field label="Subscription">
-			{invoice.subscriptionId === null ? (
-				"—"
+const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
+	{
+		id: "description",
+		header: "Description",
+		kind: "text",
+		priority: 1,
+		title: (line) => line.description,
+		cell: (line) => <span className="domain-cell__clip">{line.description}</span>,
+	},
+	{
+		id: "price",
+		header: "Price",
+		kind: "id",
+		priority: 3,
+		// A custom line bills no price.
+		cell: (line) =>
+			line.priceId === null ? (
+				<span className="domain-cell--muted">—</span>
 			) : (
 				<Link
-					className="domain-field__link"
-					to="/subscriptions/$id"
-					params={{ id: invoice.subscriptionId }}
-					title={invoice.subscriptionId}
-					translate="no"
+					to="/prices/$id"
+					params={{ id: line.priceId }}
+					className="domain-row-link"
+					title={`Open ${line.priceId}`}
 				>
-					{invoice.subscriptionId}
+					<span className="domain-row-link__id" translate="no">
+						{shortId(line.priceId)}
+					</span>
 				</Link>
-			)}
-		</Field>
-		<Field label="Description">{orDash(invoice.description)}</Field>
-		<StampField label="Created" at={invoice.createdAt} />
-		<StampField label="Finalized" at={invoice.finalizedAt} />
-		<StampField label="Paid" at={invoice.paidAt} />
-		<StampField label="Voided" at={invoice.voidedAt} />
-		<StampField
-			label="Marked uncollectible"
-			at={invoice.markedUncollectibleAt}
-		/>
-	</div>
-);
+			),
+	},
+	{
+		id: "quantity",
+		header: "Quantity",
+		kind: "count",
+		priority: 2,
+		cell: (line) => COUNT.format(line.quantity),
+	},
+	{
+		id: "unit",
+		header: "Unit amount",
+		kind: "money",
+		priority: 3,
+		cell: (line) => formatMoney(line.unitAmount, line.currency),
+	},
+	{
+		id: "vat",
+		header: "VAT",
+		kind: "money",
+		priority: 3,
+		cell: (line) => formatMoney(line.taxAmount, line.currency),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (line) => formatMoney(line.amount, line.currency),
+	},
+];
 
-/** A priced line's price, linked; a custom line has none. */
-const LinePrice = ({ priceId }: { priceId: string | null }): ReactElement =>
-	priceId === null ? (
-		<TableCell className="domain-cell--muted">—</TableCell>
-	) : (
-		<TableCell>
-			<Link
-				to="/prices/$id"
-				params={{ id: priceId }}
-				className="domain-row-link"
-				title={`Open ${priceId}`}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(priceId)}
-				</span>
-			</Link>
-		</TableCell>
-	);
-
-/**
- * The invoice's totals as the SDK stored them, under the Amount column.
- * `actions` adds the trailing cell a draft's row-actions column needs.
- */
-const TotalsFooter = ({
-	invoice,
-	actions,
-}: {
-	invoice: InvoiceFull;
-	actions: boolean;
-}): ReactElement => {
-	const rows = [
-		{ label: "Subtotal", minor: invoice.subtotal },
-		{ label: "VAT", minor: invoice.tax },
-		// `-0` would print as "-KES 0.00".
-		{
-			label: "Discount",
-			minor: invoice.discount === 0 ? 0 : -invoice.discount,
-		},
-		{ label: "Total", minor: invoice.total },
-		{ label: "Amount paid", minor: invoice.amountPaid },
-		{ label: "Amount due", minor: invoice.amountDue },
-	];
-	return (
-		<TableFooter>
-			{rows.map((row) => (
-				<TableRow key={row.label}>
-					<TableCell colSpan={5} className="domain-cell--amount">
-						{row.label}
-					</TableCell>
-					<TableCell className="domain-cell--amount">
-						{formatMoney(row.minor, invoice.currency)}
-					</TableCell>
-					{actions ? <TableCell /> : null}
-				</TableRow>
-			))}
-		</TableFooter>
-	);
-};
-
-const LinesCard = ({
-	invoice,
-	lines,
-	editable,
+/** A draft's row actions: Edit and Remove, each named after its line. */
+const lineActionsColumn = ({
 	readOnly,
-	onAdd,
 	onEdit,
 	onRemove,
 }: {
-	invoice: InvoiceFull;
-	lines: InvoiceLine[];
-	/** A draft: the card carries Add line, each row Edit and Remove. */
-	editable: boolean;
-	readOnly: boolean;
-	onAdd: () => void;
+	readOnly: string | null;
 	onEdit: (line: InvoiceLine) => void;
 	onRemove: (line: InvoiceLine) => void;
-}): ReactElement => {
-	const money = (minor: number): string => formatMoney(minor, invoice.currency);
-	const rowLabel = (action: string, line: InvoiceLine): string =>
-		readOnly
-			? `${action} "${line.description}" — unavailable, this connector is read-only`
-			: `${action} "${line.description}"`;
-	const title = (
-		<h2 className="domain-card__title">
-			Lines
-			<Badge variant="secondary">{lines.length}</Badge>
-		</h2>
-	);
-	return (
-		<Card className="domain-card">
-			{/* The head row pushes its last child to the trailing edge, so a
-			    card without Add line keeps its title bare. */}
-			{editable ? (
-				<div className="domain-card__head">
-					{title}
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={readOnly}
-						focusableWhenDisabled
-						aria-label={
-							readOnly
-								? "Add line — unavailable, this connector is read-only"
-								: "Add line"
-						}
-						onClick={onAdd}
-					>
-						<Plus size={13} aria-hidden="true" data-icon="inline-start" />
-						Add line
-					</Button>
-				</div>
-			) : (
-				title
-			)}
-			{lines.length === 0 ? (
-				<p className="domain-panel__empty">
-					{invoice.status === "DRAFT"
-						? "No lines yet. A draft needs at least one line before it can be finalized."
-						: "This invoice has no lines."}
-				</p>
-			) : (
-				<Table className="domain-related-table" density="compact">
-					<TableHeader>
-						<TableRow>
-							<TableHead>Description</TableHead>
-							<TableHead>Price</TableHead>
-							<TableHead className="domain-cell--amount">Quantity</TableHead>
-							<TableHead className="domain-cell--amount">Unit amount</TableHead>
-							<TableHead className="domain-cell--amount">VAT</TableHead>
-							<TableHead className="domain-cell--amount">Amount</TableHead>
-							{editable ? (
-								// Named, not captioned: an absolutely placed hidden label
-								// escapes the table's scroll box and widens the page.
-								<TableHead
-									className="domain-cell--actions"
-									aria-label="Actions"
-								/>
-							) : null}
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{lines.map((line) => (
-							<TableRow key={line.id}>
-								<TableCell title={line.description}>
-									<span className="domain-cell__clip">{line.description}</span>
-								</TableCell>
-								<LinePrice priceId={line.priceId} />
-								<TableCell className="domain-cell--amount">
-									{COUNT.format(line.quantity)}
-								</TableCell>
-								<TableCell className="domain-cell--amount">
-									{money(line.unitAmount)}
-								</TableCell>
-								<TableCell className="domain-cell--amount">
-									{money(line.taxAmount)}
-								</TableCell>
-								<TableCell className="domain-cell--amount">
-									{money(line.amount)}
-								</TableCell>
-								{editable ? (
-									<TableCell className="domain-cell--actions">
-										<span className="domain-cell__actions">
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												disabled={readOnly}
-												focusableWhenDisabled
-												aria-label={rowLabel("Edit", line)}
-												title={rowLabel("Edit", line)}
-												onClick={() => onEdit(line)}
-											>
-												<Pencil aria-hidden="true" />
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												disabled={readOnly}
-												focusableWhenDisabled
-												aria-label={rowLabel("Remove", line)}
-												title={rowLabel("Remove", line)}
-												onClick={() => onRemove(line)}
-											>
-												<Trash2 aria-hidden="true" />
-											</Button>
-										</span>
-									</TableCell>
-								) : null}
-							</TableRow>
-						))}
-					</TableBody>
-					<TotalsFooter invoice={invoice} actions={editable} />
-				</Table>
-			)}
-		</Card>
-	);
+}): DomainColumn<LineRow> => {
+	const rowLabel = (action: string, line: InvoiceLine): string => {
+		const name = `${action} "${line.description}"`;
+		return readOnly === null ? name : disabledActionLabel(name, readOnly);
+	};
+	return {
+		id: "actions",
+		header: "Actions",
+		hideHeader: true,
+		kind: "text",
+		priority: 1,
+		className: "domain-cell--actions",
+		cell: (line) => (
+			<span className="domain-cell__actions">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					disabled={readOnly !== null}
+					focusableWhenDisabled
+					aria-label={rowLabel("Edit", line)}
+					title={rowLabel("Edit", line)}
+					onClick={() => onEdit(line)}
+				>
+					<Pencil aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					disabled={readOnly !== null}
+					focusableWhenDisabled
+					aria-label={rowLabel("Remove", line)}
+					title={rowLabel("Remove", line)}
+					onClick={() => onRemove(line)}
+				>
+					<Trash2 aria-hidden="true" />
+				</Button>
+			</span>
+		),
+	};
 };
+
+const periodLabel = (start: string | null, end: string | null): string | null =>
+	start === null && end === null
+		? null
+		: `${formatDate(start)}–${formatDate(end)}`;
+
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 6 },
+	{ kind: "table", title: "Lines", rows: 3 },
+	{ kind: "table", title: "Payment intents", rows: 2 },
+	{ kind: "table", title: "Timeline", rows: 3 },
+];
 
 type LineTarget = { open: boolean; line: InvoiceLine | null };
 
@@ -430,8 +274,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useInvoice(client, id);
-	const finalize = useFinalizeInvoice(client, id);
-	const backToList = useBackToList();
 	const [editing, setEditing] = useState(false);
 	// Each keeps its line while closing, so the exit never shows another title.
 	const [lineSheet, setLineSheet] = useState<LineTarget>({
@@ -449,24 +291,11 @@ export const InvoiceDetailPage = (): ReactElement => {
 	// A status change unmounts the button that made it; focus lands here
 	// rather than falling to the document.
 	const heading = useRef<HTMLHeadingElement>(null);
-	const finalizeInvoice = finalize.mutate;
-	const runFinalize = useCallback((): void => {
-		finalizeInvoice(undefined, {
-			onSuccess: (saved) => {
-				toast({ title: "Invoice finalized", description: saved.number });
-				heading.current?.focus();
-			},
-			onError: (error) => {
-				if (isStaleInvoiceWrite(error)) heading.current?.focus();
-			},
-		});
-	}, [finalizeInvoice]);
 
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const status = loaded?.invoice.status;
 	const lineCount = loaded?.lines.length ?? 0;
-	const finalizing = finalize.isPending;
 	const actions = useMemo<StudioAction[]>(() => {
 		if (status === undefined) return [];
 		const pageActions: StudioAction[] = [];
@@ -493,14 +322,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 					});
 					break;
 				case "finalize":
-					// No dialog behind the button either, so no "…" in the label.
-					if (offer.disabledReason === null && !finalizing) {
+					if (offer.disabledReason === null) {
 						pageActions.push({
 							id: "invoice.finalize",
 							label: "Finalize invoice",
 							group: "This page",
 							keywords: ["issue", "open", "send"],
-							run: runFinalize,
+							run: () => setFinalAction({ open: true, action: "finalize" }),
 						});
 					}
 					break;
@@ -526,175 +354,282 @@ export const InvoiceDetailPage = (): ReactElement => {
 			}
 		}
 		return pageActions;
-	}, [status, lineCount, finalizing, runFinalize]);
+	}, [status, lineCount]);
 	useRegisterActions(actions);
 
 	const back = (
-		<Link
-			to="/invoices"
-			search={initialInvoicesSearch}
-			className="domain-detail__back"
-			onClick={backToList}
-		>
-			<ArrowLeft size={14} aria-hidden="true" />
+		<DetailBackLink to="/invoices" search={initialInvoicesSearch}>
 			Invoices
-		</Link>
+		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<div className="domain-detail">
-				{back}
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			</div>
+			<DetailError
+				back={back}
+				section="Invoices"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
 		);
 	}
 
 	if (detail.data === undefined) {
-		return (
-			<div className="domain-detail" aria-busy="true">
-				{back}
-				<div className="domain-detail__heading">
-					<Skeleton className="domain-line domain-line--title" />
-					<Skeleton className="domain-line domain-line--id" />
-				</div>
-				<Skeleton className="domain-detail__skeleton" />
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
 	const { invoice, lines, paymentIntents, timeline } = detail.data;
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const offers = invoiceActionsFor(invoice.status, lines.length);
 	const offer = (action: InvoiceAction) =>
 		offers.find((entry) => entry.action === action);
-	const edit = offer("edit");
-	const addLine = offer("add_line");
 	const finalizeOffer = offer("finalize");
-	const voidOffer = offer("void");
-	const uncollectible = offer("mark_uncollectible");
-	const writeLabel = (action: string, reason: string | null = null): string => {
-		if (handshake.readOnly) {
-			return `${action} — unavailable, this connector is read-only`;
-		}
-		return reason === null ? action : `${action} — ${reason}`;
-	};
+	const draft = offer("add_line") !== undefined;
+	const primary: DetailAction | undefined =
+		finalizeOffer === undefined
+			? undefined
+			: {
+					id: "finalize",
+					label: "Finalize invoice",
+					disabledReason: readOnly ?? finalizeOffer.disabledReason,
+					onSelect: () => setFinalAction({ open: true, action: "finalize" }),
+				};
+	const menu: DetailMenuItem[] = [];
+	if (offer("edit") !== undefined) {
+		menu.push({
+			id: "edit",
+			label: "Edit invoice",
+			disabledReason: readOnly,
+			onSelect: () => setEditing(true),
+		});
+	}
+	if (offer("void") !== undefined) {
+		menu.push({
+			id: "void",
+			label: "Void invoice…",
+			destructive: true,
+			disabledReason: readOnly,
+			onSelect: () => setFinalAction({ open: true, action: "void" }),
+		});
+	}
+	if (offer("mark_uncollectible") !== undefined) {
+		menu.push({
+			id: "mark_uncollectible",
+			label: "Mark uncollectible…",
+			destructive: true,
+			disabledReason: readOnly,
+			onSelect: () =>
+				setFinalAction({ open: true, action: "mark_uncollectible" }),
+		});
+	}
+	const lineRows: LineRow[] = lines.map((line) => ({
+		...line,
+		currency: invoice.currency,
+	}));
+	const lineColumns = draft
+		? [
+				...LINE_COLUMNS,
+				lineActionsColumn({
+					readOnly,
+					onEdit: (line) => setLineSheet({ open: true, line }),
+					onRemove: (line) => setRemoving({ open: true, line }),
+				}),
+			]
+		: LINE_COLUMNS;
+	// Nothing more can arrive once the invoice is settled or written off.
+	const settled =
+		invoice.status === "PAID" ||
+		invoice.status === "VOID" ||
+		invoice.status === "UNCOLLECTIBLE";
 
 	return (
-		<div className="domain-detail">
-			{back}
-
-			<div className="domain-detail__heading">
-				<div className="domain-detail__head">
-					<div className="domain-detail__title">
-						<h1 ref={heading} className="domain-detail__amount" tabIndex={-1}>
-							{formatMoney(invoice.total, invoice.currency)}
-						</h1>
-					</div>
-					<div className="domain-detail__actions">
-						{edit === undefined ? null : (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly}
-								focusableWhenDisabled
-								aria-label={writeLabel("Edit")}
-								onClick={() => setEditing(true)}
-							>
-								<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
-								Edit
-							</Button>
-						)}
-						{voidOffer === undefined ? null : (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly}
-								focusableWhenDisabled
-								aria-label={writeLabel("Void")}
-								onClick={() => setFinalAction({ open: true, action: "void" })}
-							>
-								Void
-							</Button>
-						)}
-						{uncollectible === undefined ? null : (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={handshake.readOnly}
-								focusableWhenDisabled
-								aria-label={writeLabel("Mark uncollectible")}
-								onClick={() =>
-									setFinalAction({ open: true, action: "mark_uncollectible" })
-								}
-							>
-								Mark uncollectible
-							</Button>
-						)}
-						{finalizeOffer === undefined ? null : (
-							<Button
-								size="sm"
-								disabled={
-									handshake.readOnly ||
-									finalizeOffer.disabledReason !== null ||
-									finalize.isPending
-								}
-								focusableWhenDisabled
-								aria-busy={finalize.isPending}
-								aria-label={writeLabel(
-									"Finalize",
-									finalizeOffer.disabledReason,
-								)}
-								title={
-									finalizeOffer.disabledReason === null
-										? undefined
-										: writeLabel("Finalize", finalizeOffer.disabledReason)
-								}
-								onClick={runFinalize}
-							>
-								{finalize.isPending ? (
-									<LoaderCircle
-										className="domain-spin"
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								) : null}
-								Finalize
-							</Button>
-						)}
-					</div>
-				</div>
-				<div className="domain-detail__meta">
-					<span translate="no">{invoice.number}</span>
+		<DetailPage title={invoice.number} section="Invoices">
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={formatMoney(invoice.total, invoice.currency)}
+				kind="money"
+				status={
 					<InvoiceStatusBadge
 						status={invoice.status}
 						dueDate={invoice.dueDate}
 					/>
-					<InvoiceDueStamp invoice={invoice} />
-					<IdChip id={invoice.id} label="Copy invoice id" />
-				</div>
-			</div>
+				}
+				meta={[
+					<DetailStamp key="number">
+						<span translate="no">{invoice.number}</span>
+					</DetailStamp>,
+					<InvoiceDueStamp key="due" invoice={invoice} />,
+					<CreatedStamp key="created" iso={invoice.createdAt} />,
+				]}
+				id={invoice.id}
+				idLabel="Copy invoice id"
+				actions={
+					<DetailActions
+						menuLabel="More invoice actions"
+						primary={primary}
+						menu={menu}
+					/>
+				}
+			/>
 
 			<Card className="domain-card">
-				<h2 className="domain-card__title">Invoice</h2>
-				<InvoiceFields invoice={invoice} />
+				<h2 className="domain-card__title">Details</h2>
+				<FieldGrid>
+					<Field
+						label="Customer"
+						mono={invoice.customerName === null}
+						value={
+							<Link
+								className="domain-field__link"
+								to="/customers/$id"
+								params={{ id: invoice.customerId }}
+								title={invoice.customerId}
+							>
+								{invoice.customerName ?? shortId(invoice.customerId)}
+							</Link>
+						}
+					/>
+					<Field
+						label="Collection method"
+						value={COLLECTION_METHOD_LABELS[invoice.collectionMethod]}
+					/>
+					<Field
+						label="Due date"
+						value={
+							invoice.dueDate === null ? null : (
+								<TimeCell iso={invoice.dueDate} format="date" />
+							)
+						}
+					/>
+					<Field
+						label="Days until due"
+						value={
+							invoice.daysUntilDue === null
+								? null
+								: COUNT.format(invoice.daysUntilDue)
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Period"
+						value={periodLabel(invoice.periodStart, invoice.periodEnd)}
+					/>
+					<Field
+						label="Subscription"
+						mono
+						hideWhenNull
+						value={
+							invoice.subscriptionId === null ? null : (
+								<Link
+									className="domain-field__link"
+									to="/subscriptions/$id"
+									params={{ id: invoice.subscriptionId }}
+									title={invoice.subscriptionId}
+								>
+									{shortId(invoice.subscriptionId)}
+								</Link>
+							)
+						}
+					/>
+					<Field
+						label="Description"
+						span="full"
+						value={invoice.description}
+					/>
+					<Field
+						label="Finalized"
+						value={timeValue(invoice.finalizedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Paid"
+						value={timeValue(invoice.paidAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Voided"
+						value={timeValue(invoice.voidedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Marked uncollectible"
+						value={timeValue(invoice.markedUncollectibleAt)}
+						hideWhenNull
+					/>
+				</FieldGrid>
 			</Card>
 
-			<LinesCard
-				invoice={invoice}
-				lines={lines}
-				editable={addLine !== undefined}
-				readOnly={handshake.readOnly}
-				onAdd={() => setLineSheet({ open: true, line: null })}
-				onEdit={(line) => setLineSheet({ open: true, line })}
-				onRemove={(line) => setRemoving({ open: true, line })}
+			<RelatedCard
+				title="Lines"
+				columns={lineColumns}
+				rows={lineRows}
+				stickyLastColumn={draft}
+				empty={
+					draft
+						? "No lines yet. A draft needs at least one line before it can be finalized."
+						: "This invoice has no lines."
+				}
+				actions={
+					draft ? (
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={readOnly !== null}
+							focusableWhenDisabled
+							aria-label={
+								readOnly === null
+									? undefined
+									: disabledActionLabel("Add line", readOnly)
+							}
+							onClick={() => setLineSheet({ open: true, line: null })}
+						>
+							<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+							Add line
+						</Button>
+					) : undefined
+				}
+				footer={
+					// The totals add up the table above; with no lines they'd be all zeros.
+					lines.length === 0 ? undefined : (
+						<dl className="domain-totals">
+							{invoiceTotalsRows(invoice).map((row) => (
+								<Fragment key={row.label}>
+									<dt data-emphasis={row.emphasis} data-rule={row.rule}>
+										{row.label}
+									</dt>
+									<dd data-emphasis={row.emphasis} data-rule={row.rule}>
+										{row.value}
+									</dd>
+								</Fragment>
+							))}
+						</dl>
+					)
+				}
 			/>
-			<PaymentIntentsCard intents={paymentIntents} record="invoice" />
-			<TimelineCard events={timeline} record="invoice" />
+			<PaymentIntentsCard
+				intents={paymentIntents}
+				record="invoice"
+				empty={settled ? "No payment intents for this invoice." : undefined}
+			/>
+			<TimelineCard
+				events={timeline}
+				record="invoice"
+				viewAll={
+					<Link
+						to="/events"
+						search={{
+							...initialEventsSearch,
+							objectType: "invoice",
+							objectId: physicalId(invoice.id),
+						}}
+						className="domain-field__link"
+						aria-label="View all timeline events"
+					>
+						View all
+					</Link>
+				}
+			/>
 
 			<InvoiceEditSheet
 				invoice={invoice}
@@ -728,6 +663,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 					setFinalAction((current) => ({ ...current, open }))
 				}
 			/>
-		</div>
+		</DetailPage>
 	);
 };
