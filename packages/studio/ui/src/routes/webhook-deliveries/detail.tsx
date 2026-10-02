@@ -57,7 +57,6 @@ import { hostOf, initialWebhooksSearch } from "../webhooks/search";
 
 const route = getRouteApi("/webhook-deliveries/$id");
 
-/** The one sentence a reader must weigh before re-queueing a delivery. */
 const RETRY_WARNING =
 	"Retry re-queues this delivery to the same endpoint. It does not cancel any pending automatic retry — the endpoint may receive this event more than once, and consumers are expected to deduplicate on the event's idempotency key.";
 
@@ -90,14 +89,10 @@ const HEADER_COLUMNS: ReadonlyArray<DomainColumn<HeaderRow>> = [
 	},
 ];
 
-/** Only a delivery that has given up or is waiting to try again has anything to retry. */
 const isRetryable = (status: string): boolean =>
 	status === "FAILED" || status === "RETRYING";
 
-/**
- * Retry is not idempotent (the endpoint may see the event twice), so it goes
- * through a confirm the reader has to read.
- */
+/** Retry is not idempotent, since the endpoint may see the event twice, so it needs a confirm. */
 const RetryDeliveryDialog = ({
 	deliveryId,
 	retry,
@@ -107,7 +102,7 @@ const RetryDeliveryDialog = ({
 }: {
 	deliveryId: string;
 	retry: UseMutationResult<DeliverySummary, Error, string>;
-	/** Where focus lands once the retry moved the status: the button that opened it is gone. */
+	/** Focus target once the retry changes the status, since the opening button is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;

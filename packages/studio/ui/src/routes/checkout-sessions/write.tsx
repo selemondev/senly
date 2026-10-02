@@ -59,7 +59,6 @@ import type {
 	CheckoutLineValues,
 } from "./write-form";
 
-/** A path or address box: typed as text, never spell-checked or translated. */
 const TextField = ({
 	name,
 	label,
@@ -97,7 +96,6 @@ const TextField = ({
 	</Field>
 );
 
-/** Every box an invalid submit can flag, in reading order, with its message. */
 const invalidBoxes = (
 	lines: readonly CheckoutLineValues[],
 	errors: CheckoutFormErrors,
@@ -112,10 +110,7 @@ const invalidBoxes = (
 	["linkBaseUrl", errors.linkBaseUrl],
 ];
 
-/**
- * The toast's action runs after the sheet has closed and the page has moved
- * to the new session, so the copy reports its outcome in a toast of its own.
- */
+// The toast action runs after the sheet closes, so the copy reports its outcome in its own toast.
 const copyLink = async (linkUrl: string): Promise<void> => {
 	if (await writeClipboard(linkUrl)) {
 		toast({ title: "Link copied" });
@@ -127,10 +122,7 @@ const copyLink = async (linkUrl: string): Promise<void> => {
 	});
 };
 
-/**
- * Always a payment-mode session. A failed write leaves the sheet open with
- * the typed values intact; the toast the mutation cache raises explains it.
- */
+/** A failed write leaves the sheet open with the typed values intact. */
 export const CheckoutSessionCreateSheet = ({
 	open,
 	onOpenChange,
@@ -147,8 +139,7 @@ export const CheckoutSessionCreateSheet = ({
 	const body = useRef<HTMLDivElement>(null);
 	const addLine = useRef<HTMLButtonElement>(null);
 	const linesTitle = useId();
-	// Removing a row unmounts the focused button; set here, applied once the
-	// rows below have moved up.
+	// Removing a row unmounts the focused button, so focus is restored after the rows move up.
 	const focusAfterRemove = useRef<number | "add" | null>(null);
 	useLayoutEffect(() => {
 		const target = focusAfterRemove.current;
@@ -163,9 +154,7 @@ export const CheckoutSessionCreateSheet = ({
 		button?.focus();
 	}, [values.lines]);
 
-	// Same form, same key: a double submit replays one create. Any edit mints a
-	// new key, so the SDK never compares an edited body with the previous
-	// attempt's request hash.
+	// A double submit replays one create; any edit mints a new key so the SDK never sees a changed body under an old key.
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);
@@ -192,7 +181,7 @@ export const CheckoutSessionCreateSheet = ({
 		focusAfterRemove.current =
 			removeFocusIndex(values.lines.length - 1, index) ?? "add";
 		change((current) => withLineRemoved(current, id));
-		// Line errors are positional, so the rows below move up with theirs.
+		// Line errors are positional, so they move up with the rows.
 		setErrors((current) =>
 			current.lines === undefined
 				? current
@@ -300,8 +289,7 @@ export const CheckoutSessionCreateSheet = ({
 						<h3 id={linesTitle} className="customer-sheet__section-title">
 							Line items
 						</h3>
-						{/* Rows are keyed by id: keyed by index, removing a row would
-						    re-key every row below it and take the reader's focus. */}
+						{/* Keyed by id: index keys would re-key every row below a removal and lose focus. */}
 						{values.lines.map((line, index) => {
 							const lineErrors = errors.lines?.[index];
 							return (
@@ -424,7 +412,6 @@ export const CheckoutSessionCreateSheet = ({
 	);
 };
 
-/** Expire is final, so it is confirmed. */
 export const CheckoutSessionExpireDialog = ({
 	session,
 	landing,

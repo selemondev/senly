@@ -92,12 +92,7 @@ import type { StudioSession } from "./session";
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 
-/**
- * Below this width the rail stops being a column beside the page and becomes
- * a drawer over it: a 256px rail on a phone leaves the page a sliver. The
- * value is the one `studio.css` uses for the same switch (48rem, 768px), so
- * the markup and the layout change on the same pixel.
- */
+/** Matches the 48rem switch in `studio.css`, so the markup and the layout change on the same pixel. */
 const COMPACT_QUERY = "(max-width: 47.99rem)";
 
 const subscribeCompact = (onChange: () => void): (() => void) => {
@@ -106,24 +101,12 @@ const subscribeCompact = (onChange: () => void): (() => void) => {
 	return () => query.removeEventListener("change", onChange);
 };
 
-/**
- * Exactly one row is active: `activeNavTo` picks the longest destination the
- * path is inside, so `/database/<table>` keeps Tables lit while
- * `/database/console` lights SQL alone rather than both.
- */
+/** `activeNavTo` picks the longest matching destination, so exactly one row is active. */
 const isNavActive = (pathname: string, to: string | undefined): boolean =>
 	to !== undefined && activeNavTo(pathname) === to;
 
-/**
- * The API section holds the surfaces a reader came for, so it is open on
- * arrival; the rest stay folded until asked for, and a section is also open
- * by default while you are standing inside it, so arriving at a database
- * route does not hide the row you are on.
- *
- * Those are defaults, not rules: a section the reader has clicked keeps the
- * state they chose. Forcing one open because it holds the current route
- * makes its own control do nothing, which reads as broken.
- */
+// A section is open on arrival when it is the API section or holds the current route.
+// A section the reader clicked keeps their choice, or its own control would do nothing.
 const DEFAULT_OPEN_SECTION = "api";
 
 const isSectionOpen = (
@@ -137,13 +120,7 @@ const isSectionOpen = (
 	return group.items.some((item) => isNavActive(pathname, item.to));
 };
 
-/**
- * One nav row. It exists as its own component so each row can hold the ref
- * its icon needs: the lucide-animated components animate on their *own*
- * hover by default, which would only fire on the 15px glyph. Driving the
- * handle from the row means the gesture plays wherever the pointer enters,
- * and focus plays it too, so the keyboard sees the same affordance.
- */
+/** Drives the icon from the whole row's hover and focus, since the icon's own hover fires only on the 15px glyph. */
 const NavRow = ({
 	item,
 	externalHref,
@@ -160,12 +137,10 @@ const NavRow = ({
 	const Icon = item.icon;
 	const to = item.to;
 	const disabled = to === undefined && externalHref === undefined;
-	// The Link's own match misses a nav item's `alsoOwns` paths, so the row's
-	// current-page state comes from the same check as its active styling.
+	// The Link's own match misses `alsoOwns` paths, so current-page state uses the active check.
 	const active = isNavActive(pathname, to);
 
-	// A row that cannot be opened must not move under the pointer: motion is
-	// the strongest "this responds to you" signal in the rail.
+	// A row that cannot be opened must not animate, since motion signals that it responds.
 	const play = () => {
 		if (!disabled) icon.current?.startAnimation();
 	};
@@ -173,9 +148,7 @@ const NavRow = ({
 		icon.current?.stopAnimation();
 	};
 
-	// Rows that go somewhere are real links — a new tab from Cmd/Ctrl or the
-	// middle button works — and a row that goes nowhere yet stays a disabled
-	// button, the one element that can say so.
+	// Real links keep Cmd/Ctrl and middle-click new tabs; a row with nowhere to go stays a disabled button.
 	let link: ReactElement | undefined;
 	if (externalHref !== undefined) {
 		link = <a href={externalHref} target="_blank" rel="noopener noreferrer" />;
@@ -206,8 +179,7 @@ const NavRow = ({
 					className="studio-nav__icon"
 				/>
 				<span className="studio-nav__label">{item.label}</span>
-				{/* Trailing, after the label, because it qualifies the destination
-				    rather than labelling it. */}
+				{/* Trailing, because it qualifies the destination rather than labelling it. */}
 				{item.external === true ? (
 					<ArrowUpRight
 						size={12}
@@ -215,8 +187,7 @@ const NavRow = ({
 						className="studio-nav__external"
 					/>
 				) : null}
-				{/* A phase chip on sixteen rows is noise. The row being quiet
-				    already says "not yet"; the title says which phase builds it. */}
+				{/* No phase chip: the quiet row already says "not yet", and the title names the phase. */}
 			</SidebarMenuButton>
 		</SidebarMenuItem>
 	);
@@ -245,11 +216,7 @@ export const RootLayout = () => {
 	);
 };
 
-/**
- * The first stop for the keyboard: past the chrome, straight to the page.
- * Hidden until focused. It focuses the frame itself rather than following
- * the fragment: the fragment is where pairing lives.
- */
+/** Focuses the frame directly rather than following the fragment, because the fragment carries pairing. */
 const SkipLink = () => (
 	<a
 		href="#main"
@@ -266,7 +233,6 @@ const SkipLink = () => (
 	</a>
 );
 
-/** Chrome for the states where there is no connector identity to show yet. */
 const BareFrame = ({
 	children,
 	theme,
@@ -308,14 +274,7 @@ const ThemeButton = ({
 	</Button>
 );
 
-/**
- * One line of settings: what it is, what it does to you, and its control.
- *
- * Drizzle Studio's menu is built from exactly this — a 14/12 pair on the
- * left and the control hard right — and the description is the part that
- * makes the menu readable without a manual, so a row that needs one gets
- * one rather than relying on the label to carry the caveat.
- */
+/** Every setting gets a description so the menu reads without a manual. */
 const SettingRow = ({
 	label,
 	description,
@@ -336,12 +295,7 @@ const SettingRow = ({
 	</div>
 );
 
-/**
- * A row that opens another surface. The chevron is the whole affordance, so
- * the row itself is the hit target rather than a 20px glyph at its edge —
- * and it says nothing about the current value, because the surface it opens
- * shows that better than a word on the right could.
- */
+/** The whole row is the hit target, not just the chevron, and it omits the value the opened surface shows. */
 const SettingLinkRow = ({
 	label,
 	description,
@@ -370,15 +324,7 @@ const SettingLinkRow = ({
 	</button>
 );
 
-/**
- * Studio's configuration lives behind one gear at the bottom of the nav, the
- * way Drizzle Studio does it — the top bar stays for the work, not the
- * chrome.
- *
- * Appearance opens the personalization dialog rather than flipping in place:
- * a theme is a choice between named options, and their previews are what
- * make it one.
- */
+/** Appearance opens the personalization dialog rather than toggling, so themes can be previewed. */
 const SettingsMenu = ({
 	gearRef,
 	handshake,
@@ -395,8 +341,7 @@ const SettingsMenu = ({
 	/** The dialogs this menu opens hand focus back here when they close. */
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
-	// A row that opens a dialog closes the menu first: left open, the menu
-	// sits over the dialog it just opened.
+	// A row that opens a dialog closes the menu first, or the menu sits over the dialog.
 	const [open, setOpen] = useState(false);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -430,11 +375,7 @@ const SettingsMenu = ({
 
 				<Separator />
 
-				{/* The instance is the sidebar's own header, the environment and a
-			    read-only connector have the banner, and the connector address
-			    and its version numbers ride on a bug report. What is left is
-			    the one version a reader quotes: the API contract they build
-			    against. */}
+				{/* Only the API version shows here; the other facts live in the header, the banner and bug reports. */}
 				<dl className="studio-settings__facts">
 					<div>
 						<dt>API version</dt>
@@ -497,12 +438,9 @@ const ConnectedShell = ({
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
 	const [confirmingUnpair, setConfirmingUnpair] = useState(false);
-	// Only sections the reader has actually clicked land here; everything
-	// else falls back to the default in `isSectionOpen`.
+	// Only sections the reader clicked land here; the rest use the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
-	// The rail's open state and the drawer's are separate: collapsing the
-	// docked rail on a desktop must not leave the phone drawer empty, and a
-	// drawer left open must not pop back when the window narrows again.
+	// Rail and drawer state are separate, so collapsing the desktop rail never empties the phone drawer.
 	const compact = useSyncExternalStore(
 		subscribeCompact,
 		() => window.matchMedia(COMPACT_QUERY).matches,
@@ -519,33 +457,20 @@ const ConnectedShell = ({
 	const mainRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const gearRef = useRef<HTMLButtonElement>(null);
-	// Where the closing drawer sends focus when it is not simply dismissed:
-	// `main` after a row is followed, so focus lands on the page it opened;
-	// `dialog` when a settings row opens a dialog, which takes focus itself —
-	// handing it back to the header's trigger would pull it out of that dialog.
+	// `dialog` skips the trigger on close, since handing focus back would pull it out of the dialog that took it.
 	const drawerExit = useRef<"main" | "dialog" | null>(null);
-	// Where the forget confirm sends focus on close. From settings, the row
-	// that opened it is gone, so the gear (the header trigger on a phone)
-	// takes it like the other settings dialogs. From the palette, the element
-	// the palette handed focus back to: Base UI's own return would swap a
-	// focused `main` for its first tabbable, the page's search box.
+	// Base UI's own return would swap a focused `main` for its first tabbable, the page's search box.
 	const unpairReturn = useRef<HTMLElement | "settings" | null>(null);
 	const firstPath = useRef(true);
 
-	// A route change names the tab before any page effect runs: layout effects
-	// all run before passive ones, so a detail page's own title (set in a
-	// passive effect once its record loads) always lands after this one.
+	// A layout effect runs before passive ones, so a detail page's own title always lands after this one.
 	useLayoutEffect(() => {
 		document.title = pageTitle(location.pathname, {
 			notFound: isUnmatched(router, location.pathname),
 		});
 	}, [location.pathname, router]);
 
-	// After the first load, focus moves to the new view so a keyboard or
-	// screen reader lands on it: the view's `[data-landing]` heading when it
-	// has rendered one, otherwise `<main>` (a detail page hands focus on to its
-	// heading when that arrives later). A route that opened its own dialog (a
-	// detail sheet) keeps the focus that dialog took.
+	// After the first load, focus moves to the new view, unless a route opened its own dialog.
 	useEffect(() => {
 		if (firstPath.current) {
 			firstPath.current = false;
@@ -562,9 +487,7 @@ const ConnectedShell = ({
 		return () => cancelAnimationFrame(frame);
 	}, [location.pathname]);
 
-	// The reference is a separate app the connector hosts, so it pairs the
-	// same way the shell did: token in the fragment, which it strips on
-	// arrival. Built from the connector's own address, never the dev proxy.
+	// The reference app pairs via the fragment like the shell, using the connector address, never the dev proxy.
 	const referenceHref = `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
 
 	const actions = useMemo<StudioAction[]>(() => {
@@ -576,8 +499,7 @@ const ConnectedShell = ({
 				hotkey: PALETTE_HOTKEY,
 				keywords: ["command", "search"],
 				run: () => {
-					// Palette actions act on the page behind a modal: they would
-					// stack a second sheet or navigate past its discard prompt.
+					// Palette actions would stack a second sheet or skip the page's discard prompt.
 					if (!isModalOpen()) setPaletteOpen(true);
 				},
 			},
@@ -652,13 +574,11 @@ const ConnectedShell = ({
 		);
 	}
 
-	// One set of rail parts, placed in the docked column on wide screens and
-	// in a drawer over the page on narrow ones.
+	// One set of rail parts, docked on wide screens and in a drawer on narrow ones.
 	const railParts = (
 		<>
 			<SidebarHeader className="studio-sidebar__header">
-				{/* The instance is what the reader is looking at; the product
-				    name is context for it, so it sits second and quiet. */}
+				{/* The instance is what the reader is looking at, so the product name sits second and quiet. */}
 				<span className="studio-sidebar__app" title={handshake.appName}>
 					{handshake.appName}
 				</span>
@@ -672,9 +592,7 @@ const ConnectedShell = ({
 								<NavRow
 									key={item.id}
 									item={item}
-									// External items live on the connector, not in this
-									// router: they need the run's pairing fragment, so
-									// the href is built here, not declared in the model.
+									// External items need this run's pairing fragment, so the href is built here.
 									externalHref={
 										item.external === true ? referenceHref : undefined
 									}
@@ -690,10 +608,7 @@ const ConnectedShell = ({
 						</SidebarMenu>
 					);
 
-					// A group without a heading holds top-level destinations, not
-					// the contents of a section: they sit flush with the headings
-					// instead of indented under one that is not there, and there is
-					// nothing to collapse them into.
+					// A group without a heading holds top-level rows, so they sit flush and cannot collapse.
 					if (group.label === undefined) {
 						return (
 							<SidebarGroup key={group.id} className="studio-nav-group--top">
@@ -713,19 +628,14 @@ const ConnectedShell = ({
 									}));
 								}}
 							>
-								{/* The heading is the library's group label, made the
-								    disclosure control: Base UI gives the div the button
-								    role, focus, and Enter/Space, so the keyboard keeps
-								    it. */}
+								{/* Base UI gives the label div the button role, focus and Enter/Space, so the keyboard keeps it. */}
 								<CollapsibleTrigger
 									nativeButton={false}
 									render={<SidebarGroupLabel />}
 									className="studio-nav__section"
 								>
 									{group.label}
-									{/* A disclosure arrow is an affordance, not decoration:
-									    it is the control, so it survives the no-icons rule
-									    the same way the reference's arrow does. */}
+									{/* The disclosure arrow is the control, so it survives the no-icons rule. */}
 									<ChevronDown
 										size={13}
 										aria-hidden="true"
@@ -742,8 +652,7 @@ const ConnectedShell = ({
 				<SettingsMenu
 					gearRef={gearRef}
 					handshake={handshake}
-					// The drawer steps aside for the dialog: left up, it would sit
-					// undimmed above the dialog's backdrop.
+					// The drawer closes first, or it would sit undimmed above the dialog's backdrop.
 					onOpenPersonalization={() => {
 						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
@@ -771,8 +680,7 @@ const ConnectedShell = ({
 	return (
 		<ConnectionContext.Provider value={{ client: session.client, handshake }}>
 			<SkipLink />
-			{/* On a narrow screen the header's trigger drives the drawer, so the
-			    provider hands it the drawer's state instead of the rail's. */}
+			{/* On a narrow screen the header trigger drives the drawer, so the provider gets the drawer's state. */}
 			<SidebarProvider
 				open={compact ? drawerOpen : railOpen}
 				onOpenChange={compact ? setDrawerOpen : setRailOpen}
@@ -786,9 +694,7 @@ const ConnectedShell = ({
 								const exit = drawerExit.current;
 								drawerExit.current = null;
 								if (exit === null) return true;
-								// Handing Base UI the frame makes it focus the frame's
-								// first tabbable (a page's search box), not the frame.
-								// Focus it here and tell the sheet to leave focus alone.
+								// Base UI would focus the frame's first tabbable, so focus the frame here instead.
 								if (exit === "main")
 									mainRef.current?.focus({ preventScroll: true });
 								return false;
@@ -826,9 +732,7 @@ const ConnectedShell = ({
 					</main>
 				</SidebarInset>
 			</SidebarProvider>
-			{/* Mounted beside the shell, not inside the rail: the drawer that
-			    opens them on a phone closes as they open. Focus goes back to
-			    whichever of the gear or the header trigger is still on screen. */}
+			{/* Mounted beside the rail, since the phone drawer that opens these closes as they open. */}
 			<PersonalizationDialog
 				open={personalizationOpen}
 				onOpenChange={setPersonalizationOpen}

@@ -49,8 +49,7 @@ const BackAnchor = forwardRef<
 			{...props}
 			className="domain-detail__back"
 			onClick={(event) => {
-				// Walks history back to the exact filtered list the reader came
-				// from; the router's own handler then sees the prevented default.
+				// Walks history back to the exact filtered list; the router's handler then sees the prevented default.
 				backToList(event);
 				onClick?.(event);
 			}}
@@ -102,11 +101,7 @@ export type DetailHeaderProps = {
 	headingRef: RefObject<HTMLHeadingElement | null>;
 };
 
-/**
- * The one detail header: h1, status and actions on row 1; meta and the id on
- * row 2. Both rows have a minimum height, so the h1 and the first card sit at
- * the same y on every page.
- */
+/** Both header rows have a minimum height, so the h1 and first card sit at the same y on every page. */
 export const DetailHeader = ({
 	back,
 	title,
