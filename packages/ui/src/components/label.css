@@ -11,8 +11,7 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Disabled: opacity only, never a fill change. Presence-based like Base UI's
- * own `data-disabled`, so both `data-disabled` and `data-disabled="true"` match. */
+/* Presence-based like Base UI's data-disabled, so both data-disabled and data-disabled="true" match. */
 :where(.senly-label[data-disabled]:not([data-disabled="false"])) {
 	opacity: 0.5;
 	cursor: default;

@@ -20,8 +20,7 @@ function CheckIcon() {
 	);
 }
 
-// Generic like the primitive, so callers' callbacks receive the item type
-// their `items` and `value` carry rather than `unknown`.
+// Generic like the primitive so callbacks receive the caller's item type instead of unknown.
 function Combobox<Value, Multiple extends boolean | undefined = false>(
 	props: ComboboxPrimitive.Root.Props<Value, Multiple>,
 ) {

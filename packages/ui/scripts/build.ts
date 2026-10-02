@@ -2,22 +2,11 @@ import { fileURLToPath } from "node:url";
 
 import { Glob } from "bun";
 
-/**
- * Bundles every public entry without per-component script edits.
- *
- * - JS: `src/index.ts` plus each component barrel `src/<name>.ts` → `dist/`.
- *   Shared code is code-split into chunks; `*.css` imports and node packages
- *   stay external so the consumer's bundler owns them.
- * - CSS: each `src/components/<name>.css` → `dist/components/<name>.css`, and
- *   the token layer `src/styles/tokens.css` → `dist/tokens.css`.
- */
+// *.css imports and node packages stay external so the consumer's bundler owns them.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// Bun picks React's JSX runtime from NODE_ENV at startup: anything but
-// `production` emits `jsxDEV`, which does not exist in a consumer's
-// production React. Setting it here would be too late, so the script refuses
-// to publish a development bundle instead of shipping one silently.
+// Bun picks the JSX runtime from NODE_ENV at startup, and anything but production emits jsxDEV, which production React lacks.
 if (process.env.NODE_ENV !== "production") {
 	console.error(
 		"build: run with NODE_ENV=production (see the package's build:assets script); otherwise the bundle ships React's development JSX runtime.",
@@ -40,9 +29,7 @@ for (const file of new Glob("*.ts").scanSync({ cwd: `${root}src` })) {
 const js = await Bun.build({
 	entrypoints: [`${root}src/index.ts`, ...barrels],
 	outdir: `${root}dist`,
-	// Pin the root, or Bun derives it from the entrypoints' common ancestor
-	// and mirrors that prefix into the output — writing `dist/src/button.js`
-	// where the export map promises `dist/button.js`.
+	// Without a pinned root, Bun mirrors the entrypoints' common ancestor and writes dist/src/button.js.
 	root: `${root}src`,
 	target: "browser",
 	format: "esm",

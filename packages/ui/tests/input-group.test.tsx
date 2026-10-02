@@ -12,11 +12,9 @@ type AddonRender = {
 	) => ReactElement<{ onClick: AddonClick }>;
 };
 
-// SAFETY: a forwardRef component carries its render function; this suite has
-// no DOM to mount into, so it renders the addon's element directly.
+// SAFETY: a forwardRef component carries its render function, which this DOM-less suite calls directly.
 const { render } = InputGroupAddon as unknown as AddonRender;
 
-/** Clicks the addon with the smallest node shapes its handler reads. */
 const click = (
 	onClick: InputGroupAddonProps["onClick"],
 	{ onButton = false } = {},
