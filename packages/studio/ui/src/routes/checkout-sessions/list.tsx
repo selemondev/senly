@@ -39,6 +39,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCheckoutSessionList } from "../../lib/queries";
+import { useNow } from "../../lib/use-now";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -191,8 +192,8 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [creating, setCreating] = useState(false);
-	// The relative expiry reads against the moment the list mounted.
-	const columns = useMemo(() => sessionColumns(new Date()), []);
+	const now = useNow();
+	const columns = useMemo(() => sessionColumns(now), [now]);
 
 	const query = useMemo(() => checkoutSessionQueryFromSearch(search), [search]);
 	const list = useCheckoutSessionList(client, query);
