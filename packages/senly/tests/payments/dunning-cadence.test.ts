@@ -21,7 +21,6 @@ describe("planDunningAction", () => {
 		});
 		expect(action.kind).toBe("wait");
 		if (action.kind === "wait") {
-			// Next scheduled moment is the upcoming stage at due - 3d.
 			expect(action.nextAttemptAt).toBe(DUE - 3 * DAY);
 		}
 	});
@@ -36,7 +35,7 @@ describe("planDunningAction", () => {
 		if (action.kind === "remind") {
 			expect(action.stage).toBe("upcoming");
 			expect(action.attemptCount).toBe(1);
-			expect(action.nextAttemptAt).toBe(DUE); // next stage: due day
+			expect(action.nextAttemptAt).toBe(DUE);
 		}
 	});
 

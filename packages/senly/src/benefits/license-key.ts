@@ -1,18 +1,13 @@
 import { randomInt } from "node:crypto";
 
-/**
- * Pure license-key helpers. Keys are `<PREFIX>-XXXXXX-XXXXXX-XXXXXX`, drawn from an
- * alphabet without 0/O/1/I/L so they can be read aloud or typed by hand.
- */
-
-// 30 unambiguous alphanumerics: no 0, O, 1, I, L.
+// No 0, O, 1, I or L, so keys can be read aloud or typed by hand.
 export const LICENSE_KEY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const LICENSE_KEY_SEGMENT_LENGTH = 6;
 export const LICENSE_KEY_SEGMENT_COUNT = 3;
 export const DEFAULT_LICENSE_KEY_PREFIX = "SENLY";
 const DISPLAY_KEY_MAX_LENGTH = 64;
 
-// Uniform (bias-free) random segment via crypto.randomInt rejection sampling.
+// `crypto.randomInt` avoids modulo bias.
 export const randomLicenseSegment = (
 	length: number = LICENSE_KEY_SEGMENT_LENGTH,
 ): string => {
@@ -32,9 +27,7 @@ export const generateLicenseKey = (
 	return `${prefix}-${segments.join("-")}`;
 };
 
-// A masked, non-secret rendering safe to show in dashboards. Reveals the prefix
-// and first segment; masks the remaining segments. Always <= 64 chars so it
-// fits the `license_keys.display_key` column.
+// Kept within 64 chars to fit the `license_keys.display_key` column.
 export const maskLicenseKey = (key: string): string => {
 	const parts = key.split("-");
 	if (parts.length <= 2) return key.slice(0, DISPLAY_KEY_MAX_LENGTH);

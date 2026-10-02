@@ -7,7 +7,7 @@ import type {
 
 import type { ModelMap, ModelName } from "./model-map";
 
-// Re-export so `@/db/hooks` remains a valid import site for these types (API stability).
+// Re-exported so existing `@/db/hooks` imports keep working.
 export type { ModelMap, ModelName } from "./model-map";
 
 import { stripDataIds, stripWhereIds } from "../utils";
@@ -45,9 +45,7 @@ export const getAdapterOperations = (
 			const normalizedCode = normalizeUpperText(row.code);
 			if (normalizedCode !== undefined) row.normalized_code = normalizedCode;
 		}
-		// Normalize id/foreign-key values the same way where clauses are: a prefixed
-		// id (e.g. "cus_…") is stripped to its bare uuid so it matches the column
-		// type. External provider ids are left untouched (see `stripPrefix`).
+		// Prefixed ids (e.g. "cus_…") become bare uuids to match the column type; provider ids are left alone.
 		return stripDataIds(row) as D;
 	};
 

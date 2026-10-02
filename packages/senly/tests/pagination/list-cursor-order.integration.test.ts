@@ -1,24 +1,5 @@
-/**
- * Cursor-paged lists page the way Stripe's do.
- *
- * A list has one order: `id` newest first for the shared pager, `(key, id)`
- * for the keyset lists (events, usage records and meter events newest first,
- * subscription schedules soonest first). `starting_after = x` serves the rows
- * just after `x` in that order, `ending_before = x` the rows just before it:
- * the adjacent previous page, not the first one. `has_more` says whether more
- * rows lie beyond the page in the direction being paged.
- *
- * The rows here carry ids that are NOT in `created_at` order: fixed seed ids
- * (as the Studio fixture and imported data have) mixed with runtime uuidv7
- * ids, with `created_at` values deliberately out of step with both. A list
- * that sorts on `created_at` while its cursor compares `id` repeats and skips
- * rows across pages. The keyset lists also get rows that tie on their sort
- * key, in groups larger than a page, inserted out of id order.
- *
- * Runs twice: through the harness's generated drizzle adapter and through the
- * runtime-backed adapter a native `pg` pool gets (the binding the Studio
- * fixture uses).
- */
+// Seed ids are deliberately out of created_at order: a list sorting on created_at while its cursor compares id
+// repeats and skips rows across pages.
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -48,21 +29,11 @@ type Lister = (
 const PAGE_SIZE = 2;
 const MAX_PAGES = 20;
 
-/** Bare uuids of a page's rows (responses carry prefixed ids such as `price_…`). */
+// Responses carry prefixed ids such as price_…, so strip the prefix.
 const ids = (page: Page) =>
 	page.data.map((row) => row.id.replace(/^[a-z]+_/, ""));
 
-/**
- * Hold `list` to the cursor contract over rows whose list order is
- * `expected`:
- *
- * - the unpaged list is `expected`;
- * - paging forward through `starting_after = <last id>` visits every row once,
- *   in list order, with `has_more` true on every page but the last;
- * - paging back from the last page through `ending_before = <first id>`
- *   returns exactly the earlier forward pages, adjacent and in reverse, with
- *   `has_more` true on every page but the first.
- */
+/** Asserts the Stripe cursor contract: forward and backward pages are adjacent and complete, with correct has_more. */
 const expectStripePaging = async (list: Lister, expected: string[]) => {
 	const full = await list(100);
 	expect(full.has_more).toBe(false);
@@ -106,14 +77,9 @@ const expectStripePaging = async (list: Lister, expected: string[]) => {
 	expect(beforeFirst).toMatchObject({ data: [], has_more: false });
 };
 
-/** A uuid no seeded row carries. */
 const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
 
-/**
- * {@link expectStripePaging} for a keyset list, plus: a cursor id that matches
- * no row is ignored, and either cursor then serves the first page in list
- * order (never reversed).
- */
+/** expectStripePaging plus: an unknown cursor id is ignored and serves the first page in list order. */
 const expectKeysetPaging = async (list: Lister, expected: string[]) => {
 	await expectStripePaging(list, expected);
 	for (const page of [
@@ -125,11 +91,7 @@ const expectKeysetPaging = async (list: Lister, expected: string[]) => {
 	}
 };
 
-/**
- * Seed ids for 7 rows, oldest `created_at` first. Two are runtime uuidv7 ids
- * (they sort above every fixed id yet hold the OLDEST timestamps); the fixed
- * ids are shuffled against their timestamps.
- */
+/** Oldest created_at first; the uuidv7 ids sort above every fixed id yet hold the oldest timestamps. */
 const seedIds = () => [
 	uuidv7(),
 	uuidv7(),
@@ -148,11 +110,7 @@ const byIdDesc = (rows: string[]) =>
 
 type KeyedRow = { id: string; at: Date };
 
-/**
- * The seed ids on three sort-key values: a tie group of three (larger than a
- * page, so it spans a page boundary) and two of two. Rows are inserted in
- * seed order, which is not id order inside any group.
- */
+/** A tie group of three spans a page boundary, and rows are inserted out of id order within each group. */
 const KEY_SLOTS = [1, 0, 1, 2, 1, 0, 2];
 const tiedRows = (): KeyedRow[] =>
 	seedIds().map((id, index) => ({
@@ -160,7 +118,6 @@ const tiedRows = (): KeyedRow[] =>
 		at: createdAt(KEY_SLOTS[index] ?? 0),
 	}));
 
-/** Ids in `(at, id)` order, both in `direction`. */
 const inKeysetOrder = (rows: KeyedRow[], direction: "asc" | "desc") =>
 	[...rows]
 		.sort((a, b) => {
@@ -179,8 +136,7 @@ const bindings: [string, (db: TestDatabase) => Promise<InternalAdapter>][] = [
 			const runtime = await createPostgresRuntime(db.pool, {
 				portableSchema: senlySchema,
 			});
-			// SAFETY: the drizzle query path reads almost nothing from
-			// `SenlyOptions`; the harness builds its adapter the same way.
+			// SAFETY: the drizzle query path reads almost nothing from SenlyOptions; the harness builds its adapter the same way.
 			const options = { version: "2026-08-27" } as unknown as SenlyOptions;
 			return createInternalAdapter(drizzleAdapter(runtime)(options));
 		},
@@ -259,10 +215,7 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
-		/**
-		 * Seed events on tied created_at values, out of step with their ids, and
-		 * return their ids in list order (newest first).
-		 */
+		/** Seeds events on tied created_at values and returns their ids newest first. */
 		const seedEvents = async () => {
 			const rows = tiedRows();
 			for (const row of rows) {

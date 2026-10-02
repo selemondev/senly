@@ -1,5 +1,4 @@
-// Runtime Layer: provider detection, dialect information, the compiled schema,
-// and transactions for a concrete connection. It implements no CRUD logic.
+// Connection-level runtime only; CRUD logic lives in the adapters.
 
 export type {
 	CompiledDrizzleSchema,

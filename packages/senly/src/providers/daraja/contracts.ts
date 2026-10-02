@@ -252,7 +252,6 @@ export const parseStkCallbackBody = (body: unknown): ParsedSTKCallback => {
 		for (const item of callback.CallbackMetadata.Item) {
 			switch (item.Name) {
 				case "Amount":
-					// M-PESA reports whole shillings; store internally as minor units.
 					result.amount = shillingsToMinorUnits(Number(item.Value));
 					break;
 				case "MpesaReceiptNumber":
@@ -282,7 +281,6 @@ export const parseC2BCallbackBody = (body: unknown): ParsedC2BCallback => {
 		transaction_id: parsed.TransID,
 		transaction_time: parsed.TransTime,
 		transaction_at: parseDarajaTimestamp(parsed.TransTime),
-		// M-PESA reports whole shillings; store internally as minor units.
 		transaction_amount: shillingsToMinorUnits(Number(parsed.TransAmount)),
 		business_short_code: parsed.BusinessShortCode,
 		bill_ref_number: parsed.BillRefNumber,
@@ -335,8 +333,7 @@ export const parseTransactionStatusResultBody = (
 		result_parameters: resultParameters,
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
-		// Normalized to internal minor units at the boundary, like the STK/C2B
-		// parsers, so comparing it with an internal amount has no 100x scale trap.
+		// Normalized to minor units at the boundary so comparisons have no 100x scale trap.
 		amount:
 			resultParameters.Amount === undefined
 				? undefined
@@ -357,7 +354,7 @@ export const pullTransactionsRequestSchema = z.object({
 	offset: z.number().int().min(0).optional(),
 }) satisfies z.ZodType<PullTransactionsRequest>;
 
-/** Daraja returns this ResponseCode when the window has no transactions. */
+/** Daraja's ResponseCode for an empty window, which is not an error. */
 export const PULL_EMPTY_RESPONSE_CODE = "1001";
 
 const coercedString = () =>
@@ -387,13 +384,7 @@ const pullTransactionsResponseSchema = z
 	})
 	.passthrough();
 
-/**
- * Parse one Pull Transactions query page (daraja-manual §1.5). Handles the
- * official quirks: ResponseCode 1001 = empty-not-error, the double-nested
- * `Response` array, and whole-shilling amounts (normalized to minor units).
- * Rows that don't parse are dropped rather than failing the whole page, so a
- * single malformed row can never abort a recovery sweep.
- */
+/** Drops unparseable rows instead of failing the page, so one bad row cannot abort a recovery sweep. */
 export const parsePullTransactionsResponse = (
 	body: unknown,
 ): ParsedPullTransactions => {
@@ -409,7 +400,7 @@ export const parsePullTransactionsResponse = (
 		};
 	}
 
-	// Flatten the double-nested array; tolerate a single level or a bare object.
+	// Daraja nests rows twice; tolerate one level or a bare object too.
 	const rawRows: unknown[] = [];
 	const response = parsed.Response;
 	if (Array.isArray(response)) {
@@ -449,8 +440,7 @@ export const parsePullTransactionsResponse = (
 	return {
 		response_code: code,
 		empty: transactions.length === 0,
-		// Raw rows the provider returned (before dropping malformed ones) — pagination
-		// must key off this, not the surviving `transactions` length.
+		// Pagination keys off the raw row count, not the surviving transactions.
 		total_returned: rawRows.length,
 		transactions,
 	};

@@ -39,23 +39,7 @@ export type SenlyPluginErrorFactories<
 	[K in keyof T]: SenlyPluginErrorFactory;
 };
 
-/**
- * Define a plugin's error contract next to the logic that throws it. Each
- * definition becomes a factory producing a typed `SenlyPluginError`, which
- * the API layer normalizes into a `plugin_error` response.
- *
- * ```ts
- * const errors = defineSenlyErrors("xero", {
- *   invoiceNotSynced: {
- *     code: "XERO_INVOICE_NOT_SYNCED",
- *     message: "The invoice has not been synced to Xero.",
- *     statusCode: 404,
- *   },
- * });
- *
- * throw errors.invoiceNotSynced();
- * ```
- */
+/** Defines a plugin's errors as factories of `SenlyPluginError`, which the API returns as a `plugin_error` response. */
 export const defineSenlyErrors = <
 	const T extends Record<string, SenlyPluginErrorDefinition>,
 >(

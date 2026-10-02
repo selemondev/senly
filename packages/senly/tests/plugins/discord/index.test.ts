@@ -1,11 +1,3 @@
-/**
- * Discord plugin coverage: OAuth callback (token sealing + link upsert +
- * pending-delivery re-enqueue + state rejection), the deliver job (linked ->
- * DELIVERED, not-linked -> PENDING no-op, API failure -> FAILED + rethrow), and
- * the revoke job. Endpoints are driven directly with a hand-built plugin
- * context + injected fake Discord client, mirroring the better-auth /
- * benefits-portal test seams. No network, no Redis, no Postgres.
- */
 import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -93,8 +85,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 	const updates: AdapterUpdate[] = [];
 	const upserts: Record<string, unknown>[] = [];
 	const created: unknown[] = [];
-	// Captures the durable event rows written by emitBenefitFulfillmentEvent via
-	// ctx.internalAdapter.createEvent (the webhook-eligible record).
+	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
 
 	const internalAdapter = {
@@ -129,8 +120,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		version: "2026-08-27",
 		options: { secret: SECRET, version: "2026-08-27" },
 		internalAdapter,
-		// emitBenefitFulfillmentEvent publishes on the runtime bus after the
-		// durable write; a no-op emit is enough to exercise the path in tests.
+		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
 		logger: {
 			set() {},
@@ -207,11 +197,9 @@ describe("discord oauthCallback", () => {
 			`https://host/benefits/${portalToken}?connected=discord`,
 		);
 
-		// Code was exchanged and identity fetched.
 		expect(calls.exchangeCode).toHaveLength(1);
 		expect(calls.getCurrentUser).toEqual(["user-access-token"]);
 
-		// The link was upserted with SEALED tokens — never the plaintext.
 		expect(upserts).toHaveLength(1);
 		const link = upserts[0] as Record<string, string>;
 		expect(link.external_id).toBe(DISCORD_USER_ID);
@@ -219,11 +207,9 @@ describe("discord oauthCallback", () => {
 		expect(isSealed(link.refresh_token)).toBe(true);
 		expect(link.access_token).not.toBe("user-access-token");
 		expect(link.refresh_token).not.toBe("user-refresh-token");
-		// ...and they decrypt back to the originals.
 		expect(openSecret(link.access_token, SECRET)).toBe("user-access-token");
 		expect(openSecret(link.refresh_token, SECRET)).toBe("user-refresh-token");
 
-		// Pending delivery was re-enqueued for the now-linked customer.
 		const deliver = enqueued.find((j) => j.name === "deliver");
 		expect(deliver?.payload).toMatchObject({
 			benefitGrantId: GRANT_ID,
@@ -235,9 +221,7 @@ describe("discord oauthCallback", () => {
 	it("re-enqueues a FAILED fulfillment on reconnect (the customer Retry path)", async () => {
 		const { client } = makeFakeClient();
 		const { ctx, enqueued } = buildCtx({
-			// A prior delivery hard-failed. Reconnecting MUST re-drive it — otherwise
-			// a FAILED benefit has no recovery route (sweep scans PENDING only, the
-			// BullMQ job was removed on exhaustion).
+			// Reconnecting must re-drive a FAILED delivery: the sweep scans PENDING only and BullMQ dropped the exhausted job.
 			findBenefitFulfillmentsByCustomer: async () => [
 				{
 					id: FULFILLMENT_ID,
@@ -309,10 +293,7 @@ describe("discord oauthCallback", () => {
 
 describe("discord deliver job", () => {
 	it("removes terminal jobs so the OAuth-connect / sweep re-enqueue is not deduped away", () => {
-		// Regression guard: the deliver job re-enqueues with a STABLE jobId
-		// (`discord-deliver:${grantId}`) from the OAuth callback and the fulfillment
-		// sweep. If BullMQ retains the completed pre-connect run, that re-add is a
-		// no-op and the member is never added. removeOnComplete/Fail must stay true.
+		// Deliver re-enqueues with a stable jobId, so a retained completed run would swallow the re-add.
 		const plugin = discord({ clientId: "c", clientSecret: "s", botToken: "b" });
 		const jobs = plugin.jobs?.() as any;
 		expect(jobs.deliver.options?.removeOnComplete).toBe(true);
@@ -374,7 +355,6 @@ describe("discord deliver job", () => {
 		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
 		expect(delivered?.patch.external_ref).toBe(DISCORD_USER_ID);
 
-		// The winning DELIVERED CAS emits a benefit_fulfillment.delivered event.
 		const deliveredEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.delivered",
 		);
@@ -472,7 +452,6 @@ describe("discord deliver job", () => {
 		expect(failed?.patch.attempts).toBe(2);
 		expect(failed?.patch.last_error).toContain("discord api 500");
 
-		// The winning FAILED CAS emits a fulfillment.failed event before rethrow.
 		const failedEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.failed",
 		);

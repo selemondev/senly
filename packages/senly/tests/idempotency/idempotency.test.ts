@@ -308,7 +308,6 @@ describe("idempotency records", () => {
 		const tokenB = ownerB.record.locked_until!;
 		expect(tokenB).not.toBe(tokenA);
 
-		// A's stale completion is fenced off.
 		await expect(
 			completeIdempotencyRecord(context(adapter), {
 				recordId: ownerA.record.id,
@@ -318,7 +317,6 @@ describe("idempotency records", () => {
 			}),
 		).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
-		// B's completion succeeds.
 		const completed = await completeIdempotencyRecord(context(adapter), {
 			recordId: ownerB.record.id,
 			lockToken: tokenB,

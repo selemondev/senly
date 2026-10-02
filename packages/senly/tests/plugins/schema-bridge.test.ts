@@ -62,7 +62,6 @@ describe("composition through buildSchema", () => {
 		const names = ir.tables.map((table) => table.name);
 		expect(names).toContain("customers");
 		expect(names).toContain("customer_auth_links");
-		// Plugin tables come after app tables and carry plugin ownership.
 		const links = ir.tables.find(
 			(table) => table.name === "customer_auth_links",
 		);
@@ -110,9 +109,7 @@ describe("composition through buildSchema", () => {
 	});
 
 	it("the shipped better-auth bridge resolves its FK against core customers", () => {
-		// Uses the REAL manifest table — not a fixture — so the deferred
-		// `references((schema) => schema.customerSchema.id)` resolver is proven
-		// against the actual composition path the server and CLI take.
+		// Uses the real manifest table so the deferred customerSchema reference resolves through the real composition path.
 		const plugin = defineSenlyPlugin({
 			id: "better-auth",
 			version: "1.0.0",

@@ -1,12 +1,3 @@
-/**
- * Slack plugin coverage: the granted hook (creates a PENDING fulfillment +
- * enqueues deliver for SLACK_CONNECT, ignores others), the deliver job
- * (customer-with-email -> invite + DELIVERED, customer-without-email -> FAILED
- * permanent no-rethrow no-call, client-throws -> FAILED + rethrow, already
- * DELIVERED -> no-op), and the best-effort revoke job. Jobs/hooks are driven
- * directly with a hand-built plugin context + injected fake Slack client,
- * mirroring the discord test seam. No network, no Redis, no Postgres.
- */
 import { describe, expect, it } from "vitest";
 
 import type { SenlyPluginContext } from "@/core/plugins";
@@ -54,8 +45,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
 	const created: unknown[] = [];
-	// Captures the durable event rows written by emitBenefitFulfillmentEvent via
-	// ctx.internalAdapter.createEvent (the webhook-eligible record).
+	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
 
 	const internalAdapter = {
@@ -86,8 +76,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		version: "2026-08-27",
 		options: { secret: "s", version: "2026-08-27" },
 		internalAdapter,
-		// emitBenefitFulfillmentEvent publishes on the runtime bus after the
-		// durable write; a no-op emit is enough to exercise the path in tests.
+		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
 		logger: {
 			set() {},
@@ -206,7 +195,6 @@ describe("slack deliver job", () => {
 		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
 		expect(delivered?.patch.external_ref).toBe(INVITE_ID);
 
-		// The winning DELIVERED CAS emits a benefit_fulfillment.delivered event.
 		const deliveredEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.delivered",
 		);
@@ -248,7 +236,6 @@ describe("slack deliver job", () => {
 		expect(failed?.currentStatuses).toEqual(["PENDING"]);
 		expect(failed?.patch.last_error).toBe("customer has no email");
 
-		// The permanent no-email FAILED CAS still emits a fulfillment.failed event.
 		const failedEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.failed",
 		);
@@ -297,7 +284,6 @@ describe("slack deliver job", () => {
 		expect(failed?.patch.attempts).toBe(2);
 		expect(failed?.patch.last_error).toContain("channel_not_found");
 
-		// The winning FAILED CAS emits a fulfillment.failed event before rethrow.
 		const failedEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.failed",
 		);

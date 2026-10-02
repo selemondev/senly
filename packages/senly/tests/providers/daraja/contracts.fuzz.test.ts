@@ -1,9 +1,4 @@
-/**
- * Fuzz the Daraja callback and amount parsers, which accept attacker-influenced JSON
- * (M-Pesa callbacks are unsigned). On ANY input a parser returns a well-formed value
- * or fails in a controlled way (a validation error), never with an uncontrolled
- * TypeError/RangeError/ReferenceError.
- */
+// Daraja callbacks are unsigned, so the parsers must survive hostile JSON without TypeError, RangeError or ReferenceError.
 
 import fc from "fast-check";
 import { describe, it } from "vitest";

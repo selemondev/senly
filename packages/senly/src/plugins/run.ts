@@ -18,11 +18,7 @@ const closePluginJobResources = async (
 	}
 };
 
-/**
- * Run phase: execute each plugin's `init` in declared order. A failing `init`
- * aborts startup and closes the queues the link phase opened. Job workers start
- * only after every `init`, so persisted jobs never hit an uninitialized plugin.
- */
+/** Runs each plugin's `init` in order; job workers start only after all of them, so persisted jobs never reach an uninitialized plugin. */
 export const runPlugins = async (
 	resolved: readonly ResolvedSenlyPlugin[],
 ): Promise<void> => {
@@ -53,10 +49,7 @@ export const runPlugins = async (
 	}
 };
 
-// Dispatch a typed lifecycle hook (see SenlyPluginHooks) to every resolved
-// plugin that implements it. Errors from one plugin are isolated so a single
-// misbehaving plugin cannot break the others or the caller. Intended to run
-// AFTER the state change has committed.
+// Call only after the state change commits; one plugin's error is logged and never reaches the others or the caller.
 export const dispatchPluginLifecycleHook = async <
 	Name extends keyof NonNullable<SenlyAnyPlugin["hooks"]>,
 >(

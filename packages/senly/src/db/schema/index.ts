@@ -1,7 +1,4 @@
-/**
- * The per-table registry files are the source of truth; this module pins the
- * schema release the server runs against.
- */
+// The per-table registry files are the source of truth; this pins the release the server runs.
 import {
 	compileSenlySchemaAtVersion,
 	resolveSenlyTablesAtVersion,

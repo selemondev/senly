@@ -1,9 +1,4 @@
-/**
- * Schema-version immutability lock. A released version's resolved table set
- * must never change; this records a content hash per version and the guard
- * test fails if a locked hash changes. When a new version is released,
- * regenerate with `pnpm --filter senly schema:lock`.
- */
+// A released version's table set must never change; the guard test fails if a locked hash drifts.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -40,7 +35,6 @@ const canonicalize = (value: unknown): unknown => {
 	return value;
 };
 
-/** sha256 of a version's resolved schema (tables sorted by name, canonically serialized). */
 export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
 	const compiled = compileSenlySchemaAtVersion(version);
 	const tables = [...compiled.tables].sort((a, b) =>
@@ -51,7 +45,6 @@ export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
 		.digest("hex");
 };
 
-/** Compute the lock for every registered version. */
 export const computeSchemaVersionLock = (): SchemaVersionLock => {
 	const lock: SchemaVersionLock = {};
 	for (const version of Object.keys(
@@ -62,7 +55,7 @@ export const computeSchemaVersionLock = (): SchemaVersionLock => {
 	return lock;
 };
 
-/** Read the committed lock file, or null if it does not exist yet. */
+/** Null when the lock file does not exist yet. */
 export const readSchemaVersionLock = (): SchemaVersionLock | null => {
 	try {
 		return JSON.parse(readFileSync(SCHEMA_VERSION_LOCK_PATH, "utf8"));

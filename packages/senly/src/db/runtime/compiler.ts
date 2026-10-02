@@ -20,8 +20,7 @@ import { compileRelations, generateRelationsSource } from "./relations";
 export { generateRelationsSource } from "./relations";
 
 export type DrizzleProvider = "pg" | "postgres" | "postgresql" | "mysql";
-// The SQL dialect vocabulary is owned by the Portable Schema; the runtime
-// re-exports it so every layer speaks the same names.
+// The Portable Schema owns the dialect names; re-exported so every layer uses the same ones.
 export type { Dialect };
 
 export type PortableSchemaInput = SchemaIR;
@@ -77,7 +76,7 @@ const columnPropertyNames = (table: TableIR): Map<string, string> => {
 	return names;
 };
 
-// The longest value an enum can hold — used to size the portable VARCHAR backing it.
+// Sizes the portable VARCHAR that backs an enum.
 const enumLength = (col: ColumnIR): number =>
 	Math.max(1, ...(col.enumValues ?? [""]).map((value) => value.length));
 
@@ -90,9 +89,7 @@ const sqlStringLiteral = (value: string): string =>
 const enumInList = (col: ColumnIR): string =>
 	(col.enumValues ?? []).map(sqlStringLiteral).join(", ");
 
-// STRUCTURAL: Drizzle's column builders are overloaded generic unions that stop
-// being callable once the `pg` and `mysql` builders are merged, so this view
-// names the chained methods the compiler uses without claiming their types.
+// STRUCTURAL: Drizzle's overloaded builder unions stop being callable once `pg` and `mysql` merge, so this names only the chained methods.
 type DrizzleColumnBuilder = {
 	primaryKey?: () => DrizzleColumnBuilder;
 	notNull?: () => DrizzleColumnBuilder;
@@ -109,9 +106,7 @@ type DrizzleColumnBuilder = {
 	) => DrizzleColumnBuilder;
 };
 
-// STRUCTURAL: a column default is whatever literal the schema author wrote — a
-// scalar, or the structured `{ kind: "json" }` wrapper unwrapped here — so the
-// value handed to Drizzle is typed by the column, not by this function.
+// STRUCTURAL: a default is whatever literal the schema author wrote, so its type comes from the column, not this function.
 const defaultValue = (col: ColumnIR): unknown =>
 	col.default !== null && typeof col.default === "object"
 		? col.default.value
@@ -130,9 +125,7 @@ const requireNumber = (
 	return value;
 };
 
-// STRUCTURAL: a loose view of the dialect "core" module, whose real Drizzle
-// signatures are heavily overloaded unions that are not callable when `pg` and
-// `mysql` are merged, so the runtime-construction casts stay isolated here.
+// STRUCTURAL: the real dialect core signatures are overloaded unions that aren't callable once `pg` and `mysql` merge.
 interface CoreApi {
 	check: (name: string, value: unknown) => unknown;
 	index: (name: string) => { on: (...cols: unknown[]) => unknown };
@@ -148,9 +141,7 @@ const runtimeColumn = (
 	col: ColumnIR,
 ): DrizzleColumnBuilder => {
 	const name = col.name;
-	// STRUCTURAL: every branch returns a different Drizzle column-builder class
-	// and their union is not expressible, so the result is narrowed to
-	// `DrizzleColumnBuilder` once, on the way out.
+	// STRUCTURAL: each branch returns a different builder class whose union can't be written, so the result is narrowed once.
 	const build = (): unknown => {
 		if (dialect === "postgres") {
 			switch (col.type) {
@@ -166,9 +157,7 @@ const runtimeColumn = (
 					return pg.boolean(name);
 				case "integer":
 					return col.autoIncrement ? pg.serial(name) : pg.integer(name);
-				// Senly models every bigint as a JS number (the adapter's field
-				// types, response schemas and JSON payloads all expect one), so it
-				// is read in `number` mode rather than as a JSON-hostile BigInt.
+				// Senly treats every bigint as a JS number, so it is read in `number` mode, not as a JSON-hostile BigInt.
 				case "bigint":
 					return col.autoIncrement
 						? pg.bigserial(name, { mode: "number" })
@@ -234,8 +223,7 @@ const runtimeColumn = (
 			}
 		}
 	};
-	// Arrays: native `type[]` on PostgreSQL; MySQL has no array type, so the
-	// column lowers to `json` (mirroring the SQL generator's mapping).
+	// MySQL has no array type, so arrays lower to `json` there, matching the SQL generator.
 	if (col.array) {
 		if (dialect === "mysql") return mysql.json(name) as DrizzleColumnBuilder;
 		const base = build() as DrizzleColumnBuilder;
@@ -255,9 +243,7 @@ const compileRuntime = (
 	for (const table of Object.values(ir.tables))
 		propsByTable.set(table.tableName, columnPropertyNames(table));
 
-	// STRUCTURAL: columns are looked up by physical name inside table objects the
-	// compiler has just built at runtime, so the column object this yields has no
-	// static type to return.
+	// STRUCTURAL: columns are looked up by physical name in tables built at runtime, so the result has no static type.
 	const columnRef = (
 		tablePhysical: string,
 		columnPhysical: string,
@@ -337,14 +323,11 @@ const compileRuntime = (
 				const builder = index.unique
 					? core.uniqueIndex(index.name)
 					: core.index(index.name);
-				// STRUCTURAL: `.where()` exists only on some Drizzle index builders and
-				// only in the `pg` build, so the predicate and the builder it returns
-				// are named structurally rather than imported.
+				// STRUCTURAL: `.where()` exists only on some `pg` index builders, so it is named structurally rather than imported.
 				let item = builder.on(...(cols as [never, ...never[]])) as {
 					where?: (condition: unknown) => unknown;
 				};
-				// MySQL DDL lowers partial-index predicates to a generated column and
-				// they carry no query behavior, so only PostgreSQL compiles them here.
+				// MySQL lowers partial-index predicates to a generated column with no query effect, so only PostgreSQL compiles them.
 				if (index.where && dialect === "postgres")
 					item = (item.where?.(sql.raw(index.where)) as typeof item) ?? item;
 				items.push(item);
@@ -384,10 +367,7 @@ const literalCode = (value: PortableDefault | JsonDefault): string => {
 	return typeof value === "string" ? JSON.stringify(value) : String(value);
 };
 
-/**
- * Runtime compile-target column mapping. Unlike the committed-artifact generator,
- * enums map to varchar instead of managed native enum types.
- */
+// Unlike the committed-artifact generator, enums map to varchar here instead of native enum types.
 const columnTypeCode = (
 	dialect: Dialect,
 	col: ColumnIR,
@@ -451,8 +431,7 @@ const columnTypeCode = (
 			code: `datetime(${n}, { fsp: 6, mode: "date" })`,
 		}),
 		timestamptz: () => ({
-			// Canonical timestamptz values are UTC. DATETIME avoids MySQL's 2038
-			// cutoff and implicit timezone conversion.
+			// Values are UTC; DATETIME avoids MySQL's 2038 cutoff and implicit timezone conversion.
 			fn: "datetime",
 			code: `datetime(${n}, { fsp: 6, mode: "date" })`,
 		}),

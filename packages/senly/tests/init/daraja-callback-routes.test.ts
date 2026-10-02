@@ -64,8 +64,7 @@ const RESULT = {
 
 type AdapterCall = { method: string; args: unknown[] };
 
-// SAFETY: the callback handlers only read through `internalAdapter`. Every lookup
-// answers "not found" unless `answers` supplies a record for that method.
+// SAFETY: the callback handlers read only through internalAdapter; lookups answer "not found" unless answers supplies a record.
 const startSenly = (
 	calls: AdapterCall[],
 	answers: Record<string, unknown> = {},

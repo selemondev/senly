@@ -1,14 +1,8 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/**
- * Stateless bearer token for the customer benefit portal (`/benefits/:token`):
- * `customerId . HMAC(secret, "benefit-portal:" + customerId)`. Nothing is stored at
- * rest, and the domain prefix keeps it distinct from the Daraja callback token.
- * Stable per customer, so it works as a durable emailed magic link.
- *
- * No per-customer revocation: rotating the instance secret invalidates every portal token.
- */
+// Stateless and stable per customer so it works as an emailed magic link; the "benefit-portal:" prefix
+// keeps it distinct from the Daraja callback token. Rotating the secret is the only way to revoke it.
 
 const SEPARATOR = ".";
 const INFO_PREFIX = "benefit-portal:";
@@ -18,7 +12,7 @@ const sign = (customerId: string, secret: string): string =>
 		.update(`${INFO_PREFIX}${customerId}`)
 		.digest("hex");
 
-/** The portal token for a customer (an unauthenticated bearer capability). */
+/** An unauthenticated bearer capability. */
 export const signBenefitPortalToken = (
 	customerId: string,
 	secret: string,
@@ -31,11 +25,7 @@ export const signBenefitPortalToken = (
 	return `${customerId}${SEPARATOR}${sign(customerId, secret)}`;
 };
 
-/**
- * Verify a portal token in constant time. Returns the customer id it attests to
- * when valid, or null when malformed or the signature does not match — the
- * caller rejects on null.
- */
+/** Returns the customer id the token attests to, or null when malformed or forged. */
 export const verifyBenefitPortalToken = (
 	token: string | undefined | null,
 	secret: string,

@@ -97,7 +97,6 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			// Reject up-front when the pre-read usage already exceeds the limit.
 			if (
 				license.limit_usage !== null &&
 				license.usage + increment_usage > license.limit_usage
@@ -109,10 +108,8 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 
 			let current = license;
 
-			// Consume usage FIRST. A request the usage limit rejects must not count as
-			// a validation, so `recordLicenseKeyValidation` runs only after the bump is
-			// accepted (below). `incrementLicenseKeyUsage` returns null on limit-hit or
-			// a lost race — both are the same soft failure.
+			// Usage is consumed first because a request the limit rejects must not count as a validation.
+			// `incrementLicenseKeyUsage` returns null on a limit hit or a lost race.
 			if (increment_usage > 0) {
 				const bumped =
 					await ctx.context.internalAdapter.incrementLicenseKeyUsage(
@@ -261,10 +258,7 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// Legal status moves (REVOKED is terminal — no transitions out of it):
-//   GRANTED  -> DISABLED (disable)
-//   DISABLED -> GRANTED  (enable)
-//   GRANTED | DISABLED -> REVOKED (revoke)
+// Keys are target statuses, values the allowed sources; REVOKED is terminal.
 const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
 	[LicenseKeyStatus.DISABLED]: [LicenseKeyStatus.GRANTED],
 	[LicenseKeyStatus.GRANTED]: [LicenseKeyStatus.DISABLED],
@@ -328,7 +322,6 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Revoked is terminal: no further changes of any kind.
 			if (existing.status === LicenseKeyStatus.REVOKED) {
 				throw new ApiError(
 					`License key ${id} is revoked and can no longer be modified`,
@@ -355,7 +348,6 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 						status as LicenseKeyStatus,
 					);
 				if (!moved) {
-					// Lost race: another writer changed the status concurrently.
 					throw new ApiError(
 						`License key ${id} was modified concurrently; retry`,
 						"LICENSE_KEY_STATUS_CONFLICT",
@@ -474,8 +466,7 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			// Ensure the activation belongs to this key before deactivating so an
-			// activation id from another key cannot be soft-deleted through it.
+			// An activation id from another key must not be deactivated through this one.
 			const { data: activations } =
 				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
 			const owned = activations.some((a) => a.id === activationId);

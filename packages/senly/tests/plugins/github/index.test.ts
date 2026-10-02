@@ -1,11 +1,3 @@
-/**
- * GitHub plugin coverage: OAuth callback (access-token sealing + link upsert +
- * pending-delivery re-enqueue + state rejection), the deliver job (linked ->
- * DELIVERED, not-linked -> PENDING no-op, API failure -> FAILED + rethrow,
- * already-DELIVERED no-op), and the revoke job. Endpoints are driven directly
- * with a hand-built plugin context + injected fake GitHub client, mirroring the
- * discord / benefits-portal test seams. No network, no Redis, no Postgres.
- */
 import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -88,8 +80,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 	const updates: AdapterUpdate[] = [];
 	const upserts: Record<string, unknown>[] = [];
 	const created: unknown[] = [];
-	// Captures the durable event rows written by emitBenefitFulfillmentEvent via
-	// ctx.internalAdapter.createEvent (the webhook-eligible record).
+	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
 
 	const internalAdapter = {
@@ -124,8 +115,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		version: "2026-08-27",
 		options: { secret: SECRET, version: "2026-08-27" },
 		internalAdapter,
-		// emitBenefitFulfillmentEvent publishes on the runtime bus after the
-		// durable write; a no-op emit is enough to exercise the path in tests.
+		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
 		logger: {
 			set() {},
@@ -205,8 +195,6 @@ describe("github oauthCallback", () => {
 		expect(calls.exchangeCode).toHaveLength(1);
 		expect(calls.getCurrentUser).toEqual(["gho_user-access-token"]);
 
-		// The link was upserted with a SEALED access token — never the plaintext —
-		// the external id is the stringified numeric GitHub id, and refresh is null.
 		expect(upserts).toHaveLength(1);
 		const link = upserts[0] as Record<string, unknown>;
 		expect(link.external_id).toBe(String(GITHUB_USER_ID));
@@ -260,7 +248,6 @@ describe("github oauthCallback", () => {
 		});
 
 		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
-		// Sign with an expiry already in the past.
 		const staleState = signOAuthState(
 			{
 				portalToken,
@@ -346,7 +333,6 @@ describe("github deliver job", () => {
 		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
 		expect(delivered?.patch.external_ref).toBe(GITHUB_LOGIN);
 
-		// The winning DELIVERED CAS emits a benefit_fulfillment.delivered event.
 		const deliveredEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.delivered",
 		);
@@ -445,7 +431,6 @@ describe("github deliver job", () => {
 		expect(failed?.patch.attempts).toBe(2);
 		expect(failed?.patch.last_error).toContain("github api 500");
 
-		// The winning FAILED CAS emits a fulfillment.failed event before rethrow.
 		const failedEvent = events.find(
 			(e) => e.type === "benefit_fulfillment.failed",
 		);

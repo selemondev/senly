@@ -1,11 +1,3 @@
-/**
- * End-to-end test for the `ledger_conservation_check` scheduled job — real Postgres,
- * real Redis, real BullMQ. Proves the full wiring: a job enqueued on the payment queue
- * is picked up by the real `createWorkers` payment worker, which runs the ledger
- * conservation reader and returns the violation count; and that `registerScheduledJobs`
- * actually registers the recurring scheduler entry.
- */
-
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 
@@ -64,8 +56,7 @@ describe(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				// Only the ledger-conservation branch runs in this suite; the Daraja/breaker
-				// dependencies are captured but never invoked, so typed placeholders suffice.
+				// Only the ledger-conservation branch runs, so the Daraja and breaker dependencies are never invoked.
 				darajaClient: {} as DarajaClient,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,

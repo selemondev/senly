@@ -1,12 +1,5 @@
-/**
- * Injectable HTTP client for the GitHub REST API. The transport is a plain
- * `fetch` because GitHub rejects requests without a `User-Agent`, wants a
- * different `Accept` for token exchange than for REST, and signals outcomes
- * through raw status codes (201 invitation created vs 204 already a collaborator).
- *
- * SECURITY: tokens are never logged; errors carry only GitHub's status and
- * token-free error body.
- */
+// Plain fetch because GitHub needs a `User-Agent`, a different `Accept` for token exchange, and raw status codes.
+// Tokens are never logged; errors carry only GitHub's status and token-free body.
 import { githubErrors } from "./errors";
 import type {
 	AddCollaboratorResult,
@@ -22,9 +15,7 @@ const TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token";
 const DEFAULT_USER_AGENT = "senly-github-plugin";
 const GITHUB_ACCEPT = "application/vnd.github+json";
 
-// GitHub error bodies describe the failure (message/documentation_url) and
-// never echo our secrets, but cap the length anyway so nothing unbounded
-// lands in a log.
+// Cap the body so nothing unbounded lands in a log.
 const summarizeError = (status: number, body: string): string =>
 	`github api ${status}: ${body.slice(0, 300)}`;
 
@@ -50,8 +41,7 @@ export const createGithubClient = (
 			redirect_uri: input.redirectUri,
 		});
 
-		// `Accept: application/json` makes GitHub return a JSON token grant
-		// instead of the default form-encoded body.
+		// `Accept: application/json` makes GitHub return JSON instead of a form-encoded token grant.
 		const response = await doFetch(TOKEN_ENDPOINT, {
 			method: "POST",
 			headers: {
@@ -116,9 +106,7 @@ export const createGithubClient = (
 			{ method: "PUT", headers, body },
 		);
 
-		// 201 = an invitation was created (the user must accept it); 204 = they
-		// are already a collaborator. Both are success — the delivery is
-		// idempotent from the customer's perspective.
+		// 201 means invited (they must accept), 204 means already a collaborator; both succeed so delivery stays idempotent.
 		if (response.status === 201) return { invited: true };
 		if (response.status === 204) return { invited: false };
 
@@ -146,7 +134,7 @@ export const createGithubClient = (
 			},
 		);
 
-		// 204 on success; removing a non-collaborator is also 204.
+		// GitHub also answers 204 when removing a non-collaborator.
 		if (response.status === 204) return;
 
 		const body = await response.text();
