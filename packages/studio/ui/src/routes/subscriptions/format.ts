@@ -24,7 +24,6 @@ const INTERVAL_NAMES: Record<string, [string, string]> = {
 	YEAR: ["year", "years"],
 };
 
-/** What a plan or item bills, as the lane reads it off the price. */
 export type BilledPrice = {
 	unitAmount: number | null;
 	currency: string;
@@ -38,11 +37,9 @@ export const formatBilledAmount = (price: BilledPrice): string =>
 		? "Tiered"
 		: formatMoney(price.unitAmount, price.currency);
 
-/** "Every month", "Every 3 months"; `null` for a price that does not recur. */
 export const formatBilledCadence = (price: BilledPrice): string | null => {
 	if (price.interval === null) return null;
-	// The lane passes the SDK's interval through as a string; one it does not
-	// name yet still reads, lowercased.
+	// The SDK interval is a free string, so an unknown one still reads, lowercased.
 	const raw = price.interval.toLowerCase();
 	const [one, many] = INTERVAL_NAMES[price.interval.toUpperCase()] ?? [
 		raw,
@@ -52,10 +49,7 @@ export const formatBilledCadence = (price: BilledPrice): string | null => {
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
 
-/**
- * "KES 36,000.00 / month": what the subscription bills each period.
- * "Usage-based" when every item is metered, as usage has no fixed amount.
- */
+/** "Usage-based" when every item is metered, since usage has no fixed amount. */
 export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	if (plan === null) return "—";
 	if (plan.usageOnly) return "Usage-based";
@@ -71,7 +65,6 @@ export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
 };
 
-/** How the amount is made up, for its title: "3 × KES 12,000.00", plus the other items it sums. */
 export const planAmountTitle = (
 	plan: SubscriptionPlan | null,
 ): string | undefined => {
@@ -86,7 +79,6 @@ export const planAmountTitle = (
 		: `${first} + ${others} more items`;
 };
 
-/** The status cell's note: when a cancelling plan stops, or a trial ends. */
 export const subscriptionStatusNote = (
 	row: Pick<
 		SubscriptionSummary,
@@ -103,7 +95,6 @@ export const subscriptionStatusNote = (
 	return null;
 };
 
-/** What happens at the period's end, so the cell says "Renews", not just a date. */
 export const periodEnd = (
 	row: Pick<
 		SubscriptionSummary,
@@ -111,8 +102,7 @@ export const periodEnd = (
 	>,
 ): { prefix: "Ended" | "Ends" | "Renews"; at: string } | null => {
 	if (row.status === "CANCELED" || row.status === "INCOMPLETE_EXPIRED") {
-		// `canceledAt` is when the cancel was asked for; a period-end cancel
-		// actually ended at the period's end.
+		// `canceledAt` is when the cancel was requested; a period-end cancel ends at the period's end.
 		const at = row.cancelAtPeriodEnd
 			? (row.currentPeriodEnd ?? row.canceledAt)
 			: (row.canceledAt ?? row.currentPeriodEnd);

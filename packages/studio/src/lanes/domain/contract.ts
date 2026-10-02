@@ -1,13 +1,6 @@
 /**
- * Wire contract for the domain lane: Senly objects, as opposed to the database
- * lane's raw tables. Imported by both the connector routes and the studio
- * shell, so it holds zod schemas, inferred types and constants only.
- *
- * Two conventions hold across every payload here:
- * - Timestamps are ISO 8601 strings; the lane converts the SDK's unix seconds
- *   once, at the edge, so the UI never guesses a unit.
- * - Money is an integer in the currency's minor unit, always next to its
- *   `currency`: a formatter needs both halves, and a float would lose cents.
+ * Domain lane wire contract, shared by the connector and the studio shell, so it holds schemas, types and constants only.
+ * Timestamps are ISO strings, and money is an integer in minor units next to its `currency`.
  */
 import {
 	customerCreateSchema,
@@ -31,20 +24,14 @@ export const DOMAIN_LANE_BASE = "/api/studio/domain";
 export const CUSTOMERS_LIMIT_DEFAULT = 50;
 export const CUSTOMERS_LIMIT_MAX = 100;
 
-/**
- * How many rows each related list on the customer detail carries. The detail
- * view is a summary, not a paged explorer: the dedicated list surfaces page.
- */
 export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
 
 /** The window the overview's `…24h` counters look back over. */
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** Page bounds the other domain lists share. */
 export const DOMAIN_LIST_LIMIT_DEFAULT = 50;
 export const DOMAIN_LIST_LIMIT_MAX = 100;
 
-/** How many rows each related list on the other detail surfaces carries. */
 export const DETAIL_RELATED_LIMIT = 10;
 
 /**
@@ -139,13 +126,7 @@ export const domainErrorSchema = z.object({
 });
 export type DomainErrorBody = z.infer<typeof domainErrorSchema>;
 
-/**
- * The overview's headline numbers.
- *
- * `customers` and `products` exclude soft-deleted rows, matching what the SDK
- * itself lists. The `…24h` pair counts rows created inside
- * {@link OVERVIEW_WINDOW_MS} of the moment the overview was generated.
- */
+/** Counts exclude soft-deleted rows, as the SDK's lists do. */
 export const domainCountersSchema = z.object({
 	customers: z.number().int(),
 	products: z.number().int(),
@@ -266,25 +247,14 @@ export const customerListRowSchema = customerSummarySchema.extend({
 });
 export type CustomerListRow = z.infer<typeof customerListRowSchema>;
 
-/**
- * What `GET /api/studio/domain/customers` answers.
- *
- * `hasMore` is the SDK's own over-fetch-by-one verdict, not a total-count
- * comparison: the lane never counts a table to page it.
- */
+/** `hasMore` is the SDK's over-fetch-by-one verdict; the lane never counts a table to page it. */
 export const customerListSchema = z.object({
 	data: z.array(customerListRowSchema),
 	hasMore: z.boolean(),
 });
 export type CustomerList = z.infer<typeof customerListSchema>;
 
-/**
- * An event as the list shows it: what happened, the object it happened
- * to, and how the delivery fan-out is going — counters the detail's
- * Deliveries list backs row by row. `objectType`/`objectId` are null for
- * an event that carries no object reference — Senly emits those, and the
- * grid shows the event alone rather than inventing a blank object.
- */
+/** `objectType`/`objectId` are null for events Senly emits without an object. */
 export const eventSummarySchema = z.object({
 	id: z.string(),
 	type: z.string(),
@@ -351,13 +321,7 @@ export const customerTransactionSchema = z.object({
 });
 export type CustomerTransaction = z.infer<typeof customerTransactionSchema>;
 
-/**
- * What `GET /api/studio/domain/customers/<id>` answers: the customer plus
- * the four related lists and the events that reference the customer, each
- * capped at {@link CUSTOMER_DETAIL_RELATED_LIMIT} and newest first.
- * `events` defaults to empty because the hosted UI also reads connector
- * releases that predate it.
- */
+/** `events` defaults to empty because the hosted UI also reads older connector releases. */
 export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
 	subscriptions: z.array(customerSubscriptionSchema),
@@ -368,12 +332,7 @@ export const customerDetailSchema = z.object({
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
-/**
- * A customer's public id: the `cus_` prefix the SDK issues wrapped around the
- * row's uuid. Cursors and the detail path are matched against this shape so a
- * mistyped id is a caller error the lane names, rather than a uuid parse
- * failure deep in the driver that surfaces as "the instance is unreachable".
- */
+/** Validated up front so a mistyped id is a caller error, not a driver uuid failure that reads as an outage. */
 export const customerIdSchema = z
 	.string()
 	.regex(
@@ -382,18 +341,8 @@ export const customerIdSchema = z
 	);
 
 /**
- * The customer list's query. The cursors and their semantics are the SDK's
- * (Stripe's): ids sort DESCENDING over uuidv7, so the newest customer is first.
- *
- * - `startingAfter: <last id on this page>` is the next page, the `limit` rows
- *   older than the cursor. `hasMore` says older rows remain.
- * - `endingBefore: <first id on this page>` is the previous page, the `limit`
- *   rows immediately newer than the cursor, still newest first. `hasMore` says
- *   newer rows remain.
- *
- * The two cursors are mutually exclusive. `search` is one trimmed term matched
- * as a case-insensitive substring of the email, phone number, first or last
- * name; a whitespace-only term is a caller error, not "match everything".
+ * Stripe-style cursors over uuidv7 ids sorted newest first; `startingAfter` and `endingBefore` are exclusive.
+ * A whitespace-only `search` is a caller error, not "match everything".
  */
 export const customerListQuerySchema = z
 	.object({
@@ -413,12 +362,9 @@ export const customerListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type CustomerListQuery = z.infer<typeof customerListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type CustomerListQueryInput = z.input<typeof customerListQuerySchema>;
 
-/** Serialize a customer list query into the query string the route accepts. */
 export const encodeCustomerListQuery = (
 	query: CustomerListQueryInput,
 ): string => {
@@ -434,14 +380,12 @@ export const encodeCustomerListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeCustomerListQuery}. */
 export const decodeCustomerListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<CustomerListQuery> => {
 	const limit = params.get("limit");
 	return customerListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -449,12 +393,7 @@ export const decodeCustomerListQuery = (
 	});
 };
 
-/**
- * What a create form may send. Derived from the SDK's `customerCreateSchema`,
- * never re-typed, so studio cannot accept a customer the API then refuses.
- * `id` is dropped: pinning the stored uuid has no form field, and a pinned one
- * could collide with an existing row.
- */
+/** Derived from the SDK schema so studio can't accept a customer the api refuses; `id` is dropped to avoid collisions. */
 export const customerCreateInputSchema = customerCreateSchema.omit({
 	id: true,
 });
@@ -543,7 +482,6 @@ export const paymentIntentSummarySchema = z.object({
 });
 export type PaymentIntentSummary = z.infer<typeof paymentIntentSummarySchema>;
 
-/** What `GET …/payment-intents` answers. */
 export const paymentIntentListSchema = z.object({
 	data: z.array(paymentIntentSummarySchema),
 	hasMore: z.boolean(),
@@ -571,14 +509,12 @@ export const transactionSummarySchema = z.object({
 });
 export type TransactionSummary = z.infer<typeof transactionSummarySchema>;
 
-/** What `GET …/transactions` answers. */
 export const transactionListSchema = z.object({
 	data: z.array(transactionSummarySchema),
 	hasMore: z.boolean(),
 });
 export type TransactionList = z.infer<typeof transactionListSchema>;
 
-/** What `GET …/events` answers. */
 export const eventListSchema = z.object({
 	data: z.array(eventSummarySchema),
 	hasMore: z.boolean(),
@@ -617,19 +553,13 @@ export type WebhookEndpointListRow = z.infer<
 	typeof webhookEndpointListRowSchema
 >;
 
-/** What `GET …/webhook-endpoints` answers. */
 export const webhookEndpointListSchema = z.object({
 	data: z.array(webhookEndpointListRowSchema),
 	hasMore: z.boolean(),
 });
 export type WebhookEndpointList = z.infer<typeof webhookEndpointListSchema>;
 
-/**
- * A delivery as every deliveries table shows it. `statusCode` and
- * `responseTimeMs` are the LAST attempt's — the table keeps a counter and
- * the last attempt's facts, not a history, and there is no attempts table
- * to page. `nextRetryAt` is the schedule the sweeper honors.
- */
+/** `statusCode` and `responseTimeMs` are the last attempt's; there is no attempts history. */
 export const deliverySummarySchema = z.object({
 	id: z.string(),
 	endpointId: z.string(),
@@ -649,19 +579,13 @@ export const deliverySummarySchema = z.object({
 });
 export type DeliverySummary = z.infer<typeof deliverySummarySchema>;
 
-/** What `GET …/webhook-deliveries` answers. */
 export const deliveryListSchema = z.object({
 	data: z.array(deliverySummarySchema),
 	hasMore: z.boolean(),
 });
 export type DeliveryList = z.infer<typeof deliveryListSchema>;
 
-/**
- * One leg of a transaction's double entry. Rows group under their
- * `entryGroupId` in the view; the balance across a group is the writer's
- * invariant, not something the page re-derives. `direction` mirrors the
- * `ledger_direction` type.
- */
+/** A group's balance is the writer's invariant; the page does not re-derive it. */
 export const ledgerEntrySchema = z.object({
 	id: z.string(),
 	entryGroupId: z.string(),
@@ -694,12 +618,7 @@ export const refundSummarySchema = z.object({
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
 
-/**
- * A payment intent as the detail route answers it: the summary plus the
- * provider's side of the story and the timestamps of its terminal states.
- * `providerMetadata`, `lastError` and `metadata` cross as passthrough
- * JSON — the provider's words are displayed, never interpreted.
- */
+/** Provider JSON is passed through for display, never interpreted. */
 export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
 	subscriptionId: z.string().nullable(),
 	invoiceId: z.string().nullable(),
@@ -807,13 +726,7 @@ export const deliveryFullSchema = deliverySummarySchema.extend({
 });
 export type DeliveryFull = z.infer<typeof deliveryFullSchema>;
 
-/**
- * What `GET …/webhook-deliveries/<id>` answers: the delivery flanked by
- * the event it carries and the endpoint it was sent to — the two rows
- * every link on that page needs. Either flank may be null: the event row
- * can be gone, and endpoints are soft-deleted while their deliveries
- * stay — a deleted endpoint must not 404 its own deliveries.
- */
+/** The event or endpoint may be null: endpoints are soft-deleted while their deliveries stay. */
 export const webhookDeliveryDetailSchema = z.object({
 	delivery: deliveryFullSchema,
 	event: eventSummarySchema.nullable(),
@@ -845,16 +758,13 @@ export const paymentIntentListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type PaymentIntentListQuery = z.infer<
 	typeof paymentIntentListQuerySchema
 >;
-/** The query a caller supplies: every field optional. */
 export type PaymentIntentListQueryInput = z.input<
 	typeof paymentIntentListQuerySchema
 >;
 
-/** Serialize a payment intent list query into the query string it accepts. */
 export const encodePaymentIntentListQuery = (
 	query: PaymentIntentListQueryInput,
 ): string => {
@@ -871,14 +781,12 @@ export const encodePaymentIntentListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodePaymentIntentListQuery}. */
 export const decodePaymentIntentListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<PaymentIntentListQuery> => {
 	const limit = params.get("limit");
 	return paymentIntentListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -908,14 +816,11 @@ export const transactionListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type TransactionListQuery = z.infer<typeof transactionListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type TransactionListQueryInput = z.input<
 	typeof transactionListQuerySchema
 >;
 
-/** Serialize a transaction list query into the query string it accepts. */
 export const encodeTransactionListQuery = (
 	query: TransactionListQueryInput,
 ): string => {
@@ -933,14 +838,12 @@ export const encodeTransactionListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeTransactionListQuery}. */
 export const decodeTransactionListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<TransactionListQuery> => {
 	const limit = params.get("limit");
 	return transactionListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -950,13 +853,7 @@ export const decodeTransactionListQuery = (
 	});
 };
 
-/**
- * The events list's query. `type` is free text, not a registry lookup —
- * plugin events are unknowable to studio, so an unknown type answers an
- * empty list, never an error. `objectType`/`objectId` narrow to one
- * object's history. Each is trimmed, and a whitespace-only term is a
- * caller error rather than a silent "match everything".
- */
+/** `type` is free text because plugin events are unknown to studio; a whitespace-only term is a caller error. */
 export const eventListQuerySchema = z
 	.object({
 		limit: z
@@ -977,12 +874,9 @@ export const eventListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type EventListQuery = z.infer<typeof eventListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type EventListQueryInput = z.input<typeof eventListQuerySchema>;
 
-/** Serialize an events list query into the query string it accepts. */
 export const encodeEventListQuery = (query: EventListQueryInput): string => {
 	const params = new URLSearchParams();
 	if (query.limit !== undefined) params.set("limit", String(query.limit));
@@ -1000,14 +894,12 @@ export const encodeEventListQuery = (query: EventListQueryInput): string => {
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeEventListQuery}. */
 export const decodeEventListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<EventListQuery> => {
 	const limit = params.get("limit");
 	return eventListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1039,16 +931,13 @@ export const webhookEndpointListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type WebhookEndpointListQuery = z.infer<
 	typeof webhookEndpointListQuerySchema
 >;
-/** The query a caller supplies: every field optional. */
 export type WebhookEndpointListQueryInput = z.input<
 	typeof webhookEndpointListQuerySchema
 >;
 
-/** Serialize an endpoints list query into the query string it accepts. */
 export const encodeWebhookEndpointListQuery = (
 	query: WebhookEndpointListQueryInput,
 ): string => {
@@ -1074,15 +963,13 @@ const activeParam = (value: string): boolean | string => {
 	return value;
 };
 
-/** Parse the query string produced by {@link encodeWebhookEndpointListQuery}. */
 export const decodeWebhookEndpointListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<WebhookEndpointListQuery> => {
 	const limit = params.get("limit");
 	const active = params.get("active");
 	return webhookEndpointListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1111,12 +998,9 @@ export const deliveryListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type DeliveryListQuery = z.infer<typeof deliveryListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type DeliveryListQueryInput = z.input<typeof deliveryListQuerySchema>;
 
-/** Serialize a deliveries list query into the query string it accepts. */
 export const encodeDeliveryListQuery = (
 	query: DeliveryListQueryInput,
 ): string => {
@@ -1137,14 +1021,12 @@ export const encodeDeliveryListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeDeliveryListQuery}. */
 export const decodeDeliveryListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<DeliveryListQuery> => {
 	const limit = params.get("limit");
 	return deliveryListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1237,7 +1119,6 @@ export const productListRowSchema = productSummarySchema.extend({
 });
 export type ProductListRow = z.infer<typeof productListRowSchema>;
 
-/** What `GET …/products` answers. */
 export const productListSchema = z.object({
 	data: z.array(productListRowSchema),
 	hasMore: z.boolean(),
@@ -1307,12 +1188,9 @@ export const productListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type ProductListQuery = z.infer<typeof productListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type ProductListQueryInput = z.input<typeof productListQuerySchema>;
 
-/** Serialize a products list query into the query string it accepts. */
 export const encodeProductListQuery = (
 	query: ProductListQueryInput,
 ): string => {
@@ -1329,15 +1207,13 @@ export const encodeProductListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeProductListQuery}. */
 export const decodeProductListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<ProductListQuery> => {
 	const limit = params.get("limit");
 	const active = params.get("active");
 	return productListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1389,7 +1265,6 @@ export const meterSummarySchema = z.object({
 });
 export type MeterSummary = z.infer<typeof meterSummarySchema>;
 
-/** What `GET …/meters` answers. */
 export const meterListSchema = z.object({
 	data: z.array(meterSummarySchema),
 	hasMore: z.boolean(),
@@ -1459,7 +1334,6 @@ export const priceListRowSchema = priceSummarySchema.extend({
 });
 export type PriceListRow = z.infer<typeof priceListRowSchema>;
 
-/** What `GET …/prices` answers. */
 export const priceListSchema = z.object({
 	data: z.array(priceListRowSchema),
 	hasMore: z.boolean(),
@@ -1488,12 +1362,9 @@ export const priceListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type PriceListQuery = z.infer<typeof priceListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type PriceListQueryInput = z.input<typeof priceListQuerySchema>;
 
-/** Serialize a prices list query into the query string it accepts. */
 export const encodePriceListQuery = (query: PriceListQueryInput): string => {
 	const params = new URLSearchParams();
 	if (query.limit !== undefined) params.set("limit", String(query.limit));
@@ -1510,14 +1381,12 @@ export const encodePriceListQuery = (query: PriceListQueryInput): string => {
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodePriceListQuery}. */
 export const decodePriceListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<PriceListQuery> => {
 	const limit = params.get("limit");
 	return priceListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1550,9 +1419,7 @@ export const priceCreateInputSchema = priceCreateSchema
 			path: ["tiers"],
 		},
 	);
-/** The parsed create the lane runs: the SDK's defaults filled in. */
 export type PriceCreateInput = z.infer<typeof priceCreateInputSchema>;
-/** What a form supplies: the defaulted fields optional. */
 export type PriceCreateInputDraft = z.input<typeof priceCreateInputSchema>;
 
 /**
@@ -1600,8 +1467,6 @@ export const priceCreateResultSchema = z.union([
 	}),
 ]);
 export type PriceCreateResult = z.infer<typeof priceCreateResultSchema>;
-
-// Discounts: the SDK's coupon and promotion code in one resource.
 
 /** A discount's public id, {@link customerIdSchema}'s verdict for `di_`. */
 export const discountIdSchema = z
@@ -1682,7 +1547,6 @@ export const discountStateFrom = (
 	return "valid";
 };
 
-/** What `GET …/discounts` answers. */
 export const discountListSchema = z.object({
 	data: z.array(discountSummarySchema),
 	hasMore: z.boolean(),
@@ -1770,12 +1634,9 @@ export const discountListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type DiscountListQuery = z.infer<typeof discountListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type DiscountListQueryInput = z.input<typeof discountListQuerySchema>;
 
-/** Serialize a discounts list query into the query string it accepts. */
 export const encodeDiscountListQuery = (
 	query: DiscountListQueryInput,
 ): string => {
@@ -1792,15 +1653,13 @@ export const encodeDiscountListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeDiscountListQuery}. */
 export const decodeDiscountListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<DiscountListQuery> => {
 	const limit = params.get("limit");
 	const active = params.get("active");
 	return discountListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -1815,9 +1674,7 @@ export const decodeDiscountListQuery = (
  * type, value or duration: those are fixed once a code can be redeemed.
  */
 export const discountCreateInputSchema = discountCreateRequestSchema;
-/** The parsed create the lane runs: the SDK's defaults filled in. */
 export type DiscountCreateInput = z.infer<typeof discountCreateInputSchema>;
-/** What a form supplies: the defaulted fields optional. */
 export type DiscountCreateInputDraft = z.input<
 	typeof discountCreateInputSchema
 >;
@@ -1831,8 +1688,6 @@ export const discountDeletedSchema = z.object({
 	deleted: z.literal(true),
 });
 export type DiscountDeleted = z.infer<typeof discountDeletedSchema>;
-
-// Invoices: drafts written through the SDK, statuses moved by its machine.
 
 /** An invoice's public id, {@link customerIdSchema}'s verdict for `in_`. */
 export const invoiceIdSchema = z
@@ -1888,7 +1743,6 @@ export const invoiceSummarySchema = z.object({
 });
 export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
 
-/** What `GET …/invoices` answers. */
 export const invoiceListSchema = z.object({
 	data: z.array(invoiceSummarySchema),
 	hasMore: z.boolean(),
@@ -1970,12 +1824,9 @@ export const invoiceListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type InvoiceListQueryInput = z.input<typeof invoiceListQuerySchema>;
 
-/** Serialize an invoices list query into the query string it accepts. */
 export const encodeInvoiceListQuery = (
 	query: InvoiceListQueryInput,
 ): string => {
@@ -1996,14 +1847,12 @@ export const encodeInvoiceListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeInvoiceListQuery}. */
 export const decodeInvoiceListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<InvoiceListQuery> => {
 	const limit = params.get("limit");
 	return invoiceListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -2019,9 +1868,7 @@ export const decodeInvoiceListQuery = (
  * {@link customerUpdateInputSchema}'s reason.
  */
 export const invoiceCreateInputSchema = invoiceCreateRequestSchema;
-/** The parsed create the lane runs: the SDK's defaults filled in. */
 export type InvoiceCreateInput = z.infer<typeof invoiceCreateInputSchema>;
-/** What a form supplies: the defaulted fields optional. */
 export type InvoiceCreateInputDraft = z.input<typeof invoiceCreateInputSchema>;
 
 export const invoiceUpdateInputSchema = invoiceUpdateRequestSchema;
@@ -2053,8 +1900,6 @@ export const invoiceLineDeletedSchema = z.object({
 	deleted: z.literal(true),
 });
 export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
-
-// Subscriptions: read, and moved between statuses through the SDK's actions.
 
 /**
  * What a subscription bills each period. `productName`, `unitAmount` and
@@ -2163,7 +2008,6 @@ export const subscriptionDetailSchema = z.object({
 });
 export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
 
-/** What `GET …/subscriptions` answers. */
 export const subscriptionListSchema = z.object({
 	data: z.array(subscriptionSummarySchema),
 	hasMore: z.boolean(),
@@ -2190,14 +2034,11 @@ export const subscriptionListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type SubscriptionListQuery = z.infer<typeof subscriptionListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type SubscriptionListQueryInput = z.input<
 	typeof subscriptionListQuerySchema
 >;
 
-/** Serialize a subscriptions list query into the query string it accepts. */
 export const encodeSubscriptionListQuery = (
 	query: SubscriptionListQueryInput,
 ): string => {
@@ -2214,14 +2055,12 @@ export const encodeSubscriptionListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeSubscriptionListQuery}. */
 export const decodeSubscriptionListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<SubscriptionListQuery> => {
 	const limit = params.get("limit");
 	return subscriptionListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -2363,7 +2202,6 @@ export const checkoutSessionDetailSchema = z.object({
 });
 export type CheckoutSessionDetail = z.infer<typeof checkoutSessionDetailSchema>;
 
-/** What `GET …/checkout-sessions` answers. */
 export const checkoutSessionListSchema = z.object({
 	data: z.array(checkoutSessionSummarySchema),
 	hasMore: z.boolean(),
@@ -2390,16 +2228,13 @@ export const checkoutSessionListQuerySchema = z
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
 
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type CheckoutSessionListQuery = z.infer<
 	typeof checkoutSessionListQuerySchema
 >;
-/** The query a caller supplies: every field optional. */
 export type CheckoutSessionListQueryInput = z.input<
 	typeof checkoutSessionListQuerySchema
 >;
 
-/** Serialize a checkout sessions list query into the query string it accepts. */
 export const encodeCheckoutSessionListQuery = (
 	query: CheckoutSessionListQueryInput,
 ): string => {
@@ -2416,14 +2251,12 @@ export const encodeCheckoutSessionListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeCheckoutSessionListQuery}. */
 export const decodeCheckoutSessionListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<CheckoutSessionListQuery> => {
 	const limit = params.get("limit");
 	return checkoutSessionListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -2499,12 +2332,9 @@ export const meterListQuerySchema = z
 			query.startingAfter === undefined || query.endingBefore === undefined,
 		{ message: "startingAfter and endingBefore are mutually exclusive" },
 	);
-/** The parsed query the lane runs: `limit` resolved to its default. */
 export type MeterListQuery = z.infer<typeof meterListQuerySchema>;
-/** The query a caller supplies: every field optional. */
 export type MeterListQueryInput = z.input<typeof meterListQuerySchema>;
 
-/** Serialize a meters list query into the query string it accepts. */
 export const encodeMeterListQuery = (query: MeterListQueryInput): string => {
 	const params = new URLSearchParams();
 	if (query.limit !== undefined) params.set("limit", String(query.limit));
@@ -2519,15 +2349,13 @@ export const encodeMeterListQuery = (query: MeterListQueryInput): string => {
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeMeterListQuery}. */
 export const decodeMeterListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<MeterListQuery> => {
 	const limit = params.get("limit");
 	const active = params.get("active");
 	return meterListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -2601,7 +2429,6 @@ export type UsageEventListQueryInput = z.input<
 	typeof usageEventListQuerySchema
 >;
 
-/** Serialize a usage events list query into the query string it accepts. */
 export const encodeUsageEventListQuery = (
 	query: UsageEventListQueryInput,
 ): string => {
@@ -2620,14 +2447,12 @@ export const encodeUsageEventListQuery = (
 	return params.toString();
 };
 
-/** Parse the query string produced by {@link encodeUsageEventListQuery}. */
 export const decodeUsageEventListQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<UsageEventListQuery> => {
 	const limit = params.get("limit");
 	return usageEventListQuerySchema.safeParse({
-		// An unparseable limit stays a NaN so the schema rejects it, rather
-		// than silently falling back to the default.
+		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
@@ -2667,7 +2492,6 @@ export const meterUsageQuerySchema = z
 	});
 export type MeterUsageQuery = z.infer<typeof meterUsageQuerySchema>;
 
-/** Serialize a usage query into the query string it accepts. */
 export const encodeMeterUsageQuery = (query: MeterUsageQuery): string =>
 	new URLSearchParams({
 		customer: query.customer,
@@ -2675,7 +2499,6 @@ export const encodeMeterUsageQuery = (query: MeterUsageQuery): string =>
 		end: query.end,
 	}).toString();
 
-/** Parse the query string produced by {@link encodeMeterUsageQuery}. */
 export const decodeMeterUsageQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<MeterUsageQuery> =>

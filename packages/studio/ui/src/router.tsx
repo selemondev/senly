@@ -53,15 +53,11 @@ import {
 } from "./routes/webhooks/search";
 import { NotFoundPage } from "./shell/not-found";
 
-// There is no dashboard: the first resource in the nav is the landing
-// surface, so the root path forwards to it rather than holding a page of
-// its own.
+// There is no dashboard, so the root forwards to the first resource in the nav.
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
 	beforeLoad: () => {
-		// The list's search params are required by the route's type; the
-		// schema's own defaults are the newest-first first page.
 		throw redirect({
 			to: "/customers",
 			search: customersSearchSchema.parse({}),
@@ -84,8 +80,7 @@ const databaseIndexRoute = createRoute({
 const databaseConsoleRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "console",
-	// `?sql=` self-heals, so a truncated shared link opens the console on
-	// the local draft instead of an error boundary.
+	// `?sql=` self-heals, so a truncated shared link opens the local draft instead of an error.
 	validateSearch: (input: Record<string, unknown>) =>
 		consoleSearchSchema.parse(input),
 	component: SqlConsolePage,
@@ -94,8 +89,7 @@ const databaseConsoleRoute = createRoute({
 const databaseTableRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "$table",
-	// Every field self-heals, so a hand-edited URL degrades to a sane view
-	// instead of throwing into an error boundary.
+	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		tableSearchSchema.parse(input),
 	component: DatabaseTablePage,
@@ -109,8 +103,7 @@ const customersRoute = createRoute({
 const customersListRoute = createRoute({
 	getParentRoute: () => customersRoute,
 	path: "/",
-	// Every field self-heals, so a hand-edited URL degrades to the newest
-	// page instead of throwing into an error boundary.
+	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		customersSearchSchema.parse(input),
 	component: CustomersListPage,
@@ -271,8 +264,7 @@ const paymentIntentsRoute = createRoute({
 const paymentIntentsListRoute = createRoute({
 	getParentRoute: () => paymentIntentsRoute,
 	path: "/",
-	// Every field self-heals, so a hand-edited URL degrades to the newest
-	// page instead of throwing into an error boundary.
+	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		paymentIntentsSearchSchema.parse(input),
 	component: PaymentIntentsListPage,
@@ -335,8 +327,7 @@ const webhooksListRoute = createRoute({
 	component: WebhooksListPage,
 });
 
-// The endpoint detail pages its deliveries through the URL, so its own
-// search self-heals to the first page like every list route.
+// Deliveries page through the URL, so this search self-heals like every list route.
 const webhookDetailRoute = createRoute({
 	getParentRoute: () => webhooksRoute,
 	path: "$id",
@@ -345,7 +336,6 @@ const webhookDetailRoute = createRoute({
 	component: WebhookEndpointDetailPage,
 });
 
-// A delivery's own page; the Deliveries tab on /webhooks lists them.
 const webhookDeliveriesRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/webhook-deliveries",
@@ -365,8 +355,7 @@ const logsRoute = createRoute({
 	component: LogsPage,
 });
 
-// Code-based routes, not file-based: the route set is small, every page is
-// eagerly loaded for instant navigation, and the tree stays greppable.
+// Code-based routes: the set is small, every page loads eagerly, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
@@ -403,16 +392,7 @@ const routeTree = rootRoute.addChildren([
 	]),
 ]);
 
-/**
- * Repeatable params, not JSON blobs. The router's default serialization puts
- * arrays through `JSON.stringify` into a single param, which would make the
- * explorer's `?filter=…&filter=…` unreadable and — worse — different from
- * the query string the connector's rows route parses. Keeping both sides on
- * plain repeated params means a URL from the address bar and a URL from
- * `encodeRowsQuery` are the same string.
- *
- * Values stay strings on the way in; each route's `validateSearch` coerces.
- */
+// Repeated params, not the default JSON blob, so address-bar URLs match what `encodeRowsQuery` and the connector produce.
 const parseStudioSearch = (searchStr: string): Record<string, unknown> => {
 	const params = new URLSearchParams(
 		searchStr.startsWith("?") ? searchStr.slice(1) : searchStr,

@@ -1,23 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * The payment, event and webhook domain reads against real PostgreSQL.
- *
- * Five resources (payment intents, transactions, events, webhook endpoints,
- * webhook deliveries) whose every list verdict is the SDK's own
- * over-fetch-by-one and whose detail shapes join related rows — nothing here
- * is learnable from a stubbed adapter, so the harness is the customer suite's: a
- * throwaway `postgres:16-alpine`, the generated Senly schema, and the same
- * `adapter` / `internalAdapter` pair a booted context carries. Writes are not
- * under test, so no instance is booted: the reads consume the context the
- * instance would have handed the lane.
- *
- * Customers are seeded through `internalAdapter.createCustomer` — the SDK's
- * own write path, so their ids are time-ordered uuidv7s exactly as in
- * production. Everything else is explicit SQL with deterministic, ascending
- * uuids and staggered `created_at`s, so every ordering and cursor assertion
- * below is a fact about the lane, not about seeding luck.
- */
+// Seeds use deterministic ascending ids and staggered timestamps, so ordering and cursor assertions test the lane, not seeding luck.
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -98,7 +81,6 @@ const WE_DELETED = uuid("5002");
 /** Deliveries, oldest first; 1s apart so "newest first" is one exact order. */
 const WHD = [uuid("6000"), uuid("6001"), uuid("6002")];
 
-/** Assert the read rejected, and hand back the error for code assertions. */
 const rejection = async (
 	run: () => Promise<unknown>,
 ): Promise<StudioDomainError> => {
