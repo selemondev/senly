@@ -22,6 +22,7 @@ import type {
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -32,7 +33,6 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCode } from "../../components/json-code";
 import { RelatedCard } from "../../components/related-cards";
@@ -130,9 +130,10 @@ const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
  */
 const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	const client = useDomainClient();
-	const [picked, setPicked] = useState<{ id: string; label: string | null } | null>(
-		null,
-	);
+	const [picked, setPicked] = useState<{
+		id: string;
+		label: string | null;
+	} | null>(null);
 	// The box's text as the combobox last reported it; null until it changes after a pick.
 	const [boxText, setBoxText] = useState<string | null>(null);
 	// Figures under a box that names someone else would be read as theirs.
@@ -442,7 +443,11 @@ export const MeterDetailPage = (): ReactElement => {
 								label: "Rename",
 								name: "Rename meter",
 								icon: (
-									<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
 								),
 								disabledReason: readOnly,
 								onSelect: () => setRenaming(true),
@@ -497,7 +502,10 @@ export const MeterDetailPage = (): ReactElement => {
 				viewAll={
 					<Link
 						to="/usage-events"
-						search={{ ...initialUsageEventsSearch, event_name: meter.eventName }}
+						search={{
+							...initialUsageEventsSearch,
+							event_name: meter.eventName,
+						}}
 						className="domain-field__link"
 						aria-label={`View all ${meter.eventName} events`}
 					>

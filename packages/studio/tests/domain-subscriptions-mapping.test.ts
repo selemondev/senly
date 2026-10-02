@@ -170,12 +170,7 @@ describe("planOf", () => {
 		const plan = planOf(
 			[
 				priced("si_a", { unit_amount: 150_000 }, 2),
-				priced(
-					"si_b",
-					{ unit_amount: 50, type: "METERED" },
-					1,
-					CREATED + 60,
-				),
+				priced("si_b", { unit_amount: 50, type: "METERED" }, 1, CREATED + 60),
 			],
 			names,
 		);

@@ -22,6 +22,7 @@ import {
 	responseCodeTone,
 } from "../../components/delivery-columns";
 import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -32,7 +33,6 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
