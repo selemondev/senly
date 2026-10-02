@@ -89,7 +89,9 @@ const CheckoutLinkValue = ({
 }): ReactElement => {
 	const [copied, copy] = useCopy();
 	if (linkUrl === null) {
-		return <span className="domain-field__value--empty">No shareable link</span>;
+		return (
+			<span className="domain-field__value--empty">No shareable link</span>
+		);
 	}
 	if (!open) {
 		return (
@@ -209,7 +211,10 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 	useRegisterActions(actions);
 
 	const back = (
-		<DetailBackLink to="/checkout-sessions" search={initialCheckoutSessionsSearch}>
+		<DetailBackLink
+			to="/checkout-sessions"
+			search={initialCheckoutSessionsSearch}
+		>
 			Checkout sessions
 		</DetailBackLink>
 	);
@@ -229,10 +234,10 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { session, lineItems, paymentIntent, timeline, metadata } =
-		detail.data;
+	const { session, lineItems, paymentIntent, timeline, metadata } = detail.data;
 	const amount = formatSessionAmount(session);
-	const customerEmail = session.customerEmail === "" ? null : session.customerEmail;
+	const customerEmail =
+		session.customerEmail === "" ? null : session.customerEmail;
 	const lineRows: LineItemRow[] = lineItems.map((line, index) => ({
 		...line,
 		id: `${String(index)}:${line.priceId}`,
@@ -255,10 +260,9 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 				}
 				meta={[
 					<DetailStamp key="customer">
-						{session.customerName ??
-							customerEmail ?? (
-								<span translate="no">{shortId(session.customerId)}</span>
-							)}
+						{session.customerName ?? customerEmail ?? (
+							<span translate="no">{shortId(session.customerId)}</span>
+						)}
 					</DetailStamp>,
 					<CreatedStamp key="created" iso={session.createdAt} />,
 				]}

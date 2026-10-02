@@ -588,9 +588,7 @@ export const ProductDetailPage = (): ReactElement => {
 					<Field label="Description" value={product.description} />
 					<Field
 						label="Type"
-						value={
-							product.type === null ? null : good ? "Good" : "Service"
-						}
+						value={product.type === null ? null : good ? "Good" : "Service"}
 					/>
 					<Field
 						label="URL"

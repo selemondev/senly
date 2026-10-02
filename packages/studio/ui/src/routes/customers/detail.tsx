@@ -74,65 +74,68 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 
 const muted = <span className="domain-cell--muted">—</span>;
 
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerSubscription>> = [
-	{
-		id: "id",
-		header: "Subscription",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/subscriptions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => <SubscriptionStatusBadge status={row.status} />,
-	},
-	{
-		id: "periodEnd",
-		header: "Period end",
-		kind: "date",
-		priority: 2,
-		cell: (row) => {
-			const end = periodEnd(row);
-			return end === null ? (
-				muted
-			) : (
-				<TimeCell iso={end.at} format="date" prefix={end.prefix} />
-			);
+const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerSubscription>> =
+	[
+		{
+			id: "id",
+			header: "Subscription",
+			kind: "id",
+			priority: 1,
+			cell: (row) => (
+				<Link
+					to="/subscriptions/$id"
+					params={{ id: row.id }}
+					className="domain-row-link"
+					title={row.id}
+				>
+					<span className="domain-row-link__id" translate="no">
+						{shortId(row.id)}
+					</span>
+				</Link>
+			),
 		},
-	},
-	{
-		id: "collection",
-		header: "Collection",
-		kind: "text",
-		priority: 3,
-		// The customer row types the method as a string; an unknown one reads as itself.
-		cell: (row) =>
-			Object.hasOwn(COLLECTION_METHOD_LABELS, row.collectionMethod)
-				? COLLECTION_METHOD_LABELS[row.collectionMethod as InvoiceCollectionMethod]
-				: row.collectionMethod,
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
+		{
+			id: "status",
+			header: "Status",
+			kind: "status",
+			priority: 1,
+			cell: (row) => <SubscriptionStatusBadge status={row.status} />,
+		},
+		{
+			id: "periodEnd",
+			header: "Period end",
+			kind: "date",
+			priority: 2,
+			cell: (row) => {
+				const end = periodEnd(row);
+				return end === null ? (
+					muted
+				) : (
+					<TimeCell iso={end.at} format="date" prefix={end.prefix} />
+				);
+			},
+		},
+		{
+			id: "collection",
+			header: "Collection",
+			kind: "text",
+			priority: 3,
+			// The customer row types the method as a string; an unknown one reads as itself.
+			cell: (row) =>
+				Object.hasOwn(COLLECTION_METHOD_LABELS, row.collectionMethod)
+					? COLLECTION_METHOD_LABELS[
+							row.collectionMethod as InvoiceCollectionMethod
+						]
+					: row.collectionMethod,
+		},
+		{
+			id: "created",
+			header: "Created",
+			kind: "datetime",
+			priority: 3,
+			cell: (row) => <TimeCell iso={row.createdAt} />,
+		},
+	];
 
 const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 	{
@@ -327,7 +330,11 @@ export const CustomerDetailPage = (): ReactElement => {
 								label: "Edit",
 								name: "Edit customer",
 								icon: (
-									<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
 								),
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),

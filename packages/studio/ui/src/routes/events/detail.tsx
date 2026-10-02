@@ -7,6 +7,7 @@ import {
 	deliveryColumns,
 	DeliveryStatusBadge,
 } from "../../components/delivery-columns";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -16,7 +17,6 @@ import {
 	DetailSkeleton,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
 import { useEvent } from "../../lib/queries";

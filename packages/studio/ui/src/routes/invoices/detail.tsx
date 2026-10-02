@@ -151,7 +151,9 @@ const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
 		kind: "text",
 		priority: 1,
 		title: (line) => line.description,
-		cell: (line) => <span className="domain-cell__clip">{line.description}</span>,
+		cell: (line) => (
+			<span className="domain-cell__clip">{line.description}</span>
+		),
 	},
 	{
 		id: "price",
@@ -255,7 +257,10 @@ const lineActionsColumn = ({
 	};
 };
 
-const periodLabel = (start: string | null, end: string | null): string | null =>
+const periodLabel = (
+	start: string | null,
+	end: string | null,
+): string | null =>
 	start === null && end === null
 		? null
 		: `${formatDate(start)}–${formatDate(end)}`;
@@ -532,21 +537,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 							)
 						}
 					/>
-					<Field
-						label="Description"
-						span="full"
-						value={invoice.description}
-					/>
+					<Field label="Description" span="full" value={invoice.description} />
 					<Field
 						label="Finalized"
 						value={timeValue(invoice.finalizedAt)}
 						hideWhenNull
 					/>
-					<Field
-						label="Paid"
-						value={timeValue(invoice.paidAt)}
-						hideWhenNull
-					/>
+					<Field label="Paid" value={timeValue(invoice.paidAt)} hideWhenNull />
 					<Field
 						label="Voided"
 						value={timeValue(invoice.voidedAt)}

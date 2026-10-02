@@ -176,7 +176,9 @@ describe("transactionReceipt", () => {
 		);
 	});
 	it("answers null when the key is absent, blank or not a string", () => {
-		expect(transactionReceipt({ transactionDate: "20260514101010" })).toBeNull();
+		expect(
+			transactionReceipt({ transactionDate: "20260514101010" }),
+		).toBeNull();
 		expect(transactionReceipt({ receiptNumber: "  " })).toBeNull();
 		expect(transactionReceipt({ receiptNumber: 42 })).toBeNull();
 		expect(transactionReceipt(null)).toBeNull();
