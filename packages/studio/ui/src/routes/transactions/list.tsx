@@ -27,8 +27,6 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
-import type { ListFilter } from "../../lib/empty-filter-copy";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
@@ -36,6 +34,8 @@ import {
 	TRANSACTION_STATUS_LABELS,
 	TRANSACTION_TYPE_LABELS,
 } from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useTransactionList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 

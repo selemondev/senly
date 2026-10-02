@@ -26,7 +26,11 @@ import type { ReactElement, ReactNode } from "react";
 
 import { DeliveryStatusBadge } from "../../components/delivery-columns";
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, formatDuration, orDash } from "../../lib/domain-format";
+import {
+	formatDateTime,
+	formatDuration,
+	orDash,
+} from "../../lib/domain-format";
 import { DELIVERY_TRIGGER_LABELS } from "../../lib/domain-labels";
 import { useDelivery, useRetryDelivery } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
