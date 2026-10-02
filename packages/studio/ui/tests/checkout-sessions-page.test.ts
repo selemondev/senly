@@ -46,7 +46,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps every request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -56,10 +55,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -144,8 +140,7 @@ describe("isStaleCheckoutSessionWrite", () => {
 	});
 
 	it("leaves every other failure to the toast alone", () => {
-		// A create still running leaves nothing to reload: the reader submits
-		// the same form again and the replay answers that session.
+		// A running create leaves nothing to reload: resubmitting the form replays that session.
 		for (const code of [
 			"checkout_create_in_progress",
 			"invalid_input",

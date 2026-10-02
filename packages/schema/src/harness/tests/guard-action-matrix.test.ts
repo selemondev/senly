@@ -1,9 +1,4 @@
-/**
- * Complete guard × referential-action × event matrix.
- *
- * MySQL native actions bypass row triggers. Every writing action on a guarded
- * child is therefore lowered to parent-trigger DML.
- */
+// MySQL native actions bypass row triggers, so every writing action on a guarded child goes through parent-trigger DML.
 import { describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";

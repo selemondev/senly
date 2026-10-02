@@ -42,11 +42,7 @@ import { DatabaseErrorPanel } from "./errors";
 import { LeftPanelContext } from "./panel";
 import { initialTableSearch } from "./search";
 
-/**
- * Drizzle's sidebar counts: `2.15K`, `830`, `8`. Two fraction digits are what
- * keeps `2.15K` from collapsing to `2.2K`; the exact estimate stays in the
- * row's `title`, since this number is a planner estimate either way.
- */
+/** Two fraction digits keep `2.15K` from rounding to `2.2K`; the exact estimate is in the row's `title`. */
 const ROW_COUNT = new Intl.NumberFormat(undefined, {
 	notation: "compact",
 	maximumFractionDigits: 2,
@@ -59,12 +55,7 @@ const DATABASE_PREFIX = "/database/";
 /** Below this the grid is unusable, so the page scrolls instead. */
 const MIN_SHELL_HEIGHT = 360;
 
-/**
- * Below an 880px shell (a 1024px window with the nav rail docked) a 14rem
- * table list would leave the grid too few columns, so the list leaves the grid
- * and opens as a sheet instead. It is the shell that is measured, not the
- * window: the app's own nav rail decides how much of the window we get.
- */
+/** Below this shell width the table list becomes a sheet; the shell is measured because the nav rail takes a varying share. */
 const COMPACT_SHELL_WIDTH = 880;
 
 /** Which half of the table list the sidebar shows. */
@@ -114,12 +105,8 @@ const TableRow = ({
 );
 
 /**
- * The explorer needs a definite height: the grid scrolls inside it and only
- * virtualises rows when its scroller is bounded. A percentage cannot supply
- * one — the shell above sizes itself with `min-height`, so the box we would
- * resolve against is the one our own rows just grew. Measuring the distance
- * from our top edge to the bottom of the viewport does, and it keeps the
- * toolbar's pagination on screen at any window size.
+ * The grid only virtualises inside a bounded scroller, and a percentage height would resolve against our own growth.
+ * So measure from our top edge to the viewport bottom, which also keeps pagination on screen.
  */
 const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	useEffect(() => {
@@ -137,16 +124,14 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 				MIN_SHELL_HEIGHT,
 				window.innerHeight - element.getBoundingClientRect().top - gap,
 			);
-			// The observer watches a box this write can resize, so ignoring
-			// sub-pixel deltas is what stops the loop.
+			// The observer watches a box this write resizes, so skipping sub-pixel deltas stops the loop.
 			if (Math.abs(height - applied) < 1) return;
 			applied = height;
 			element.style.setProperty("--db-shell-height", `${height}px`);
 		};
 
 		sync();
-		// Chrome above the explorer can appear at runtime (the environment
-		// banner), which no resize event announces.
+		// Chrome above the explorer (the environment banner) can appear without a resize event.
 		const observer = new ResizeObserver(sync);
 		observer.observe(document.body);
 		window.addEventListener("resize", sync);
@@ -157,12 +142,10 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	}, [target]);
 };
 
-/** Whether the shell is too narrow to keep the table list beside the body. */
 const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 	const [compact, setCompact] = useState(false);
 
-	// Layout effect: the first paint must already be the right layout, or a
-	// phone would flash the rail before folding it.
+	// Layout effect so a narrow screen never flashes the rail before folding it.
 	useLayoutEffect(() => {
 		const element = target.current;
 		if (element === null) return;
@@ -183,8 +166,7 @@ export const DatabaseLayout = (): ReactElement => {
 	const snapshot = useSchemaSnapshot(client);
 	const location = useLocation();
 	const navigate = useNavigate();
-	// Loose read: the layout renders above both the index route (no search
-	// schema at all) and the table route (which owns `schema`).
+	// Loose read: the index route above has no search schema, only the table route owns `schema`.
 	const urlSchema = useSearch({ strict: false }).schema;
 	const [needle, setNeedle] = useState("");
 	const [scope, setScope] = useState<Scope>("all");
@@ -200,8 +182,7 @@ export const DatabaseLayout = (): ReactElement => {
 
 	useMeasuredHeight(shellRef);
 
-	// Bare `/` stands down while focus is in an input, textarea, select or
-	// contenteditable: the hotkeys library ignores those by default.
+	// The hotkeys library ignores bare `/` while focus is in an editable field.
 	const actions = useMemo<StudioAction[]>(
 		() => [
 			{
@@ -211,8 +192,7 @@ export const DatabaseLayout = (): ReactElement => {
 				hotkey: { key: "/" },
 				keywords: ["find", "filter", "table"],
 				run: () => {
-					// A folded list has nothing to focus, so `/` unfolds it first.
-					// The sheet moves focus to the search field once it has opened.
+					// A folded list has nothing to focus, so `/` opens it; the sheet focuses search itself.
 					if (compact) {
 						setDrawerOpen(true);
 						return;
@@ -226,8 +206,7 @@ export const DatabaseLayout = (): ReactElement => {
 	);
 	useRegisterActions(actions);
 
-	// Picking a table is what the sheet was opened for, so arriving anywhere
-	// new puts it away and hands the body back.
+	// Navigating anywhere closes the sheet, since picking a table is what it was opened for.
 	useEffect(() => {
 		setDrawerOpen(false);
 	}, [location.pathname]);
@@ -243,8 +222,7 @@ export const DatabaseLayout = (): ReactElement => {
 		return Object.keys(seen).sort((a, b) => a.localeCompare(b));
 	}, [tables]);
 
-	// The URL wins whenever it carries one: a shared link to a table in
-	// another schema selects that schema on arrival.
+	// The URL wins, so a shared link to another schema selects it on arrival.
 	const schema = urlSchema ?? pickedSchema ?? schemas[0] ?? "public";
 
 	const groups = useMemo(() => {
@@ -270,8 +248,7 @@ export const DatabaseLayout = (): ReactElement => {
 	const chooseSchema = (next: string): void => {
 		setPickedSchema(next);
 		if (activeTable === null) return;
-		// The open table only survives the switch if the new schema has a
-		// table by that name; otherwise the index page is the honest landing.
+		// Keep the open table only if the new schema has one by that name; otherwise land on the index.
 		const moved = tables.some(
 			(table) => table.schema === next && table.name === activeTable,
 		);
@@ -287,8 +264,6 @@ export const DatabaseLayout = (): ReactElement => {
 		);
 	};
 
-	// The list itself is the same in both homes: the rail beside the body, and
-	// the sheet a narrow shell opens it in.
 	const tableList = (
 		<>
 			<div className="db-tables__schema">

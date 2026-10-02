@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { watchClock } from "../src/lib/use-now";
 
-/** A page whose visibility the test flips, as a browser tab's would. */
 class FakePage extends EventTarget {
 	visibilityState: DocumentVisibilityState = "visible";
 

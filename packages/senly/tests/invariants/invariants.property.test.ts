@@ -1,16 +1,5 @@
-/**
- * Property-based / model-based invariant tests.
- *
- * Two kinds of property:
- *   (A) PRESERVATION — random *legal* operation sequences (driven by the REAL
- *       @senly/machines transition functions and balanced-by-construction ledger
- *       postings) must never violate an invariant.
- *   (B) SOUNDNESS — a randomly injected violation of a given class must be caught by
- *       exactly that invariant (the invariant is not vacuous).
- *
- * Model-based generation from the real machine means these tests also cross-check that
- * the invariant module's terminal set agrees with the state machine itself.
- */
+// Legal sequences driven by the real @senly/machines must never break an invariant, and an injected
+// violation must be caught by exactly its own invariant, so no invariant is vacuous.
 
 import {
 	canTransitionPaymentIntent,
@@ -34,8 +23,7 @@ const PI_EVENTS = [
 
 type PiEvent = (typeof PI_EVENTS)[number];
 
-// Drive the real machine through a random event stream, skipping illegal events, and
-// record the legal transition log. The log is legal-by-construction.
+// Skips illegal events, so the recorded transition log is legal by construction.
 const driveLegalPaymentIntent = (
 	events: readonly PiEvent[],
 ): StatusTransition[] => {
@@ -85,7 +73,6 @@ describe("property: invariant preservation under legal operation sequences", () 
 					const terminals = TERMINAL_STATES.payment_intent;
 					for (const event of events) {
 						if (terminals.has(status)) {
-							// Once terminal, the machine must reject EVERY event.
 							if (canTransitionPaymentIntent(status, event)) return false;
 							continue;
 						}

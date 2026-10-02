@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-/** Shell layout choices that survive a reload, keyed like `senly-studio.theme`. */
 export const RAIL_OPEN_KEY = "senly-studio.rail-open";
 export const TABLE_LIST_COLLAPSED_KEY = "senly-studio.db-table-list-collapsed";
 
-/** A stored "true"/"false", or `fallback` for anything else. */
 export const readPersistedFlag = (
 	storage: Pick<Storage, "getItem">,
 	key: string,
@@ -17,7 +15,6 @@ export const readPersistedFlag = (
 	return fallback;
 };
 
-/** `useState` for a boolean the next visit should start from. */
 export const usePersistedFlag = (
 	key: string,
 	fallback: boolean,

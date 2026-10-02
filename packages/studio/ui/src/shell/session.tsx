@@ -17,22 +17,17 @@ export type StudioSession = { pairing: Pairing; client: ConnectorClient };
 
 type SessionValue = {
 	session: StudioSession | null;
-	/** Forget the stored pairing so the UI asks to be paired again. */
 	unpair: () => void;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
 
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
-	// A fresh hash wins over the stored session, the hash is stripped, and the
-	// credentials survive reloads through sessionStorage.
 	const [pairing, setPairing] = useState<Pairing | null>(
 		capturePairingFromBrowser,
 	);
 
-	// Opening a new pairing link from an already-open Studio is a hash-only
-	// navigation: the document never reloads, so re-pairing has to be driven
-	// from the event or a stale token would keep failing forever.
+	// A pairing link opened in a live Studio is a hash-only navigation, so re-pairing must listen for it.
 	useEffect(() => {
 		const onHashChange = (): void => {
 			const captured = capturePairingFromBrowser();

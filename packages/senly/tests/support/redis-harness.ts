@@ -1,9 +1,3 @@
-/**
- * Disposable Redis harness for BullMQ integration tests — the Redis counterpart of
- * `pg-harness.ts`. Spins a throwaway `redis:7-alpine` container, waits until it answers
- * PING, and hands back a BullMQ-ready connection plus a teardown. Mirrors the Postgres
- * harness's shape and lifecycle so queue tests read the same way as adapter tests.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
@@ -15,11 +9,9 @@ const READY_TIMEOUT_MS = 30_000;
 const READY_POLL_MS = 250;
 
 export interface TestRedis {
-	/** BullMQ connection options bound to the throwaway container. */
 	connection: ConnectionOptions;
 	host: string;
 	port: number;
-	/** Stop and remove the container. */
 	teardown: () => Promise<void>;
 }
 

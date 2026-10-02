@@ -6,9 +6,7 @@ const DEFAULT_CHECKOUT_PATH = "/checkout";
 const PUBLIC_CHECKOUT_TOKEN_PREFIX = "cs_pub";
 
 export const generatePublicToken = (prefix: string): string => {
-	// Bearer capability token for the unauthenticated public checkout page —
-	// must be fully random (uuidv7 leaks its creation timestamp in the first
-	// 48 bits, leaving only ~74 random bits with a guessable prefix).
+	// Fully random because a uuidv7 bearer token would leak its timestamp and leave only ~74 random bits.
 	return `${prefix}_${randomBytes(24).toString("base64url")}`;
 };
 
@@ -69,7 +67,6 @@ export const buildCheckoutSessionUrl = (
 
 const INVOICE_PAYMENT_PATH_PREFIX = "/pay";
 
-// Hosted invoice-payment page at `/pay/:token`, linked from arrears emails.
 export const buildInvoicePaymentPath = (token: string): string =>
 	`${INVOICE_PAYMENT_PATH_PREFIX}/${token}`;
 
@@ -81,11 +78,9 @@ export const buildInvoicePaymentUrl = (
 
 const BENEFIT_PORTAL_PATH_PREFIX = "/benefits";
 
-// Hosted benefit portal at `/benefits/:token`, emailed as a magic link on first grant.
 export const buildBenefitPortalPath = (token: string): string =>
 	`${BENEFIT_PORTAL_PATH_PREFIX}/${token}`;
 
-// The portal page is served at the site ORIGIN, not under the API mount carried
-// in `baseUrl`; this matches the OAuth callback's return URL.
+// The portal is served at the site origin, not under the API mount in `baseUrl`, matching the OAuth return URL.
 export const buildBenefitPortalUrl = (baseUrl: string, token: string): string =>
 	`${new URL(normalizeCheckoutBaseUrl(baseUrl)).origin}${buildBenefitPortalPath(token)}`;

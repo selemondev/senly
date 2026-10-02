@@ -3,61 +3,36 @@ import * as z from "zod";
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../src/lanes/domain/contract";
 
 /**
- * The list pages' pager, over the lane's two cursors read the way Stripe
- * reads them. Every list is newest first; `starting_after=<last id>` is the
- * next page (the rows older than it) and `ending_before=<first id>` is the
- * previous one (the rows newer than it that sit immediately before it). Each
- * step is one cursor derived from the page on screen, so the URL alone — a
- * reload, Back, a shared link — lands on the same page.
- *
- * Cursor paging has no offset, so the row-range label ("Showing 26–50")
- * takes the page's position from `page`: the 1-based index the pager counts
- * as it steps. The lane never sees it, and it is absent on the first page so
- * a list's own URL stays clean. A cursor without `page` — a hand-edited or
- * shared URL — has no knowable position, so the label counts the rows on
- * screen instead of guessing a range, and steps from it stay unnumbered.
- *
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to
- * the newest page rather than an error boundary.
+ * Stripe-style cursors over newest-first lists; `page` only feeds the row-range label and the lane never sees it.
+ * Each field heals with `.catch`, so a hand-edited URL lands on the newest page instead of an error.
  */
 export const cursorSearchFields = {
 	/** Next-page cursor: the rows older than this id. */
 	starting_after: z.string().min(1).optional().catch(undefined),
 	/** Previous-page cursor: the rows immediately newer than this id. */
 	ending_before: z.string().min(1).optional().catch(undefined),
-	/** The page the pager has stepped to, for the row-range label only. */
 	page: z.coerce.number().int().min(2).optional().catch(undefined),
 };
 
-/** The page sizes every domain list offers. */
 export const PAGE_SIZES = [25, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
 export const isPageSize = (value: number): value is PageSize =>
 	(PAGE_SIZES as readonly number[]).includes(value);
 
-/**
- * A list's `limit` in its URL: an offered size, or the default. A hand-edited
- * `?limit=10` heals the same way on every list instead of rendering a size
- * the menu cannot show.
- */
+/** A hand-edited `?limit=10` heals to the default instead of a size the menu cannot show. */
 export const pageSizeField = z.coerce
 	.number()
 	.refine(isPageSize)
 	.catch(DOMAIN_LIST_LIMIT_DEFAULT);
 
-/** The pager's fields in a list's URL search. */
 export type CursorSearch = {
 	starting_after?: string | undefined;
 	ending_before?: string | undefined;
 	page?: number | undefined;
 };
 
-/**
- * The pager cleared to the newest page. A changed filter, term or page size
- * re-cuts the result set, so a cursor from the old one names a row the new
- * one may not contain and the page count describes nothing.
- */
+/** A changed filter, term or page size re-cuts the results, so old cursors and page counts no longer apply. */
 export const firstPage: CursorSearch = {
 	starting_after: undefined,
 	ending_before: undefined,
@@ -65,12 +40,8 @@ export const firstPage: CursorSearch = {
 };
 
 export type CursorPager = {
-	/**
-	 * 1-based position of the first and last row on screen, or null when the
-	 * URL carries a cursor but not the page it lands on.
-	 */
+	/** 1-based rows on screen, or null when the URL has a cursor but no page. */
 	range: { from: number; to: number } | null;
-	/** Rows on screen. */
 	shown: number;
 	/** The search patch that steps to the newer page, or null at the top. */
 	previous: CursorSearch | null;
@@ -79,18 +50,9 @@ export type CursorPager = {
 };
 
 /**
- * The pager for the page on screen. `hasMore` is the lane's verdict in the
- * direction the page was read — newer rows beyond an `ending_before` page,
- * older rows beyond any other — and the other direction follows from the
- * cursor itself: a page read from a cursor has that cursor's row beyond it.
- *
- * Stepping back onto page 1 sends no cursor at all rather than
- * `ending_before`: page 1 is always the live head of the list, so rows
- * created while the reader was paging show up when they return to it.
- *
- * A cursor page that comes back empty — its cursor row was deleted, or the
- * link is stale — has no row to step from in either direction, so Previous
- * falls back to page 1 rather than leaving the reader with no way out.
+ * `hasMore` covers only the direction the page was read; the cursor itself proves rows beyond it the other way.
+ * Stepping back to page 1 sends no cursor, so rows created meanwhile show up.
+ * An empty cursor page, from a deleted or stale cursor, points Previous at page 1 so the reader has a way out.
  */
 export const cursorPager = (
 	search: CursorSearch,
@@ -131,8 +93,7 @@ export const cursorPager = (
 						}
 					: firstPage
 				: null,
-		// Only a full page ends where the next one's numbering begins; a short
-		// head reached by stepping back from an unknown position does not.
+		// Only a full page tells where the next page's numbering starts.
 		next:
 			older && last !== undefined
 				? {
@@ -149,10 +110,6 @@ export const cursorPager = (
 
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The pager's row label: the range on screen, or just the row count when the
- * page's position is unknown. `total` is appended to a known range only.
- */
 export const showingLabel = (
 	pager: CursorPager,
 	total?: number,

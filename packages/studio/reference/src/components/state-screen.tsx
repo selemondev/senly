@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 
-/**
- * Every non-document state (unpaired, unreachable, rejected token, malformed
- * document) renders through here so each one carries a title, an explanation
- * and a concrete next step instead of a bare spinner or a thrown error.
- */
+/** Shows a non-document state with a title, an explanation and a next step. */
 export const StateScreen = (props: {
 	title: string;
 	tone: "neutral" | "warning" | "error";

@@ -1,21 +1,13 @@
 import { applySchema, pool } from "./database";
 
-/**
- * Deterministic fixture data for the Studio database explorer.
- *
- * Everything here is reproducible: a fixed clock, a fixed PRNG seed, and
- * index-derived UUIDs. Re-running truncates the seeded tables first, so the
- * script is safe to run repeatedly and always lands identical rows — which is
- * what makes explorer screenshots and tests stable.
- */
+// Deterministic: a fixed clock, a fixed PRNG seed and index-derived UUIDs; re-running truncates first, so rows are identical every run.
 
-/** Fixed clock so seeded timestamps never drift between runs. */
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const API_VERSION = "2026-08-27";
 
-/** mulberry32: a tiny deterministic PRNG, seeded once for the whole run. */
+/** mulberry32, seeded once for the whole run. */
 const createRandom = (seed: number) => {
 	let state = seed >>> 0;
 	return () => {
@@ -29,11 +21,7 @@ const createRandom = (seed: number) => {
 
 const random = createRandom(0x5e_41_79);
 
-/**
- * Stable UUIDs. `family` tags the table, `index` the row, so a foreign key can
- * be recomputed from the referenced row's position instead of being threaded
- * through the generators. Layout stays a valid v4-shaped UUID.
- */
+/** `family` tags the table and `index` the row, so a foreign key is recomputed from the row's position instead of threaded through. */
 const uuidFor = (family: number, index: number) =>
 	`${(0x40_00_00_00 + family * 0x1_00_00).toString(16)}-${index
 		.toString(16)
@@ -41,10 +29,7 @@ const uuidFor = (family: number, index: number) =>
 		.toString(16)
 		.padStart(12, "0")}`;
 
-/**
- * Stable ids for the `bigint`-keyed tables, the same `family`/`index` number
- * `uuidFor` embeds in its last group, so the two schemes never disagree.
- */
+/** Uses the same `family`/`index` number `uuidFor` embeds, so the two schemes never disagree. */
 const serialFor = (family: number, index: number) => family * 1_000_000 + index;
 
 const CUSTOMER = 1;
@@ -304,8 +289,7 @@ const seedProducts = async () => {
 				{ name: "M-Pesa STK push" },
 				{ name: i % 2 === 0 ? "Automated reconciliation" : "Webhook retries" },
 			]),
-			// The SDK's own shape: four flat numbers, as `PackageDimensionsSchema`
-			// validates them on write and the product response returns them.
+			// Four flat numbers, as PackageDimensionsSchema validates on write and the product response returns.
 			physical
 				? JSON.stringify({ height: 4.5, length: 14, weight: 220, width: 8 })
 				: null,
@@ -325,11 +309,7 @@ const seedProducts = async () => {
 	await insertRows("products", columns, rows);
 };
 
-/**
- * `meters_aggregation_property_check`: `COUNT` takes no
- * `aggregation_property`, every other aggregation needs one, so API calls
- * sums each event's `quantity`. SMS sent is retired and has no events.
- */
+/** `meters_aggregation_property_check`: COUNT takes no `aggregation_property` and every other aggregation needs one. */
 const METER_SPECS = [
 	{
 		name: "API calls",
@@ -394,12 +374,7 @@ const seedMeters = async () => {
 	);
 };
 
-/**
- * Explicit price rows rather than generated ones: the `prices` table carries
- * six interlocking check constraints (recurring fields, metering, usage
- * aggregation, unit amount, trial, transform), and spelling each combination
- * out is the only readable way to stay inside all of them.
- */
+/** Explicit rows, because spelling out each combination is the only readable way to satisfy the six `prices` check constraints. */
 const PRICE_SPECS = [
 	{
 		product: 0,
@@ -521,8 +496,7 @@ const PRICE_SPECS = [
 		trial: null,
 		aggregation: null,
 	},
-	// Graduated and Volume price through `price_tiers`; `unit_amount` is NOT
-	// NULL, so they carry 0, as the SDK's `createPrice` writes for no amount.
+	// `unit_amount` is NOT NULL, so tiered prices carry 0, as the SDK's `createPrice` writes for no amount.
 	{
 		product: 5,
 		amount: 0,
@@ -555,8 +529,7 @@ const PRICE_SPECS = [
 		divideBy: 10,
 		round: "UP",
 	},
-	// KES 0.50 per API call; `price_meter_check` needs the meter, and the SDK
-	// refuses a usage aggregation that is not the meter's own.
+	// `price_meter_check` needs the meter, and the SDK refuses a usage aggregation other than the meter's own.
 	{
 		product: 5,
 		amount: 50,
@@ -644,8 +617,7 @@ const seedPrices = async () => {
 	}
 	await insertRows("prices", columns, rows);
 
-	// `products.default_price_id` and `prices.product_id` reference each other,
-	// so the default is linked once both sides exist.
+	// `products.default_price_id` and `prices.product_id` reference each other, so the default is linked once both exist.
 	for (let product = 0; product < PRODUCT_NAMES.length; product += 1) {
 		const priceIndex = PRICE_SPECS.findIndex(
 			(spec) => spec.product === product,
@@ -690,9 +662,8 @@ const seedPriceTiers = async () => {
 };
 
 /**
- * One discount per state the Discounts surface distinguishes. A `0`
- * `maximum_discount_amount` is the SDK's "no cap", and `starts_at` /
- * `expires_at` sit on the fixed clock so SUMMER stays expired every run.
+ * A `0` `maximum_discount_amount` is the SDK's "no cap".
+ * `starts_at`/`expires_at` sit on the fixed clock so SUMMER stays expired every run.
  */
 const DISCOUNT_SPECS = [
 	{
@@ -878,12 +849,7 @@ const seedDiscounts = async () => {
 	);
 };
 
-/**
- * The SDK derives `times_redeemed` by counting `discount_redemptions`, so
- * LAUNCH100 reads as used up only with one row per use. They are spread over
- * live customers (never a soft-deleted one) within its per-customer limit,
- * each dated after both the discount and the customer existed.
- */
+/** The SDK counts `discount_redemptions` for `times_redeemed`, so LAUNCH100 reads as used up only with one row per use. */
 const seedDiscountRedemptions = async () => {
 	const launch = DISCOUNT_SPECS.findIndex((spec) => spec.code === "LAUNCH100");
 	const { value, maxUses } = DISCOUNT_SPECS[launch];
@@ -936,11 +902,7 @@ const WORKSHOP_PRICE = 9;
 const ENTERPRISE_MONTHLY = 11;
 const API_CALLS_PRICE = 15;
 
-/**
- * Each subscription's plan item price, indexed like `SUBSCRIPTION_STATUSES`.
- * Subs 3 and 6 bill one-time products on their invoices, but an item needs a
- * recurring price, so they carry Support and Scale monthly instead.
- */
+/** Indexed like `SUBSCRIPTION_STATUSES`; subs 3 and 6 carry recurring prices because an item can't use their one-time products. */
 const SUBSCRIPTION_ITEM_PRICES = [
 	STARTER_MONTHLY,
 	GROWTH_MONTHLY,
@@ -973,13 +935,9 @@ const SUBSCRIPTION_STATUSES = [
 	"UNPAID",
 ];
 
-/** Subscriptions that add the metered API calls price to their plan. */
 const METERED_SUBSCRIPTIONS = [0, 3, 6];
 
-/**
- * The add-on joins 35 days before the current period opens, so the whole
- * previous period is metered.
- */
+/** The add-on joins 35 days before the current period opens, so the whole previous period is metered. */
 const METERED_ADDED_AFTER_MS = 25 * DAY_MS;
 
 const SUBSCRIPTION_PERIOD_MS = 30 * DAY_MS;
@@ -1124,11 +1082,7 @@ const seedSubscriptions = async () => {
 const USAGE_EVENTS_PER_SUBSCRIPTION = 30;
 const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
 
-/**
- * API calls from each metered subscription's customer, spread evenly from the
- * start of its previous period up to the seed clock. The SDK meters
- * `quantity` only as a non-negative safe integer and throws on anything else.
- */
+/** The SDK meters `quantity` only as a non-negative safe integer and throws on anything else. */
 const seedUsageEvents = async () => {
 	const meter = METER_SPECS[API_CALLS_METER];
 	const events: Array<{
@@ -1150,8 +1104,7 @@ const seedUsageEvents = async () => {
 			});
 		}
 	}
-	// The SDK's usage read pages events by id, so ids rise with the timestamp
-	// as they would for events recorded live.
+	// The SDK's usage read pages events by id, so ids rise with the timestamp as live events would.
 	const rows = events
 		.toSorted((a, b) => a.at - b.at)
 		.map((event, rank) => [
@@ -1180,7 +1133,6 @@ const seedUsageEvents = async () => {
 	);
 };
 
-/** The `payment_intent_status` enum values this fixture exercises. */
 type IntentStatus =
 	| "SUCCEEDED"
 	| "PROCESSING"
@@ -1212,15 +1164,9 @@ const intentCreatedAt: number[] = [];
 const receiptFor = (i: number) =>
 	`Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`;
 
-/** What the callback branch of the metadata needs from its intent row. */
 type CallbackFacts = { amount: number; phone: string; completedAt: number };
 
-/**
- * `provider_metadata` as the worker writes it. Once the push is accepted:
- * the STK push's two ids (`worker.ts:400-406`). Once the callback lands:
- * the parsed callback, the raw body under `callback` (`process.ts:217-220`),
- * and the ids and receipt on top (`worker.ts:651-656`).
- */
+/** `provider_metadata` as the worker writes it: the STK push ids once accepted, then the parsed callback with the raw body under `callback`. */
 const intentProviderMetadata = (
 	i: number,
 	status: IntentStatus,
@@ -1256,8 +1202,7 @@ const intentProviderMetadata = (
 	const transactionDate = iso(facts.completedAt)
 		.slice(0, 19)
 		.replace(/[-:T]/g, "");
-	// Daraja sends the MSISDN without the plus and the amount in whole
-	// shillings; the parser keeps the digits and stores minor units.
+	// Daraja sends the MSISDN without the plus and the amount in whole shillings; the parser stores minor units.
 	const msisdn = facts.phone.slice(1);
 	return {
 		...ids,
@@ -1338,8 +1283,7 @@ const seedPaymentIntents = async () => {
 			status === "REQUIRES_CONFIRMATION"
 				? null
 				: `ws_CO_${(2_600_000 + i * 811).toString()}`,
-			// SQL NULL rather than a JSON null: the worker leaves the column
-			// unset until the push is accepted.
+			// SQL NULL, not JSON null: the worker leaves the column unset until the push is accepted.
 			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
 			`Payment for order ACME-${1_000 + i}`,
@@ -1466,8 +1410,7 @@ const CHECKOUT_SESSION_SPECS: CheckoutSessionSpec[] = [
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
 	const lineRows: unknown[][] = [];
-	// The SDK lists sessions by id, descending, so ids must rise with
-	// created_at for the list to read newest-first.
+	// The SDK lists sessions by id descending, so ids must rise with created_at to read newest-first.
 	const byCreation = CHECKOUT_SESSION_SPECS.map((spec, i) => ({
 		i,
 		createdAt:
@@ -1573,9 +1516,8 @@ type InvoiceLineSpec =
 	| { description: string; quantity: number; unitAmount: number };
 
 /**
- * Each invoice's lines, indexed like `INVOICE_STATUSES`. Invoices 0-9 bill
- * their subscription, the rest are manual. Discounts only reach subscription
- * invoices and sit on untaxed plan lines; Hardware Reader lines carry the VAT.
+ * Indexed like `INVOICE_STATUSES`; invoices 0-9 bill their subscription and the rest are manual.
+ * Discounts only reach subscription invoices, on untaxed plan lines; Hardware Reader lines carry the VAT.
  */
 const INVOICE_LINE_SPECS: InvoiceLineSpec[][] = [
 	[{ price: STARTER_MONTHLY, quantity: 1, discount: 20_000 }],
@@ -1650,12 +1592,7 @@ type SeededInvoiceLine = {
 	recurring: boolean;
 };
 
-/**
- * A priced line bills its price's unit amount and takes its product's VAT by
- * the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as
- * `lineTaxAmount` in the internal adapter's subscription invoice creation
- * computes it; a free-text line has no VAT.
- */
+/** VAT follows the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as the internal adapter's `lineTaxAmount` computes it. */
 const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
 	if ("description" in spec) {
 		return {
@@ -1899,11 +1836,7 @@ const seedTransactions = async () => {
 	await insertRows("transactions", columns, rows);
 };
 
-/**
- * One SUCCEEDED refund per `i % 10 === 9` intent — the same intents whose
- * transaction is the half-amount REFUND — so the PaymentIntent detail's
- * Refunds list has data in every fixture run.
- */
+/** One SUCCEEDED refund per `i % 10 === 9` intent, matching the half-amount REFUND transactions, so the Refunds list always has data. */
 const seedRefunds = async () => {
 	const columns = [
 		"id",
@@ -1922,8 +1855,7 @@ const seedRefunds = async () => {
 	];
 	const rows: unknown[][] = [];
 	for (let i = 9; i < INTENT_COUNT; i += 10) {
-		// Mirrors the REFUND transaction: half the intent (floor 100), the
-		// same DARAJA reference, five minutes after the intent was created.
+		// Mirrors the REFUND transaction: half the intent (floor 100), same DARAJA reference, five minutes after the intent.
 		const createdAt = intentCreatedAt[i] + 300_000;
 		rows.push([
 			uuidFor(REFUND, i),
@@ -1944,11 +1876,7 @@ const seedRefunds = async () => {
 	await insertRows("refunds", columns, rows);
 };
 
-/**
- * One balanced DEBIT/CREDIT group per COMPLETED transaction — the shape
- * `checkLedgerConservation` audits. Both legs of a group carry the same
- * amount, so the per-group DEBIT and CREDIT sums always match.
- */
+/** One balanced DEBIT/CREDIT group per COMPLETED transaction, as `checkLedgerConservation` audits. */
 const seedLedgerEntries = async () => {
 	const columns = [
 		"id",
@@ -1965,8 +1893,7 @@ const seedLedgerEntries = async () => {
 	const rows: unknown[][] = [];
 	for (let i = 0; i < INTENT_COUNT; i += 1) {
 		const refund = i % 10 === 9;
-		// A REFUND transaction settles COMPLETED whatever its intent status
-		// projected to; for charges only a SUCCEEDED intent gets there.
+		// A REFUND transaction settles COMPLETED whatever its intent's status; a charge only does when the intent SUCCEEDED.
 		if (!refund && intentStatus[i] !== "SUCCEEDED") {
 			continue;
 		}
@@ -1975,8 +1902,6 @@ const seedLedgerEntries = async () => {
 			: intentAmount[i];
 		const sourceType = refund ? "refund" : "payment_intent";
 		const sourceId = refund ? uuidFor(REFUND, i) : uuidFor(PAYMENT_INTENT, i);
-		// Double-entry legs: MPESA_CLEARING against the revenue book for
-		// charges, against refunds payable for give-backs.
 		const legs: Array<[string, string]> = refund
 			? [
 					["REFUNDS_PAYABLE", "DEBIT"],
@@ -2052,13 +1977,7 @@ const EVENT_OBJECTS = {
 	"discount.created": "discount",
 } satisfies Record<EventType, string>;
 
-/**
- * The seeded row each event type (prices aside) is about, always of the
- * type's own resource, so the events list links every object to a page that
- * exists. Catalog events key on how often the type cycle has come round so
- * each timeline spans several rows; the rest key on the event's index.
- * Customer events skip soft-deleted customers, whose detail is not found.
- */
+/** Each event's subject is a seeded row of its own type's resource, so every event links to a page that exists; customer events skip soft-deleted customers. */
 const EVENT_SUBJECTS: Record<
 	Exclude<EventType, "price.created" | "price.deleted">,
 	{ catalog: boolean; id: (i: number, round: number) => string }
@@ -2115,10 +2034,7 @@ const EVENT_SUBJECTS: Record<
 	},
 };
 
-/**
- * Prices the `price.created` events announce, newest first. The archived
- * price is left out: its one event is its deletion.
- */
+/** Newest first; the archived price is left out because its one event is its deletion. */
 const ANNOUNCED_PRICES: number[] = [];
 for (let index = PRICE_SPECS.length - 1; index >= 0; index -= 1) {
 	if (index !== ARCHIVED_PRICE) {
@@ -2135,14 +2051,7 @@ type EventSubject = {
 	at: number | null;
 };
 
-/**
- * What event `i` is about; its delivery's payload names the same object.
- *
- * The `price.created` and `price.deleted` slots form one sequence of price
- * events. A price is deleted only by archiving it, so exactly one of them —
- * the first `price.deleted` slot — records that archive, dated when it
- * happened; every other slot announces a different live price.
- */
+/** Price events share one sequence: only the first `price.deleted` slot records the archive, and every other slot announces a live price. */
 const eventSubject = (i: number): EventSubject => {
 	const slot = EVENT_TYPES[i % EVENT_TYPES.length];
 	const round = Math.floor(i / EVENT_TYPES.length);
@@ -2193,13 +2102,7 @@ const DELIVERY_STATUSES = [
 /** Events `0..DELIVERY_COUNT-1` each have one delivery; the rest have none. */
 const DELIVERY_COUNT = 50;
 
-/**
- * Delivery `i`, aimed at event `i`. The seeded event counters derive from it
- * the way the SDK's webhook worker writes them: each attempt bumps
- * `delivery_count` and one of `successful_deliveries` / `failed_deliveries`,
- * and stamps `last_delivered_at` / `last_delivery_status` whatever the
- * outcome. A PENDING or PROCESSING delivery has not been attempted yet.
- */
+/** Event counters derive from the delivery the way the SDK's webhook worker writes them; PENDING and PROCESSING deliveries have no attempt yet. */
 const deliveryPlan = (i: number) => {
 	const status = DELIVERY_STATUSES[i % DELIVERY_STATUSES.length];
 	const succeeded = status === "SUCCEEDED";
@@ -2454,9 +2357,7 @@ const main = async () => {
 	await seedWebhookDeliveries();
 	await seedLedgerEntries();
 
-	// These tables key on a database-generated id, but the seed writes fixed
-	// ones; move each sequence past them so the SDK's next insert through Studio
-	// cannot collide with a seeded row.
+	// The seed writes fixed ids, so move each sequence past them or Studio's next insert would collide.
 	for (const table of [
 		"price_tiers",
 		"discount_products",
@@ -2468,9 +2369,7 @@ const main = async () => {
 		);
 	}
 
-	// Studio's table list shows `pg_class.reltuples`, which stays at -1 until
-	// the planner has seen the table — without this every freshly seeded table
-	// would report an unknown row count.
+	// Studio's table list reads `pg_class.reltuples`, which stays -1 until the planner has seen the table.
 	await pool.query("analyze");
 
 	console.log("\nseeded rows");

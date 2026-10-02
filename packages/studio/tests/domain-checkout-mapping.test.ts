@@ -1,7 +1,3 @@
-/**
- * The checkout session lane's own decisions, pure: totals, the past-expiry
- * edge, one price read a page, and which lane code each SDK refusal becomes.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -128,8 +124,7 @@ describe("readCheckoutSessions", () => {
 			archived_at: new Date(),
 			created_at: new Date(),
 		});
-		// SAFETY: readCheckoutSessions reaches only these members, so the rest
-		// of the context is never read.
+		// SAFETY: readCheckoutSessions reads only these members.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: {
@@ -181,8 +176,7 @@ describe("readCheckoutSessionDetail", () => {
 			created_at: CREATED,
 		});
 		const cursors: unknown[] = [];
-		// SAFETY: the detail reaches only these members for a session with no
-		// payment intent, so the rest of the context is never read.
+		// SAFETY: the detail reads only these members when the session has no payment intent.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string }) =>

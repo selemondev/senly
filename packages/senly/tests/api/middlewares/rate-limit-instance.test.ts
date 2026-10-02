@@ -53,7 +53,6 @@ const baseOptions = (extra: Partial<SenlyOptions>) =>
 		...extra,
 	}) as unknown as SenlyOptions;
 
-// Actions of the warnings the instance logger received, reset per test.
 let warnings: string[] = [];
 
 const fakeContext = (

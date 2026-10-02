@@ -75,33 +75,19 @@ export const startStudioConnector = async (options: {
 	database?: DatabaseLane | undefined;
 	/** Absent when the instance's context could not be reached. */
 	reference?: ReferenceLane | undefined;
-	/**
-	 * Hosting for the reference SPA's built bundle. Defaults to the bundle
-	 * shipped beside this package, which answers with an actionable message
-	 * when it has not been built yet.
-	 */
+	/** Defaults to the bundle shipped beside this package, which explains how to build it when missing. */
 	referenceAssets?: ReferenceAssets | undefined;
-	/**
-	 * Root of the studio shell's built bundle, served at the connector's
-	 * root path. Defaults to the bundle shipped beside this package, and
-	 * falls back to the environment-banner page until it has been built.
-	 * A path rather than a whole mount, because the page it falls back to is
-	 * always this connector's own banner shell.
-	 */
+	/** A path rather than a mount, because the fallback page is always this connector's banner shell. */
 	shellRoot?: string | undefined;
 	/** Absent when the instance's context could not be reached. */
 	domain?: DomainRoute[] | undefined;
 	/** Absent when no system lane was built; system paths answer 501. */
 	system?: { routes: SystemRoute[] } | undefined;
-	/**
-	 * Append-only record of every rpc this connector answers. Absent in the
-	 * suites that boot a bare connector; `launchStudio` always supplies one.
-	 */
+	/** Absent only in suites that boot a bare connector; `launchStudio` always supplies one. */
 	journal?: RpcJournal | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
 	const allowedOrigins = studioOriginAllowlist(options.port);
-	// Built once at boot, not per request: the guard, the banner page and both
-	// asset mounts are fixed for the life of this connector.
+	// Built once at boot because the guard, banner page and asset mounts never change for this connector.
 	const ctx: HandleContext = {
 		guard: createStudioGuard(options.token, allowedOrigins),
 		allowedOrigins,
@@ -127,9 +113,7 @@ export const startStudioConnector = async (options: {
 		server.listen(options.port, "127.0.0.1", () => resolve());
 	});
 
-	// Report the port the socket actually bound, not the one requested: port
-	// 0 means "any free port", which is how tests avoid racing each other for
-	// the eleven-port studio range. For a real run the two are identical.
+	// Report the bound port, because tests pass 0 to get any free port.
 	const address = server.address();
 	const boundPort =
 		address !== null && typeof address === "object"
@@ -194,56 +178,23 @@ const respond = (
 	response.end(body);
 };
 
-/**
- * What a console query run changed, for the journal line alone: counts of
- * write statements, never the sql or the token. Keyed by the response
- * because that is the one object both halves hold — the run's outcome sets
- * it below, the response's end-event reads it in the journal hook — and a
- * `WeakMap` entry dies with the response it names.
- */
+// Keyed by response because the run and the journal hook both hold it, and the entry dies with it.
 type DatabaseWriteProgress = Pick<RpcJournalEntry, "writeCount" | "applied">;
 
 const writeProgress = new WeakMap<ServerResponse, DatabaseWriteProgress>();
 
-/**
- * The same run's settlement, keyed the same way: `runConsole` registers the
- * promise in the synchronous block that starts the run and resolves it in
- * its `finally`, once the counts are in. The journal hook's abandonment
- * path waits on it before writing the 499 — the client's socket can die
- * mid-run, and a line latched that early would predate the outcome it
- * exists to record.
- */
+// The abandon path waits on this before writing the 499, since the socket can die before the counts are in.
 const runSettlement = new WeakMap<ServerResponse, Promise<void>>();
 
-/**
- * What a stream delivered, for the journal line alone: how long it stayed
- * open and how many frames left, never any frame's text. Keyed by the
- * response for the same reason the console counts above are.
- */
+// Counts only, never frame text; keyed by response for the same reason.
 type StreamProgress = Pick<RpcJournalEntry, "streamMs" | "events">;
 
 const streamProgress = new WeakMap<ServerResponse, StreamProgress>();
 
-/**
- * The stream's settlement, keyed the same way: `serveSystem` registers the
- * promise in the synchronous block that starts the stream, and the settle
- * callback the lane calls exactly once resolves it, after the counts are
- * in. A stream's client hang-up is its normal end, so the journal hook
- * waits on it to write the 200 with counts rather than a 499 — the counts
- * arrive moments after the socket dies, and a line latched that early
- * would record nothing.
- */
+// A stream's hang-up is its normal end, so the journal waits on this to write a 200 with counts instead of a 499.
 const streamSettlement = new WeakMap<ServerResponse, Promise<void>>();
 
-/**
- * Name the rpc a request is asking for, before anything dispatches.
- *
- * `null` means "not an rpc": the shell html, its hashed assets and the
- * reference spa are static files, and journaling them would bury the audit
- * trail in noise. A path INSIDE a lane prefix that matches no route is still
- * an rpc — it journals with op `unknown`, because a 404 storm against the
- * domain lane is exactly the thing you want a record of.
- */
+// `null` means a static file, which would bury the audit trail; an unmatched path inside a lane still journals as `unknown`.
 const classifyRpc = (
 	method: string,
 	url: URL,
@@ -256,9 +207,7 @@ const classifyRpc = (
 		url.pathname === DOMAIN_LANE_BASE ||
 		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
 	) {
-		// The journal must name the op the request actually asked for, so the
-		// method goes into the match: a path that answers another verb is not
-		// this request's op, and neither a 404 nor a 405 has one at all.
+		// Match with the method so the journal names the op actually asked for; a 404 or 405 has none.
 		const matched =
 			routes === null ? null : matchDomainRoute(routes, url, method);
 		return {
@@ -267,9 +216,7 @@ const classifyRpc = (
 		};
 	}
 	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
-		// The domain branch's discipline, copied: the op is the stream the
-		// request actually named, and an unknown path or a wrong verb has
-		// none at all.
+		// Same as the domain branch: the op is the stream actually named, or `unknown`.
 		const matched =
 			systemRoutes === null
 				? null
@@ -311,22 +258,12 @@ const handle = (
 
 	const url = new URL(request.url ?? "/", "http://127.0.0.1");
 
-	// One hook for every lane, above every branch: a lane that has to
-	// remember to journal is a hole the next route leaves open.
+	// One hook above every branch, so no lane can forget to journal.
 	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain, ctx.system);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
-		// Recorded when the response closes: the status code is the outcome,
-		// and it is not known until the lane has answered. A console line
-		// records THAT a run happened, how it ended and its write counts, never
-		// the sql: statement text is content, and this file is append-only.
-		//
-		// `close` rather than `finish`, so a client that destroys its socket
-		// mid-run still leaves a line; an abandoned run journals 499, as a
-		// cancelled one does. `close` can fire while the run is still
-		// executing, so the abandonment path waits for the run's settlement
-		// before it writes; that same `close` already issued the cancel, and
-		// statement_timeout bounds the wait.
+		// Recorded on `close`, not `finish`, so a client that drops mid-run still leaves a 499 line.
+		// `close` can fire before the run settles, so that path waits; the cancel and statement_timeout bound it.
 		let recorded = false;
 		const record = (status: number, settled?: Promise<void>): void => {
 			if (recorded) return;
@@ -342,9 +279,7 @@ const handle = (
 					method: request.method ?? "GET",
 					path: url.pathname,
 				};
-				// Only a console query response ever carries write progress and
-				// only a stream ever carries stream counts, so each map's
-				// presence is the whole gate.
+				// Only console responses carry write progress and only streams carry counts, so presence is the gate.
 				const progress =
 					writeProgress.get(response) ?? streamProgress.get(response);
 				journal.record(
@@ -362,10 +297,7 @@ const handle = (
 				record(response.statusCode);
 				return;
 			}
-			// A stream's client hang-up is its normal end, so it journals as a
-			// 200 with counts, never a 499: the settlement resolves once the
-			// lane has counted its frames. A death before any stream opened —
-			// no settlement — keeps the console's 499 discipline below.
+			// A stream's hang-up journals as a 200 with counts; a death before any stream opened stays a 499.
 			const stream = streamSettlement.get(response);
 			if (stream !== undefined) {
 				void stream.then(() => record(200));
@@ -375,8 +307,7 @@ const handle = (
 		});
 	}
 
-	// `/` is NOT handled here: it is the shell bundle's index, served by the
-	// root static mount at the bottom of this function.
+	// `/` falls through to the root static mount at the bottom of this function.
 
 	if (url.pathname === "/api/studio/handshake") {
 		const verdict = ctx.guard.authorize({
@@ -410,8 +341,7 @@ const handle = (
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`
 	) {
-		// The lane reads asynchronously; `serveDatabase` owns the response and
-		// answers every failure itself, so nothing can escape this handler.
+		// `serveDatabase` answers every failure itself, so nothing escapes this handler.
 		void serveDatabase(request, response, url, ctx, corsOrigin);
 		return;
 	}
@@ -420,8 +350,7 @@ const handle = (
 		url.pathname === `${REFERENCE_LANE_BASE}/versions` ||
 		url.pathname === `${REFERENCE_LANE_BASE}/schema`
 	) {
-		// Generation is asynchronous; `serveReference` owns the response and
-		// answers every failure itself, so nothing can escape this handler.
+		// `serveReference` answers every failure itself, so nothing escapes this handler.
 		void serveReference(request, response, url, ctx, corsOrigin);
 		return;
 	}
@@ -430,18 +359,13 @@ const handle = (
 		url.pathname === DOMAIN_LANE_BASE ||
 		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
 	) {
-		// The lane owns its own url shapes, query parsing and error
-		// translation; `serveDomain` matches the request against its route
-		// table and answers every failure itself.
+		// `serveDomain` answers every failure itself, so nothing escapes this handler.
 		void serveDomain(request, response, url, ctx, corsOrigin);
 		return;
 	}
 
 	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
-		// The lane owns its two exact stream paths under this prefix, their
-		// query parsing and their streams' lifecycle; `serveSystem` matches
-		// the request against its route table and answers every failure
-		// itself, so nothing can escape this handler.
+		// `serveSystem` answers every failure itself, so nothing escapes this handler.
 		void serveSystem(request, response, url, ctx, corsOrigin);
 		return;
 	}
@@ -450,18 +374,13 @@ const handle = (
 		url.pathname === REFERENCE_APP_BASE ||
 		url.pathname.startsWith(`${REFERENCE_APP_BASE}/`)
 	) {
-		// Intentionally OUTSIDE the guard: a browser loading html, scripts and
-		// stylesheets cannot attach `x-studio-token`, so a token check here
-		// would only stop the reference from ever loading.
+		// Outside the guard: a browser loading html, scripts and stylesheets cannot attach `x-studio-token`.
 		void serveAsset(request, response, url, ctx.referenceAssets);
 		return;
 	}
 
 	if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-		// Api traffic bottoms out BEFORE the root mount: the shell's SPA
-		// fallback answers html for any unmatched path, and a client fetching
-		// a route that does not exist has to read a json 404 rather than a
-		// page it cannot parse.
+		// Answer api misses here, before the shell's SPA fallback returns html a client cannot parse.
 		respond(
 			response,
 			404,
@@ -474,36 +393,16 @@ const handle = (
 		return;
 	}
 
-	// Everything left is the shell: `/`, its hashed assets, and its client
-	// routes. Unauthenticated for the same reason `/reference/**` is — a
-	// browser loading a document cannot attach `x-studio-token`.
+	// The rest is the shell, unauthenticated for the same reason as `/reference/**`.
 	void serveAsset(request, response, url, ctx.shellAssets);
 };
 
-/**
- * How much request body the domain lane accepts.
- *
- * A customer payload is a few hundred bytes; the only field with no natural
- * bound is `metadata`, and 64 KiB of it is already far past anything a form
- * produces. The cap is not a security boundary — the connector is loopback and
- * token-guarded — it is what stops a stuck or malformed client from making the
- * connector buffer without end.
- */
+// Far past any form payload; the cap stops a stuck client from buffering without end, it is not a security boundary.
 const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
 
-/**
- * How much request body the database lane accepts.
- *
- * `QUERY_SQL_MAX_CHARS` is 100_000 *characters*, and UTF-8 spends up to four
- * bytes on one, so a byte cap under 400 KB would refuse a document the wire
- * contract calls valid. 512 KiB covers that worst case plus json framing. Like
- * the domain lane's cap this is not a security boundary — the connector is
- * loopback and token-guarded — it is what stops a stuck client from making the
- * connector buffer without end.
- */
+// SQL is capped at 100_000 characters of up to 4 UTF-8 bytes each, so 512 KiB covers it plus json framing.
 const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
 
-/** The verbs that carry a body and change state; absent keys are reads. */
 const MUTATING_METHODS: Record<string, true> = {
 	POST: true,
 	PUT: true,
@@ -512,15 +411,8 @@ const MUTATING_METHODS: Record<string, true> = {
 
 type BodyRead = { ok: true; text: string } | { ok: false; message: string };
 
-/**
- * Read a request body, refusing anything past `limit`.
- *
- * `content-length` is checked first so the ordinary oversize case costs zero
- * bytes read; the streaming count is still enforced, because a chunked upload
- * declares no length. On refusal the stream is paused rather than destroyed —
- * the caller answers first and destroys the socket once the response has
- * flushed, or the client reads a connection reset instead of the reason.
- */
+// Content-length is checked first, but the stream is still counted because a chunked upload declares none.
+// On refusal the stream is paused, not destroyed, so the caller's response flushes before the socket closes.
 const readBody = (
 	request: IncomingMessage,
 	limit: number,
@@ -557,23 +449,13 @@ const readBody = (
 		request.on("error", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
-		// `close` is the settlement guarantee; `error` is not: node emits
-		// `error` for an abandoned body only when a listener happens to be
-		// attached, version-dependently. An unsettled promise strands the
-		// awaiting handler and holds every buffered chunk. `end` and `error`
-		// both precede `close`, so this settles only what neither of them saw.
+		// `close` guarantees settlement, because node emits `error` for an abandoned body only sometimes.
 		request.on("close", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
 	});
 };
 
-/**
- * Answer a domain-lane request. The lane's route table owns path matching,
- * query parsing, payload validation and error mapping, so this owns the four
- * things only the connector can: the guard, the read-only refusal, reading the
- * request body, and serializing what the route returns.
- */
 const serveDomain = async (
 	request: IncomingMessage,
 	response: ServerResponse,
@@ -619,9 +501,7 @@ const serveDomain = async (
 	const method = request.method ?? "GET";
 	const mutating = MUTATING_METHODS[method] === true;
 
-	// Before the body is read and before any callable runs: a read-only
-	// connector's answer does not depend on what was sent, and a payload it
-	// will not act on is not worth buffering.
+	// Refuse before reading the body, because a read-only answer does not depend on the payload.
 	if (mutating && ctx.handshake.readOnly) {
 		respond(
 			response,
@@ -638,8 +518,7 @@ const serveDomain = async (
 	const match = matchDomainRoute(routes, url, method);
 	if (!match.ok) {
 		if (match.reason === "method_not_allowed") {
-			// The path exists; the verb does not. Distinct from the 404 below,
-			// and the `allow` header is what says so without a doc.
+			// The path exists but not the verb; the `allow` header says which do.
 			respond(
 				response,
 				405,
@@ -668,8 +547,7 @@ const serveDomain = async (
 	if (mutating) {
 		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "domain");
 		if (!body.ok) {
-			// `connection: close` plus a destroy after the flush: the refusal
-			// has to reach the client, and the rest of the upload must not.
+			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
 			respond(
 				response,
 				DOMAIN_ERROR_STATUS.invalid_input,
@@ -684,8 +562,7 @@ const serveDomain = async (
 			try {
 				payload = JSON.parse(body.text);
 			} catch {
-				// The parser's own message quotes the offending bytes back;
-				// what the caller needs is which of the two mistakes they made.
+				// The parser's message quotes the bad bytes back, so send a fixed sentence.
 				respond(
 					response,
 					DOMAIN_ERROR_STATUS.invalid_input,
@@ -698,22 +575,13 @@ const serveDomain = async (
 				return;
 			}
 		}
-		// An empty body stays `undefined`: DELETE sends none, and for the
-		// other two the route's own schema is what refuses it, with the field
-		// names a form can use.
+		// An empty body stays `undefined`: DELETE sends none, and the route's schema refuses it with field names.
 	}
 
 	const result = await match.route.handle(url, payload);
 	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
-/**
- * Answer a system-lane request: one of the two SSE tails. The lane owns
- * its route table, its query parsing and its stream lifecycle, so this
- * owns only what the connector can: the guard, the absent-lane refusal,
- * the 404/405 translation, and the settlement bridge the journal hook
- * waits on.
- */
 const serveSystem = async (
 	request: IncomingMessage,
 	response: ServerResponse,
@@ -760,8 +628,7 @@ const serveSystem = async (
 	const match = resolveSystemRoute(routes, url, method);
 	if (!match.ok) {
 		if (match.reason === "method_not_allowed") {
-			// The path exists; the verb does not. The `allow` header is what
-			// says so without a doc.
+			// The path exists but not the verb; the `allow` header says which do.
 			respond(
 				response,
 				405,
@@ -786,10 +653,7 @@ const serveSystem = async (
 		return;
 	}
 
-	// The settlement is registered before the stream opens, not when it
-	// settles: a client that vanishes on the first frame still leaves the
-	// journal hook a promise to wait on — the same discipline the console
-	// run's settlement follows.
+	// Registered before the stream opens, so a client that vanishes on the first frame still leaves the journal a promise.
 	const settlement = Promise.withResolvers<void>();
 	streamSettlement.set(response, settlement.promise);
 	const settle: StreamSettler = (info) => {
@@ -813,11 +677,6 @@ const invalidQuery = (
 	);
 };
 
-/**
- * Answer a console request. The lane owns the run, its cancellation and its
- * error codes; this owns only the two things the connector can: decoding the
- * body, and tying an abandoned request to a cancel.
- */
 const runConsole = async (
 	lane: DatabaseLane,
 	response: ServerResponse,
@@ -843,30 +702,19 @@ const runConsole = async (
 	const parsed = queryRequestSchema.safeParse(payload);
 	if (!parsed.success) throw invalidQuery(parsed.error, "body");
 	const runId = parsed.data.runId;
-	// A closed tab must not leave a statement running: losing the client is
-	// the same signal the cancel button sends.
-	//
-	// The RESPONSE carries that signal, not the request: an `IncomingMessage`
-	// emits `close` once its body has been read, so a listener on the request
-	// added here never fires. A `ServerResponse` closing with
-	// `writableFinished` false means the client went away before the answer
-	// was written; the guard keeps a normal completion from cancelling the
-	// run it has just answered.
+	// A closed tab cancels its run. Listen on the response: the request emits `close` once its body is read,
+	// and the writableFinished check keeps a normal completion from cancelling.
 	const closed = (): void => {
 		if (response.writableFinished) return;
 		void lane.cancel(runId);
 	};
 	response.on("close", closed);
-	// Registered in the same synchronous block that starts the run: the
-	// client can vanish the moment the body lands, and the journal's
-	// abandonment path needs something to wait on from that instant.
+	// Registered before the run starts, since the client can vanish the moment the body lands.
 	const settled = Promise.withResolvers<void>();
 	runSettlement.set(response, settled.promise);
 	try {
 		const result = await lane.query(parsed.data);
-		// The journal line is written when this response ends, which is after
-		// this return — so the count travels on the response itself, and only
-		// when there is one: a read run's line keeps its pre-write shape.
+		// The journal line is written after this returns, so the count rides on the response, and only when nonzero.
 		if ("statements" in result) {
 			const writes = result.statements.filter(
 				(statement) => statement.kind === "write",
@@ -875,9 +723,7 @@ const runConsole = async (
 		}
 		return result;
 	} catch (error) {
-		// A run that died mid-document leaves the journal the count of writes
-		// the instance already kept — the fact the error's partial results
-		// carry, and the only one an operator can act on.
+		// A run that died mid-document records how many writes the instance already kept.
 		if (
 			error instanceof StudioDatabaseError &&
 			error.statements !== undefined
@@ -890,8 +736,7 @@ const runConsole = async (
 		throw error;
 	} finally {
 		response.off("close", closed);
-		// Resolved only now, with the counts the try/catch just wrote, so
-		// the journal's deferred 499 line reads them.
+		// Resolved only after the counts are set, so the deferred 499 line reads them.
 		settled.resolve();
 	}
 };
@@ -919,8 +764,7 @@ const serveDatabase = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on every answer, errors included: the hosted
-	// UI cannot read a 401 body it is not allowed to see.
+	// Echo the allowlisted origin on errors too: the hosted UI cannot read a 401 body it is not allowed to see.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -952,10 +796,7 @@ const serveDatabase = async (
 		return;
 	}
 
-	// The console is the lane's only POST surface. Deliberately NOT gated on
-	// `handshake.readOnly`: the lane answers a write document from a
-	// read-only connector with `read_only_connector`, while a read still
-	// runs, which a gate here would have taken away.
+	// Not gated on readOnly: the lane refuses write documents with `read_only_connector` but still runs reads.
 	const consoleRoute =
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`;
@@ -988,8 +829,7 @@ const serveDatabase = async (
 
 		const body = await readBody(request, DATABASE_BODY_LIMIT_BYTES, "database");
 		if (!body.ok) {
-			// `connection: close` plus a destroy after the flush: the refusal has
-			// to reach the client, and the rest of the upload must not.
+			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
 			respond(
 				response,
 				DATABASE_ERROR_STATUS.invalid_query,
@@ -1013,12 +853,7 @@ const serveDatabase = async (
 						"query_failed",
 						"the database lane could not answer this request.",
 					);
-		// `statement` rides along only when the failure belongs to one, so the
-		// editor can underline it; `preview` when the refusal is the write
-		// handshake's first step, so the confirm sheet can open; `statements`
-		// when a run died mid-document, so what the instance kept is not a
-		// mystery. Built by branch rather than a conditional spread, which
-		// `anti-slop/no-conditional-empty-object-spread` flags.
+		// Built by branch, not a conditional spread, which `anti-slop/no-conditional-empty-object-spread` flags.
 		let body: DatabaseErrorBody = {
 			code: mapped.code,
 			message: mapped.message,
@@ -1062,8 +897,7 @@ const serveReference = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on every answer, errors included: the hosted
-	// UI cannot read a 401 body it is not allowed to see.
+	// Echo the allowlisted origin on errors too: the hosted UI cannot read a 401 body it is not allowed to see.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -1122,7 +956,6 @@ const serveReference = async (
 	}
 };
 
-/** Answers for both static mounts: the shell at `/` and `/reference/`. */
 const serveAsset = async (
 	request: IncomingMessage,
 	response: ServerResponse,
@@ -1137,8 +970,7 @@ const serveAsset = async (
 		return;
 	}
 
-	// node drops the body itself on a HEAD response while keeping the headers,
-	// so GET and HEAD share one path here.
+	// Node drops the body on a HEAD response itself, so GET and HEAD share one path.
 	const asset = await assets.serve(url.pathname);
 	respond(response, asset.status, asset.body, asset.headers);
 };

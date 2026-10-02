@@ -14,11 +14,7 @@ export interface UncollectibleInvoice {
 	event: EventResponse;
 }
 
-/**
- * Marks every OPEN invoice of a pausing subscription uncollectible with the
- * event and audit rows the mark-uncollectible route writes. Call it inside the
- * pause transaction.
- */
+/** Writes the same event and audit rows as the mark-uncollectible route; call it inside the pause transaction. */
 export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string,
@@ -66,7 +62,7 @@ export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 	return marked;
 };
 
-/** After commit: webhooks and the runtime event for each invoice marked uncollectible. */
+/** Run after commit. */
 export const runUncollectibleInvoiceEffects = async (
 	context: PaymentContext & { requestId?: string },
 	marked: UncollectibleInvoice,

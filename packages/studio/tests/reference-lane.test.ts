@@ -1,10 +1,4 @@
-/**
- * The reference lane's own behaviour, against an injected generator: what the
- * connector routes rely on but cannot observe through HTTP — one generation
- * per version per run, a failed generation that does not stick, an explicit
- * refresh, and validation against a registry with more than a single version
- * in it.
- */
+// Covers lane behaviour the routes rely on but HTTP can't observe, against an injected generator.
 import { describe, expect, it } from "vitest";
 
 import { createReferenceLane } from "../src/lanes/reference";
@@ -39,8 +33,7 @@ const document = (version: string): OpenApiDocument => ({
 	components: { schemas: {} },
 });
 
-// SAFETY: the generator below is the only thing that ever reads a context,
-// and it reads nothing but this object's identity.
+// SAFETY: only the generator below reads the context, and only its identity.
 const context = {} as ReferenceContext;
 
 type Recorded = {
@@ -119,8 +112,7 @@ describe("reference lane", () => {
 		]);
 		await reference.schema("2027-01-15");
 
-		// Two versions asked for, two generations — the concurrent pair shared
-		// one, and it handed back the very same document.
+		// Two versions, two generations: the concurrent pair shared one document.
 		expect(calls.map((call) => call.version)).toEqual([
 			"2026-08-27",
 			"2027-01-15",

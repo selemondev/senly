@@ -7,11 +7,7 @@ import type {
 } from "../lib/operations.ts";
 import { routeHref } from "../lib/routing.ts";
 
-/**
- * Stripe's reference navigates by resource, not by URL: the document's `tags[]`
- * are the resources, and each tag's operations are listed by their summary. The
- * method is a badge rather than part of the label so the labels stay scannable.
- */
+// Groups operations by tag like Stripe's reference; the method is a badge so labels stay scannable.
 
 const METHOD_TONE: Partial<Record<HttpMethods, string>> = {
 	get: "text-fd-info",

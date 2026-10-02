@@ -8,16 +8,6 @@ import { pipeline } from "node:stream/promises";
 
 import { getEnvVar, isTest } from "@senly/std-env";
 
-/**
- * Resolution and supervision for the `cloudflared` connector binary.
- *
- * Resolution order: explicit `SENLY_TUNNEL_CLOUDFLARED_PATH` env override →
- * `cloudflared` on PATH → cached download into the OS cache dir. The
- * supervisor restarts the child with exponential backoff (1s doubling to a
- * 30s cap); `stop()` terminates it gracefully. Tunnel state is never stored —
- * the connector only needs its per-run token.
- */
-
 const READY_PATTERN = /Registered tunnel connection/;
 const READY_TIMEOUT_MS = 30_000;
 const RESTART_BACKOFF_INITIAL_MS = 1_000;
@@ -83,10 +73,7 @@ const downloadToCache = async (destination: string): Promise<void> => {
 	await chmod(destination, 0o700);
 };
 
-/**
- * Locate or download the `cloudflared` binary. Throws when no binary is
- * available and the download fails.
- */
+/** Uses `SENLY_TUNNEL_CLOUDFLARED_PATH`, then PATH, then a cached download; throws when none works. */
 export const resolveCloudflaredBinary = async (): Promise<string> => {
 	const explicit = getEnvVar("SENLY_TUNNEL_CLOUDFLARED_PATH");
 	if (explicit) {

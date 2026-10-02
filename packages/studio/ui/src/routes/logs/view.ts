@@ -1,25 +1,16 @@
 import * as z from "zod";
 
-/**
- * The System → Logs filters live in the URL, so a shared link or a reload
- * reproduces the view; `live` is here too so a paused tail survives a reload.
- * Every field self-heals with `.catch(...)`: a hand-edited URL degrades to the
- * default view rather than an error boundary.
- */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
+/** `live` is in the URL so a paused tail survives a reload; every field heals with `.catch`. */
 export const logsSearchSchema = z.object({
-	/** Minimum severity to show; an unknown value self-heals to no filter. */
+	/** Matched exactly, not as a floor; an unknown value heals to no filter. */
 	level: z.enum(LOG_LEVELS).optional().catch(undefined),
 	/** The logger's `domain` facet, matched server-side over replay and live. */
 	domain: z.string().trim().min(1).optional().catch(undefined),
 	/** The logger's `outcome` facet, matched server-side over replay and live. */
 	outcome: z.string().trim().min(1).optional().catch(undefined),
-	/**
-	 * The tail runs on load; a shared "paused" link carries `live=false`. The
-	 * string arm is the URL's (`?live=false`), the boolean arm a caller passing
-	 * the parsed value straight back in.
-	 */
+	/** The string arm parses the URL's `?live=false`; the boolean arm takes an already-parsed value. */
 	live: z
 		.union([
 			z.boolean(),
@@ -30,14 +21,9 @@ export const logsSearchSchema = z.object({
 
 export type LogsSearch = z.infer<typeof logsSearchSchema>;
 
-/** The view a logs link starts from: every level, no facet, tail running. */
 export const initialLogsSearch: LogsSearch = { live: true };
 
-/**
- * The shape a tail row renders: the five columns the summary shows, plus the
- * rest of the record — everything the logger attached that no column names —
- * kept whole for the row's expandable JSON.
- */
+/** `rest` keeps every record key no column shows, for the row's expandable JSON. */
 export type LogRow = {
 	time: string | null;
 	level: string;
@@ -48,7 +34,6 @@ export type LogRow = {
 	rest: Record<string, unknown>;
 };
 
-/** The record keys the summary reads; everything else falls to `rest`. */
 const SUMMARY_KEYS: Record<string, true> = {
 	timestamp: true,
 	level: true,
@@ -58,17 +43,10 @@ const SUMMARY_KEYS: Record<string, true> = {
 	message: true,
 };
 
-/** A string field, or `null` when it is absent or the wrong shape. */
 const asText = (value: unknown): string | null =>
 	typeof value === "string" && value !== "" ? value : null;
 
-/**
- * Split one log record into the summary columns and the rest. The record is a
- * live frame off the wire, so every read is defensive: a field of the wrong
- * type reads as absent rather than throwing the whole tail into an error. The
- * columns' own keys are dropped from `rest` so the expanded JSON shows only
- * what the row did not already say.
- */
+/** Records come off the wire, so a field of the wrong type reads as absent instead of breaking the tail. */
 export const logRowFrom = (record: Record<string, unknown>): LogRow => {
 	const rest: Record<string, unknown> = {};
 	for (const key of Object.keys(record)) {
@@ -85,17 +63,12 @@ export const logRowFrom = (record: Record<string, unknown>): LogRow => {
 	};
 };
 
-/** The level badge's tone: warnings amber, errors red, the rest neutral. */
 export const levelTone = (
 	level: string,
 ): "warn" | "destructive" | "secondary" =>
 	level === "warn" ? "warn" : level === "error" ? "destructive" : "secondary";
 
-/**
- * The active facet filters as the empty state names them, or `null` when
- * the tail is unfiltered. The lane matches `level` exactly (matchesLogFilters
- * in src/lanes/system/index.ts), so it reads as one level, not a floor.
- */
+/** The lane matches `level` exactly, so it reads as one level, not a floor. */
 export const activeFilters = (
 	search: Pick<LogsSearch, "level" | "domain" | "outcome">,
 ): string | null => {

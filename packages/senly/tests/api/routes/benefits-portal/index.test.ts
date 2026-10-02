@@ -1,9 +1,3 @@
-/**
- * Unit coverage for the tokenized customer benefit portal: token verification, the
- * file-download entitlement gate, the storage-not-configured path, and signed-URL
- * issue. Endpoints are invoked directly with a stubbed adapter (no Redis/Postgres).
- */
-
 import { ApiError, EndpointError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
@@ -26,8 +20,7 @@ const GRANT_ID = "bgr_0001";
 const FILE_ID = "bfi_0001";
 const STORAGE_KEY = "benefits/ben_file_0001/uuid/asset.zip";
 
-// A passthrough rate-limiter stand-in: the real limiters need Redis, but the
-// portal handlers do not exercise limiting, so every slot is a no-op middleware.
+// The real limiters need Redis and these handlers don't exercise limiting, so every slot is a no-op.
 const passthrough = createPaymentMiddleware(async () => ({}));
 const stubRateLimiters = {
 	read: passthrough,
@@ -135,7 +128,7 @@ const buildContext = (opts: {
 		storage: opts.storage,
 	}) as unknown as PaymentContext;
 
-// Unwrap the ApiError that the endpoint wrapper rethrows inside an EndpointError.
+// The endpoint wrapper rethrows ApiError inside an EndpointError.
 const expectApiError = async (
 	fn: () => Promise<unknown>,
 ): Promise<ApiError> => {
@@ -181,7 +174,6 @@ describe("GET /benefits/:token (portal summary)", () => {
 				content_type: "application/zip",
 			},
 		]);
-		// FILE_DOWNLOADS never carries the raw storage key to the customer.
 		expect(JSON.stringify(fileBenefit)).not.toContain(STORAGE_KEY);
 
 		const licenseBenefit = body.benefits.find(
@@ -194,7 +186,6 @@ describe("GET /benefits/:token (portal summary)", () => {
 				expires_at: 1_800_000_000,
 			},
 		]);
-		// The raw license key must NEVER reach the portal.
 		expect(JSON.stringify(body)).not.toContain("SECRET-RAW-KEY-NEVER-LEAK");
 	});
 
@@ -235,7 +226,6 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as { url: string };
 		expect(body.url.startsWith("memory://")).toBe(true);
-		// 5-minute TTL + download filename are threaded through to the adapter.
 		expect(body.url).toContain("ttl=300");
 		expect(body.url).toContain("filename=asset.zip");
 	});

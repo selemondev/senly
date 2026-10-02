@@ -1,15 +1,6 @@
-/**
- * Credentials come from the factory options, never process env, so one Senly
- * instance can host several isolated Discord apps.
- */
+// Credentials come from the factory options, never process env, so one instance can host several Discord apps.
 
-/**
- * Minimal `fetch` contract the Discord client depends on, injectable for tests.
- *
- * STRUCTURAL: `json()` is the still-undecoded HTTP body; every Discord route
- * returns a different shape, so the client parses each body at its own
- * boundary instead of this contract claiming a type it cannot know.
- */
+/** Minimal `fetch` the client needs. STRUCTURAL: each Discord route returns a different shape, so `json()` stays undecoded. */
 export type DiscordFetch = (
 	url: string,
 	init?: {
@@ -45,7 +36,6 @@ export type DiscordUser = {
 	username: string;
 };
 
-/** Result of a guild-member add — distinguishes freshly added from pre-existing. */
 export type AddGuildMemberResult = {
 	/** true when Discord returned 201 (member created), false on 204 (already a member). */
 	added: boolean;
@@ -85,11 +75,7 @@ export type DiscordPluginOptions = {
 	clientId: string;
 	/** OAuth2 client secret. Used only server-side, never logged. */
 	clientSecret: string;
-	/**
-	 * Bot token for the merchant's Discord application. The bot must be a member
-	 * of the target guild with `Manage Roles`/`Create Instant Invite` (i.e.
-	 * `guilds.join`) permission. Never logged.
-	 */
+	/** Bot token for the merchant's app; the bot must be in the guild with `Manage Roles` and `Create Instant Invite`. Never logged. */
 	botToken: string;
 	/** Injected HTTP client for tests; defaults to `createDiscordClient()`. */
 	client?: DiscordClient;

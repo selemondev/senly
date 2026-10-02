@@ -1,8 +1,4 @@
-/*
- * Class specificity throughout: react-day-picker's stylesheet sets variables on
- * `.rdp-root` and resets on `.rdp-day_button`, so `:where` rules would lose
- * regardless of order. Consumers override with an equally specific selector.
- */
+/* Class specificity, not :where: react-day-picker sets variables on .rdp-root and resets .rdp-day_button, so :where would lose. */
 .senly-calendar {
 	--senly-calendar-day: 2.5rem;
 	--senly-calendar-band: color-mix(
@@ -62,7 +58,6 @@
 	text-transform: none;
 }
 
-/* Rest control: border, no shadow. */
 .senly-calendar .rdp-button_previous,
 .senly-calendar .rdp-button_next {
 	box-sizing: border-box;
@@ -104,7 +99,6 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. */
 .senly-calendar .rdp-button_previous:disabled,
 .senly-calendar .rdp-button_next:disabled {
 	opacity: 0.5;
@@ -135,7 +129,6 @@
 	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
-/* Disabled and outside days: quiet ink, never a fill change. */
 .senly-calendar .rdp-disabled .rdp-day_button,
 .senly-calendar .rdp-outside .rdp-day_button {
 	color: var(--senly-color-disabled-foreground, #9a9aa5);
@@ -145,7 +138,7 @@
 	cursor: default;
 }
 
-/* Today: a dot under the number instead of a fill, so it reads inside a band. */
+/* A dot instead of a fill, so today still reads inside a range band. */
 .senly-calendar .rdp-today:not(.rdp-selected .rdp-day_button) {
 	position: relative;
 	font-weight: 500;
@@ -181,7 +174,6 @@
 	background-color: var(--senly-color-primary-hover, #bc4100);
 }
 
-/* Range band: tint across the row, rounded at the row edges. */
 .senly-calendar .rdp-range_middle .rdp-day_button {
 	border-radius: 9999px;
 	background-color: transparent;

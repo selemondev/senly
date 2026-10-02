@@ -1,9 +1,4 @@
-/**
- * Studio's checkout pages list and open sessions in every state the SDK leaves
- * behind, and link COMPLETE ones to the payment intent that paid them, so the
- * fixture must seed rows the SDK would write. Runs the real seed script
- * against a throwaway database.
- */
+// Studio's checkout pages show sessions in every state the SDK leaves, so the fixture must seed rows the SDK would write.
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -128,8 +123,7 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		expect(rows).toEqual([{ wrong: 0 }]);
 	});
 
-	// The SDK lists sessions by id, descending, so newest-first needs ids that
-	// rise with created_at.
+	// The SDK lists sessions by id descending, so ids must rise with created_at.
 	it("gives sessions ids in creation order", async () => {
 		const { rows } = await kit.pool.query<{ ordered: boolean | null }>(
 			`select bool_and(coalesce(prev_created <= created_at, true)) as ordered

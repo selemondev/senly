@@ -1,8 +1,4 @@
-/**
- * Arrears email-link collection against real PostgreSQL. Money is KES minor units;
- * raw DB timestamps are `Date`s, while `InvoiceResponse.due_date` is unix SECONDS.
- * Skips when Docker is unavailable.
- */
+// Raw DB timestamps are Dates, but InvoiceResponse.due_date is unix seconds.
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -64,7 +60,6 @@ describe(
 			});
 		};
 
-		/** Raw invoice row read straight from Postgres, keyed by invoice number. */
 		const rawInvoice = async (number: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
@@ -275,8 +270,7 @@ describe(
 		it("returns only OPEN SEND_INVOICE due invoices, oldest-due first, bounded by limit", async () => {
 			const customer = await seedCustomer();
 
-			// Helper: create an invoice and force it into a precise (status, method,
-			// due_date) shape via SQL so the scan's filters/ordering are exercised.
+			// Forces each invoice into an exact (status, method, due_date) shape so the scan's filters and ordering run.
 			const seedInvoice = async (opts: {
 				method: CollectionMethod;
 				status: InvoiceStatus;
@@ -347,7 +341,6 @@ describe(
 			);
 
 			assert.equal(results.length, limit, "must honor the DB limit");
-			// Every result satisfies the three filters.
 			for (const inv of results) {
 				assert.equal(inv.status, InvoiceStatus.OPEN);
 				assert.equal(inv.collection_method, CollectionMethod.SEND_INVOICE);
@@ -356,12 +349,11 @@ describe(
 					"due_date must be at or before `before`",
 				);
 			}
-			// Ordered by due_date ASC.
 			assert.ok(
 				(results[0]!.due_date ?? 0) <= (results[1]!.due_date ?? 0),
 				"results must be ordered oldest-due first",
 			);
-			// The limited slice is the OLDEST-due pair (no earliest-due starvation).
+			// The limited slice must be the oldest-due pair, so the earliest-due rows never starve.
 			const returnedNumbers = results.map((r) => r.number);
 			assert.deepEqual(
 				returnedNumbers,
@@ -377,16 +369,14 @@ describe(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await kit.internalAdapter.finalizeInvoice(open.id); // -> OPEN
+			await kit.internalAdapter.finalizeInvoice(open.id);
 			const marked = await kit.internalAdapter.markUncollectible(open.id);
 			assert.ok(marked, "OPEN invoice must transition");
 			assert.equal(marked.status, InvoiceStatus.UNCOLLECTIBLE);
 
-			// Second attempt: already UNCOLLECTIBLE, CAS misses -> null.
 			const again = await kit.internalAdapter.markUncollectible(open.id);
 			assert.equal(again, null, "non-OPEN invoice must yield null (CAS miss)");
 
-			// A DRAFT invoice is not OPEN either -> null.
 			const draft = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
@@ -489,8 +479,7 @@ describe(
 			);
 		});
 
-		// Drives only the reminder branch: the UNCOLLECTIBLE branch needs a fully wired
-		// PaymentContext, so the terminal transition is covered at the adapter level.
+		// The UNCOLLECTIBLE branch needs a fully wired PaymentContext, so it is covered at the adapter level instead.
 		it("enqueues a reminder for a due invoice and advances the idempotency marker", async () => {
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
@@ -537,8 +526,6 @@ describe(
 			assert.equal(result.reminded, 1, "one reminder should be sent");
 			assert.equal(result.uncollectible, 0);
 			assert.equal(enqueued.length, 1, "exactly one email enqueued");
-			// enqueueEmail records the full EmailJobData: { type, to, customer_id,
-			// data: { ...invoice.reminder payload... } }.
 			const emailJob = enqueued[0]!.data as {
 				type: string;
 				data: { stage?: string; invoice_number?: string };

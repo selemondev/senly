@@ -47,10 +47,7 @@ const propertyName = (id: string, part: "key" | "value"): string =>
 /** One record sheet is open at a time, so a fixed id is unique on the page. */
 const countedErrorId = "usage-event-counted-property-error";
 
-/**
- * `MetadataEditor`'s rows, named for properties: its labels and "Add
- * metadata" name metadata.
- */
+/** `MetadataEditor`'s rows renamed for properties, since its labels say metadata. */
 const PropertiesEditor = ({
 	rows,
 	errors,
@@ -69,8 +66,7 @@ const PropertiesEditor = ({
 }): ReactElement => (
 	<div className="customer-sheet__meta">
 		{rows.length === 0 ? null : (
-			// Visible column labels for the boxes below; each box also names
-			// its own row for a screen reader, so this row is hidden from it.
+			// Each box names its own row for screen readers, so these visible labels are hidden from them.
 			<div className="customer-sheet__meta-row" aria-hidden="true">
 				<span className="customer-sheet__meta-head">Key</span>
 				<span className="customer-sheet__meta-head">Value</span>
@@ -124,8 +120,7 @@ const PropertiesEditor = ({
 					<Button
 						variant="ghost"
 						size="icon"
-						// Named, not just "Remove": a column of identical buttons
-						// tells a screen reader nothing about which key goes.
+						// Named per key: a column of identical "Remove" buttons tells a screen reader nothing.
 						aria-label={`Remove property ${named}`}
 						disabled={disabled}
 						onClick={() => onProperties(removeMetadataRow(rows, row.id))}
@@ -172,11 +167,7 @@ const invalidBoxes = (
 	["timestamp", errors.timestamp],
 ];
 
-/**
- * A test event, recorded the way the app would. A failed write leaves the
- * sheet open with the typed values intact; the toast the mutation cache
- * raises explains it.
- */
+/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const UsageEventRecordSheet = ({
 	open,
 	onOpenChange,
@@ -195,9 +186,8 @@ export const UsageEventRecordSheet = ({
 	const body = useRef<HTMLDivElement>(null);
 	const propertiesTitle = useId();
 
-	// Same form, same key: a double submit replays one create. Any edit mints a
-	// new key, so the SDK never compares an edited body with the previous
-	// attempt's request hash.
+	// A double submit reuses the key and replays one create; any edit mints a new key so the SDK
+	// never checks a changed body against the old request hash.
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);

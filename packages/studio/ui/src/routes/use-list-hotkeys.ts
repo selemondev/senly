@@ -7,10 +7,7 @@ import type { StudioAction } from "../shell/action-registry";
 /** Each row's primary cell carries the one real link to its record. */
 const ROW_LINK = ".domain-rows__link";
 
-/**
- * The row J/K lands on, stopping at either end. With no row focused the
- * list is entered at the end the step points to.
- */
+/** Stops at either end; with no row focused, the list is entered at the end the step points to. */
 export const stepRow = (
 	current: number,
 	count: number,
@@ -35,8 +32,7 @@ const scrollParent = (element: HTMLElement): HTMLElement | null => {
 
 const revealRow = (row: HTMLElement): void => {
 	row.scrollIntoView({ block: "nearest" });
-	// The header cells stick to the scroller's top edge, so a row scrolled
-	// there would sit under them.
+	// Header cells stick to the scroller's top, so a row scrolled there would sit under them.
 	const head = row.closest("table")?.querySelector("thead th");
 	if (head === null || head === undefined) return;
 	const covered =
@@ -44,11 +40,7 @@ const revealRow = (row: HTMLElement): void => {
 	if (covered > 0) scrollParent(row)?.scrollBy({ top: -covered });
 };
 
-/**
- * `lastRow` is the row that last held focus, including focus on any other
- * control in it. It stands in for the active element because an action run
- * from the palette runs with focus in the palette.
- */
+/** `lastRow` stands in for the active element because a palette action runs with focus in the palette. */
 const focusRow = (
 	container: HTMLElement | null,
 	lastRow: Element | null,
@@ -70,7 +62,6 @@ const focusRow = (
 type ListHotkeys = {
 	/** Action id prefix, e.g. `invoices`. */
 	resource: string;
-	/** The page's search or filter box; pages without one omit it. */
 	search?: { ref: RefObject<HTMLInputElement | null>; label: string };
 	/** Whether rows are on screen, so row stepping is only offered when it can move. */
 	hasRows: boolean;
@@ -78,10 +69,7 @@ type ListHotkeys = {
 	create?: { label: string; run: () => void };
 };
 
-/**
- * Registers the list-page shortcuts: `/` search, `J`/`K` row focus and `N`
- * create. Returns the ref for the page's `.domain-rows` element.
- */
+/** Registers `/` search, `J`/`K` row focus and `N` create; returns the ref for `.domain-rows`. */
 export const useListHotkeys = ({
 	resource,
 	search,
@@ -91,8 +79,7 @@ export const useListHotkeys = ({
 	const rows = useRef<HTMLDivElement>(null);
 	const lastRow = useRef<Element | null>(null);
 	useEffect(() => {
-		// Listening on the document, not the rows element, because the rows
-		// element is replaced when the page swaps to the error panel and back.
+		// On the document, since the rows element is replaced when the page swaps to the error panel and back.
 		const remember = (event: FocusEvent): void => {
 			const target = event.target;
 			if (!(target instanceof Element)) return;
@@ -106,8 +93,7 @@ export const useListHotkeys = ({
 		return () => document.removeEventListener("focusin", remember);
 	}, []);
 
-	// Pages hand over a fresh closure each render; reading the latest one
-	// keeps the registered actions, and so their key bindings, stable.
+	// Pages pass a fresh closure each render; reading it through a ref keeps the actions and key bindings stable.
 	const runCreate = useRef(create?.run);
 	useLayoutEffect(() => {
 		runCreate.current = create?.run;

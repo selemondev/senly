@@ -20,7 +20,6 @@ const DEFAULT_LIMITS: Record<RateLimitCategory, RateLimitConfig> = {
 	billing: { maxRequests: 50, windowSeconds: 60 },
 } as const;
 
-/** The categories every core route and plugin limiter is counted under. */
 export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
 	Object.keys(DEFAULT_LIMITS),
 );
@@ -48,11 +47,7 @@ export const formatRateLimitMessage = (
 ): string =>
 	`Rate limit exceeded. Maximum ${maxRequests} requests per ${describeWindow(windowSeconds)}.`;
 
-/**
- * The `Retry-After` for a rejection, in whole seconds. Never zero or negative:
- * capacity opens at `resetSeconds`, so a client retrying now must wait at least
- * one second. `resetSeconds` is already ceil-rounded from the exact epoch-ms.
- */
+/** `Retry-After` in whole seconds, never below 1 because capacity opens at `resetSeconds`. */
 export const computeRateLimitRetryAfter = (
 	resetSeconds: number,
 	nowSeconds: number,
@@ -68,11 +63,7 @@ export type RateLimitResult = {
 	};
 };
 
-/**
- * Limits HTTP requests per client under `key`; see `toRateLimitClientId`. Falls back
- * to one bucket shared by every caller when no trusted header yields a usable IP.
- * Calls made without a `request` are not limited.
- */
+/** Limits requests per client IP; with no usable IP all callers share one bucket, and calls without `request` pass. */
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,

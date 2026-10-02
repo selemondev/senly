@@ -1,15 +1,10 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-/**
- * Single-context fallback for runtimes without AsyncLocalStorage (e.g. Convex);
- * assumes short-lived, single-threaded execution.
- */
+// Fallback for runtimes without AsyncLocalStorage (e.g. Convex); it holds one context, so runs must not overlap.
 class AsyncLocalStoragePolyfill<T> {
 	#current: T | undefined = undefined;
 
-	// STRUCTURAL: `run` relays the callback's own result untouched, and callers
-	// only ever see this class through node's `typeof AsyncLocalStorage`, so
-	// restating node's generics here would buy nothing but a cast.
+	// STRUCTURAL: `run` relays the callback's result, and callers only see node's `typeof AsyncLocalStorage`.
 	run(store: T, fn: () => unknown): unknown {
 		const prev = this.#current;
 		this.#current = store;
@@ -30,16 +25,14 @@ class AsyncLocalStoragePolyfill<T> {
 
 const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 	Promise.resolve().then(async () => {
-		// Prefer the real AsyncLocalStorage (a named export of node:async_hooks, not a
-		// global): the polyfill has no isolation, so concurrent transactions would clobber
-		// each other. It is a last resort for runtimes without node:async_hooks.
+		// The polyfill has no isolation, so concurrent transactions would clobber each other.
 		try {
 			const mod = await import("node:async_hooks");
 			if (mod?.AsyncLocalStorage) {
 				return mod.AsyncLocalStorage;
 			}
 		} catch {
-			// node:async_hooks unavailable — fall through to globalThis / polyfill.
+			// Fall through to globalThis or the polyfill.
 		}
 		if ("AsyncLocalStorage" in globalThis) {
 			return (
@@ -48,8 +41,7 @@ const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 				}
 			).AsyncLocalStorage;
 		}
-		// The polyfill is structurally interchangeable with the native class at
-		// runtime but not nominally assignable to `typeof AsyncLocalStorage`.
+		// Interchangeable at runtime, but not nominally assignable to `typeof AsyncLocalStorage`.
 		return AsyncLocalStoragePolyfill as unknown as typeof AsyncLocalStorage;
 	});
 

@@ -69,7 +69,7 @@ describe("webhook id prefixes (schema validation)", () => {
 			}).success,
 		).toBe(true);
 
-		// The previous prefix must no longer validate.
+		// wd_ is a retired prefix and must not validate.
 		expect(
 			webhookDeliveryResponseSchema.safeParse({
 				...baseDelivery,

@@ -27,12 +27,7 @@ import type {
 	PriceFormValues,
 } from "../prices/price-form";
 
-/**
- * The whole of the product form. Unlike the customer form the boxes are named
- * for the page rather than the SDK, because several of them are not one SDK
- * field each: four dimension boxes become one `package_dimensions`, a list of
- * lines becomes `marketing_features`, and numbers are typed as text.
- */
+/** Named for the page, not the SDK: four dimension boxes become one `package_dimensions` and feature lines become `marketing_features`. */
 export type ProductFormValues = {
 	name: string;
 	description: string;
@@ -50,7 +45,6 @@ export type ProductFormValues = {
 	metadata: MetadataRow[];
 };
 
-/** The four boxes of a package, in the order the sheet shows them. */
 export const PACKAGE_DIMENSIONS = [
 	"height",
 	"length",
@@ -75,10 +69,7 @@ export const emptyProductForm = (): ProductFormValues => ({
 const numberText = (value: number | null): string =>
 	value === null ? "" : String(value);
 
-/**
- * A product as the form holds it: every absent value is an empty box. A
- * product stored without a type is shown as a service, the SDK's default.
- */
+/** A product stored without a type shows as a service, the SDK's default. */
 export const productFormFrom = (product: ProductFull): ProductFormValues => ({
 	name: product.name,
 	description: product.description ?? "",
@@ -119,11 +110,7 @@ export type ProductUpdateVerdict =
 
 const NAME_REQUIRED = "Enter a product name";
 
-/**
- * Validity is the SDK schema's; only the wording is the form's, because the
- * schema's own messages ("Too small: expected number to be >0") describe the
- * parser rather than tell the reader what to type.
- */
+/** Rewords schema issues, since messages like "Too small: expected number to be >0" describe the parser. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: ProductFormValues,
@@ -166,8 +153,7 @@ const issueErrors = (
 			case "metadata":
 				errors.metadata ??= issue.message;
 				break;
-			// A path the form has no box for cannot come from a body the form
-			// built, and a message shown against the wrong box is worse than none.
+			// The form builds every path it sends, and a message on the wrong box is worse than none.
 			default:
 				break;
 		}
@@ -175,11 +161,7 @@ const issueErrors = (
 	return errors;
 };
 
-/**
- * An empty box is no number at all. `Number("")` is 0, which would send a
- * real and wrong value; a box that is not a number becomes `NaN`, which the
- * schema rejects so its message lands on that box.
- */
+/** `Number("")` is 0, so an empty box is no number; other text becomes NaN for the schema to reject. */
 const numberFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
 	return trimmed === "" ? undefined : Number(trimmed);
@@ -193,11 +175,7 @@ type DimensionsDraft =
 			errors: Partial<Record<PackageDimension, string>>;
 	  };
 
-/**
- * The four boxes as the one field the SDK takes. All empty means no package;
- * some empty is a package the reader has not finished describing, and the
- * error goes on each box still missing rather than on the ones they filled.
- */
+/** All empty means no package; otherwise each missing box gets the error, not the filled ones. */
 const draftDimensions = (
 	boxes: ProductFormValues["packageDimensions"],
 ): DimensionsDraft => {
@@ -230,14 +208,7 @@ const featureNames = (features: readonly string[]): string[] =>
 const featureList = (features: readonly string[]): { name: string }[] =>
 	featureNames(features).map((name) => ({ name }));
 
-/**
- * The body is built key by key so an omitted field is absent, not present as
- * `undefined`: what reaches the callable is exactly what the reader filled in.
- *
- * Shipping fields go only with a good. The boxes keep what was typed while
- * the type is Service, so switching back restores it, but a service has
- * nothing to ship and its body must not say otherwise.
- */
+/** Builds the body key by key so omitted fields are absent; shipping goes only with a good. */
 const productCreateDraft = (
 	values: ProductFormValues,
 ): { body: Record<string, unknown>; errors: ProductFormErrors } => {
@@ -277,12 +248,7 @@ const productCreateDraft = (
 	return { body, errors };
 };
 
-/**
- * What a product create sends. Without a price, or with a single-call model,
- * it is one atomic `products.create`. A tier table is a second call the SDK
- * cannot fold into `default_price_data`, so Graduated and Volume create the
- * product first and then the price, asked to become the default.
- */
+/** A tier table cannot fold into `default_price_data`, so Graduated and Volume create the product, then the price. */
 export type ProductCreatePlan =
 	| {
 			kind: "invalid";
@@ -297,11 +263,8 @@ export type ProductCreatePlan =
 	  };
 
 /**
- * The product and its optional first price are validated together, so an
- * invalid price never leaves a product behind. The first price is always
- * live and the default, which is why the sheet hides those two switches:
- * `default_price_data` has no `active` of its own (the price follows the
- * product's), and a two-step create asks for both explicitly.
+ * Validated together so an invalid price never leaves a product behind.
+ * The first price is always active and the default, so the sheet hides those switches.
  */
 export const productCreatePlan = (
 	values: ProductFormValues,
@@ -323,8 +286,7 @@ export const productCreatePlan = (
 	const parsed = productCreateInputSchema.safeParse(body);
 	if (!parsed.success) {
 		issueErrors(parsed.error.issues, values, errors);
-		// The draft passed the stricter price schema, so this is not expected;
-		// if it happens, the price section still has to say why.
+		// Unexpected, since the draft passed the stricter price schema, but the price section must still say why.
 		const rejected = parsed.error.issues.find(
 			(issue) => issue.path[0] === "default_price_data",
 		);
@@ -343,12 +305,7 @@ export const productCreatePlan = (
 	return { kind: "single", input: parsed.data };
 };
 
-/**
- * Why a product create's first price failed, for the alert that already says
- * the product exists. A rejected body or a refused tier table carries the
- * API's own sentence; anything else is said of the price alone, never the
- * generic "nothing was saved", which the product's own page would contradict.
- */
+/** Speaks of the price alone, since the product exists and "nothing was saved" would contradict its page. */
 export const firstPriceFailure = (error: Error): string => {
 	if (!(error instanceof DomainLaneError)) {
 		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
@@ -371,21 +328,13 @@ const dimensionTrace = (
 		PACKAGE_DIMENSIONS.map((dimension) => boxes[dimension].trim()),
 	);
 
-/**
- * The default price can be chosen but not unset: `default_price` is not
- * nullable, so an empty choice is never a change.
- */
+/** `default_price` is not nullable, so an empty choice is never a change. */
 const defaultChanged = (
 	defaultPriceId: string | null,
 	chosenDefault: string | null,
 ): boolean => chosenDefault !== null && chosenDefault !== defaultPriceId;
 
-/**
- * What the reader changed, in the SDK's vocabulary, measured against `shown`
- * as on the customer sheet. Tax is absent: `productUpdateRequestSchema` has
- * no `tax`. Metadata is sent whole or not at all: the column is assigned
- * rather than merged, so a partial bag deletes what it omits.
- */
+/** Diffs against `shown`; the update schema has no `tax`, and metadata is sent whole because the column is replaced. */
 export const productUpdatePatch = (
 	shown: ProductFormValues,
 	values: ProductFormValues,
@@ -401,8 +350,7 @@ export const productUpdatePatch = (
 		else patch.name = name;
 	}
 
-	// `description` is a non-nullable string in the update schema, so a
-	// cleared box is sent as "" — the one way the API offers to empty it.
+	// The update schema makes `description` non-nullable, so "" is how it is cleared.
 	const description = values.description.trim();
 	if (description !== shown.description.trim()) patch.description = description;
 
@@ -466,11 +414,7 @@ export const productUpdatePatch = (
 	};
 };
 
-/**
- * Everything a save could send, as comparable text: trimmed, blank features
- * and untouched metadata rows ignored, and shipping counted only for a good,
- * since a service's hidden shipping boxes are never sent either.
- */
+/** Leaves out blank features, untouched metadata rows and a service's hidden shipping boxes, since none are sent. */
 const formTrace = (values: ProductFormValues): string =>
 	JSON.stringify([
 		values.name.trim(),
@@ -487,7 +431,6 @@ const formTrace = (values: ProductFormValues): string =>
 
 const EMPTY_TRACE = formTrace(emptyProductForm());
 
-/** Whether closing the sheet would throw work away. */
 export const createFormDirty = (values: ProductFormValues): boolean =>
 	formTrace(values) !== EMPTY_TRACE;
 
@@ -500,9 +443,6 @@ export const editFormDirty = (
 	formTrace(values) !== formTrace(shown) ||
 	defaultChanged(defaultPriceId, chosenDefault);
 
-/**
- * What the delete dialog makes the reader type: the name is the handle a
- * person recognises, and a product always has one.
- */
+/** The name is what a person recognises, and a product always has one. */
 export const deleteConfirmationTarget = (product: ProductSummary): string =>
 	product.name;

@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { s3StorageAdapter } from "@/core/storage/s3-storage-adapter";
 
-// Presigning is a LOCAL signing operation (no network), so we can assert the
-// generated download URL offline with static credentials.
+// Presigning is a local signing operation, so the URL can be asserted offline.
 const client = new S3Client({
 	region: "us-east-1",
 	credentials: { accessKeyId: "AKIATESTTESTTEST", secretAccessKey: "secret" },
@@ -54,7 +53,6 @@ describe("s3StorageAdapter", () => {
 		const url = await storage.getSignedUrl("k", {
 			downloadFilename: "report.pdf",
 		});
-		// Response-content-disposition is signed into the query string.
 		expect(url.toLowerCase()).toContain("response-content-disposition");
 		expect(decodeURIComponent(url)).toContain("report.pdf");
 	});

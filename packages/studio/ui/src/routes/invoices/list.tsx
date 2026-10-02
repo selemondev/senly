@@ -157,16 +157,13 @@ export const InvoicesListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// As on the discounts list: the URL takes the settled number untrimmed,
-	// and a new number lands on the first page.
+	// Untrimmed, so typing a space survives; a new number resets the cursor to page one.
 	const box = useSearchTerm(search.number, (term) =>
 		setSearch({ number: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The number the rows on screen were fetched with; the box runs ahead of
-	// it while the reader types, and the empty state names what the lane
-	// answered.
+	// The box runs ahead of the fetch, so the empty state names the number the lane answered.
 	const committed = search.number.trim();
 	const customerLabel = useCustomerLabel(search.customer);
 
@@ -285,7 +282,7 @@ export const InvoicesListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term; the reader keeps typing.
+										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -312,8 +309,7 @@ export const InvoicesListPage = (): ReactElement => {
 					<Button
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create invoice — unavailable, this connector is read-only"

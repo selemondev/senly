@@ -1,9 +1,6 @@
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 
-/**
- * What to call this customer on screen. Seeded customers often have no name,
- * so the email's local part stands in, and the id is the last resort.
- */
+/** Seeded customers often have no name, so the email's local part, the phone, then the id stand in. */
 export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]
 		.filter((part): part is string => part !== null && part !== "")

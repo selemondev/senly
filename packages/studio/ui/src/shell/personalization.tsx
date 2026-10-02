@@ -3,18 +3,7 @@ import type { ReactElement, RefObject } from "react";
 
 import type { Theme } from "../lib/theme";
 
-/**
- * Appearance, picked from previews rather than flipped with a switch.
- *
- * Modelled on Drizzle Studio's Personalization dialog: a titled surface whose
- * themes are chosen from labelled miniatures of the product, with the current
- * one ringed. A card shows what you are choosing; a toggle only tells you it
- * changed after the fact.
- *
- * Each miniature paints its own palette literally, not through the token
- * layer — the light card has to read as light while the dark theme is active,
- * which is exactly the case a `var(--senly-color-*)` reference cannot serve.
- */
+/** Miniatures paint literal palettes, since the light card must read as light while the dark theme is active. */
 const PALETTES: Record<
 	Theme,
 	{ bg: string; rail: string; line: string; text: string; accent: string }

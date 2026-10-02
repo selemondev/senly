@@ -16,7 +16,6 @@
 	opacity: 0;
 }
 
-/* Modal surface: shadow-modal is the only edge. */
 :where(.senly-dialog) {
 	position: fixed;
 	z-index: 51;

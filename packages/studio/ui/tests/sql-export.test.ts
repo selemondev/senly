@@ -42,14 +42,12 @@ describe("toCsv", () => {
 	});
 
 	it("keeps an embedded newline inside the quotes rather than breaking the row", () => {
-		// A quoted field may span lines in RFC 4180, so the row below is two
-		// physical lines and the reader's value survives intact.
+		// RFC 4180 lets a quoted field span lines, so the value survives intact.
 		expect(toCsv(SOURCE)).toContain('"line\nbreak\ttab"');
 	});
 
 	it("writes NULL as an absent field and the empty string as a quoted one", () => {
-		// The one distinction CSV cannot make without a convention. This is
-		// postgres' own, so a COPY round-trip restores both.
+		// CSV can't tell NULL from empty without a convention; this is postgres' own, so COPY restores both.
 		const lines = csvLines(SOURCE);
 		expect(lines[1]).toBe("1,plain,,,2026-09-01 09:00:00+00");
 		expect(lines[5]).toBe('5,"",true,,2026-09-01 09:00:03+00');
@@ -64,8 +62,7 @@ describe("toCsv", () => {
 	});
 
 	it("passes a timestamp through exactly as the database sent it", () => {
-		// Display reformats timestamps; a file must not, since the console does
-		// not know the column's type.
+		// The console doesn't know the column's type, so a file keeps the timestamp as sent.
 		expect(csvLines(SOURCE)[1]?.endsWith("2026-09-01 09:00:00+00")).toBe(true);
 		expect(csvLines(SOURCE)[2]?.endsWith("2026-09-01T09:00:00.000Z")).toBe(
 			true,
@@ -100,8 +97,7 @@ describe("toTsv", () => {
 
 describe("toJson", () => {
 	it("keeps null, the empty string and the bytes envelope intact", () => {
-		// The lossless format: this is the answer when the NULL/empty
-		// distinction matters.
+		// JSON is the lossless format for when the NULL/empty distinction matters.
 		const parsed: CellValue = JSON.parse(toJson(SOURCE));
 		expect(parsed).toMatchObject([
 			{ id: 1, note: "plain", payload: null, blob: null },
@@ -124,9 +120,7 @@ describe("toJson", () => {
 	});
 
 	it("keeps the value of a column named __proto__", () => {
-		// `select 1 as "__proto__"` is legal SQL, and a plain object routes
-		// that key through the inherited setter, which drops the value
-		// silently — from the format billed as the lossless one.
+		// `__proto__` is a legal column name, and a plain object's inherited setter would drop its value.
 		const [record] = JSON.parse(
 			toJson({ columns: ["id", "__proto__"], rows: [[5, 7]] }),
 		);
@@ -137,9 +131,7 @@ describe("toJson", () => {
 
 describe("uniqueColumnNames", () => {
 	it("numbers a repeated __proto__ the way it numbers any other repeat", () => {
-		// Membership of a name that came from user SQL: a plain object's
-		// inherited `__proto__` would report the first one as unseen and hand
-		// back two identical names, which is the collision this prevents.
+		// A plain object's inherited `__proto__` would report the first one as unseen and yield two identical names.
 		expect(uniqueColumnNames(["__proto__", "__proto__"])).toEqual([
 			"__proto__",
 			"__proto__#2",

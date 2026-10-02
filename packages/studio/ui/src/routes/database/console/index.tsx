@@ -1,13 +1,3 @@
-/**
- * The SQL console: an editor over a results panel, with a divider the
- * reader can move.
- *
- * The editor is lazy. It is the only component in Studio that carries a
- * six-figure byte count (CodeMirror plus the Postgres grammar plus the
- * formatter), and the shell's whole reason for choosing CodeMirror over
- * Monaco was a boot budget — so it loads when the console is opened, not
- * when the app starts. Every other route stays eagerly loaded.
- */
 import { Button } from "@senly/ui/button";
 import { getRouteApi } from "@tanstack/react-router";
 import { Link2, Play } from "lucide-react";
@@ -45,6 +35,7 @@ import "./console.css";
 
 const route = getRouteApi("/database/console");
 
+// Lazy because CodeMirror, the grammar and the formatter are too heavy to load at boot.
 const SqlEditor = lazy(() =>
 	import("./editor").then((module) => ({ default: module.SqlEditor })),
 );
@@ -55,26 +46,17 @@ const MAX_EDITOR_HEIGHT = 720;
 const DEFAULT_EDITOR_HEIGHT = 260;
 const DRAG_STEP = 24;
 
-/**
- * Kept clear for the results pane. Below this the pane is only its own
- * chrome — a column header and a row-count bar with no rows under them.
- */
+/** Below this the results pane shows only its header and count bar, with no rows. */
 const MIN_RESULTS_HEIGHT = 160;
 
-/** How long the toolbar's copy-link confirmation stays up. */
 const NOTICE_MS = 4_000;
 
-/** How often the in-flight elapsed readout is repainted. */
 const ELAPSED_TICK_MS = 100;
 
-/**
- * Overlays that own `Esc` themselves. Base UI mounts a popup only while it
- * is open, so finding one is finding an open palette, picker, save dialog or
- * export menu — and the console's own `Esc` stands down under it.
- */
+/** Overlays that handle Esc themselves; Base UI mounts them only while open, so finding one means one is open. */
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
-/** Tenths of a second: movement a glance can see, not a blur of digits. */
+/** Tenths of a second: visible movement, not a blur of digits. */
 const elapsedLabel = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 const splitSlot = (scope: string): string =>
@@ -83,11 +65,7 @@ const splitSlot = (scope: string): string =>
 const clampHeight = (value: number, max: number): number =>
 	Math.min(max, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
 
-/**
- * An origin that refuses storage throws from `getItem` too, and this runs
- * inside a render — a refused read is the same answer as no stored height:
- * the default, rather than an error boundary over the whole console.
- */
+/** Falls back to the default height when storage throws, because this runs during render. */
 const storedHeight = (scope: string): number => {
 	const stored = Number.parseInt(
 		readStored(window.localStorage, splitSlot(scope)) ?? "",
@@ -111,10 +89,7 @@ export const SqlConsolePage = (): ReactElement => {
 	const canceller = useCancelQuery(client);
 	const runIdRef = useRef("");
 	const [notice, setNotice] = useState("");
-	// The split is stored per app, and a re-pair can swap the app under a
-	// mounted console, so the height and the scope it was read under travel
-	// as one object — see `seedScoped`. Seeded once, this page would write
-	// the previous app's height into the new app's slot.
+	// Paired with its scope (see `seedScoped`) so a re-pair can't write one app's height into another's slot.
 	const [heldSplit, setHeldSplit] = useState<Scoped<number>>(() => ({
 		scope,
 		value: storedHeight(scope),
@@ -128,27 +103,15 @@ export const SqlConsolePage = (): ReactElement => {
 	const barRef = useRef<HTMLElement>(null);
 	const dividerRef = useRef<HTMLDivElement>(null);
 	const editorRef = useRef<HTMLElement>(null);
-	// Where focus lands when the write sheet closes. Neither thing that
-	// opened it can take it back: Run was swapped for Cancel while the
-	// preview ran, and the editor was disabled — so without this, focus
-	// falls to <body>. The editor is where the reader acts next.
+	// Focus target when the write sheet closes: Run became Cancel and the editor was disabled, so focus would hit <body>.
 	const editorFocusTarget = useCallback(
 		(): HTMLElement | null =>
 			editorRef.current?.querySelector<HTMLElement>(".cm-content") ?? null,
 		[],
 	);
 
-	// The editor's ceiling is the space there actually is, not a constant.
-	// At 1280x900 the shell is 811px, and a 720px editor plus the bar and
-	// the divider leaves the results track 40px: its header and count bar,
-	// no rows. The bar is measured rather than assumed because it wraps,
-	// and the shell is only part of the window.
-	//
-	// This reservation cannot live in the stylesheet. Grid sizes the fixed
-	// editor track before the `1fr` results track and never shrinks it
-	// back, so a `minmax(160px, 1fr)` results row overflows the
-	// `overflow: hidden` shell instead of making the editor yield — the
-	// same relocation a `min-height` floor on the pane produces.
+	// Caps the editor by the space left for results; the bar is measured because it wraps.
+	// CSS can't reserve this: grid sizes the fixed editor track first, so a results floor overflows the shell.
 	const [editorMax, setEditorMax] = useState(MAX_EDITOR_HEIGHT);
 	const measure = useCallback((): void => {
 		const shell = shellRef.current;
@@ -160,10 +123,7 @@ export const SqlConsolePage = (): ReactElement => {
 			bar.offsetHeight -
 			divider.offsetHeight -
 			MIN_RESULTS_HEIGHT;
-		// A window too short for both floors keeps the editor's minimum and
-		// lets the results track take the remainder, which `1fr` floors at
-		// zero rather than going negative. The editor is where the reader is
-		// typing, and nothing can show both halves in that space.
+		// When both floors can't fit, the editor keeps its minimum and results take what's left.
 		setEditorMax(
 			Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, spare)),
 		);
@@ -178,12 +138,10 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => observer.disconnect();
 	}, [measure]);
 
-	// The stored split is the reader's preference and is left alone: a short
-	// window caps what is rendered, it does not rewrite what they chose.
+	// A short window caps the rendered height without overwriting the reader's stored choice.
 	const editorTrack = Math.min(split.value, editorMax);
 
-	// A shared link is a seed, not state: adopt it, then strip it, so the
-	// next reload shows what the reader has since typed.
+	// A shared link is a seed: adopt it, then strip it so a reload shows what the reader typed since.
 	useEffect(() => {
 		const seed = search.sql;
 		if (seed === undefined) return;
@@ -191,9 +149,7 @@ export const SqlConsolePage = (): ReactElement => {
 		void navigate({ search: { sql: undefined }, replace: true });
 	}, [search.sql, setSql, navigate]);
 
-	// The refusal is dropped on purpose: a height that will not persist is
-	// not worth a word to the reader, and this effect has no caller to throw
-	// to — the drag has already applied to the pane the reader is looking at.
+	// A refused write is ignored: the drag already applied, and there's no caller to report to.
 	useEffect(() => {
 		writeStored(
 			window.localStorage,
@@ -202,20 +158,12 @@ export const SqlConsolePage = (): ReactElement => {
 		);
 	}, [split.scope, split.value]);
 
-	// `runner.mutate` rather than `runner`: the hook returns a fresh result
-	// object every render, so depending on it would rebuild these callbacks
-	// on every keystroke and make the editor reassign its handler ref each
-	// time. `mutate` is stable for the mutation's life.
+	// `mutate` is stable, while `runner` is a new object every render and would rebuild these callbacks.
 	const runMutate = runner.mutate;
 	const cancelMutate = canceller.mutate;
 
-	// The editor's keymap invokes its command whatever the toolbar's
-	// `disabled` says, and `isPending` is render state that two Mod+Enter
-	// presses in one tick would both read as `false`. Unguarded, the second
-	// press builds a second mutation, TanStack detaches the first, and the
-	// abandoned run holds one of the app's pooled connections until the
-	// lane's per-statement timeout — with `runIdRef` already overwritten,
-	// so Cancel no longer addresses it.
+	// Guards two Mod+Enter presses in one tick: the keymap ignores `disabled` and `isPending` lags a render.
+	// A second mutation would orphan the first run on a pooled connection that Cancel can no longer reach.
 	const pendingRef = useRef(false);
 	useEffect(() => {
 		if (!runner.isPending) pendingRef.current = false;
@@ -229,10 +177,8 @@ export const SqlConsolePage = (): ReactElement => {
 			pendingRef.current = true;
 			const runId = crypto.randomUUID();
 			runIdRef.current = runId;
-			// No timeout or row limit is sent: the lane's defaults are the
-			// policy, and a knob here would be a second one. The token rides
-			// only a confirming resubmission — a first ask without one is
-			// what makes that ask a preview and not a write.
+			// No timeout or row limit is sent, so the lane's defaults stay the only policy.
+			// Only a confirming resubmission carries the token; without one the lane answers with a preview.
 			runMutate(
 				confirmationToken === undefined
 					? { sql: trimmed, runId }
@@ -270,18 +216,10 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
-	// What the surfaces draw, as opposed to what the run is doing: a
-	// fixture query answers in milliseconds, and wiring the swap and the
-	// skeleton straight to `isPending` flashed both. Behaviour stays on
-	// `isPending` — the editor's lock, `Esc`, and the re-entry guard are
-	// about the run, not about what is on screen.
+	// Deferred so a fast query doesn't flash the skeleton; behaviour still keys on `isPending`.
 	const showPending = useDeferredPending(runner.isPending);
 
-	// The toolbar's readout, repainted on a timer rather than per frame: it
-	// is a number a reader checks, not an animation. `submittedAt` is the
-	// mutation's own clock, so the count is the run's age and not this
-	// effect's. The interval is cleared when the run settles and when the
-	// page unmounts — a console left open would otherwise keep ticking.
+	// A 100ms interval, not per frame: it's a readout, not an animation.
 	const [elapsedMs, setElapsedMs] = useState(0);
 	const submittedAt = runner.submittedAt;
 	useEffect(() => {
@@ -294,12 +232,8 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearInterval(timer);
 	}, [runner.isPending, submittedAt]);
 
-	// `Esc` cancels the run in flight. The listener is on `window` in the
-	// bubble phase and stands down while any portalled overlay is mounted,
-	// so the palette, the pickers, the save dialog and the export menu keep
-	// the key they already close on. The editor needs no exemption: it is
-	// disabled for exactly as long as a run is pending, so none of
-	// CodeMirror's own `Esc` bindings are live while this one is bound.
+	// Esc cancels the run but stands down while an overlay is open, so overlays keep their own Esc.
+	// The editor is disabled during a run, so its Esc bindings can't clash.
 	useEffect(() => {
 		if (!runner.isPending) return;
 		const onKeyDown = (event: KeyboardEvent): void => {
@@ -331,9 +265,7 @@ export const SqlConsolePage = (): ReactElement => {
 		[setSplit, editorMax],
 	);
 
-	// The write the sheet is holding, opened by a `confirmation_required`
-	// rejection rather than by any control: the Run button does not change,
-	// because the confirmation — not a second button — is the gate.
+	// Opened by a `confirmation_required` rejection; the confirmation, not a second button, is the gate.
 	const [confirming, setConfirming] = useState<ConfirmingWrite | null>(null);
 	const rejection = runner.error;
 	const runVariables = runner.variables;
@@ -341,14 +273,11 @@ export const SqlConsolePage = (): ReactElement => {
 		if (rejection === null || runVariables === undefined) return;
 		const preview = sheetPreview(rejection);
 		if (preview !== null) {
-			// The token is bound to the exact document that earned it, so
-			// the sheet holds that text — not the editor's draft, which may
-			// have moved on while the sheet was open.
+			// The token is bound to the exact document, so hold that text, not the possibly edited draft.
 			setConfirming({ sql: runVariables.sql, preview });
 			return;
 		}
-		// A dead token takes the sheet with it: the panel underneath holds
-		// the sentence that says what to do next, which the sheet cannot.
+		// A dead token closes the sheet so the panel underneath can say what to do next.
 		if (
 			rejection instanceof DatabaseLaneError &&
 			(rejection.code === "schema_drift" ||
@@ -358,10 +287,7 @@ export const SqlConsolePage = (): ReactElement => {
 		}
 	}, [rejection, runVariables]);
 
-	// Confirming sends the document the token was issued for — the same
-	// text, byte for byte — with the token riding it. The pending
-	// deferral, the re-entry guard and Cancel all apply unchanged: this is
-	// the same mutation with one more field, not a second path.
+	// Re-sends the exact document the token was issued for, through the same mutation.
 	const confirmWrite = useCallback(() => {
 		if (confirming === null) return;
 		const { sql, preview } = confirming;
@@ -373,14 +299,7 @@ export const SqlConsolePage = (): ReactElement => {
 		setConfirming(null);
 	}, []);
 
-	// `QueryResults` hands the panel this error and nothing else, so which
-	// surface refused the run rides on the error's own type — see
-	// `consoleRunError`. A preview-carrying rejection is the sheet's, not
-	// the panel's: while the sheet is up the panel keeps whatever it had,
-	// and a dismissal does not turn a write the reader declined into an
-	// error — the panel returns to its idle sentence instead. The drift and
-	// expiry copy lands only after the effect above has brought the sheet
-	// down.
+	// The sheet owns preview rejections, so the panel shows no error while it is up or after a dismissal.
 	const error = useMemo(() => {
 		if (confirming !== null || sheetPreview(runner.error) !== null) return null;
 		return consoleRunError(runner.error);
@@ -390,18 +309,11 @@ export const SqlConsolePage = (): ReactElement => {
 		<div
 			className="sql-console"
 			ref={shellRef}
-			// The row height is written inline rather than through a custom
-			// property: `CSSProperties` has no room for one without an `as`,
-			// and the grid template is the thing that actually changes.
+			// Inline because `CSSProperties` can't take a custom property without an `as`.
 			style={{ gridTemplateRows: `auto ${editorTrack}px auto 1fr` }}
 		>
 			<header className="sql-console__bar" ref={barRef}>
-				{/* One slot, one action: Run until a run is in flight, then the
-				  Cancel for that run. A disabled Run standing beside a live
-				  Cancel makes the reader work out which of the two is theirs,
-				  and there is only ever one run to address. The slot reserves
-				  its width in `console.css`, so the swap moves nothing to its
-				  right. */}
+				{/* One slot: Run, or Cancel while a run is in flight, since there is only ever one run to address. */}
 				<div className="sql-console__action">
 					{showPending ? (
 						<Button
@@ -423,12 +335,7 @@ export const SqlConsolePage = (): ReactElement => {
 							size="sm"
 							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
-							// `handshake.readOnly` deliberately gates nothing here. The
-							// console only reads, and it reads inside the lane's
-							// `begin read only` transaction, so a read-only connector is
-							// exactly where it is most useful. Do not copy the
-							// `disabled={handshake.readOnly}` pattern from the customers
-							// pages onto this button.
+							// Not gated on `handshake.readOnly`: a read-only connector still runs reads, and the lane refuses writes.
 							disabled={sql.trim() === ""}
 						>
 							<Play size={14} aria-hidden="true" data-icon="inline-start" />
@@ -446,13 +353,7 @@ export const SqlConsolePage = (): ReactElement => {
 					<Link2 size={14} aria-hidden="true" data-icon="inline-start" />
 					Copy link
 				</Button>
-				{/* The run's age lives here rather than inside Cancel: a label
-				  that grows by a digit is a button that changes width, and a
-				  name that changed ten times a second would be announced as ten
-				  different controls. `aria-busy` on Cancel carries "still going"
-				  to a screen reader; these digits are for eyes. The notice is
-				  announced by the results panel's status region — the console's
-				  one live region — so this line is only what the eye reads. */}
+				{/* The run's age sits here, not in Cancel, so the button's width and accessible name stay stable. */}
 				<span className="sql-console__notice">
 					{showPending ? (
 						<span className="sql-console__elapsed" aria-hidden="true">
@@ -512,8 +413,7 @@ export const SqlConsolePage = (): ReactElement => {
 				/>
 			</section>
 
-			{/* Portalled: the sheet is not part of the split, and its modal
-			    overlay is what stands the console's own `Esc` down above. */}
+			{/* Portalled; its modal overlay is what stands down the console's own Esc. */}
 			<WriteConfirmSheet
 				confirming={confirming}
 				onConfirm={confirmWrite}

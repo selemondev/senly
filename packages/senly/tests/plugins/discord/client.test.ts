@@ -1,9 +1,3 @@
-/**
- * Discord HTTP client coverage. The transport is a hand-built `DiscordFetch`
- * that records every request and replays a scripted response, so we assert the
- * exact URL/method/headers/body Discord receives — and the 201-vs-204 semantics
- * of guild-member add — with no network.
- */
 import { describe, expect, it } from "vitest";
 
 import { createDiscordClient } from "@/core/plugins/discord/client";

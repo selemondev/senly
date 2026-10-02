@@ -143,31 +143,22 @@ export const CustomersListPage = (): ReactElement => {
 
 	const query = useMemo(() => customerQueryFromSearch(search), [search]);
 	const list = useCustomerList(client, query);
-	// The instance-wide customer count is an aggregate the overview already
-	// asks for and caches, so the header can name the whole set without the
-	// list lane having to count a table it pages by cursor.
+	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
-		// `replace` keeps the URL shareable without turning every page step
-		// into a history entry the back button has to walk out of.
+		// `replace` so paging does not fill history the back button must walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// The URL takes the term untrimmed: `customerQueryFromSearch` already trims
-	// it, and trimming on the way in would eat the space between two words as
-	// the reader types it. A new term lands on the first page, since a cursor
-	// from the previous result set names a row this one may not contain.
+	// Untrimmed, so typing a space between words survives; a new term resets the cursor to page one.
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// What the rows on screen were actually fetched with, which the box runs
-	// ahead of while the reader types: the empty state names the term the
-	// lane answered. Trimmed to match `customerQueryFromSearch`, so a box
-	// holding nothing but spaces reads as no search at all.
+	// The box runs ahead of the fetch, so the empty state names the trimmed term the lane answered.
 	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
@@ -222,7 +213,7 @@ export const CustomersListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term; the reader keeps typing.
+										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -249,9 +240,7 @@ export const CustomersListPage = (): ReactElement => {
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
-						// Disabled, never hidden: a missing button reads as a missing
-						// feature, and the reason belongs where a screen reader finds
-						// it rather than in a tooltip a keyboard never opens.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create customer — unavailable, this connector is read-only"

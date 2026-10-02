@@ -1,13 +1,7 @@
 import { isDevelopment } from "@senly/std-env";
 
-/**
- * Safaricom M-PESA public certificates for encrypting the initiator password.
- * Copied verbatim from the sibling `.cer` files and embedded because the
- * package build does not copy `.cer` assets into `dist/`. On rotation, replace
- * both the `.cer` file and its constant here.
- */
+// Embedded because the package build does not copy `.cer` assets into `dist/`; on rotation, replace both.
 
-/** Sandbox environment public certificate (`sandbox.safaricom.co.ke`). */
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
 CZImiZPyLGQBGRYDbmV0MRkwFwYKCZImiZPyLGQBGRYJc2FmYXJpY29tMSkwJwYD
@@ -46,7 +40,6 @@ k1BfG7P3pXnsPAzu199UZnqhEF+y/0/nNpf3ftHZjfX6Ws+dQuLoDN6pIl8qmok9
 9E/EAgL1zOIzFvCRYlnjKdnsuqL1sIYFBlv3oxo6W1O+X9IZ
 -----END CERTIFICATE-----`;
 
-/** Production environment public certificate (`api.safaricom.co.ke`). */
 export const PRODUCTION_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGkzCCBXugAwIBAgIKXfBp5gAAAD+hNjANBgkqhkiG9w0BAQsFADBbMRMwEQYK
 CZImiZPyLGQBGRYDbmV0MRkwFwYKCZImiZPyLGQBGRYJc2FmYXJpY29tMSkwJwYD
@@ -88,15 +81,10 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 
 export type MpesaEnvironment = "sandbox" | "production";
 
-/**
- * Kept in lockstep with the API base-URL selection (`BASE_URLS`): a
- * `development` `NODE_ENV` targets the sandbox host, so it needs the sandbox
- * certificate.
- */
+/** Matches `BASE_URLS`: a development `NODE_ENV` targets the sandbox host. */
 export const resolveMpesaEnvironment = (): MpesaEnvironment =>
 	isDevelopment() ? "sandbox" : "production";
 
-/** The M-PESA public certificate for the given (or `NODE_ENV`-derived) environment. */
 export const getMpesaCertificate = (environment?: MpesaEnvironment): string =>
 	(environment ?? resolveMpesaEnvironment()) === "sandbox"
 		? SANDBOX_CERTIFICATE

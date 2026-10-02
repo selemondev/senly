@@ -1,12 +1,5 @@
-/**
- * Injectable HTTP client for the Discord REST API (v10). The transport is a
- * plain `fetch` because Discord needs a per-call `Authorization` (Bearer user
- * token vs Bot token), form-encoded token exchange and raw status codes (201
- * added vs 204 already a member).
- *
- * SECURITY: tokens are never logged; errors carry only Discord's status and
- * token-free error body.
- */
+// Plain fetch because Discord needs per-call auth (Bearer or Bot), form-encoded token exchange and raw status codes.
+// Tokens are never logged; errors carry only Discord's status and token-free body.
 import { discordErrors } from "./errors";
 import type {
 	AddGuildMemberResult,
@@ -20,8 +13,7 @@ import type {
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
 
-// Discord error bodies describe the failure (code/message) and never echo our
-// secrets, but cap the length anyway so nothing unbounded lands in a log.
+// Cap the body so nothing unbounded lands in a log.
 const summarizeError = (status: number, body: string): string =>
 	`discord api ${status}: ${body.slice(0, 300)}`;
 
@@ -105,8 +97,7 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 201 = member added; 204 = already a member. Both are success — the
-		// delivery is idempotent from the customer's perspective.
+		// 201 means added, 204 means already a member; both succeed so delivery stays idempotent.
 		if (response.status === 201) return { added: true };
 		if (response.status === 204) return { added: false };
 
@@ -130,7 +121,7 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 on success; already having the role is also 204.
+		// Discord also answers 204 when the member already has the role.
 		if (response.status === 204) return;
 
 		const body = await response.text();
@@ -153,7 +144,7 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 204 on success; not having the role is also 204.
+		// Discord also answers 204 when the member never had the role.
 		if (response.status === 204) return;
 
 		const body = await response.text();

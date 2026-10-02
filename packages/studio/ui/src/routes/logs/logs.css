@@ -1,10 +1,5 @@
-/*
- * System -> Logs: one scrolling column of rows that fills the shell and
- * follows its own bottom. The level tones read the status tokens' subtle
- * pairs, the one sanctioned colour layer until @senly/ui ships status badges.
- */
+/* Level tones use the status tokens' subtle pairs until @senly/ui ships status badges. */
 
-/* The filters keep their size and the row wraps when they no longer fit. */
 .log__filters {
 	display: flex;
 	flex-wrap: wrap;
@@ -22,12 +17,7 @@
 	width: 11rem;
 }
 
-/*
- * The tail fills what the head and filters leave and scrolls inside its own
- * card; the jump affordance floats over its bottom-right so it never pushes a
- * row off the screen. The rows adapt to the tail's own width, not the
- * viewport's.
- */
+/* The jump button floats over the tail's corner so it never pushes a row off screen. */
 .log__tail {
 	position: relative;
 	flex: 1;
@@ -43,7 +33,6 @@
 	background: var(--senly-color-card);
 }
 
-/* An empty tail says so in the middle of the card, not at its top edge. */
 .log__scroll > .domain-empty {
 	box-sizing: border-box;
 	justify-content: center;
@@ -59,12 +48,7 @@
 	border-bottom: none;
 }
 
-/*
- * One row per line: fixed time and level columns, then domain and action
- * within bounds, then the message taking the rest and truncating. Every
- * column is sized independently of its row's content so the columns line up
- * down the tail. The marker is dropped so the grid starts at the edge.
- */
+/* Columns are sized independently of their content so they line up down the tail. */
 .log-row__summary {
 	display: grid;
 	grid-template-columns:
@@ -141,11 +125,7 @@
 	white-space: nowrap;
 }
 
-/*
- * A narrow tail: two lines per row. Time, level, and the facets share the
- * first; the message gets the whole second line rather than a sliver of the
- * first. 40rem is where the one-line message column falls below ~12rem.
- */
+/* Below 40rem the one-line message column drops under ~12rem, so the message takes its own line. */
 @container log-tail (max-width: 40rem) {
 	.log-row__summary {
 		grid-template-columns: 9rem 3.5rem minmax(0, 1fr);
@@ -181,8 +161,6 @@
 	}
 }
 
-/* The record's own JSON, indented under the row it belongs to and scrolling
-   sideways inside its own block. */
 .log-row__json {
 	display: block;
 	margin: 0 12px 10px 24px;

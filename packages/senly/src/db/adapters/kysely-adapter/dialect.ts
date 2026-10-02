@@ -5,9 +5,7 @@ import type { Pool } from "pg";
 import type { KyselyDatabaseType } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
-// Kysely is built here for dynamic, runtime-resolved models (no generated DB
-// type), so its schema is an open table→row map. Construction never exercises
-// the column-level generics, so this stays clean and `any`-free.
+// Models resolve at runtime with no generated DB type, so the schema is an open table-to-row map.
 type DynamicKyselySchema = Record<string, Record<string, unknown>>;
 
 export const getKyselyDatabaseType = (

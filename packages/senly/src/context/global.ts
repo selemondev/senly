@@ -5,9 +5,7 @@ const symbol = Symbol.for("senly:global");
 let bind: SenlyGlobal | null = null;
 
 const __context: Record<string, AsyncLocalStorage<unknown>> = {};
-// `import.meta.env` is the bun/bundler path; fall back to `process.env` under
-// node (tsx, integration tests) where `import.meta.env` is undefined, so the
-// kernel can be imported and exercised outside the bun runtime.
+// `import.meta.env` is undefined under node (tsx, integration tests), so fall back to `process.env`.
 const importMetaEnv = (
 	import.meta as unknown as { env?: Record<string, string | undefined> }
 ).env;
@@ -15,9 +13,7 @@ const __senlyVersion: string =
 	importMetaEnv?.SENLY_VERSION ?? process.env.SENLY_VERSION ?? "0.0.0";
 
 /**
- * The context lives on globalThis because bundlers and package managers can load
- * several copies of Senly into one process.
- *
+ * Lives on globalThis because bundlers can load several copies of Senly into one process.
  * @internal
  */
 export const __getSenlyGlobal = (): SenlyGlobal => {
@@ -34,7 +30,6 @@ export const __getSenlyGlobal = (): SenlyGlobal => {
 	bind = globalBind[symbol] as SenlyGlobal;
 	if (bind.version !== __senlyVersion) {
 		bind.version = __senlyVersion;
-		// Different versions of Senly are loaded in the same process.
 		bind.epoch++;
 	}
 	return globalBind[symbol] as SenlyGlobal;

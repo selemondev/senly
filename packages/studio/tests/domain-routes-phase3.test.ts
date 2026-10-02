@@ -7,21 +7,7 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * The payment, event and webhook domain routes: the route table the
- * connector mounts, and the one write on this half of the lane — a delivery
- * retry — round-tripped through a booted connector against real PostgreSQL
- * and Redis.
- *
- * The route-table half needs no instance: `matchDomainRoute` is pure and each
- * route answers its own malformed query, so a lane whose methods only record
- * their calls is enough to prove which op a path and verb resolve to, and
- * that a bad query is refused before the lane is ever reached.
- *
- * The retry half is worthless against a hand-built context: what it asserts
- * is that studio's retry and the api's replay are the same code path, so it
- * boots the app's own instance and drives the real `$api` callable.
- */
+// The retry boots the app's real instance, since it proves studio's retry and the api's replay share one code path.
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -51,7 +37,6 @@ import type { RpcJournalEntry } from "../src/server/journal";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
 
-/** A public id of the given resource: a fixed uuid behind the sdk's prefix. */
 const publicId = (prefix: string, tail: string): string =>
 	`${prefix}00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 
@@ -59,7 +44,6 @@ const PI_ID = publicId("pi_", "1000");
 const WHD_ID = publicId("whd_", "6000");
 const WE_ID = publicId("we_", "5000");
 
-/** A lane whose every method records its call and answers a marker. */
 type Recorded = { method: string; args: unknown[] };
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 	const calls: Recorded[] = [];
@@ -131,12 +115,10 @@ describe("studio domain phase 3 route table", () => {
 	});
 
 	it("distinguishes the wrong verb from the wrong path", () => {
-		// The detail path exists; POST does not — the connector owes a 405.
 		expect(
 			matchDomainRoute(routes, domainUrl(`/payment-intents/${PI_ID}`), "POST"),
 		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["GET"] });
 
-		// The retry path exists under POST only — GET is a 405, not a 404.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -145,7 +127,6 @@ describe("studio domain phase 3 route table", () => {
 			),
 		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
 
-		// A segment past the retry tail is a url that names no route at all.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -165,7 +146,6 @@ describe("studio domain phase 3 route table", () => {
 
 		expect(result.status).toBe(400);
 		expect(result.body).toMatchObject({ code: "invalid_query" });
-		// The decode failed first: the lane was never asked to read.
 		expect(calls).toEqual([]);
 	});
 
@@ -199,7 +179,6 @@ describe.skipIf(writeSkip !== null)(
 		};
 		let lane: DomainLane;
 
-		/** The seeded delivery's bare uuid (the column value) and public id. */
 		const deliveryUuid = "00000000-0000-4000-8000-0000000000cc";
 		const endpointUuid = "00000000-0000-4000-8000-0000000000aa";
 		const eventUuid = "00000000-0000-4000-8000-0000000000bb";
@@ -223,12 +202,7 @@ describe.skipIf(writeSkip !== null)(
 				// SAFETY: the journal writes one entry per line.
 				.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-		// The journal lands from the response's `finish` listener a tick after
-		// `fetch` resolves, and through a serialized append chain, so the entry
-		// arrives after `fetch` returns. Fake timers cannot drive this: the work
-		// awaited is a real http server plus real filesystem writes, not a timer
-		// in code under test — so poll the observable condition and let a
-		// failure name it, rather than sleep a guessed duration.
+		// The entry lands after `fetch` returns, through real http and fs work fake timers can't drive, so poll instead of sleeping.
 		const lastEntry = async (root: string): Promise<RpcJournalEntry> => {
 			for (let attempt = 0; attempt < 80; attempt++) {
 				const entries = await readEntries(root);
@@ -245,26 +219,22 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the app
-			// module: studio mode skips schedulers and env validation.
+			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never
-			// imports; the suite reaches the members the lane reaches, structurally.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
 				secret: "studio-retry-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the adapter's
-				// structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
-			// A failed delivery is the natural retry candidate: an active
-			// endpoint, the event it carried, and the delivery that missed.
+			// A failed delivery on an active endpoint is the natural retry candidate.
 			await kit.pool.query(
 				`insert into webhook_endpoints
 				 (id, url, description, enabled_events, is_active, api_version,
@@ -312,8 +282,7 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
+			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),

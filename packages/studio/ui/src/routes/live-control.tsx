@@ -13,11 +13,7 @@ const STATE_LABEL = {
 	reconnecting: "Reconnecting…",
 } as const satisfies Record<StreamState, string>;
 
-/**
- * The live-tail control every live surface shares: a Pause/Play toggle beside
- * one status region holding the dot and the state's word, so a screen reader
- * hears one change per transition.
- */
+/** The dot and the state's word share one status region, so a screen reader hears one change per transition. */
 export const LiveControl = ({
 	live,
 	state,

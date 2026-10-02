@@ -5,8 +5,6 @@
 	min-height: 0;
 }
 
-/* Wraps rather than overflows: in a narrow pane the fold buttons drop to a
-   second line and stay right-aligned there. */
 .db-explain__head {
 	display: flex;
 	flex-wrap: wrap;
@@ -35,11 +33,8 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The node column keeps a 14rem floor — room for a nested node's chevron
-   and a readable name — beside the three fixed numeric columns. A pane
-   narrower than that scrolls the tree sideways inside `.db-explain__rows`
-   rather than squeezing the names or pushing the page; `min-width` is the
-   same sum, so each row's border and fill span the columns it holds. */
+/* A narrow pane scrolls the tree sideways instead of squeezing names.
+   `min-width` matches the column sum so each row's border spans every column. */
 .db-explain__legend,
 .db-explain__row {
 	display: grid;
@@ -50,8 +45,7 @@
 	padding: 0 8px;
 }
 
-/* Inside the scroller, so it scrolls sideways with the rows and stays put
-   vertically. */
+/* Inside the scroller so it scrolls sideways with the rows. */
 .db-explain__legend {
 	position: sticky;
 	top: 0;
@@ -90,8 +84,7 @@
 	background: var(--senly-color-muted);
 }
 
-/* Chips wrap under the name rather than being clipped to a sliver when the
-   node column is at its floor; the row grows and its numbers stay centred. */
+/* Chips wrap under the name instead of being clipped at the column's floor. */
 .db-explain__label {
 	display: flex;
 	flex-wrap: wrap;
@@ -101,8 +94,7 @@
 	overflow: hidden;
 }
 
-/* The chevron is the stock `icon-xs` button, 24px; the leaf spacer matches
-   it so sibling names start on one line. */
+/* Matches the 24px `icon-xs` chevron so sibling names line up. */
 .db-explain__leaf {
 	flex: none;
 	width: 24px;
@@ -112,10 +104,7 @@
 	flex: none;
 }
 
-/* The name outranks every chip beside it: the label wraps, so a chip that
-   does not fit moves below the name instead of squeezing it, and the name
-   only ellipsises when it alone is wider than the node column. No floor, so
-   a short name sits right against its chips. */
+/* Chips wrap below rather than squeeze the name; it ellipsises only when wider than the column. */
 .db-explain__name {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -141,8 +130,7 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The stock destructive badge. Shrinks to its leading factor rather than
-   vanishing; the `title` carries both counts exactly. */
+/* Shrinks to its leading factor instead of vanishing; the `title` has both counts. */
 .db-explain__misestimate {
 	flex: 0 1 auto;
 	min-width: 9ch;
@@ -171,10 +159,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* A track under the digits, not a fill behind them: a node that spends the
-   whole run put the share in muted ink on a 22% brand wash, 3.28:1 in the
-   light theme. Below the text box, in the row's own padding, no text ever
-   sits on it and the bar can take the solid brand colour. */
+/* Sits below the digits, because a fill behind them failed contrast (3.28:1 in the light theme). */
 .db-explain__bar {
 	position: absolute;
 	inset: auto auto -3px 0;

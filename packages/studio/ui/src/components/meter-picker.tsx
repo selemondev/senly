@@ -24,11 +24,10 @@ import type {
 import { useMeterList } from "../lib/queries";
 import { useDomainClient } from "../routes/customers/client";
 
-/** Shown in place of the picker when the instance has no active meter. */
 export const NO_METERS =
 	"No active meters yet. Create one under Usage, then come back.";
 
-/** The pickers read one page at the lane's ceiling: an instance runs a handful of meters. */
+/** One page at the lane's ceiling is enough: an instance runs a handful of meters. */
 export const ACTIVE_METERS: MeterListQueryInput = {
 	active: true,
 	limit: DOMAIN_LIST_LIMIT_MAX,
@@ -37,14 +36,8 @@ export const ACTIVE_METERS: MeterListQueryInput = {
 export const ALL_METERS: MeterListQueryInput = { limit: DOMAIN_LIST_LIMIT_MAX };
 
 /**
- * The meter a usage-based price reads, picked from the first page of the
- * instance's active meters, the lane's page ceiling. An instance runs a
- * handful of meters, so the filtering is the combobox's own, over the
- * meter's name. The choice is the whole meter, since a usage-based price
- * takes its aggregation from it.
- *
- * `name` lands on the visible box, not a hidden input, so a sheet's
- * invalid-submit walk can put focus here the way it does on any text box.
+ * Returns the whole meter, since a usage-based price takes its aggregation from it.
+ * `name` sits on the visible input so an invalid submit can focus it like any text box.
  */
 export const MeterPicker = ({
 	name,
@@ -94,8 +87,7 @@ export const MeterPicker = ({
 			items={rows.map((meter) => meter.id)}
 			value={value}
 			disabled={disabled || meters.isPending}
-			// A price duplicated from one whose meter was since deactivated still
-			// names it, by id, rather than showing an empty box.
+			// A duplicated price may name a since-deactivated meter, so show its id rather than an empty box.
 			itemToStringLabel={(id: unknown) =>
 				byId.get(String(id))?.name ?? String(id)
 			}
@@ -135,7 +127,7 @@ export const MeterPicker = ({
 	);
 };
 
-/** Each event name once, sorted, plus one the URL already holds so its select can show it. */
+/** Keeps `keep`, the URL's value, in the list so the select can show it. */
 export const distinctEventNames = (
 	meters: readonly { eventName: string }[],
 	keep?: string,
@@ -145,11 +137,7 @@ export const distinctEventNames = (
 	return [...names].sort();
 };
 
-/**
- * The event name a usage event carries, picked from the active meters'
- * names: an event no active meter takes is refused by the SDK. Each name
- * hints at the meters that count it.
- */
+/** Offers only active meters' event names, since the SDK refuses an event no active meter takes. */
 export const EventNamePicker = ({
 	name,
 	value,
@@ -232,13 +220,9 @@ export const EventNamePicker = ({
 	);
 };
 
-/** The select's "no filter" item; a Select needs non-empty values. */
+/** The "no filter" value, since a Select needs non-empty values. */
 const ALL = "__all";
 
-/**
- * A list toolbar's event name filter, over every meter's event name. A name
- * the URL carries stays offered, so a link from a meter shows its filter.
- */
 export const EventNameFilter = ({
 	value,
 	onValueChange,

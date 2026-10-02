@@ -15,11 +15,7 @@ import {
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
 
-/**
- * The model picker, in the order Stripe's dashboard offers them. Labels are
- * Stripe's names, not the SDK's: "Graduated" is what a reader who has priced
- * anything before calls `TIERED`.
- */
+/** Stripe's dashboard order and names: "Graduated" is what most readers call `TIERED`. */
 export const PRICING_MODELS = [
 	{
 		model: "FLAT",
@@ -52,10 +48,7 @@ export const PRICING_MODELS = [
 	description: string;
 }[];
 
-/**
- * `UsageAggregation` in `@senly/shared`, restated because studio does not
- * depend on it; the SDK schema types the field as a bare string.
- */
+/** Restates `UsageAggregation` from `@senly/shared`, which studio does not depend on. */
 export const USAGE_AGGREGATIONS = [
 	{ aggregation: "SUM", label: "Sum" },
 	{ aggregation: "COUNT", label: "Count" },
@@ -74,21 +67,14 @@ export const QUANTITY_ROUNDINGS = [
 ] as const;
 export type QuantityRounding = (typeof QUANTITY_ROUNDINGS)[number]["rounding"];
 
-/**
- * One row of the tier editor. Every box is text because every box is typed
- * into; the amounts are major units, converted once when the form is sent.
- */
+/** Every box is typed text; amounts are major units, converted once on send. */
 export type PriceTierRow = {
 	upTo: string;
 	unitAmount: string;
 	flatAmount: string;
 };
 
-/**
- * The whole of the price form. It holds every model's boxes at once, so a
- * reader who switches model and back finds what they typed; what is sent is
- * decided by {@link visibleFields}, never by what the boxes happen to hold.
- */
+/** Holds every model's boxes so switching back keeps input; {@link visibleFields} decides what is sent. */
 export type PriceFormValues = {
 	billing: PriceType;
 	model: PricingModel;
@@ -100,10 +86,7 @@ export type PriceFormValues = {
 	packageSize: string;
 	rounding: QuantityRounding;
 	meterId: string | null;
-	/**
-	 * The chosen meter's own aggregation, as the meter list names it. A
-	 * usage-based price is sent with this, never with `aggregation`.
-	 */
+	/** A metered price is sent with the meter's aggregation, never with `aggregation`. */
 	meterAggregation: string | null;
 	tiers: PriceTierRow[];
 	active: boolean;
@@ -111,10 +94,7 @@ export type PriceFormValues = {
 	metadata: MetadataRow[];
 };
 
-/**
- * The boxes that come and go with the billing and the model. Billing, model,
- * active, "make default" and metadata are always shown, so they are not here.
- */
+/** Billing, model, active, "make default" and metadata are always shown, so they are not listed. */
 export type PriceField =
 	| "amount"
 	| "tiers"
@@ -132,11 +112,7 @@ const emptyTier = (): PriceTierRow => ({
 	flatAmount: "",
 });
 
-/**
- * A function rather than a constant, so no caller can share its arrays. The
- * selects start on the SDK's own defaults where it has one (`UP`), and on the
- * common case where it has none (monthly, summed).
- */
+/** A function so no caller shares its arrays; selects start on the SDK's defaults, else the common case. */
 export const emptyPriceForm = (): PriceFormValues => ({
 	billing: "ONE_TIME",
 	model: "FLAT",
@@ -164,12 +140,8 @@ const TIER_MODELS: Readonly<Record<PricingModel, boolean>> = {
 };
 
 /**
- * Exactly the SDK's refinements, which the `prices` check constraints repeat:
- * usage aggregation for Per unit, Graduated and Volume and null otherwise; a
- * unit amount for every model but the tiered two; a quantity transform for
- * Package. A usage-based price bills on an interval too, because the SDK
- * requires one for `METERED` as for `RECURRING`; a trial is a subscription's,
- * so it is offered with Recurring only.
+ * Mirrors the SDK refinements that the `prices` check constraints repeat.
+ * A metered price needs an interval as a recurring one does; trials are offered with Recurring only.
  */
 export const visibleFields = (
 	values: Pick<PriceFormValues, "billing" | "model">,
@@ -200,11 +172,7 @@ export const visibleFields = (
 const MAJOR_UNITS = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/u;
 const GROUPED_COUNT = /^\d{1,3}(?:,\d{3})+$/u;
 
-/**
- * KES, the one currency the SDK accepts, has two decimals. The conversion is
- * integer arithmetic on the digits rather than `Math.round(x * 100)`, which
- * turns `1.005` into `100` and hides that the reader typed a third decimal.
- */
+/** Integer arithmetic on the digits, since `Math.round(x * 100)` turns `1.005` into `100` and hides a third decimal. */
 export const toMinorUnits = (major: string): number | null => {
 	const match = MAJOR_UNITS.exec(major.trim());
 	if (match === null) return null;
@@ -223,10 +191,7 @@ export const majorText = (minor: number): string => {
 		: `${whole}.${String(cents).padStart(2, "0")}`;
 };
 
-/**
- * An empty box is no number at all, and `Number("")` would be 0. A box that
- * is not a number becomes `NaN`, which the schema rejects on that box's path.
- */
+/** `Number("")` is 0, so an empty box is no number; other text becomes NaN for the schema to reject. */
 const countFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
 	if (trimmed === "") return undefined;
@@ -237,12 +202,7 @@ const countFrom = (text: string): number | undefined => {
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
-/**
- * Every number a price stores is a Postgres `integer`: the amounts (in minor
- * units), the tier bounds, the package size, the interval count and the trial
- * days. The SDK checks none against the column, so a larger one reaches the
- * insert and fails there as a 500.
- */
+/** Every stored number is a Postgres `integer` the SDK never checks, so a larger one fails the insert as a 500. */
 export const INTEGER_MAX = 2_147_483_647;
 const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
 export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
@@ -274,12 +234,7 @@ const isAggregation = (value: string | null): value is UsageAggregation =>
 const isRounding = (value: string | null): value is QuantityRounding =>
 	QUANTITY_ROUNDINGS.some((option) => option.rounding === value);
 
-/**
- * Duplicate is how a price "changes": the copy is the price that will replace
- * this one, so it starts active and takes over as the default if this one was
- * it. Settings the price does not use fall back to the empty form's, so
- * switching model from the copy still starts sensibly.
- */
+/** Duplicate is how a price changes, so the copy starts active and inherits the default; unused settings take the empty form's. */
 export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	const { price } = detail;
 	const empty = emptyPriceForm();
@@ -321,11 +276,7 @@ const withOpenEnd = (tiers: PriceTierRow[]): PriceTierRow[] =>
 			: tier,
 	);
 
-/**
- * A new row goes above the final one: the "and above" tier is the table's
- * floor price, and the reader who priced it should not have to retype it
- * because they wanted another band in between.
- */
+/** New rows go above the final "and above" tier so its price never has to be retyped. */
 export const addTier = (tiers: readonly PriceTierRow[]): PriceTierRow[] => [
 	...tiers.slice(0, -1),
 	emptyTier(),
@@ -350,11 +301,7 @@ export const editTier = (
 		tiers.map((tier, at) => (at === index ? { ...tier, ...patch } : tier)),
 	);
 
-/**
- * A bound as a whole number of units, or nothing while it is unfinished. The
- * one reading of a typed bound, so what the tier editor shows never argues
- * with what validation decides.
- */
+/** The single reading of a typed bound, so the tier editor and validation never disagree. */
 export const boundFrom = (text: string): number | undefined => {
 	const count = countFrom(text);
 	return count !== undefined && Number.isInteger(count) && count > 0
@@ -362,10 +309,7 @@ export const boundFrom = (text: string): number | undefined => {
 		: undefined;
 };
 
-/**
- * The units a row covers: "1–100", "101–1,000", "1,001 and above". A bound
- * still being typed shows as "…" rather than as a range that is not true.
- */
+/** A bound still being typed shows as "…" rather than a range that is not true. */
 export const tierRangeLabel = (
 	tiers: readonly PriceTierRow[],
 	index: number,
@@ -390,10 +334,7 @@ export type PriceFormErrors = { [Field in PriceField]?: string } & {
 	metadata?: string;
 	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
-	/**
-	 * A rejection no box owns, such as a malformed product id from the page.
-	 * Kept so an invalid verdict always carries at least one message.
-	 */
+	/** A rejection no box owns, kept so an invalid verdict always carries a message. */
 	form?: string;
 };
 
@@ -427,10 +368,7 @@ type Money =
 	| { state: "too_large" }
 	| { state: "ok"; minor: number };
 
-/**
- * A minus sign is told apart from a malformed amount, because "at most two
- * decimals" is no instruction to someone who typed `-5`.
- */
+/** A minus sign gets its own message, since "at most two decimals" means nothing to someone who typed `-5`. */
 const moneyFrom = (text: string): Money => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
@@ -463,12 +401,7 @@ const tierError = (
 	row[field] ??= message;
 };
 
-/**
- * The table as the SDK takes it, with the ordering the tiers route enforces
- * checked here, on the row that breaks it: a bound must pass the last good
- * bound above it, so one mistyped row is reported once rather than making
- * every row below it look wrong too.
- */
+/** Checks tier order on the breaking row only, so one mistyped bound is not blamed on every row below. */
 const draftTiers = (
 	tiers: readonly PriceTierRow[],
 	errors: PriceFormErrors,
@@ -516,12 +449,7 @@ const draftTiers = (
 	});
 };
 
-/**
- * Validity is the schema's; only the wording is the form's. The form checks
- * what the SDK's path-less refinements check before parsing, so those never
- * reach a reader as parser prose; anything else with no box is kept aside
- * and shown only if nothing else explains the rejection.
- */
+/** The form pre-checks the SDK's path-less refinements; other box-less issues show only if nothing else explains the rejection. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: PriceFormValues,
@@ -567,8 +495,7 @@ const issueErrors = (
 					break;
 				}
 				const message = tierField === "upTo" ? BOUND_FORMAT : AMOUNT_FORMAT;
-				// SAFETY: a tier field's path is `tiers.<index>.<leaf>`, so with a
-				// leaf named, `part` is the row index.
+				// SAFETY: a tier path is `tiers.<index>.<leaf>`, so `part` is the row index.
 				tierError(errors, part as number, tierField, message);
 				break;
 			}
@@ -586,12 +513,7 @@ const issueErrors = (
 	return errors;
 };
 
-/**
- * The aggregation a price is sent with. A usage-based price bills what its
- * meter adds up, and the SDK refuses one whose aggregation differs from the
- * meter's, so it takes the meter's own: null until a meter is chosen. Every
- * other price takes the reader's pick.
- */
+/** The SDK rejects a metered price whose aggregation differs from its meter's, so it takes the meter's. */
 export const priceAggregation = (
 	values: Pick<PriceFormValues, "billing" | "aggregation" | "meterAggregation">,
 ): UsageAggregation | null => {
@@ -601,12 +523,7 @@ export const priceAggregation = (
 		: null;
 };
 
-/**
- * The body is built key by key from the visible fields alone, so a box left
- * over from another model is never sent: the SDK and the `prices` check
- * constraints refuse, for instance, an aggregation on a Standard price.
- * Currency is left to the SDK's default, KES, the only one it accepts.
- */
+/** Sends only visible fields, since the SDK and check constraints reject, say, an aggregation on a Standard price. */
 export const validatePriceCreate = (
 	values: PriceFormValues,
 	productId: string,
@@ -632,8 +549,7 @@ export const validatePriceCreate = (
 	if (visible.has("aggregation")) {
 		const aggregation = priceAggregation(values);
 		if (aggregation !== null) body.usage_aggregation = aggregation;
-		// A duplicate names its source's meter by id alone once that meter is
-		// gone from the list, so there is no aggregation to send.
+		// A duplicate's meter may be gone from the list, leaving no aggregation to send.
 		else if (values.meterId !== null) errors.meterId = METER_UNLISTED;
 	}
 	if (visible.has("packageSize")) {
@@ -686,18 +602,9 @@ export const validatePriceCreate = (
 	};
 };
 
-/**
- * A well-formed id for the product a draft does not have yet. The schema
- * cannot drop `product_id` (zod refuses `.omit` on a refined object), and it
- * skips every refinement while a key is missing, so a draft is parsed with
- * this in its place; it never leaves {@link validatePriceDraft}.
- */
+/** A placeholder id: zod refuses `.omit` on a refined object and skips refinements while a key is missing. */
 const UNSAVED_PRODUCT = "prod_0";
 
-/**
- * The product create's first price, checked before the product exists,
- * through the very path {@link validatePriceCreate} runs.
- */
 export const validatePriceDraft = (
 	values: PriceFormValues,
 ): PriceDraftVerdict => {
@@ -707,12 +614,7 @@ export const validatePriceDraft = (
 	return { state: "ready", price };
 };
 
-/**
- * What the Add price or Duplicate sheet says when the lane refuses a price,
- * or null for a failure the shared toast explains. The lane's own sentence
- * says what was left behind: a refused tier table leaves the price archived,
- * which the toast's "nothing was saved" would deny.
- */
+/** Shows the lane's sentence, since a refused tier table leaves the price archived and the toast says nothing was saved. */
 export const priceCreateFailure = (error: Error): string | null => {
 	if (!(error instanceof DomainLaneError)) return null;
 	if (error.code !== "invalid_input" && error.code !== "write_failed") {

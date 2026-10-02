@@ -47,9 +47,7 @@ export const customerMeterCreditSchema = defineTable(
 			.columns(table.benefitGrantId)
 			.references((schema) => schema.benefitGrantSchema!.id!)
 			.onDelete("set_null"),
-		// Credits are granted units of liability: inserted when a grant wins its
-		// CAS, never revised. immutable() makes that a database guarantee rather
-		// than a convention.
+		// Credits are never revised once granted; immutable() makes that a database guarantee.
 		customerMeterCreditsImmutable: immutable(),
 	}),
 );
