@@ -13,10 +13,7 @@ import { TimeCell } from "./time-cell";
 /** Which page a deliveries table sits on; the column equal to it is dropped. */
 export type DeliveryScope = "all" | "endpoint" | "event";
 
-/**
- * The response code's tone: a 2xx is the delivery landing, a 4xx/5xx the
- * endpoint refusing or failing; anything else (no response yet) stays quiet.
- */
+/** A 2xx is the delivery landing, a 4xx/5xx the endpoint failing; no response yet stays neutral. */
 export const responseCodeTone = (code: number | null): StatusTone => {
 	if (code === null) return "neutral";
 	if (code >= 200 && code < 300) return "positive";
@@ -36,10 +33,7 @@ export const DeliveryStatusBadge = ({
 
 export type DeliveryWhen = { kind: "retry" | "delivered"; at: string };
 
-/**
- * The one time worth a column: when it will retry while retrying, and when it
- * landed once it has. The worker stamps `deliveredAt` only on a 2xx.
- */
+/** The retry time while retrying, the landing time once delivered; the worker sets `deliveredAt` only on a 2xx. */
 export const deliveryWhen = (
 	delivery: Pick<DeliverySummary, "status" | "nextRetryAt" | "deliveredAt">,
 ): DeliveryWhen | null => {
@@ -69,8 +63,7 @@ export const deliveryColumns = (
 			<Link
 				to="/webhook-deliveries/$id"
 				params={{ id: delivery.id }}
-				// Only the Deliveries list is the delivery page's "back"; from an
-				// endpoint's table the back link must follow its own href.
+				// Only the Deliveries list is this page's "back"; other tables follow their own href.
 				state={scope === "all" ? { from: "list" } : undefined}
 				className="domain-rows__link"
 				translate="no"
@@ -101,7 +94,7 @@ export const deliveryColumns = (
 					id: "endpoint",
 					header: "Endpoint",
 					kind: "text",
-					// The widest column; at P2 the deliveries list scrolled sideways at 1024.
+					// The widest column hides first; at P2 the list scrolled sideways at 1024px.
 					priority: 3,
 					title: (delivery) => delivery.url,
 					cell: (delivery) => (

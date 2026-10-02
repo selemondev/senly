@@ -19,15 +19,13 @@ describe("phase 3 nav wiring", () => {
 		expect(itemById("logs").to).toBe("/logs");
 	});
 
-	// Receipts and payment methods have no page of their own, so they
-	// resolve to the explorer table that already holds their rows.
+	// Receipts and payment methods have no page of their own.
 	it("points the page-less resources at their explorer table", () => {
 		expect(itemById("receipts").to).toBe("/database/payment_receipts");
 		expect(itemById("payment-methods").to).toBe("/database/payment_methods");
 	});
 
-	// A wired row must not also carry the "not yet" chip: the two states are
-	// mutually exclusive, and a lit row with a phase badge reads as broken.
+	// A lit row with a phase chip reads as broken.
 	it("leaves no phase-3 chip behind", () => {
 		for (const item of NAV_ITEMS) {
 			expect(item.phase).not.toBe(3);
@@ -36,8 +34,7 @@ describe("phase 3 nav wiring", () => {
 });
 
 describe("activeNavTo over the phase 3 routes", () => {
-	// A detail page lives under its list, so the list row stays lit while the
-	// reader is inside a single record.
+	// A detail page lives under its list, so the list row stays lit.
 	it("lights the list row while a detail page is open", () => {
 		expect(activeNavTo("/payment-intents/pi_40010000")).toBe(
 			"/payment-intents",
@@ -53,8 +50,7 @@ describe("activeNavTo over the phase 3 routes", () => {
 });
 
 describe("phase 4 products wiring", () => {
-	// The row must be a live link and lose its chip together: a lit row with
-	// a phase badge reads as broken, a chip with a `to` as unreachable.
+	// A lit row with a chip reads as broken; a chip with a `to` reads as unreachable.
 	it("makes the Products item a live link", () => {
 		const products = itemById("products");
 		expect(products.to).toBe("/products");

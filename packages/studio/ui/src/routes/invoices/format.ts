@@ -5,10 +5,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { formatMoney } from "../../lib/domain-format";
 
-/**
- * The one date worth a column: when a paid invoice was paid, or when an
- * unpaid one falls due. A void invoice has neither.
- */
+/** Paid date for a paid invoice, due date for an unpaid one, null for a void one. */
 export const dueOrPaid = (
 	invoice: Pick<InvoiceSummary, "status" | "paidAt" | "dueDate">,
 ): { prefix: "Paid" | "Due"; at: string } | null => {
@@ -28,9 +25,9 @@ export const showsAmountDue = (status: InvoiceStatus): boolean =>
 export type TotalsRow = {
 	label: string;
 	value: string;
-	/** The one figure the reader came for: what is due, else the total. */
+	/** Marks the amount due, or the total when nothing is due. */
 	emphasis: boolean;
-	/** A rule above the row: the total closes the arithmetic above it. */
+	/** Draws a rule above the row; set on the total. */
 	rule: boolean;
 };
 

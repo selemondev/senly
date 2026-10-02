@@ -83,9 +83,7 @@ describe("deliveryColumns", () => {
 			trigger: "SYSTEM",
 			createdAt: "2026-01-05T09:00:00.000Z",
 		} as const;
-		// The delivery page's back link walks history back only when it was
-		// opened from the Deliveries list; from an event or endpoint page that
-		// would land the reader on the wrong page.
+		// The back link walks history only from the Deliveries list; elsewhere it would land on the wrong page.
 		const linkState = (scope: "all" | "endpoint" | "event"): unknown => {
 			const cell = deliveryColumns(scope)[0]?.cell(row) as ReactElement<{
 				state?: unknown;

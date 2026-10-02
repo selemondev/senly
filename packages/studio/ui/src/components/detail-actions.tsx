@@ -17,7 +17,6 @@ import {
 	reasonSentence,
 } from "../lib/detail-copy";
 
-/** A header button. */
 export type DetailAction = {
 	id: string;
 	/** The visible verb phrase: "Edit", "Finalize invoice". */
@@ -79,9 +78,7 @@ const ActionButton = ({
 		</Button>
 	);
 	if (reason === null) return button;
-	// The reason shows on hover and keyboard focus, not only to a screen reader.
-	// A disabled Button takes no pointer events, so the wrapper is the trigger:
-	// it catches the hover, and the focusable button's focus bubbles up to it.
+	// A disabled Button takes no pointer events, so the wrapper span triggers the tooltip on hover and focus.
 	return (
 		<Tooltip>
 			<TooltipTrigger render={<span className="domain-action-reason" />}>
@@ -115,11 +112,7 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 	);
 };
 
-/**
- * Secondary outline buttons, at most one filled primary, then a ⋯ menu whose
- * destructive entries sit last behind a separator. Red belongs only to the
- * confirm dialog a destructive entry opens.
- */
+/** Red belongs only to the confirm dialog a destructive menu entry opens. */
 export const DetailActions = ({
 	primary,
 	secondary = [],
