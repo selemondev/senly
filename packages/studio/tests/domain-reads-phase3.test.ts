@@ -81,10 +81,14 @@ const GROUP = [uuid("3000"), uuid("3001")];
 /** The refund group's source: a refund row exists in no table studio seeds. */
 const REFUND_SOURCE = uuid("3fff");
 
-/** Events: one aimed at intent 0, one failed-delivery event, one object-less. */
+/**
+ * Events: one aimed at intent 0, one failed-delivery event, one object-less,
+ * and one aimed at the owner customer.
+ */
 const EVT = uuid("4000");
 const EVT_FAILED = uuid("4001");
 const EVT_NO_OBJECT = uuid("4002");
+const EVT_CUSTOMER = uuid("4003");
 
 /** Endpoints: active, inactive, and soft-deleted (its deliveries must not 404). */
 const WE_ACTIVE = uuid("5000");
@@ -307,6 +311,20 @@ describe.skipIf(skip !== null)(
 					lastStatus: null,
 					lastDeliveredAt: null,
 					createdAt: at(2 * HOUR + 2 * SECOND),
+				},
+				{
+					id: EVT_CUSTOMER,
+					type: "customer.updated",
+					data: { updated: true },
+					objectType: "customer",
+					objectId: ownerId.slice("cus_".length),
+					idempotencyKey: "seed-customer-updated",
+					deliveryCount: 0,
+					successful: 0,
+					failed: 0,
+					lastStatus: null,
+					lastDeliveredAt: null,
+					createdAt: at(2 * HOUR + 3 * SECOND),
 				},
 			]) {
 				await kit.pool.query(
@@ -662,12 +680,16 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("walks the event list with startingAfter into older rows", async () => {
-			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s).
+			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s),
+			// EVT_CUSTOMER (+3s).
 			const first = await readEvents(
 				ctx,
-				eventListQuerySchema.parse({ limit: 1 }),
+				eventListQuerySchema.parse({ limit: 2 }),
 			);
-			expect(first.data.map((row) => row.id)).toEqual([`evt_${EVT_NO_OBJECT}`]);
+			expect(first.data.map((row) => row.id)).toEqual([
+				`evt_${EVT_CUSTOMER}`,
+				`evt_${EVT_NO_OBJECT}`,
+			]);
 			expect(first.hasMore).toBe(true);
 
 			const second = await readEvents(
@@ -784,6 +806,14 @@ describe.skipIf(skip !== null)(
 			expect(detail.transactions[0]?.type).toBe("REFUND");
 			expect(detail.transactions[0]?.amount).toBe(TXN_AMOUNT[3]);
 			expect(detail.transactions[0]?.currency).toBe("KES");
+		});
+
+		it("lists the events that reference the customer on its detail", async () => {
+			const detail = await readCustomerDetail(ctx, ownerId);
+			expect(detail.events.map((event) => event.id)).toEqual([
+				`evt_${EVT_CUSTOMER}`,
+			]);
+			expect(detail.events[0]?.type).toBe("customer.updated");
 		});
 	},
 );
