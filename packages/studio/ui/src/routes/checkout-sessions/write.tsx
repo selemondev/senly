@@ -432,7 +432,7 @@ export const CheckoutSessionExpireDialog = ({
 	onOpenChange,
 }: {
 	session: CheckoutSessionSummary;
-	/** Where focus lands once the status moved: the button that opened it is gone. */
+	/** Where focus lands once the session expired: Expire left the ⋯ menu. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -440,23 +440,10 @@ export const CheckoutSessionExpireDialog = ({
 	const client = useDomainClient();
 	const expire = useExpireCheckoutSession(client, session.id);
 	const moved = useRef(false);
-	const opener = useRef<Element | null>(null);
 
-	// A layout effect, so it reads the focus from before the dialog moves it in.
-	useLayoutEffect(() => {
-		if (!open) return;
-		moved.current = false;
-		opener.current = document.activeElement;
+	useEffect(() => {
+		if (open) moved.current = false;
 	}, [open]);
-
-	// Opened from the palette, focus was on the palette (now gone) or on the
-	// page body, so there is nothing to return to; the heading takes it.
-	const returnFocus = (): HTMLElement | null | true => {
-		const back = opener.current;
-		const returnable =
-			back instanceof HTMLElement && back.isConnected && back !== document.body;
-		return moved.current || !returnable ? landing.current : true;
-	};
 
 	const submit = (): void => {
 		expire.mutate(undefined, {
@@ -475,7 +462,10 @@ export const CheckoutSessionExpireDialog = ({
 
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="domain-write" finalFocus={returnFocus}>
+			<AlertDialogContent
+				className="domain-write"
+				finalFocus={() => (moved.current ? landing.current : true)}
+			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>Expire this session?</AlertDialogTitle>
 					<AlertDialogDescription>
