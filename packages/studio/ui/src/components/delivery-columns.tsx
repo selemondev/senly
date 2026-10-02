@@ -69,7 +69,9 @@ export const deliveryColumns = (
 			<Link
 				to="/webhook-deliveries/$id"
 				params={{ id: delivery.id }}
-				state={{ from: "list" }}
+				// Only the Deliveries list is the delivery page's "back"; from an
+				// endpoint's table the back link must follow its own href.
+				state={scope === "all" ? { from: "list" } : undefined}
 				className="domain-rows__link"
 				translate="no"
 			>
@@ -89,7 +91,6 @@ export const deliveryColumns = (
 						<Link
 							to="/webhook-deliveries/$id"
 							params={{ id: delivery.id }}
-							state={{ from: "list" }}
 							className="domain-rows__link"
 						>
 							{hostOf(delivery.url)}

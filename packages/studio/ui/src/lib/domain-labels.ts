@@ -59,3 +59,35 @@ export const DELIVERY_TRIGGER_LABELS: Record<DeliveryTrigger, string> = {
 /** Every list's status filter, worded once. */
 export const STATUS_FILTER_LABEL = "Filter by status";
 export const ALL_STATUSES_LABEL = "All statuses";
+
+/** `ledger_account` (`packages/senly/src/generated/drizzle/pg/enums.ts:178-185`). */
+export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
+	MPESA_CLEARING: "M-Pesa clearing",
+	CUSTOMER_RECEIVABLE: "Customer receivable",
+	REVENUE: "Revenue",
+	REFUNDS_PAYABLE: "Refunds payable",
+	CREDITS_LIABILITY: "Credits liability",
+	VAT_PAYABLE: "VAT payable",
+};
+export const ledgerAccountLabel = (account: string): string =>
+	LEDGER_ACCOUNT_LABELS[account.toUpperCase()] ?? sentenceCase(account);
+
+/** What wrote a ledger leg, as `ledger_entries.source_type` stores it. */
+export const LEDGER_SOURCE_LABELS: Record<string, string> = {
+	payment_intent: "Payment intent",
+	refund: "Refund",
+};
+export const ledgerSourceLabel = (source: string): string =>
+	LEDGER_SOURCE_LABELS[source.toLowerCase()] ?? sentenceCase(source);
+
+/** `refund_reason` (`enums.ts:163-168`). */
+export const REFUND_REASON_LABELS: Record<string, string> = {
+	REQUESTED_BY_CUSTOMER: "Requested by customer",
+	DUPLICATE: "Duplicate",
+	FRAUDULENT: "Fraudulent",
+	OTHER: "Other",
+};
+export const refundReasonLabel = (reason: string | null): string =>
+	reason === null
+		? "—"
+		: (REFUND_REASON_LABELS[reason.toUpperCase()] ?? sentenceCase(reason));

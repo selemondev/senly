@@ -145,25 +145,44 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 	}
 };
 
+/** The lane's "that record does not exist" family: `unknown_customer`, … */
+export const isRecordNotFound = (error: Error): boolean =>
+	error instanceof DomainLaneError && error.code.startsWith("unknown_");
+
 export const DomainErrorPanel = ({
 	error,
 	onRetry,
+	headingLevel = 2,
+	showBack = true,
 	children,
 }: {
 	error: Error;
 	onRetry?: () => void;
+	/** 1 on a detail page, where the panel is the whole view. */
+	headingLevel?: 1 | 2;
+	/** False where the page already has a back link to the same list. */
+	showBack?: boolean;
 	children?: ReactNode;
 }): ReactElement => {
 	const copy = explainDomainError(error);
 	const code = error instanceof DomainLaneError ? error.code : null;
-	const back = backToList(code);
-	const retry = back === null ? onRetry : undefined;
+	const listLink = backToList(code);
+	const back = showBack ? listLink : null;
+	// A record that does not exist will not exist on a retry either.
+	const retry = listLink === null ? onRetry : undefined;
+	const Heading = headingLevel === 1 ? "h1" : "h2";
 
 	return (
 		<Alert variant="destructive" className="domain-error">
 			<TriangleAlert aria-hidden="true" />
 			<AlertTitle className="domain-error__head">
-				<h2 className="domain-error__title">{copy.title}</h2>
+				<Heading
+					className="domain-error__title"
+					tabIndex={headingLevel === 1 ? -1 : undefined}
+					data-landing={headingLevel === 1 ? "" : undefined}
+				>
+					{copy.title}
+				</Heading>
 				{code === null ? null : (
 					<code className="domain-error__code" translate="no">
 						{code}

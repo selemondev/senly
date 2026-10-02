@@ -9,6 +9,7 @@ import {
 	formatBilledCadence,
 	formatPlanAmount,
 	periodEnd,
+	planAmountTitle,
 	subscriptionStatusNote,
 } from "../src/routes/subscriptions/format";
 
@@ -249,6 +250,10 @@ const NOW = new Date(2026, 9, 1, 12);
 const plan = {
 	productName: "Pro",
 	unitAmount: 450_000,
+	quantity: 1,
+	amount: 450_000,
+	itemCount: 1,
+	usageOnly: false,
 	currency: "KES",
 	interval: "MONTH",
 	intervalCount: 1,
@@ -264,6 +269,57 @@ describe("formatPlanAmount", () => {
 			"KES\u00A04,500.00",
 		);
 		expect(formatPlanAmount(null)).toBe("—");
+	});
+});
+
+describe("formatPlanAmount with quantity and items", () => {
+	it("bills the lane's total, not the first unit price, and names one it cannot price", () => {
+		expect(
+			formatPlanAmount({
+				...plan,
+				unitAmount: 1_200_000,
+				quantity: 3,
+				amount: 3_600_000,
+			}),
+		).toBe("KES\u00A036,000.00 / month");
+		expect(formatPlanAmount({ ...plan, amount: null })).toBe("Tiered / month");
+	});
+
+	it("calls a plan of only metered items usage-based, not tiered", () => {
+		const usage = {
+			...plan,
+			unitAmount: 50,
+			quantity: 2,
+			amount: null,
+			itemCount: 0,
+			usageOnly: true,
+		};
+		expect(formatPlanAmount(usage)).toBe("Usage-based");
+		expect(planAmountTitle(usage)).toBeUndefined();
+	});
+});
+
+describe("planAmountTitle", () => {
+	it("explains a quantity and the other items", () => {
+		expect(
+			planAmountTitle({
+				...plan,
+				unitAmount: 1_200_000,
+				quantity: 3,
+				amount: 3_600_000,
+			}),
+		).toBe("3 × KES\u00A012,000.00");
+		expect(planAmountTitle({ ...plan, itemCount: 2, amount: 500_000 })).toBe(
+			"1 × KES\u00A04,500.00 + 1 more item",
+		);
+		expect(planAmountTitle({ ...plan, itemCount: 3, amount: 600_000 })).toBe(
+			"1 × KES\u00A04,500.00 + 2 more items",
+		);
+	});
+
+	it("says nothing for one item at quantity 1", () => {
+		expect(planAmountTitle(plan)).toBeUndefined();
+		expect(planAmountTitle(null)).toBeUndefined();
 	});
 });
 
