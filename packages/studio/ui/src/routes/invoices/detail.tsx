@@ -99,10 +99,10 @@ export const invoiceBadge = (
 
 export const InvoiceStatusBadge = ({
 	status,
-	dueDate = null,
+	dueDate,
 }: {
 	status: InvoiceStatus;
-	dueDate?: string | null;
+	dueDate: string | null;
 }): ReactElement => {
 	const badge = invoiceBadge(status, dueDate, new Date());
 	return <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>;
@@ -347,7 +347,7 @@ const LinesCard = ({
 						: "This invoice has no lines."}
 				</p>
 			) : (
-				<Table className="domain-related-table">
+				<Table className="domain-related-table" density="compact">
 					<TableHeader>
 						<TableRow>
 							<TableHead>Description</TableHead>

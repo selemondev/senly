@@ -234,7 +234,7 @@ const LineItemsCard = ({
 		{lineItems.length === 0 ? (
 			<p className="domain-panel__empty">This session has no line items.</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Product</TableHead>
