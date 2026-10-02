@@ -1,9 +1,3 @@
-/*
- * Cell rendering. Every value form fills its grid cell exactly once, clips
- * with an ellipsis rather than reflowing the 32px row, and reads its colors
- * from the `--senly-color-*` token layer, with no literal fallbacks.
- */
-
 .senly-cell {
 	display: block;
 	width: 100%;
@@ -23,8 +17,7 @@
 	text-align: right;
 }
 
-/* Italic + muted, so a NULL can never be confused with the text "NULL". No
-   extra fade: muted is already the lowest step that keeps 4.5:1. */
+/* Italic and muted so NULL never reads as the text "NULL"; muted is already the lowest step that keeps 4.5:1. */
 .senly-cell--null {
 	font-style: italic;
 	color: var(--senly-color-muted-foreground);
@@ -34,15 +27,9 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/*
- * A foreign-key value: shrink-wrapped into a pill so the eye reads it as a
- * pointer at another row. The hairline edge is what keeps it legible when the
- * row is hovered or active, since those states paint the same neutral step of
- * the ramp that fills the pill.
- */
+/* The border keeps the pill legible on hovered and active rows, which paint the same step as its fill. */
 .senly-cell--reference {
-	/* inline-block, not inline-flex: the pill has to shrink-wrap its value and
-	   still clip a long key with an ellipsis. */
+	/* inline-block so the pill shrink-wraps yet still ellipsises a long key. */
 	display: inline-block;
 	width: auto;
 	max-width: 100%;
@@ -56,8 +43,7 @@
 	line-height: var(--senly-leading-sm);
 }
 
-/* A right-aligned column keeps its edge: the pill shrank, so the alignment
-   has to come from the margin rather than `text-align`. */
+/* The pill shrinks, so right alignment comes from the margin, not `text-align`. */
 .senly-cell--reference.senly-cell--numeric {
 	margin-left: auto;
 }
@@ -71,8 +57,7 @@
 	color: var(--senly-color-foreground);
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
-	/* A button does not inherit type: the row's rhythm has to be restated or
-	   the preview sits a pixel off every other cell. */
+	/* A button does not inherit line-height, so it is restated to match other cells. */
 	line-height: var(--senly-leading-sm);
 	letter-spacing: var(--senly-tracking-caps);
 	text-align: left;
@@ -93,11 +78,7 @@
 	outline-offset: -2px;
 }
 
-/* A detail view (the row sheet) is where the whole value is read, so it
-   wraps instead of clipping, and a number reads from the leading edge like
-   every other value in the list. Declared after every value form so it wins
-   over their one-line metrics at equal specificity. The 1rem leading is set
-   for one line; wrapped text needs >=1.4. */
+/* Declared last so it beats the one-line metrics at equal specificity; wrapped text needs more leading. */
 .senly-cell--block {
 	overflow: visible;
 	white-space: pre-wrap;
@@ -142,10 +123,7 @@
 	height: 12px;
 }
 
-/*
- * The scroll box and its metrics only. Colour, mono family and wrapping come
- * from `.senly-json` inside it, so a code colour is never defined twice.
- */
+/* Colours and wrapping come from `.senly-json` inside, so code colours are defined once. */
 .senly-cell-popover__body {
 	max-height: 320px;
 	margin: 0;

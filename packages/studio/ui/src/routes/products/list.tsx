@@ -148,9 +148,7 @@ export const ProductsListPage = (): ReactElement => {
 
 	const query = useMemo(() => productQueryFromSearch(search), [search]);
 	const list = useProductList(client, query);
-	// The overview already counts products (soft-deleted excluded, archived
-	// included), so the header names the whole catalog without the list lane
-	// counting a table it pages by cursor.
+	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.products;
 
@@ -158,15 +156,13 @@ export const ProductsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// As on the customers list: the URL takes the settled term untrimmed, and
-	// a new term lands on the first page.
+	// Untrimmed, so typing a space between words survives; a new term resets the cursor to page one.
 	const box = useSearchTerm(search.q, (term) =>
 		setSearch({ q: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The term the rows on screen were fetched with, which the box runs ahead
-	// of while the reader types: the empty state names what the lane answered.
+	// The box runs ahead of the fetch, so the empty state names the term the lane answered.
 	const committed = search.q.trim();
 
 	const rows = list.data?.data ?? [];
@@ -258,7 +254,7 @@ export const ProductsListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term; the reader keeps typing.
+										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -284,8 +280,7 @@ export const ProductsListPage = (): ReactElement => {
 				<div className="domain-list__primary">
 					<Button
 						disabled={handshake.readOnly}
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create product — unavailable, this connector is read-only"
@@ -349,8 +344,7 @@ export const ProductsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Products"
-						// The overview counts the whole catalog, which a filtered page
-						// is not a range of.
+						// The overview total covers the whole catalog, not a filtered page.
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

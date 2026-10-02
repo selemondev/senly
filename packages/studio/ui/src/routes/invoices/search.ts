@@ -9,33 +9,18 @@ import {
 import type { InvoiceListQuery } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/**
- * The lane's cap on an invoice number, measured after trimming; read off its
- * schema so the box and the URL cannot drift from it. No cap there, none here.
- */
+/** Read off the lane's schema so the box and the URL cannot drift from its cap. */
 export const NUMBER_TERM_MAX =
 	invoiceListQuerySchema.shape.number.unwrap().maxLength ?? Infinity;
 
-/**
- * The invoices list keeps its whole state in the URL, so a shared link or a
- * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
- * so a hand-edited URL degrades to the first unfiltered page; the paging model
- * is `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const invoicesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	status: invoiceStatusSchema.optional().catch(undefined),
-	/**
-	 * One customer's invoices. Held to the lane's id shape, so a hand-edited
-	 * customer heals to no filter instead of an invalid_query.
-	 */
+	/** Held to the lane's id shape, so a hand-edited customer heals to no filter. */
 	customer: customerIdSchema.optional().catch(undefined),
-	/**
-	 * Exact invoice number, as typed; trimmed only on its way to the lane.
-	 * Held to the lane's cap on the trimmed term, so an over-long hand-edited
-	 * number heals to no search instead of an invalid_query.
-	 */
+	/** Held to the lane's cap on the trimmed term, so an over-long hand-edited number heals to no search. */
 	number: z
 		.string()
 		.refine((term) => term.trim().length <= NUMBER_TERM_MAX)
@@ -45,7 +30,6 @@ export const invoicesSearchSchema = z.object({
 
 export type InvoicesSearch = z.infer<typeof invoicesSearchSchema>;
 
-/** The search an invoices link starts from: first page, no filter. */
 export const initialInvoicesSearch: InvoicesSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 	number: "",
@@ -62,7 +46,7 @@ export const invoiceQueryFromSearch = (
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
 	const term = search.number.trim();
-	// An empty box is no search: the lane's schema rejects `""`.
+	// The lane rejects an empty term, so a cleared box sends no search.
 	if (term !== "") query.number = term;
 	return query;
 };

@@ -2,16 +2,13 @@ import { useDebouncer } from "@tanstack/react-pacer";
 import type { Debouncer } from "@tanstack/react-pacer";
 import { useEffect, useRef, useState } from "react";
 
-/** How long typing has to pause before a search box's term is applied. */
 export const SEARCH_WAIT_MS = 250;
 
-/** The debouncer calls a search box needs; a pacer `Debouncer` provides them. */
 export type TermDebouncer = Pick<
 	Debouncer<(term: string) => void>,
 	"maybeExecute" | "flush" | "cancel"
 >;
 
-/** What a search box's input calls. */
 export type SearchTermActions = {
 	/** A keystroke: waits out a pause, except that an emptied box applies now. */
 	change: (next: string) => void;
@@ -21,14 +18,9 @@ export type SearchTermActions = {
 	clear: () => void;
 };
 
-/** A search box's state: what it shows, and what its input calls. */
 export type SearchBox = SearchTermActions & { term: string };
 
-/**
- * The rules every search box follows, apart from React so they can be driven
- * with fake timers. `show` updates the box on every call; `apply` only runs
- * for a term the reader settled on, through `debouncer` or at once.
- */
+/** Kept apart from React so tests can drive it with fake timers. */
 export const searchTermActions = (
 	debouncer: TermDebouncer,
 	show: (term: string) => void,
@@ -60,12 +52,7 @@ const READER_INPUT = {
 	"input-clear": true,
 } satisfies Record<string, true>;
 
-/**
- * A combobox's `onInputValueChange`. Base UI also fills the input itself
- * with the picked item's label (`item-press`, `none`); searching that label
- * would ask for a term the lane may never match and leave the reopened list
- * empty, so those fills drop the search instead.
- */
+/** Base UI also fills the input with a picked item's label; searching that label could empty the reopened list, so those fills drop the search. */
 export const searchComboboxInput = (
 	actions: SearchTermActions,
 	next: string,
@@ -75,21 +62,13 @@ export const searchComboboxInput = (
 	else actions.clear();
 };
 
-/**
- * A search box over `applied`, the term a query reads (often a URL param).
- * The box shows every keystroke; `onApply` receives a term once typing
- * pauses, so a query or URL write happens once per settled term rather than
- * once per keystroke. An `applied` changed elsewhere, such as a cleared
- * filter or the back button, re-seeds the box and drops any pending term.
- */
+/** `onApply` runs once per settled term; an `applied` changed elsewhere re-seeds the box and drops any pending term. */
 export const useSearchTerm = (
 	applied: string,
 	onApply: (term: string) => void,
 ): SearchBox => {
 	const [term, setTerm] = useState(applied);
-	// The last term this box applied. Compared trimmed because some search
-	// schemas trim on the way back from the URL, and re-seeding from that echo
-	// would eat the space the reader just typed between two words.
+	// Compared trimmed because some schemas trim the URL echo, which would otherwise eat a space the reader just typed.
 	const written = useRef(applied);
 	const apply = (next: string): void => {
 		written.current = next;

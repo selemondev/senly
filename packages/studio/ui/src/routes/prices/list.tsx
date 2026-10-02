@@ -60,10 +60,7 @@ import type {
 
 const route = getRouteApi("/prices/");
 
-/**
- * The unset status is the lane's default, which leaves archived prices out:
- * archiving is final, so an archived price shows only under Archived.
- */
+/** The lane's default leaves archived prices out, so an archived price shows only under Archived. */
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
 	all: "Active and inactive",
 	active: "Active",
@@ -88,11 +85,7 @@ const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
-/**
- * The product filter: a search over product names, answered by the lane's
- * product search rather than a list loaded whole. The chosen product is read
- * on its own, so a shared link still names it.
- */
+/** Searches product names through the lane; the chosen product is read on its own so a shared link names it. */
 const ProductPicker = ({
 	inputRef,
 	value,
@@ -296,8 +289,7 @@ export const PricesListPage = (): ReactElement => {
 
 	const filters: ListFilter[] = [];
 	if (search.product !== undefined) {
-		// Named as the picker names it. Until that read lands, a row on this
-		// page carries the name; with neither, the id stands in.
+		// The picker's name first, then a row's name on this page, then the id.
 		filters.push({
 			kind: "value",
 			label: "product",

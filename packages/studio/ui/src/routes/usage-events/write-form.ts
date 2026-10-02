@@ -97,10 +97,8 @@ export const usageEventDirty = (values: UsageEventFormValues): boolean =>
 	rowsTrace(values.properties) !== "[]";
 
 /**
- * The chosen event name's meters decide which properties must be whole
- * numbers, 0 or more: the SDK refuses anything else on a counted property.
- * Properties go through a `Map`: a `__proto__` key assigned to a literal sets
- * its prototype instead of a property.
+ * The SDK rejects anything but a whole number 0 or more on a property a meter counts.
+ * Properties go through a `Map`, since a `__proto__` key on a literal sets the prototype.
  */
 export const validateUsageEventCreate = (
 	values: UsageEventFormValues,

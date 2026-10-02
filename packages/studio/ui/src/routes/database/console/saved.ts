@@ -1,12 +1,4 @@
-/**
- * Queries the reader named and meant to keep.
- *
- * Deliberately four fields: name, SQL, and when are what a picker needs to
- * find a query again, over a list that fits on one screen.
- *
- * Scoped per connector like history, for the reason that makes them useful:
- * a saved query names *this* app's tables.
- */
+/* Saved queries are scoped per app like history, because a saved query names that app's tables. */
 import * as z from "zod";
 
 import { readStored, writeStored } from "./storage";
@@ -29,11 +21,7 @@ export const savedQuerySchema = z.object({
 
 export type SavedQuery = z.infer<typeof savedQuerySchema>;
 
-/**
- * Parse at the boundary: `JSON.parse` answers `any`, and a payload another
- * build (or a devtools edit) wrote is not ours to trust. One bad row costs
- * that row, not the whole list.
- */
+/** Validates each row, so a payload from another build or a devtools edit costs only its bad rows. */
 export const parseSaved = (raw: string | null): SavedQuery[] => {
 	if (raw === null) return [];
 	const decoded = ((): unknown => {
@@ -51,7 +39,7 @@ export const parseSaved = (raw: string | null): SavedQuery[] => {
 	});
 };
 
-/** Two names that read the same are the same name. */
+/** Collapses whitespace so two names that read the same are the same name. */
 export const normalizeName = (name: string): string =>
 	name.replace(/\s+/g, " ").trim();
 
@@ -68,16 +56,8 @@ const byNewest = (left: SavedQuery, right: SavedQuery): number =>
 	right.updatedAt - left.updatedAt;
 
 /**
- * Saving over an existing name updates it; a new name is refused once the
- * store is full. History evicts because its oldest rows are its least
- * valuable; a saved query is the reader's own work, and deleting authored
- * work to make room for authored work is not a trade a tool gets to make.
- *
- * A name that collapses to nothing, or that runs past the cap, is refused
- * rather than repaired. Both would otherwise produce a row `savedQuerySchema`
- * rejects on the next load — a save that reports success and is gone after a
- * reload — and truncating at 80 would silently overwrite whichever query
- * shares the first 80 characters.
+ * A new name is refused when the store is full, since saved queries are the reader's work and never evicted.
+ * Empty or overlong names are refused, not repaired, so a save never vanishes on reload or overwrites a neighbour.
  */
 export const upsertSaved = (
 	list: SavedQuery[],
@@ -110,8 +90,7 @@ export const upsertSaved = (
 		};
 	}
 
-	// The identity, the creation date and the first save's capitalisation
-	// belong to the entry that already exists; only the body and the clock move.
+	// Keep the existing id, creation date and first capitalisation; only the SQL and clock change.
 	const updated: SavedQuery = {
 		...existing,
 		sql: input.sql,
@@ -125,9 +104,6 @@ export const upsertSaved = (
 		refused: null,
 	};
 };
-
-// Filtering lives in the picker dialog, over the rows it was handed; there is
-// no second matcher here for a store that has no opinion about search.
 
 export type SavedStore = {
 	list(): SavedQuery[];
@@ -153,11 +129,7 @@ export const createSavedStore = (input: {
 			const result = upsertSaved(list, entry);
 			if (result.refused !== null) return result;
 			list = result.list;
-			// No quota ladder here, and no cross-scope eviction: there is
-			// nothing this store may throw away on its own. A write that will
-			// not land is reported as `unwritable` and the entry stays in
-			// memory, so the reader can copy their query out rather than
-			// discover later that it was never there.
+			// Nothing here may be evicted, so a refused write reports `unwritable` and the entry stays in memory.
 			return writeStored(input.storage, key, JSON.stringify(list))
 				? result
 				: { ...result, refused: "unwritable" };

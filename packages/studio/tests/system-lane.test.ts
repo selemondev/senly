@@ -1,10 +1,4 @@
-/**
- * The system lane, against fake sources: the SSE frame shape, replay-then-live
- * ordering, Last-Event-ID slicing, filters applied to both halves, the
- * heartbeat comment, and the settle-once lifecycle. No database and no
- * socket — the route writes into a recording response, so the assertions
- * read exactly the bytes a client would.
- */
+// The route writes into a recording response, so assertions read exactly the bytes a client would.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { describe, expect, it, vi } from "vitest";
@@ -40,12 +34,7 @@ const record = (
 const fakeRequest = (headers: Record<string, string> = {}): IncomingMessage =>
 	({ headers }) as unknown as IncomingMessage;
 
-/**
- * A ServerResponse stand-in: records what the route would put on the wire.
- * `writeHead` is recorded separately from `statusCode`/`setHeader` because
- * the lane reserves `writeHead` for opening a stream — "did it run" is the
- * observable difference between an answered error and an opened tail.
- */
+/** `writeHead` is recorded apart from `statusCode` because the lane uses it only to open a stream. */
 const fakeResponse = () => {
 	const written: string[] = [];
 	const bodies: string[] = [];
@@ -106,10 +95,7 @@ const settleRecorder = (): {
 	};
 };
 
-/**
- * Fakes @senly/logger's default stream: `recent` hands back the buffer and
- * `subscribe` follows pushes. Filtering is the lane's own job.
- */
+/** Fakes @senly/logger's default stream; filtering stays the lane's job. */
 const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 	const listeners: Array<(event: Record<string, unknown>) => void> = [];
 	const source: LogStreamSource = {
@@ -328,8 +314,7 @@ describe("system lane streams", () => {
 	});
 
 	it("lifts a runtime-event record's domain, action, outcome and message to the fields the filters and the tail read", async () => {
-		// The shape the SDK's emitEvent logs: the facets live in the event's
-		// payload and the message in the request log, never at the top level.
+		// emitEvent logs the facets in the event payload and the message in the request log, never at the top level.
 		const runtimeEvent = (id: string, type: string, domain: string) => ({
 			id,
 			level: "info",
@@ -583,8 +568,7 @@ describe("system lane streams", () => {
 			"logs.stream",
 		);
 		const harness = fakeResponse();
-		// The client vanished between flushHeaders and the sentinel: the very
-		// first write throws, driving finish() before open() would run.
+		// The client vanished after flushHeaders, so the first write throws and finish() runs before open().
 		let writes = 0;
 		harness.raw.write = () => {
 			writes += 1;
@@ -601,8 +585,7 @@ describe("system lane streams", () => {
 			settle,
 		);
 
-		// No listener leaked onto the process-lifetime source, and the stream
-		// settled exactly once.
+		// No listener may leak onto the process-lifetime source, and the stream settles once.
 		expect(logs.listeners).toHaveLength(0);
 		expect(settlements).toHaveLength(1);
 	});

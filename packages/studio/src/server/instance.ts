@@ -30,12 +30,9 @@ export const resolveInstance = async (input: {
 		);
 	}
 
-	// The user's module boots createSenly at import; the studio flag makes that
-	// boot worker/scheduler-free, so it must be set before importing.
+	// The studio flag makes createSenly boot without workers or schedulers, so set it before importing.
 	input.env.SENLY_STUDIO = "1";
 
-	// The specifier is a runtime-selected app module path; a static import
-	// cannot express it.
 	const module = await import(pathToFileURL(path).href);
 	for (const value of Object.values(module)) {
 		if (isSenlyInstance(value)) {
@@ -50,9 +47,7 @@ export const resolveInstance = async (input: {
 const isSenlyInstance = (
 	value: unknown,
 ): value is ResolvedInstance["instance"] =>
-	// Discriminate at the value level: `in` throws on primitives, so
-	// objectness comes from instanceof, the handler from its constructor, and
-	// the database binding from a key-existence probe.
+	// `in` throws on primitives, so check objectness first.
 	value instanceof Object &&
 	"options" in value &&
 	"handler" in value &&

@@ -71,11 +71,7 @@ import type {
 	DiscountFormValues,
 } from "./write-form";
 
-/**
- * Reading order of the boxes an invalid submit can land in, which is also the
- * order it walks them in. Each name is both the error's key and the `name`
- * on the box, so the walk finds the picker's search box as it finds a field.
- */
+/** Reading order; each name is both the error key and the box's `name`, so focus finds pickers like fields. */
 const CREATE_ORDER: readonly string[] = [
 	"code",
 	"name",
@@ -95,10 +91,6 @@ const CREATE_ORDER: readonly string[] = [
 
 const EDIT_ORDER: readonly string[] = ["name", "description"];
 
-/**
- * The select items carry the SDK's enum values, which the create body sends
- * as they are; the labels are only what the trigger shows.
- */
 const TYPE_ITEMS: Record<DiscountType, string> = {
 	PERCENTAGE: "Percentage",
 	FIXED_AMOUNT: "Fixed amount",
@@ -216,11 +208,8 @@ const DescriptionField = ({
 };
 
 /**
- * One "applies to" list: the switch that covers everything, and the picker
- * it stands in for. The picker mounts only while the list is scoped, so no
- * search runs for a list the reader is not choosing from. Ticking "All …"
- * drops the picks: the unmounted picker forgets their names, so bringing
- * them back would show bare ids, and a hidden pick is never sent anyway.
+ * The picker mounts only while scoped, so no search runs for an unused list.
+ * Ticking "All …" drops the picks, since the unmounted picker forgets their names.
  */
 const TargetPicker = ({
 	name,
@@ -548,11 +537,7 @@ const CreateFields = ({
 	);
 };
 
-/**
- * A failed write leaves the sheet open with the typed values intact — the
- * toast the mutation cache raises explains it, and closing would throw away
- * work the reader would only have to retype.
- */
+/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const DiscountCreateSheet = ({
 	open,
 	onOpenChange,
@@ -582,8 +567,7 @@ export const DiscountCreateSheet = ({
 				toast({ title: "Discount created", description: discount.code });
 				setValues(emptyDiscountForm());
 				onOpenChange(false);
-				// The reader made this code to hand out; its page holds what they
-				// check before they do.
+				// Land on the new discount, where the reader checks it before handing it out.
 				void navigate({ to: "/discounts/$id", params: { id: discount.id } });
 			},
 		});
@@ -628,8 +612,7 @@ export const DiscountCreateSheet = ({
 						onSubmit={submit}
 					/>
 				</div>
-				{/* Outside the scrolling body, so it is read beside the button it
-				    qualifies however far down the form the reader is. */}
+				{/* Outside the scrolling body, so it stays beside the button it qualifies. */}
 				<p className="price-sheet__notice">{CREATE_NOTE}</p>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -656,10 +639,7 @@ const editFormFor = (discount: DiscountFull): EditForm => {
 	return { shown, values: shown };
 };
 
-/**
- * The update schema takes name, description, active and metadata, so that is
- * all this sheet offers, with the sentence that says why.
- */
+/** Offers only what the update schema accepts: name, description, active and metadata. */
 export const DiscountEditSheet = ({
 	discount,
 	open,
@@ -677,8 +657,7 @@ export const DiscountEditSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(EDIT_ORDER);
 
-	// Opening again re-reads the discount: metadata is assigned rather than
-	// merged, and a stale map would send keys the discount no longer has.
+	// Re-read on each open: metadata is replaced, not merged, so a stale map would lose keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -696,7 +675,7 @@ export const DiscountEditSheet = ({
 	const submit = (): void => {
 		if (update.isPending) return;
 		const verdict = discountUpdatePatch(form.shown, form.values);
-		// Nothing changed is not a request: the callable refuses an empty body.
+		// The callable rejects an empty body, so an unchanged form just closes.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -801,7 +780,6 @@ export const DiscountEditSheet = ({
 	);
 };
 
-/** A discount is confirmed by its code. */
 export const DiscountDeleteDialog = ({
 	discount,
 	open,

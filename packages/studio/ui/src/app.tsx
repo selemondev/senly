@@ -15,14 +15,8 @@ import { ActionRegistryProvider } from "./shell/action-registry";
 import { SessionProvider } from "./shell/session";
 
 const queryClient = new QueryClient({
-	// A failed write has nowhere on the page to live — the dialog that raised
-	// it is closing, and the row it belonged to may be gone — so its one
-	// surface is a toast, declared here rather than copied into every hook.
-	// The toast manager is a module singleton, so this reaches the
-	// `<Toaster />` the shell already mounts.
-	//
-	// `meta.surface: "inline"` opts a mutation out: the SQL console's run
-	// failure is the screen's main content.
+	// A failed write toasts because the dialog that raised it is closing.
+	// `meta.surface: "inline"` opts out for screens that show the error themselves.
 	mutationCache: new MutationCache({
 		onError: (error, _variables, _context, mutation) => {
 			if (mutation.meta?.surface === "inline") return;
@@ -36,7 +30,7 @@ const queryClient = new QueryClient({
 			refetchOnWindowFocus: true,
 			retry: 1,
 		},
-		// A retried write is a second customer.
+		// Retrying a write could create a duplicate record.
 		mutations: { retry: false },
 	},
 });
@@ -46,12 +40,9 @@ export const StudioApp = () => {
 
 	return (
 		<QueryClientProvider client={queryClient}>
-			{/* The nav icons animate, so the tree honours the OS setting:
-			    `user` reduces transform motion and leaves opacity alone,
-			    which is the part carrying state rather than delight. */}
+			{/* Honour the OS reduced-motion setting; `user` keeps opacity, which carries state. */}
 			<MotionConfig reducedMotion="user">
-				{/* Studio shortcuts are single-purpose, so they always swallow
-				    the browser default rather than racing it. */}
+				{/* Studio shortcuts are single-purpose, so they always beat the browser default. */}
 				<HotkeysProvider defaultOptions={{ hotkey: { preventDefault: true } }}>
 					<SessionProvider>
 						<ActionRegistryProvider>

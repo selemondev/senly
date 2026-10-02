@@ -64,11 +64,7 @@ const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
 	...CHECKOUT_SESSION_STATUS_LABELS,
 };
 
-/**
- * "in 3 days" while open; "Expired 2 days ago" once past; nothing once
- * completed. A session expired before its `expiresAt` (Studio's Expire action
- * leaves the date in the future) reads "Expired" alone, never "Expired in …".
- */
+/** Studio's Expire action leaves `expiresAt` in the future, so such a session reads "Expired" alone. */
 export const expiresText = (
 	session: Pick<CheckoutSessionSummary, "status" | "pastExpiry" | "expiresAt">,
 	now: Date,
@@ -306,8 +302,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, never hidden, with the reason where a screen reader
-						// finds it.
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? "Create session — unavailable, this connector is read-only"

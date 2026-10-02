@@ -53,7 +53,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps the one request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -63,10 +62,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;

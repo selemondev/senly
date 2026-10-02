@@ -47,7 +47,6 @@ const tier = (
 
 const GRADUATED_TIERS = [tier("100", "5"), tier("1,000", "3"), tier("", "1")];
 
-/** The fixture's Graduated price, as the detail route answers it. */
 const GRADUATED: PriceDetail = {
 	price: {
 		id: "price_40010000-000d-4000-8000-00000000a001",
@@ -399,8 +398,7 @@ describe("validatePriceCreate", () => {
 				meterAggregation: "COUNT",
 				interval: "WEEK",
 				intervalCount: "2",
-				// Left over from a recurring draft; the SDK refuses a usage-based
-				// price whose aggregation is not its meter's.
+				// Left from a recurring draft; the SDK refuses a usage price whose aggregation isn't its meter's.
 				aggregation: "MAX",
 			}),
 			PRODUCT_ID,

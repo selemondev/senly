@@ -49,27 +49,19 @@ type FilterProps = {
 	onChange: (next: RowFilter[]) => void;
 };
 
-/**
- * The toolbar's `Filters` control: one button that opens the add-filter form.
- * Filters are the URL's, not the component's — this only proposes the next
- * list. The page turns it into a `navigate({ replace: true })`, so a filtered
- * view is always a link someone else can open.
- */
+/** Proposes the next filter list; the page writes it to the URL so a filtered view is always shareable. */
 export const FilterPopover = ({
 	columns,
 	filters,
 	onChange,
 }: FilterProps): ReactElement => {
 	const [open, setOpen] = useState(false);
-	// The default is derived, not seeded into state: this control mounts while
-	// the schema is still loading, and a seeded `columns[0]` would stay empty
-	// forever once the columns arrive.
+	// Derived, not seeded: this mounts before the schema loads, so a seeded `columns[0]` would stay empty.
 	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
 	const column = chosenColumn ?? columns[0]?.name ?? "";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
-	// Submit stays enabled: pressing it with no value is what surfaces the
-	// message saying what is missing, rather than a button that says nothing.
+	// Submit stays enabled so pressing it with no value shows what is missing.
 	const [attempted, setAttempted] = useState(false);
 
 	const unary = UNARY_OPERATORS.includes(operator);
@@ -187,10 +179,7 @@ export const FilterPopover = ({
 	);
 };
 
-/**
- * The applied filters, as removable chips. Rendered under the toolbar only
- * when there is at least one — an empty strip would eat a row of the grid.
- */
+/** The applied filters as removable chips; render only when there is at least one. */
 export const FilterChips = ({
 	filters,
 	onChange,
@@ -198,8 +187,7 @@ export const FilterChips = ({
 	<div className="db-filters">
 		{filters.map((filter, index) => (
 			<span
-				// Two identical filters are allowed (they narrow nothing, but
-				// the URL may carry them), so the index is part of the key.
+				// The URL may carry identical filters, so the index is part of the key.
 				key={`${index}:${filter.column}:${filter.operator}:${filter.value ?? ""}`}
 				className="db-filters__chip"
 			>
@@ -242,10 +230,7 @@ export const FilterChips = ({
 	</div>
 );
 
-/**
- * One filter as the sentence a reader would say — `first_name = Amina`,
- * `external_id is null` — for copy that has to name what matched nothing.
- */
+/** One filter as a sentence, like `external_id is null`, for copy that names what matched nothing. */
 export const describeFilter = (filter: RowFilter): string =>
 	UNARY_OPERATORS.includes(filter.operator)
 		? `${filter.column} ${OPERATOR_LABELS[filter.operator]}`

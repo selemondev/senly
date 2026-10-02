@@ -1,12 +1,3 @@
-/**
- * The console's answer surface: which statement you are looking at, what it
- * returned, how long it took, and — while the run is going — the button that
- * stops it.
- *
- * Every rule is in `results-view.ts`. What is left here is wiring plus the
- * three states a grid cannot express: a statement with no result set, a plan
- * (which is a tree, not a table), and a run that has not answered yet.
- */
 import { Badge } from "@senly/ui/badge";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
@@ -41,23 +32,14 @@ import {
 	truncationNotice,
 } from "./results-view";
 
-// The confirm sheet's statement list, reused under the error panel for the
-// statements a dead run leaves behind: one statement-list surface, styled in
-// one place, so the reader meets the same kind badge and the same sql block
-// before a write runs and after a document dies.
+// Reuses the confirm sheet's statement-list styles for a dead run's finished statements.
 import "./confirm.css";
 import "./results.css";
 
 /** Rows a skeleton stands in for, matching the explorer's page placeholder. */
 const SKELETON_ROWS = 12;
 
-/**
- * One tab per statement, and only when there is more than one: a selector
- * over a set of one is chrome the common case should not pay for. Six tabs
- * answer "did they all come back" without a click, which a picker cannot, and
- * six grids cannot afford — `DataGrid` owns a scroll container, a
- * `ResizeObserver` and a virtualizer that each assume the whole viewport.
- */
+/** Tabs only for 2+ statements, and one grid at a time, because each `DataGrid` owns a scroller and virtualizer. */
 const StatementStrip = ({
 	statements,
 	selected,
@@ -67,11 +49,8 @@ const StatementStrip = ({
 	selected: number;
 	onSelect: (index: number) => void;
 }): ReactElement => {
-	// A new run resets the selection to the first statement, but the strip
-	// stays mounted with whatever sideways scroll the last run left — the
-	// selected tab would sit off the pane's edge. Bring it back by moving
-	// the strip's own scroll, never `scrollIntoView`, which would also move
-	// the results track that clips (and can be scrolled) above it.
+	// A new run selects the first tab but keeps the strip's old scroll, so bring the tab back into view.
+	// Scroll the strip itself; `scrollIntoView` would also move the results track above it.
 	const stripRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const strip = stripRef.current;
@@ -94,8 +73,6 @@ const StatementStrip = ({
 	}, [selected, statements]);
 
 	return (
-		// The strip owns its sideways scroll: ten statements' tabs are wider
-		// than a narrow pane, and the page must not scroll with them.
 		<div className="db-console__statements" ref={stripRef}>
 			<Tabs
 				value={selected}
@@ -105,11 +82,7 @@ const StatementStrip = ({
 			>
 				<TabsList aria-label="Statements">
 					{statements.map((statement, index) => {
-						// The explorer's tabs carry words ("Data", "Structure");
-						// these carry an ordinal, which on its own tells a screen
-						// reader nothing. The name is the visible text first —
-						// what a voice-control user says to press it — then the
-						// statement's own first line and time, for ears only.
+						// An ordinal alone tells a screen reader nothing, so the name adds the first line and time.
 						const took = `${Math.round(statement.tookMs)}ms`;
 						const summary = statementSummary(statement.sql);
 						return (
@@ -134,22 +107,13 @@ const StatementStrip = ({
 	);
 };
 
-/**
- * The statements that had already answered when the run died mid-document —
- * the answer the panel's `cancelled` copy promises. Same three things the
- * confirm sheet shows before a write runs — kind, targets, exact text —
- * because "how far did it get" is the same question after the fact. A write
- * wears the kind the classifier parsed (`update`, not the generic `write`);
- * a read wears the kind its own results carry and has no targets to name.
- */
+/** The statements that answered before the run died, shown like the confirm sheet's list. */
 const PartialStatements = ({
 	statements,
 }: {
 	statements: StatementResult[];
 }): ReactElement => (
-	// The list owns its scroll (`confirm.css`): the results track clips
-	// rather than scrolls, and a document can hold up to nine answered
-	// statements before the tenth that died.
+	// The list owns its scroll because the results track clips rather than scrolls.
 	<ul className="console-confirm__statements">
 		{statements.map((statement) => (
 			<li className="console-confirm__statement" key={statement.index}>
@@ -174,10 +138,6 @@ const PartialStatements = ({
 	</ul>
 );
 
-/**
- * The telemetry row, in the explorer toolbar's idiom and classes: 12px
- * tabular monospace in the muted foreground.
- */
 const ResultsBar = ({
 	statement,
 	rows,
@@ -203,8 +163,7 @@ const ResultsBar = ({
 
 			<div className="db-toolbar__spacer" />
 
-			{/* The rows handed over are the ones on screen, client sort included,
-			    so the file matches what the reader is looking at. */}
+			{/* The rows on screen, client sort included, so the file matches what the reader sees. */}
 			<ConsoleExportMenu
 				source={{ columns: statement.columns, rows }}
 				statement={statement}
@@ -217,8 +176,7 @@ const ResultsBar = ({
 			>
 				{Math.round(statement.tookMs)}ms
 			</span>
-			{/* One statement's total restates its own time; only a multi-statement
-			    run has a second number worth printing. */}
+			{/* A single statement's total would just repeat its own time. */}
 			{statementCount > 1 ? (
 				<span
 					className="db-toolbar__took"
@@ -256,9 +214,7 @@ const StatementPanel = ({
 	onRowActivate: (row: number) => void;
 	running: boolean;
 }): ReactElement => {
-	// An empty grid would claim the statement returned a shape with nothing
-	// in it. "No result set" is a different fact, and this is it. A `rows`
-	// statement with no rows still renders the grid: its columns are real.
+	// "No result set" is not an empty grid; a rows statement with no rows still renders its real columns.
 	if (emptyBody !== null) {
 		return (
 			<div className="db-console__empty">
@@ -268,8 +224,7 @@ const StatementPanel = ({
 		);
 	}
 
-	// A plan whose payload did not parse falls through to the grid, which
-	// shows the raw cell rather than nothing at all.
+	// A plan that didn't parse falls through to the grid, which shows the raw cell.
 	if (plan !== null) return <ExplainTree nodes={plan} />;
 
 	return (
@@ -277,8 +232,7 @@ const StatementPanel = ({
 			{notice === null ? null : (
 				<p className="db-console__truncated">{notice}</p>
 			)}
-			{/* Keyed by statement so each tab measures its own column widths:
-			    two statements can share column names but not their values. */}
+			{/* Keyed by statement so each tab measures its own column widths. */}
 			<DataGrid
 				key={statement.index}
 				columns={columns}
@@ -296,20 +250,10 @@ const StatementPanel = ({
 
 export type QueryResultsProps = {
 	result: QueryResult | null;
-	/**
-	 * Any rejection the run came back with, not only the lane's own: the
-	 * panel has copy for a dead connector, a stale token, a refused origin
-	 * and a protocol mismatch, and this surface is the only one that shows
-	 * them for a run — the app-wide mutation toast is off for it
-	 * (`meta.surface` in lib/queries.ts).
-	 */
+	/** Any rejection, not only the lane's: the app-wide mutation toast is off for runs, so this panel shows them all. */
 	error: Error | null;
 	running: boolean;
-	/**
-	 * The page's own news (a copied link, a refused clipboard). It rides this
-	 * panel's status region rather than a second one, so the console has one
-	 * live region and two messages never race for the reader's ear.
-	 */
+	/** The page's own news, sent through this panel's status region so the console has one live region. */
 	announcement?: string;
 };
 
@@ -321,21 +265,16 @@ export const QueryResults = ({
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
-	// An index into `rows` as displayed, client sort included, so the sheet
-	// opens on the row the reader pressed Enter on.
+	// An index into the displayed rows, client sort included.
 	const [activeRow, setActiveRow] = useState<number | null>(null);
 
 	const statements = result === null ? [] : result.statements;
-	// A run can come back shorter than the last one; clamping at render keeps
-	// the strip inside the data without a state round-trip, the way the grid
-	// clamps its active cell.
+	// Clamped at render because a run can return fewer statements than the last.
 	const index =
 		statements.length === 0 ? -1 : Math.min(selected, statements.length - 1);
 	const statement = index < 0 ? null : (statements[index] ?? null);
 
-	// A new run is a new set of statements, and a new statement is a new set
-	// of columns: a sort naming a column this result does not have would
-	// silently do nothing, and an open row would belong to another result.
+	// A sort or open row from another result would silently mean nothing.
 	useEffect(() => {
 		setSelected(0);
 		setSort(null);
@@ -357,10 +296,7 @@ export const QueryResults = ({
 				: consoleGridColumns(statement.columns, statement.columnTypes ?? []),
 		[statement],
 	);
-	// The grid's header always offers the sort affordance and `cycleSort`
-	// fires on every click, so a sort the console ignored would be a lie. The
-	// page is materialised and capped, so sorting it here is the whole answer
-	// the client has — and the notice above the grid says exactly that.
+	// The header always offers sorting, so the console sorts the capped page itself; the notice says it's partial.
 	const sortedAt = useMemo(
 		() => sortColumnIndex(columns, sort),
 		[columns, sort],
@@ -370,9 +306,6 @@ export const QueryResults = ({
 		if (sort === null || sortedAt < 0) return source;
 		return sortRows(source, sortedAt, sort.direction);
 	}, [statement, sort, sortedAt]);
-	// The grid clips a long value to its column; the sheet is where the
-	// whole of it is readable. A query result has no declared keys, and only
-	// the types its values proved.
 	const activeValues = activeRow === null ? undefined : rows[activeRow];
 	const fields: RowField[] =
 		activeValues === undefined
@@ -393,12 +326,8 @@ export const QueryResults = ({
 		statement === null || emptyBody !== null || plan !== null
 			? null
 			: truncationNotice(statement, sortedAt >= 0);
-	// The console's one polite region, rendered in every branch at the same
-	// position so it is the same node from the first paint: a region that
-	// mounts with its text already inside is announced unreliably. The
-	// page's notice wins while it is up; otherwise it says what the panel
-	// below says when that is news — a capped page, no result set, or how
-	// much came back. An error is the alert's to announce, not this one's.
+	// Rendered in every branch at the same spot, because a live region that mounts with text is announced unreliably.
+	// Errors are the alert's to announce, not this region's.
 	const status = (
 		<p className="studio-visually-hidden" role="status">
 			{announcement !== ""
@@ -414,10 +343,7 @@ export const QueryResults = ({
 	);
 
 	if (error !== null) {
-		// A run that died mid-document carries the statements that had
-		// already answered on the rejection itself, reads and writes in
-		// document order; the panel's copy for `cancelled` promises them,
-		// and every other mid-document death gets the same answer.
+		// A mid-document death carries the statements that already answered on the rejection.
 		const partials =
 			error instanceof DatabaseLaneError ? error.statements : undefined;
 		return (
@@ -468,10 +394,7 @@ export const QueryResults = ({
 				rows={rows}
 				totalMs={result === null ? 0 : result.totalMs}
 				statementCount={statements.length}
-				// A plan is a tree and a statement with no columns is not a
-				// table; neither has rows a csv could carry, so the menu is
-				// shown disabled rather than hidden — a missing control reads
-				// as an oversight, a disabled one as a decision.
+				// A plan or a column-less statement has no rows to export; disabled, not hidden, so it reads as a decision.
 				exportable={plan === null && statement.columns.length > 0}
 			/>
 			<StatementPanel
@@ -491,8 +414,6 @@ export const QueryResults = ({
 				onOpenChange={(next) => {
 					if (!next) setActiveRow(null);
 				}}
-				// The strip names statements by ordinal only when there is more
-				// than one; a lone statement is simply the result.
 				title={statements.length > 1 ? `Statement ${index + 1}` : "Result"}
 				rowIndex={activeRow ?? 0}
 				fields={fields}
