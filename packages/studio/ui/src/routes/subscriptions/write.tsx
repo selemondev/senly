@@ -65,46 +65,54 @@ const ActionDialog = ({
 	destructive: boolean;
 	mutation: Pending;
 	onConfirm: () => void;
-}): ReactElement => (
-	<AlertDialog open={open} onOpenChange={onOpenChange}>
-		<AlertDialogContent
-			className="domain-write"
-			finalFocus={() => (moved.current ? landing.current : true)}
-		>
-			<AlertDialogHeader>
-				<AlertDialogTitle>{title}</AlertDialogTitle>
-				<AlertDialogDescription>{description}</AlertDialogDescription>
-			</AlertDialogHeader>
-			{children}
-			<AlertDialogFooter>
-				{/* "Close", not "Cancel": beside "Cancel subscription" the usual
-				    label reads as the action itself. */}
-				<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-					Close
-				</AlertDialogClose>
-				<Button
-					variant={destructive ? "destructive" : "default"}
-					size="sm"
-					disabled={mutation.isPending}
-					// Focus stays on the button while the write runs, and after a
-					// refusal that keeps the dialog open.
-					focusableWhenDisabled
-					aria-busy={mutation.isPending}
-					onClick={onConfirm}
-				>
-					{mutation.isPending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
-					{confirm}
-				</Button>
-			</AlertDialogFooter>
-		</AlertDialogContent>
-	</AlertDialog>
-);
+}): ReactElement => {
+	const closeRef = useRef<HTMLButtonElement>(null);
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent
+				className="domain-write"
+				// An irreversible confirm opens on Close, not on a choice that writes money.
+				initialFocus={destructive ? closeRef : undefined}
+				finalFocus={() => (moved.current ? landing.current : true)}
+			>
+				<AlertDialogHeader>
+					<AlertDialogTitle>{title}</AlertDialogTitle>
+					<AlertDialogDescription>{description}</AlertDialogDescription>
+				</AlertDialogHeader>
+				{children}
+				<AlertDialogFooter>
+					{/* "Close", not "Cancel": beside "Cancel subscription" the usual
+					    label reads as the action itself. */}
+					<AlertDialogClose
+						ref={closeRef}
+						render={<Button variant="outline" size="sm" />}
+					>
+						Close
+					</AlertDialogClose>
+					<Button
+						variant={destructive ? "destructive" : "default"}
+						size="sm"
+						disabled={mutation.isPending}
+						// Focus stays on the button while the write runs, and after a
+						// refusal that keeps the dialog open.
+						focusableWhenDisabled
+						aria-busy={mutation.isPending}
+						onClick={onConfirm}
+					>
+						{mutation.isPending ? (
+							<LoaderCircle
+								className="domain-spin"
+								aria-hidden="true"
+								data-icon="inline-start"
+							/>
+						) : null}
+						{confirm}
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+};
 
 /**
  * Whether focus should land on the page heading when the dialog closes, and
@@ -231,7 +239,7 @@ export const SubscriptionCancelDialog = ({
 					? "It ends straight away, and that can't be undone."
 					: "At period end, it runs to the end of the current period and can be kept until then. Now ends it straight away, and that can't be undone."
 			}
-			confirm="Cancel subscription"
+			confirm={now ? "Cancel now" : "Cancel at period end"}
 			destructive
 			mutation={cancel}
 			onConfirm={submit}
@@ -378,8 +386,14 @@ export const SubscriptionPauseDialog = ({
 			onOpenChange={onOpenChange}
 			title="Pause this subscription?"
 			description="It stays paused until it is resumed; nothing resumes it on its own."
-			confirm="Pause subscription"
-			destructive={false}
+			confirm={
+				invoices === "void"
+					? "Pause and void invoices"
+					: invoices === "uncollectible"
+						? "Pause and mark uncollectible"
+						: "Pause subscription"
+			}
+			destructive={invoices !== "draft"}
 			mutation={pause}
 			onConfirm={submit}
 		>
