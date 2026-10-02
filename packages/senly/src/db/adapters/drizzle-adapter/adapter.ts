@@ -19,6 +19,7 @@ import {
 	notInArray,
 	or,
 	sql,
+	sum,
 } from "drizzle-orm";
 
 import type {
@@ -448,6 +449,23 @@ export const drizzleAdapter = (
 					return res.map((r: DrizzleRow) => ({
 						key: r.key as string | number,
 						count: typeof r.count === "number" ? r.count : Number(r.count),
+					}));
+				},
+
+				async sumBy({ model, where, groupBy, field }) {
+					const schemaModel = getSchema(model);
+					const clause = convertWhereClause(where, model);
+					const col = getColumn(schemaModel, model, groupBy);
+					const summed = getColumn(schemaModel, model, field);
+
+					const res = await applyWhere(
+						db.select({ key: col, sum: sum(summed) }).from(schemaModel),
+						clause,
+					).groupBy(col);
+
+					return res.map((r: DrizzleRow) => ({
+						key: r.key as string | number,
+						sum: r.sum as number | string | bigint | null,
 					}));
 				},
 

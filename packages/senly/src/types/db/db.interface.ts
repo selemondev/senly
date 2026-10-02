@@ -108,6 +108,19 @@ export interface CustomAdapter {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
+	/**
+	 * `SUM(field)` per `groupBy` value. Drivers report wide sums as strings or
+	 * bigints; the adapter factory turns them into numbers.
+	 */
+	sumBy: <M extends ModelName>(data: {
+		model: M;
+		where?: RequiredWhere[];
+		groupBy: string;
+		field: string;
+	}) => Promise<
+		Array<{ key: string | number; sum: number | string | bigint | null }>
+	>;
+
 	options?: Record<string, unknown>;
 }
 
@@ -168,7 +181,8 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 			| "delete"
 			| "deleteMany"
 			| "count"
-			| "countBy";
+			| "countBy"
+			| "sumBy";
 	}) => W extends undefined ? undefined : RequiredWhere[];
 }) => CustomAdapter;
 
