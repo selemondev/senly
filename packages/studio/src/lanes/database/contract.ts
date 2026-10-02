@@ -297,8 +297,9 @@ export const statementResultSchema = statementLocationSchema.extend({
 		.optional(),
 	columns: z.array(z.string()),
 	/**
-	 * One per column: "timestamp with time zone" for a column the driver
-	 * answered with timestamps, else null. Derived from values because a
+	 * One per column: "timestamp" for a column the driver answered with Date
+	 * values, else null. It names no time zone because the driver returns dates
+	 * and naive timestamps as Date too. Derived from values because a
 	 * kysely connection reports no field types. Optional because the hosted UI
 	 * also reads results from connector releases that predate it.
 	 */
