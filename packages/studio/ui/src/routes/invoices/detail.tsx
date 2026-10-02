@@ -27,11 +27,15 @@ import {
 	PaymentIntentsCard,
 	TimelineCard,
 } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { isStaleInvoiceWrite } from "../../lib/domain-errors";
 import {
 	formatDate,
 	formatDateTime,
+	formatListDate,
 	formatMoney,
+	isPastDue,
+	listTimeTitle,
 	orDash,
 	shortId,
 } from "../../lib/domain-format";
@@ -48,6 +52,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import "../domain.css";
 import { invoiceActionsFor } from "./actions";
 import type { InvoiceAction } from "./actions";
+import { dueOrPaid, showsAmountDue } from "./format";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -68,7 +73,9 @@ const COUNT = new Intl.NumberFormat();
 /**
  * The status the SDK stores, never a claim that money moved: Paid is set
  * only after the provider confirms. Uncollectible is the one failure; Void
- * is a decision, so it stays quiet. The badge always carries the word.
+ * is a decision, so it stays quiet. An open invoice past its due date reads
+ * "Past due" in the warning tone: the word changes too, so colour is not the
+ * only signal.
  */
 export const INVOICE_STATUSES: Record<
 	InvoiceStatus,
@@ -81,19 +88,25 @@ export const INVOICE_STATUSES: Record<
 	UNCOLLECTIBLE: { label: "Uncollectible", tone: "negative" },
 };
 
+export const invoiceBadge = (
+	status: InvoiceStatus,
+	dueDate: string | null,
+	now: Date,
+): { label: string; tone: StatusTone } =>
+	status === "OPEN" && isPastDue(dueDate, now)
+		? { label: "Past due", tone: "warning" }
+		: INVOICE_STATUSES[status];
+
 export const InvoiceStatusBadge = ({
 	status,
+	dueDate,
 }: {
 	status: InvoiceStatus;
-}): ReactElement => (
-	<Badge
-		variant="secondary"
-		className="domain-status"
-		data-tone={INVOICE_STATUSES[status].tone}
-	>
-		{INVOICE_STATUSES[status].label}
-	</Badge>
-);
+	dueDate: string | null;
+}): ReactElement => {
+	const badge = invoiceBadge(status, dueDate, new Date());
+	return <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>;
+};
 
 /** A labelled value in a card. */
 const Field = ({
@@ -122,6 +135,36 @@ const StampField = ({
 			<span title={at}>{formatDateTime(at)}</span>
 		</Field>
 	);
+
+/**
+ * The header's one forward-looking fact: when an unpaid invoice falls due,
+ * or, with no due date, what is still owed. A paid or void invoice owes
+ * nothing, so it says nothing.
+ */
+const InvoiceDueStamp = ({
+	invoice,
+}: {
+	invoice: InvoiceFull;
+}): ReactElement | null => {
+	const when = dueOrPaid(invoice);
+	if (when?.prefix === "Due") {
+		return (
+			<time
+				className="domain-detail__stamp"
+				dateTime={when.at}
+				title={listTimeTitle(when.at)}
+			>{`Due ${formatListDate(when.at)}`}</time>
+		);
+	}
+	if (showsAmountDue(invoice.status) && invoice.amountDue > 0) {
+		return (
+			<span className="domain-detail__stamp">
+				{`${formatMoney(invoice.amountDue, invoice.currency)} due`}
+			</span>
+		);
+	}
+	return null;
+};
 
 const periodLabel = (start: string | null, end: string | null): string =>
 	start === null && end === null
@@ -172,6 +215,7 @@ const InvoiceFields = ({ invoice }: { invoice: InvoiceFull }): ReactElement => (
 			)}
 		</Field>
 		<Field label="Description">{orDash(invoice.description)}</Field>
+		<StampField label="Created" at={invoice.createdAt} />
 		<StampField label="Finalized" at={invoice.finalizedAt} />
 		<StampField label="Paid" at={invoice.paidAt} />
 		<StampField label="Voided" at={invoice.voidedAt} />
@@ -303,7 +347,7 @@ const LinesCard = ({
 						: "This invoice has no lines."}
 				</p>
 			) : (
-				<Table className="domain-related-table">
+				<Table className="domain-related-table" density="compact">
 					<TableHeader>
 						<TableRow>
 							<TableHead>Description</TableHead>
@@ -546,14 +590,11 @@ export const InvoiceDetailPage = (): ReactElement => {
 
 			<div className="domain-detail__heading">
 				<div className="domain-detail__head">
-					<h1
-						ref={heading}
-						className="domain-detail__title"
-						translate="no"
-						tabIndex={-1}
-					>
-						{invoice.number}
-					</h1>
+					<div className="domain-detail__title">
+						<h1 ref={heading} className="domain-detail__amount" tabIndex={-1}>
+							{formatMoney(invoice.total, invoice.currency)}
+						</h1>
+					</div>
 					<div className="domain-detail__actions">
 						{edit === undefined ? null : (
 							<Button
@@ -628,12 +669,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 					</div>
 				</div>
 				<div className="domain-detail__meta">
-					<InvoiceStatusBadge status={invoice.status} />
+					<span translate="no">{invoice.number}</span>
+					<InvoiceStatusBadge
+						status={invoice.status}
+						dueDate={invoice.dueDate}
+					/>
+					<InvoiceDueStamp invoice={invoice} />
 					<IdChip id={invoice.id} label="Copy invoice id" />
-					<span
-						className="domain-detail__stamp"
-						title={invoice.createdAt}
-					>{`Created ${formatDate(invoice.createdAt)}`}</span>
 				</div>
 			</div>
 

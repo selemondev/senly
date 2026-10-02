@@ -114,7 +114,7 @@ describe("phase 3 list queries", () => {
 		if (!parsed.success) throw new Error("expected the query to parse");
 		// `limit` resolves to its default on the way in: a page that sends
 		// only a filter still gets a bounded page.
-		expect(parsed.data).toEqual({ limit: 25, customer: CUSTOMER_ID });
+		expect(parsed.data).toEqual({ limit: 50, customer: CUSTOMER_ID });
 	});
 
 	it("round-trips every phase 3 list's filters", () => {

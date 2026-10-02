@@ -6,23 +6,27 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { MeterSummary } from "../../../../src/lanes/domain/contract";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate } from "../../lib/domain-format";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useMeterList } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -31,7 +35,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { MeterStatusBadge } from "./detail";
-import { meterQueryFromSearch, PAGE_SIZES } from "./search";
+import { meterQueryFromSearch } from "./search";
 import type { MetersSearch } from "./search";
 import { UsageHead } from "./usage-tabs";
 import { MeterCreateSheet } from "./write";
@@ -39,29 +43,94 @@ import { aggregationLabel } from "./write-form";
 
 const route = getRouteApi("/meters/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
+/** "Count", or "Sum of" plus the property, which the cell sets in mono. */
+export const meterAggregation = (
+	meter: Pick<MeterSummary, "aggregation" | "aggregationProperty">,
+): { label: string; property: string | null } =>
+	meter.aggregationProperty === null || meter.aggregation === "COUNT"
+		? { label: aggregationLabel(meter.aggregation), property: null }
+		: {
+				label: `${aggregationLabel(meter.aggregation)} of`,
+				property: meter.aggregationProperty,
+			};
 
-const HEADERS = [
-	"Name",
-	"Slug",
-	"Event name",
-	"Aggregation",
-	"Property",
-	"Status",
-	"Created",
-] as const;
+const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
+	{
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 1,
+		className: "domain-rows__name",
+		cell: (meter) => (
+			<Link
+				to="/meters/$id"
+				params={{ id: meter.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{meter.name}
+			</Link>
+		),
+	},
+	{
+		id: "eventName",
+		header: "Event name",
+		kind: "id",
+		priority: 1,
+		cell: (meter) => <span translate="no">{meter.eventName}</span>,
+	},
+	{
+		id: "aggregation",
+		header: "Aggregation",
+		kind: "text",
+		priority: 2,
+		cell: (meter) => {
+			const { label, property } = meterAggregation(meter);
+			return property === null ? (
+				label
+			) : (
+				<>
+					{label}{" "}
+					<span className="domain-row-link__id" translate="no">
+						{property}
+					</span>
+				</>
+			);
+		},
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (meter) => <MeterStatusBadge active={meter.active} />,
+	},
+	{
+		id: "slug",
+		header: "Slug",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		cell: (meter) => <span translate="no">{meter.slug}</span>,
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (meter) => <TimeCell iso={meter.createdAt} />,
+	},
+];
 
 /** The status filter's three states; a Select needs non-empty values. */
 const ALL = "__all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
 
-/** The trigger names both the field and the choice, as a toolbar filter with no label must. */
 const FILTER_LABELS = {
-	[ALL]: "All meters",
-	[ACTIVE]: "Active meters",
-	[INACTIVE]: "Inactive meters",
+	[ALL]: ALL_STATUSES_LABEL,
+	[ACTIVE]: "Active",
+	[INACTIVE]: "Inactive",
 };
 
 export const MetersListPage = (): ReactElement => {
@@ -94,36 +163,35 @@ export const MetersListPage = (): ReactElement => {
 	});
 	const filterValue =
 		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
-	const filtered =
-		search.active !== undefined || search.event_name !== undefined;
-	const state =
-		search.active === undefined ? null : search.active ? "active" : "inactive";
-	// Full sentences per case rather than fragments glued together.
-	const emptyTitle =
-		search.event_name !== undefined
-			? state === null
-				? `No meters count ${search.event_name}`
-				: `No ${state} meters count ${search.event_name}`
-			: state === null
-				? "No meters yet"
-				: `No ${state} meters`;
-	const emptyBody = filtered
-		? "Clear the filters to see every meter."
-		: "Meters appear here once your app, the API or Studio creates one.";
-
-	const openMeter = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/meters/$id",
-			params: { id },
-			state: { from: "list" },
-		});
-	};
+	const filters: ListFilter[] = [
+		...(filterValue === ALL
+			? []
+			: [
+					{
+						kind: "value" as const,
+						label: "status",
+						value: FILTER_LABELS[filterValue],
+					},
+				]),
+		...(search.event_name === undefined
+			? []
+			: [
+					{
+						kind: "term" as const,
+						label: "event name",
+						value: search.event_name,
+					},
+				]),
+	];
+	const filteredEmpty = emptyFilterCopy("meters", filters);
+	const filtered = filteredEmpty !== null;
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<UsageHead view="meters" />
+				<div className="domain-list__heading">
+					<UsageHead view="meters" />
+				</div>
 
 				<div className="domain-list__tools">
 					<Select
@@ -143,7 +211,7 @@ export const MetersListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter meters by status"
+							aria-label={STATUS_FILTER_LABEL}
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -175,6 +243,9 @@ export const MetersListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
@@ -183,13 +254,13 @@ export const MetersListPage = (): ReactElement => {
 						// finds it.
 						aria-label={
 							handshake.readOnly
-								? "New meter — unavailable, this connector is read-only"
-								: "New meter"
+								? "Create meter — unavailable, this connector is read-only"
+								: "Create meter"
 						}
 						onClick={() => setCreating(true)}
 					>
 						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						New meter
+						Create meter
 					</Button>
 				</div>
 			</div>
@@ -209,170 +280,42 @@ export const MetersListPage = (): ReactElement => {
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line domain-line--external" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((meter) => (
-										<TableRow
-											key={meter.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the meter for the pointer; the name
-											// is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openMeter(meter.id);
-											}}
-										>
-											<TableCell className="domain-rows__name">
-												<Link
-													to="/meters/$id"
-													params={{ id: meter.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													title={`Open ${meter.id}`}
-												>
-													<span className="domain-cell__clip">
-														{meter.name}
-													</span>
-												</Link>
-											</TableCell>
-											<TableCell>
-												<span translate="no">{meter.slug}</span>
-											</TableCell>
-											<TableCell>
-												<span translate="no">{meter.eventName}</span>
-											</TableCell>
-											<TableCell>
-												{aggregationLabel(meter.aggregation)}
-											</TableCell>
-											{meter.aggregationProperty === null ? (
-												<TableCell className="domain-cell--muted">—</TableCell>
-											) : (
-												<TableCell>
-													<span translate="no">
-														{meter.aggregationProperty}
-													</span>
-												</TableCell>
-											)}
-											<TableCell>
-												<MeterStatusBadge active={meter.active} />
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={meter.createdAt}
-											>
-												{formatDate(meter.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
+					<DomainListTable
+						label="Meters"
+						columns={METER_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filteredEmpty === null ? (
+								<DomainEmpty
+									title="No meters yet"
+									body="Meters appear here once your app, the API or Studio creates one."
+								/>
+							) : (
+								<DomainEmpty
+									title={filteredEmpty.title}
+									body={filteredEmpty.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filteredEmpty.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
 
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: string | null) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Meters per page"
-								>
-									<SelectValue>
-										{(selected: string) => `${selected} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Meters"
+						pending={list.isPending}
+						onPage={setSearch}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 

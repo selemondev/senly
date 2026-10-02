@@ -639,7 +639,7 @@ export const createDomainLane = (input: {
 					),
 				);
 			}
-			return run((ctx) => readWebhookEndpoints(ctx, parsed.data));
+			return run((ctx) => readWebhookEndpoints(ctx, parsed.data, now()));
 		},
 		getWebhookEndpoint: (endpointId) =>
 			run((ctx) => readWebhookEndpointDetail(ctx, endpointId)),

@@ -1,11 +1,8 @@
 import * as z from "zod";
 
-import {
-	CUSTOMERS_LIMIT_DEFAULT,
-	CUSTOMERS_LIMIT_MAX,
-} from "../../../../src/lanes/domain/contract";
+import { CUSTOMERS_LIMIT_DEFAULT } from "../../../../src/lanes/domain/contract";
 import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 /**
  * The customers list keeps its whole state in the URL, so a shared link or a
@@ -14,15 +11,8 @@ import { cursorSearchFields } from "../../lib/cursor-pager";
  * boundary. Values arrive as strings (see `router.tsx`), so numbers are
  * coerced here.
  */
-export const PAGE_SIZES = [25, 50, 100] as const;
-
 export const customersSearchSchema = z.object({
-	limit: z.coerce
-		.number()
-		.int()
-		.min(1)
-		.max(CUSTOMERS_LIMIT_MAX)
-		.catch(CUSTOMERS_LIMIT_DEFAULT),
+	limit: pageSizeField,
 	...cursorSearchFields,
 	/**
 	 * The one term the list is searched by: matched as a case-insensitive

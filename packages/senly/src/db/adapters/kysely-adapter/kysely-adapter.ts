@@ -368,6 +368,28 @@ export const kyselyAdapter = (
 					}));
 				},
 
+				async sumBy({ model, where, groupBy, field }) {
+					const groupByField = getFieldName({ model, field: groupBy });
+					const sumField = getFieldName({ model, field });
+
+					const query = applyWhereToSelect(
+						db.selectFrom(model),
+						model,
+						where,
+						getFieldName,
+					);
+
+					const res = await query
+						.select([groupByField, db.fn.sum(sumField).as("sum")])
+						.groupBy(groupByField)
+						.execute();
+
+					return res.map((r: Record<string, unknown>) => ({
+						key: r[groupByField] as string | number,
+						sum: r.sum as number | string | bigint | null,
+					}));
+				},
+
 				async delete({ model, where }) {
 					const query = applyWhereToDelete(
 						db.deleteFrom(model),
