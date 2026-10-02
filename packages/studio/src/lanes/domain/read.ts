@@ -3197,21 +3197,24 @@ const sameCadence = (a: ItemPrice, b: ItemPrice): boolean =>
 
 /**
  * What a subscription bills each period: every licensed item sharing the
- * first item's currency and cadence, at its quantity. Metered items are left
- * out, as Senly's renewal leaves them out of the subtotal; usage is invoiced
- * on its own. A tiered price has no unit amount, so one tiered item leaves the
- * total unknown rather than short, and so does a plan with no licensed item.
+ * anchor's currency and cadence, at its quantity. The anchor is the first
+ * licensed item, or the first item when every one is metered. Metered items
+ * are left out, as Senly's renewal leaves them out of the subtotal; usage is
+ * invoiced on its own. A tiered price has no unit amount, so one tiered item
+ * leaves the total unknown rather than short. A plan of only metered items has
+ * no total either, and says so with `usageOnly`.
  */
 export const planOf = (
 	items: SdkSubscriptionRow["items"],
 	productNames: ReadonlyMap<string, string>,
 ): SubscriptionPlan | null => {
 	const ordered = itemsInOrder({ items });
-	const [first] = ordered;
-	if (first === undefined) return null;
+	const anchor =
+		ordered.find((item) => item.price.type !== "METERED") ?? ordered[0];
+	if (anchor === undefined) return null;
 	const billed = ordered.filter(
 		(item) =>
-			item.price.type !== "METERED" && sameCadence(item.price, first.price),
+			item.price.type !== "METERED" && sameCadence(item.price, anchor.price),
 	);
 	let amount: number | null = billed.length === 0 ? null : 0;
 	for (const item of billed) {
@@ -3221,14 +3224,15 @@ export const planOf = (
 				: amount + item.price.unit_amount * item.quantity;
 	}
 	return {
-		productName: productNameOf(first.price, productNames),
-		unitAmount: first.price.unit_amount,
-		quantity: first.quantity,
+		productName: productNameOf(anchor.price, productNames),
+		unitAmount: anchor.price.unit_amount,
+		quantity: anchor.quantity,
 		amount,
 		itemCount: billed.length,
-		currency: first.price.currency,
-		interval: first.price.billing_interval,
-		intervalCount: first.price.billing_interval_count,
+		usageOnly: billed.length === 0,
+		currency: anchor.price.currency,
+		interval: anchor.price.billing_interval,
+		intervalCount: anchor.price.billing_interval_count,
 	};
 };
 

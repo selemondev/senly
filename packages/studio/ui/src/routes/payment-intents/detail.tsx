@@ -4,10 +4,7 @@ import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
-import type {
-	RefundSummary,
-	TransactionSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { RefundSummary } from "../../../../src/lanes/domain/contract";
 import {
 	Field,
 	FieldGrid,
@@ -26,20 +23,19 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	RelatedCard,
+	TimelineCard,
+	TransactionsCard,
+} from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId } from "../../lib/detail-copy";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
-import {
-	providerLabel,
-	refundReasonLabel,
-	TRANSACTION_STATUS_LABELS,
-} from "../../lib/domain-labels";
+import { providerLabel, refundReasonLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
-import { signedAmount } from "../transactions/list";
 import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { initialPaymentIntentsSearch } from "./search";
 
@@ -53,52 +49,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Refunds", rows: 1 },
 	{ kind: "table", title: "Timeline", rows: 2 },
 	{ kind: "json", title: "Raw data" },
-];
-
-const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
-	{
-		id: "id",
-		header: "Transaction",
-		kind: "id",
-		priority: 1,
-		cell: (txn) => (
-			<Link
-				to="/transactions/$id"
-				params={{ id: txn.id }}
-				className="domain-row-link"
-				title={txn.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(txn.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (txn) => (
-			<StatusBadge tone={statusTone(txn.status)}>
-				{TRANSACTION_STATUS_LABELS[txn.status]}
-			</StatusBadge>
-		),
-	},
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (txn) => signedAmount(txn),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 2,
-		cell: (txn) => <TimeCell iso={txn.createdAt} />,
-	},
 ];
 
 const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
@@ -319,13 +269,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				</FieldGroup>
 			</Card>
 
-			<RelatedCard
-				title="Transactions"
-				columns={TRANSACTION_COLUMNS}
-				rows={transactions}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No transactions for this payment intent yet."
-			/>
+			<TransactionsCard transactions={transactions} record="payment intent" />
 
 			<RelatedCard
 				title="Refunds"

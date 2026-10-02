@@ -253,6 +253,7 @@ const plan = {
 	quantity: 1,
 	amount: 450_000,
 	itemCount: 1,
+	usageOnly: false,
 	currency: "KES",
 	interval: "MONTH",
 	intervalCount: 1,
@@ -282,6 +283,19 @@ describe("formatPlanAmount with quantity and items", () => {
 			}),
 		).toBe("KES\u00A036,000.00 / month");
 		expect(formatPlanAmount({ ...plan, amount: null })).toBe("Tiered / month");
+	});
+
+	it("calls a plan of only metered items usage-based, not tiered", () => {
+		const usage = {
+			...plan,
+			unitAmount: 50,
+			quantity: 2,
+			amount: null,
+			itemCount: 0,
+			usageOnly: true,
+		};
+		expect(formatPlanAmount(usage)).toBe("Usage-based");
+		expect(planAmountTitle(usage)).toBeUndefined();
 	});
 });
 
