@@ -46,7 +46,7 @@ const COUNT = new Intl.NumberFormat();
  * `objectRoute` names one, otherwise the bare id, muted, with its type in the
  * title.
  */
-export const ObjectLink = ({
+const ObjectLink = ({
 	objectType,
 	objectId,
 }: {
@@ -224,6 +224,12 @@ export const EventsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
+	const newEventsText =
+		tail.events.length === 0
+			? null
+			: tail.events.length === 1
+				? "1 new event"
+				: `${COUNT.format(tail.events.length)} new events`;
 	const rowsRef = useListHotkeys({
 		resource: "events",
 		search: { ref: typeInput, label: "Filter events by type" },
@@ -315,13 +321,17 @@ export const EventsListPage = (): ReactElement => {
 				</div>
 			)}
 
-			{tail.events.length === 0 ? null : (
-				<div className="domain-live-banner" role="status">
-					<span>
-						{tail.events.length === 1
-							? "1 new event"
-							: `${COUNT.format(tail.events.length)} new events`}
-					</span>
+			{/*
+			 * Always mounted, so a screen reader is already listening when the
+			 * first new event arrives; a region inserted with its text is often
+			 * not announced.
+			 */}
+			<p className="studio-visually-hidden" role="status">
+				{newEventsText}
+			</p>
+			{newEventsText === null ? null : (
+				<div className="domain-live-banner">
+					<span>{newEventsText}</span>
 					<Button variant="outline" size="sm" onClick={refreshList}>
 						Show new events
 					</Button>

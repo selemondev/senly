@@ -26,24 +26,28 @@ export const paymentIntentStatusLabel = (status: string): string => {
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
 /**
- * The M-Pesa facts in an intent's `providerMetadata`, as the worker writes
- * them: its own snake_case keys. The result text is `result_desc` from a
- * parsed callback, or Daraja's own `ResultDesc` on an intent the STK status
- * query recovered. Each field heals to null on its own, so one odd value
- * never hides the rest.
+ * The M-Pesa facts in an intent's `providerMetadata`. A parsed callback
+ * carries the worker's snake_case keys; an intent the STK status query
+ * recovered keeps only Daraja's own `MerchantRequestID`, `CheckoutRequestID`
+ * and `ResultDesc`, so each falls back to that casing. Each field heals to
+ * null on its own, so one odd value never hides the rest.
  */
 const mpesaMetadataSchema = z
 	.object({
 		provider_receipt_number: visibleText,
 		checkout_request_id: visibleText,
+		CheckoutRequestID: visibleText,
 		merchant_request_id: visibleText,
+		MerchantRequestID: visibleText,
 		ResultDesc: visibleText,
 		result_desc: visibleText,
 	})
 	.transform((metadata) => ({
 		receipt: metadata.provider_receipt_number,
-		checkoutRequestId: metadata.checkout_request_id,
-		merchantRequestId: metadata.merchant_request_id,
+		checkoutRequestId:
+			metadata.checkout_request_id ?? metadata.CheckoutRequestID,
+		merchantRequestId:
+			metadata.merchant_request_id ?? metadata.MerchantRequestID,
 		result: metadata.ResultDesc ?? metadata.result_desc,
 	}));
 

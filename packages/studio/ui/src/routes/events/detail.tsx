@@ -22,7 +22,6 @@ import { IdChip } from "../customers/copy";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { ObjectLink } from "./list";
 import { initialEventsSearch, objectRoute } from "./search";
 
 const route = getRouteApi("/events/$id");
@@ -70,6 +69,30 @@ const Field = ({
 	);
 };
 
+/**
+ * The object an event happened to, in full: its type and whole id, linked to
+ * its page where `objectRoute` names one. The list's `ObjectLink` shortens
+ * both for a dense row; the record page keeps them readable and selectable.
+ */
+const ObjectRef = ({
+	objectType,
+	objectId,
+}: {
+	objectType: string | null;
+	objectId: string | null;
+}): ReactElement => {
+	if (objectId === null) return <>—</>;
+	const ref = objectRoute(objectType, objectId);
+	if (ref === null) {
+		return <>{objectType === null ? objectId : `${objectType} ${objectId}`}</>;
+	}
+	return (
+		<Link to={ref.to} params={{ id: ref.id }} className="domain-field__link">
+			{`${ref.objectType} ${ref.id}`}
+		</Link>
+	);
+};
+
 export const EventDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
@@ -114,12 +137,13 @@ export const EventDetailPage = (): ReactElement => {
 								<div className="domain-fields">
 									<Field
 										label="Object"
+										mono={event.objectId !== null}
 										id={
 											objectRoute(event.objectType, event.objectId)?.id ??
 											event.objectId
 										}
 									>
-										<ObjectLink
+										<ObjectRef
 											objectType={event.objectType}
 											objectId={event.objectId}
 										/>
