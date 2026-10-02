@@ -130,11 +130,7 @@ export type NormalizeColumns<
 	TColumnsInput extends Record<string, ColumnInput>,
 > = NormalizeColumnInputs<TColumnsInput>;
 
-/**
- * Define one table from property-keyed columns. The extras callback receives
- * typed column references for constraints. Compilation performs cross-table
- * resolution and validation.
- */
+/** Defines one table; cross-table references are resolved and validated at compile time. */
 export const defineTable = <
 	TColumnsInput extends Record<string, ColumnInput>,
 	TSchemaTables extends Record<string, SchemaTableInput> = LooseSchemaTables,

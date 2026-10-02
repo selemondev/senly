@@ -66,12 +66,7 @@ export interface ColumnIR {
 	generated?: GeneratedValueIR | undefined;
 	onUpdate?: OnUpdateValueIR | undefined;
 	metadata?: Record<string, unknown> | undefined;
-	/**
-	 * Type-level only: the shape a `json`/`jsonb` column holds, declared via
-	 * `.$type<T>()`. It exists purely so row types can be specific instead of
-	 * `unknown`; it carries no runtime value and no generator reads it, so it can
-	 * never influence DDL.
-	 */
+	/** Type-level only: the `.$type<T>()` shape for row types; no generator reads it. */
 	$typeHint?: unknown;
 }
 
@@ -249,8 +244,7 @@ export interface ForeignKeyIR {
 	};
 	referenceResolver?: SchemaReferenceResolver | undefined;
 	onDelete?: ReferentialAction | undefined;
-	// set_null is valid for on update on both targets; set_default is not
-	// representable in ReferentialAction at all (MySQL InnoDB rejects it).
+	// `set_default` is absent because MySQL InnoDB rejects it.
 	onUpdate?: ReferentialAction | undefined;
 	propertyName?: string | undefined;
 	metadata?: Record<string, unknown> | undefined;
@@ -264,25 +258,9 @@ export interface CheckIR {
 	metadata?: Record<string, unknown> | undefined;
 }
 
-/**
- * A write operation a {@link MutationGuardIR} can reject. The emitted trigger
- * fires `BEFORE <operations>` (e.g. `BEFORE DELETE` or `BEFORE UPDATE OR
- * DELETE`).
- */
 export type MutationGuardOperation = "update" | "delete";
 
-/**
- * The predicate a {@link MutationGuardIR} evaluates against the row being
- * mutated to decide whether the guarded operation is rejected.
- *
- * - `all_rows` — reject every guarded operation regardless of row contents
- *   (whole-table append-only). Emitted by {@link immutable} and
- *   {@link undeletable}.
- * - `old_column_in` — reject only when the *old* row's `column` holds one of
- *   `values` (a row-conditional terminal freeze). Emitted by {@link freezeWhen}.
- *   `column` is the physical column name (e.g. `"status"`), so a single trigger
- *   emitter can read `OLD.<column>` directly.
- */
+/** `old_column_in` holds the physical column name so the trigger can read `OLD.<column>` directly. */
 export type MutationGuardPredicate =
 	| { kind: "all_rows" }
 	| {
@@ -291,18 +269,6 @@ export type MutationGuardPredicate =
 			values: readonly ExpressionValue[];
 	  };
 
-/**
- * Table-level append-only / freeze directive. Exactly one node per table drives
- * exactly one trigger emitter (per dialect): the emitter fires
- * `BEFORE <operations>` and raises when `predicate` matches the old row.
- * Produced by the {@link immutable}, {@link undeletable}, and {@link freezeWhen}
- * DSL helpers and stored on {@link TableIR.mutationGuard}.
- *
- * - {@link immutable} → `operations: ["update", "delete"]`, `all_rows`.
- * - {@link undeletable} → `operations: ["delete"]`, `all_rows` (UPDATE stays
- *   legal — for evidence tables with live bookkeeping columns).
- * - {@link freezeWhen} → `operations: ["update", "delete"]`, `old_column_in`.
- */
 export interface MutationGuardIR {
 	kind: "mutation_guard";
 	name: string;
@@ -337,11 +303,6 @@ export interface TableIR<
 	uniques: UniqueIR[];
 	foreignKeys: ForeignKeyIR[];
 	checks: CheckIR[];
-	/**
-	 * At most one append-only / freeze directive for the table. Absent for
-	 * ordinary mutable operational tables; present for immutable record tables
-	 * and terminal-freeze tables. Consumed by the trigger emitter.
-	 */
 	mutationGuard?: MutationGuardIR | undefined;
 	owner?: SchemaOwner | undefined;
 	ownership?: TableOwnershipIR | undefined;
@@ -479,11 +440,7 @@ export interface BaseColumnBuilder<T extends ColumnIR = ColumnIR> {
 	$ir(): T;
 }
 
-/**
- * `.$type<T>()` on a document column. Storage sees the same JSON either way —
- * this only tells the row types what shape to expect, replacing `unknown` with
- * something call sites can actually use.
- */
+// Type-level only: storage sees the same JSON, this just narrows the row type from `unknown`.
 type TypeHintColumnBuilder<T extends ColumnIR> =
 	ColumnTypeOf<T> extends "json"
 		? { $type<TValue>(): ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>> }
@@ -728,14 +685,7 @@ export type SchemaTablesOf<TSchema> =
 
 export type SchemaContextOf<TSchema> = SchemaContext<SchemaTablesOf<TSchema>>;
 
-/**
- * The TypeScript value a single column holds, ignoring nullability and arrays.
- *
- * Every `ColumnDataType` must appear here. A missing branch falls through to
- * `never`, which is not a loud failure: a nullable column then infers as
- * exactly `null` and a required one as `never`, both of which look like
- * ordinary types at the call site while carrying no information.
- */
+/** Every `ColumnDataType` needs a branch: a missing one silently infers `never` instead of failing. */
 export type ColumnScalarValue<TColumn extends ColumnIR> =
 	TColumn["type"] extends "id" | "bigint"
 		? bigint
@@ -761,7 +711,6 @@ export type ColumnScalarValue<TColumn extends ColumnIR> =
 											: string
 										: never;
 
-/** The value a column holds, accounting for `.array()`. */
 export type ColumnValue<TColumn extends ColumnIR> =
 	TColumn["array"] extends ArrayColumnIR
 		? ColumnScalarValue<TColumn>[]
@@ -772,11 +721,7 @@ export type SelectColumnValue<TColumn extends ColumnIR> =
 		? ColumnValue<TColumn> | null
 		: ColumnValue<TColumn>;
 
-/**
- * Keys an adapter caller may omit when inserting: the value is nullable, has a
- * database default, is generated by the runtime adapter, or auto-increments.
- * A raw SQL caller must supply runtime-generated values before executing DML.
- */
+// Only the adapter fills runtime-generated values; a raw SQL caller must supply them itself.
 type OptionalInsertKeys<TColumns extends Record<string, ColumnIR>> = {
 	[K in keyof TColumns]: TColumns[K]["nullable"] extends true
 		? K
@@ -803,11 +748,7 @@ export type InferInsert<TTable extends TableIR> = {
 	>;
 };
 
-/**
- * A row as an **adapter** returns it: keyed by physical column name, the one
- * naming an adapter that is not an ORM (raw SQL, a document store, an HTTP
- * backend) can always honour. `InferSelect` keys by property name instead.
- */
+// Keyed by physical name, the only naming a non-ORM adapter can always honour.
 type InferPhysicalSelectColumns<TColumns extends Record<string, ColumnIR>> = {
 	[
 		K in keyof TColumns as TColumns[K] extends {
@@ -842,7 +783,6 @@ type InferPhysicalInsertColumns<TColumns extends Record<string, ColumnIR>> = {
 	]?: SelectColumnValue<TColumns[K]>;
 };
 
-/** Insert payload keyed by physical column name. See {@link InferPhysicalSelect}. */
 export type InferPhysicalInsert<TTable extends TableIR> =
 	TTable extends TableIR<infer TColumns>
 		? InferPhysicalInsertColumns<TColumns>

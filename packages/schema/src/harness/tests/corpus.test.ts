@@ -1,10 +1,4 @@
-/**
- * Replay every committed regression input. An entry records observed behavior,
- * so a change can represent either a regression or an intentional fix.
- *
- * If behavior changes intentionally, update the expectation and tracking
- * metadata together. Never change an expectation only to make the test pass.
- */
+// Entries record observed behavior; on an intentional change, update the expectation and tracking data together.
 import { describe, expect, it } from "vitest";
 
 import { loadCorpus, replay } from "@/harness/corpus";
@@ -23,13 +17,7 @@ describe("regression corpus", () => {
 	});
 
 	it("covers every invariant the harness knows to be open", () => {
-		// An open finding with no corpus entry is a finding that can silently stop
-		// reproducing. The two exceptions are inputs a `SchemaSpec` cannot express:
-		// `REF-009` needs a hand-built `TableIR` whose guard names a column that is
-		// not on the table, and `UNQ-008` needs two foreign keys whose derived
-		// MySQL trigger names collide only after truncation. Both are covered by
-		// `exploits.test.ts` instead, and are named here so the gap is explicit
-		// rather than accidental.
+		// An open finding needs a corpus entry or it can silently stop reproducing; these ids can't be expressed as a spec.
 		const notSpecExpressible = new Set(["REF-009", "UNQ-008", "CYC-003"]);
 		const covered = new Set(
 			corpus.flatMap((entry) =>
