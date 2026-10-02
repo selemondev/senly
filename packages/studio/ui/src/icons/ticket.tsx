@@ -1,6 +1,4 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT): the registry's
-// copy-paste component with its `cn` helper dropped, since the nav passes a
-// plain class. The imperative handle is what lets the row drive the motion.
+// Adapted from lucide-animated (pqoqubbw/icons, MIT).
 import type { Transition, Variants } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";
@@ -21,13 +19,11 @@ const TRANSITION: Transition = {
 	damping: 20,
 };
 
-// Left half + perforation dashes slide left together (the tear line follows).
 const LEFT_VARIANTS: Variants = {
 	normal: { x: 0 },
 	animate: { x: -3 },
 };
 
-// Right half slides right and tilts clockwise, as if coming away.
 const RIGHT_VARIANTS: Variants = {
 	normal: { x: 0, rotate: 0 },
 	animate: { x: 3, rotate: 4 },

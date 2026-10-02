@@ -1,22 +1,15 @@
 import * as z from "zod";
 
 /**
- * Pairing credentials handed to the UI by the connector's printed URL:
- * `https://studio.senly.app/#token=<base64url-32B>&port=<4983-4993>`.
- *
- * The token arrives in the hash fragment, which browsers never send to the
- * hosted origin, so it cannot reach our server logs. Once captured it lives
- * in `sessionStorage` (not localStorage: the connector rotates the token on
- * every run, so surviving the tab buys nothing and widens exposure) and the
- * hash is stripped from the address bar so it stays out of screenshots,
- * shared links and the browser history entry.
+ * The token arrives in the URL hash, which browsers never send to the server.
+ * It lives in `sessionStorage` because the connector rotates it every run; the hash is stripped to keep it out of history.
  */
 export type Pairing = { token: string; port: number };
 
 const STORAGE_KEY = "senly-studio.pairing";
 
 const pairingSchema = z.object({
-	// randomBytes(32).toString("base64url") — 43 chars, URL-safe alphabet.
+	// Matches randomBytes(32).toString("base64url"): 43 URL-safe chars.
 	token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 	port: z.coerce.number().int().min(4983).max(4993),
 });
@@ -41,10 +34,7 @@ const readStoredPairing = (storage: Storage): Pairing | null => {
 	return parsed.data;
 };
 
-/**
- * Capture pairing from the URL hash (preferring a fresh hash over a stored
- * session), persist it, and strip the hash. Safe to call more than once.
- */
+/** A fresh hash wins over a stored session; safe to call more than once. */
 export const capturePairing = (input: {
 	location: Pick<Location, "hash" | "pathname" | "search">;
 	storage: Storage;
@@ -63,7 +53,6 @@ export const clearPairing = (storage: Storage): void => {
 	storage.removeItem(STORAGE_KEY);
 };
 
-/** Browser-bound wrapper: reads `location.hash` and rewrites the URL in place. */
 export const capturePairingFromBrowser = (): Pairing | null =>
 	capturePairing({
 		location: window.location,

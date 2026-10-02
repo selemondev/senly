@@ -110,17 +110,14 @@ describe("resolveReadOnly", () => {
 	});
 
 	it("is read-only when the environment cannot be classified", () => {
-		// NODE_ENV=staging must not read as development: an environment we
-		// cannot name is not one we hand writes to.
+		// An environment we can't name, like staging, gets no writes.
 		expect(resolveReadOnly({ flag: false, environment: "unknown" })).toBe(true);
 	});
 });
 
 describe("launchStudio", () => {
 	it("boots the resolved instance and serves its handshake", async () => {
-		// 24983 sits outside the 4983-4993 studio range, where the connector
-		// tests bind in parallel test files, and below the OS ephemeral range,
-		// so no other socket can hold it.
+		// 24983 is outside the studio range and below the OS ephemeral range, so nothing else holds it.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
@@ -145,9 +142,7 @@ describe("launchStudio", () => {
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
 			).toBe(true);
-			// `/` serves the shell bundle when one is built, so the served
-			// instance identity is read where this case is named for it: the
-			// handshake lane, reached with the token from the pairing url.
+			// `/` serves the shell bundle when one is built, so the instance identity is read from the handshake lane.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
@@ -177,8 +172,7 @@ describe("launchStudio", () => {
 	});
 
 	it("defaults to read-only outside development", async () => {
-		// 24984 sits outside the 4983-4993 studio range, like its neighbour
-		// above, so no sibling suite can hold it.
+		// 24984 is outside the studio range, like its neighbour above.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
@@ -196,8 +190,7 @@ describe("launchStudio", () => {
 		try {
 			expect(session.handshake.readOnly).toBe(true);
 			expect(session.handshake.environment).toBe("production");
-			// The value the connector hands the shell over the wire is the
-			// resolved one, not the raw flag.
+			// The connector sends the resolved value, not the raw flag.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
@@ -207,10 +200,7 @@ describe("launchStudio", () => {
 			// SAFETY: the connector answers the handshake envelope.
 			const envelope = (await served.json()) as { readOnly?: boolean };
 			expect(envelope.readOnly).toBe(true);
-			// The banner reads off the same value. It is rendered here rather
-			// than fetched from `/`, which serves the built SPA whenever
-			// `ui/dist` exists — the same reason shell-bundle.test.ts
-			// drives both bundle states from fixtures.
+			// Rendered here rather than fetched from `/`, which serves the built SPA whenever `ui/dist` exists.
 			expect(renderShellPage(session.handshake)).toContain("READ-ONLY");
 		} finally {
 			await session.stop();

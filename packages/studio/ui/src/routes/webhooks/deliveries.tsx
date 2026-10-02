@@ -44,17 +44,13 @@ import type { WebhooksSearch } from "./search";
 
 const route = getRouteApi("/webhooks/");
 
-/** Throttled and debounced, as the old queue did: a burst refreshes at this pace. */
+/** A burst of runtime frames refreshes the list at most at this pace. */
 const TAIL_REFRESH_MS = 800;
 const ALL_EVENTS = {} as const;
 const ALL = "all";
 const COLUMNS = deliveryColumns("all");
 
-/**
- * Every endpoint's deliveries, paged like every list. "Last 24 hours" is a
- * filter, not the only window. On the newest page, runtime frames refetch the
- * list while live; an older page is a fixed slice, so it never moves.
- */
+/** On the newest page runtime frames refetch the list while live; an older page is a fixed slice that never moves. */
 export const WebhookDeliveries = ({
 	head,
 }: {

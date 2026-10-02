@@ -9,11 +9,7 @@ import { DatabaseLaneError } from "../../lib/database-client";
 
 type LaneCopy = { title: string; body: string };
 
-/**
- * Every code the lane can name gets a sentence about what to do next. The
- * point of the typed envelope is that the explorer explains the cause; a raw
- * driver message would leave the reader guessing.
- */
+/** A next-step sentence for every lane code, because a raw driver message leaves the reader guessing. */
 const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	no_sql_access: {
 		title: "No database driver to read",
@@ -47,10 +43,7 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "Too many statements in one run",
 		body: "The console runs a bounded number of statements per run, so one pasted file cannot hold a connection for minutes. Split the document and run it in parts.",
 	},
-	// The confirm sheet owns this code's normal reply — a preview-carrying
-	// rejection opens the sheet, not the panel (confirm.tsx). This entry is
-	// the fallback for a reply with no preview to show, which is a
-	// connector from another build talking to this page.
+	// Fallback only: a preview-carrying rejection opens the confirm sheet, so this shows for an older connector.
 	confirmation_required: {
 		title: "This write needs a confirmation this page cannot show",
 		body: "The document holds a write, so the connector answered with a preview instead of running it. Reload Studio — a page and a connector that agree can show it.",
@@ -77,7 +70,7 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	},
 };
 
-/** The `database` values that keep raw reads possible, as passed to createSenly. */
+/** The `database` values that keep raw reads possible, as passed to `createSenly`. */
 const READABLE_DRIVERS = [
 	"database: new Pool({ connectionString })",
 	'database: { db: kyselyInstance, type: "postgres" }',
@@ -103,29 +96,10 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 };
 
-/**
- * A lane error the console produced rather than the explorer.
- *
- * The two surfaces read `invalid_query` differently. In the explorer it is
- * a filter or sort the reader can clear, and the lane's sentence describes
- * a query string the reader never saw; in the console the reader typed the
- * statement, so the lane's sentence — that the draft is longer than the
- * console accepts, or which run is already in flight — is the answer. The
- * console's results panel passes this error and nothing else, so the
- * surface travels on the error's type.
- */
+/** A lane error from the console, typed so `invalid_query` shows the lane's own sentence about the typed SQL. */
 export class ConsoleLaneError extends DatabaseLaneError {}
 
-/**
- * The error a console run hands its results panel.
- *
- * A lane error is retyped so the panel reads it as the console's rather than
- * the explorer's; every other rejection travels as itself. Nothing is
- * dropped here: a run that failed at the connector — nothing listening, a
- * stale token, a refused origin, an answer this build cannot read — has no
- * other surface, because the app-wide mutation toast is off for a run
- * (`meta.surface` in lib/queries.ts).
- */
+/** Retypes lane errors as the console's; any other rejection passes through, since runs have no toast. */
 export const consoleRunError = (error: Error | null): Error | null => {
 	if (error === null) return null;
 	return error instanceof DatabaseLaneError
@@ -145,10 +119,7 @@ const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 		title: "The lane refused this query",
 		body: "The connector rejected the run before it reached the database. Its own reason is below.",
 	},
-	// The lane's sentence below is true for the explorer, which only ever
-	// reads. A cancelled console document may hold confirmed writes, and a
-	// write stopped mid-document leaves the statements before it applied —
-	// saying "nothing partial was left behind" there would be a lie.
+	// A cancelled console document may already have applied writes, so the explorer's "nothing partial" copy would be false.
 	cancelled: {
 		title: "Run cancelled",
 		body: "The run stopped where it stood. Reads roll back with the run's own transaction; write statements that had already applied stay applied — the results and the connector's journal say how far it got.",
@@ -211,15 +182,7 @@ export const DatabaseErrorPanel = ({
 					</div>
 				) : null}
 
-				{/* `write_statement`'s message is the part that names which
-			    statement, and `too_many_statements` names how many were
-			    found, so both show the lane's own sentence too. The console
-			    adds `invalid_query`: there the message is about the
-			    statement the reader just typed, and the copy above has no
-			    filters to send them back to. `schema_drift` joins for the
-			    opposite reason: the title can name only one of its two
-			    cases, and the lane's sentence is what says which — a cold
-			    lane never previewed a schema for anything to have moved. */}
+				{/* These codes need the lane's own message: it names the statement, the count, which drift case, or the typed query's fault. */}
 				{code === "query_failed" ||
 				code === "write_statement" ||
 				code === "schema_drift" ||

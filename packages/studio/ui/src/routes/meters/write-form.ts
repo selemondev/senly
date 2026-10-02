@@ -59,7 +59,7 @@ export const aggregationLabel = (aggregation: string): string => {
 };
 
 const TEXT_MAX = 255;
-/** The SDK's rule, `meter.schema.ts:31`. */
+/** Mirrors the SDK's slug rule in `meter.schema.ts`. */
 const SLUG = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/u;
 
 /** `API calls` → `api-calls`; empty when the name has no letter or digit. */
@@ -97,7 +97,6 @@ export const withMeterSlug = (
 	slug: string,
 ): MeterFormValues => ({ ...values, slug, slugEdited: slug.trim() !== "" });
 
-/** What a create could send, as comparable text. */
 const meterTrace = (values: MeterFormValues): string =>
 	JSON.stringify([
 		values.name.trim(),
@@ -109,7 +108,6 @@ const meterTrace = (values: MeterFormValues): string =>
 
 const EMPTY_METER_TRACE = meterTrace(emptyMeterForm());
 
-/** Whether closing the sheet would throw work away. */
 export const meterCreateDirty = (values: MeterFormValues): boolean =>
 	meterTrace(values) !== EMPTY_METER_TRACE;
 

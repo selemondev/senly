@@ -1,17 +1,4 @@
-/**
- * The connector's root surface: the built Studio shell served as the offline
- * deployment, the SPA fallback that keeps deep client routes reloadable, and
- * the precedence rules that stop that fallback from swallowing an api path.
- *
- * Both bundle states are driven from injected fixture roots, never from the
- * real `packages/studio/ui/dist`: the suite has to answer the same way
- * whether or not a build happens to be on disk, and CI builds the shell
- * before it runs the tests.
- *
- * One connector is live at a time, stopped before the next boots. Every test
- * file in this package probes the same eleven ports, so a suite that holds
- * several sockets for its whole run starves its siblings.
- */
+// Bundles come from fixture roots, never the real ui/dist, so results don't depend on whether a build is on disk.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -71,8 +58,7 @@ const boot = async (options: {
 const buildBundle = (marker: string): string => {
 	const parent = mkdtempSync(join(tmpdir(), "senly-shell-"));
 	temporaryRoots.push(parent);
-	// The traversal target: a real file one level above the bundle root, so a
-	// passing escape would be observable rather than a 404 either way.
+	// A real file above the bundle root, so a successful escape would be visible rather than a 404 either way.
 	writeFileSync(join(parent, "secret.txt"), "secret");
 
 	const root = join(parent, "dist");
@@ -109,8 +95,7 @@ describe("a built studio shell bundle", () => {
 	});
 
 	it("serves the built shell at the root without a pairing token", async () => {
-		// No x-studio-token on purpose: a browser loading the document cannot
-		// send one, so the shell must not be behind the guard.
+		// No token on purpose: a browser loading the document can't send one.
 		const page = await fetch(`${hosted.url}/`);
 		const body = await page.text();
 
@@ -145,8 +130,7 @@ describe("a built studio shell bundle", () => {
 		expect(route.status).toBe(200);
 		expect(route.headers.get("content-type")).toBe("text/html; charset=utf-8");
 		expect(body).toContain("<title>shell-fixture</title>");
-		// Without this the document's relative `./assets/…` url would resolve
-		// under /customers/, so a reloaded deep route would load no script.
+		// Without it, relative `./assets/…` urls resolve under /customers/ and a reloaded deep route loads no script.
 		expect(body).toContain('<base href="/" />');
 		expect(route.headers.get("content-length")).toBe(
 			String(Buffer.byteLength(body)),
@@ -163,8 +147,7 @@ describe("a built studio shell bundle", () => {
 	});
 
 	it("refuses a path that escapes the bundle root", async () => {
-		// Percent-encoded, because the URL parser collapses literal `..`
-		// segments before any handler sees them.
+		// Percent-encoded because the URL parser collapses literal `..` segments before any handler sees them.
 		const escaped = await fetch(`${hosted.url}/%2e%2e%2fsecret.txt`);
 		expect(escaped.status).toBe(403);
 
@@ -192,8 +175,7 @@ describe("a built studio shell bundle", () => {
 
 		expect(handshake.status).toBe(200);
 		expect(handshake.headers.get("content-type")).toBe("application/json");
-		// The database lane answers its own "no sql access", which proves the
-		// lane — not the shell's fallback — owns the path.
+		// The database lane's own 501 proves the lane, not the shell fallback, owns the path.
 		expect(guarded.status).toBe(501);
 		// SAFETY: the lane answers its own error envelope.
 		const envelope = (await guarded.json()) as { code?: string };
@@ -223,8 +205,7 @@ describe("a built studio shell bundle", () => {
 });
 
 describe("a studio shell bundle that has not been built", () => {
-	// Inside a fixture bundle, so it needs no separate cleanup — and it is a
-	// path no build ever writes to.
+	// Inside a fixture bundle, so no extra cleanup, and no build ever writes there.
 	const unbuiltRoot = join(buildBundle("shell-fixture"), "not-built-yet");
 	let unbuilt: Connector;
 
@@ -242,7 +223,6 @@ describe("a studio shell bundle that has not been built", () => {
 
 		expect(page.status).toBe(200);
 		expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
-		// The banner page names the paired app and its environment.
 		expect(body).toContain(APP_NAME);
 		expect(body).toContain("DEVELOPMENT");
 		expect(body).toContain(SHELL_BUILD_COMMAND);
@@ -261,8 +241,7 @@ describe("a studio shell bundle that has not been built", () => {
 
 describe("the default shell bundle root", () => {
 	it("resolves against this package, not the cwd", () => {
-		// The suite runs from the workspace root, so a cwd-relative resolve
-		// would land on `<workspace>/ui/dist` and miss the package segments.
+		// The suite runs from the workspace root, so a cwd-relative resolve would miss the package path.
 		expect(defaultShellRoot()).toBe(
 			resolve(import.meta.dirname, "..", "ui", "dist"),
 		);

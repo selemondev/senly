@@ -1,13 +1,5 @@
-/**
- * Row reads: the paged `select` and the exact `count` behind the explorer's
- * grid.
- *
- * Two rules hold the whole file up. Identifiers are validated against the
- * captured snapshot before they are quoted into the statement, so a table or
- * column the database does not have can never reach postgres. Values are never
- * interpolated — every filter value, the limit and the offset ride as bind
- * parameters, which is what makes a shareable filter URL safe.
- */
+// Identifiers are checked against the snapshot before quoting, and every value rides as a bind parameter,
+// which is what makes a shareable filter URL safe.
 import { elapsedSince, encodeCell } from "./cells";
 import { ROWS_LIMIT_MAX, UNARY_OPERATORS } from "./contract";
 import type {
@@ -23,10 +15,8 @@ import type {
 import { StudioDatabaseError } from "./errors";
 import type { SqlExecutor } from "./executor";
 
-/** What `count` needs from a rows query: no paging, no sort. */
 export type CountQuery = Pick<RowsQuery, "table" | "schema" | "filters">;
 
-/** The operators that compare; `contains`/`starts_with`/unary live apart. */
 const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	eq: "=",
 	ne: "<>",
@@ -36,12 +26,7 @@ const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	lte: "<=",
 };
 
-/**
- * Types where the wire's string value *is* the value, so both sides are
- * compared as text. Everything else binds the parameter untyped and lets
- * postgres coerce it to the column's type (uuid, timestamptz, enums, numbers
- * all parse the same literal the UI shows).
- */
+/** Compared as text; other types bind untyped so Postgres coerces the literal the UI shows to the column type. */
 const TEXTUAL_TYPES: Record<string, true> = {
 	text: true,
 	"character varying": true,
@@ -50,7 +35,6 @@ const TEXTUAL_TYPES: Record<string, true> = {
 	name: true,
 };
 
-/** Postgres identifier quoting: double any embedded double quote. */
 const quote = (identifier: string): string =>
 	`"${identifier.replaceAll('"', '""')}"`;
 
@@ -82,19 +66,11 @@ const findColumn = (table: TableMeta, column: string): ColumnMeta => {
 	return found;
 };
 
-/**
- * `ilike` treats `%` and `_` as wildcards and `\` as its escape character, so
- * a user searching for a literal `50%` gets them escaped rather than matching
- * every row.
- */
+/** `ilike` treats `%` and `_` as wildcards and `\` as its escape, so a search for `50%` must escape them. */
 const escapeLike = (value: string): string =>
 	value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 
-/**
- * Compile filters to a `where` fragment, appending each bound value to
- * `params`. Placeholders are numbered from the array's running length, so the
- * caller can keep pushing (limit, offset) afterwards.
- */
+/** Placeholders number from the running length of `params`, so the caller can push limit and offset afterwards. */
 const buildWhere = (
 	table: TableMeta,
 	filters: readonly RowFilter[],
@@ -146,11 +122,7 @@ const buildWhere = (
 	return clauses.length === 0 ? "" : ` where ${clauses.join(" and ")}`;
 };
 
-/**
- * Paging over an unordered relation is meaningless — postgres may return the
- * same rows in a different order per page — so the primary key always breaks
- * ties, and carries the ordering on its own when the client sorts by nothing.
- */
+/** The primary key always breaks ties, because Postgres can reorder an unordered relation between pages. */
 const buildOrderBy = (table: TableMeta, sort: RowsQuery["sort"]): string => {
 	const keys: string[] = [];
 	if (sort !== undefined) {
@@ -171,8 +143,7 @@ export const readRows = async (
 	query: RowsQuery,
 ): Promise<RowsPage> => {
 	const table = findTable(snapshot, query.schema, query.table);
-	// The wire schema rejects an over-max limit outright; this clamp is the
-	// lane's own bound, so an in-process caller cannot widen the read.
+	// The wire schema already rejects an over-max limit; this clamp stops an in-process caller widening the read.
 	const limit = Math.min(Math.max(Math.floor(query.limit), 1), ROWS_LIMIT_MAX);
 	const offset = Math.max(Math.floor(query.offset), 0);
 

@@ -23,12 +23,7 @@ export type DomainPagerProps = {
 	onLimit: (limit: PageSize) => void;
 };
 
-/**
- * Whether the list shows its pager. It is absent while the first page loads
- * and on an empty first page, where a blank range beside live controls tells
- * the reader nothing. An empty page reached by a stale cursor keeps it, since
- * its Previous is the way back to the first page.
- */
+/** Hidden while loading and on an empty first page; a stale cursor's empty page keeps it so Previous leads back. */
 export const pagerVisible = (pager: CursorPager, pending: boolean): boolean =>
 	!pending && (pager.shown > 0 || pager.previous !== null);
 

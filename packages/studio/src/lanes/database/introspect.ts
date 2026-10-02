@@ -1,12 +1,4 @@
-/**
- * One postgres introspection pass over the connected database.
- *
- * The query set is the same one the schema harness uses to audit generated
- * DDL (packages/schema/src/harness/oracle/postgres.ts), widened from a single
- * schema to every non-system schema: the explorer shows the whole database,
- * not just Senly's tables. Each statement is its own read-only, time-boxed
- * transaction, so the pass never holds a snapshot open across round trips.
- */
+// Covers every non-system schema, since the explorer shows the whole database, not just Senly's tables.
 import type {
 	ColumnMeta,
 	ForeignKeyMeta,
@@ -15,11 +7,7 @@ import type {
 } from "./contract";
 import type { SqlExecutor } from "./executor";
 
-/**
- * Non-system schemas only, qualified with the caller's column: `pg_temp_*` and
- * `pg_toast_temp_*` are per-session, and a bare `nspname` would be ambiguous
- * in the queries that join pg_namespace twice.
- */
+// Temp schemas are per-session, and the column is qualified because some queries join pg_namespace twice.
 const nonSystemSchema = (column: string): string =>
 	`${column} not in ('pg_catalog', 'information_schema')
 	    and ${column} not like 'pg_toast%'
@@ -69,10 +57,7 @@ type EstimateRow = {
 	row_estimate: number | string;
 };
 
-/**
- * `pg_constraint.confdeltype` / `confupdtype`. `a` is the default (no action),
- * which the UI should read as "nothing configured", hence null.
- */
+// `a` (no action) is Postgres's default, so the UI shows it as nothing configured.
 const REFERENTIAL_ACTIONS: Record<string, string | null> = {
 	a: null,
 	r: "RESTRICT",
@@ -100,9 +85,7 @@ const COLUMNS_SQL = `select c.table_schema, c.table_name, c.column_name, c.data_
 	  where ${nonSystemSchema("c.table_schema")}
 	  order by c.table_schema, c.table_name, c.ordinal_position`;
 
-// One pass covers both primary keys and secondary indexes: a primary key *is*
-// a unique index, and reading pg_index avoids missing the `create unique
-// index` form, which never shows up in information_schema.table_constraints.
+// Read pg_index, not table_constraints: `create unique index` never shows up there, and a primary key is a unique index.
 const INDEXES_SQL = `select n.nspname as schema_name,
 	        t.relname as table_name,
 	        i.relname as index_name,
@@ -153,11 +136,7 @@ const ESTIMATES_SQL = `select n.nspname as schema_name,
 
 const keyOf = (schema: string, table: string): string => `${schema}.${table}`;
 
-/**
- * `information_schema` reports enums as `USER-DEFINED` and arrays as `ARRAY`,
- * which tells the UI nothing. Report the underlying type name instead —
- * `product_type`, `text[]` — and leave built-ins as postgres spells them.
- */
+/** information_schema reports enums as `USER-DEFINED` and arrays as `ARRAY`, so report the underlying type name instead. */
 const readableType = (row: ColumnRow): string => {
 	if (row.data_type === "ARRAY") {
 		return `${row.udt_name.replace(/^_/, "")}[]`;
@@ -178,9 +157,7 @@ export const introspectPostgres = async (
 	executor: SqlExecutor,
 	senlyTables: ReadonlySet<string>,
 ): Promise<TableMeta[]> => {
-	// Sequential on purpose: each statement opens its own transaction, and the
-	// driver may be a single embedded connection where overlapping
-	// transactions would nest.
+	// Sequential because the driver may be one embedded connection, where overlapping transactions would nest.
 	const tables = await executor.query<TableRow>(TEXT_TABLES_SQL, []);
 	const columns = await executor.query<ColumnRow>(COLUMNS_SQL, []);
 	const indexes = await executor.query<IndexRow>(INDEXES_SQL, []);
@@ -201,8 +178,7 @@ export const introspectPostgres = async (
 
 	for (const row of indexes.rows) {
 		const draft = drafts[keyOf(row.schema_name, row.table_name)];
-		// Expression indexes report a null column list; there is nothing for the
-		// UI to point at, so they are skipped.
+		// Expression indexes have no column list for the UI to point at.
 		if (draft === undefined || row.column_names === null) continue;
 		if (row.is_primary) {
 			draft.primaryKey = row.column_names;
@@ -230,8 +206,7 @@ export const introspectPostgres = async (
 			isUnique: draft.uniqueColumns.has(row.column_name),
 			hasDefault: row.column_default !== null || identity,
 			defaultExpression: row.column_default,
-			// Identity columns are server-generated too, and the UI treats both
-			// the same way: never editable, never required on insert.
+			// Identity columns are server-generated too; the UI never edits them or requires them on insert.
 			isGenerated: row.is_generated === "ALWAYS" || identity,
 			enumValues: row.enum_values,
 			maxLength: row.character_maximum_length,
@@ -245,8 +220,6 @@ export const introspectPostgres = async (
 		draft.foreignKeys.push({
 			name: row.constraint_name,
 			columns: row.columns,
-			// Qualified only when the target lives in another schema, so the
-			// common same-schema case stays a plain table name.
 			referencedTable:
 				row.target_schema === row.schema_name
 					? row.target_table
@@ -261,8 +234,7 @@ export const introspectPostgres = async (
 		const draft = drafts[keyOf(row.schema_name, row.table_name)];
 		if (draft === undefined) continue;
 		const estimate = Number(row.row_estimate);
-		// reltuples is -1 until the table is analyzed; a negative estimate is
-		// "unknown", not "empty".
+		// reltuples is -1 until the table is analyzed, which means unknown, not empty.
 		draft.approximateRowCount =
 			Number.isFinite(estimate) && estimate >= 0 ? Math.round(estimate) : null;
 	}

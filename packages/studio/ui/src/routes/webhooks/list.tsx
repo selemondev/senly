@@ -280,13 +280,7 @@ const TABS = [
 	{ view: "deliveries", label: "Deliveries" },
 ] as const;
 
-/**
- * The webhooks page is two views under one `?view=` tab: the endpoints a
- * reader manages, and every endpoint's deliveries. The tab writes with
- * `replace` so switching views is not a back-button stop. The title and tabs
- * are handed to the active view, which lays them out in one header row with
- * its own tools.
- */
+/** The tab writes with `replace`, so switching views is not a back-button stop. */
 export const WebhooksListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();

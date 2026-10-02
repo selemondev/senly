@@ -1,13 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-/**
- * A one-request-at-a-time async read keyed by a string.
- *
- * The reference makes exactly two requests and this app carries no server
- * state beyond them, so a query library would be more moving parts than the
- * problem has. The last successful value is retained across a key change, which
- * is what lets the shell stay on screen while a version switch loads.
- */
+/** Keeps the last value across a key change so the shell stays visible while a new version loads. */
 export type AsyncState<T> = {
 	pending: boolean;
 	/** Last successful value, or `null` before the first one arrives. */
@@ -25,8 +18,7 @@ export const useAsync = <T>(
 		error: null,
 	});
 
-	// The loader closes over props that change every render; only the key
-	// decides when to re-run, so read it through a ref.
+	// The loader changes every render; only the key decides when to re-run.
 	const loader = useRef(load);
 	loader.current = load;
 

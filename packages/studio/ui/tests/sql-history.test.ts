@@ -73,7 +73,7 @@ describe("query history storage", () => {
 		const storage = fakeStorage();
 		createHistoryStore({ storage, scope: SCOPE }).record(entry());
 
-		// A reload is a second store over the same storage — nothing else.
+		// A reload is just a second store over the same storage.
 		const reloaded = createHistoryStore({ storage, scope: SCOPE });
 
 		expect(reloaded.list()).toEqual([entry()]);
@@ -119,9 +119,7 @@ describe("query history storage", () => {
 		const store = createHistoryStore({ storage: fakeStorage(), scope: SCOPE });
 		store.record(entry({ id: "small", sql: "select 1" }));
 
-		// One statement larger than the whole budget: the caps must still
-		// keep it, because losing the run you just made is the one
-		// unacceptable outcome.
+		// One statement over the whole budget must still be kept: losing the run you just made is the one unacceptable outcome.
 		const huge = entry({ id: "huge", sql: "s".repeat(300_000) });
 		const after = store.record(huge);
 
@@ -142,9 +140,7 @@ describe("query history storage", () => {
 	});
 
 	it("survives a storage that refuses even to be enumerated", () => {
-		// A locked-down origin denies the whole API, not just writes, and the
-		// eviction pass walks `length`/`key` from inside the failed-write
-		// path — so that walk is reached only when storage is already angry.
+		// A locked-down origin denies `length` and `key` too, and eviction walks them inside the failed-write path.
 		const deny = (): never => {
 			throw new DOMException("denied", "SecurityError");
 		};
@@ -187,8 +183,7 @@ describe("query history storage", () => {
 		for (let index = 0; index < 8; index++) {
 			store.record(entry({ id: `run-${index}`, sql: `select ${index}` }));
 		}
-		// Room for part of the trail and not all of it: the ladder's middle
-		// rung, which neither a refused origin nor a roomy one reaches.
+		// Room for part of the trail, the case neither a refused nor a roomy origin reaches.
 		storage.limit = Math.floor(
 			(storage.getItem(historyKey(SCOPE))?.length ?? 0) * 0.6,
 		);
@@ -196,8 +191,7 @@ describe("query history storage", () => {
 		const after = store.record(entry({ id: "newest", sql: "select 99" }));
 		const stored = parseHistory(storage.getItem(historyKey(SCOPE)));
 
-		// The session shows every run; only the durable copy is clipped, and
-		// the store says so rather than quietly shortening what is on screen.
+		// The session shows every run; only the durable copy is clipped, and the store reports it.
 		expect(after).toHaveLength(9);
 		expect(store.list()).toHaveLength(9);
 		expect(store.persisted()).toBe(false);
@@ -218,8 +212,7 @@ describe("query history storage", () => {
 
 		expect(after.map((row) => row.id)).toEqual(["newest", "earlier"]);
 		expect(store.persisted()).toBe(false);
-		// Losing the history you already had to a write that failed is worse
-		// than the failure it was handling.
+		// A failed write must not cost the history already stored.
 		expect(storage.getItem(historyKey(SCOPE))).toBe(durable);
 		expect(
 			createHistoryStore({ storage, scope: SCOPE })
@@ -236,9 +229,7 @@ describe("query history storage", () => {
 
 		expect(store.clear()).toEqual([]);
 
-		// Erasing is the one intent a full origin can always honour: dropping
-		// the key frees space instead of needing it, and a cleared trail that
-		// came back on reload would be the worst answer of the three.
+		// Clearing frees space instead of needing it, and a cleared trail returning on reload would be the worst outcome.
 		expect(storage.getItem(historyKey(SCOPE))).toBeNull();
 		expect(store.persisted()).toBe(true);
 	});
@@ -371,8 +362,7 @@ describe("historyEntryFromRun", () => {
 		});
 	});
 
-	// The trail is read to answer "what did I run before this broke", so a run
-	// that never reached the lane must not sit in it looking like a success.
+	// The trail answers "what did I run before this broke", so a run that never reached the lane must not look like a success.
 	it("files a run that failed at the connector under its kind", () => {
 		const built = historyEntryFromRun({
 			id: "run-11",
@@ -403,10 +393,7 @@ describe("historyEntryFromRun", () => {
 		expect(built.errorCode).toBe("failed");
 	});
 
-	// Assignment is not enough: an entry `historyEntrySchema` cannot parse
-	// back is dropped row by row on reload (`parseHistory`), which loses the
-	// failed run altogether rather than merely mislabelling it. Every kind
-	// the connector can reject with has to make that round trip.
+	// An entry `historyEntrySchema` can't parse is dropped on reload (`parseHistory`), so every connector kind must round-trip.
 	it("keeps a run filed under any connector kind through a reload", () => {
 		const storage = fakeStorage();
 		const store = createHistoryStore({ storage, scope: SCOPE });
@@ -469,8 +456,7 @@ describe("the write marks a confirmed run leaves", () => {
 		expect(historyMeta(built)).toBe("update customers · 12 ms");
 	});
 
-	// The trail's question is "what did I change", and one document can
-	// change two things: a mark per statement, not just the first.
+	// One document can change two things, so each write statement gets a mark.
 	it("marks each write statement of a document", () => {
 		const built = historyEntryFromRun({
 			id: "run-21",
@@ -523,7 +509,6 @@ describe("the write marks a confirmed run leaves", () => {
 		expect(historyMeta(held)).toBe("update customers · 12 ms");
 	});
 
-	// Reads carry no writes field at all.
 	it("leaves a run that wrote nothing unmarked", () => {
 		const built = historyEntryFromRun({
 			id: "run-23",
@@ -555,10 +540,7 @@ describe("the write marks a confirmed run leaves", () => {
 	});
 });
 
-/**
- * What the lane sent on a cancelled run's rejection: the first write had
- * applied and a read after it had answered, before the second write died.
- */
+/** A cancelled run's partials: the first write applied and a read answered before the second write died. */
 const PARTIAL_DEATH: StatementResult[] = [
 	{
 		index: 0,
@@ -588,9 +570,7 @@ const PARTIAL_DEATH: StatementResult[] = [
 ];
 
 describe("the write marks a partial death leaves", () => {
-	// `result` is null on a failed run, so the marks would be lost with it:
-	// the rejection carries what had answered, and the trail reads it there
-	// — "what did I change" has an answer even when the run died halfway.
+	// `result` is null on a failed run, so the marks come from the partials the rejection carries.
 	it("marks the writes that had already applied", () => {
 		const built = historyEntryFromRun({
 			id: "run-24",
@@ -609,17 +589,14 @@ describe("the write marks a partial death leaves", () => {
 
 		expect(built.errorCode).toBe("cancelled");
 		expect(built.writes).toEqual([{ kind: "update", tables: ["customers"] }]);
-		// Only what had answered counts: two statements, the read's one row,
-		// and the wall clock — a failed run has no server total.
+		// Only what answered counts, and a failed run has no server total, so the wall clock is used.
 		expect(built.statements).toBe(2);
 		expect(built.rowCount).toBe(1);
 		expect(built.tookMs).toBe(25);
 		expect(historyMeta(built)).toBe("cancelled · update customers · 25 ms");
 	});
 
-	// The code stays first — what stopped the run reads before what it
-	// changed — and a death that applied no write reads as failures
-	// always have.
+	// The code stays first, and a death that applied no write reads like any failure.
 	it("keeps a code-only meta for a death that applied no write", () => {
 		const built = historyEntryFromRun({
 			id: "run-25",
