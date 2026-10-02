@@ -2,11 +2,10 @@ import * as z from "zod";
 
 import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
-	DOMAIN_LIST_LIMIT_MAX,
 	paymentIntentStatusSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentListQueryInput } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 /**
  * The payment-intents list keeps its whole state in the URL, so a shared link
@@ -14,15 +13,8 @@ import { cursorSearchFields } from "../../lib/cursor-pager";
  * `.catch(...)`, so a hand-edited URL degrades to the newest page; the paging
  * model is `lib/cursor-pager.ts`'s.
  */
-export const PAGE_SIZES = [25, 50, 100] as const;
-
 export const paymentIntentsSearchSchema = z.object({
-	limit: z.coerce
-		.number()
-		.int()
-		.min(1)
-		.max(DOMAIN_LIST_LIMIT_MAX)
-		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+	limit: pageSizeField,
 	...cursorSearchFields,
 	/** Lifecycle filter; an unknown value self-heals to no filter. */
 	status: paymentIntentStatusSchema.optional().catch(undefined),
