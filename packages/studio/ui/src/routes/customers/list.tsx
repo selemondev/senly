@@ -6,61 +6,133 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ChevronLeft,
-	ChevronRight,
-	RefreshCw,
-	Search,
-	UserPlus,
-	X,
-} from "lucide-react";
+import { RefreshCw, Search, UserPlus, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate, orDash, shortId } from "../../lib/domain-format";
+import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusCell } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { formatMoney, orDash } from "../../lib/domain-format";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
 
 import "../domain.css";
 import { useDomainClient } from "./client";
 import { DomainErrorPanel } from "./errors";
 import { customerName } from "./format";
-import { customerQueryFromSearch, PAGE_SIZES } from "./search";
+import { customerQueryFromSearch } from "./search";
 import type { CustomersSearch } from "./search";
 import { CustomerCreateDialog } from "./write";
 
 const route = getRouteApi("/customers/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
-
 const COUNT = new Intl.NumberFormat();
 
-/**
- * The customer object's own fields, nothing derived: the id is here because
- * it is the handle every API call and log line uses.
- */
-const HEADERS = ["Name", "Email", "Phone", "ID", "External ID", "Created"];
+const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
+	{
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 1,
+		className: "domain-rows__name",
+		title: (customer) => customerName(customer),
+		cell: (customer) => (
+			<Link
+				to="/customers/$id"
+				params={{ id: customer.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{customerName(customer)}
+			</Link>
+		),
+	},
+	{
+		id: "email",
+		header: "Email",
+		kind: "text",
+		priority: 1,
+		title: (customer) => customer.email ?? undefined,
+		cell: (customer) => (
+			<span className="domain-cell__clip">{orDash(customer.email)}</span>
+		),
+	},
+	{
+		id: "subscription",
+		header: "Subscription",
+		kind: "status",
+		priority: 2,
+		title: (customer) => customer.subscription?.productName ?? undefined,
+		cell: (customer) =>
+			customer.subscription === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				<StatusCell
+					note={
+						customer.subscription.productName === null ? null : (
+							<span className="domain-cell__clip domain-cell__clip--short">
+								{customer.subscription.productName}
+							</span>
+						)
+					}
+				>
+					<SubscriptionStatusBadge status={customer.subscription.status} />
+				</StatusCell>
+			),
+	},
+	{
+		id: "totalPaid",
+		header: "Total paid",
+		kind: "money",
+		priority: 2,
+		cell: (customer) =>
+			customer.totalPaid.amount === 0 ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				formatMoney(customer.totalPaid.amount, customer.totalPaid.currency)
+			),
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 3,
+		cell: (customer) => (
+			<span translate="no">{orDash(customer.phoneNumber)}</span>
+		),
+	},
+	{
+		id: "externalId",
+		header: "External ID",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		cell: (customer) => (
+			<span translate="no">{orDash(customer.externalId)}</span>
+		),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (customer) => <TimeCell iso={customer.createdAt} />,
+	},
+];
 
 export const CustomersListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -109,22 +181,20 @@ export const CustomersListPage = (): ReactElement => {
 			: { label: "Create customer", run: () => setCreating(true) },
 	});
 
-	const openCustomer = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/customers/$id",
-			params: { id },
-			state: { from: "list" },
-		});
-	};
+	const filters: ListFilter[] =
+		committed === "" ? [] : [{ kind: "term", label: "search", value: committed }];
+	const filtered = emptyFilterCopy("customers", filters);
+	const clearFilters = box.clear;
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Customers</h1>
-				{total === undefined ? null : (
-					<Badge variant="secondary">{COUNT.format(total)}</Badge>
-				)}
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Customers</h1>
+					{total === undefined ? null : (
+						<Badge variant="secondary">{COUNT.format(total)}</Badge>
+					)}
+				</div>
 
 				<div className="domain-list__tools">
 					<InputGroup className="domain-search">
@@ -171,6 +241,9 @@ export const CustomersListPage = (): ReactElement => {
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
@@ -197,203 +270,50 @@ export const CustomersListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{committed === "" ? null : (
-						<Button variant="outline" size="sm" onClick={box.clear}>
-							Clear search
+					{filtered === null ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
 						</Button>
 					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										// The skeleton wears the finished row's layout, so the
-										// table does not resize under the reader when the read
-										// lands.
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--name" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--email" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--phone" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--id" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--external" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--date" />
-											</TableCell>
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{committed === ""
-														? "No customers yet"
-														: `No customers match ${committed}`}
-												</p>
-												<p className="domain-empty__body">
-													{committed === ""
-														? "Customers appear here as soon as your app creates them."
-														: "No name, email or phone number here contains that."}
-												</p>
-												{committed === "" ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={box.clear}
-													>
-														Clear search
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((customer) => (
-										<TableRow
-											key={customer.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the person for the pointer; the
-											// name is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openCustomer(customer.id);
-											}}
-										>
-											<TableCell
-												className="domain-rows__name"
-												title={customerName(customer)}
-											>
-												<Link
-													to="/customers/$id"
-													params={{ id: customer.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-												>
-													{customerName(customer)}
-												</Link>
-											</TableCell>
-											<TableCell
-												className="domain-rows__email"
-												title={customer.email ?? undefined}
-											>
-												{orDash(customer.email)}
-											</TableCell>
-											<TableCell className="domain-rows__phone">
-												{orDash(customer.phoneNumber)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={customer.id}
-												translate="no"
-											>
-												{shortId(customer.id)}
-											</TableCell>
-											<TableCell className="domain-rows__external">
-												{orDash(customer.externalId)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={customer.createdAt}
-											>
-												{formatDate(customer.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{showingLabel(pager, committed === "" ? total : undefined)}
-						</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									// A different page size re-cuts the pages.
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Customers per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Customers"
+						columns={CUSTOMER_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No customers yet"
+									body="Customers appear here as soon as your app creates them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Customers"
+						total={committed === "" ? total : undefined}
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 			<CustomerCreateDialog open={creating} onOpenChange={setCreating} />
