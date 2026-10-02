@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { deliveryAttemptsSummary } from "../src/routes/events/format";
 import {
 	eventQueryFromSearch,
 	eventsSearchSchema,
 	initialEventsSearch,
 	objectRoute,
 } from "../src/routes/events/search";
-import { deliveryAttemptsSummary } from "../src/routes/events/format";
 
 const CURSOR = "evt_40090000-0000-4000-8000-000000895440";
 const INTENT = "pi_40010000-000d-4000-8000-0000000f424d";

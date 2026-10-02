@@ -143,7 +143,10 @@ const PALETTE_ACTIONS: Record<
 	},
 };
 
-const periodLabel = (start: string | null, end: string | null): string | null =>
+const periodLabel = (
+	start: string | null,
+	end: string | null,
+): string | null =>
 	start === null && end === null
 		? null
 		: `${formatDate(start)}–${formatDate(end)}`;

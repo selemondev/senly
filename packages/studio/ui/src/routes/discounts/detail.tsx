@@ -15,6 +15,13 @@ import type {
 	DiscountSummary,
 	DiscountTargets,
 } from "../../../../src/lanes/domain/contract";
+import { DetailActions } from "../../components/detail-actions";
+import {
+	Field,
+	FieldGrid,
+	FieldGroup,
+	timeValue,
+} from "../../components/detail-fields";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -25,13 +32,6 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { DetailActions } from "../../components/detail-actions";
-import {
-	Field,
-	FieldGrid,
-	FieldGroup,
-	timeValue,
-} from "../../components/detail-fields";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
@@ -348,7 +348,11 @@ export const DiscountDetailPage = (): ReactElement => {
 								label: "Edit",
 								name: "Edit discount",
 								icon: (
-									<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
 								),
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
@@ -393,7 +397,9 @@ export const DiscountDetailPage = (): ReactElement => {
 					<Field label="Value" value={discountValueLabel(discount)} />
 					<Field
 						label="Type"
-						value={discount.type === "PERCENTAGE" ? "Percentage" : "Fixed amount"}
+						value={
+							discount.type === "PERCENTAGE" ? "Percentage" : "Fixed amount"
+						}
 					/>
 					<Field label="Duration" value={durationLabel(discount)} />
 					<Field
@@ -417,7 +423,9 @@ export const DiscountDetailPage = (): ReactElement => {
 					<Field
 						label="Expires"
 						value={
-							discount.expiresAt === null ? "Never" : timeValue(discount.expiresAt)
+							discount.expiresAt === null
+								? "Never"
+								: timeValue(discount.expiresAt)
 						}
 					/>
 					<Field
