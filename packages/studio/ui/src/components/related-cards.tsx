@@ -16,10 +16,13 @@ import { DETAIL_RELATED_LIMIT } from "../../../src/lanes/domain/contract";
 import type {
 	EventSummary,
 	PaymentIntentSummary,
+	TransactionSummary,
 } from "../../../src/lanes/domain/contract";
 import { relatedCapNote, relatedCountLabel } from "../lib/detail-copy";
 import { formatMoney, shortId, statusTone } from "../lib/domain-format";
+import { TRANSACTION_STATUS_LABELS } from "../lib/domain-labels";
 import { paymentIntentStatusLabel } from "../routes/payment-intents/format";
+import { signedAmount } from "../routes/transactions/list";
 import { DeliveryStatusBadge } from "./delivery-columns";
 import type { DomainColumn } from "./domain-columns";
 import { cellClassName, headerClassName } from "./domain-columns";
@@ -288,6 +291,80 @@ export const PaymentIntentsCard = ({
 		limit={limit}
 		viewAll={viewAll}
 		empty={empty ?? `No payment intents for this ${record} yet.`}
+	/>
+);
+
+/** What every transaction row needs; the customer detail's rows fit too. */
+export type RelatedTransaction = Pick<
+	TransactionSummary,
+	"id" | "type" | "status" | "amount" | "currency" | "createdAt"
+>;
+
+const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<RelatedTransaction>> = [
+	{
+		id: "id",
+		header: "Transaction",
+		kind: "id",
+		priority: 1,
+		cell: (txn) => (
+			<Link
+				to="/transactions/$id"
+				params={{ id: txn.id }}
+				className="domain-row-link"
+				title={txn.id}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(txn.id)}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (txn) => (
+			<StatusBadge tone={statusTone(txn.status)}>
+				{TRANSACTION_STATUS_LABELS[txn.status]}
+			</StatusBadge>
+		),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (txn) => signedAmount(txn),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (txn) => <TimeCell iso={txn.createdAt} />,
+	},
+];
+
+/** A detail page's transactions; `record` names the page's record in the empty state. */
+export const TransactionsCard = ({
+	transactions,
+	record,
+	limit = DETAIL_RELATED_LIMIT,
+	viewAll,
+}: {
+	transactions: ReadonlyArray<RelatedTransaction>;
+	record: string;
+	limit?: number | undefined;
+	viewAll?: ReactElement | undefined;
+}): ReactElement => (
+	<RelatedCard
+		title="Transactions"
+		columns={TRANSACTION_COLUMNS}
+		rows={transactions}
+		limit={limit}
+		viewAll={viewAll}
+		empty={`No transactions for this ${record} yet.`}
 	/>
 );
 

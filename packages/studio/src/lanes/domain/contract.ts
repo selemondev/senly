@@ -2058,15 +2058,18 @@ export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
 
 /**
  * What a subscription bills each period. `productName`, `unitAmount` and
- * `quantity` are the first item's (`itemsInOrder`); `amount` sums unit
- * amount × quantity over every item whose price shares the first item's
- * currency and cadence, null when any of those prices is tiered;
- * `itemCount` counts the items `amount` sums. `unitAmount` is null for a
- * tiered price; the interval pair for a price that does not recur.
+ * `quantity` are the anchor item's: the first licensed item in
+ * `itemsInOrder`, or the first item when every one is metered. `amount` sums
+ * unit amount × quantity over every licensed item whose price shares the
+ * anchor's currency and cadence; `itemCount` counts the items it sums.
+ * `amount` is null when one of those prices is tiered, and when there is no
+ * licensed item at all, which `usageOnly` marks: usage is invoiced on its
+ * own, so the plan has no fixed amount. `unitAmount` is null for a tiered
+ * price; the interval pair for a price that does not recur.
  *
  * The hosted UI also reads connector releases that predate `quantity`,
- * `amount` and `itemCount`; their plan parses as it read then, the first
- * item's unit amount at quantity 1.
+ * `amount`, `itemCount` and `usageOnly`; their plan parses as it read then,
+ * the first item's unit amount at quantity 1.
  */
 export const subscriptionPlanSchema = z
 	.object({
@@ -2075,6 +2078,7 @@ export const subscriptionPlanSchema = z
 		quantity: z.number().int().default(1),
 		amount: z.number().int().nullable().optional(),
 		itemCount: z.number().int().default(1),
+		usageOnly: z.boolean().default(false),
 		currency: z.string(),
 		interval: z.string().nullable(),
 		intervalCount: z.number().int().nullable(),

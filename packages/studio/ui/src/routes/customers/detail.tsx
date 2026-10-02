@@ -9,7 +9,6 @@ import { CUSTOMER_DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/cont
 import type {
 	CustomerInvoice,
 	CustomerSubscription,
-	CustomerTransaction,
 	InvoiceCollectionMethod,
 } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
@@ -29,12 +28,11 @@ import {
 	PaymentIntentsCard,
 	RelatedCard,
 	TimelineCard,
+	TransactionsCard,
 } from "../../components/related-cards";
-import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
-import { TRANSACTION_STATUS_LABELS } from "../../lib/domain-labels";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -49,7 +47,6 @@ import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { periodEnd } from "../subscriptions/format";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
-import { signedAmount } from "../transactions/list";
 import { initialTransactionsSearch } from "../transactions/search";
 import { useDomainClient } from "./client";
 
@@ -190,52 +187,6 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
-
-const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerTransaction>> = [
-	{
-		id: "id",
-		header: "Transaction",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/transactions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => (
-			<StatusBadge tone={statusTone(row.status)}>
-				{TRANSACTION_STATUS_LABELS[row.status]}
-			</StatusBadge>
-		),
-	},
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (row) => signedAmount(row),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 2,
 		cell: (row) => <TimeCell iso={row.createdAt} />,
 	},
 ];
@@ -469,11 +420,9 @@ export const CustomerDetailPage = (): ReactElement => {
 					</Link>
 				}
 			/>
-			<RelatedCard
-				title="Transactions"
-				columns={TRANSACTION_COLUMNS}
-				rows={transactions}
-				empty="No transactions for this customer yet."
+			<TransactionsCard
+				transactions={transactions}
+				record="customer"
 				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
 				viewAll={
 					<Link

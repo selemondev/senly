@@ -89,6 +89,7 @@ describe("toSubscriptionSummary", () => {
 			quantity: 1,
 			amount: 7_500,
 			itemCount: 3,
+			usageOnly: false,
 			currency: "KES",
 			interval: "MONTH",
 			intervalCount: 1,
@@ -174,11 +175,70 @@ describe("planOf", () => {
 			],
 			names,
 		);
-		expect(plan).toMatchObject({ amount: 300_000, itemCount: 1 });
+		expect(plan).toMatchObject({
+			amount: 300_000,
+			itemCount: 1,
+			usageOnly: false,
+		});
+	});
+
+	it("anchors the plan on the first licensed item when a metered one comes first", () => {
+		const plan = planOf(
+			[
+				priced(
+					"si_m",
+					{ unit_amount: 50, type: "METERED", product_id: "prod_usage" },
+					1,
+				),
+				priced("si_a", { unit_amount: 1_000 }, 1, CREATED + 60),
+				priced(
+					"si_b",
+					{ unit_amount: 500, product_id: "prod_seats" },
+					2,
+					CREATED + 120,
+				),
+			],
+			new Map([
+				["prod_usage", "API calls"],
+				["prod_growth", "Growth"],
+				["prod_seats", "Seats"],
+			]),
+		);
+		expect(plan).toMatchObject({
+			productName: "Growth",
+			unitAmount: 1_000,
+			quantity: 1,
+			amount: 2_000,
+			itemCount: 2,
+			usageOnly: false,
+		});
+	});
+
+	it("marks a plan of only metered items as usage only, not tiered", () => {
 		expect(
-			planOf([priced("si_m", { unit_amount: 50, type: "METERED" }, 1)], names)
-				?.amount,
-		).toBeNull();
+			planOf(
+				[
+					priced("si_m", { unit_amount: 50, type: "METERED" }, 1),
+					priced("si_n", { unit_amount: 20, type: "METERED" }, 1, CREATED + 60),
+				],
+				names,
+			),
+		).toMatchObject({
+			productName: "Growth",
+			unitAmount: 50,
+			amount: null,
+			itemCount: 0,
+			usageOnly: true,
+		});
+		expect(
+			planOf(
+				[
+					priced("si_a", { unit_amount: 150_000 }, 1),
+					priced("si_b", { unit_amount: null }, 4, CREATED + 60),
+				],
+				names,
+			)?.usageOnly,
+		).toBe(false);
 	});
 });
 
