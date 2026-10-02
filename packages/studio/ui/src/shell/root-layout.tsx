@@ -160,6 +160,9 @@ const NavRow = ({
 	const Icon = item.icon;
 	const to = item.to;
 	const disabled = to === undefined && externalHref === undefined;
+	// The Link's own match misses a nav item's `alsoOwns` paths, so the row's
+	// current-page state comes from the same check as its active styling.
+	const active = isNavActive(pathname, to);
 
 	// A row that cannot be opened must not move under the pointer: motion is
 	// the strongest "this responds to you" signal in the rail.
@@ -183,7 +186,8 @@ const NavRow = ({
 	return (
 		<SidebarMenuItem>
 			<SidebarMenuButton
-				isActive={isNavActive(pathname, to)}
+				isActive={active}
+				aria-current={active ? "page" : undefined}
 				render={link}
 				disabled={disabled}
 				title={
