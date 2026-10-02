@@ -86,10 +86,32 @@ const isEmptyJson = (value: unknown): boolean => {
 	return typeof value === "object" && Object.keys(value).length === 0;
 };
 
+/** JSON text with the whitespace between tokens removed; spaces inside strings stay. */
+const minifyJson = (text: string): string => {
+	let out = "";
+	let inString = false;
+	let escaped = false;
+	for (const char of text) {
+		if (inString) {
+			out += char;
+			if (escaped) escaped = false;
+			else if (char === "\\") escaped = true;
+			else if (char === '"') inString = false;
+		} else if (char === '"') {
+			inString = true;
+			out += char;
+		} else if (!/\s/.test(char)) {
+			out += char;
+		}
+	}
+	return out;
+};
+
 /**
  * A JSON block's text, or null when there is nothing to show. A string that
- * parses as an object or array is pretty-printed; any other string (a
- * plain-text response body) is shown as it was sent.
+ * parses as an object or array is pretty-printed only when that reproduces
+ * it exactly, because a response body must read as the bytes the endpoint
+ * sent and re-serialising rounds big integers and drops repeated keys.
  */
 export const jsonText = (value: unknown): string | null => {
 	if (typeof value === "string") {
@@ -97,8 +119,12 @@ export const jsonText = (value: unknown): string | null => {
 		if (trimmed === "") return null;
 		try {
 			const parsed: unknown = JSON.parse(trimmed);
-			if (typeof parsed === "object" && parsed !== null)
-				return isEmptyJson(parsed) ? null : JSON.stringify(parsed, null, 2);
+			if (typeof parsed === "object" && parsed !== null) {
+				if (isEmptyJson(parsed)) return trimmed;
+				return JSON.stringify(parsed) === minifyJson(trimmed)
+					? JSON.stringify(parsed, null, 2)
+					: value;
+			}
 		} catch {
 			// Not JSON: shown verbatim below.
 		}

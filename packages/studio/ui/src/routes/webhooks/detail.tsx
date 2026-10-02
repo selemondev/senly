@@ -89,7 +89,12 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const setDeliveriesSearch = (
 		patch: Partial<EndpointDeliveriesSearch>,
 	): void => {
-		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+		// state: true keeps the list-origin marker the back link needs.
+		void navigate({
+			search: (prev) => ({ ...prev, ...patch }),
+			replace: true,
+			state: true,
+		});
 	};
 
 	const rows = deliveries.data?.data ?? [];
@@ -181,6 +186,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			) : (
 				<RelatedCard
 					title="Deliveries"
+					busy={deliveries.isFetching}
 					columns={DELIVERY_COLUMNS}
 					rows={rows}
 					empty="No deliveries to this endpoint yet."
