@@ -8,7 +8,7 @@ import { Button } from "@senly/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@senly/ui/popover";
 import { Check, Copy } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
 
 import type { CellValue } from "../../../src/lanes/database/contract";
@@ -51,6 +51,8 @@ const StructuredCell = ({
 	blockClass: string;
 }): ReactElement => {
 	const [copied, setCopied] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const popupRef = useRef<HTMLDivElement>(null);
 	const compact = JSON.stringify(value);
 	const pretty = JSON.stringify(value, null, 2);
 	const preview =
@@ -64,15 +66,39 @@ const StructuredCell = ({
 				if (!open) setCopied(false);
 			}}
 		>
+			{/* In the grid the cell is not a tab stop: the grid owns focus and
+			    Space opens this from the active cell. A detail view has no grid,
+			    so there the trigger stays reachable by Tab. */}
 			<PopoverTrigger
+				ref={triggerRef}
 				className={`senly-cell senly-cell--json${blockClass}`}
 				title={compact}
-				tabIndex={-1}
+				tabIndex={blockClass === "" ? -1 : undefined}
 				data-cell-popover=""
 			>
 				{preview}
 			</PopoverTrigger>
-			<PopoverContent className="senly-cell-popover" align="start">
+			<PopoverContent
+				ref={popupRef}
+				className="senly-cell-popover"
+				align="start"
+				// Back to the grid, not the trigger: the grid answers the arrow
+				// keys only when it holds focus itself. A function here replaces
+				// Base UI's own check, so it repeats it: focus the reader already
+				// moved elsewhere (a click on the search box, a Tab out) stays put.
+				finalFocus={() => {
+					const focused = document.activeElement;
+					const unmoved =
+						focused === null ||
+						focused === document.body ||
+						focused === triggerRef.current ||
+						popupRef.current?.contains(focused) === true;
+					if (!unmoved) return false;
+					return (
+						triggerRef.current?.closest<HTMLElement>('[role="grid"]') ?? true
+					);
+				}}
+			>
 				<div className="senly-cell-popover__bar">
 					<span className="senly-cell-popover__kind">
 						{Array.isArray(value) ? `array · ${value.length}` : "object"}
