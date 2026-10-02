@@ -31,11 +31,7 @@ import { TimeCell } from "./time-cell";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/**
- * While the table is wider than its card, its scroll container is a named,
- * focusable region. `rows` and `columns` re-check it when a kept-mounted table
- * gets new content (a detail-to-detail navigation), which no resize may signal.
- */
+/** Makes the scroll container a named, focusable region while the table overflows; `rows` and `columns` re-check it because new content need not trigger a resize. */
 const useScrollRegion = (
 	tableRef: RefObject<HTMLTableElement | null>,
 	label: string,
@@ -266,11 +262,7 @@ const PAYMENT_INTENT_COLUMNS: ReadonlyArray<
 	},
 ];
 
-/**
- * A detail page's payment intents. `record` names the page's record in the
- * empty state; `empty` replaces that sentence where "yet" would promise a
- * payment that cannot come.
- */
+/** `record` names the page's record in the empty state; `empty` replaces that sentence where "yet" would promise a payment that cannot come. */
 export const PaymentIntentsCard = ({
 	intents,
 	record,

@@ -30,7 +30,7 @@ import { useDomainClient } from "../customers/client";
 
 type DialogProps = {
 	subscription: SubscriptionFull;
-	/** Where focus lands once the status moved: the button that opened it is gone. */
+	/** Focus target once the status changes, since the opening button is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -38,12 +38,7 @@ type DialogProps = {
 
 type Pending = { isPending: boolean };
 
-/**
- * The shell every status action shares: a confirm that says what happens,
- * the dialog's own choices, and one button naming the consequence. Focus
- * returns to the trigger on a plain close, and to `landing` once the write
- * landed or found the subscription moved on, because the trigger is gone.
- */
+/** Focus returns to `landing` after a write lands or finds the subscription moved, since the trigger is gone. */
 const ActionDialog = ({
 	landing,
 	moved,
@@ -81,8 +76,7 @@ const ActionDialog = ({
 				</AlertDialogHeader>
 				{children}
 				<AlertDialogFooter>
-					{/* "Close", not "Cancel": beside "Cancel subscription" the usual
-					    label reads as the action itself. */}
+					{/* "Close", not "Cancel": beside "Cancel subscription", "Cancel" reads as the action. */}
 					<AlertDialogClose
 						ref={closeRef}
 						render={<Button variant="outline" size="sm" />}
@@ -93,8 +87,7 @@ const ActionDialog = ({
 						variant={destructive ? "destructive" : "default"}
 						size="sm"
 						disabled={mutation.isPending}
-						// Focus stays on the button while the write runs, and after a
-						// refusal that keeps the dialog open.
+						// Keeps focus on the button while the write runs and after a refusal.
 						focusableWhenDisabled
 						aria-busy={mutation.isPending}
 						onClick={onConfirm}
@@ -114,13 +107,7 @@ const ActionDialog = ({
 	);
 };
 
-/**
- * Whether focus should land on the page heading when the dialog closes, and
- * the callbacks that set it: after a write that landed, and after one that
- * found the subscription moved on (the page reloads into its new actions).
- * Any other failure leaves the dialog open with its choices; the shared
- * toast explains it.
- */
+/** Any failure other than a stale write leaves the dialog open; the shared toast explains it. */
 const useLanding = (open: boolean, onOpenChange: (open: boolean) => void) => {
 	const moved = useRef(false);
 	useEffect(() => {
@@ -140,7 +127,6 @@ const useLanding = (open: boolean, onOpenChange: (open: boolean) => void) => {
 	};
 };
 
-/** A checkbox and its label as one hit area. */
 const Check = ({
 	checked,
 	disabled,
@@ -169,11 +155,7 @@ type CancelWhen = "period_end" | "now";
 const isCancelWhen = (value: unknown): value is CancelWhen =>
 	value === "period_end" || value === "now";
 
-/**
- * Cancel. `immediateOnly` is Cancel now, for the statuses a period-end
- * cancel would never end. The credit is unticked on every open: it writes
- * a line onto the customer's latest unpaid invoice.
- */
+/** The credit starts unticked on every open because it writes a line onto the latest unpaid invoice. */
 export const SubscriptionCancelDialog = ({
 	subscription,
 	immediateOnly,
@@ -281,7 +263,6 @@ export const SubscriptionCancelDialog = ({
 	);
 };
 
-/** Keep: clears a scheduled cancel. */
 export const SubscriptionKeepDialog = ({
 	subscription,
 	landing,
@@ -344,7 +325,7 @@ const PAUSE_OPTIONS: {
 const isPauseInvoices = (value: unknown): value is PauseInvoices =>
 	PAUSE_OPTIONS.some((option) => option.value === value);
 
-/** Pause. No resume date: nothing in the SDK acts on one. */
+/** No resume date: nothing in the SDK acts on one. */
 export const SubscriptionPauseDialog = ({
 	subscription,
 	landing,
@@ -428,7 +409,7 @@ export const SubscriptionPauseDialog = ({
 	);
 };
 
-/** Resume. Never invoices straight away: that could charge the customer. */
+/** Never invoices straight away, because that could charge the customer. */
 export const SubscriptionResumeDialog = ({
 	subscription,
 	landing,

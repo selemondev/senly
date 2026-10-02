@@ -82,7 +82,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Timeline", rows: 3 },
 ];
 
-/** The status the SDK stores; the badge always carries the word. */
 export const SubscriptionStatusBadge = ({
 	status,
 }: {
@@ -108,10 +107,7 @@ const MENU_ACTIONS: Partial<Record<SubscriptionAction, string>> = {
 	cancel_now: "Cancel now…",
 };
 
-/**
- * Every action changes what the customer is billed, so each is palette-only
- * and opens the same confirmation its button does.
- */
+/** Every action changes billing, so the palette opens the same confirmation as its button. */
 const PALETTE_ACTIONS: Record<
 	SubscriptionAction,
 	Pick<StudioAction, "id" | "label" | "keywords">
@@ -315,8 +311,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		open: boolean;
 		action: SubscriptionAction;
 	}>({ open: false, action: "cancel" });
-	// A status change unmounts the button that made it; focus lands here
-	// rather than falling to the document.
+	// A status change unmounts the button that made it, so focus lands on the heading.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
@@ -421,9 +416,8 @@ export const SubscriptionDetailPage = (): ReactElement => {
 				}
 			/>
 
-			{/* `resumesAt` is left out on purpose: nothing resumes a subscription
-			    on that date. `canceledAt` is when the cancel was asked for, which
-			    for a scheduled cancel is not when the subscription ends. */}
+			{/* `resumesAt` is omitted: nothing resumes a subscription on that date.
+			    `canceledAt` is when the cancel was requested, not when it ends. */}
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
 				<FieldGrid>

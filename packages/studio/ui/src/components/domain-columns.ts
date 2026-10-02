@@ -45,7 +45,6 @@ const KIND_CLASS: Record<ColumnKind, string | undefined> = {
 	datetime: "domain-cell--time",
 };
 
-/** The `td` class for a column: its kind's role, then its own. */
 export const cellClassName = (column: {
 	kind: ColumnKind;
 	className?: string | undefined;
@@ -56,9 +55,6 @@ export const cellClassName = (column: {
 	return classes.length === 0 ? undefined : classes.join(" ");
 };
 
-/**
- * The `th` class for a column: alignment only. A header is a label, so it
- * takes neither the mono face nor the muted time colour of its cells.
- */
+/** A header is a label, so it takes the alignment class only, never its cells' mono face or muted colour. */
 export const headerClassName = (kind: ColumnKind): string | undefined =>
 	columnAlign(kind) === "end" ? "domain-cell--amount" : undefined;

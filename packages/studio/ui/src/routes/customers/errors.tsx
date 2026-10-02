@@ -22,13 +22,7 @@ import { initialCustomersSearch } from "./search";
 
 const LINK_CLASS = buttonVariants({ variant: "outline", size: "sm" });
 
-/**
- * A record that does not exist will not exist on a second read either, so a
- * not-found answer offers the list the record would live in instead of a
- * retry. `null` for every other code: those can pass on their own, and keep
- * "Try again". A concrete `to` per branch because TanStack derives each
- * route's search shape from the literal.
- */
+// A missing record will not appear on retry, so not-found offers its list; a literal `to` per branch keeps TanStack's search types.
 const backToList = (code: DomainErrorCode | null): ReactNode => {
 	switch (code) {
 		case "unknown_customer":
@@ -145,7 +139,6 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 	}
 };
 
-/** The lane's "that record does not exist" family: `unknown_customer`, … */
 export const isRecordNotFound = (error: Error): boolean =>
 	error instanceof DomainLaneError && error.code.startsWith("unknown_");
 
@@ -158,9 +151,7 @@ export const DomainErrorPanel = ({
 }: {
 	error: Error;
 	onRetry?: () => void;
-	/** 1 on a detail page, where the panel is the whole view. */
 	headingLevel?: 1 | 2;
-	/** False where the page already has a back link to the same list. */
 	showBack?: boolean;
 	children?: ReactNode;
 }): ReactElement => {
@@ -168,7 +159,6 @@ export const DomainErrorPanel = ({
 	const code = error instanceof DomainLaneError ? error.code : null;
 	const listLink = backToList(code);
 	const back = showBack ? listLink : null;
-	// A record that does not exist will not exist on a retry either.
 	const retry = listLink === null ? onRetry : undefined;
 	const Heading = headingLevel === 1 ? "h1" : "h2";
 
@@ -199,9 +189,6 @@ export const DomainErrorPanel = ({
 				{retry === undefined &&
 				back === null &&
 				children === undefined ? null : (
-					// One row for every way out of this screen: a retry (or, for a
-					// record that does not exist, its list) and whatever the page
-					// adds (clearing a search that found nothing to read).
 					<div className="domain-error__actions">
 						{back}
 						{retry === undefined ? null : (
