@@ -8,7 +8,11 @@ import {
 	DOMAIN_ERROR_STATUS,
 	toSubscriptionDomainError,
 } from "../src/lanes/domain/errors";
-import { toSubscriptionSummary } from "../src/lanes/domain/read";
+import {
+	customerMatchesTerm,
+	planOf,
+	toSubscriptionSummary,
+} from "../src/lanes/domain/read";
 import type {
 	SdkPrice,
 	SdkSubscription,
@@ -82,6 +86,10 @@ describe("toSubscriptionSummary", () => {
 		expect(summary.plan).toEqual({
 			productName: "Growth",
 			unitAmount: 2_500,
+			quantity: 1,
+			amount: 7_500,
+			itemCount: 3,
+			usageOnly: false,
 			currency: "KES",
 			interval: "MONTH",
 			intervalCount: 1,
@@ -100,6 +108,157 @@ describe("toSubscriptionSummary", () => {
 		expect(toSubscriptionSummary(subscription, null, new Map()).plan).toBe(
 			null,
 		);
+	});
+});
+
+const priced = (
+	id: string,
+	overrides: Partial<SdkPrice>,
+	quantity: number,
+	createdAt = CREATED,
+): SdkSubscriptionItem => ({
+	id,
+	price: { ...price(`price_${id}`, "prod_growth"), ...overrides },
+	quantity,
+	created_at: createdAt,
+});
+
+describe("planOf", () => {
+	const names = new Map([["prod_growth", "Growth"]]);
+
+	it("charges quantity × unit amount for one item", () => {
+		expect(
+			planOf([priced("si_a", { unit_amount: 1_200_000 }, 3)], names),
+		).toMatchObject({
+			amount: 3_600_000,
+			quantity: 3,
+			unitAmount: 1_200_000,
+			itemCount: 1,
+		});
+	});
+
+	it("sums every item billed in the first item's currency and cadence", () => {
+		const plan = planOf(
+			[
+				priced("si_a", { unit_amount: 150_000 }, 1),
+				priced("si_b", { unit_amount: 50_000 }, 2, CREATED + 60),
+				priced(
+					"si_c",
+					{ unit_amount: 999_900, billing_interval: "YEAR" },
+					1,
+					CREATED + 120,
+				),
+			],
+			names,
+		);
+		expect(plan).toMatchObject({
+			amount: 250_000,
+			itemCount: 2,
+			interval: "MONTH",
+		});
+	});
+
+	it("has no amount when a summed price is tiered, and no plan without items", () => {
+		const items = [
+			priced("si_a", { unit_amount: 150_000 }, 1),
+			priced("si_b", { unit_amount: null }, 4, CREATED + 60),
+		];
+		expect(planOf(items, names)?.amount).toBeNull();
+		expect(planOf([], names)).toBeNull();
+	});
+
+	it("leaves metered items out of the total, as renewal does", () => {
+		const plan = planOf(
+			[
+				priced("si_a", { unit_amount: 150_000 }, 2),
+				priced("si_b", { unit_amount: 50, type: "METERED" }, 1, CREATED + 60),
+			],
+			names,
+		);
+		expect(plan).toMatchObject({
+			amount: 300_000,
+			itemCount: 1,
+			usageOnly: false,
+		});
+	});
+
+	it("anchors the plan on the first licensed item when a metered one comes first", () => {
+		const plan = planOf(
+			[
+				priced(
+					"si_m",
+					{ unit_amount: 50, type: "METERED", product_id: "prod_usage" },
+					1,
+				),
+				priced("si_a", { unit_amount: 1_000 }, 1, CREATED + 60),
+				priced(
+					"si_b",
+					{ unit_amount: 500, product_id: "prod_seats" },
+					2,
+					CREATED + 120,
+				),
+			],
+			new Map([
+				["prod_usage", "API calls"],
+				["prod_growth", "Growth"],
+				["prod_seats", "Seats"],
+			]),
+		);
+		expect(plan).toMatchObject({
+			productName: "Growth",
+			unitAmount: 1_000,
+			quantity: 1,
+			amount: 2_000,
+			itemCount: 2,
+			usageOnly: false,
+		});
+	});
+
+	it("marks a plan of only metered items as usage only, not tiered", () => {
+		expect(
+			planOf(
+				[
+					priced("si_m", { unit_amount: 50, type: "METERED" }, 1),
+					priced("si_n", { unit_amount: 20, type: "METERED" }, 1, CREATED + 60),
+				],
+				names,
+			),
+		).toMatchObject({
+			productName: "Growth",
+			unitAmount: 50,
+			amount: null,
+			itemCount: 0,
+			usageOnly: true,
+		});
+		expect(
+			planOf(
+				[
+					priced("si_a", { unit_amount: 150_000 }, 1),
+					priced("si_b", { unit_amount: null }, 4, CREATED + 60),
+				],
+				names,
+			)?.usageOnly,
+		).toBe(false);
+	});
+});
+
+describe("customerMatchesTerm", () => {
+	const grace = {
+		email: "grace.chebet@acme.test",
+		phone_number: "+254700000001",
+		first_name: "Grace",
+		last_name: "Chebet",
+	};
+
+	it("finds a person by their full name across two columns, and needs every word", () => {
+		expect(customerMatchesTerm(grace, "Grace Chebet")).toBe(true);
+		expect(customerMatchesTerm(grace, "  grace   chebet ")).toBe(true);
+		expect(customerMatchesTerm(grace, "Grace Wanjiru")).toBe(false);
+	});
+
+	it("matches one word in any column, and a phone with or without +", () => {
+		for (const term of ["chebet", "acme.test", "254700000001", "+254700000001"])
+			expect(customerMatchesTerm(grace, term)).toBe(true);
 	});
 });
 

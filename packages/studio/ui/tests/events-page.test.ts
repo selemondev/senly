@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { deliveryAttemptsSummary } from "../src/routes/events/format";
 import {
 	eventQueryFromSearch,
 	eventsSearchSchema,
@@ -99,5 +100,35 @@ describe("objectRoute", () => {
 		).toBeNull();
 		expect(objectRoute("customer", "not-a-uuid")).toBeNull();
 		expect(objectRoute(null, null)).toBeNull();
+	});
+});
+
+describe("deliveryAttemptsSummary", () => {
+	it("counts attempts, not delivery rows", () => {
+		expect(
+			deliveryAttemptsSummary({
+				deliveryCount: 5,
+				successfulDeliveries: 0,
+				failedDeliveries: 5,
+			}),
+		).toBe("5 attempts · 0 succeeded · 5 failed");
+	});
+	it("says one attempt in the singular", () => {
+		expect(
+			deliveryAttemptsSummary({
+				deliveryCount: 1,
+				successfulDeliveries: 1,
+				failedDeliveries: 0,
+			}),
+		).toBe("1 attempt · 1 succeeded · 0 failed");
+	});
+	it("has nothing to say before the first attempt", () => {
+		expect(
+			deliveryAttemptsSummary({
+				deliveryCount: 0,
+				successfulDeliveries: 0,
+				failedDeliveries: 0,
+			}),
+		).toBeNull();
 	});
 });

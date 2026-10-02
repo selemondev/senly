@@ -363,6 +363,10 @@ describe.skipIf(skip !== null)(
 					{
 						productName: "Legacy",
 						unitAmount: 1_000,
+						quantity: 1,
+						amount: 1_000,
+						itemCount: 1,
+						usageOnly: false,
 						currency: "KES",
 						interval: "MONTH",
 						intervalCount: 1,
@@ -374,6 +378,10 @@ describe.skipIf(skip !== null)(
 					{
 						productName: "Growth",
 						unitAmount: 2_500,
+						quantity: 1,
+						amount: 2_500,
+						itemCount: 1,
+						usageOnly: false,
 						currency: "KES",
 						interval: "MONTH",
 						intervalCount: 1,

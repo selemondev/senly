@@ -378,7 +378,7 @@ const TierEditor = ({
 );
 
 /**
- * The price form, shared by Add price, Duplicate and the product create's
+ * The price form, shared by Create price, Duplicate and the product create's
  * first price. Only the boxes {@link visibleFields} names are shown; the rest
  * keep what was typed and are never sent. The product create passes
  * `lifecycle` and `metadata` false: its first price is always active and the
@@ -765,7 +765,7 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
 };
 
 /**
- * Add price and Duplicate (`prefill` comes from `duplicatePriceForm`). The
+ * Create price and Duplicate (`prefill` comes from `duplicatePriceForm`). The
  * lane's refusal shows in the sheet in its own words
  * ({@link priceCreateFailure}); any other failure is the toast's. A partial
  * create is a success, so the sheet closes and the page shows a
@@ -871,7 +871,7 @@ export const PriceCreateSheet = ({
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>
-						{prefill === undefined ? "New price" : "Duplicate price"}
+						{prefill === undefined ? "Create price" : "Duplicate price"}
 					</SheetTitle>
 					<SheetDescription>
 						{prefill === undefined

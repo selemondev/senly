@@ -1,34 +1,42 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
+import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceSummary,
-	SubscriptionFull,
+	SeatSummary,
 	SubscriptionItem,
 	SubscriptionStatus,
 } from "../../../../src/lanes/domain/contract";
+import { DetailActions } from "../../components/detail-actions";
+import type {
+	DetailAction,
+	DetailMenuItem,
+} from "../../components/detail-actions";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import {
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import type { DomainColumn } from "../../components/domain-columns";
 import {
 	PaymentIntentsCard,
+	RelatedCard,
 	TimelineCard,
 } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDate,
-	formatDateTime,
 	formatMoney,
 	shortId,
 	statusTone,
@@ -37,13 +45,12 @@ import { useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
-import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
+import { initialEventsSearch } from "../events/search";
 import { InvoiceStatusBadge } from "../invoices/detail";
+import { dueOrPaid } from "../invoices/format";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
@@ -51,9 +58,9 @@ import {
 	formatBilledAmount,
 	formatBilledCadence,
 	formatPlanAmount,
+	planAmountTitle,
 	SUBSCRIPTION_STATUS_LABELS,
 } from "./format";
-import type { BilledPrice } from "./format";
 import { initialSubscriptionsSearch } from "./search";
 import {
 	SubscriptionCancelDialog,
@@ -66,28 +73,39 @@ const route = getRouteApi("/subscriptions/$id");
 
 const COUNT = new Intl.NumberFormat();
 
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 4 },
+	{ kind: "table", title: "Items", rows: 2 },
+	{ kind: "table", title: "Seats", rows: 2 },
+	{ kind: "table", title: "Invoices", rows: 3 },
+	{ kind: "table", title: "Payment intents", rows: 3 },
+	{ kind: "table", title: "Timeline", rows: 3 },
+];
+
 /** The status the SDK stores; the badge always carries the word. */
 export const SubscriptionStatusBadge = ({
 	status,
 }: {
 	status: SubscriptionStatus;
 }): ReactElement => (
-	<Badge
-		variant="secondary"
-		className="domain-status"
-		data-tone={statusTone(status)}
-	>
+	<StatusBadge tone={statusTone(status)}>
 		{SUBSCRIPTION_STATUS_LABELS[status]}
-	</Badge>
+	</StatusBadge>
 );
 
-/** Each action's button label, in the order `subscriptionActionsFor` gives. */
-const ACTION_LABELS: Record<SubscriptionAction, string> = {
-	cancel: "Cancel subscription",
-	cancel_now: "Cancel now",
-	keep: "Keep subscription",
-	pause: "Pause",
-	resume: "Resume",
+/** Pause, Resume and Keep can be undone, so they sit in the header as buttons. */
+const SECONDARY_ACTIONS: Partial<
+	Record<SubscriptionAction, { label: string; name: string }>
+> = {
+	pause: { label: "Pause", name: "Pause subscription" },
+	resume: { label: "Resume", name: "Resume subscription" },
+	keep: { label: "Keep subscription", name: "Keep subscription" },
+};
+
+/** Cancels end the subscription, so they sit behind the ⋯ menu. */
+const MENU_ACTIONS: Partial<Record<SubscriptionAction, string>> = {
+	cancel: "Cancel subscription…",
+	cancel_now: "Cancel now…",
 };
 
 /**
@@ -125,283 +143,173 @@ const PALETTE_ACTIONS: Record<
 	},
 };
 
-/** A labelled value in a card. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
-
-/** A lifecycle timestamp, shown only once the subscription reached it. */
-const StampField = ({
-	label,
-	at,
-}: {
-	label: string;
-	at: string | null;
-}): ReactElement | null =>
-	at === null ? null : (
-		<Field label={label}>
-			<span title={at}>{formatDateTime(at)}</span>
-		</Field>
-	);
-
-const periodLabel = (start: string | null, end: string | null): string =>
+const periodLabel = (
+	start: string | null,
+	end: string | null,
+): string | null =>
 	start === null && end === null
-		? "—"
+		? null
 		: `${formatDate(start)}–${formatDate(end)}`;
 
-/**
- * `resumesAt` is left out on purpose: the SDK stores it but nothing resumes
- * a subscription on that date, so showing it would promise a resume that
- * never happens. `canceledAt` is when the cancel was asked for, which for a
- * scheduled cancel is not when the subscription ends.
- */
-const SubscriptionFields = ({
-	subscription,
-}: {
-	subscription: SubscriptionFull;
-}): ReactElement => (
-	<div className="domain-fields">
-		<Field label="Customer">
+const muted = <span className="domain-cell--muted">—</span>;
+
+const ITEM_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionItem>> = [
+	{
+		id: "product",
+		header: "Product",
+		kind: "text",
+		priority: 1,
+		title: (item) => item.productName,
+		cell: (item) => (
 			<Link
-				className="domain-field__link"
-				to="/customers/$id"
-				params={{ id: subscription.customerId }}
-				title={subscription.customerId}
+				to="/products/$id"
+				params={{ id: item.productId }}
+				className="domain-row-link domain-cell__clip"
 			>
-				{subscription.customerName ?? subscription.customerId}
+				{item.productName}
 			</Link>
-		</Field>
-		<Field label="Collection method">
-			{COLLECTION_METHOD_LABELS[subscription.collectionMethod]}
-		</Field>
-		{subscription.daysUntilDue === null ? null : (
-			<Field label="Days until due">
-				{COUNT.format(subscription.daysUntilDue)}
-			</Field>
-		)}
-		<Field label="Current period">
-			{periodLabel(
-				subscription.currentPeriodStart,
-				subscription.currentPeriodEnd,
-			)}
-		</Field>
-		{subscription.trialStart === null &&
-		subscription.trialEnd === null ? null : (
-			<Field label="Trial">
-				{periodLabel(subscription.trialStart, subscription.trialEnd)}
-			</Field>
-		)}
-		{cancelsAtPeriodEnd(subscription) ? (
-			<Field label="Cancels">At period end</Field>
-		) : null}
-		<StampField label="Cancel requested" at={subscription.canceledAt} />
-		<StampField label="Ended" at={subscription.endedAt} />
-		<StampField label="Paused" at={subscription.pausedAt} />
-	</div>
-);
+		),
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 3,
+		cell: (item) => formatBilledCadence(item) ?? muted,
+	},
+	{
+		id: "price",
+		header: "Price",
+		kind: "money",
+		priority: 2,
+		cell: (item) => (
+			<Link
+				to="/prices/$id"
+				params={{ id: item.priceId }}
+				className="domain-row-link"
+				title={item.priceId}
+			>
+				{formatBilledAmount(item)}
+			</Link>
+		),
+	},
+	{
+		id: "quantity",
+		header: "Qty",
+		kind: "count",
+		priority: 2,
+		cell: (item) => COUNT.format(item.quantity),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (item) =>
+			item.unitAmount === null
+				? "Tiered"
+				: formatMoney(item.unitAmount * item.quantity, item.currency),
+	},
+];
 
-/** How often a price bills, or a muted "—" for one that does not recur. */
-const BillingCell = ({ price }: { price: BilledPrice }): ReactElement => {
-	const cadence = formatBilledCadence(price);
-	return cadence === null ? (
-		<TableCell className="domain-cell--muted">—</TableCell>
-	) : (
-		<TableCell>{cadence}</TableCell>
-	);
-};
+type SeatRow = { id: string; seat: SeatSummary; item: SubscriptionItem };
 
-const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">
-			Items
-			<Badge variant="secondary">{items.length}</Badge>
-		</h2>
-		{items.length === 0 ? (
-			<p className="domain-panel__empty">This subscription has no items.</p>
-		) : (
-			<Table className="domain-related-table" density="compact">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Product</TableHead>
-						<TableHead className="domain-cell--amount">Price</TableHead>
-						<TableHead>Billing</TableHead>
-						<TableHead className="domain-cell--amount">Quantity</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{items.map((item) => (
-						<TableRow key={item.id}>
-							<TableCell>
-								<Link
-									to="/products/$id"
-									params={{ id: item.productId }}
-									className="domain-row-link"
-									title={`Open ${item.productId}`}
-								>
-									<span className="domain-cell__clip" title={item.productName}>
-										{item.productName}
-									</span>
-								</Link>
-							</TableCell>
-							<TableCell className="domain-cell--amount">
-								<Link
-									to="/prices/$id"
-									params={{ id: item.priceId }}
-									className="domain-row-link"
-									title={`Open ${item.priceId}`}
-								>
-									{formatBilledAmount(item)}
-								</Link>
-							</TableCell>
-							<BillingCell price={item} />
-							<TableCell className="domain-cell--amount">
-								{COUNT.format(item.quantity)}
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
+const SEAT_COLUMNS: ReadonlyArray<DomainColumn<SeatRow>> = [
+	{
+		id: "seat",
+		header: "Seat",
+		kind: "id",
+		priority: 1,
+		cell: ({ seat }) => (
+			<span className="domain-row-link__id" translate="no">
+				{seat.externalSeatId}
+			</span>
+		),
+	},
+	{
+		id: "product",
+		header: "Product",
+		kind: "text",
+		priority: 1,
+		className: "domain-cell--muted",
+		title: ({ item }) => item.productName,
+		cell: ({ item }) => (
+			<span className="domain-cell__clip">{item.productName}</span>
+		),
+	},
+	{
+		id: "assigned",
+		header: "Assigned",
+		kind: "date",
+		priority: 2,
+		cell: ({ seat }) => <TimeCell iso={seat.assignedAt} format="date" />,
+	},
+];
 
-/**
- * Assigned seats across every item. The lane sends each item's first few;
- * when an item holds more, the card says how many it shows.
- */
-const SeatsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => {
-	const assigned = items.reduce((sum, item) => sum + item.seats.assigned, 0);
-	const rows = items.flatMap((item) =>
-		item.seats.list.map((seat) => ({ seat, item })),
-	);
-	return (
-		<Card className="domain-card">
-			<h2 className="domain-card__title">
-				Seats
-				<Badge variant="secondary">{COUNT.format(assigned)}</Badge>
-			</h2>
-			{rows.length === 0 ? (
-				<p className="domain-panel__empty">
-					No seats are assigned on this subscription.
-				</p>
+const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
+	{
+		id: "number",
+		header: "Number",
+		kind: "id",
+		priority: 1,
+		cell: (invoice) => (
+			<Link
+				to="/invoices/$id"
+				params={{ id: invoice.id }}
+				className="domain-row-link"
+				title={invoice.id}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{invoice.number}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (invoice) => (
+			<InvoiceStatusBadge status={invoice.status} dueDate={invoice.dueDate} />
+		),
+	},
+	{
+		id: "total",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (invoice) => formatMoney(invoice.total, invoice.currency),
+	},
+	{
+		id: "duePaid",
+		header: "Due / Paid",
+		kind: "date",
+		priority: 2,
+		cell: (invoice) => {
+			const stamp =
+				invoice.status === "UNCOLLECTIBLE" ? null : dueOrPaid(invoice);
+			return stamp === null ? (
+				muted
 			) : (
-				<>
-					<Table className="domain-related-table" density="compact">
-						<TableHeader>
-							<TableRow>
-								<TableHead>Seat</TableHead>
-								<TableHead>Product</TableHead>
-								<TableHead>Assigned</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{rows.map(({ seat, item }) => (
-								<TableRow key={seat.id}>
-									<TableCell>
-										<span className="domain-row-link__id" translate="no">
-											{seat.externalSeatId}
-										</span>
-									</TableCell>
-									<TableCell
-										className="domain-cell--muted"
-										title={item.productName}
-									>
-										<span className="domain-cell__clip">
-											{item.productName}
-										</span>
-									</TableCell>
-									<TableCell title={seat.assignedAt}>
-										{formatDate(seat.assignedAt)}
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-					{rows.length < assigned ? (
-						<p className="domain-panel__empty">
-							{`Showing ${COUNT.format(rows.length)} of ${COUNT.format(assigned)} assigned seats.`}
-						</p>
-					) : null}
-				</>
-			)}
-		</Card>
-	);
-};
-
-const InvoicesCard = ({
-	invoices,
-}: {
-	invoices: InvoiceSummary[];
-}): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">
-			Invoices
-			<Badge variant="secondary">{invoices.length}</Badge>
-		</h2>
-		{invoices.length === 0 ? (
-			<p className="domain-panel__empty">
-				No invoices for this subscription yet.
-			</p>
-		) : (
-			<Table className="domain-related-table" density="compact">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Invoice</TableHead>
-						<TableHead>Status</TableHead>
-						<TableHead className="domain-cell--amount">Total</TableHead>
-						<TableHead>Created</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{invoices.map((invoice) => (
-						<TableRow key={invoice.id}>
-							<TableCell>
-								<Link
-									to="/invoices/$id"
-									params={{ id: invoice.id }}
-									className="domain-row-link"
-									title={`Open ${invoice.id}`}
-								>
-									<span className="domain-row-link__id" translate="no">
-										{invoice.number}
-									</span>
-								</Link>
-							</TableCell>
-							<TableCell>
-								<InvoiceStatusBadge
-									status={invoice.status}
-									dueDate={invoice.dueDate}
-								/>
-							</TableCell>
-							<TableCell className="domain-cell--amount">
-								{formatMoney(invoice.total, invoice.currency)}
-							</TableCell>
-							<TableCell>
-								<TimeCell iso={invoice.createdAt} />
-							</TableCell>
-						</TableRow>
-					))}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
+				<TimeCell iso={stamp.at} format="date" prefix={stamp.prefix} />
+			);
+		},
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (invoice) => <TimeCell iso={invoice.createdAt} />,
+	},
+];
 
 export const SubscriptionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useSubscription(client, id);
-	const backToList = useBackToList();
 	// Keeps its action while closing, so the exit never shows another dialog.
 	const [dialog, setDialog] = useState<{
 		open: boolean;
@@ -427,135 +335,199 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	useRegisterActions(actions);
 
 	const back = (
-		<Link
-			to="/subscriptions"
-			search={initialSubscriptionsSearch}
-			className="domain-detail__back"
-			onClick={backToList}
-		>
-			<ArrowLeft size={14} aria-hidden="true" />
+		<DetailBackLink to="/subscriptions" search={initialSubscriptionsSearch}>
 			Subscriptions
-		</Link>
+		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<div className="domain-detail">
-				{back}
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			</div>
+			<DetailError
+				back={back}
+				section="Subscriptions"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
 		);
 	}
-
 	if (detail.data === undefined) {
-		return (
-			<div className="domain-detail" aria-busy="true">
-				{back}
-				<div className="domain-detail__heading">
-					<Skeleton className="domain-line domain-line--title" />
-					<Skeleton className="domain-line domain-line--id" />
-				</div>
-				<Skeleton className="domain-detail__skeleton" />
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
 	const { subscription, items, invoices, paymentIntents, timeline } =
 		detail.data;
-	const offers = subscriptionActionsFor(
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const secondary: DetailAction[] = [];
+	const menu: DetailMenuItem[] = [];
+	for (const offer of subscriptionActionsFor(
 		subscription.status,
 		subscription.cancelAtPeriodEnd,
-	);
-	const writeLabel = (action: string, reason: string | null): string => {
-		if (handshake.readOnly) {
-			return `${action} — unavailable, this connector is read-only`;
+	)) {
+		const disabledReason = readOnly ?? offer.disabledReason;
+		const button = SECONDARY_ACTIONS[offer.action];
+		const item = MENU_ACTIONS[offer.action];
+		if (button !== undefined) {
+			secondary.push({
+				id: offer.action,
+				...button,
+				disabledReason,
+				onSelect: () => setDialog({ open: true, action: offer.action }),
+			});
+		} else if (item !== undefined) {
+			menu.push({
+				id: offer.action,
+				label: item,
+				destructive: true,
+				disabledReason,
+				onSelect: () => setDialog({ open: true, action: offer.action }),
+			});
 		}
-		return reason === null ? action : `${action} — ${reason}`;
-	};
+	}
+
+	const title = `${subscription.customerName ?? shortId(subscription.customerId)} · ${subscription.plan?.productName ?? shortId(subscription.id)}`;
+	const seats = items.flatMap((item) =>
+		item.seats.list.map((seat) => ({ id: seat.id, seat, item })),
+	);
+	const assigned = items.reduce((sum, item) => sum + item.seats.assigned, 0);
 	const dialogProps = {
 		subscription,
 		landing: heading,
 		open: dialog.open,
-		onOpenChange: (open: boolean) =>
-			setDialog((current) => ({ ...current, open })),
+		onOpenChange: (next: boolean) =>
+			setDialog((current) => ({ ...current, open: next })),
 	};
 
-	const title = <h2 className="domain-card__title">Subscription</h2>;
-
 	return (
-		<div className="domain-detail">
-			{back}
-
-			<div className="domain-detail__heading">
-				<div className="domain-detail__head">
-					<h1 ref={heading} className="domain-detail__title" tabIndex={-1}>
-						{`${subscription.customerName ?? shortId(subscription.customerId)} · ${subscription.plan?.productName ?? shortId(subscription.id)}`}
-					</h1>
-				</div>
-				<div className="domain-detail__meta">
-					<SubscriptionStatusBadge status={subscription.status} />
-					<span className="domain-detail__stamp">
+		<DetailPage title={title} section="Subscriptions">
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={title}
+				status={<SubscriptionStatusBadge status={subscription.status} />}
+				meta={[
+					<DetailStamp key="plan" title={planAmountTitle(subscription.plan)}>
 						{formatPlanAmount(subscription.plan)}
-					</span>
-					<IdChip id={subscription.id} label="Copy subscription id" />
-					<span
-						className="domain-detail__stamp"
-						title={subscription.createdAt}
-					>{`Created ${formatDate(subscription.createdAt)}`}</span>
-				</div>
-			</div>
+					</DetailStamp>,
+					<CreatedStamp key="created" iso={subscription.createdAt} />,
+				]}
+				id={subscription.id}
+				idLabel="Copy subscription id"
+				actions={
+					<DetailActions
+						menuLabel="More subscription actions"
+						secondary={secondary}
+						menu={menu}
+					/>
+				}
+			/>
 
+			{/* `resumesAt` is left out on purpose: nothing resumes a subscription
+			    on that date. `canceledAt` is when the cancel was asked for, which
+			    for a scheduled cancel is not when the subscription ends. */}
 			<Card className="domain-card">
-				{/* The head row pushes its last child to the trailing edge, so a
-				    subscription with no actions keeps its title bare. */}
-				{offers.length === 0 ? (
-					title
-				) : (
-					<div className="domain-card__head">
-						{title}
-						<div className="domain-detail__actions">
-							{offers.map((offer) => (
-								<Button
-									key={offer.action}
-									variant="outline"
-									size="sm"
-									disabled={handshake.readOnly || offer.disabledReason !== null}
-									focusableWhenDisabled
-									aria-label={writeLabel(
-										ACTION_LABELS[offer.action],
-										offer.disabledReason,
-									)}
-									title={
-										offer.disabledReason === null
-											? undefined
-											: writeLabel(
-													ACTION_LABELS[offer.action],
-													offer.disabledReason,
-												)
-									}
-									onClick={() =>
-										setDialog({ open: true, action: offer.action })
-									}
-								>
-									{ACTION_LABELS[offer.action]}
-								</Button>
-							))}
-						</div>
-					</div>
-				)}
-				<SubscriptionFields subscription={subscription} />
+				<h2 className="domain-card__title">Details</h2>
+				<FieldGrid>
+					<Field
+						label="Customer"
+						mono={subscription.customerName === null}
+						value={
+							<Link
+								className="domain-field__link"
+								to="/customers/$id"
+								params={{ id: subscription.customerId }}
+								title={subscription.customerId}
+							>
+								{subscription.customerName ?? shortId(subscription.customerId)}
+							</Link>
+						}
+					/>
+					<Field
+						label="Collection method"
+						value={COLLECTION_METHOD_LABELS[subscription.collectionMethod]}
+					/>
+					<Field
+						label="Current period"
+						value={periodLabel(
+							subscription.currentPeriodStart,
+							subscription.currentPeriodEnd,
+						)}
+					/>
+					<Field
+						label="Days until due"
+						value={
+							subscription.daysUntilDue === null
+								? null
+								: COUNT.format(subscription.daysUntilDue)
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Trial"
+						value={periodLabel(subscription.trialStart, subscription.trialEnd)}
+						hideWhenNull
+					/>
+					<Field
+						label="Cancels"
+						value={cancelsAtPeriodEnd(subscription) ? "At period end" : null}
+						hideWhenNull
+					/>
+					<Field
+						label="Cancel requested"
+						value={timeValue(subscription.canceledAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Ended"
+						value={timeValue(subscription.endedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Paused"
+						value={timeValue(subscription.pausedAt)}
+						hideWhenNull
+					/>
+				</FieldGrid>
 			</Card>
 
-			<ItemsCard items={items} />
-			<SeatsCard items={items} />
-			<InvoicesCard invoices={invoices} />
+			<RelatedCard
+				title="Items"
+				columns={ITEM_COLUMNS}
+				rows={items}
+				empty="No items on this subscription yet."
+			/>
+			<RelatedCard
+				title="Seats"
+				columns={SEAT_COLUMNS}
+				rows={seats}
+				total={assigned}
+				empty="No seats for this subscription yet."
+			/>
+			<RelatedCard
+				title="Invoices"
+				columns={INVOICE_COLUMNS}
+				rows={invoices}
+				limit={DETAIL_RELATED_LIMIT}
+				empty="No invoices for this subscription yet."
+			/>
 			<PaymentIntentsCard intents={paymentIntents} record="subscription" />
-			<TimelineCard events={timeline} record="subscription" />
+			<TimelineCard
+				events={timeline}
+				record="subscription"
+				viewAll={
+					<Link
+						to="/events"
+						search={{
+							...initialEventsSearch,
+							objectType: "subscription",
+							objectId: physicalId(subscription.id),
+						}}
+						className="domain-field__link"
+						aria-label="View all timeline events"
+					>
+						View all
+					</Link>
+				}
+			/>
 
 			{dialog.action === "cancel" || dialog.action === "cancel_now" ? (
 				<SubscriptionCancelDialog
@@ -572,6 +544,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 			{dialog.action === "resume" ? (
 				<SubscriptionResumeDialog {...dialogProps} />
 			) : null}
-		</div>
+		</DetailPage>
 	);
 };

@@ -153,6 +153,10 @@ describe("subscription cancel answer", () => {
 		plan: {
 			productName: "Growth",
 			unitAmount: 250_000,
+			quantity: 1,
+			amount: 250_000,
+			itemCount: 1,
+			usageOnly: false,
 			currency: "KES",
 			interval: "MONTH",
 			intervalCount: 1,
@@ -200,5 +204,26 @@ describe("subscription cancel answer", () => {
 				credit: null,
 			}).success,
 		).toBe(false);
+	});
+
+	it("reads a plan from a connector that predates its totals as the first item's unit price", () => {
+		const olderPlan = {
+			productName: "Growth",
+			unitAmount: 900,
+			currency: "KES",
+			interval: "MONTH",
+			intervalCount: 1,
+		};
+		const parsed = subscriptionCancelResultSchema.parse({
+			subscription: { ...subscription, plan: olderPlan },
+			credit: null,
+		});
+		expect(parsed.subscription.plan).toEqual({
+			...olderPlan,
+			quantity: 1,
+			amount: 900,
+			itemCount: 1,
+			usageOnly: false,
+		});
 	});
 });

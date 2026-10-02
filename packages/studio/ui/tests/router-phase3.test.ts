@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { relatedTarget } from "../src/routes/customers/detail";
 import { activeNavTo, NAV_GROUPS, routableNavItems } from "../src/shell/nav";
 
 const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
@@ -114,10 +113,6 @@ describe("phase 5 invoices wiring", () => {
 	it("lights the Invoices row while an invoice is open", () => {
 		expect(activeNavTo("/invoices")).toBe("/invoices");
 		expect(activeNavTo("/invoices/in_40060000")).toBe("/invoices");
-	});
-
-	it("sends a customer's related invoice to its own page", () => {
-		expect(relatedTarget("invoices")).toBe("/invoices/$id");
 	});
 });
 

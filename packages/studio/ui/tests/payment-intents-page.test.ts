@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	mpesaFields,
 	paymentIntentStatusLabel,
+	transactionReceipt,
 } from "../src/routes/payment-intents/format";
 import {
 	initialPaymentIntentsSearch,
@@ -165,5 +166,21 @@ describe("mpesaFields", () => {
 			merchantRequestId: null,
 			result: null,
 		});
+	});
+});
+
+describe("transactionReceipt", () => {
+	it("reads the receipt a transaction's provider metadata carries", () => {
+		expect(transactionReceipt({ receiptNumber: "Q2Z7NH", balance: {} })).toBe(
+			"Q2Z7NH",
+		);
+	});
+	it("answers null when the key is absent, blank or not a string", () => {
+		expect(
+			transactionReceipt({ transactionDate: "20260514101010" }),
+		).toBeNull();
+		expect(transactionReceipt({ receiptNumber: "  " })).toBeNull();
+		expect(transactionReceipt({ receiptNumber: 42 })).toBeNull();
+		expect(transactionReceipt(null)).toBeNull();
 	});
 });
