@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorClient } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import {
+	discountExpiry,
+	redemptionsLabel,
+} from "../src/routes/discounts/detail";
+import {
 	discountQueryFromSearch,
 	discountsSearchSchema,
 	initialDiscountsSearch,
@@ -217,5 +221,42 @@ describe("domain client discounts", () => {
 		const failure = await client.getDiscount(ID).catch((error) => error);
 		expect(failure).toBeInstanceOf(DomainLaneError);
 		expect(failure).toMatchObject({ code: "unknown_discount", status: 404 });
+	});
+});
+
+describe("discountExpiry", () => {
+	it("says when a scheduled code starts, otherwise when it expires", () => {
+		expect(
+			discountExpiry({
+				state: "scheduled",
+				startsAt: "2026-11-01T00:00:00.000Z",
+				expiresAt: null,
+			}),
+		).toEqual({
+			kind: "starts",
+			at: "2026-11-01T00:00:00.000Z",
+		});
+		expect(
+			discountExpiry({
+				state: "valid",
+				startsAt: null,
+				expiresAt: "2026-12-31T00:00:00.000Z",
+			}),
+		).toEqual({
+			kind: "expires",
+			at: "2026-12-31T00:00:00.000Z",
+		});
+		expect(
+			discountExpiry({ state: "valid", startsAt: null, expiresAt: null }),
+		).toBeNull();
+	});
+});
+
+describe("redemptionsLabel", () => {
+	it("shows the cap when there is one", () => {
+		expect(redemptionsLabel({ timesRedeemed: 4, maxUses: 100 })).toBe(
+			"4 / 100",
+		);
+		expect(redemptionsLabel({ timesRedeemed: 4, maxUses: null })).toBe("4");
 	});
 });
