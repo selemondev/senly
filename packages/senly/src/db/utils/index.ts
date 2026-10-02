@@ -3,10 +3,7 @@ import { uuidv7 } from "uuidv7";
 import type { Where } from "@/core/types/db/adapter";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
-/**
- * Self-describing ID prefixes: every public id is `${prefix}_${uuid}` while the DB
- * stores the bare uuid. Keep in sync with the `publicIdSchema(...)` validators in `core/schemas`.
- */
+/** Public ids are `${prefix}_${uuid}` while the DB stores the bare uuid; keep in sync with the `publicIdSchema(...)` validators. */
 export const PREFIXES = {
 	customers: "cus",
 	agent_identities: "agi",
@@ -53,10 +50,7 @@ const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
 
-/**
- * Strip a Senly ID prefix down to its stored identifier. Only known prefixes are stripped,
- * so external provider ids such as `ws_CO_191220191020363925` stay untouched.
- */
+/** Strips only known Senly prefixes, so provider ids like `ws_CO_191220191020363925` stay untouched. */
 export const stripPrefix = (id: string): string => {
 	const idx = id.indexOf("_");
 	if (idx === -1) return id;
@@ -73,10 +67,7 @@ export const stripPrefix = (id: string): string => {
 const isIdField = (field: string): boolean =>
 	field === "id" || field.endsWith("_id");
 
-/**
- * Counterpart to {@link stripWhereIds} for insert/update payloads, so a prefixed FK
- * value never reaches a `uuid` column verbatim. External provider ids are left untouched.
- */
+/** {@link stripWhereIds} for insert/update payloads, so a prefixed FK never reaches a `uuid` column; provider ids stay untouched. */
 export const stripDataIds = <T extends Record<string, unknown>>(data: T): T => {
 	let changed = false;
 	const next: Record<string, unknown> = {};

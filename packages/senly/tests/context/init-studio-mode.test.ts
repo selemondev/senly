@@ -1,8 +1,4 @@
-/**
- * Studio-mode boot contract: with `SENLY_STUDIO=1`, `init()` boots the context
- * (adapter, queues, endpoints) but must not start BullMQ workers or register
- * repeatable job schedulers; those belong to the host app's process.
- */
+// In studio mode init() must not start BullMQ workers or schedulers; those belong to the host app's process.
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -19,7 +15,6 @@ import {
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;
 
-/** Minimal adapter factory SenlyOptions.database accepts; reads stay unused. */
 const studioAdapterFactory = () => ({
 	async create() {
 		throw new Error("studio boot test never reads");
@@ -67,8 +62,7 @@ describeRedis("studio-mode boot", () => {
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
-		// init() installs a module-level Redis singleton; reset it so this
-		// suite owns a clean boot regardless of execution order.
+		// init() installs a module-level Redis singleton, so reset it for a clean boot in any order.
 		resetRedis();
 	});
 
@@ -78,8 +72,7 @@ describeRedis("studio-mode boot", () => {
 		if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
 		else process.env.NODE_ENV = savedNodeEnv;
 
-		// BullMQ Queue instances hold ioredis connections; close them so the
-		// suite exits cleanly even when the assertion fails.
+		// Queues hold ioredis connections; close them so the suite exits even when an assertion fails.
 		const queues = await senly?.$queues;
 		await Promise.allSettled(
 			Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -88,18 +81,14 @@ describeRedis("studio-mode boot", () => {
 	});
 
 	it("boots the context without registering schedulers", async () => {
-		// SAFETY: the whole options object is cast because the stub adapter
-		// implements only the factory call shape a boot touches — a studio
-		// boot must never invoke it, and the stub omits unused adapter methods.
+		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
 		senly = await createSenly({
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
 			secret: "studio-test-secret",
 			database: studioAdapterFactory,
 			redis: ioRedisAdapter({
-				// SAFETY: bridge ioredis' overloaded method signatures onto the
-				// adapter's structural client surface (rate-limit suite does
-				// the same); the underlying client is fully compatible.
+				// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
 				client: client as never,
 			}),
 		} as never);

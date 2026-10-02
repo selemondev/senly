@@ -63,7 +63,6 @@ const ENV_KEYS = [
 	"NODE_ENV",
 ] as const;
 
-/** Read per-instance status by driving the plugin's own rpc endpoint. */
 const readStatus = async (
 	plugin: CloudflarePlugin,
 	ctx: SenlyPluginContext,

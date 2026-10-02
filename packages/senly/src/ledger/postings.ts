@@ -6,16 +6,9 @@ import type { LedgerGroup } from "./ledger-writer";
 interface CapturedPostingInput {
 	/** Gross amount that moved on the rail (whole-shilling minor units). */
 	amount: number;
-	/**
-	 * Tax portion of `amount` owed to KRA, split into VAT_PAYABLE. Defaults to 0
-	 * (no linked invoice / zero-rated), which keeps the classic two-leg posting.
-	 */
+	/** Defaults to 0, which keeps the classic two-leg posting. */
 	tax?: number;
-	/**
-	 * Whole-shilling over-collection: M-PESA collects a sub-shilling `amount` at the
-	 * ceil'd shilling, and the excess is the customer's money, booked to
-	 * CREDITS_LIABILITY rather than dropped. Defaults to 0.
-	 */
+	/** M-PESA collects a sub-shilling `amount` at the next whole shilling; the excess is the customer's money. */
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
@@ -45,14 +38,7 @@ const assertTaxWithinGross = (
 	}
 };
 
-/**
- * Cash captured via M-PESA, split so tax is never booked as revenue:
- *   DEBIT  MPESA_CLEARING     (gross the merchant received — amount + excess)
- *   CREDIT REVENUE            (revenue, net of tax — omitted if net is 0)
- *   CREDIT VAT_PAYABLE        (tax owed to KRA — omitted if tax is 0)
- *   CREDIT CREDITS_LIABILITY  (whole-shilling over-collection — omitted if 0)
- * The MPESA_CLEARING debit equals the cash M-PESA actually moved.
- */
+/** Splits the capture so tax is never booked as revenue; the MPESA_CLEARING debit equals the cash M-PESA moved. */
 export const paymentCapturedPosting = ({
 	amount,
 	tax = 0,
@@ -109,13 +95,7 @@ export const paymentCapturedPosting = ({
 	};
 };
 
-/**
- * Mirror of `paymentCapturedPosting` for a paid-out refund, un-booking revenue AND
- * tax so no phantom VAT_PAYABLE is left behind:
- *   DEBIT  REVENUE         (revenue given back — omitted if net is 0)
- *   DEBIT  VAT_PAYABLE     (tax un-booked — omitted if tax is 0)
- *   CREDIT MPESA_CLEARING  (gross leaving the clearing account)
- */
+/** Un-books tax as well as revenue so a refund leaves no phantom VAT_PAYABLE. */
 export const refundSettledPosting = ({
 	amount,
 	tax = 0,
@@ -153,12 +133,7 @@ export const refundSettledPosting = ({
 	};
 };
 
-/**
- * Credits granted to a customer, held as a deferred-revenue style liability
- * until consumed:
- *   DEBIT  REVENUE            (revenue deferred)
- *   CREDIT CREDITS_LIABILITY  (obligation to honor the granted credits)
- */
+/** Granted credits are a deferred-revenue liability until consumed. */
 export const creditsGrantedPosting = ({
 	amount,
 	sourceId,

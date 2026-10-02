@@ -10,12 +10,10 @@ import {
 describe("largestRemainderSplit", () => {
 	it("splits so parts are non-negative integers summing exactly to the total", () => {
 		expect(largestRemainderSplit(11658, [10050, 1608])).toEqual([10050, 1608]);
-		// 10000 across [1,1,1] -> 3334/3333/3333, sums to 10000
 		expect(largestRemainderSplit(10000, [1, 1, 1])).toEqual([3334, 3333, 3333]);
 	});
 
 	it("gives leftover units to the largest remainders, ties to earlier index", () => {
-		// 10 across equal weights [1,1,1]: 4/3/3 (first index wins the tie)
 		expect(largestRemainderSplit(10, [1, 1, 1])).toEqual([4, 3, 3]);
 	});
 
@@ -58,7 +56,6 @@ describe("captureTaxPortion", () => {
 				invoiceTax: 1608,
 			}),
 		).toBe(1608);
-		// Exact coverage.
 		expect(
 			captureTaxPortion({
 				gross: 11658,
@@ -117,7 +114,6 @@ describe("refundTaxPortion", () => {
 	});
 
 	it("drains VAT to exactly the captured tax across a sequence of partial refunds", () => {
-		// Three partial refunds summing to the captured gross must un-book exactly capturedTax.
 		const chunks = [4000, 4000, 3700];
 		let refundedGross = 0;
 		let refundedTax = 0;
@@ -157,8 +153,6 @@ describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 	it("never returns more tax than the refund's own gross, and drains VAT exactly", () => {
 		const capturedGross = 100;
 		const capturedTax = 16; // realistic 16% VAT-inclusive
-		// Many small partials then a tiny final refund: the final drain must not exceed
-		// its own gross.
 		const refunds = [11, 11, 11, 11, 11, 11, 11, 11, 11, 1];
 		let prevGross = 0;
 		let prevTax = 0;
@@ -172,12 +166,12 @@ describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 			});
 			expect(Number.isInteger(tax)).toBe(true);
 			expect(tax).toBeGreaterThanOrEqual(0);
-			expect(tax).toBeLessThanOrEqual(refundAmount); // never exceeds this gross
+			expect(tax).toBeLessThanOrEqual(refundAmount);
 			prevGross += refundAmount;
 			prevTax += tax;
 		}
 		expect(prevGross).toBe(capturedGross);
-		expect(prevTax).toBe(capturedTax); // fully drained, none stranded
+		expect(prevTax).toBe(capturedTax);
 	});
 });
 

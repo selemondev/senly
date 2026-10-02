@@ -6,23 +6,14 @@ import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
 export interface PostgresRuntimeOptions {
-	/**
-	 * A precompiled Drizzle schema object — typically the schema the Senly CLI
-	 * generates from the Portable Schema and the application imports at runtime.
-	 */
+	/** A precompiled Drizzle schema, usually the one the Senly CLI generates. */
 	schema?: Record<string, unknown>;
 
-	/**
-	 * A Portable Schema (canonical DSL input / Schema IR, or an
-	 * already-lowered Drizzle IR) compiled when the runtime is constructed.
-	 */
+	/** A Portable Schema (DSL input, Schema IR or Drizzle IR), compiled when the runtime is built. */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
-/**
- * Create a {@link DatabaseRuntime} from a native `pg` pool. The driver module is
- * loaded lazily so applications that never use PostgreSQL do not pay for it.
- */
+/** Builds a runtime from a native `pg` pool; the driver loads lazily so apps without PostgreSQL don't pay for it. */
 export const createPostgresRuntime = async (
 	pool: Pool,
 	options: PostgresRuntimeOptions = {},

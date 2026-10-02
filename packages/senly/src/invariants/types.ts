@@ -1,9 +1,4 @@
-/**
- * Shared invariant types: properties that must hold after ANY sequence of
- * operations, checked by tests and a periodic reconciliation job. Pure projections
- * over plain rows, so they cannot mutate money. Amounts are integer minor units
- * (KES cents): non-negative, and ledger legs strictly positive.
- */
+// Pure projections over plain rows, so checks cannot mutate money; amounts are integer minor units.
 
 export type InvariantSeverity = "CRITICAL" | "HIGH";
 
@@ -14,7 +9,6 @@ export interface Violation {
 	readonly evidence: Record<string, unknown>;
 }
 
-/** A single posted ledger leg (double-entry). */
 export interface LedgerLeg {
 	readonly entryGroupId: string;
 	readonly account: string;
@@ -42,18 +36,13 @@ export interface PaymentIntentRow {
 	readonly amount: number;
 }
 
-/**
- * One applied settlement: a distinct provider event applied to exactly one intent,
- * optionally producing one ledger entry group. Projected from provider_event_records
- * joined to the money effect it drove.
- */
+/** Projected from provider_event_records joined to the money effect it drove. */
 export interface SettlementRow {
 	readonly providerEventId: string;
 	readonly paymentIntentId: string;
 	readonly ledgerEntryGroupId: string | null;
 }
 
-/** One idempotency record with the count of persisted effects attributed to it. */
 export interface IdempotencyRow {
 	readonly scope: string;
 	readonly key: string;
@@ -68,7 +57,7 @@ export type MonotonicObjectType =
 	| "checkout_session"
 	| "subscription";
 
-/** A single observed status transition, ordered by `seq` within an object. */
+/** Ordered by `seq` within an object. */
 export interface StatusTransition {
 	readonly objectType: MonotonicObjectType;
 	readonly objectId: string;
@@ -77,7 +66,6 @@ export interface StatusTransition {
 	readonly seq: number;
 }
 
-/** A GRANTED benefit issuance, keyed by its natural dedupe tuple. */
 export interface BenefitGrantIssue {
 	readonly customerId: string;
 	readonly benefitId: string;
@@ -86,11 +74,7 @@ export interface BenefitGrantIssue {
 	readonly status: string;
 }
 
-/**
- * A read-only projection of the system used to evaluate invariants. Every field is
- * optional so a caller (test or reconciliation job) can check only the slice it has
- * loaded; a missing slice is treated as "nothing to check", never a violation.
- */
+/** Every slice is optional; a missing slice means nothing to check, never a violation. */
 export interface Snapshot {
 	readonly ledgerLegs?: readonly LedgerLeg[];
 	readonly invoices?: readonly InvoiceRow[];
@@ -107,7 +91,7 @@ export interface Invariant {
 	readonly check: (snapshot: Snapshot) => Violation[];
 }
 
-/** Terminal states per object type (from the XState machines in @senly/machines). */
+/** Mirrors the XState machines in @senly/machines. */
 export const TERMINAL_STATES: Readonly<
 	Record<MonotonicObjectType, ReadonlySet<string>>
 > = {

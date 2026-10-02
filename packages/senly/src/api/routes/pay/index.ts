@@ -1,9 +1,4 @@
-/**
- * Public, token-authenticated endpoints backing the hosted `/pay/:token` page
- * for SEND_INVOICE invoices. The `payment_token` minted at finalize is the
- * bearer capability. The phone supplied at pay time is used only for this
- * payment intent and never saved to the customer.
- */
+// The `payment_token` minted at finalize is the bearer capability; the pay-time phone is never saved.
 
 import { ApiError } from "@senly/errors";
 import {
@@ -57,11 +52,8 @@ const requirePayQueues = (ctx: PayRouteContext): InternalQueues => {
 	return queues;
 };
 
-// Only a terminally-failed prior intent may be replaced with a fresh STK push.
-// Every other status — the in-flight ones AND SUCCEEDED — must NOT spawn a
-// second push: settlement (OPEN -> PAID) lands in a separate transaction after
-// the callback marks the intent SUCCEEDED, so an intent can be SUCCEEDED while
-// its invoice is still OPEN. Creating a new intent in that window double-charges.
+// Settlement lags the SUCCEEDED callback, so a SUCCEEDED intent can sit on an OPEN invoice;
+// only FAILED or CANCELED intents may be replaced without double-charging.
 const RETRYABLE_PRIOR_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.FAILED,
 	PaymentIntentStatus.CANCELED,
@@ -94,11 +86,7 @@ const notFoundTokenResponse = {
 	},
 } as const;
 
-/**
- * Resolve a token to an OPEN invoice or throw a customer-safe error. A missing
- * token is a 404; a non-OPEN invoice (already paid, void, uncollectible) is a
- * 410 Gone so the page can distinguish "wrong link" from "link expired".
- */
+// A non-OPEN invoice is a 410, not a 404, so the page can tell an expired link from a wrong one.
 const requireOpenInvoiceByToken = async (
 	ctx: PayRouteContext,
 	token: string,
@@ -271,8 +259,7 @@ export const retrievePaymentStatusByToken = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { token } = ctx.params;
 
-			// Status polling must keep working after settlement, so unlike the
-			// summary/pay routes this one does not require the invoice to be OPEN.
+			// Polling must keep working after settlement, so this route does not require an OPEN invoice.
 			const invoice =
 				await ctx.context.internalAdapter.findInvoiceByPaymentToken(token);
 
@@ -403,8 +390,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Validates + normalizes to 254XXXXXXXXX (reused from the Daraja client);
-			// throws a 400-mapped ApiError for non-Kenyan/malformed input.
+			// Throws a 400 for malformed or non-Kenyan numbers.
 			const phoneNumber = normalizePhoneNumber(rawPhoneNumber);
 
 			const invoice = await requireOpenInvoiceByToken(ctx, token);
@@ -433,11 +419,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					)
 				: null;
 
-			// Idempotency: an existing intent that is in flight OR already SUCCEEDED
-			// (but not yet reflected as a PAID invoice — settlement lags the callback)
-			// means we must not fire another STK push, or the customer pays twice.
-			// Only a FAILED/CANCELED prior intent is safe to retry with a new push.
-			// (The DB also guards concurrent creates via `payment_intent_open_invoice_idx`.)
+			// A second STK push for an in-flight or SUCCEEDED intent would charge the customer twice.
 			if (
 				existingPaymentIntent &&
 				!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
@@ -494,8 +476,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				);
 				createdPaymentIntent = result;
 			} catch (error) {
-				// `payment_intent_open_invoice_idx` (one open intent per invoice): a
-				// concurrent /pay already opened an intent — treat as pending.
+				// A concurrent /pay already opened the one allowed intent, so report pending.
 				if (
 					error instanceof Error &&
 					error.message.includes("payment_intent_open_invoice_idx")
@@ -505,7 +486,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				throw error;
 			}
 
-			// Link the intent to the invoice for callback settlement, then confirm.
 			const { result: confirmedPaymentIntent } = await atomicStateChange(
 				ctx.context.adapter,
 				ctx.context.internalAdapter,

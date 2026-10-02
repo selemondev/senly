@@ -9,14 +9,10 @@ import type { SenlyOptions } from "@/core/types/init";
 
 import { getBaseAdapter } from "./get-base-adapter";
 
-// The runtime model/field set is resolved dynamically, so the Kysely instance
-// is treated as an open table→row schema rather than a generated DB type.
+// The model set resolves at runtime, so Kysely gets an open table-to-row schema.
 type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
 
-/**
- * Resolve the {@link DBAdapter} for `options.database`: an adapter factory as-is,
- * Kysely shapes via the legacy query layer, or a native `pg`/`mysql2` pool via the Runtime Layer.
- */
+/** Resolves `options.database`: an adapter factory as-is, Kysely via the legacy layer, or a native pg/mysql2 pool via the runtime. */
 export const getAdapter = async (
 	options: SenlyOptions,
 ): Promise<DBAdapter<SenlyOptions>> => {
@@ -26,7 +22,6 @@ export const getAdapter = async (
 			throw new SenlyError("Failed to initialize database adapter");
 		}
 
-		// Kysely shapes — legacy compatibility path.
 		if ("db" in db || "dialect" in db || "createDriver" in db) {
 			const { createKyselyAdapter, kyselyAdapter } =
 				await import("./kysely-adapter");
@@ -41,7 +36,6 @@ export const getAdapter = async (
 
 		const { drizzleAdapter } = await import("./drizzle-adapter");
 
-		// Native pg pool → PostgresRuntime → runtime-backed Query Layer.
 		if ("connect" in db) {
 			const { createPostgresRuntime } = await import("@/core/db/runtime");
 			const runtime = await createPostgresRuntime(db as unknown as Pool, {
@@ -50,7 +44,6 @@ export const getAdapter = async (
 			return drizzleAdapter(runtime)(opts);
 		}
 
-		// Native mysql2 pool → MySqlRuntime → runtime-backed Query Layer.
 		if ("getConnection" in db) {
 			const { createMySqlRuntime } = await import("@/core/db/runtime");
 			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {

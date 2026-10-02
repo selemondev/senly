@@ -114,11 +114,8 @@ const evaluateC2BValidation = async (
 	context: DarajaProcessingContext,
 	callback: ParsedC2BCallback,
 ) => {
-	// Senly intentionally validates reference payments strictly at the provider
-	// validation step. We only accept payments that target a real open invoice
-	// for its amount due — quantized to whole shillings, the unit M-PESA actually
-	// moves — so reconciliation stays deterministic instead of accepting ambiguous
-	// money and sorting it out later.
+	// Accept only payments for a real open invoice's amount due, in whole shillings, so reconciliation
+	// stays deterministic instead of sorting out ambiguous money later.
 	const expectedShortCode = normalizeShortCode();
 	if (callback.business_short_code !== expectedShortCode) {
 		return {
@@ -183,12 +180,10 @@ const evaluateC2BValidation = async (
 	};
 };
 
-// STRUCTURAL: receives the undecoded Daraja callback body — whatever Safaricom
-// posted — and hands it to the C2B decoder that gives it a type.
+// STRUCTURAL: takes whatever Safaricom posted and hands it to the C2B decoder.
 export const parseC2BCallback = (body: unknown) => parseC2BCallbackBody(body);
 
-// STRUCTURAL: receives the undecoded Daraja callback body and hands it to the
-// transaction-status decoder that gives it a type.
+// STRUCTURAL: takes whatever Safaricom posted and hands it to the transaction-status decoder.
 export const parseTransactionStatusResult = (body: unknown) =>
 	parseTransactionStatusResultBody(body);
 
@@ -198,8 +193,7 @@ export const normalizeTransactionStatusTimeout = (
 
 export { buildC2BValidationResponse };
 
-// STRUCTURAL: entered from the shared callback route with the raw posted body;
-// the STK decoder on the first line is what turns it into a domain value.
+// STRUCTURAL: takes the raw body from the shared callback route; the STK decoder types it.
 export const processStkCallback = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -245,8 +239,7 @@ export const processStkCallback = async (
 	};
 };
 
-// STRUCTURAL: entered from the shared callback route with the raw posted body;
-// the transaction-status decoder on the first line is what types it.
+// STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.
 export const processTransactionStatusResult = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -268,10 +261,7 @@ export const processTransactionStatusResult = async (
 		return { received: true as const, matched: false, result };
 	}
 
-	// This `Result` envelope is gated only by the IP allowlist (no token or
-	// signature), so it can be redelivered or replayed. Dedup on (transaction,
-	// reported status) so a repeat never re-applies the status write; a forged
-	// distinct status is the allowlist's job, not this dedup's.
+	// The `Result` envelope is only IP-allowlisted, so it can be replayed; dedup on transaction and status.
 	const eventId = hashProviderPayload({
 		provider: PaymentProviders.DARAJA,
 		kind: "transaction.status.result",
@@ -318,8 +308,7 @@ export const processTransactionStatusResult = async (
 			processed_at: new Date(),
 		});
 	} catch (error) {
-		// A concurrent duplicate delivery already recorded the same event: the status
-		// write above is idempotent (same mapped status), so this is safe to ignore.
+		// A concurrent duplicate already recorded the event, and the status write is idempotent.
 		if (!isUniqueConstraintViolation(error)) {
 			throw error;
 		}
@@ -333,15 +322,9 @@ export const processTransactionStatusResult = async (
 	};
 };
 
-/**
- * Reversal results share the `Result` callback with transaction-status results,
- * so they are told apart by matching OriginatorConversationID against the
- * refund's `provider_reference`. Unmatched results fall through to the
- * transaction-status path.
- */
-// STRUCTURAL: entered from the shared callback route with the raw posted body —
-// the `Result` envelope it decodes is indistinguishable from a transaction-status
-// result until correlation succeeds, so the input cannot arrive pre-typed.
+// Reversal results share the `Result` callback with transaction-status results, so they are matched by
+// OriginatorConversationID against the refund's `provider_reference`; unmatched ones fall through.
+// STRUCTURAL: the raw `Result` body is indistinguishable from a status result until correlation succeeds.
 export const processReversalResult = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -391,8 +374,7 @@ export const processReversalResult = async (
 	};
 };
 
-// STRUCTURAL: entered from the C2B validation route, whose body is `z.unknown()`;
-// the C2B decoder on the first line is what turns it into a domain value.
+// STRUCTURAL: the C2B validation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BValidation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -407,8 +389,7 @@ export const processC2BValidation = async (
 	};
 };
 
-// STRUCTURAL: entered from the C2B confirmation route, whose body is
-// `z.unknown()`; the C2B decoder on the first line is what types it.
+// STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -422,10 +403,7 @@ export const processC2BConfirmation = async (
 
 	if (existingReceipt) {
 		if (!existingReceipt.matched_invoice_id) {
-			// The receipt exists but was never matched (e.g. the invoice wasn't
-			// OPEN when the first delivery arrived). Re-run matching on the
-			// redelivery so a now-payable invoice gets settled instead of the
-			// receipt staying unmatched forever.
+			// Re-match on redelivery so an invoice that has since opened is settled, not left unmatched forever.
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
 			);
@@ -492,9 +470,7 @@ export const processC2BConfirmation = async (
 	};
 };
 
-// STRUCTURAL: the callback router — it receives the raw posted body and peeks at
-// which envelope key is present to choose a decoder, so by definition it cannot
-// be handed an already-typed value.
+// STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
 	context: DarajaProcessingContext,
 	body: unknown,
@@ -511,9 +487,7 @@ export const processDarajaCallback = async (
 		}
 
 		if ("Result" in payload) {
-			// Reversal results and transaction-status results share the `Result`
-			// envelope. Try to correlate to a refund first; fall through to the
-			// transaction-status path when it is not a reversal we initiated.
+			// Reversal and transaction-status results share the `Result` envelope, so try a refund first.
 			const reversal = await processReversalResult(context, body);
 			if (reversal.matched) {
 				return {
@@ -558,11 +532,7 @@ const formatDarajaTimestamp = (epochMs: number): string => {
 	);
 };
 
-/**
- * Rebuild a C2B confirmation from a Pull row so a callback Safaricom discarded
- * (503) is recovered through the same ingestion path as a live one. Amounts
- * round-trip exactly for whole-shilling values.
- */
+/** Rebuilds a confirmation Safaricom discarded (503) so it goes through the live ingestion path. */
 export const buildC2BConfirmationFromPull = (
 	pull: ParsedPullTransaction,
 	options?: { shortCode?: string; nowMs?: number },
@@ -575,8 +545,7 @@ export const buildC2BConfirmationFromPull = (
 	TransAmount: String(minorUnitsToShillings(pull.amount)),
 	BusinessShortCode: normalizeShortCode(options?.shortCode),
 	BillRefNumber: pull.bill_ref_number,
-	// Real C2B callbacks always carry these keys (often empty); include them so
-	// the body parses identically to a live callback.
+	// Real C2B callbacks always carry these keys, often empty, so the body parses like a live one.
 	InvoiceNumber: "",
 	OrgAccountBalance: "",
 	ThirdPartyTransID: "",
@@ -586,11 +555,7 @@ export const buildC2BConfirmationFromPull = (
 	LastName: "",
 });
 
-/**
- * Match a pulled transaction through the live confirmation path. The receipt
- * dedup on `TransID` makes Pull recovery and the live callback converge: the
- * second ingestion sees `duplicate: true` and never double-posts.
- */
+/** The receipt dedup on `TransID` makes Pull recovery and the live callback converge without double-posting. */
 export const matchPulledTransaction = async (
 	context: DarajaProcessingContext,
 	pull: ParsedPullTransaction,

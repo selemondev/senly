@@ -105,12 +105,8 @@ export const invoiceSchema = defineTable(
 					table.status.ne("VOID"),
 				),
 			),
-		// Money-shape checks are comparison-only by design: arithmetic in CHECK
-		// expressions is not portable (the schema compiler refuses it), so the
-		// identities total = subtotal + tax - discount and amountDue =
-		// total - amountPaid are enforced by the invoice-construction service on
-		// every write. The database still enforces the stored-value shape below:
-		// no negative components, payments never exceeding the total.
+		// CHECK arithmetic is not portable, so the invoice service enforces the total and amountDue
+		// identities; the database only enforces the stored-value shape below.
 		invoicesSubtotalNonNegativeCheck: nonNegative(
 			"invoices_subtotal_non_negative_check",
 			table.subtotal,

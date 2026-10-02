@@ -1,7 +1,6 @@
 import type { createRateLimitMiddleware } from "@/core/api/middlewares/rate-limit";
 
-// The Redis client contract lives in /redis.
-// Re-exported here so existing `@/core/types/redis` import sites keep working.
+// Re-exported so existing `@/core/types/redis` imports keep working.
 export type {
 	RateLimitAction,
 	RateLimitCategory,
@@ -10,8 +9,7 @@ export type {
 	RedisClientConfig,
 } from "@senly/redis";
 
-// RateLimiters is wired to the app's rate-limit middleware, so it stays in core
-// (it is not part of the portable adapter contract).
+// Stays in core because it wraps the app's rate-limit middleware.
 export interface RateLimiters {
 	read: ReturnType<typeof createRateLimitMiddleware>;
 	create: ReturnType<typeof createRateLimitMiddleware>;

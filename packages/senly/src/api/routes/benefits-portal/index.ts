@@ -1,11 +1,5 @@
-/**
- * Public, token-authenticated customer benefit portal backing the hosted
- * `/benefits/:token` page. The per-customer portal token, a stateless HMAC of
- * the customer id, is the bearer capability, so nothing is stored at rest.
- *
- * The API lives under `/benefits/portal/:token` because the merchant route
- * `GET /benefits/:id` would otherwise shadow it.
- */
+// The portal token is a stateless HMAC of the customer id, so nothing is stored at rest.
+// Mounted under `/benefits/portal/:token` because `GET /benefits/:id` would shadow it.
 
 import { ApiError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
@@ -32,16 +26,10 @@ type PortalRouteContext = {
 	request?: Request;
 };
 
-// The signed URL for a benefit-file download. Short by design (secure-by-
-// default): a leaked link expires in five minutes.
+// A leaked download link expires in five minutes.
 const DOWNLOAD_URL_TTL_SECONDS = 300;
 
-// Benefit types whose delivery is external + asynchronous (a plugin fulfils
-// them). For these the portal surfaces a fulfillment status, and for the OAuth
-// ones a "connect" action pointing at the plugin's connect endpoint (which
-// carries the portal token as its bearer). Slack Connect is email-based and
-// needs no connect step. Keyed by benefit type; `provider` matches the
-// benefit_fulfillments/benefit_oauth_links provider enum.
+// Plugin-fulfilled benefit types; Slack Connect is email-based, so only the OAuth ones get a connect path.
 const INTEGRATION_PROVIDERS: Record<
 	string,
 	{
@@ -78,9 +66,7 @@ const notFoundTokenResponse = {
 	},
 } as const;
 
-// Resolve a portal token to the customer id it attests to, or throw a
-// customer-safe 404. The token is self-validating (constant-time HMAC compare);
-// a null result is an invalid/forged token.
+// The token is self-validating, so a null result means invalid or forged.
 const requireCustomerIdFromToken = (
 	ctx: PortalRouteContext,
 	token: string,
@@ -152,8 +138,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 
 			const customer =
 				await ctx.context.internalAdapter.findCustomerById(customerId);
-			// A valid signature for a customer that no longer exists is treated as a
-			// dead link rather than leaking that distinction.
+			// A valid token for a deleted customer is a dead link, so the distinction does not leak.
 			if (!customer) {
 				throw new ApiError(
 					"This benefits link is invalid.",
@@ -197,16 +182,13 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 										grant.id,
 									)
 								).map((key) => ({
-									// NEVER the raw `key` here — only the masked display key.
+									// Never the raw `key`, only the masked display key.
 									display_key: key.display_key,
 									status: key.status,
 									expires_at: key.expires_at,
 								}))
 							: [];
 
-					// Integration benefits (Discord/GitHub/Slack): surface the async
-					// delivery status and, for OAuth providers, whether the customer has
-					// linked their account plus a connect URL when they haven't.
 					const integration = benefitType
 						? INTEGRATION_PROVIDERS[benefitType]
 						: undefined;
@@ -227,8 +209,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 							: { provider: integration.provider, status: "PENDING" };
 
 						if (integration.connectPath) {
-							// Only OAuth providers have a connectPath; Slack Connect (email-
-							// based) never reaches here, so the provider is an OAuth one.
+							// Only OAuth providers have a connectPath; Slack Connect never reaches here.
 							const oauthProvider = integration.provider as
 								| "DISCORD"
 								| "GITHUB_REPOSITORY";
@@ -279,8 +260,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// The download endpoint is hit directly by fileId, so re-check that the
-// customer holds a GRANTED grant for this benefit.
+// Downloads are addressed by fileId, so the grant is re-checked here.
 const customerIsEntitledToBenefit = (
 	grants: BenefitGrantResponse[],
 	benefitId: string,
@@ -362,8 +342,7 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 				await ctx.context.internalAdapter.findGrantedBenefitGrantsByCustomer(
 					customerId,
 				);
-			// Entitlement gate: the customer must currently hold a GRANTED grant for
-			// the file's benefit. Otherwise a 403 — the link exists, but not for them.
+			// The file exists, but without a GRANTED grant it is a 403, not a 404.
 			if (!customerIsEntitledToBenefit(grants, file.benefit_id)) {
 				throw new ApiError(
 					"You are not entitled to this file.",

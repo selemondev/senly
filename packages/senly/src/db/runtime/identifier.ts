@@ -54,16 +54,12 @@ const JS_RESERVED_WORDS = new Set([
 export const isValidJsIdentifier = (value: string): boolean =>
 	/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(value) && !JS_RESERVED_WORDS.has(value);
 
-/**
- * Convert a name (snake_case, kebab-case, etc.) to a camelCase JS identifier. Empty
- * input becomes 'table' and a result starting with a digit gets a '_' prefix.
- */
+/** Converts a snake/kebab-case name to a camelCase JS identifier; empty input becomes "table", a leading digit gets "_". */
 export const toCamelIdentifier = (value: string): string => {
 	if (!value || value.trim().length === 0) return "table";
 
 	const hasLeadingUnderscore = value.startsWith("_");
 
-	// Split on non-alphanumeric/underscore/dollar characters and consecutive underscores
 	const parts = value.split(/[^A-Za-z0-9_$]+|(?<=.)_+/g).filter(Boolean);
 
 	if (parts.length === 0) return "table";
@@ -73,7 +69,7 @@ export const toCamelIdentifier = (value: string): string => {
 			index === 0
 				? part.replace(/^[^A-Za-z_$]+/, "")
 				: part.replace(/^[^A-Za-z_$]+/, "");
-		if (!normalized) return part; // keep numeric segments
+		if (!normalized) return part;
 		if (index === 0)
 			return `${normalized[0]?.toLowerCase() ?? ""}${normalized.slice(1)}`;
 		return `${normalized[0]?.toUpperCase() ?? ""}${normalized.slice(1)}`;
@@ -89,10 +85,7 @@ export const toCamelIdentifier = (value: string): string => {
 	return result;
 };
 
-/**
- * Generate a unique JS identifier from a preferred name, appending 2, 3, … on
- * collision, and record it in `used`.
- */
+/** Returns a valid identifier for `preferred`, suffixed 2, 3, … on collision, and adds it to `used`. */
 export const uniqueIdentifier = (
 	preferred: string,
 	used: Set<string>,

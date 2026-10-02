@@ -20,9 +20,7 @@ describe("isCallbackAmountAcceptable (F2)", () => {
 	});
 
 	it("refuses to settle a callback that omits the amount (unverifiable — defer to sweep)", () => {
-		// A genuine STK success always carries the collected Amount; a missing amount
-		// cannot be verified, so it must NOT settle for the full requested amount.
-		// Returning false withholds settlement and leaves the intent for the sweep.
+		// A real STK success always carries Amount, so a missing one is unverifiable and is left for the sweep.
 		expect(isCallbackAmountAcceptable(1500, undefined)).toBe(false);
 	});
 

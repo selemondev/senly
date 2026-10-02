@@ -84,10 +84,7 @@ export type RefundListRequest = z.infer<typeof refundListRequestSchema>;
 export type RefundResponse = z.infer<typeof refundResponseSchema>;
 export type RefundListResponse = z.infer<typeof refundListResponseSchema>;
 
-/**
- * How much of the intent may still be refunded, given the amounts of refunds
- * still consuming balance (SUCCEEDED / PENDING / PROCESSING).
- */
+/** `consumedByPriorRefunds` covers SUCCEEDED, PENDING and PROCESSING refunds. */
 export const computeRefundableAmount = (
 	paymentIntentAmount: number,
 	consumedByPriorRefunds: number,

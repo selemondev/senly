@@ -541,10 +541,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								request_id: ctx.context.requestId,
 							},
 						});
-						// Runs inside the same transaction (AsyncLocalStorage-scoped),
-						// so the session and its idempotency completion commit
-						// atomically — a crash can't leave a committed session behind a
-						// pending record that a retry would re-execute.
+						// Same transaction, so a crash cannot leave a committed session behind a pending record.
 						await completeIdempotencyRecord(ctx.context, {
 							recordId: idempotency.record.id,
 							lockToken: idempotency.record.locked_until!,
