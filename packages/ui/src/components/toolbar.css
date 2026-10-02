@@ -1,4 +1,3 @@
-/* Static surface: border, no shadow. */
 :where(.senly-toolbar) {
 	box-sizing: border-box;
 	display: flex;

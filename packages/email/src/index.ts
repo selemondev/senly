@@ -10,7 +10,6 @@ export interface EmailAdapterOptions {
 	brand?: EmailBrand;
 }
 
-/** Transactional email message with plain-text and HTML alternatives. */
 export interface SendParams {
 	to: string | readonly string[];
 	subject: string;
@@ -28,7 +27,6 @@ export interface SendResult {
 	rejected?: readonly string[];
 }
 
-/** Provider adapter that sends one transactional email message. */
 export interface EmailAdapter<TResult = SendResult> {
 	send(params: Readonly<SendParams>): Promise<TResult>;
 }

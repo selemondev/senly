@@ -1,4 +1,3 @@
-/* Rest control: border, no shadow. */
 :where(.senly-select-trigger) {
 	box-sizing: border-box;
 	display: inline-flex;
@@ -29,8 +28,7 @@
 	);
 }
 
-/* Matches `button--size-sm`: 28px, its tighter gap and inline padding
- * (right stays one step in for the chevron). */
+/* Matches button--size-sm (28px); the right padding stays one step in for the chevron. */
 :where(.senly-select-trigger--size-sm) {
 	height: 1.75rem;
 	gap: 0.25rem;
@@ -53,12 +51,10 @@
 
 :where(.senly-select-trigger[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second destructive ring doubles the edge, so invalid differs from rest
-	 * by weight, not hue alone. */
+	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-select-trigger[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
@@ -75,14 +71,11 @@
 	height: 1rem;
 }
 
-/* The positioner is the stacking layer: its transform makes it a stacking
- * context, so a z-index on the popup inside it is trapped. 52 sits above
- * dialog, sheet and drawer popups (51) and below toasts (60). */
+/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-select__positioner) {
 	z-index: 52;
 }
 
-/* Floating surface: edge via shadow, no border. */
 :where(.senly-select) {
 	box-sizing: border-box;
 	min-width: var(--anchor-width, 8rem);
@@ -159,7 +152,6 @@
 	font-weight: 500;
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-select__item[data-disabled]) {
 	opacity: 0.5;
 	pointer-events: none;

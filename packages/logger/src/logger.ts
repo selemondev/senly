@@ -19,15 +19,12 @@ import {
 	setDefaultLogStream,
 } from "./stream.js";
 
-/** One redacted runtime log record as delivered to external drains. */
+/** A log record after redaction, as drains receive it. */
 export interface LogDrainRecord {
 	event: WideEvent;
 }
 
-/**
- * External drain. Batched records use the same shape as evlog drain contexts.
- * `raw` rejects delivery errors so the logger pipeline can retry them.
- */
+/** When set, `raw` is called instead and must reject on failure so the pipeline can retry. */
 export interface LogDrain {
 	(records: LogDrainRecord[]): void | Promise<void>;
 	raw?: (records: LogDrainRecord[]) => void | Promise<void>;
@@ -46,10 +43,7 @@ export interface PublicLogger {
 	set(fields: LogFieldInput): void;
 	info(message: string, fields?: LogFieldInput): void;
 	warn(message: string, fields?: LogFieldInput): void;
-	/**
-	 * Warns on the operator console (visible even when structured output is
-	 * silent) and on the structured stream; for warnings an operator must see.
-	 */
+	/** Also writes to the operator console, so it shows even when structured output is silent. */
 	logWarning(message: string, fields?: LogFieldInput): void;
 	error(error: Error | string, fields?: LogFieldInput): void;
 	flush(): Promise<void>;
@@ -67,7 +61,7 @@ export interface DrainPipelineOptions {
 }
 
 export interface LoggerOptions {
-	/** Sampling applies to external drains. The internal stream receives all events. */
+	/** Applies to external drains only; the internal stream receives every event. */
 	sampling?: SamplingConfig;
 	/** Batched external drain. */
 	drain?: LogDrain;
@@ -105,8 +99,7 @@ const DEFAULT_PIPELINE: DrainPipelineOptions = {
 let drainDropTotal = 0;
 let lastDrainDropReportAt = 0;
 
-// STRUCTURAL: a thrown or rejected value is `unknown` by language rule — it can
-// be any value at all, which is the case this normalises.
+// STRUCTURAL: a thrown or rejected value can be any value at all.
 const toError = (value: unknown): Error =>
 	value instanceof Error ? value : new Error(String(value));
 
@@ -352,10 +345,7 @@ const processEvent = async (
 	return normalized;
 };
 
-/**
- * Deliver every buffered runtime log record to configured drains. Call this
- * during graceful shutdown; it is also invoked on `process` `beforeExit`.
- */
+/** Delivers buffered log records to drains; call it during graceful shutdown (it also runs on beforeExit). */
 export const flushRuntimeLogs = async () => {
 	await Promise.allSettled(pendingEmits);
 	await Promise.allSettled(config.wrappedDrains.map((drain) => drain.flush()));
@@ -383,10 +373,8 @@ const registerExitFlush = () => {
 		void flushRuntimeLogs();
 	});
 
-	// beforeExit never fires on signals. Take ownership of SIGTERM/SIGINT only
-	// when the host has no handler of its own: flush (bounded), then re-raise
-	// so default termination still happens. Hosts with their own graceful
-	// shutdown keep full control and must await senly.logger.flush() there.
+	// beforeExit never fires on signals, so flush and re-raise SIGTERM/SIGINT when the host has no handler.
+	// Hosts with their own shutdown must await senly.logger.flush() themselves.
 	for (const signal of ["SIGTERM", "SIGINT"] as const) {
 		if (process.listenerCount(signal) > 0) continue;
 		process.once(signal, () => {
@@ -491,10 +479,7 @@ export class RuntimeLogger<T extends object = LogFields> {
 		void this.flush();
 	}
 
-	/**
-	 * Each terminal call emits one event. Later calls retain stable context but
-	 * remove message, error, and timing fields from the prior event.
-	 */
+	/** Each terminal call emits one event; later calls keep stable context but drop the prior message, error and timing. */
 	private rolloverAfterEmit() {
 		if (!this.emitted) return;
 		const context = this.logger.getContext();

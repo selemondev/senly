@@ -34,7 +34,7 @@ function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
 	);
 }
 
-/** The full component tree. Rendered once per pane so light and dark stay identical. */
+/** Rendered once per pane so light and dark stay identical. */
 function Showcase() {
 	return (
 		<>
@@ -72,11 +72,7 @@ function Pane({ theme }: { theme: "light" | "dark" }) {
 	);
 }
 
-/**
- * Base UI portals (menus, dialogs, toasts) mount on <body>, outside the panes.
- * Theme <body> after whichever pane the user last touched so portaled surfaces
- * follow it; the light pane re-asserts its palette via data-senly-theme="light".
- */
+/** Base UI portals mount on <body>, so theme <body> after the last-touched pane; the light pane re-asserts its own palette. */
 function usePortalThemeFollowsPane(mode: Mode) {
 	useEffect(() => {
 		const body = document.body;

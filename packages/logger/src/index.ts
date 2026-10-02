@@ -11,7 +11,6 @@ export type {
 
 export type LogContext = Readonly<LogFieldInput>;
 
-/** Provider-neutral structured logging surface used by Senly. */
 export interface Logger {
 	debug(message: string, context?: LogContext): void;
 	info(message: string, context?: LogContext): void;

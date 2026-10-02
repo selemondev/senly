@@ -335,7 +335,7 @@ export enum LedgerAccount {
 	REVENUE = "REVENUE",
 	REFUNDS_PAYABLE = "REFUNDS_PAYABLE",
 	CREDITS_LIABILITY = "CREDITS_LIABILITY",
-	/** Tax collected on behalf of KRA — a liability of the merchant, never revenue. */
+	/** Tax collected on behalf of KRA: a merchant liability, never revenue. */
 	VAT_PAYABLE = "VAT_PAYABLE",
 }
 
@@ -362,11 +362,8 @@ export enum BenefitGrantStatus {
 	FAILED = "FAILED",
 }
 
-// Delivery state for benefits whose fulfillment is external and asynchronous
-// (Discord/GitHub/Slack). Distinct from BenefitGrantStatus, which tracks the
-// billing *entitlement*: a grant can be GRANTED (owed) while its fulfillment is
-// still PENDING (invite not yet delivered). Local benefits (credits, license
-// keys) have no fulfillment row — delivery is atomic with the grant.
+// External delivery state (Discord/GitHub/Slack), separate from the BenefitGrantStatus entitlement.
+// Local benefits have no fulfillment row because delivery is atomic with the grant.
 export enum BenefitFulfillmentStatus {
 	PENDING = "PENDING",
 	DELIVERED = "DELIVERED",

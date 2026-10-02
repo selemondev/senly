@@ -1,5 +1,4 @@
-/* Rest control: the group draws the one border, fill and ring an input would
- * draw for itself; the control inside gives all three up. */
+/* The group draws the border, fill and ring; the control inside drops all three. */
 :where(.senly-input-group) {
 	box-sizing: border-box;
 	position: relative;
@@ -27,8 +26,6 @@
 	);
 }
 
-/* A block addon stacks above or below the control; a textarea sets its own
- * height. */
 :where(
 	.senly-input-group:has(
 		> .senly-input-group__addon--block-start,
@@ -59,12 +56,11 @@
 	.senly-input-group:has(> .senly-input-group__control[aria-invalid="true"])
 ) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second destructive ring doubles the edge, so invalid differs from rest
-	 * by weight, not hue alone. */
+	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, once, on the whole group. */
+/* Dims the whole group once, rather than each part. */
 :where(.senly-input-group:has(> .senly-input-group__control:disabled)) {
 	opacity: 0.5;
 }

@@ -4,7 +4,6 @@
 	letter-spacing: var(--senly-tracking, 0em);
 }
 
-/* Rest control: border, no shadow. */
 :where(.senly-number-field__group) {
 	box-sizing: border-box;
 	display: inline-flex;
@@ -23,10 +22,8 @@
 	);
 }
 
-/* The group draws the ring for its input and steppers, which drop their own
- * outline below. `:has(:focus-visible)`, not `:focus-within`, so a pointer
- * click on a stepper doesn't ring the group. `overflow: hidden` clips
- * descendants, never the group's own outline. */
+/* :has(:focus-visible), not :focus-within, so a pointer click on a stepper doesn't ring the group.
+ * overflow: hidden clips descendants, never the group's own outline. */
 :where(.senly-number-field__group:has(:focus-visible)) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
@@ -41,12 +38,10 @@
 :where(.senly-number-field__group[data-invalid]),
 :where(.senly-number-field__group:has([aria-invalid="true"])) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second destructive ring doubles the edge, so invalid differs from rest
-	 * by weight, not hue alone. */
+	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
-/* Disabled: opacity only, never a fill change. */
 :where(.senly-number-field__group[data-disabled]),
 :where(.senly-number-field__group:has(:disabled)) {
 	opacity: 0.5;

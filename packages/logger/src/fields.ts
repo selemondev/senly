@@ -12,7 +12,6 @@ export type LogOutcome =
 	| "started"
 	| "info";
 
-/** Structured fields for Senly operational, billing, and audit events. */
 export interface LogFields {
 	request?: {
 		requestId?: string | null;
@@ -105,5 +104,4 @@ export interface LogFields {
 	resource?: unknown;
 }
 
-/** Structured Senly fields plus adapter-specific values. */
 export type LogFieldInput = LogFields & Record<string, unknown>;

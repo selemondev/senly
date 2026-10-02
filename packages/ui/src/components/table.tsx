@@ -8,9 +8,7 @@ import { cn } from "../lib/utils";
 type TableProps = ComponentPropsWithoutRef<"table"> & {
 	/** `compact`: 36px rows and a 32px header, for dense single-line lists. */
 	density?: "default" | "compact";
-	/** Pin the first column while the table scrolls sideways. */
 	stickyFirstColumn?: boolean;
-	/** Pin the last column (row actions) while the table scrolls sideways. */
 	stickyLastColumn?: boolean;
 };
 

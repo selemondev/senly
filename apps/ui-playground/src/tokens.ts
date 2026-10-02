@@ -5,11 +5,7 @@ export interface Swatch {
 	value: string;
 }
 
-/**
- * The Senly design tokens (mirrors `packages/ui/.shadcn/theme.css`). The brand
- * token `#ff5800` is the anchor; everything else is the neutral + support set
- * recolored around it.
- */
+/** Mirrors packages/ui/.shadcn/theme.css. */
 export const senlyPalette: Swatch[] = [
 	{ name: "brand (accent)", value: "#ff5800" },
 	{ name: "primary (fill)", value: "#d14800" },

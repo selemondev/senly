@@ -1,4 +1,3 @@
-/* Rest control: border, no shadow. */
 :where(.senly-switch) {
 	box-sizing: border-box;
 	display: inline-flex;
@@ -40,8 +39,7 @@
 	}
 }
 
-/* Disabled: opacity only, never a fill change. Base UI renders a <span> and
- * marks it `data-disabled`, so `:disabled` alone never matches. */
+/* Base UI renders a <span> marked data-disabled, so :disabled alone never matches. */
 :where(.senly-switch:disabled, .senly-switch[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
