@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -64,6 +65,36 @@ describe("deliveryColumns", () => {
 		expect(p1("all")).toEqual(["event", "status", "code"]);
 		expect(p1("endpoint")).toEqual(["event", "status", "code"]);
 		expect(p1("event")).toEqual(["endpoint", "status", "code"]);
+	});
+
+	it("marks a delivery link as opened from the list only on the Deliveries list", () => {
+		const row = {
+			id: "whd_1",
+			endpointId: "we_1",
+			eventId: "evt_1",
+			eventType: "invoice.paid",
+			url: "https://hooks.test/a",
+			status: "FAILED",
+			attempts: 5,
+			statusCode: 502,
+			responseTimeMs: 30_000,
+			deliveredAt: null,
+			nextRetryAt: null,
+			trigger: "SYSTEM",
+			createdAt: "2026-01-05T09:00:00.000Z",
+		} as const;
+		// The delivery page's back link walks history back only when it was
+		// opened from the Deliveries list; from an event or endpoint page that
+		// would land the reader on the wrong page.
+		const linkState = (scope: "all" | "endpoint" | "event"): unknown => {
+			const cell = deliveryColumns(scope)[0]?.cell(row) as ReactElement<{
+				state?: unknown;
+			}>;
+			return cell.props.state;
+		};
+		expect(linkState("all")).toEqual({ from: "list" });
+		expect(linkState("endpoint")).toBeUndefined();
+		expect(linkState("event")).toBeUndefined();
 	});
 });
 
