@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import {
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -527,14 +528,21 @@ const ConnectedShell = ({
 	const unpairReturn = useRef<HTMLElement | "settings" | null>(null);
 	const firstPath = useRef(true);
 
-	// A route change names the tab and, after the first load, moves focus to
-	// the new view so a keyboard or screen reader lands on it rather than on
-	// the control that left the old one. A route that opened its own dialog
-	// (a detail sheet) keeps the focus that dialog took.
-	useEffect(() => {
+	// A route change names the tab before any page effect runs: layout effects
+	// all run before passive ones, so a detail page's own title (set in a
+	// passive effect once its record loads) always lands after this one.
+	useLayoutEffect(() => {
 		document.title = pageTitle(location.pathname, {
 			notFound: isUnmatched(router, location.pathname),
 		});
+	}, [location.pathname, router]);
+
+	// After the first load, focus moves to the new view so a keyboard or
+	// screen reader lands on it: the view's `[data-landing]` heading when it
+	// has rendered one, otherwise `<main>` (a detail page hands focus on to its
+	// heading when that arrives later). A route that opened its own dialog (a
+	// detail sheet) keeps the focus that dialog took.
+	useEffect(() => {
 		if (firstPath.current) {
 			firstPath.current = false;
 			return;
@@ -542,10 +550,13 @@ const ConnectedShell = ({
 		const frame = requestAnimationFrame(() => {
 			const active = document.activeElement;
 			if (active?.closest('[role="dialog"]:not(.studio-drawer)')) return;
-			mainRef.current?.focus({ preventScroll: true });
+			const main = mainRef.current;
+			const landing =
+				main?.querySelector<HTMLElement>("[data-landing]") ?? main;
+			landing?.focus({ preventScroll: true });
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [location.pathname, router]);
+	}, [location.pathname]);
 
 	// The reference is a separate app the connector hosts, so it pairs the
 	// same way the shell did: token in the fragment, which it strips on
