@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createStudioRouter } from "../src/router";
-import { isUnmatched, pageTitle } from "../src/shell/nav";
+import { activeNavTo, isUnmatched, pageTitle } from "../src/shell/nav";
 
 describe("pageTitle", () => {
 	it("names a list by its nav destination", () => {
@@ -30,7 +30,7 @@ describe("pageTitle", () => {
 		);
 	});
 
-	it("falls back to the path's own section when no nav item owns it", () => {
+	it("falls back to the path's own section when an item only also owns it", () => {
 		expect(pageTitle("/webhook-deliveries/whd_9c1d2e3f4a5b6c7d")).toBe(
 			"whd_9c1d…6c7d · Webhook deliveries · Senly Studio",
 		);
@@ -57,5 +57,11 @@ describe("isUnmatched", () => {
 	it("flags a path nothing matches, even under a real section", () => {
 		expect(isUnmatched(router, "/nope-route")).toBe(true);
 		expect(isUnmatched(router, "/customers/a/b")).toBe(true);
+	});
+});
+
+describe("delivery pages in the rail", () => {
+	it("light Webhooks on a delivery", () => {
+		expect(activeNavTo("/webhook-deliveries/whd_0199a0a0")).toBe("/webhooks");
 	});
 });
