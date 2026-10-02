@@ -193,6 +193,9 @@ const customerExternalId = (index: number) =>
 const customerCreatedAt = (index: number) =>
 	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
 
+/** Every thirteenth customer is soft-deleted; nothing live may point at one. */
+const isDeletedCustomer = (i: number) => i % 13 === 12;
+
 const seedCustomers = async () => {
 	const columns = [
 		"id",
@@ -213,7 +216,7 @@ const seedCustomers = async () => {
 		const first = FIRST_NAMES[i % FIRST_NAMES.length];
 		const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
 		const createdAt = customerCreatedAt(i);
-		const deleted = i % 13 === 12;
+		const deleted = isDeletedCustomer(i);
 		rows.push([
 			uuidFor(CUSTOMER, i),
 			i % 2 === 0 ? `pm_daraja_${(9_100 + i).toString(36)}` : null,
@@ -886,7 +889,7 @@ const seedDiscountRedemptions = async () => {
 	const { value, maxUses } = DISCOUNT_SPECS[launch];
 	const customers: number[] = [];
 	for (let i = 0; i < 40; i += 1) {
-		if (i % 13 !== 12) {
+		if (!isDeletedCustomer(i)) {
 			customers.push(i);
 		}
 	}
@@ -2050,18 +2053,67 @@ const EVENT_OBJECTS = {
 } satisfies Record<EventType, string>;
 
 /**
- * The seeded row a product or discount event is about, keyed by how often
- * the type cycle has come round so each timeline spans several rows.
+ * The seeded row each event type (prices aside) is about, always of the
+ * type's own resource, so the events list links every object to a page that
+ * exists. Catalog events key on how often the type cycle has come round so
+ * each timeline spans several rows; the rest key on the event's index.
+ * Customer events skip soft-deleted customers, whose detail is not found.
  */
-const CATALOG_SUBJECTS: Partial<Record<EventType, (round: number) => string>> =
-	{
-		"product.created": (round) =>
-			uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
-		"product.updated": (round) =>
-			uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
-		"discount.created": (round) =>
-			uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
-	};
+const EVENT_SUBJECTS: Record<
+	Exclude<EventType, "price.created" | "price.deleted">,
+	{ catalog: boolean; id: (i: number, round: number) => string }
+> = {
+	"payment_intent.succeeded": {
+		catalog: false,
+		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
+	},
+	"payment_intent.failed": {
+		catalog: false,
+		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
+	},
+	"invoice.paid": {
+		catalog: false,
+		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
+	},
+	"invoice.created": {
+		catalog: false,
+		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
+	},
+	"customer.created": {
+		catalog: false,
+		id: (i) => {
+			const customer = i % 40;
+			return uuidFor(
+				CUSTOMER,
+				isDeletedCustomer(customer) ? customer - 1 : customer,
+			);
+		},
+	},
+	"subscription.updated": {
+		catalog: false,
+		id: (i) => uuidFor(SUBSCRIPTION, i % SUBSCRIPTION_STATUSES.length),
+	},
+	"transaction.completed": {
+		catalog: false,
+		id: (i) => uuidFor(TRANSACTION, i % INTENT_COUNT),
+	},
+	"webhook_endpoint.updated": {
+		catalog: false,
+		id: (i) => uuidFor(WEBHOOK_ENDPOINT, i % WEBHOOK_ENDPOINTS.length),
+	},
+	"product.created": {
+		catalog: true,
+		id: (_i, round) => uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
+	},
+	"product.updated": {
+		catalog: true,
+		id: (_i, round) => uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
+	},
+	"discount.created": {
+		catalog: true,
+		id: (_i, round) => uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
+	},
+};
 
 /**
  * Prices the `price.created` events announce, newest first. The archived
@@ -2117,15 +2169,12 @@ const eventSubject = (i: number): EventSubject => {
 			at: null,
 		};
 	}
-	const catalog = CATALOG_SUBJECTS[slot];
+	const subject = EVENT_SUBJECTS[slot];
 	return {
 		type: slot,
 		objectType: EVENT_OBJECTS[slot],
-		catalog: catalog !== undefined,
-		objectId:
-			catalog === undefined
-				? uuidFor(PAYMENT_INTENT, i % INTENT_COUNT)
-				: catalog(round),
+		catalog: subject.catalog,
+		objectId: subject.id(i, round),
 		at: null,
 	};
 };
