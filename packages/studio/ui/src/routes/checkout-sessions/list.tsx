@@ -6,26 +6,40 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, X } from "lucide-react";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import { checkoutSessionStatusSchema } from "../../../../src/lanes/domain/contract";
-import type { CheckoutSessionStatus } from "../../../../src/lanes/domain/contract";
+import type {
+	CheckoutSessionStatus,
+	CheckoutSessionSummary,
+} from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate, shortId } from "../../lib/domain-format";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import {
+	formatRelativeTime,
+	listTimeTitle,
+	shortId,
+} from "../../lib/domain-format";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCheckoutSessionList } from "../../lib/queries";
+import { useNow } from "../../lib/use-now";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -38,33 +52,139 @@ import {
 	formatSessionAmount,
 	MODE_LABELS,
 } from "./detail";
-import { checkoutSessionQueryFromSearch, PAGE_SIZES } from "./search";
+import { checkoutSessionQueryFromSearch } from "./search";
 import type { CheckoutSessionsSearch } from "./search";
 import { CheckoutSessionCreateSheet } from "./write";
 
 const route = getRouteApi("/checkout-sessions/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
-
-const COUNT = new Intl.NumberFormat();
-
-const HEADERS = [
-	{ label: "Customer", amount: false },
-	{ label: "Amount", amount: true },
-	{ label: "Items", amount: true },
-	{ label: "Status", amount: false },
-	{ label: "Mode", amount: false },
-	{ label: "Created", amount: false },
-	{ label: "Expires", amount: false },
-	{ label: "Past expiry", amount: false },
-] as const;
-
 /** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
-	all: "All statuses",
+	all: ALL_STATUSES_LABEL,
 	...CHECKOUT_SESSION_STATUS_LABELS,
 };
+
+/**
+ * "in 3 days" while open; "Expired 2 days ago" once past; nothing once
+ * completed. A session expired before its `expiresAt` (Studio's Expire action
+ * leaves the date in the future) reads "Expired" alone, never "Expired in …".
+ */
+export const expiresText = (
+	session: Pick<CheckoutSessionSummary, "status" | "pastExpiry" | "expiresAt">,
+	now: Date,
+): string | null => {
+	if (session.status === "COMPLETE") return null;
+	const relative = formatRelativeTime(session.expiresAt, now);
+	if (session.status !== "EXPIRED" && !session.pastExpiry) return relative;
+	return new Date(session.expiresAt).getTime() > now.getTime()
+		? "Expired"
+		: `Expired ${relative}`;
+};
+
+const sessionColumns = (
+	now: Date,
+): ReadonlyArray<DomainColumn<CheckoutSessionSummary>> => [
+	{
+		id: "id",
+		header: "Session",
+		kind: "id",
+		priority: 1,
+		title: (session) => session.id,
+		cell: (session) => (
+			<Link
+				to="/checkout-sessions/$id"
+				params={{ id: session.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+				translate="no"
+			>
+				{shortId(session.id)}
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (session) => (
+			<StatusCell>
+				<CheckoutSessionStatusBadge status={session.status} />
+				{session.pastExpiry ? (
+					<StatusBadge tone="warning">Past expiry</StatusBadge>
+				) : null}
+			</StatusCell>
+		),
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (session) => (
+			<CustomerCell
+				id={session.customerId}
+				name={session.customerName}
+				email={session.customerEmail}
+			/>
+		),
+	},
+	{
+		id: "mode",
+		header: "Mode",
+		kind: "text",
+		priority: 3,
+		cell: (session) => MODE_LABELS[session.mode],
+	},
+	{
+		id: "paymentIntent",
+		header: "Payment intent",
+		kind: "id",
+		priority: 3,
+		cell: (session) =>
+			session.paymentIntentId === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				<Link
+					to="/payment-intents/$id"
+					params={{ id: session.paymentIntentId }}
+					className="domain-row-link"
+					translate="no"
+				>
+					{shortId(session.paymentIntentId)}
+				</Link>
+			),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (session) => formatSessionAmount(session),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (session) => <TimeCell iso={session.createdAt} />,
+	},
+	{
+		id: "expires",
+		header: "Expires",
+		kind: "date",
+		priority: 2,
+		title: (session) => listTimeTitle(session.expiresAt),
+		cell: (session) => {
+			const text = expiresText(session, now);
+			return text === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				text
+			);
+		},
+	},
+];
 
 export const CheckoutSessionsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -72,16 +192,14 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [creating, setCreating] = useState(false);
+	const now = useNow();
+	const columns = useMemo(() => sessionColumns(now), [now]);
 
 	const query = useMemo(() => checkoutSessionQueryFromSearch(search), [search]);
 	const list = useCheckoutSessionList(client, query);
 
 	const setSearch = (patch: Partial<CheckoutSessionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
-	};
-
-	const clearFilters = (): void => {
-		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
 
 	const rows = list.data?.data ?? [];
@@ -94,37 +212,29 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create checkout session", run: () => setCreating(true) },
 	});
-	const filtered = search.status !== undefined || search.customer !== undefined;
-	const status =
-		search.status === undefined
-			? null
-			: CHECKOUT_SESSION_STATUS_LABELS[search.status].toLowerCase();
-	// Full sentences per case rather than fragments glued together.
-	const emptyTitle =
-		search.customer !== undefined
-			? status === null
-				? "This customer has no checkout sessions"
-				: `This customer has no ${status} checkout sessions`
-			: status === null
-				? "No checkout sessions yet"
-				: `No ${status} checkout sessions`;
-	const emptyBody = filtered
-		? "Clear the filters to see every checkout session."
-		: "Checkout sessions appear here as soon as your app, the API or Studio creates them.";
-
-	const openSession = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/checkout-sessions/$id",
-			params: { id },
-			state: { from: "list" },
+	const customerLabel = useCustomerLabel(search.customer);
+	const filters: ListFilter[] = [];
+	if (search.status !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: CHECKOUT_SESSION_STATUS_LABELS[search.status],
 		});
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
+	const filtered = emptyFilterCopy("checkout sessions", filters);
+	const clearFilters = (): void => {
+		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Checkout sessions</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Checkout sessions</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<Select
@@ -140,12 +250,12 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by status"
+							aria-label={STATUS_FILTER_LABEL}
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All statuses</SelectItem>
+							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
 							{checkoutSessionStatusSchema.options.map((option) => (
 								<SelectItem key={option} value={option}>
 									{CHECKOUT_SESSION_STATUS_LABELS[option]}
@@ -189,6 +299,9 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
@@ -197,13 +310,13 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						// finds it.
 						aria-label={
 							handshake.readOnly
-								? "New session — unavailable, this connector is read-only"
-								: "New session"
+								? "Create session — unavailable, this connector is read-only"
+								: "Create session"
 						}
 						onClick={() => setCreating(true)}
 					>
 						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						New session
+						Create session
 					</Button>
 				</div>
 			</div>
@@ -215,198 +328,49 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{filtered ? (
+					{filtered === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
-					) : null}
+					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header.label}
-											className={
-												header.amount ? "domain-cell--amount" : undefined
-											}
-										>
-											{header.label}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header.label}>
-													<Skeleton className="domain-line domain-line--external" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((session) => (
-										<TableRow
-											key={session.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the session for the pointer; the
-											// amount is the real link, so Tab, Enter and Cmd/Ctrl-
-											// or middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openSession(session.id);
-											}}
-										>
-											<TableCell className="domain-rows__email">
-												<Link
-													to="/customers/$id"
-													params={{ id: session.customerId }}
-													className="domain-row-link"
-													title={session.customerName ?? session.customerId}
-												>
-													{session.customerName === null ? (
-														<span translate="no">
-															{shortId(session.customerId)}
-														</span>
-													) : (
-														<span className="domain-cell__clip">
-															{session.customerName}
-														</span>
-													)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												<Link
-													to="/checkout-sessions/$id"
-													params={{ id: session.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													title={`Open ${session.id}`}
-												>
-													{formatSessionAmount(session)}
-												</Link>
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{COUNT.format(session.itemCount)}
-											</TableCell>
-											<TableCell>
-												<CheckoutSessionStatusBadge status={session.status} />
-											</TableCell>
-											<TableCell>{MODE_LABELS[session.mode]}</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={session.createdAt}
-											>
-												{formatDate(session.createdAt)}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={session.expiresAt}
-											>
-												{formatDate(session.expiresAt)}
-											</TableCell>
-											{session.pastExpiry ? (
-												<TableCell>Yes</TableCell>
-											) : (
-												<TableCell className="domain-cell--muted">—</TableCell>
-											)}
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: string | null) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Checkout sessions per page"
-								>
-									<SelectValue>
-										{(selected: string) => `${selected} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Checkout sessions"
+						columns={columns}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No checkout sessions yet"
+									body="Checkout sessions appear here as soon as your app, the API or Studio creates them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Checkout sessions"
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 

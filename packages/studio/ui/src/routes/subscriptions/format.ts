@@ -1,5 +1,10 @@
-import type { SubscriptionStatus } from "../../../../src/lanes/domain/contract";
-import { formatMoney } from "../../lib/domain-format";
+import type {
+	SubscriptionPlan,
+	SubscriptionStatus,
+	SubscriptionSummary,
+} from "../../../../src/lanes/domain/contract";
+import { formatListDate, formatMoney } from "../../lib/domain-format";
+import { cancelsAtPeriodEnd } from "./actions";
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
 	INCOMPLETE: "Incomplete",
@@ -45,4 +50,57 @@ export const formatBilledCadence = (price: BilledPrice): string | null => {
 	];
 	const count = price.intervalCount ?? 1;
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
+};
+
+/** "KES 4,500.00 / month", "/ 3 months"; the amount alone when it does not recur. */
+export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
+	if (plan === null) return "—";
+	const amount = formatBilledAmount(plan);
+	if (plan.interval === null) return amount;
+	const lowered = plan.interval.toLowerCase();
+	const [one, many] = INTERVAL_NAMES[plan.interval.toUpperCase()] ?? [
+		lowered,
+		`${lowered}s`,
+	];
+	const count = plan.intervalCount ?? 1;
+	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
+};
+
+/** The status cell's note: when a cancelling plan stops, or a trial ends. */
+export const subscriptionStatusNote = (
+	row: Pick<
+		SubscriptionSummary,
+		"status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "trialEnd"
+	>,
+	now: Date,
+): string | null => {
+	if (cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null) {
+		return `Cancels ${formatListDate(row.currentPeriodEnd, now)}`;
+	}
+	if (row.status === "TRIALING" && row.trialEnd !== null) {
+		return `Trial ends ${formatListDate(row.trialEnd, now)}`;
+	}
+	return null;
+};
+
+/** What happens at the period's end, so the cell says "Renews", not just a date. */
+export const periodEnd = (
+	row: Pick<
+		SubscriptionSummary,
+		"status" | "cancelAtPeriodEnd" | "canceledAt" | "currentPeriodEnd"
+	>,
+): { prefix: "Ended" | "Ends" | "Renews"; at: string } | null => {
+	if (row.status === "CANCELED" || row.status === "INCOMPLETE_EXPIRED") {
+		// `canceledAt` is when the cancel was asked for; a period-end cancel
+		// actually ended at the period's end.
+		const at = row.cancelAtPeriodEnd
+			? (row.currentPeriodEnd ?? row.canceledAt)
+			: (row.canceledAt ?? row.currentPeriodEnd);
+		return at === null ? null : { prefix: "Ended", at };
+	}
+	if (row.currentPeriodEnd === null) return null;
+	return {
+		prefix: cancelsAtPeriodEnd(row) ? "Ends" : "Renews",
+		at: row.currentPeriodEnd,
+	};
 };

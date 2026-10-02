@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorClient } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import {
+	formatPriceMoney,
+	productBillingLabel,
+} from "../src/routes/products/detail";
+import {
 	initialProductsSearch,
 	productQueryFromSearch,
 	productsSearchSchema,
@@ -183,5 +187,50 @@ describe("domain client products", () => {
 		const failure = await client.getProduct(ID).catch((error) => error);
 		expect(failure).toBeInstanceOf(DomainLaneError);
 		expect(failure).toMatchObject({ code: "unknown_product", status: 404 });
+	});
+});
+
+const base = {
+	id: "price_x",
+	productId: "prod_x",
+	unitAmount: 100,
+	currency: "KES",
+	type: "RECURRING" as const,
+	model: "PER_UNIT" as const,
+	billingInterval: "MONTH" as const,
+	billingIntervalCount: 1,
+	active: true,
+	archivedAt: null,
+	isDefault: true,
+	createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+describe("formatPriceMoney", () => {
+	it("is money alone, so the column aligns, and names the tiered models", () => {
+		expect(formatPriceMoney(base)).toBe("KES\u00a01.00");
+		expect(
+			formatPriceMoney({ ...base, model: "TIERED", unitAmount: null }),
+		).toBe("Graduated");
+		expect(
+			formatPriceMoney({ ...base, model: "VOLUME", unitAmount: null }),
+		).toBe("Volume");
+		expect(formatPriceMoney({ ...base, model: "FLAT", unitAmount: null })).toBe(
+			"—",
+		);
+	});
+});
+
+describe("productBillingLabel", () => {
+	it("puts the model before the cadence, and leaves Standard implicit", () => {
+		expect(productBillingLabel(base)).toBe("Per unit · Every month");
+		expect(productBillingLabel({ ...base, model: "FLAT" })).toBe("Every month");
+		expect(
+			productBillingLabel({
+				...base,
+				model: "FLAT",
+				type: "ONE_TIME",
+				billingInterval: null,
+			}),
+		).toBe("One-time");
 	});
 });

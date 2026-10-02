@@ -51,6 +51,7 @@ import {
 	endpointDeliveriesSearchSchema,
 	webhooksSearchSchema,
 } from "./routes/webhooks/search";
+import { NotFoundPage } from "./shell/not-found";
 
 // There is no dashboard: the first resource in the nav is the landing
 // surface, so the root path forwards to it rather than holding a page of
@@ -445,6 +446,7 @@ export const createStudioRouter = () =>
 		routeTree,
 		parseSearch: parseStudioSearch,
 		stringifySearch: stringifyStudioSearch,
+		defaultNotFoundComponent: NotFoundPage,
 	});
 
 declare module "@tanstack/react-router" {

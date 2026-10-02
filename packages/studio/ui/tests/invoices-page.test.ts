@@ -4,6 +4,7 @@ import type { ConnectorClient } from "../src/lib/connector";
 import { ConnectorError } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { isStaleInvoiceWrite } from "../src/lib/domain-errors";
+import { dueOrPaid, showsAmountDue } from "../src/routes/invoices/format";
 import {
 	initialInvoicesSearch,
 	invoiceQueryFromSearch,
@@ -35,6 +36,7 @@ const INVOICE = {
 	total: 1_021_000,
 	amountDue: 1_021_000,
 	dueDate: null,
+	paidAt: null,
 	createdAt: "2026-06-01T00:00:00.000Z",
 };
 
@@ -288,5 +290,40 @@ describe("isStaleInvoiceWrite", () => {
 		expect(isStaleInvoiceWrite(new ConnectorError("unreachable", "x"))).toBe(
 			false,
 		);
+	});
+});
+
+describe("dueOrPaid", () => {
+	const at = "2026-01-20T09:00:00.000Z";
+	it("names a paid invoice's payment and an unpaid one's due date", () => {
+		expect(
+			dueOrPaid({
+				status: "PAID",
+				paidAt: at,
+				dueDate: "2026-01-31T00:00:00.000Z",
+			}),
+		).toEqual({ prefix: "Paid", at });
+		expect(dueOrPaid({ status: "OPEN", paidAt: null, dueDate: at })).toEqual({
+			prefix: "Due",
+			at,
+		});
+		expect(
+			dueOrPaid({ status: "UNCOLLECTIBLE", paidAt: null, dueDate: at })?.prefix,
+		).toBe("Due");
+	});
+	it("has nothing to say for a void invoice or a missing date", () => {
+		expect(dueOrPaid({ status: "VOID", paidAt: null, dueDate: at })).toBeNull();
+		expect(
+			dueOrPaid({ status: "OPEN", paidAt: null, dueDate: null }),
+		).toBeNull();
+		expect(dueOrPaid({ status: "PAID", paidAt: null, dueDate: at })).toBeNull();
+	});
+});
+
+describe("showsAmountDue", () => {
+	it("hides the amount due once nothing can be collected", () => {
+		expect(showsAmountDue("OPEN")).toBe(true);
+		expect(showsAmountDue("PAID")).toBe(false);
+		expect(showsAmountDue("VOID")).toBe(false);
 	});
 });

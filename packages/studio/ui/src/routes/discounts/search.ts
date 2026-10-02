@@ -2,7 +2,10 @@ import * as z from "zod";
 
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../../src/lanes/domain/contract";
 import type { DiscountListQuery } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
+
+/** `discountListQuerySchema`'s own cap on `code`, measured after trimming. */
+const CODE_TERM_MAX = 50;
 
 /**
  * The discounts list keeps its whole state in the URL, so a shared link or a
@@ -10,22 +13,8 @@ import { cursorSearchFields } from "../../lib/cursor-pager";
  * so a hand-edited URL degrades to the first unfiltered page; the paging model
  * is `lib/cursor-pager.ts`'s.
  */
-export const PAGE_SIZES = [25, 50, 100] as const;
-
-const isPageSize = (value: number): boolean =>
-	PAGE_SIZES.some((size) => size === value);
-
-/** `discountListQuerySchema`'s own cap on `code`, measured after trimming. */
-const CODE_TERM_MAX = 50;
-
 export const discountsSearchSchema = z.object({
-	// Held to the picker's sizes, not the lane's range: a limit the select
-	// has no item for would leave it showing nothing.
-	limit: z.coerce
-		.number()
-		.int()
-		.refine(isPageSize)
-		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+	limit: pageSizeField,
 	...cursorSearchFields,
 	/**
 	 * The SDK's `active` flag only, not the derived state: a switched-on code

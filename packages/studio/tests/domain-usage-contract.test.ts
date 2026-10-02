@@ -39,7 +39,7 @@ describe("meter list query", () => {
 	it("defaults the limit, holds it to 1..100 and decodes both filters", () => {
 		expect(
 			decodeMeterListQuery(params("active=false&event_name=api.call")).data,
-		).toEqual({ limit: 25, active: false, eventName: "api.call" });
+		).toEqual({ limit: 50, active: false, eventName: "api.call" });
 		expect(decodeMeterListQuery(params("limit=100")).data?.limit).toBe(100);
 		for (const query of [
 			"limit=0",
@@ -85,7 +85,7 @@ describe("usage event list query", () => {
 				),
 			).data,
 		).toEqual({
-			limit: 25,
+			limit: 50,
 			customer: CUSTOMER_ID,
 			eventName: "api.call",
 			from: SEPT,

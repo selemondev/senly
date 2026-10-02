@@ -23,6 +23,8 @@ import type {
 	DiscountTargets,
 } from "../../../../src/lanes/domain/contract";
 import { JsonCode } from "../../components/json-code";
+import { TimelineCard } from "../../components/related-cards";
+import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
 	formatDateTime,
@@ -88,12 +90,24 @@ export const DiscountStateBadge = ({
 );
 
 /** "4 / 100" against a cap, or the bare count when there is none. */
-const redemptionsLabel = (
+export const redemptionsLabel = (
 	discount: Pick<DiscountSummary, "timesRedeemed" | "maxUses">,
 ): string =>
 	discount.maxUses === null
 		? COUNT.format(discount.timesRedeemed)
 		: `${COUNT.format(discount.timesRedeemed)} / ${COUNT.format(discount.maxUses)}`;
+
+/** The date that decides whether a code works: its start while scheduled, else its expiry. */
+export const discountExpiry = (
+	discount: Pick<DiscountSummary, "state" | "startsAt" | "expiresAt">,
+): { kind: "starts" | "expires"; at: string } | null => {
+	if (discount.state === "scheduled" && discount.startsAt !== null) {
+		return { kind: "starts", at: discount.startsAt };
+	}
+	return discount.expiresAt === null
+		? null
+		: { kind: "expires", at: discount.expiresAt };
+};
 
 /** A labelled value in a card; `—` when there is none. */
 const Field = ({
@@ -425,7 +439,7 @@ export const DiscountDetailPage = (): ReactElement => {
 					</p>
 				) : (
 					<>
-						<Table className="domain-related-table">
+						<Table className="domain-related-table" density="compact">
 							<TableHeader>
 								<TableRow>
 									<TableHead>Customer</TableHead>
@@ -456,8 +470,8 @@ export const DiscountDetailPage = (): ReactElement => {
 												DISCOUNT_CURRENCY,
 											)}
 										</TableCell>
-										<TableCell title={redemption.createdAt}>
-											{formatDateTime(redemption.createdAt)}
+										<TableCell>
+											<TimeCell iso={redemption.createdAt} />
 										</TableCell>
 									</TableRow>
 								))}
@@ -472,59 +486,7 @@ export const DiscountDetailPage = (): ReactElement => {
 				)}
 			</Card>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">
-					Timeline
-					<Badge variant="secondary">{events.length}</Badge>
-				</h2>
-				{events.length === 0 ? (
-					<p className="domain-panel__empty">
-						No events reference this discount yet.
-					</p>
-				) : (
-					<Table className="domain-related-table">
-						<TableHeader>
-							<TableRow>
-								<TableHead>Event</TableHead>
-								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Succeeded</TableHead>
-								<TableHead className="domain-cell--amount">Failed</TableHead>
-								<TableHead>Created</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{events.map((event) => (
-								<TableRow key={event.id}>
-									<TableCell>
-										<Link
-											to="/events/$id"
-											params={{ id: event.id }}
-											className="domain-row-link"
-											title={`Open ${event.id}`}
-										>
-											<span className="domain-row-link__id" translate="no">
-												{shortId(event.id)}
-											</span>
-										</Link>
-									</TableCell>
-									<TableCell className="domain-cell--muted">
-										{event.type}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.successfulDeliveries)}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.failedDeliveries)}
-									</TableCell>
-									<TableCell title={event.createdAt}>
-										{formatDateTime(event.createdAt)}
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				)}
-			</Card>
+			<TimelineCard events={events} record="discount" />
 
 			<DiscountEditSheet
 				discount={discount}

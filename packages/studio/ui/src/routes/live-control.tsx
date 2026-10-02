@@ -31,7 +31,7 @@ export const LiveControl = ({
 	onToggle: () => void;
 }): ReactElement => (
 	<span className="domain-live-control">
-		<Button variant="outline" size="sm" onClick={onToggle}>
+		<Button variant="outline" onClick={onToggle}>
 			<AnimatePresence mode="popLayout" initial={false}>
 				<motion.span
 					key={live ? "pause" : "play"}

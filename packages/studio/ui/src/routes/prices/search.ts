@@ -8,7 +8,7 @@ import {
 	productIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PriceListQuery } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 /**
  * The prices list keeps its whole state in the URL, so a shared link or a
@@ -16,19 +16,8 @@ import { cursorSearchFields } from "../../lib/cursor-pager";
  * so a hand-edited URL degrades to the first unfiltered page; the paging model
  * is `lib/cursor-pager.ts`'s.
  */
-export const PAGE_SIZES = [25, 50, 100] as const;
-
-const isPageSize = (value: number): boolean =>
-	PAGE_SIZES.some((size) => size === value);
-
 export const pricesSearchSchema = z.object({
-	// Held to the picker's sizes, not the lane's range: a limit the select
-	// has no item for would leave it showing nothing.
-	limit: z.coerce
-		.number()
-		.int()
-		.refine(isPageSize)
-		.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+	limit: pageSizeField,
 	...cursorSearchFields,
 	/**
 	 * Held to the lane's id shape, so a hand-edited product heals to no

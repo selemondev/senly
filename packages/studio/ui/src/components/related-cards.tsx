@@ -15,14 +15,10 @@ import type {
 	EventSummary,
 	PaymentIntentSummary,
 } from "../../../src/lanes/domain/contract";
-import {
-	formatDate,
-	formatDateTime,
-	formatMoney,
-	shortId,
-	statusTone,
-} from "../lib/domain-format";
+import { formatMoney, shortId, statusTone } from "../lib/domain-format";
 import { PAYMENT_INTENT_STATUS_LABELS } from "../routes/payment-intents/format";
+import { StatusBadge } from "./status-badge";
+import { TimeCell } from "./time-cell";
 
 const COUNT = new Intl.NumberFormat();
 
@@ -47,7 +43,7 @@ export const PaymentIntentsCard = ({
 				{`No payment intents for this ${record} yet.`}
 			</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Payment intent</TableHead>
@@ -72,19 +68,15 @@ export const PaymentIntentsCard = ({
 								</Link>
 							</TableCell>
 							<TableCell>
-								<Badge
-									variant="secondary"
-									className="domain-status"
-									data-tone={statusTone(intent.status)}
-								>
+								<StatusBadge tone={statusTone(intent.status)}>
 									{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-								</Badge>
+								</StatusBadge>
 							</TableCell>
 							<TableCell className="domain-cell--amount">
 								{formatMoney(intent.amount, intent.currency)}
 							</TableCell>
-							<TableCell title={intent.createdAt}>
-								{formatDate(intent.createdAt)}
+							<TableCell>
+								<TimeCell iso={intent.createdAt} />
 							</TableCell>
 						</TableRow>
 					))}
@@ -115,7 +107,7 @@ export const TimelineCard = ({
 				{`No events reference this ${record} yet.`}
 			</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Event</TableHead>
@@ -147,8 +139,8 @@ export const TimelineCard = ({
 							<TableCell className="domain-cell--amount">
 								{COUNT.format(event.failedDeliveries)}
 							</TableCell>
-							<TableCell title={event.createdAt}>
-								{formatDateTime(event.createdAt)}
+							<TableCell>
+								<TimeCell iso={event.createdAt} />
 							</TableCell>
 						</TableRow>
 					))}

@@ -7,7 +7,7 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 } from "../../../../src/lanes/domain/contract";
 import type { CheckoutSessionListQuery } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 /**
  * The checkout sessions list keeps its whole state in the URL, so a shared
@@ -15,20 +15,9 @@ import { cursorSearchFields } from "../../lib/cursor-pager";
  * `.catch(...)`, so a hand-edited URL degrades to the first unfiltered page;
  * the paging model is `lib/cursor-pager.ts`'s.
  */
-export const PAGE_SIZES = [25, 50, 100] as const;
-
-const isPageSize = (value: number): boolean =>
-	PAGE_SIZES.some((size) => size === value);
-
 export const checkoutSessionsSearchSchema = z
 	.object({
-		// Held to the picker's sizes, not the lane's range: a limit the select
-		// has no item for would leave it showing nothing.
-		limit: z.coerce
-			.number()
-			.int()
-			.refine(isPageSize)
-			.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+		limit: pageSizeField,
 		...cursorSearchFields,
 		// The lane refuses a cursor that is not a checkout session id, so a
 		// hand-edited one heals to the first page instead of an invalid_query.

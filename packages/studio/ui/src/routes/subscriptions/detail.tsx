@@ -25,10 +25,12 @@ import {
 	PaymentIntentsCard,
 	TimelineCard,
 } from "../../components/related-cards";
+import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
 	formatDateTime,
 	formatMoney,
+	shortId,
 	statusTone,
 } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
@@ -48,6 +50,7 @@ import type { SubscriptionAction } from "./actions";
 import {
 	formatBilledAmount,
 	formatBilledCadence,
+	formatPlanAmount,
 	SUBSCRIPTION_STATUS_LABELS,
 } from "./format";
 import type { BilledPrice } from "./format";
@@ -207,11 +210,7 @@ const SubscriptionFields = ({
 );
 
 /** How often a price bills, or a muted "—" for one that does not recur. */
-export const BillingCell = ({
-	price,
-}: {
-	price: BilledPrice;
-}): ReactElement => {
+const BillingCell = ({ price }: { price: BilledPrice }): ReactElement => {
 	const cadence = formatBilledCadence(price);
 	return cadence === null ? (
 		<TableCell className="domain-cell--muted">—</TableCell>
@@ -229,7 +228,7 @@ const ItemsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => (
 		{items.length === 0 ? (
 			<p className="domain-panel__empty">This subscription has no items.</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Product</TableHead>
@@ -296,7 +295,7 @@ const SeatsCard = ({ items }: { items: SubscriptionItem[] }): ReactElement => {
 				</p>
 			) : (
 				<>
-					<Table className="domain-related-table">
+					<Table className="domain-related-table" density="compact">
 						<TableHeader>
 							<TableRow>
 								<TableHead>Seat</TableHead>
@@ -353,7 +352,7 @@ const InvoicesCard = ({
 				No invoices for this subscription yet.
 			</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Invoice</TableHead>
@@ -378,13 +377,16 @@ const InvoicesCard = ({
 								</Link>
 							</TableCell>
 							<TableCell>
-								<InvoiceStatusBadge status={invoice.status} />
+								<InvoiceStatusBadge
+									status={invoice.status}
+									dueDate={invoice.dueDate}
+								/>
 							</TableCell>
 							<TableCell className="domain-cell--amount">
 								{formatMoney(invoice.total, invoice.currency)}
 							</TableCell>
-							<TableCell title={invoice.createdAt}>
-								{formatDate(invoice.createdAt)}
+							<TableCell>
+								<TimeCell iso={invoice.createdAt} />
 							</TableCell>
 						</TableRow>
 					))}
@@ -491,17 +493,15 @@ export const SubscriptionDetailPage = (): ReactElement => {
 
 			<div className="domain-detail__heading">
 				<div className="domain-detail__head">
-					<h1
-						ref={heading}
-						className="domain-detail__title domain-detail__title--id"
-						translate="no"
-						tabIndex={-1}
-					>
-						{subscription.id}
+					<h1 ref={heading} className="domain-detail__title" tabIndex={-1}>
+						{`${subscription.customerName ?? shortId(subscription.customerId)} · ${subscription.plan?.productName ?? shortId(subscription.id)}`}
 					</h1>
 				</div>
 				<div className="domain-detail__meta">
 					<SubscriptionStatusBadge status={subscription.status} />
+					<span className="domain-detail__stamp">
+						{formatPlanAmount(subscription.plan)}
+					</span>
 					<IdChip id={subscription.id} label="Copy subscription id" />
 					<span
 						className="domain-detail__stamp"

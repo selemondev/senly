@@ -29,6 +29,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { JsonCode } from "../../components/json-code";
+import { TimeCell } from "../../components/time-cell";
 import { formatDateTime, statusTone } from "../../lib/domain-format";
 import { useMeter, useMeterUsage } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
@@ -242,7 +243,7 @@ const PricesCard = ({ prices }: { prices: PriceListRow[] }): ReactElement => (
 		{prices.length === 0 ? (
 			<p className="domain-panel__empty">No price bills on this meter yet.</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Price</TableHead>
@@ -325,7 +326,7 @@ const RecentEventsCard = ({
 			<p className="domain-panel__empty">No usage events for this meter yet.</p>
 		) : (
 			// Event name is left out: every row carries this meter's.
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						<TableHead>Customer</TableHead>
@@ -354,11 +355,8 @@ const RecentEventsCard = ({
 										{properties}
 									</span>
 								</TableCell>
-								<TableCell
-									className="domain-rows__created"
-									title={event.timestamp}
-								>
-									{formatDateTime(event.timestamp)}
+								<TableCell className="domain-rows__created">
+									<TimeCell iso={event.timestamp} />
 								</TableCell>
 							</TableRow>
 						);
