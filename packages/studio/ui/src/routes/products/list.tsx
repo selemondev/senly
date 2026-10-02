@@ -13,29 +13,27 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ChevronLeft,
-	ChevronRight,
-	PackagePlus,
-	RefreshCw,
-	Search,
-	X,
-} from "lucide-react";
+import { PackagePlus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDate } from "../../lib/domain-format";
+import type { ProductListRow } from "../../../../src/lanes/domain/contract";
+import type { DomainColumn } from "../../components/domain-columns";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDomainOverview, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
@@ -44,34 +42,102 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { formatBilling, formatPriceAmount } from "./detail";
-import { PAGE_SIZES, productQueryFromSearch } from "./search";
+import { formatPriceMoney, productBillingLabel } from "./detail";
+import { productQueryFromSearch } from "./search";
 import type { ProductsSearch, ProductStatusFilter } from "./search";
 import { ProductCreateDialog } from "./write";
 
 const route = getRouteApi("/products/");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
-
-const COUNT = new Intl.NumberFormat();
-
-const HEADERS = [
-	{ label: "Name", amount: false },
-	{ label: "Status", amount: false },
-	{ label: "Default price", amount: true },
-	{ label: "Billing", amount: false },
-	{ label: "Created", amount: false },
-] as const;
+const COUNT = new Intl.NumberFormat("en-US");
 
 const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
-	all: "All statuses",
+	all: ALL_STATUSES_LABEL,
 	active: "Active",
 	archived: "Archived",
 };
 
 /** The lane's cap on a name search; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
+
+const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
+	{
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 1,
+		className: "domain-rows__name",
+		title: (product) => product.description ?? product.name,
+		cell: (product) => (
+			<Link
+				to="/products/$id"
+				params={{ id: product.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{product.name}
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (product) => (
+			<StatusBadge tone={product.active ? "positive" : "neutral"}>
+				{product.active ? "Active" : "Archived"}
+			</StatusBadge>
+		),
+	},
+	{
+		id: "price",
+		header: "Price",
+		kind: "money",
+		priority: 1,
+		cell: (product) =>
+			product.defaultPrice === null
+				? "—"
+				: formatPriceMoney(product.defaultPrice),
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 2,
+		className: "domain-cell--muted",
+		cell: (product) =>
+			product.defaultPrice === null
+				? "—"
+				: productBillingLabel(product.defaultPrice),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 3,
+		cell: (product) =>
+			product.type === null
+				? "—"
+				: product.type === "service"
+					? "Service"
+					: "Good",
+	},
+	{
+		id: "prices",
+		header: "Prices",
+		kind: "count",
+		priority: 3,
+		cell: (product) => COUNT.format(product.priceCount),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (product) => <TimeCell iso={product.createdAt} />,
+	},
+];
 
 export const ProductsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -103,11 +169,6 @@ export const ProductsListPage = (): ReactElement => {
 	// of while the reader types: the empty state names what the lane answered.
 	const committed = search.q.trim();
 
-	const clearFilters = (): void => {
-		box.clear();
-		setSearch({ status: "all" });
-	};
-
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
@@ -118,42 +179,33 @@ export const ProductsListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create product", run: () => setCreating(true) },
 	});
-	const filtered = search.status !== "all" || committed !== "";
-	// Full sentences per case rather than fragments glued together.
-	const statusWord = search.status === "all" ? "" : `${search.status} `;
-	const emptyTitle =
-		committed !== ""
-			? `No ${statusWord}products match "${committed}"`
-			: search.status === "archived"
-				? "No archived products"
-				: search.status === "active"
-					? "No active products"
-					: "No products yet";
-	const emptyBody =
-		committed !== ""
-			? "No product name here contains that."
-			: search.status === "archived"
-				? "Archived products appear here once a product is archived."
-				: search.status === "active"
-					? "No product on this instance is active."
-					: "Products appear here as soon as your app or Studio creates them.";
 
-	const openProduct = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/products/$id",
-			params: { id },
-			state: { from: "list" },
+	const filters: ListFilter[] = [];
+	if (search.status !== "all") {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: search.status === "active" ? "Active" : "Archived",
 		});
+	}
+	if (committed !== "") {
+		filters.push({ kind: "term", label: "name", value: committed });
+	}
+	const filtered = emptyFilterCopy("products", filters);
+	const clearFilters = (): void => {
+		box.clear();
+		setSearch({ status: "all", ...firstPage });
 	};
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Products</h1>
-				{total === undefined ? null : (
-					<Badge variant="secondary">{COUNT.format(total)}</Badge>
-				)}
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Products</h1>
+					{total === undefined ? null : (
+						<Badge variant="secondary">{COUNT.format(total)}</Badge>
+					)}
+				</div>
 
 				<div className="domain-list__tools">
 					<Select
@@ -170,14 +222,16 @@ export const ProductsListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by status"
+							aria-label={STATUS_FILTER_LABEL}
 						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value="all">All statuses</SelectItem>
-							<SelectItem value="active">Active</SelectItem>
-							<SelectItem value="archived">Archived</SelectItem>
+							{Object.entries(STATUS_ITEMS).map(([status, label]) => (
+								<SelectItem key={status} value={status}>
+									{label}
+								</SelectItem>
+							))}
 						</SelectContent>
 					</Select>
 					<InputGroup className="domain-search">
@@ -225,8 +279,10 @@ export const ProductsListPage = (): ReactElement => {
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
-						className="domain-list__new"
 						disabled={handshake.readOnly}
 						// Disabled, never hidden, with the reason where a screen reader
 						// finds it.
@@ -254,204 +310,52 @@ export const ProductsListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{filtered ? (
+					{filtered === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
-					) : null}
+					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header.label}
-											className={
-												header.amount ? "domain-cell--amount" : undefined
-											}
-										>
-											{header.label}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--name" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--id" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--email" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--id" />
-											</TableCell>
-											<TableCell>
-												<Skeleton className="domain-line domain-line--date" />
-											</TableCell>
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((product) => (
-										<TableRow
-											key={product.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the product for the pointer; the
-											// name is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openProduct(product.id);
-											}}
-										>
-											<TableCell
-												className="domain-rows__name"
-												title={product.name}
-											>
-												<Link
-													to="/products/$id"
-													params={{ id: product.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-												>
-													{product.name}
-												</Link>
-											</TableCell>
-											<TableCell>
-												<Badge
-													variant="secondary"
-													className="domain-status"
-													data-tone={product.active ? "positive" : "neutral"}
-												>
-													{product.active ? "Active" : "Archived"}
-												</Badge>
-											</TableCell>
-											{product.defaultPrice === null ? (
-												<>
-													<TableCell className="domain-cell--amount domain-cell--muted">
-														—
-													</TableCell>
-													<TableCell className="domain-cell--muted">
-														—
-													</TableCell>
-												</>
-											) : (
-												<>
-													<TableCell className="domain-cell--amount">
-														{formatPriceAmount(product.defaultPrice)}
-													</TableCell>
-													<TableCell className="domain-cell--muted">
-														{formatBilling(product.defaultPrice)}
-													</TableCell>
-												</>
-											)}
-											<TableCell
-												className="domain-rows__created"
-												title={product.createdAt}
-											>
-												{formatDate(product.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">
-							{showingLabel(pager, filtered ? undefined : total)}
-						</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Products per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Products"
+						columns={PRODUCT_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No products yet"
+									body="Products appear here as soon as your app or Studio creates them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Products"
+						// The overview counts the whole catalog, which a filtered page
+						// is not a range of.
+						total={filtered === null ? total : undefined}
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 			<ProductCreateDialog open={creating} onOpenChange={setCreating} />
