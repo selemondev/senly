@@ -10,14 +10,12 @@ const workspaceRoot = searchForWorkspaceRoot(
 export default defineConfig({
 	plugins: [react()],
 	resolve: {
-		// Resolve `@senly/ui/*` to its TypeScript source through the package's
-		// `dev-source` export condition, so the playground renders live component
-		// and CSS edits with no prior build step.
+		// The dev-source condition resolves @senly/ui to its TypeScript source, so edits show with no build step.
 		conditions: ["dev-source", "module", "browser", "development", "default"],
 	},
 	server: {
 		port: 4300,
-		// Allow importing the pulled branding JSON that lives in packages/ui.
+		// Lets the playground import the branding JSON that lives in packages/ui.
 		fs: { allow: [workspaceRoot] },
 	},
 });

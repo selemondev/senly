@@ -1,3 +1,2 @@
-// A zero-dependency leaf, so lower-level packages (errors, adapters) can depend on
-// it without creating an upward dependency.
+// Kept dependency-free so lower-level packages can depend on it without an upward dependency.
 export * from "./constants";

@@ -12,7 +12,6 @@
 	list-style: none;
 }
 
-/* Floating surface: shadow-floating is the only edge. */
 :where(.senly-toast) {
 	position: relative;
 	display: flex;
