@@ -68,7 +68,9 @@ export const mpesaFields = (providerMetadata: unknown): MpesaFields => {
 const transactionReceiptSchema = z.object({ receiptNumber: visibleText });
 
 /** The M-Pesa receipt a transaction's `providerMetadata` carries, healed like the intent's fields. */
-export const transactionReceipt = (providerMetadata: unknown): string | null => {
+export const transactionReceipt = (
+	providerMetadata: unknown,
+): string | null => {
 	const parsed = transactionReceiptSchema.safeParse(providerMetadata);
 	return parsed.success ? parsed.data.receiptNumber : null;
 };
