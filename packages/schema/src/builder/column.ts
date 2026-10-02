@@ -12,11 +12,7 @@ const COLUMN_BUILDER = Symbol("column-builder");
 
 type NewColumn<TType extends ColumnDataType, TName extends string = string> = {
 	kind: "column";
-	/**
-	 * Physical column name, kept as a literal so row types can be keyed by it.
-	 * Adapters return rows keyed by the physical name — that is the portable
-	 * contract, since an adapter that is not an ORM has no other name to use.
-	 */
+	/** Physical column name, kept literal so row types can be keyed by it. */
 	name: TName;
 	type: TType;
 	nullable: true;
@@ -98,7 +94,7 @@ type RuntimeColumnBuilder<T extends ColumnIR> = {
 	primaryKey(): ColumnBuilder<
 		MergeColumn<T, { primaryKey: true; nullable: false }>
 	>;
-	/** Installed only for JSON; see the capability table below. */
+	/** Installed only for JSON columns. */
 	$type?: <TValue>() => ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>>;
 	unique?: () => ColumnBuilder<MergeColumn<T, { unique: true }>>;
 	index?: () => ColumnBuilder<MergeColumn<T, { indexed: true }>>;
@@ -129,9 +125,7 @@ type ColumnPatch = Partial<Omit<ColumnIR, "kind" | "name" | "type">>;
 const castBuilder = <T extends ColumnIR>(
 	builder: RuntimeColumnBuilder<T>,
 ): ColumnBuilder<T> =>
-	// ColumnBuilder is intentionally capability-based. Runtime method installation follows
-	// the same capability tables, so this single cast connects the dynamic object shape to
-	// the conditional TypeScript type without spreading assertions through each method.
+	// One cast links the runtime capability tables to the conditional type instead of one per method.
 	builder as unknown as ColumnBuilder<T>;
 
 const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
@@ -146,8 +140,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 		column,
 		notNull: () => next({ nullable: false }),
 		nullable: () => {
-			// The capability type hides this chain, but JavaScript and erased callers
-			// still need the runtime guard to preserve primary-key non-nullability.
+			// Erased JavaScript callers can bypass the capability type, so this guard keeps primary keys non-null.
 			if (column.primaryKey) {
 				throw new Error(
 					`nullable_primary_key: column "${column.name}" is already a primary key. A primary-key column is never nullable on either target — drop .nullable() or .primaryKey().`,
@@ -189,8 +182,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 	}
 
 	if (column.type === "json") {
-		// Type-level only: returns the same column untouched, so the declared shape
-		// can never reach the IR the generators read and never affects DDL.
+		// Type-level only: returns the same column, so the hint never reaches the IR or the DDL.
 		builder.$type = <TValue>() =>
 			builder as unknown as ColumnBuilder<
 				MergeColumn<T, { $typeHint: TValue }>
@@ -279,11 +271,9 @@ const maxCharacterLength = (values: readonly string[]): number => {
 };
 
 export type ColumnOptions = { metadata?: Record<string, unknown> };
-/** `uuid` additionally accepts the runtime-generated marker. */
 export type UuidColumnOptions = ColumnOptions & {
 	generated?: { kind: "uuidv7" };
 };
-/** Temporal columns additionally accept the runtime on-update marker. */
 export type TemporalColumnOptions = ColumnOptions & {
 	onUpdate?: { kind: "runtime_now" };
 };
@@ -328,9 +318,7 @@ export const column = {
 		name: TName,
 		options: TemporalColumnOptions = {},
 	) => createColumn(name, "timestamp", options),
-	// Timezone-aware timestamp. PostgreSQL renders `timestamp(6) with time zone`;
-	// MySQL renders `datetime(6)`. The required UTC session and generated domain
-	// checks preserve the shared temporal contract on both targets.
+	// PostgreSQL renders `timestamp(6) with time zone`, MySQL `datetime(6)`; the UTC session keeps them equivalent.
 	timestamptz: <const TName extends string>(
 		name: TName,
 		options: TemporalColumnOptions = {},
@@ -347,12 +335,7 @@ export const column = {
 		name: TName,
 		options: { precision: number; scale: number },
 	) => createColumn(name, "decimal", options),
-	/**
-	 * An enum column declared from a TypeScript enum or const string map, so the
-	 * row type is the domain type itself: `enum` infers a literal union, which a
-	 * nominal TS string enum does not unify with. Values are `Object.values(...)`,
-	 * in declaration order.
-	 */
+	/** Enum column from a TS enum or const map, so the row type is the enum type itself, not a literal union. */
 	enumOf: <
 		const TEnum extends Record<string, string>,
 		const TName extends string,

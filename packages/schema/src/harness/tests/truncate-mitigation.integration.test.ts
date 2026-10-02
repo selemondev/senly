@@ -1,12 +1,4 @@
-/**
- * MySQL TRUNCATE enforcement for all-row delete guards.
- *
- * MySQL does not run row triggers for TRUNCATE. The trigger artifact therefore
- * creates an empty child table with a foreign key to each guarded table.
- * InnoDB rejects TRUNCATE while that inbound reference exists, even when the
- * caller has DROP. This test proves the enforcement and verifies that ordinary
- * reads, inserts, and mutation-guard errors remain unchanged.
- */
+// MySQL skips row triggers on TRUNCATE, so an empty child table's FK makes InnoDB refuse it, even for a user with DROP.
 
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { createConnection } from "mysql2/promise";
@@ -74,8 +66,7 @@ beforeAll(async () => {
 	]);
 	expect(applied.error?.message).toBeUndefined();
 
-	// Include DROP to prove the generated foreign key, rather than the privilege
-	// layer, refuses TRUNCATE.
+	// Grant DROP to prove the generated FK, not the privilege layer, refuses TRUNCATE.
 	await mysql.connection.query(
 		`create user '${APP_USER}'@'%' identified by '${APP_PASSWORD}'`,
 	);
@@ -136,7 +127,6 @@ describe.skipIf(skip !== undefined)("MySQL TRUNCATE enforcement", () => {
 			"SELECT must still work without DROP",
 		).toBe(true);
 
-		// And the guard still does its own job, unchanged.
 		const update = await asApp("update ledger_entries set amount = 9");
 		expect(update.code).toContain(MUTATION_GUARD_SQLSTATE);
 	}, 60_000);

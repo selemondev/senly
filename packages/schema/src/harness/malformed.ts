@@ -1,16 +1,5 @@
-/**
- * A catalog of deliberately malformed schemas, one per rejection the package
- * can produce. The random generator is tuned to produce schemas that compile,
- * so without these the rejection branches in `validators/schema.ts` and
- * `compiler.ts` never run.
- *
- * Each entry names the issue code it must produce. Asserting the CODE rather
- * than the message is deliberate: the code is the part a caller branches on,
- * and it is the part that must not drift.
- *
- * When builder types prevent an invalid shape, the case hand-builds IR. This
- * verifies that generator entry points also reject unvalidated `SchemaIR`.
- */
+// The random generator only yields compiling schemas, so these cases are what reach the rejection branches.
+// Cases assert the issue code, not the message, because callers branch on the code.
 import { column } from "@/builder/column";
 import { immutable } from "@/builder/constraints";
 import { definePlugin } from "@/builder/plugin";
@@ -61,18 +50,12 @@ const rawExpression = (sql: string): ExpressionIR => {
 };
 
 export interface MalformedCase {
-	/** The `SchemaIssue.code` this input must produce. */
 	code: string;
-	/** What is wrong, in one line. */
 	description: string;
 	input: BuildSchemaInput;
 }
 
-/**
- * Issue codes that cannot be produced through `buildSchema`, with the reason
- * and the coverage route. The completeness test in `malformed.test.ts`
- * exempts exactly this list — adding a code to it requires naming why.
- */
+/** Codes `buildSchema` can't produce; the completeness test exempts exactly these. */
 export const BUILD_SCHEMA_EXEMPT_CODES: readonly {
 	code: string;
 	why: string;
@@ -148,9 +131,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
 		code: "unsafe_table_property",
 		description: "a table keyed by __proto__",
-		// A COMPUTED key, not a literal one: `{ __proto__: x }` in an object
-		// literal sets the prototype rather than creating an own property, so
-		// `Object.entries` would never see it and the guard would never run.
+		// A computed key: a literal `__proto__` sets the prototype, so `Object.entries` would never see it.
 		input: { tables: { ["__proto__"]: table("t") } as Record<string, TableIR> },
 	},
 	{
@@ -1148,8 +1129,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 			"two guarded tables whose names agree on their first 51 characters",
 		input: {
 			tables: {
-				// Both are <= 63 and both validate as authored names; only the DERIVED
-				// guard-function name collides, and only after postgres truncates.
+				// Both names are valid; only the derived guard-function names collide, after PostgreSQL truncates.
 				a: table("billing_ledger_entries_for_reconciliation_batch_alp_a", {
 					mutationGuard: {
 						kind: "mutation_guard",
@@ -1423,8 +1403,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 		},
 	},
 	{
-		// App and plugin table records can use the same key. `appendTable` maps both
-		// to one `schemaKey`, so this case exercises the cross-owner collision.
+		// `appendTable` maps app and plugin records with the same key to one `schemaKey`.
 		code: "duplicate_generated_identifier",
 		description: "an app table and a plugin table sharing one record key",
 		input: {
@@ -2031,11 +2010,7 @@ export const VALID_PLUGIN_CASES: readonly {
 	},
 ];
 
-/**
- * Validation branches that no input to `buildSchema` can reach, because an
- * earlier stage already makes the condition impossible. Recorded so a coverage
- * report is never read as "these lines are tested" when they are unreachable.
- */
+/** Branches no `buildSchema` input can reach, recorded so coverage isn't misread as tested. */
 export const UNREACHABLE_VALIDATIONS: readonly {
 	code: string;
 	site: string;

@@ -1,7 +1,4 @@
-/**
- * Compiler and generator entry point for `@senly/schema/engine`. Schema
- * declarations use the root `@senly/schema` entry point.
- */
+// Compiler and generator entry; schema declarations use the root `@senly/schema` entry.
 
 export type { BuildSchemaInput } from "./compiler.js";
 export {

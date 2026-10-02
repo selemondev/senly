@@ -1,10 +1,4 @@
-/**
- * Independent expected set for the invariant registry. Tests compare IDs,
- * statuses, and phases exactly, so an invariant cannot disappear silently.
- *
- * Keep this list separate from `INVARIANTS`. Generating it from the registry
- * would make missing entries invisible by construction.
- */
+// Kept separate from `INVARIANTS` on purpose: generating it from the registry would hide missing entries.
 import type { InvariantStatus } from "@/harness/invariants";
 
 export interface ManifestEntry {
@@ -13,10 +7,7 @@ export interface ManifestEntry {
 	phase: 1 | 2 | 3 | 4 | 5 | 7;
 }
 
-/**
- * Retired invariants remain recorded so a re-added ID is recognized rather
- * than treated as new. Each names the compiler check that replaced it.
- */
+/** Retired ids stay recorded so a re-added id is recognized, not treated as new. */
 export const RETIRED: readonly {
 	id: string;
 	on: string;
@@ -141,7 +132,6 @@ export const RETIRED: readonly {
 	},
 ];
 
-/** Every invariant the registry must contain. */
 export const MANIFEST: readonly ManifestEntry[] = [
 	{ id: "REF-001", status: "enforced", phase: 1 },
 	{ id: "REF-002", status: "enforced", phase: 1 },

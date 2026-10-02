@@ -1,7 +1,4 @@
-/**
- * Re-export the types required to author schemas. Storage and compiler IR stay
- * internal so declarations do not depend on generator implementation.
- */
+// Only authoring types are re-exported so public declarations don't depend on generator internals.
 export type {
 	AnyColumnRef,
 	ApplyPluginExtensions,

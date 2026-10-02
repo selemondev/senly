@@ -167,22 +167,11 @@ const literalMatchesColumnDomain = (
 	return false;
 };
 
-/**
- * Every column name an expression reads, as a list. Thin adapter over the
- * shared Set-based walker in `mysql-emulation.ts`.
- */
 const expressionColumnsOf = (expression: ExpressionIR): string[] => [
 	...expressionColumns(expression),
 ];
 
-/**
- * The `senly_` prefix belongs to objects this package derives: guard triggers
- * and functions, emulation columns, enum-domain CHECKs. An authored object
- * with that prefix either collides with a derived one (claimColumn's raw
- * throw, a duplicate trigger) or is silently excluded from the oracle's drift
- * comparison, which filters `senly_*` emulation columns by prefix
- * (`harness/oracle/observed.ts`).
- */
+// `senly_` names are reserved for derived objects; an authored one collides or is hidden from the oracle's drift check.
 const validateReservedPrefix = (
 	issues: SchemaIssue[],
 	name: string,
@@ -355,10 +344,7 @@ const validateColumnDefinition = (
 	}
 	if (column.type === "enum") {
 		const values = column.enumValues ?? [];
-		// PostgreSQL enum labels are at most 63 bytes (NAMEDATALEN,
-		// https://www.postgresql.org/docs/current/datatype-enum.html), while MySQL
-		// accepts longer members. The length check below cannot catch this:
-		// `column.enum` derives `length` from the values themselves.
+		// PostgreSQL caps enum labels at 63 bytes; the length check below misses it because `length` comes from the values.
 		for (const value of values) {
 			const size = utf8ByteLength(String(value));
 			if (size <= 63) continue;
@@ -621,7 +607,6 @@ const guardHelperName = (guard: MutationGuardIR): string => {
 	return guard.operations.includes("update") ? "immutable()" : "undeletable()";
 };
 
-/** Validate mutation-guard structure and predicate values. */
 const validateMutationGuards = (
 	tables: TableIR[],
 	issues: SchemaIssue[],
@@ -1208,10 +1193,7 @@ const validatePortableConstructs = (
 		const authoredCheckColumns = new Set(
 			table.checks.flatMap((check) => [...expressionColumns(check.expression)]),
 		);
-		// MySQL lowers a partial unique to a stored generated column that reads
-		// predicate columns. InnoDB refuses native referential actions on those
-		// columns, as it does for CHECK inputs. Reuse the generator simplification
-		// so validation and generation agree on the read set.
+		// The MySQL partial-unique emulation reads predicate columns, which InnoDB bars native actions on; reuse the generator's read set.
 		const emulationReads = new Set<string>();
 		for (const partial of table.uniques) {
 			if (!partial.where) continue;
@@ -1835,11 +1817,7 @@ export const validateTables = (
 	validateEmptyKeys(tables, issues);
 };
 
-/**
- * Every enum column sharing one `enumName` must declare the SAME value list.
- *
- * `column.enum` derives the type name from the COLUMN name (`${name}_enum`).
- */
+/** Enum columns sharing an `enumName` must declare the same values. */
 const validateEnumTypeConsistency = (
 	tables: TableIR[],
 	issues: SchemaIssue[],
@@ -1920,10 +1898,7 @@ const validateEnumTypeConsistency = (
 	}
 };
 
-/**
- * The shared PostgreSQL/MySQL ceiling is enforced separately by
- * `unportable_btree_index_width`.
- */
+// The shared key-width ceiling is enforced separately by `unportable_btree_index_width`.
 const validatePrimaryKeyPortability = (
 	tables: TableIR[],
 	issues: SchemaIssue[],

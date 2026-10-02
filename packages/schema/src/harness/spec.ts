@@ -1,18 +1,5 @@
-/**
- * `SchemaSpec` — a plain-JSON description of a schema definition.
- *
- * The random generator produces one of these; {@link materialize} drives the
- * **real builder API** from it. Keeping the description separate from the
- * builder calls is what makes the rest of the harness possible:
- *
- *  - the shrinker deletes and simplifies fields of a spec, not of a closure;
- *  - the regression corpus stores specs as JSON, so a failing input from a year
- *    ago replays byte-for-byte against today's builder;
- *  - a fault injector can stop `materialize` after N builder calls.
- *
- * The only IR value that JSON cannot hold is `bigint`. The harness stores it as
- * `{ bigint: "10" }` and revives it during materialization.
- */
+// A plain-JSON spec lets the shrinker edit fields, the corpus replay JSON, and fault injection stop mid-build.
+// JSON can't hold `bigint`, so it is stored as `{ bigint: "10" }` and revived on materialization.
 import { column } from "@/builder/column";
 import {
 	atLeastOne,
@@ -54,7 +41,6 @@ export type DefaultSpec =
 export interface ColumnSpec {
 	/** Key in the `defineTable` columns record. */
 	property: string;
-	/** Physical column name. */
 	name: string;
 	type: ColumnDataType;
 	length?: number;
@@ -166,9 +152,7 @@ type AnyColumnBuilder = ColumnBuilder<ColumnIR> & {
 	unique?: () => AnyColumnBuilder;
 	index?: () => AnyColumnBuilder;
 	autoIncrement?: () => AnyColumnBuilder;
-	// STRUCTURAL: the real `default` narrows per column type
-	// (`DefaultValueForColumn<T>`), so once this view erases that type parameter
-	// to hold any column's builder, no single parameter type is correct.
+	// STRUCTURAL: the real `default` narrows per column type, which this erased builder view can't express.
 	default?: (value: unknown) => AnyColumnBuilder;
 	defaultNow?: () => AnyColumnBuilder;
 	runtimeDefaultUuidV7?: () => AnyColumnBuilder;
@@ -329,10 +313,7 @@ const materializeCheck = (table: Refs, spec: CheckSpec): TableExtraInput => {
 	}
 };
 
-/**
- * Build one table with the real `defineTable`, resolving foreign keys against
- * the compiled schema graph exactly as an author would.
- */
+/** Builds one table with the real `defineTable`, resolving foreign keys as an author would. */
 export const materializeTable = (spec: TableSpec): TableBuilder => {
 	const columns: Record<string, ColumnBuilder> = {};
 	for (const columnSpec of spec.columns) {
@@ -345,9 +326,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 			out.push(materializeCheck(table, checkSpec));
 		}
 		for (const indexSpec of spec.indexes) {
-			// The generator never emits an empty key (validated in the spec layer),
-			// so the cast to the builder's non-empty tuple is structural, like the
-			// foreignKey resolver erasure below.
+			// The spec layer never emits an empty key, so the non-empty tuple cast holds.
 			const built = index(indexSpec.name).on(
 				...(indexSpec.columns.map((property) => ref(table, property)) as [
 					ColumnRef,
@@ -390,10 +369,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 						return found as ColumnRef;
 					});
 					return resolved.length === 1 ? resolved[0] : resolved;
-					// The builder's `references` signature narrows the schema context to
-					// the caller's declared table set; a generic driver has no such type,
-					// so the resolver is erased to the runtime shape the compiler
-					// actually calls it with.
+					// `references` narrows to the caller's table set, which a generic driver lacks, so the resolver is erased.
 				}) as unknown as Parameters<
 					ReturnType<ReturnType<typeof foreignKey>["columns"]>["references"]
 				>[0]);
@@ -419,12 +395,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 	return defineTable(spec.name, columns, extras as never) as TableBuilder;
 };
 
-/**
- * Called before each builder step, in order.
- *
- * The fault injector uses this to abort compilation at a chosen step and walk
- * the failure point forward; nothing else passes it.
- */
+/** Called before each builder step; the fault injector uses it to abort at a chosen step. */
 export type StepHook = (label: string) => void;
 
 /** Drive the real builder + compiler. Throws exactly what the library throws. */
@@ -438,7 +409,6 @@ export const materialize = (spec: SchemaSpec, onStep?: StepHook): SchemaIR => {
 	return buildSchema({ tables });
 };
 
-/** Compile, returning the error instead of throwing. */
 export const tryMaterialize = (
 	spec: SchemaSpec,
 ): { ok: true; schema: SchemaIR } | { ok: false; error: unknown } => {

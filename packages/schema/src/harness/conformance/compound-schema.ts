@@ -1,15 +1,4 @@
-/**
- * Generate deterministic compound billing schemas for differential fuzzing.
- * Each schema combines a tenant-scoped compound foreign key, conditional unique
- * constraints, and checks on one child table.
- *
- * The seed varies foreign-key arity, predicate shape, enabled checks, and
- * provider-reference nullability. Compound fuzzing compares planner
- * expectations with semantic-oracle decisions on the same abstract writes.
- *
- * Generated schemas are not installed on live servers. Live suites cover the
- * selected fixtures that require database execution.
- */
+// Generated schemas are never installed live; the live suites cover the fixtures that need execution.
 import { column } from "@/builder/column";
 import { check, foreignKey, positive, unique } from "@/builder/constraints";
 import { and, ne, or } from "@/builder/expressions";
@@ -18,19 +7,15 @@ import { buildSchema } from "@/engine/compiler";
 import type { SchemaIR, TableExtraInput } from "@/engine/ir";
 
 export interface CompoundOptions {
-	/** FK arity: 1 (single column) or 2 (tenant column rides inside the key). */
+	/** 2 puts the tenant column inside the key. */
 	fkArity: 1 | 2;
-	/** Add the partial unique on active attempt numbers. */
 	partialUnique: boolean;
-	/** Add the positive amount check. */
 	positiveAmount: boolean;
-	/** Add the success-requires-provider check. */
 	successCheck: boolean;
-	/** `provider_reference` is nullable (affects the partial-unique predicate). */
+	/** Makes provider_reference nullable, which changes the partial-unique predicate. */
 	nullableProvider: boolean;
 }
 
-/** The option lattice the fuzzer explores (deterministic, bounded). */
 export const COMPOUND_OPTIONS: readonly CompoundOptions[] = [
 	{
 		fkArity: 1,
@@ -83,11 +68,7 @@ export const COMPOUND_OPTIONS: readonly CompoundOptions[] = [
 	},
 ];
 
-/**
- * Generate one compound billing schema from a seed, or `undefined` if the
- * materialiser refused it (the generator is tuned to compile, so a refusal is
- * itself a finding the fuzz test reports loudly).
- */
+/** Returns `undefined` when the materialiser refuses the schema, which the fuzz test reports as a finding. */
 export const generateCompoundSchema = (
 	seed: number,
 	options: CompoundOptions = COMPOUND_OPTIONS[seed % COMPOUND_OPTIONS.length]!,
