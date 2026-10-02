@@ -28,10 +28,16 @@ import { TimeCell } from "./time-cell";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** While the table is wider than its card, its scroll container is a named, focusable region. */
+/**
+ * While the table is wider than its card, its scroll container is a named,
+ * focusable region. `rows` and `columns` re-check it when a kept-mounted table
+ * gets new content (a detail-to-detail navigation), which no resize may signal.
+ */
 const useScrollRegion = (
 	tableRef: RefObject<HTMLTableElement | null>,
 	label: string,
+	rows: ReadonlyArray<unknown>,
+	columns: ReadonlyArray<unknown>,
 ): void => {
 	useEffect(() => {
 		const table = tableRef.current;
@@ -59,7 +65,7 @@ const useScrollRegion = (
 		observer.observe(container);
 		observer.observe(table);
 		return () => observer.disconnect();
-	}, [tableRef, label]);
+	}, [tableRef, label, rows, columns]);
 };
 
 /** A table set into a detail card, built from the lists' column model. */
@@ -75,7 +81,7 @@ export const RelatedTable = <T extends { id: string }>({
 	stickyLastColumn?: boolean;
 }): ReactElement => {
 	const tableRef = useRef<HTMLTableElement>(null);
-	useScrollRegion(tableRef, label);
+	useScrollRegion(tableRef, label, rows, columns);
 	return (
 		<Table
 			ref={tableRef}
