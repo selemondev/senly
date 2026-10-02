@@ -72,9 +72,7 @@ describe("consoleGridColumns", () => {
 		// `"unknown"` (routes/database/table.tsx) marks the rare column its
 		// snapshot is missing and still earns a badge. Only `null` suppresses
 		// one.
-		expect(
-			consoleGridColumns(["region", "at"], [null, "timestamp with time zone"]),
-		).toEqual([
+		expect(consoleGridColumns(["region", "at"], [null, "timestamp"])).toEqual([
 			{
 				id: "region",
 				header: "region",
@@ -86,7 +84,7 @@ describe("consoleGridColumns", () => {
 			{
 				id: "at",
 				header: "at",
-				dataType: "timestamp with time zone",
+				dataType: "timestamp",
 				isPrimaryKey: false,
 				nullable: true,
 				foreignKey: null,

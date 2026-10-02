@@ -722,7 +722,11 @@ const byteLedger = (budget: number): ByteLedger => {
 const columnsOf = (result: SqlStatementResult): string[] =>
 	result.fields.map((field) => field.name);
 
-/** A column is a timestamp when every value the driver returned for it was a Date. */
+/**
+ * A column is a timestamp when every value the driver returned for it was a
+ * Date. node-postgres also hands back `date` and naive `timestamp` columns as
+ * Dates, so the kind stays "timestamp" and claims no time zone.
+ */
 const columnTypesOf = (
 	rows: readonly (readonly unknown[])[],
 	width: number,
@@ -735,7 +739,7 @@ const columnTypesOf = (
 			if (!(value instanceof Date)) return null;
 			seen = true;
 		}
-		return seen ? "timestamp with time zone" : null;
+		return seen ? "timestamp" : null;
 	});
 
 const encodeRow = (row: readonly unknown[]): CellValue[] =>

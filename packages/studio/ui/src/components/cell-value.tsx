@@ -5,8 +5,13 @@
  * exposes the untruncated original through `title` or the popover.
  */
 import { Button } from "@senly/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@senly/ui/popover";
-import { Check, Copy } from "lucide-react";
+import {
+	Popover,
+	PopoverClose,
+	PopoverContent,
+	PopoverTrigger,
+} from "@senly/ui/popover";
+import { Check, Copy, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
@@ -55,6 +60,7 @@ const StructuredCell = ({
 	const popupRef = useRef<HTMLDivElement>(null);
 	const compact = JSON.stringify(value);
 	const pretty = JSON.stringify(value, null, 2);
+	const grid = blockClass === "";
 	const preview =
 		compact.length > PREVIEW_LIMIT
 			? `${compact.slice(0, PREVIEW_LIMIT)}…`
@@ -62,6 +68,11 @@ const StructuredCell = ({
 
 	return (
 		<Popover
+			// The grid trigger is not a tab stop, so a Tab out of a non-modal
+			// popup would land at the top of the page. Trapping keeps Tab inside
+			// until Escape hands focus back to the grid; Base UI traps only while
+			// a Close part is rendered, hence the grid-only Close button.
+			modal={grid ? "trap-focus" : false}
 			onOpenChange={(open) => {
 				if (!open) setCopied(false);
 			}}
@@ -73,7 +84,7 @@ const StructuredCell = ({
 				ref={triggerRef}
 				className={`senly-cell senly-cell--json${blockClass}`}
 				title={compact}
-				tabIndex={blockClass === "" ? -1 : undefined}
+				tabIndex={grid ? -1 : undefined}
 				data-cell-popover=""
 			>
 				{preview}
@@ -103,44 +114,55 @@ const StructuredCell = ({
 					<span className="senly-cell-popover__kind">
 						{Array.isArray(value) ? `array · ${value.length}` : "object"}
 					</span>
-					<Button
-						variant="ghost"
-						size="xs"
-						onClick={() => {
-							void navigator.clipboard?.writeText(pretty).then(
-								() => setCopied(true),
-								() => setCopied(false),
-							);
-						}}
-					>
-						{/* Contextual swap: the outgoing icon pops out of layout
-						    while the incoming one blurs and scales in, so the
-						    button never jumps and the change reads as feedback. */}
-						<AnimatePresence mode="popLayout" initial={false}>
-							<motion.span
-								key={copied ? "copied" : "copy"}
-								className="senly-cell-popover__icon-slot"
-								data-icon="inline-start"
-								initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-								animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-								exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-								transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+					<div className="senly-cell-popover__actions">
+						<Button
+							variant="ghost"
+							size="xs"
+							onClick={() => {
+								void navigator.clipboard?.writeText(pretty).then(
+									() => setCopied(true),
+									() => setCopied(false),
+								);
+							}}
+						>
+							{/* Contextual swap: the outgoing icon pops out of layout
+							    while the incoming one blurs and scales in, so the
+							    button never jumps and the change reads as feedback. */}
+							<AnimatePresence mode="popLayout" initial={false}>
+								<motion.span
+									key={copied ? "copied" : "copy"}
+									className="senly-cell-popover__icon-slot"
+									data-icon="inline-start"
+									initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+									animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+									exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+									transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+								>
+									{copied ? (
+										<Check
+											className="senly-cell-popover__icon"
+											aria-hidden="true"
+										/>
+									) : (
+										<Copy
+											className="senly-cell-popover__icon"
+											aria-hidden="true"
+										/>
+									)}
+								</motion.span>
+							</AnimatePresence>
+							{copied ? "Copied" : "Copy"}
+						</Button>
+						{grid ? (
+							<PopoverClose
+								render={<Button variant="ghost" size="icon-xs" />}
+								aria-label="Close"
+								title="Close"
 							>
-								{copied ? (
-									<Check
-										className="senly-cell-popover__icon"
-										aria-hidden="true"
-									/>
-								) : (
-									<Copy
-										className="senly-cell-popover__icon"
-										aria-hidden="true"
-									/>
-								)}
-							</motion.span>
-						</AnimatePresence>
-						{copied ? "Copied" : "Copy"}
-					</Button>
+								<X aria-hidden="true" />
+							</PopoverClose>
+						) : null}
+					</div>
 				</div>
 				<pre className="senly-cell-popover__body">
 					<JsonCode value={pretty} />
