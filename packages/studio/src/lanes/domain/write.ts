@@ -1093,8 +1093,10 @@ const sdkSubscriptionRowSchema = z.object({
 const sdkSubscriptionItemSchema = z.object({
 	id: z.string(),
 	created_at: z.number(),
+	quantity: z.number(),
 	price: z.object({
 		product_id: z.string(),
+		type: z.string(),
 		unit_amount: z.number().nullable(),
 		currency: z.string(),
 		billing_interval: z.string().nullable(),

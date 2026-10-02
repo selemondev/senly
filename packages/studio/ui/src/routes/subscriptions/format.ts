@@ -52,10 +52,15 @@ export const formatBilledCadence = (price: BilledPrice): string | null => {
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
 
-/** "KES 4,500.00 / month", "/ 3 months"; the amount alone when it does not recur. */
+/**
+ * "KES 36,000.00 / month": what the subscription bills each period.
+ * "Usage-based" when every item is metered, as usage has no fixed amount.
+ */
 export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	if (plan === null) return "—";
-	const amount = formatBilledAmount(plan);
+	if (plan.usageOnly) return "Usage-based";
+	const amount =
+		plan.amount === null ? "Tiered" : formatMoney(plan.amount, plan.currency);
 	if (plan.interval === null) return amount;
 	const lowered = plan.interval.toLowerCase();
 	const [one, many] = INTERVAL_NAMES[plan.interval.toUpperCase()] ?? [
@@ -64,6 +69,21 @@ export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	];
 	const count = plan.intervalCount ?? 1;
 	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
+};
+
+/** How the amount is made up, for its title: "3 × KES 12,000.00", plus the other items it sums. */
+export const planAmountTitle = (
+	plan: SubscriptionPlan | null,
+): string | undefined => {
+	if (plan === null || plan.usageOnly || plan.unitAmount === null)
+		return undefined;
+	if (plan.quantity <= 1 && plan.itemCount <= 1) return undefined;
+	const first = `${plan.quantity} × ${formatMoney(plan.unitAmount, plan.currency)}`;
+	const others = plan.itemCount - 1;
+	if (others <= 0) return first;
+	return others === 1
+		? `${first} + 1 more item`
+		: `${first} + ${others} more items`;
 };
 
 /** The status cell's note: when a cancelling plan stops, or a trial ends. */

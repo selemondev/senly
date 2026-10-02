@@ -256,7 +256,6 @@
  * table's own frame would be a box inside a box. `@senly/ui`'s Table has no
  * frameless variant yet; until it does, the frame is dropped here.
  */
-.domain-panel .senly-table__container,
 .domain-card .senly-table__container {
 	border: 0;
 	border-radius: 0;
@@ -357,26 +356,6 @@
 	white-space: nowrap;
 }
 
-/*
- * The id is the handle every API call and log line uses, so it is set in the
- * mono face and allowed to truncate: recognisable at a glance, complete in
- * the title and on the detail page.
- */
-.domain-rows__id {
-	max-width: 260px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-family: var(--senly-font-mono);
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
-.domain-rows__created {
-	white-space: nowrap;
-	color: var(--senly-color-muted-foreground);
-}
-
 .domain-empty {
 	display: flex;
 	flex-direction: column;
@@ -429,7 +408,7 @@
 .domain-detail {
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
+	gap: 24px;
 }
 
 .domain-detail__back {
@@ -461,6 +440,7 @@
 	justify-content: space-between;
 	gap: 12px;
 	flex-wrap: wrap;
+	min-height: 28px;
 }
 
 .domain-detail__heading {
@@ -471,9 +451,9 @@
 }
 
 /*
- * Shared by the customers heading (a lone h1) and the money-lane detail
- * header (a figure, its status and its id on one row); the flex is inert on
- * a single child and lays the row out when there are several.
+ * A detail page's h1: a name or a figure in the title row's type. A name can
+ * be one unbroken token (an event type, an endpoint host), so it wraps
+ * anywhere rather than pushing the header past a narrow column.
  */
 .domain-detail__title {
 	display: flex;
@@ -487,31 +467,17 @@
 	font-weight: 600;
 	letter-spacing: var(--senly-tracking-lg);
 	text-wrap: balance;
+	overflow-wrap: anywhere;
 }
 
 /*
- * A detail page moves focus to its title or headline figure after a status
- * change, like the frame on a route change: a reading position, not a
+ * A detail page, or its error panel, moves focus to its h1 after a route or
+ * status change, like the frame on a route change: a reading position, not a
  * control, so no ring.
  */
 .domain-detail__title:focus,
-.domain-detail__amount:focus {
+.domain-error__title:focus {
 	outline: none;
-}
-
-/*
- * The headline figure is the page's h1, set in the title row's type rather
- * than the browser's heading size; money reads straighter in tabular figures.
- */
-.domain-detail__amount {
-	margin: 0;
-	font: inherit;
-	letter-spacing: inherit;
-	font-variant-numeric: tabular-nums;
-}
-
-.domain-detail__skeleton {
-	height: 320px;
 }
 
 .domain-detail__meta {
@@ -519,6 +485,7 @@
 	align-items: center;
 	gap: 10px;
 	flex-wrap: wrap;
+	min-height: 24px;
 }
 
 .domain-detail__stamp {
@@ -578,24 +545,16 @@
 /*
  * Detail sections: a stock Card (its own block padding and gap), with the
  * inline inset its `CardContent` would give, since these sections lay their
- * heading, fields and tables straight into the card. `.domain-panel` (the
- * customer detail) and `.domain-card` (the money-lane and event details) are
- * the same section and share every rule so the two detail families match.
+ * heading, fields and tables straight into the card.
  */
-.domain-panel,
 .domain-card {
 	padding-inline: 1.25rem;
 }
 
-.domain-panel__head,
 .domain-card__title {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-}
-
-.domain-panel__title,
-.domain-card__title {
 	margin: 0;
 	font-size: var(--senly-text-base);
 	font-weight: 600;
@@ -609,46 +568,17 @@
 	text-wrap: pretty;
 }
 
-.domain-panel__skeleton {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
 .domain-card__subtitle {
-	margin: 0;
+	margin: 16px 0 0;
 	font-size: var(--senly-text-sm);
-	font-weight: 600;
-	color: var(--senly-color-muted-foreground);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
 }
 
 /* A subtitle heads the fields under it as closely as a JSON block's: the
    card's 16px gap less 10px leaves the same 6px. */
 .domain-card__subtitle + .domain-fields {
 	margin-block-start: -10px;
-}
-
-/*
- * A labelled JSON block: the subtitle sits above the frame, the frame bounds
- * and scrolls the document so a long payload never pushes the card off screen.
- * `.senly-json` inside owns the mono face and the code colours.
- */
-.domain-card__json {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-
-.domain-card__json .senly-json {
-	margin: 0;
-	padding: 10px 12px;
-	max-height: 320px;
-	overflow: auto;
-	border-radius: var(--senly-radius-control);
-	background: var(--senly-color-background);
-	font-size: var(--senly-text-sm);
-	line-height: 1.45;
-	tab-size: 2;
 }
 
 /*
@@ -680,15 +610,10 @@
 	color: var(--senly-color-foreground);
 }
 
-.domain-ledger-group__count {
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
 .domain-fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-	gap: 14px;
+	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+	gap: 16px;
 }
 
 .domain-field {
@@ -704,6 +629,8 @@
 }
 
 .domain-field__value {
+	display: block;
+	padding-block: 3px;
 	overflow-wrap: anywhere;
 	font-variant-numeric: tabular-nums;
 }
@@ -742,16 +669,10 @@
 	align-self: flex-start;
 }
 
-/*
- * What a card's toggle controls, rendered whatever it holds so the toggle's
- * `aria-controls` always names an element; its contents space as the card's
- * own children do.
- */
-.domain-card__region {
-	display: flex;
-	flex-direction: column;
-	gap: inherit;
-	min-width: 0;
+/* The ghost button's text, not its box, lines up with the card title; its
+   padding and hit area stay whole. */
+.domain-card > .domain-card__toggle {
+	margin-inline-start: -11px;
 }
 
 /*
@@ -766,18 +687,15 @@
 	padding-block: 3px;
 	margin-block: -3px;
 	color: inherit;
-	text-decoration: none;
+	text-decoration: underline;
+	text-decoration-color: var(--senly-color-border);
+	text-underline-offset: 2px;
 	overflow-wrap: anywhere;
-}
-
-/* As the field's own value it would stretch the column; it hugs the text. */
-.domain-field > .domain-field__link {
-	align-self: flex-start;
 }
 
 @media (hover: hover) {
 	.domain-field__link:hover {
-		text-decoration: underline;
+		text-decoration-color: currentColor;
 	}
 }
 
@@ -805,32 +723,6 @@
 	overflow-wrap: normal;
 }
 
-/*
- * Metadata is arbitrary JSON, so the block is bounded and scrolls; `Expand`
- * raises the bound for a long document instead of letting it push the related
- * sections off the screen.
- */
-.domain-metadata {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-top: 12px;
-	border-top: 1px solid var(--senly-color-border);
-}
-
-.domain-metadata__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-}
-
-.domain-metadata__actions {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-}
-
 /* The frame only: `.senly-json` inside owns the font family and the colours. */
 .domain-metadata__json {
 	margin: 0;
@@ -842,10 +734,6 @@
 	font-size: var(--senly-text-sm);
 	line-height: 1.45;
 	tab-size: 2;
-}
-
-.domain-metadata__json[data-expanded="true"] {
-	max-height: 440px;
 }
 
 /*
@@ -865,6 +753,11 @@
 
 .domain-related-table td {
 	font-variant-numeric: tabular-nums;
+}
+
+.domain-related-table td code {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
 }
 
 /*
@@ -1305,22 +1198,11 @@
 	}
 }
 
-/* A detail page's headline h1 when it is a name, not a figure: the event's
-   type, the endpoint's host and path. Set in the title row's type, and one
-   unbroken run, so it wraps anywhere rather than pushing the header past a
-   narrow column. */
-.events-detail__type,
-.webhook-endpoint__host {
-	min-width: 0;
-	margin: 0;
-	font: inherit;
-	letter-spacing: inherit;
-	overflow-wrap: anywhere;
-}
-
-/* A delivery's headers: names stay on one line; values (signatures, long
-   tokens) wrap inside their cell instead of widening the table. */
+/* A delivery's headers: names stay on one line in a column that hugs them;
+   values (signatures, long tokens) wrap inside their cell instead of
+   widening the table. */
 .webhook-delivery__header-name {
+	width: 1%;
 	white-space: nowrap;
 }
 
@@ -1632,22 +1514,6 @@
 }
 
 /*
- * A card title with an action beside it, laid out as the detail head is: on a
- * narrow card the action wraps under the title and still trails.
- */
-.domain-card__head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px 12px;
-	flex-wrap: wrap;
-}
-
-.domain-card__head > :last-child {
-	margin-left: auto;
-}
-
-/*
  * A row's own actions: the trailing column, on the table's trailing inset
  * like an amount, on one line. Each button's own box is its hit area.
  */
@@ -1785,4 +1651,231 @@
 	min-height: 32px;
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
+}
+
+/* Detail frame (components/detail-page.tsx). Between groups ≥ 2× the 16px inside a card. */
+@media (min-width: 40rem) {
+	.domain-detail {
+		gap: 32px;
+	}
+}
+
+/* The back link and the two header rows read as one group. */
+.domain-detail__header {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.domain-detail__title-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	min-width: 0;
+	min-height: 28px;
+}
+
+.domain-detail__title--money {
+	font-variant-numeric: tabular-nums;
+}
+
+/* A failed payment's reason, first in the meta row under the amount. */
+.domain-detail__failure {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+/* Fields (components/detail-fields.tsx). */
+.domain-card__title + .domain-card__subtitle {
+	margin-block-start: 0;
+}
+
+.domain-field--full {
+	grid-column: 1 / -1;
+}
+
+/* Related and child tables (components/related-cards.tsx). */
+.domain-card .senly-table__container {
+	container-type: inline-size;
+}
+
+.domain-card .senly-table__container:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+/* Priority hiding can drop the DOM's last column; the last cell still shown
+   then takes over the trailing inset that `:last-child` gives. */
+@container (width < 56rem) {
+	.domain-related-table [data-priority="3"] {
+		display: none;
+	}
+
+	.domain-related-table
+		:is(th, td):not([data-priority="3"], :has(~ :not([data-priority="3"]))) {
+		padding-right: 0;
+	}
+}
+
+@container (width < 40rem) {
+	.domain-related-table [data-priority="2"] {
+		display: none;
+	}
+
+	.domain-related-table
+		:is(th, td):not(
+			[data-priority="2"],
+			[data-priority="3"],
+			:has(~ :not([data-priority="2"], [data-priority="3"]))
+		) {
+		padding-right: 0;
+	}
+}
+
+/* The row's identity reads at full strength; other id cells stay muted. */
+.domain-related-table td:first-child .domain-row-link {
+	color: var(--senly-color-foreground);
+}
+
+.domain-related__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.domain-related__actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+.domain-related__empty,
+.domain-related__summary,
+.domain-related__cap {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Raw JSON (components/json-card.tsx). The frame only: `.senly-json` owns the face and colours. */
+.domain-json-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.domain-json-section + .domain-json-section {
+	margin-block-start: 16px;
+}
+
+.domain-json-section__head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 24px;
+}
+
+.domain-json-section__title {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+}
+
+.domain-json-section__actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.domain-json {
+	margin: 0;
+	padding: 10px 12px;
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-size: var(--senly-text-sm);
+	line-height: 1.45;
+	tab-size: 2;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* Twelve whole lines; clipping at the content box keeps the 13th out of the bottom padding. */
+.domain-json[data-collapsed="true"] {
+	max-height: calc(12lh + 20px);
+	overflow: clip;
+	overflow-clip-margin: content-box;
+}
+
+/* An invoice's totals: label and amount pairs on the trailing edge. */
+.domain-totals {
+	display: grid;
+	grid-template-columns: auto auto;
+	justify-content: end;
+	column-gap: 0;
+	row-gap: 6px;
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-totals dt {
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-totals dd {
+	margin: 0;
+	padding-left: 24px;
+	text-align: right;
+}
+
+.domain-totals [data-emphasis="true"] {
+	font-weight: 600;
+	color: var(--senly-color-foreground);
+}
+
+.domain-totals [data-rule="true"] {
+	padding-top: 6px;
+	border-top: 1px solid var(--senly-color-border);
+}
+
+/* A disabled header action's tooltip trigger; it lays out as the button alone. */
+.domain-action-reason {
+	display: inline-flex;
+}
+
+/* A ⋯ menu entry with the reason it is unavailable under its label. */
+.domain-menu-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.domain-menu-item__reason {
+	max-width: 32ch;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: normal;
+}
+
+/* Skeleton slots (DetailSkeleton). */
+.domain-skeleton-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.domain-line--block {
+	width: 100%;
+	height: 120px;
+}
+
+.domain-line--label {
+	width: 64px;
 }
