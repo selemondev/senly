@@ -278,6 +278,26 @@ export const customerListSchema = z.object({
 });
 export type CustomerList = z.infer<typeof customerListSchema>;
 
+/**
+ * An event as the list shows it: what happened, the object it happened
+ * to, and how the delivery fan-out is going — counters the detail's
+ * Deliveries list backs row by row. `objectType`/`objectId` are null for
+ * an event that carries no object reference — Senly emits those, and the
+ * grid shows the event alone rather than inventing a blank object.
+ */
+export const eventSummarySchema = z.object({
+	id: z.string(),
+	type: z.string(),
+	objectType: z.string().nullable(),
+	objectId: z.string().nullable(),
+	deliveryCount: z.number().int(),
+	lastDeliveryStatus: z.string().nullable(),
+	successfulDeliveries: z.number().int(),
+	failedDeliveries: z.number().int(),
+	createdAt: z.string(),
+});
+export type EventSummary = z.infer<typeof eventSummarySchema>;
+
 export const customerSubscriptionSchema = z.object({
 	id: z.string(),
 	status: subscriptionStatusSchema,
@@ -333,8 +353,10 @@ export type CustomerTransaction = z.infer<typeof customerTransactionSchema>;
 
 /**
  * What `GET /api/studio/domain/customers/<id>` answers: the customer plus
- * the four related lists, each capped at
- * {@link CUSTOMER_DETAIL_RELATED_LIMIT} and newest first.
+ * the four related lists and the events that reference the customer, each
+ * capped at {@link CUSTOMER_DETAIL_RELATED_LIMIT} and newest first.
+ * `events` defaults to empty because the hosted UI also reads connector
+ * releases that predate it.
  */
 export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
@@ -342,6 +364,7 @@ export const customerDetailSchema = z.object({
 	paymentIntents: z.array(customerPaymentIntentSchema),
 	invoices: z.array(customerInvoiceSchema),
 	transactions: z.array(customerTransactionSchema),
+	events: z.array(eventSummarySchema).default([]),
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
@@ -554,26 +577,6 @@ export const transactionListSchema = z.object({
 	hasMore: z.boolean(),
 });
 export type TransactionList = z.infer<typeof transactionListSchema>;
-
-/**
- * An event as the list shows it: what happened, the object it happened
- * to, and how the delivery fan-out is going — counters the detail's
- * Deliveries list backs row by row. `objectType`/`objectId` are null for
- * an event that carries no object reference — Senly emits those, and the
- * grid shows the event alone rather than inventing a blank object.
- */
-export const eventSummarySchema = z.object({
-	id: z.string(),
-	type: z.string(),
-	objectType: z.string().nullable(),
-	objectId: z.string().nullable(),
-	deliveryCount: z.number().int(),
-	lastDeliveryStatus: z.string().nullable(),
-	successfulDeliveries: z.number().int(),
-	failedDeliveries: z.number().int(),
-	createdAt: z.string(),
-});
-export type EventSummary = z.infer<typeof eventSummarySchema>;
 
 /** What `GET …/events` answers. */
 export const eventListSchema = z.object({
@@ -2054,17 +2057,36 @@ export type InvoiceLineDeleted = z.infer<typeof invoiceLineDeletedSchema>;
 // Subscriptions: read, and moved between statuses through the SDK's actions.
 
 /**
- * What a subscription bills, read from its first item's price and product.
- * `unitAmount` is null for a tiered price; the interval pair for a price
- * that does not recur.
+ * What a subscription bills each period. `productName`, `unitAmount` and
+ * `quantity` are the anchor item's: the first licensed item in
+ * `itemsInOrder`, or the first item when every one is metered. `amount` sums
+ * unit amount × quantity over every licensed item whose price shares the
+ * anchor's currency and cadence; `itemCount` counts the items it sums.
+ * `amount` is null when one of those prices is tiered, and when there is no
+ * licensed item at all, which `usageOnly` marks: usage is invoiced on its
+ * own, so the plan has no fixed amount. `unitAmount` is null for a tiered
+ * price; the interval pair for a price that does not recur.
+ *
+ * The hosted UI also reads connector releases that predate `quantity`,
+ * `amount`, `itemCount` and `usageOnly`; their plan parses as it read then,
+ * the first item's unit amount at quantity 1.
  */
-export const subscriptionPlanSchema = z.object({
-	productName: z.string(),
-	unitAmount: z.number().int().nullable(),
-	currency: z.string(),
-	interval: z.string().nullable(),
-	intervalCount: z.number().int().nullable(),
-});
+export const subscriptionPlanSchema = z
+	.object({
+		productName: z.string(),
+		unitAmount: z.number().int().nullable(),
+		quantity: z.number().int().default(1),
+		amount: z.number().int().nullable().optional(),
+		itemCount: z.number().int().default(1),
+		usageOnly: z.boolean().default(false),
+		currency: z.string(),
+		interval: z.string().nullable(),
+		intervalCount: z.number().int().nullable(),
+	})
+	.transform(({ amount, ...plan }) => ({
+		...plan,
+		amount: amount === undefined ? plan.unitAmount : amount,
+	}));
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
 
 /**

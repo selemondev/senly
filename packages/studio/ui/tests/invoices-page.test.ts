@@ -4,7 +4,13 @@ import type { ConnectorClient } from "../src/lib/connector";
 import { ConnectorError } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { isStaleInvoiceWrite } from "../src/lib/domain-errors";
-import { dueOrPaid, showsAmountDue } from "../src/routes/invoices/format";
+import { formatMoney } from "../src/lib/domain-format";
+import {
+	dueOrPaid,
+	invoiceTotalsRows,
+	showsAmountDue,
+} from "../src/routes/invoices/format";
+import type { TotalsRow } from "../src/routes/invoices/format";
 import {
 	initialInvoicesSearch,
 	invoiceQueryFromSearch,
@@ -325,5 +331,49 @@ describe("showsAmountDue", () => {
 		expect(showsAmountDue("OPEN")).toBe(true);
 		expect(showsAmountDue("PAID")).toBe(false);
 		expect(showsAmountDue("VOID")).toBe(false);
+	});
+});
+
+describe("invoiceTotalsRows", () => {
+	const base = {
+		status: "OPEN" as const,
+		subtotal: 1_000_000,
+		tax: 160_000,
+		discount: 0,
+		total: 1_160_000,
+		amountPaid: 0,
+		amountDue: 1_160_000,
+		currency: "KES",
+	};
+	const layout = (rows: TotalsRow[]) =>
+		rows.map((row) => [row.label, row.emphasis, row.rule]);
+
+	it("leaves out zero discount and payments, and stresses what is due", () => {
+		expect(layout(invoiceTotalsRows(base))).toEqual([
+			["Subtotal", false, false],
+			["VAT", false, false],
+			["Total", false, true],
+			["Amount due", true, false],
+		]);
+	});
+	it("stresses the total once nothing is left to collect", () => {
+		const paid = {
+			...base,
+			status: "PAID" as const,
+			amountPaid: 1_160_000,
+			amountDue: 0,
+		};
+		expect(layout(invoiceTotalsRows(paid))).toEqual([
+			["Subtotal", false, false],
+			["VAT", false, false],
+			["Total", true, true],
+			["Amount paid", false, false],
+		]);
+	});
+	it("shows a discount as money taken off", () => {
+		const rows = invoiceTotalsRows({ ...base, discount: 100_000 });
+		expect(rows.find((row) => row.label === "Discount")?.value).toBe(
+			`\u2212${formatMoney(100_000, "KES")}`,
+		);
 	});
 });

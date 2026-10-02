@@ -22,6 +22,8 @@ export type DomainColumn<T> = {
 	title?: (row: T) => string | undefined;
 	/** Role classes for this column's cells, e.g. `domain-cell--muted`. */
 	className?: string;
+	/** The header names the column for screen readers only (row actions). */
+	hideHeader?: boolean;
 };
 
 /** A compact screenful at 1440×900: (719 − 32) / 36. */
