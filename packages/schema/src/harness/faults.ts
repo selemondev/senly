@@ -1,14 +1,5 @@
-/**
- * Deterministically fail compilation or generation after a selected step.
- * Single, permanent, and compound modes exercise recovery at each boundary.
- *
- * A failed call must leave no trace. A clean retry must produce the same
- * artifacts and invariant violations as a run with no injected fault.
- *
- * Compilation mutates temporary registries and foreign-key arrays. The sweep
- * detects state that leaks from those temporary structures into later calls.
- * Mid-DDL faults require a live server and belong to the oracle tests.
- */
+// A failed call must leave no trace: a clean retry must match a run with no injected fault.
+// Mid-DDL faults need a live server, so they live in the oracle tests.
 
 import { SchemaError } from "@/engine/errors/schema-error";
 import type { Violation } from "@/harness/invariants";
@@ -36,7 +27,7 @@ export class FaultInjector {
 	private fired = false;
 	readonly failAt: number;
 	readonly mode: FaultMode;
-	/** Every step label seen, in order — the operation's observable trace. */
+	/** Every step label seen, in order. */
 	readonly trace: string[] = [];
 
 	constructor(failAt: number, mode: FaultMode = "once") {
@@ -69,7 +60,7 @@ export class FaultInjector {
 export interface FaultOutcome {
 	failAt: number;
 	mode: FaultMode;
-	/** False once `failAt` exceeds the number of steps — the sweep's stop condition. */
+	/** False once `failAt` exceeds the step count, which stops the sweep. */
 	faulted: boolean;
 	/** Set when the operation threw something that is NOT the injected fault. */
 	unexpectedError?: string;
@@ -79,7 +70,6 @@ export interface FaultOutcome {
 
 export interface FaultSweep {
 	outcomes: FaultOutcome[];
-	/** The step count of an unfaulted run. */
 	totalSteps: number;
 	failures: FaultOutcome[];
 }
@@ -93,13 +83,7 @@ const stableViolations = (violations: readonly Violation[]): string =>
 		),
 	);
 
-/**
- * Sweep compilation faults over one spec.
- *
- * Advances the failure point one step at a time until the whole compilation
- * runs untouched, and after each fault asserts that a clean re-run is
- * indistinguishable from one that never faulted.
- */
+/** Moves the failure point one step at a time and checks each clean re-run matches an unfaulted one. */
 export const sweepCompilationFaults = (
 	spec: SchemaSpec,
 	mode: FaultMode = "once",
@@ -127,8 +111,6 @@ export const sweepCompilationFaults = (
 			}
 		}
 
-		// Recovery: the same operation, no faults. It must be as if nothing
-		// happened — same artifacts, same invariant verdict.
 		try {
 			const recovered = materialize(spec);
 			const recoveredArtifacts = JSON.stringify(artifacts(spec));
@@ -156,12 +138,7 @@ export const sweepCompilationFaults = (
 	};
 };
 
-/**
- * Compound faults: a second fault injected while recovering from the first.
- *
- * Every ordered pair (first, second) within the step budget, then a clean run,
- * which must still match the reference.
- */
+/** Injects a second fault while recovering from the first, for every ordered pair, then checks a clean run. */
 export const sweepCompoundFaults = (spec: SchemaSpec): FaultSweep => {
 	const referenceArtifacts = JSON.stringify(artifacts(spec));
 	const counter = new FaultInjector(Number.POSITIVE_INFINITY);
@@ -208,16 +185,13 @@ export const sweepCompoundFaults = (spec: SchemaSpec): FaultSweep => {
 };
 
 export interface ErrorChannelReport {
-	/** Failures that arrived as a `SchemaError` — the documented channel. */
+	/** Failures that arrived through the documented `SchemaError` channel. */
 	schemaErrors: number;
 	/** Failures that arrived as a bare `Error` from a generator or the builder. */
 	rawThrows: { message: string; stage: string }[];
 }
 
-/**
- * Compile and generate every specification, recording whether failures use the
- * documented `SchemaError` channel or escape as raw errors.
- */
+/** Records whether failures use the documented `SchemaError` channel or escape as raw errors. */
 export const observeErrorChannel = (
 	specs: readonly SchemaSpec[],
 ): ErrorChannelReport => {

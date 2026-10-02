@@ -25,10 +25,9 @@ export interface GenerateTriggersInput {
 	schema: SchemaInput;
 }
 
-/** The single dedicated SQLSTATE every mutation guard raises with. */
 export const MUTATION_GUARD_SQLSTATE = "ST001";
 
-/** Stable machine-readable prefix of every mutation-guard MESSAGE_TEXT. */
+/** Stable prefix callers can match in every mutation-guard message. */
 export const MUTATION_GUARD_MESSAGE_PREFIX = "senly_immutability_violation";
 
 type GuardKind = "immutable" | "undeletable" | "freeze";
@@ -38,7 +37,7 @@ const guardKind = (guard: MutationGuardIR): GuardKind => {
 	return guard.operations.includes("update") ? "immutable" : "undeletable";
 };
 
-/** Uppercased SQL keyword for a guard operation (matches Postgres `TG_OP`). */
+// Uppercase to match Postgres `TG_OP`.
 const opKeyword = (operation: MutationGuardOperation): string =>
 	operation === "update" ? "UPDATE" : "DELETE";
 
@@ -53,21 +52,13 @@ const triggerNames = (table: string) => ({
 	truncate: guardTriggerName(table, "truncate"),
 });
 
-/**
- * Postgres: one `RAISE`-ing trigger function per guarded table (shared across
- * events; `TG_OP` supplies the operation in the message), plus `BEFORE`
- * triggers for each guarded operation. `old_column_in` guards attach a
- * `WHEN (OLD.<column> IN (...))` clause so the transition *into* a frozen state
- * still passes. Idempotent via `CREATE OR REPLACE FUNCTION` + `DROP TRIGGER IF
- * EXISTS` + `CREATE TRIGGER`.
- */
+// `WHEN (OLD.col IN ...)` lets the transition into a frozen state pass; DROP IF EXISTS + CREATE keeps it idempotent.
 const renderPostgres = (guard: MutationGuardIR, table: TableIR): string[] => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
 	const names = triggerNames(tableName);
 	const quotedTable = quoteIdentifier("postgres", tableName);
-	// PL/pgSQL `RAISE` uses `%` (not `%s`) as the argument placeholder; `tg_op`
-	// fills it with `UPDATE` / `DELETE` at runtime.
+	// PL/pgSQL `RAISE` uses `%`, not `%s`, as its placeholder.
 	const message = `${MUTATION_GUARD_MESSAGE_PREFIX}: table=${tableName} op=% guard=${kind}`;
 
 	const statements: string[] = [
@@ -105,19 +96,12 @@ const renderPostgres = (guard: MutationGuardIR, table: TableIR): string[] => {
 				`  for each row${whenClause}`,
 				`  execute function ${quoteIdentifier("postgres", names.fn)}();`,
 			].join("\n"),
-			// ORIGIN triggers (the default) do NOT fire while a session sets
-			// `session_replication_role = 'replica'` — the mode logical-replication
-			// apply workers and several restore/ETL tools run in, and one any
-			// superuser can set for their own session. A guard that any caller can
-			// switch off is not a guarantee, so every guard is ENABLE ALWAYS.
+			// ORIGIN triggers stop firing under `session_replication_role = 'replica'`, which any superuser can set.
 			`alter table ${quotedTable} enable always trigger ${quotedTrigger};`,
 		);
 	}
 
-	// TRUNCATE destroys every row without firing row-level DELETE triggers.
-	// Refuse it for every delete guard. For freezeWhen this is deliberately
-	// conservative: MySQL cannot inspect rows before TRUNCATE, so both targets
-	// refuse the statement rather than silently deleting terminal rows.
+	// TRUNCATE skips row DELETE triggers, so delete guards refuse it; freezeWhen too, since MySQL can't inspect rows first.
 	if (guard.operations.includes("delete")) {
 		const quotedTruncateTrigger = quoteIdentifier("postgres", names.truncate);
 		statements.push(
@@ -135,17 +119,7 @@ const renderPostgres = (guard: MutationGuardIR, table: TableIR): string[] => {
 	return statements;
 };
 
-/**
- * MySQL: one trigger per timing+event (no shared function, no `WHEN` clause).
- * `all_rows` guards `SIGNAL` unconditionally; `old_column_in` guards wrap the
- * `SIGNAL` in `IF OLD.<column> IN (...) THEN ... END IF`. Idempotent via `DROP
- * TRIGGER IF EXISTS` + `CREATE TRIGGER` — MySQL has never had
- * `CREATE OR REPLACE TRIGGER` (8.0.29 added `CREATE TRIGGER IF NOT EXISTS`;
- * the DROP+CREATE pair predates and outlives both). Trigger bodies are wrapped
- * in `BEGIN ... END` and emitted inside a `DELIMITER $$` region by the caller
- * so the inner `;` separators are not mis-parsed when the file is fed to the
- * `mysql` client.
- */
+// MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE, bodies inside a `DELIMITER $$` region.
 const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
@@ -176,8 +150,7 @@ const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 			body = signal;
 		}
 
-		// DROP is a single statement — safe under the default `;` delimiter, so it
-		// is emitted outside the `$$` region. The CREATE body is wrapped for `$$`.
+		// DROP is one statement, so it stays outside the `$$` region.
 		statements.push(`drop trigger if exists ${quotedTrigger};`);
 		statements.push(
 			[
@@ -213,11 +186,7 @@ const header = (dialect: Dialect): string =>
 			: `-- PostgreSQL: one guard function serves UPDATE, DELETE, and TRUNCATE triggers.`,
 	].join("\n");
 
-/**
- * Compile schema input and emit mutation-guard DDL in dialect order. Throws for
- * an unsupported dialect or invalid schema. Returns one string per PostgreSQL
- * statement or one delimiter-wrapped MySQL block.
- */
+/** Emits mutation-guard DDL: one string per PostgreSQL statement or per delimiter-wrapped MySQL block. */
 export const generateTriggers = (input: GenerateTriggersInput): PrintResult => {
 	assertDialect(input.dialect);
 	const schema = toSchemaIR(input.schema);

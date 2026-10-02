@@ -1,16 +1,5 @@
-/**
- * Prove observable schema guarantees against live PostgreSQL and MySQL
- * databases. Mechanism-level tests can pass while a database still accepts a
- * write that the schema contract rejects.
- *
- * Each case runs a legal write and a violating write. The legal write prevents
- * an over-constrained schema from appearing correct because it rejects
- * everything.
- *
- * This suite covers checks, uniqueness, referential integrity, compound primary
- * keys, enum domains, and mutation guards. Structural equivalence and
- * deterministic output are covered by the oracle and relation suites.
- */
+// Mechanism tests can pass while a database still accepts a forbidden write.
+// Each case also runs a legal write, so a schema that rejects everything can't pass.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { generateSQL } from "@/engine/generators/sql";
@@ -32,11 +21,7 @@ import { materialize } from "@/harness/spec";
 
 const skip = oracleUnavailableReason();
 
-/**
- * One schema carrying every guarantee under test, built through the real
- * builder API by `materialize`. Guarded foreign-key actions are covered
- * separately because MySQL lowers them through parent-trigger DML.
- */
+// Guarded FK actions are covered separately because MySQL lowers them through parent-trigger DML.
 const SCHEMA: SchemaSpec = {
 	tables: [
 		{
@@ -79,8 +64,7 @@ const SCHEMA: SchemaSpec = {
 			indexes: [],
 			uniques: [
 				{ name: "accounts_email_key", columns: ["email"] },
-				// Partial: MySQL gets a generated predicate column for this, so the case
-				// exercises the emulation rather than the native form on both targets.
+				// MySQL emulates this partial unique with a generated column, so the case exercises the emulation.
 				{
 					name: "accounts_live_slug_key",
 					columns: ["slug"],
@@ -219,25 +203,9 @@ interface GuaranteeCase {
 	setup: string[];
 	/** The write that violates the guarantee. Both targets must refuse it. */
 	attack: string;
-	/**
-	 * How the refusal is expected to arrive.
-	 *
-	 *  - `"constraint"` — SQLSTATE class 23, plus MySQL's CHECK violation, which
-	 *    it reports as `3819`/HY000 rather than in class 23.
-	 *  - `"domain"` — the value is outside the column's TYPE, so the rejection
-	 *    comes from the type system rather than a constraint: PostgreSQL raises
-	 *    `22P02` (invalid_text_representation) for an unknown enum label, MySQL
-	 *    truncates-or-errors on an out-of-list ENUM under strict mode. Kept
-	 *    separate from `"constraint"` deliberately — accepting class 22 for a
-	 *    CHECK case would let a type coercion error pass as a proof that the
-	 *    CHECK fired.
-	 *  - `"guard"` — the package's own `ST001`.
-	 */
+	/** `domain` stays separate from `constraint` so a type-coercion error can't pass as proof a CHECK fired. */
 	refusal: "constraint" | "domain" | "guard";
-	/**
-	 * The nearest LEGAL write. Must succeed — without it the case cannot tell a
-	 * guarantee from a schema that rejects everything.
-	 */
+	/** Must succeed, or the case can't tell a guarantee from a schema that rejects everything. */
 	legal: string;
 	/** Targets to skip, with the reason. Empty for every case here. */
 	skipOn?: Partial<Record<Target, string>>;
@@ -272,9 +240,7 @@ const CASES: readonly GuaranteeCase[] = [
 		attack:
 			"insert into accounts (email, balance, slug, archived, tier) values ('p2@x.test', 5, 'shared', false, 'FREE')",
 		refusal: "constraint",
-		// The SAME slug outside the predicate must be accepted — that is what makes
-		// it a PARTIAL unique rather than a full one, and the half a test asserting
-		// only the rejection cannot distinguish.
+		// The same slug outside the predicate must be accepted; that is what makes it partial.
 		legal:
 			"insert into accounts (email, balance, slug, archived, tier) values ('p3@x.test', 5, 'shared', true, 'PRO')",
 	},
@@ -314,8 +280,7 @@ const CASES: readonly GuaranteeCase[] = [
 		attack:
 			"insert into memberships (user_id, group_id, role) values (1, 1, 'member')",
 		refusal: "constraint",
-		// Differing in ONE part must be accepted: a composite key that rejects this
-		// is really two single-column keys, which is EXP-009's failure shape.
+		// Differing in one part must be accepted, or the composite key is really two single-column keys.
 		legal:
 			"insert into memberships (user_id, group_id, role) values (1, 2, 'member')",
 	},
@@ -340,8 +305,7 @@ const CASES: readonly GuaranteeCase[] = [
 		],
 		attack: "update payouts set note = 'tampered' where id = 6001",
 		refusal: "guard",
-		// A NON-terminal row must still be writable, or `freezeWhen` is just
-		// `immutable` and the predicate is doing nothing.
+		// A non-terminal row must stay writable, or `freezeWhen` is just `immutable`.
 		legal:
 			"insert into payouts (id, status, note) values (6002, 'PENDING', 'open') /* then */ update payouts set note = 'edited' where id = 6002",
 	},
@@ -366,14 +330,7 @@ const runAll = async (target: Target, script: string) => {
 	return last;
 };
 
-/**
- * Is this the shape of refusal the guarantee promises?
- *
- * Deliberately narrow. "The statement failed" is not proof a guarantee held —
- * a typo fails too. A constraint violation is SQLSTATE class 23 on both targets,
- * except MySQL's CHECK violation which is `3819`/HY000, and a guard is the
- * package's own `ST001`.
- */
+/** Deliberately narrow, since a typo also fails: class 23, MySQL's 3819 CHECK error, or the guard's `ST001`. */
 const refused = (
 	kind: GuaranteeCase["refusal"],
 	result: { ok: boolean; sqlstate?: string; message?: string },
@@ -391,8 +348,7 @@ const refused = (
 	}
 	return (
 		state.startsWith("23") ||
-		// ER_CHECK_CONSTRAINT_VIOLATED: MySQL reports it as 3819/HY000, outside
-		// class 23.
+		// MySQL reports a CHECK violation as 3819/HY000, outside class 23.
 		/check constraint/i.test(result.message ?? "")
 	);
 };
@@ -428,23 +384,13 @@ describe.skipIf(skip !== undefined)(
 	"every declared guarantee is proven against a live server",
 	() => {
 		it("says which servers proved it", () => {
-			// A guarantee suite that skipped silently would be indistinguishable from
-			// one that passed, which is the failure this whole file exists to prevent.
+			// A silently skipped guarantee suite looks the same as a passing one.
 			expect(postgres, "PostgreSQL 18 must be running").toBeDefined();
 			expect(mysql, "MySQL 9.7 must be running").toBeDefined();
 		});
 
-		/**
-		 * The enum domain, attacked from a session that has turned strict mode OFF.
-		 *
-		 * Under `set session sql_mode=''` a native MySQL ENUM silently coerces an
-		 * out-of-list value to `''` (measured on mysql 9.7.2), and any application
-		 * connection can do that to itself long after the migration ran. The generated
-		 * `senly_enum_*` CHECK is not sql_mode-dependent; this test proves it holds.
-		 * MySQL-only because PostgreSQL has no equivalent switch.
-		 *
-		 * If this fails, the CHECK was lost. Do not relax it to green.
-		 */
+		// Any MySQL session can relax `sql_mode`, making ENUM coerce bad values to `''`; the generated CHECK must still hold.
+		// If this fails, the CHECK was lost; don't relax the test.
 		it("MySQL: the enum domain holds even under a relaxed sql_mode", async () => {
 			const relaxed = await run("mysql", "set session sql_mode=''");
 			expect(
@@ -467,10 +413,7 @@ describe.skipIf(skip !== undefined)(
 						"  the CHECK is missing from the generated DDL.",
 					].join("\n"),
 				).toBe(false);
-				// Proven by the CHECK specifically, not by a coercion warning or another
-				// constraint on the row. `runMysql` surfaces only `sqlState` and `message`
-				// (3819 is an errno, not a SQLSTATE), so the assertion is on the SQLSTATE
-				// plus the constraint NAME, which also proves which constraint fired.
+				// `runMysql` exposes only SQLSTATE and message, so assert the SQLSTATE plus the name of the constraint that fired.
 				expect(
 					attack.sqlstate,
 					`refused, but not as a CHECK violation: ${attack.sqlstate} ${attack.message}`,
@@ -489,8 +432,7 @@ describe.skipIf(skip !== undefined)(
 					`the legal write was refused under a relaxed sql_mode: ${legal.sqlstate} ${legal.message}`,
 				).toBe(true);
 			} finally {
-				// Restore, so this test cannot leak its session state into the cases
-				// that follow and quietly weaken them.
+				// Restore so the relaxed session can't weaken the cases that follow.
 				await run("mysql", "set session sql_mode=default");
 			}
 		}, 120_000);

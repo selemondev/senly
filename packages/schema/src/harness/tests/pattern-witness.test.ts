@@ -1,8 +1,4 @@
-/**
- * Produce portable violating values for the structural `like` and `matches`
- * classes used by the generator. The solver refuses unknown classes instead of
- * guessing; live oracle tests verify the witnesses on both targets.
- */
+// The solver refuses unknown classes instead of guessing; live oracle tests verify the witnesses on both targets.
 import { describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
@@ -38,8 +34,7 @@ describe("pattern-with-witness", () => {
 		expect(direct, "the check must now be attackable").toBeDefined();
 		const attack = direct?.attack as { values: Record<string, unknown> };
 		const value = attack.values.name as string;
-		// A digit — caseless, so MySQL's case-insensitive LIKE cannot match it to
-		// the required leading 'A'.
+		// A digit is caseless, so MySQL's case-insensitive LIKE can't match it to the leading 'A'.
 		expect(value).toMatch(/^[0-9]/);
 		expect(value.toUpperCase().startsWith("A")).toBe(false);
 	});
