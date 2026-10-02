@@ -35,6 +35,7 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { JsonCode } from "../../components/json-code";
+import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
 	formatDateTime,
@@ -128,6 +129,25 @@ export const formatBilling = (price: PriceSummary): string => {
 };
 
 /**
+ * A price's amount as a column shows it: money only, so amounts align on
+ * their trailing edge. A tiered price has no unit amount and is named by its
+ * model, in the same word the Model column uses.
+ */
+export const formatPriceMoney = (price: PriceSummary): string => {
+	if (price.model === "TIERED" || price.model === "VOLUME")
+		return PRICING_MODEL_LABELS[price.model];
+	return price.unitAmount === null
+		? "—"
+		: formatMoney(price.unitAmount, price.currency);
+};
+
+/** The product list's Billing cell: "Per unit · Every month"; Standard goes unsaid. */
+export const productBillingLabel = (price: PriceSummary): string =>
+	price.model === "FLAT"
+		? formatBilling(price)
+		: `${PRICING_MODEL_LABELS[price.model]} · ${formatBilling(price)}`;
+
+/**
  * A labelled field in the Details card; `—` when the value is absent. A value
  * that carries an `id` stays on one line, cut with an ellipsis and whole in
  * its title.
@@ -204,14 +224,14 @@ const PriceRow = ({
 			: `${action} ${named}`;
 	return (
 		<TableRow>
-			<TableCell>
+			<TableCell className="domain-cell--amount">
 				<Link
 					to="/prices/$id"
 					params={{ id: price.id }}
 					className="domain-row-link"
 					title={`Open ${price.id}`}
 				>
-					{formatPriceAmount(price)}
+					{formatPriceMoney(price)}
 				</Link>
 			</TableCell>
 			{price.isDefault ? (
@@ -234,8 +254,8 @@ const PriceRow = ({
 					{status}
 				</Badge>
 			</TableCell>
-			<TableCell title={price.createdAt}>
-				{formatDate(price.createdAt)}
+			<TableCell>
+				<TimeCell iso={price.createdAt} />
 			</TableCell>
 			<TableCell className="domain-cell--actions">
 				<span className="domain-cell__actions">
@@ -706,10 +726,14 @@ export const ProductDetailPage = (): ReactElement => {
 								: "Every price on this product is archived."}
 						</p>
 					) : (
-						<Table className="domain-related-table">
+						<Table
+							className="domain-related-table"
+							density="compact"
+							stickyLastColumn
+						>
 							<TableHeader>
 								<TableRow>
-									<TableHead>Price</TableHead>
+									<TableHead className="domain-cell--amount">Price</TableHead>
 									<TableHead>Default</TableHead>
 									<TableHead>Model</TableHead>
 									<TableHead>Billing</TableHead>
