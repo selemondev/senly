@@ -240,7 +240,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						className="domain-chip"
 						title={search.customer}
 					>
-						<span className="domain-chip__value">
+						<span className="domain-chip__value domain-chip__value--name">
 							customer <span translate="no">{customerLabel}</span>
 						</span>
 					</Badge>
