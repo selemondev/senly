@@ -14,7 +14,10 @@ import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { useCustomerLabel } from "../../components/customer-cell";
 import type { DomainColumn } from "../../components/domain-columns";
-import { DomainEmpty, DomainListTable } from "../../components/domain-list-table";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
@@ -453,11 +456,7 @@ export const UsageEventsListPage = (): ReactElement => {
 									title={filteredEmpty.title}
 									body={filteredEmpty.body}
 									action={
-										<Button
-											variant="outline"
-											size="sm"
-											onClick={clearFilters}
-										>
+										<Button variant="outline" size="sm" onClick={clearFilters}>
 											{filteredEmpty.action}
 										</Button>
 									}
