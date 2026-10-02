@@ -290,7 +290,10 @@ describe("subscriptionStatusNote", () => {
 	it("promises no cancel on a subscription that has already ended", () => {
 		for (const status of ["CANCELED", "INCOMPLETE_EXPIRED"] as const) {
 			expect(
-				subscriptionStatusNote({ ...row, status, cancelAtPeriodEnd: true }, NOW),
+				subscriptionStatusNote(
+					{ ...row, status, cancelAtPeriodEnd: true },
+					NOW,
+				),
 			).toBeNull();
 		}
 	});

@@ -150,7 +150,8 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 									<h3 className="domain-card__subtitle">Enabled events</h3>
 									{endpoint.enabledEvents.length === 0 ? (
 										<p className="domain-panel__empty">
-											This endpoint subscribes to no event types, so it receives no deliveries.
+											This endpoint subscribes to no event types, so it receives
+											no deliveries.
 										</p>
 									) : (
 										<div className="domain-chip-group">

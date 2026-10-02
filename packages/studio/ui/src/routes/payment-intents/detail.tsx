@@ -127,7 +127,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 							<Card className="domain-card">
 								<h2 className="domain-card__title">Details</h2>
 								<div className="domain-fields">
-									<Field label="Provider">{providerLabel(intent.provider)}</Field>
+									<Field label="Provider">
+										{providerLabel(intent.provider)}
+									</Field>
 									<Field label="Customer" id={intent.customerId}>
 										{intent.customerId === null ? (
 											"—"
@@ -172,10 +174,16 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 									<Field label="Receipt" id={mpesa.receipt}>
 										{orDash(mpesa.receipt)}
 									</Field>
-									<Field label="Checkout request ID" id={mpesa.checkoutRequestId}>
+									<Field
+										label="Checkout request ID"
+										id={mpesa.checkoutRequestId}
+									>
 										{orDash(mpesa.checkoutRequestId)}
 									</Field>
-									<Field label="Merchant request ID" id={mpesa.merchantRequestId}>
+									<Field
+										label="Merchant request ID"
+										id={mpesa.merchantRequestId}
+									>
 										{orDash(mpesa.merchantRequestId)}
 									</Field>
 									<Field label="Result">{orDash(mpesa.result)}</Field>
@@ -231,7 +239,10 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 															className="domain-row-link"
 															title={`Open ${txn.id}`}
 														>
-															<span className="domain-row-link__id" translate="no">
+															<span
+																className="domain-row-link__id"
+																translate="no"
+															>
 																{shortId(txn.id)}
 															</span>
 														</Link>
