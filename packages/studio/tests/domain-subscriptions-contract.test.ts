@@ -156,6 +156,7 @@ describe("subscription cancel answer", () => {
 			quantity: 1,
 			amount: 250_000,
 			itemCount: 1,
+			usageOnly: false,
 			currency: "KES",
 			interval: "MONTH",
 			intervalCount: 1,
@@ -222,6 +223,7 @@ describe("subscription cancel answer", () => {
 			quantity: 1,
 			amount: 900,
 			itemCount: 1,
+			usageOnly: false,
 		});
 	});
 });

@@ -52,9 +52,13 @@ export const formatBilledCadence = (price: BilledPrice): string | null => {
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
 
-/** "KES 36,000.00 / month": what the subscription bills each period. */
+/**
+ * "KES 36,000.00 / month": what the subscription bills each period.
+ * "Usage-based" when every item is metered, as usage has no fixed amount.
+ */
 export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	if (plan === null) return "—";
+	if (plan.usageOnly) return "Usage-based";
 	const amount =
 		plan.amount === null ? "Tiered" : formatMoney(plan.amount, plan.currency);
 	if (plan.interval === null) return amount;
@@ -71,7 +75,8 @@ export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 export const planAmountTitle = (
 	plan: SubscriptionPlan | null,
 ): string | undefined => {
-	if (plan === null || plan.unitAmount === null) return undefined;
+	if (plan === null || plan.usageOnly || plan.unitAmount === null)
+		return undefined;
 	if (plan.quantity <= 1 && plan.itemCount <= 1) return undefined;
 	const first = `${plan.quantity} × ${formatMoney(plan.unitAmount, plan.currency)}`;
 	const others = plan.itemCount - 1;
