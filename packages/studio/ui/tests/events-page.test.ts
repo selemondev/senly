@@ -4,7 +4,7 @@ import {
 	eventQueryFromSearch,
 	eventsSearchSchema,
 	initialEventsSearch,
-	paymentIntentIdOfObjectRef,
+	objectRoute,
 } from "../src/routes/events/search";
 
 const CURSOR = "evt_40090000-0000-4000-8000-000000895440";
@@ -76,34 +76,28 @@ describe("eventsSearchSchema", () => {
 	});
 });
 
-describe("paymentIntentIdOfObjectRef", () => {
-	it("re-prefixes the bare uuid events.object_id stores into the detail route's id", () => {
+describe("objectRoute", () => {
+	it("re-prefixes a stored object id and routes it to its page", () => {
 		expect(
-			paymentIntentIdOfObjectRef(
-				"payment_intent",
-				"40010000-000d-4000-8000-0000000f424d",
-			),
-		).toBe(INTENT);
-	});
-
-	it("takes an already-public intent id as is", () => {
-		expect(paymentIntentIdOfObjectRef("payment_intent", INTENT)).toBe(INTENT);
-	});
-
-	it("does not link an object type without a page in this phase", () => {
+			objectRoute("customer", "40010000-0004-4000-8000-0000000f4244"),
+		).toEqual({
+			to: "/customers/$id",
+			id: "cus_40010000-0004-4000-8000-0000000f4244",
+			objectType: "customer",
+		});
 		expect(
-			paymentIntentIdOfObjectRef(
-				"invoice",
-				"40010000-000d-4000-8000-0000000f424d",
-			),
+			objectRoute("payment_intent", "40050000-0001-4000-8000-000004c4b401")?.to,
+		).toBe("/payment-intents/$id");
+		expect(
+			objectRoute("webhook_endpoint", "40090000-0001-4000-8000-000008954401")
+				?.to,
+		).toBe("/webhooks/$id");
+	});
+	it("routes nothing it cannot name or validate", () => {
+		expect(
+			objectRoute("ledger_entry", "40010000-0004-4000-8000-0000000f4244"),
 		).toBeNull();
-	});
-
-	it("does not link a malformed payment_intent ref", () => {
-		expect(
-			paymentIntentIdOfObjectRef("payment_intent", "weird_40010000"),
-		).toBeNull();
-		expect(paymentIntentIdOfObjectRef("payment_intent", "pi_nope")).toBeNull();
-		expect(paymentIntentIdOfObjectRef("payment_intent", null)).toBeNull();
+		expect(objectRoute("customer", "not-a-uuid")).toBeNull();
+		expect(objectRoute(null, null)).toBeNull();
 	});
 });
