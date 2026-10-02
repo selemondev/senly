@@ -17,6 +17,8 @@ import { useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { JsonCode } from "../../components/json-code";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
 	formatDateTime,
@@ -25,13 +27,20 @@ import {
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
+import {
+	providerLabel,
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
+import { InvoiceStatusBadge } from "../invoices/detail";
 import { paymentIntentStatusLabel } from "../payment-intents/format";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { useBackToList } from "./back-to-list";
 import { useDomainClient } from "./client";
 import { CopyIcon, IdChip, useCopy } from "./copy";
@@ -240,7 +249,7 @@ const RelatedCard = ({
 		{count === 0 ? (
 			<p className="domain-panel__empty">{`No ${title.toLowerCase()} for this customer.`}</p>
 		) : (
-			<Table className="domain-related-table">
+			<Table className="domain-related-table" density="compact">
 				<TableHeader>
 					<TableRow>
 						{headers.map((header) => (
@@ -515,24 +524,18 @@ export const CustomerDetailPage = (): ReactElement => {
 							<RowLink table="subscriptions" id={subscription.id} />
 						</TableCell>
 						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(subscription.status)}
-							>
-								{subscription.status}
-							</Badge>
+							<SubscriptionStatusBadge status={subscription.status} />
 						</TableCell>
 						{subscription.cancelAtPeriodEnd ? (
 							<TableCell>Yes</TableCell>
 						) : (
 							<TableCell className="domain-cell--muted">—</TableCell>
 						)}
-						<TableCell title={subscription.currentPeriodEnd}>
-							{formatDate(subscription.currentPeriodEnd)}
+						<TableCell>
+							<TimeCell iso={subscription.currentPeriodEnd} format="date" />
 						</TableCell>
-						<TableCell title={subscription.createdAt}>
-							{formatDate(subscription.createdAt)}
+						<TableCell>
+							<TimeCell iso={subscription.createdAt} />
 						</TableCell>
 					</TableRow>
 				))}
@@ -558,13 +561,13 @@ export const CustomerDetailPage = (): ReactElement => {
 							</Badge>
 						</TableCell>
 						<TableCell className="domain-cell--muted">
-							{intent.provider}
+							{providerLabel(intent.provider)}
 						</TableCell>
 						<TableCell className="domain-cell--amount">
 							{formatMoney(intent.amount, intent.currency)}
 						</TableCell>
-						<TableCell title={intent.createdAt}>
-							{formatDate(intent.createdAt)}
+						<TableCell>
+							<TimeCell iso={intent.createdAt} />
 						</TableCell>
 					</TableRow>
 				))}
@@ -581,22 +584,18 @@ export const CustomerDetailPage = (): ReactElement => {
 							<RowLink table="transactions" id={transaction.id} />
 						</TableCell>
 						<TableCell className="domain-cell--muted">
-							{transaction.type}
+							{TRANSACTION_TYPE_LABELS[transaction.type]}
 						</TableCell>
 						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(transaction.status)}
-							>
-								{transaction.status}
-							</Badge>
+							<StatusBadge tone={statusTone(transaction.status)}>
+								{TRANSACTION_STATUS_LABELS[transaction.status]}
+							</StatusBadge>
 						</TableCell>
 						<TableCell className="domain-cell--amount">
 							{formatMoney(transaction.amount, transaction.currency)}
 						</TableCell>
-						<TableCell title={transaction.createdAt}>
-							{formatDate(transaction.createdAt)}
+						<TableCell>
+							<TimeCell iso={transaction.createdAt} />
 						</TableCell>
 					</TableRow>
 				))}
@@ -607,7 +606,6 @@ export const CustomerDetailPage = (): ReactElement => {
 				count={invoices.length}
 				headers={[
 					"Invoice",
-					"ID",
 					"Status",
 					"Total",
 					"Amount due",
@@ -624,19 +622,11 @@ export const CustomerDetailPage = (): ReactElement => {
 								</span>
 							</RowLink>
 						</TableCell>
-						<TableCell title={invoice.id}>
-							<span className="domain-row-link__id" translate="no">
-								{shortId(invoice.id)}
-							</span>
-						</TableCell>
 						<TableCell>
-							<Badge
-								variant="secondary"
-								className="domain-status"
-								data-tone={statusTone(invoice.status)}
-							>
-								{invoice.status}
-							</Badge>
+							<InvoiceStatusBadge
+								status={invoice.status}
+								dueDate={invoice.dueDate}
+							/>
 						</TableCell>
 						<TableCell className="domain-cell--amount">
 							{formatMoney(invoice.total, invoice.currency)}
@@ -644,11 +634,11 @@ export const CustomerDetailPage = (): ReactElement => {
 						<TableCell className="domain-cell--amount">
 							{formatMoney(invoice.amountDue, invoice.currency)}
 						</TableCell>
-						<TableCell title={invoice.dueDate ?? undefined}>
-							{formatDate(invoice.dueDate)}
+						<TableCell>
+							<TimeCell iso={invoice.dueDate} format="date" />
 						</TableCell>
-						<TableCell title={invoice.createdAt}>
-							{formatDate(invoice.createdAt)}
+						<TableCell>
+							<TimeCell iso={invoice.createdAt} />
 						</TableCell>
 					</TableRow>
 				))}
