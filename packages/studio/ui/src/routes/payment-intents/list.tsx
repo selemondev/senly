@@ -7,28 +7,35 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
+import type { PaymentIntentSummary } from "../../../../src/lanes/domain/contract";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import type { DomainColumn } from "../../components/domain-columns";
 import {
-	formatDate,
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import {
 	formatMoney,
+	orDash,
 	shortId,
 	statusTone,
 } from "../../lib/domain-format";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePaymentIntentList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 
@@ -36,28 +43,106 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
-import { PAGE_SIZES, paymentIntentQueryFromSearch } from "./search";
+import { paymentIntentQueryFromSearch } from "./search";
 import type { PaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/");
-
-const SKELETON_ROWS = 8;
-const HEADERS = [
-	"Payment intent",
-	"Status",
-	"Customer",
-	"Amount",
-	"Provider",
-	"Created",
-];
 
 /** The status filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: "All statuses",
+	[ALL]: ALL_STATUSES_LABEL,
 	...PAYMENT_INTENT_STATUS_LABELS,
 };
+
+const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
+	{
+		id: "id",
+		header: "Payment intent",
+		kind: "id",
+		priority: 1,
+		title: (intent) => intent.id,
+		cell: (intent) => (
+			<Link
+				to="/payment-intents/$id"
+				params={{ id: intent.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+				translate="no"
+			>
+				{shortId(intent.id)}
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (intent) => (
+			<StatusBadge
+				tone={statusTone(intent.status)}
+				title={
+					intent.status === "FAILED"
+						? (intent.failureMessage ?? undefined)
+						: undefined
+				}
+			>
+				{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
+			</StatusBadge>
+		),
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (intent) => (
+			<CustomerCell id={intent.customerId} name={intent.customerName} />
+		),
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 3,
+		cell: (intent) => <span translate="no">{orDash(intent.phoneNumber)}</span>,
+	},
+	{
+		id: "description",
+		header: "Description",
+		kind: "text",
+		priority: 3,
+		title: (intent) => intent.description ?? undefined,
+		cell: (intent) => (
+			<span className="domain-cell__clip">{orDash(intent.description)}</span>
+		),
+	},
+	{
+		id: "receipt",
+		header: "M-Pesa receipt",
+		kind: "id",
+		priority: 3,
+		cell: (intent) => (
+			<span translate="no">{orDash(intent.receiptNumber)}</span>
+		),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (intent) => formatMoney(intent.amount, intent.currency),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 1,
+		cell: (intent) => <TimeCell iso={intent.createdAt} />,
+	},
+];
 
 export const PaymentIntentsListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -66,6 +151,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 	const query = useMemo(() => paymentIntentQueryFromSearch(search), [search]);
 	const list = usePaymentIntentList(client, query);
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<PaymentIntentsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -78,30 +164,27 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
-	const openIntent = (id: string): void => {
-		// Return to this exact filtered page from the detail.
-		void navigate({
-			to: "/payment-intents/$id",
-			params: { id },
-			state: { from: "list" },
-		});
-	};
-
-	// What the view is narrowed by, named in the empty state that it explains.
-	const filters: string[] = [];
+	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
-		filters.push(
-			`status ${PAYMENT_INTENT_STATUS_LABELS[search.status].toLowerCase()}`,
-		);
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: PAYMENT_INTENT_STATUS_LABELS[search.status],
+		});
 	}
-	if (search.customer !== undefined) {
-		filters.push(`customer ${search.customer}`);
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
+	const filtered = emptyFilterCopy("payment intents", filters);
+	const clearFilters = (): void =>
+		setSearch({ status: undefined, customer: undefined, ...firstPage });
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Payment intents</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Payment intents</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<div className="domain-list__group">
@@ -121,12 +204,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						>
 							<SelectTrigger
 								className="domain-filter"
-								aria-label="Filter by status"
+								aria-label={STATUS_FILTER_LABEL}
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={ALL}>All statuses</SelectItem>
+								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
 								{paymentIntentStatusSchema.options.map((status) => (
 									<SelectItem key={status} value={status}>
 										{PAYMENT_INTENT_STATUS_LABELS[status]}
@@ -157,8 +240,8 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						className="domain-chip"
 						title={search.customer}
 					>
-						<span className="domain-chip__value" translate="no">
-							customer {search.customer}
+						<span className="domain-chip__value">
+							customer <span translate="no">{customerLabel}</span>
 						</span>
 					</Badge>
 					<Button
@@ -178,199 +261,50 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					onRetry={() => {
 						void list.refetch();
 					}}
-				/>
+				>
+					{filtered === null ? null : (
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
+						</Button>
+					)}
+				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead
-											key={header}
-											className={
-												header === "Amount" ? "domain-cell--amount" : undefined
-											}
-										>
-											{header}
-										</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">
-													{filters.length === 0
-														? "No payment intents yet"
-														: "No payment intents match these filters"}
-												</p>
-												<p className="domain-empty__body">
-													{filters.length === 0
-														? "Payment intents appear here as your app creates them."
-														: `Filtered by ${filters.join(" and ")}.`}
-												</p>
-												{filters.length === 0 ? null : (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={() =>
-															setSearch({
-																status: undefined,
-																customer: undefined,
-																...firstPage,
-															})
-														}
-													>
-														Clear filters
-													</Button>
-												)}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((intent) => (
-										<TableRow
-											key={intent.id}
-											className="domain-rows__row domain-rows__row--link"
-											// The whole row opens the intent for the pointer; the id
-											// is the real link, so Tab, Enter and Cmd/Ctrl- or
-											// middle-click all behave as they do on any link.
-											onClick={(event) => {
-												if (
-													event.target instanceof Element &&
-													event.target.closest("a") !== null
-												)
-													return;
-												openIntent(intent.id);
-											}}
-										>
-											<TableCell
-												className="domain-rows__id"
-												title={intent.id}
-												translate="no"
-											>
-												<Link
-													to="/payment-intents/$id"
-													params={{ id: intent.id }}
-													state={{ from: "list" }}
-													className="domain-rows__link"
-													aria-label={`Open payment intent ${intent.id}`}
-												>
-													{shortId(intent.id)}
-												</Link>
-											</TableCell>
-											<TableCell>
-												<Badge
-													variant="secondary"
-													className="domain-status"
-													data-tone={statusTone(intent.status)}
-												>
-													{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-												</Badge>
-											</TableCell>
-											<TableCell
-												className="domain-rows__id"
-												title={intent.customerId ?? undefined}
-												translate="no"
-											>
-												{intent.customerId === null
-													? "—"
-													: shortId(intent.customerId)}
-											</TableCell>
-											<TableCell className="domain-cell--amount">
-												{formatMoney(intent.amount, intent.currency)}
-											</TableCell>
-											<TableCell className="domain-cell--muted">
-												{intent.provider}
-											</TableCell>
-											<TableCell
-												className="domain-rows__created"
-												title={intent.createdAt}
-											>
-												{formatDate(intent.createdAt)}
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
-
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: unknown) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Payment intents per page"
-								>
-									<SelectValue>
-										{(selected: unknown) => `${String(selected)} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainListTable
+						label="Payment intents"
+						columns={INTENT_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filtered === null ? (
+								<DomainEmpty
+									title="No payment intents yet"
+									body="Payment intents appear here as your app creates them."
+								/>
+							) : (
+								<DomainEmpty
+									title={filtered.title}
+									body={filtered.body}
+									action={
+										<Button variant="outline" size="sm" onClick={clearFilters}>
+											{filtered.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Payment intents"
+						pending={list.isPending}
+						onPage={(patch) => setSearch(patch)}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 		</div>
