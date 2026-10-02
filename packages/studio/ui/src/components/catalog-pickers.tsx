@@ -444,6 +444,7 @@ export const CustomerSelect = ({
 	className,
 	requireExternalId,
 	onValueChange,
+	onInputValueChange,
 }: {
 	name: string;
 	/** The box's accessible name; a sheet also shows it as the field label. */
@@ -455,7 +456,10 @@ export const CustomerSelect = ({
 	className?: string;
 	/** Offer only customers a usage event can name; the rest show, disabled, with the reason. */
 	requireExternalId?: boolean;
-	onValueChange: (id: string | null) => void;
+	/** `label` is the picked option's name as the box shows it; null when cleared. */
+	onValueChange: (id: string | null, label: string | null) => void;
+	/** Every change to the box's text, typed or restored by the combobox. */
+	onInputValueChange?: (text: string) => void;
 }): ReactElement => {
 	const client = useDomainClient();
 	const [applied, setApplied] = useState("");
@@ -517,15 +521,16 @@ export const CustomerSelect = ({
 					)
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
-				onInputValueChange={(next: string, details: { reason: string }) =>
-					searchComboboxInput(search, next, details.reason)
-				}
+				onInputValueChange={(next: string, details: { reason: string }) => {
+					searchComboboxInput(search, next, details.reason);
+					onInputValueChange?.(next);
+				}}
 				onValueChange={(id: string | null) => {
 					const option = id === null ? undefined : byId.get(id);
 					if (id !== null && option !== undefined) {
 						setLabels((known) => ({ ...known, [id]: option.label }));
 					}
-					onValueChange(id);
+					onValueChange(id, id === null ? null : (knownLabel(id) ?? null));
 				}}
 			>
 				<ComboboxInput

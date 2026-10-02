@@ -1,5 +1,4 @@
 import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import {
 	FieldControl,
@@ -8,43 +7,56 @@ import {
 	Field as FormField,
 } from "@senly/ui/field";
 import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
+import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
 	MeterDetail,
 	PriceListRow,
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { CustomerCell } from "../../components/customer-cell";
+import { DetailActions } from "../../components/detail-actions";
+import {
+	CreatedStamp,
+	DetailBackLink,
+	DetailError,
+	DetailHeader,
+	DetailPage,
+	DetailSkeleton,
+	DetailStamp,
+} from "../../components/detail-page";
+import type { SkeletonCard } from "../../components/detail-page";
+import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCode } from "../../components/json-code";
+import { RelatedCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { formatDateTime, statusTone } from "../../lib/domain-format";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { statusTone } from "../../lib/domain-format";
 import { useMeter, useMeterUsage } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { useBackToList } from "../customers/back-to-list";
 import { useDomainClient } from "../customers/client";
-import { IdChip } from "../customers/copy";
 import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
 import { priceStatus } from "../prices/detail";
-import { formatPriceAmount, PRICING_MODEL_LABELS } from "../products/detail";
-import { formatProperties, UsageEventCustomer } from "../usage-events/list";
+import {
+	formatBilling,
+	formatPriceAmount,
+	PRICING_MODEL_LABELS,
+} from "../products/detail";
+import { formatProperties } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
+import { meterAggregation } from "./list";
 import {
 	currentMonthUtc,
 	initialMetersSearch,
@@ -52,7 +64,6 @@ import {
 	usagePeriodQuery,
 } from "./search";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
-import { aggregationLabel } from "./write-form";
 
 const route = getRouteApi("/meters/$id");
 
@@ -75,67 +86,41 @@ export const MeterStatusBadge = ({
 	</Badge>
 );
 
-/** A labelled value in a card. */
-const Field = ({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}): ReactElement => (
-	<div className="domain-field">
-		<span className="domain-field__label">{label}</span>
-		<span className="domain-field__value">{children}</span>
-	</div>
-);
-
 const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
 	const { meter, filter, updatedAt } = detail;
+	const aggregation = meterAggregation(meter);
 	return (
-		<div className="domain-fields">
-			<Field label="Slug">
-				<span className="domain-field__value--mono" translate="no">
-					{meter.slug}
-				</span>
-			</Field>
-			<Field label="Event name">
-				<span className="domain-field__value--mono" translate="no">
-					{meter.eventName}
-				</span>
-			</Field>
-			<Field label="Aggregation">{aggregationLabel(meter.aggregation)}</Field>
-			<Field label="Property">
-				{meter.aggregationProperty === null ? (
-					"—"
-				) : (
-					<span className="domain-field__value--mono" translate="no">
-						{meter.aggregationProperty}
-					</span>
-				)}
-			</Field>
-			<Field label="Filter">
-				{filter === null || filter === undefined ? (
-					"—"
-				) : (
-					<pre className="domain-metadata__json">
-						<JsonCode value={JSON.stringify(filter, null, 2)} />
-					</pre>
-				)}
-			</Field>
-			<Field label="Status">
-				<MeterStatusBadge active={meter.active} />
-			</Field>
-			<Field label="Created">
-				<span title={meter.createdAt}>{formatDateTime(meter.createdAt)}</span>
-			</Field>
-			<Field label="Updated">
-				{updatedAt === null ? (
-					"—"
-				) : (
-					<span title={updatedAt}>{formatDateTime(updatedAt)}</span>
-				)}
-			</Field>
-		</div>
+		<FieldGrid>
+			<Field label="Slug" value={meter.slug} mono />
+			<Field label="Event name" value={meter.eventName} mono />
+			<Field
+				label="Aggregation"
+				value={
+					aggregation.property === null ? (
+						aggregation.label
+					) : (
+						<>
+							{aggregation.label}{" "}
+							<span className="domain-field__value--mono" translate="no">
+								{aggregation.property}
+							</span>
+						</>
+					)
+				}
+			/>
+			<Field
+				label="Filter"
+				hideWhenNull
+				value={
+					filter === null || filter === undefined ? null : (
+						<pre className="domain-metadata__json">
+							<JsonCode value={JSON.stringify(filter, null, 2)} />
+						</pre>
+					)
+				}
+			/>
+			<Field label="Updated" value={timeValue(updatedAt)} />
+		</FieldGrid>
 	);
 };
 
@@ -145,9 +130,18 @@ const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
  */
 const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	const client = useDomainClient();
-	const [customerId, setCustomerId] = useState<string | null>(null);
+	const [picked, setPicked] = useState<{ id: string; label: string | null } | null>(
+		null,
+	);
+	// The box's text as the combobox last reported it; null until it changes after a pick.
+	const [boxText, setBoxText] = useState<string | null>(null);
+	// Figures under a box that names someone else would be read as theirs.
+	const named =
+		picked !== null && (boxText === null || boxText === picked.label)
+			? picked.id
+			: null;
 	const [period, setPeriod] = useState(() => currentMonthUtc(new Date()));
-	const verdict = usagePeriodQuery(customerId, period.from, period.to);
+	const verdict = usagePeriodQuery(named, period.from, period.to);
 	const usage = useMeterUsage(
 		client,
 		meterId,
@@ -155,7 +149,7 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 	);
 	const errors: { from?: string; to?: string } =
 		verdict.state === "invalid" ? verdict : {};
-	const view = usageFiguresView(customerId, verdict, usage.data);
+	const view = usageFiguresView(named, verdict, usage.data);
 	const shown = view.state === "shown" ? view.usage : undefined;
 	const figure = (value: number | undefined): ReactNode =>
 		value === undefined ? (
@@ -175,10 +169,14 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 						label="Customer"
 						placeholder="Search by name, email or phone"
 						className="usage-period__customer"
-						value={customerId}
+						value={picked?.id ?? null}
 						invalid={false}
 						disabled={false}
-						onValueChange={setCustomerId}
+						onValueChange={(id, label) => {
+							setPicked(id === null ? null : { id, label });
+							setBoxText(null);
+						}}
+						onInputValueChange={setBoxText}
 					/>
 				</FormField>
 				<FormField name="usage-from" invalid={errors.from !== undefined}>
@@ -225,154 +223,135 @@ const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
 				</p>
 			) : (
 				<div className="domain-fields" aria-busy={usage.isFetching}>
-					<Field label="Measured">{figure(shown?.measured)}</Field>
-					<Field label="Credited">{figure(shown?.credited)}</Field>
-					<Field label="Billable">{figure(shown?.billable)}</Field>
+					<Field label="Measured" value={figure(shown?.measured)} />
+					<Field label="Credited" value={figure(shown?.credited)} />
+					<Field label="Billable" value={figure(shown?.billable)} />
 				</div>
 			)}
 		</Card>
 	);
 };
 
-const PricesCard = ({ prices }: { prices: PriceListRow[] }): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">
-			Prices on this meter
-			<Badge variant="secondary">{prices.length}</Badge>
-		</h2>
-		{prices.length === 0 ? (
-			<p className="domain-panel__empty">No price bills on this meter yet.</p>
-		) : (
-			<Table className="domain-related-table" density="compact">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Price</TableHead>
-						<TableHead>Product</TableHead>
-						<TableHead>Model</TableHead>
-						<TableHead>Status</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{prices.map((price) => {
-						const status = priceStatus(price);
-						return (
-							<TableRow key={price.id}>
-								<TableCell>
-									<Link
-										to="/prices/$id"
-										params={{ id: price.id }}
-										className="domain-row-link"
-										title={`Open ${price.id}`}
-									>
-										{formatPriceAmount(price)}
-									</Link>
-								</TableCell>
-								<TableCell>
-									{price.productName === null ? (
-										// The product was soft-deleted; its page is gone.
-										<span className="domain-cell--muted">Deleted product</span>
-									) : (
-										<Link
-											to="/products/$id"
-											params={{ id: price.productId }}
-											className="domain-row-link"
-											title={price.productName}
-										>
-											<span className="domain-cell__clip">
-												{price.productName}
-											</span>
-										</Link>
-									)}
-								</TableCell>
-								<TableCell>{PRICING_MODEL_LABELS[price.model]}</TableCell>
-								<TableCell>
-									<Badge
-										variant="secondary"
-										className="domain-status"
-										data-tone={statusTone(status)}
-									>
-										{status}
-									</Badge>
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
-
-const RecentEventsCard = ({
-	eventName,
-	events,
-}: {
-	eventName: string;
-	events: UsageEventSummary[];
-}): ReactElement => (
-	<Card className="domain-card">
-		<div className="domain-card__head">
-			<h2 className="domain-card__title">Recent events</h2>
+const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
+	{
+		id: "price",
+		header: "Price",
+		kind: "money",
+		priority: 1,
+		cell: (price) => (
 			<Link
-				to="/usage-events"
-				search={{ ...initialUsageEventsSearch, event_name: eventName }}
-				className="domain-field__link"
-				aria-label={`View all ${eventName} events`}
+				to="/prices/$id"
+				params={{ id: price.id }}
+				className="domain-row-link"
+				title={price.id}
 			>
-				View all
+				{formatPriceAmount(price)}
 			</Link>
-		</div>
-		{events.length === 0 ? (
-			<p className="domain-panel__empty">No usage events for this meter yet.</p>
-		) : (
-			// Event name is left out: every row carries this meter's.
-			<Table className="domain-related-table" density="compact">
-				<TableHeader>
-					<TableRow>
-						<TableHead>Customer</TableHead>
-						<TableHead>External ID</TableHead>
-						<TableHead>Properties</TableHead>
-						<TableHead>Timestamp</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{events.map((event) => {
-						const properties = formatProperties(event.properties);
-						return (
-							<TableRow key={event.id}>
-								<TableCell>
-									<UsageEventCustomer event={event} />
-								</TableCell>
-								<TableCell>
-									<span translate="no">{event.externalCustomerId}</span>
-								</TableCell>
-								<TableCell>
-									<span
-										className="domain-cell__clip"
-										translate="no"
-										title={properties}
-									>
-										{properties}
-									</span>
-								</TableCell>
-								<TableCell className="domain-rows__created">
-									<TimeCell iso={event.timestamp} />
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
-		)}
-	</Card>
-);
+		),
+	},
+	{
+		id: "product",
+		header: "Product",
+		kind: "text",
+		priority: 1,
+		cell: (price) =>
+			price.productName === null ? (
+				// The product was soft-deleted; its page is gone.
+				<span className="domain-cell--muted">Deleted product</span>
+			) : (
+				<Link
+					to="/products/$id"
+					params={{ id: price.productId }}
+					className="domain-row-link"
+					title={price.productName}
+				>
+					<span className="domain-cell__clip">{price.productName}</span>
+				</Link>
+			),
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 2,
+		cell: (price) => formatBilling(price),
+	},
+	{
+		id: "model",
+		header: "Model",
+		kind: "text",
+		priority: 3,
+		cell: (price) => PRICING_MODEL_LABELS[price.model],
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 2,
+		cell: (price) => {
+			const status = priceStatus(price);
+			return <StatusBadge tone={statusTone(status)}>{status}</StatusBadge>;
+		},
+	},
+];
+
+// Event name is left out: every row carries this meter's.
+const EVENT_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 1,
+		cell: (event) =>
+			event.customerId === null ? (
+				// No customer carries this external id: it is the only name the event has.
+				<span className="domain-row-link__id" translate="no">
+					{event.externalCustomerId}
+				</span>
+			) : (
+				<CustomerCell
+					id={event.customerId}
+					name={event.customerName}
+					// CustomerCell joins this into its title, beside the name and id.
+					email={event.externalCustomerId}
+				/>
+			),
+	},
+	{
+		id: "properties",
+		header: "Properties",
+		kind: "text",
+		priority: 3,
+		cell: (event) => {
+			const properties = formatProperties(event.properties);
+			return (
+				<span className="domain-cell__clip" translate="no" title={properties}>
+					{properties}
+				</span>
+			);
+		},
+	},
+	{
+		id: "timestamp",
+		header: "Timestamp",
+		kind: "datetime",
+		priority: 1,
+		cell: (event) => <TimeCell iso={event.timestamp} />,
+	},
+];
+
+const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 5 },
+	{ kind: "table", title: "Prices on this meter", rows: 2 },
+	{ kind: "table", title: "Recent events", rows: 3 },
+	{ kind: "fields", title: "Usage for a customer", count: 3 },
+];
 
 export const MeterDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useMeter(client, id);
-	const backToList = useBackToList();
 	const [renaming, setRenaming] = useState(false);
 	const [toggling, setToggling] = useState(false);
 	// Retire and Reactivate swap the button that opened them; focus lands here
@@ -413,97 +392,121 @@ export const MeterDetailPage = (): ReactElement => {
 	useRegisterActions(actions);
 
 	const back = (
-		<Link
-			to="/meters"
-			search={initialMetersSearch}
-			className="domain-detail__back"
-			onClick={backToList}
-		>
-			<ArrowLeft size={14} aria-hidden="true" />
+		<DetailBackLink to="/meters" search={initialMetersSearch}>
 			Meters
-		</Link>
+		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<div className="domain-detail">
-				{back}
-				<DomainErrorPanel
-					error={detail.error}
-					onRetry={() => {
-						void detail.refetch();
-					}}
-				/>
-			</div>
+			<DetailError
+				back={back}
+				section="Meters"
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+			/>
 		);
 	}
 
 	if (detail.data === undefined) {
-		return (
-			<div className="domain-detail" aria-busy="true">
-				{back}
-				<div className="domain-detail__heading">
-					<Skeleton className="domain-line domain-line--title" />
-					<Skeleton className="domain-line domain-line--id" />
-				</div>
-				<Skeleton className="domain-detail__skeleton" />
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
 	const { meter, prices, recentEvents } = detail.data;
-	const writeLabel = (action: string): string =>
-		handshake.readOnly
-			? `${action} — unavailable, this connector is read-only`
-			: action;
-	const toggleLabel = meter.active ? "Retire" : "Reactivate";
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const activePrices = prices.filter(
+		(price) => price.active && price.archivedAt === null,
+	).length;
 
 	return (
-		<div className="domain-detail">
-			{back}
-
-			<div className="domain-detail__heading">
-				<div className="domain-detail__head">
-					<h1 ref={heading} className="domain-detail__title" tabIndex={-1}>
-						{meter.name}
-					</h1>
-					<div className="domain-detail__actions">
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={handshake.readOnly}
-							focusableWhenDisabled
-							aria-label={writeLabel("Rename")}
-							onClick={() => setRenaming(true)}
-						>
-							<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
-							Rename
-						</Button>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={handshake.readOnly}
-							focusableWhenDisabled
-							aria-label={writeLabel(toggleLabel)}
-							onClick={() => setToggling(true)}
-						>
-							{toggleLabel}
-						</Button>
-					</div>
-				</div>
-				<div className="domain-detail__meta">
-					<IdChip id={meter.id} label="Copy meter id" />
-				</div>
-			</div>
+		<DetailPage title={meter.name} section="Meters">
+			<DetailHeader
+				back={back}
+				headingRef={heading}
+				title={meter.name}
+				status={<MeterStatusBadge active={meter.active} />}
+				meta={[
+					<DetailStamp key="event">
+						<code translate="no">{meter.eventName}</code>
+					</DetailStamp>,
+					<CreatedStamp key="created" iso={meter.createdAt} />,
+				]}
+				id={meter.id}
+				idLabel="Copy meter id"
+				actions={
+					<DetailActions
+						menuLabel="More meter actions"
+						secondary={[
+							{
+								id: "rename",
+								label: "Rename",
+								name: "Rename meter",
+								icon: (
+									<Pencil size={13} aria-hidden="true" data-icon="inline-start" />
+								),
+								disabledReason: readOnly,
+								onSelect: () => setRenaming(true),
+							},
+							...(meter.active
+								? []
+								: [
+										{
+											id: "reactivate",
+											label: "Reactivate",
+											name: "Reactivate meter",
+											disabledReason: readOnly,
+											onSelect: () => setToggling(true),
+										},
+									]),
+						]}
+						menu={
+							meter.active
+								? [
+										{
+											id: "retire",
+											label: "Retire meter…",
+											destructive: true,
+											disabledReason: readOnly,
+											onSelect: () => setToggling(true),
+										},
+									]
+								: []
+						}
+					/>
+				}
+			/>
 
 			<Card className="domain-card">
-				<h2 className="domain-card__title">Meter</h2>
+				<h2 className="domain-card__title">Details</h2>
 				<MeterFields detail={detail.data} />
 			</Card>
 
+			<RelatedCard
+				title="Prices on this meter"
+				columns={PRICE_COLUMNS}
+				rows={prices}
+				empty="No prices for this meter yet."
+			/>
+
+			<RelatedCard
+				title="Recent events"
+				columns={EVENT_COLUMNS}
+				rows={recentEvents}
+				limit={DETAIL_RELATED_LIMIT}
+				empty="No usage events for this meter yet."
+				viewAll={
+					<Link
+						to="/usage-events"
+						search={{ ...initialUsageEventsSearch, event_name: meter.eventName }}
+						className="domain-field__link"
+						aria-label={`View all ${meter.eventName} events`}
+					>
+						View all
+					</Link>
+				}
+			/>
+
 			<MeterUsageCard meterId={meter.id} />
-			<PricesCard prices={prices} />
-			<RecentEventsCard eventName={meter.eventName} events={recentEvents} />
 
 			<MeterRenameSheet
 				meter={meter}
@@ -513,10 +516,11 @@ export const MeterDetailPage = (): ReactElement => {
 			/>
 			<MeterActiveDialog
 				meter={meter}
+				activePrices={activePrices}
 				landing={heading}
 				open={toggling}
 				onOpenChange={setToggling}
 			/>
-		</div>
+		</DetailPage>
 	);
 };
