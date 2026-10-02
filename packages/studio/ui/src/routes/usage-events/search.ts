@@ -6,18 +6,14 @@ import {
 	usageEventIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { UsageEventListQueryInput } from "../../../../src/lanes/domain/contract";
-import { cursorSearchFields } from "../../lib/cursor-pager";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import {
 	eventNameSearch,
 	isCalendarDay,
-	PAGE_SIZES,
 	PERIOD_ORDER,
 	utcDayEnd,
 	utcDayStart,
 } from "../meters/search";
-
-const isPageSize = (value: number): boolean =>
-	PAGE_SIZES.some((size) => size === value);
 
 /** A `YYYY-MM-DD` the calendar has; anything else heals to no bound. */
 const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
@@ -74,13 +70,7 @@ export const dateDraftVerdict = (
  */
 export const usageEventsSearchSchema = z
 	.object({
-		// Held to the picker's sizes, not the lane's range: a limit the select
-		// has no item for would leave it showing nothing.
-		limit: z.coerce
-			.number()
-			.int()
-			.refine(isPageSize)
-			.catch(DOMAIN_LIST_LIMIT_DEFAULT),
+		limit: pageSizeField,
 		...cursorSearchFields,
 		// The lane refuses a cursor that is not a usage event id, so a
 		// hand-edited one heals to the first page instead of an invalid_query.

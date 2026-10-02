@@ -5,39 +5,29 @@ import {
 	InputGroupInput,
 	InputGroupText,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@senly/ui/table";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, X } from "lucide-react";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { useCustomerLabel } from "../../components/customer-cell";
+import type { DomainColumn } from "../../components/domain-columns";
+import { DomainEmpty, DomainListTable } from "../../components/domain-list-table";
+import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
-import { cursorPager, firstPage, showingLabel } from "../../lib/cursor-pager";
-import { formatDateTime, shortId } from "../../lib/domain-format";
+import { TimeCell } from "../../components/time-cell";
+import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { formatListDate, orDash, shortId } from "../../lib/domain-format";
+import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useUsageEventList } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { PAGE_SIZES } from "../meters/search";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { dateDraftVerdict, usageEventQueryFromSearch } from "./search";
@@ -51,17 +41,111 @@ import { UsageEventRecordSheet } from "./write";
 
 const route = getRouteApi("/usage-events");
 
-/** Skeleton rows while the first page is in flight, capped to a screenful. */
-const SKELETON_ROWS = 8;
+const COUNT = new Intl.NumberFormat();
 
-const HEADERS = [
-	"Event",
-	"Customer",
-	"External ID",
-	"Event name",
-	"Properties",
-	"Timestamp",
-] as const;
+/** The metered number a reader scans for, apart from the other properties. */
+export const splitQuantity = (
+	properties: Record<string, string | number>,
+): { quantity: number | null; rest: string } => {
+	const { quantity: raw, ...others } = properties;
+	const parsed =
+		typeof raw === "number"
+			? raw
+			: typeof raw === "string"
+				? Number(raw)
+				: Number.NaN;
+	return {
+		quantity:
+			raw !== undefined && raw !== "" && Number.isFinite(parsed)
+				? parsed
+				: null,
+		rest: Object.entries(others)
+			.map(([key, value]) => `${key}=${String(value)}`)
+			.join(", "),
+	};
+};
+
+const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 1,
+		title: (event) =>
+			[event.customerName, event.externalCustomerId]
+				.filter((part) => part !== null)
+				.join(" · "),
+		cell: (event) => (
+			<>
+				{event.customerId === null ? (
+					<span translate="no">{event.externalCustomerId}</span>
+				) : (
+					<Link
+						to="/customers/$id"
+						params={{ id: event.customerId }}
+						className="domain-rows__link"
+					>
+						{event.customerName ?? shortId(event.customerId)}
+					</Link>
+				)}
+				{event.customerId === null ? null : (
+					<span className="domain-note domain-cell--mono" translate="no">
+						{event.externalCustomerId}
+					</span>
+				)}
+			</>
+		),
+	},
+	{
+		id: "eventName",
+		header: "Event name",
+		kind: "id",
+		priority: 2,
+		cell: (event) => <span translate="no">{event.eventName}</span>,
+	},
+	{
+		id: "quantity",
+		header: "Quantity",
+		kind: "count",
+		priority: 1,
+		cell: (event) => {
+			const { quantity } = splitQuantity(event.properties);
+			return quantity === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				COUNT.format(quantity)
+			);
+		},
+	},
+	{
+		id: "properties",
+		header: "Properties",
+		kind: "text",
+		priority: 3,
+		title: (event) => splitQuantity(event.properties).rest || undefined,
+		cell: (event) => (
+			<span className="domain-cell__clip" translate="no">
+				{orDash(splitQuantity(event.properties).rest)}
+			</span>
+		),
+	},
+	{
+		id: "timestamp",
+		header: "Timestamp",
+		kind: "datetime",
+		priority: 1,
+		cell: (event) => <TimeCell iso={event.timestamp} />,
+	},
+	{
+		id: "id",
+		header: "ID",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		title: (event) => event.id,
+		cell: (event) => <span translate="no">{shortId(event.id)}</span>,
+	},
+];
 
 /** One value for the cell: the bag as `key=value` pairs in stored order. */
 export const formatProperties = (
@@ -74,8 +158,8 @@ export const formatProperties = (
 };
 
 /**
- * The event's customer, linked. A usage event has no page of its own, so in
- * the events list this link is the row's one `domain-rows__link`.
+ * The event's customer, linked. A usage event has no page of its own, so
+ * this link is the row's one `domain-rows__link`.
  */
 export const UsageEventCustomer = ({
 	event,
@@ -178,12 +262,19 @@ const DateFilter = ({
 	</InputGroup>
 );
 
+/**
+ * A committed `YYYY-MM-DD` bound as the filter names it. Read as local
+ * midnight, not UTC, so a zone west of UTC does not print the day before.
+ */
+const boundLabel = (day: string): string => formatListDate(`${day}T00:00:00`);
+
 export const UsageEventsListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [recording, setRecording] = useState(false);
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const query = useMemo(() => usageEventQueryFromSearch(search), [search]);
 	const list = useUsageEventList(client, query);
@@ -217,22 +308,35 @@ export const UsageEventsListPage = (): ReactElement => {
 			? undefined
 			: { label: "Record usage event", run: () => setRecording(true) },
 	});
-	const filtered =
-		search.customer !== undefined ||
-		search.event_name !== undefined ||
-		search.from !== undefined ||
-		search.to !== undefined;
-	const emptyTitle = filtered
-		? "No usage events match these filters"
-		: "No usage events yet";
-	const emptyBody = filtered
-		? "Clear the filters to see every usage event."
-		: "Usage events appear here as your app reports usage, or when you record one from Studio.";
+	const filters: ListFilter[] = [];
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
+	if (search.event_name !== undefined) {
+		filters.push({
+			kind: "term",
+			label: "event name",
+			value: search.event_name,
+		});
+	}
+	if (search.from !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "from",
+			value: boundLabel(search.from),
+		});
+	}
+	if (search.to !== undefined) {
+		filters.push({ kind: "value", label: "to", value: boundLabel(search.to) });
+	}
+	const filteredEmpty = emptyFilterCopy("usage events", filters);
 
 	return (
 		<div className="domain-list">
 			<div className="domain-list__head">
-				<UsageHead view="events" />
+				<div className="domain-list__heading">
+					<UsageHead view="events" />
+				</div>
 
 				<div className="domain-list__tools">
 					<div className="domain-list__group">
@@ -288,6 +392,9 @@ export const UsageEventsListPage = (): ReactElement => {
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
+				</div>
+
+				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
@@ -319,162 +426,54 @@ export const UsageEventsListPage = (): ReactElement => {
 						void list.refetch();
 					}}
 				>
-					{filtered ? (
+					{filteredEmpty === null ? null : (
 						<Button variant="outline" size="sm" onClick={clearFilters}>
 							Clear filters
 						</Button>
-					) : null}
+					)}
 				</DomainErrorPanel>
 			) : (
 				<>
-					<div
-						ref={rowsRef}
-						className="domain-rows"
-						data-busy={list.isFetching}
-						aria-busy={list.isFetching}
-					>
-						<Table className="domain-rows__table">
-							<TableHeader>
-								<TableRow>
-									{HEADERS.map((header) => (
-										<TableHead key={header}>{header}</TableHead>
-									))}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{list.isPending ? (
-									Array.from({ length: SKELETON_ROWS }, (_, row) => (
-										<TableRow key={row} className="domain-rows__row" aria-busy>
-											{HEADERS.map((header) => (
-												<TableCell key={header}>
-													<Skeleton className="domain-line domain-line--external" />
-												</TableCell>
-											))}
-										</TableRow>
-									))
-								) : rows.length === 0 ? (
-									<TableRow className="domain-rows__row domain-rows__row--empty">
-										<TableCell colSpan={HEADERS.length}>
-											<div className="domain-empty">
-												<p className="domain-empty__title">{emptyTitle}</p>
-												<p className="domain-empty__body">{emptyBody}</p>
-												{filtered ? (
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={clearFilters}
-													>
-														Clear filters
-													</Button>
-												) : null}
-											</div>
-										</TableCell>
-									</TableRow>
-								) : (
-									rows.map((event) => {
-										const properties = formatProperties(event.properties);
-										return (
-											// A usage event has no page, so the row takes no click; J,
-											// K and Enter reach the customer link instead.
-											<TableRow key={event.id} className="domain-rows__row">
-												<TableCell>
-													<span
-														className="domain-row-link__id"
-														translate="no"
-														title={event.id}
-													>
-														{shortId(event.id)}
-													</span>
-												</TableCell>
-												<TableCell>
-													<UsageEventCustomer event={event} />
-												</TableCell>
-												<TableCell>
-													<span translate="no">{event.externalCustomerId}</span>
-												</TableCell>
-												<TableCell>
-													<span translate="no">{event.eventName}</span>
-												</TableCell>
-												<TableCell>
-													<span
-														className="domain-cell__clip"
-														translate="no"
-														title={properties}
-													>
-														{properties}
-													</span>
-												</TableCell>
-												<TableCell
-													className="domain-rows__created"
-													title={event.timestamp}
-												>
-													{formatDateTime(event.timestamp)}
-												</TableCell>
-											</TableRow>
-										);
-									})
-								)}
-							</TableBody>
-						</Table>
-					</div>
+					<DomainListTable
+						label="Usage events"
+						columns={USAGE_COLUMNS}
+						rows={rows}
+						pending={list.isPending}
+						fetching={list.isFetching}
+						limit={search.limit}
+						rowsRef={rowsRef}
+						empty={
+							filteredEmpty === null ? (
+								<DomainEmpty
+									title="No usage events yet"
+									body="Usage events appear here as your app reports usage, or when you record one from Studio."
+								/>
+							) : (
+								<DomainEmpty
+									title={filteredEmpty.title}
+									body={filteredEmpty.body}
+									action={
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={clearFilters}
+										>
+											{filteredEmpty.action}
+										</Button>
+									}
+								/>
+							)
+						}
+					/>
 
-					<div className="domain-pager">
-						<span className="domain-pager__range">{showingLabel(pager)}</span>
-
-						<div className="domain-pager__controls">
-							<Select
-								value={String(search.limit)}
-								onValueChange={(next: string | null) => {
-									const size = Number(next);
-									setSearch({
-										limit: Number.isFinite(size) ? size : undefined,
-										...firstPage,
-									});
-								}}
-							>
-								<SelectTrigger
-									className="domain-pager__size"
-									aria-label="Usage events per page"
-								>
-									<SelectValue>
-										{(selected: string) => `${selected} per page`}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{PAGE_SIZES.map((size) => (
-										<SelectItem key={size} value={String(size)}>
-											{size} per page
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Previous page"
-								disabled={pager.previous === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.previous !== null) setSearch(pager.previous);
-								}}
-							>
-								<ChevronLeft size={14} aria-hidden="true" />
-							</Button>
-							<Button
-								variant="outline"
-								size="icon"
-								aria-label="Next page"
-								disabled={pager.next === null}
-								focusableWhenDisabled
-								onClick={() => {
-									if (pager.next !== null) setSearch(pager.next);
-								}}
-							>
-								<ChevronRight size={14} aria-hidden="true" />
-							</Button>
-						</div>
-					</div>
+					<DomainPager
+						pager={pager}
+						limit={search.limit}
+						noun="Usage events"
+						pending={list.isPending}
+						onPage={setSearch}
+						onLimit={(limit) => setSearch({ limit, ...firstPage })}
+					/>
 				</>
 			)}
 
