@@ -27,8 +27,7 @@ const comparableTable = (table: TableIR) => ({
 	uniques: table.uniques.map(stripExtraMetadata),
 	foreignKeys: table.foreignKeys.map(stripExtraMetadata),
 	checks: table.checks.map(stripExtraMetadata),
-	// The mutation guard is part of a table's identity: it decides which DML the
-	// database will accept, so adding `immutable()` must not compare as a no-op.
+	// The guard decides which DML is accepted, so adding `immutable()` must not compare as a no-op.
 	mutationGuard: table.mutationGuard,
 });
 

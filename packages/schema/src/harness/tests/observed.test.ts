@@ -1,7 +1,3 @@
-/**
- * Pin foreign-key actions, auto-increment state, and character widths in the
- * drift comparator so it cannot silently ignore those differences.
- */
 import { describe, expect, it } from "vitest";
 
 import type { Observed } from "@/harness/oracle/observed";

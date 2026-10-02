@@ -1,10 +1,4 @@
-/**
- * End-to-end proof for the successful-compilation portability contract.
- *
- * This suite runs generated artifacts against the configured PostgreSQL and
- * MySQL release-line images. It verifies scalar-domain and session guarantees
- * that cannot be proved by inspecting generated SQL alone.
- */
+// Checks scalar-domain and session guarantees that inspecting the generated SQL can't prove.
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 

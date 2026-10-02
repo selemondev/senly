@@ -104,12 +104,7 @@ const renderMysqlEnumDomainChecks = (table: TableIR): string[] =>
 			`constraint ${quoteIdentifier("mysql", check.name)} check (${check.expression})`,
 	);
 
-/**
- * MySQL rejects a *literal* default on a BLOB/TEXT/JSON/GEOMETRY column
- * (`ER_BLOB_CANT_HAVE_DEFAULT`) and accepts only an **expression** default,
- * which is written parenthesised: `default ('[]')` rather than `default '[]'`.
- * Postgres has no such rule, so this is a MySQL-only wrapper.
- */
+// MySQL allows only a parenthesised expression default on these types (`ER_BLOB_CANT_HAVE_DEFAULT`).
 const MYSQL_EXPRESSION_DEFAULT_TYPES = new Set([
 	"json",
 	"text",
@@ -143,7 +138,6 @@ const renderColumn = (
 	return parts.join(" ");
 };
 
-/** The physical names of a table's primary-key columns, in declaration order. */
 const primaryKeyColumns = (table: TableIR): string[] =>
 	Object.values(table.columns)
 		.filter((column) => column.primaryKey)
@@ -217,11 +211,7 @@ export const renderExpression = (
 		return `${operand(expression.expression)} ${expression.kind === "not_in" ? "not in" : "in"} (${values})`;
 	}
 	if (expression.kind === "like") {
-		// `pattern` IS a LIKE pattern, authored as such (`like("https://%")`).
-		// Escaping its wildcards or wrapping it in `%…%` would describe a
-		// different predicate than the one written, so it is emitted verbatim as
-		// a string literal and carries no ESCAPE clause. Contrast the `matches`
-		// branch below, which lowers a regex *literal* and must escape it.
+		// `pattern` is already a LIKE pattern, so it is emitted verbatim; only `matches` needs escaping.
 		return `${operand(expression.expression)} like ${stringLiteral(dialect, expression.pattern)}`;
 	}
 	if (expression.kind === "matches") {
@@ -310,8 +300,6 @@ const renderCreateTable = (dialect: Dialect, table: TableIR): string => {
 	const definitions = Object.values(table.columns).map((column) =>
 		renderColumn(dialect, column, composite),
 	);
-	// A composite primary key is one table-level constraint over every
-	// primary-key column, in declaration order.
 	if (composite) {
 		definitions.push(
 			`primary key (${pkColumns.map((name) => quoteIdentifier(dialect, name)).join(", ")})`,
@@ -357,22 +345,12 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
 		return `${parts.join(" ")};`;
 	});
 
-/**
- * MySQL refuses a `SET NULL` / `CASCADE` referential action on a column that a
- * generated column (`ER_CANNOT_ADD_FOREIGN`) or a CHECK constraint
- * (`ER_CHECK_CONSTRAINT_CLAUSE_USING_FK_REFER_ACTION_COLUMN`) reads, and native
- * actions do not fire triggers. Every MySQL `CASCADE` and `SET NULL` delete
- * action is therefore performed by a `BEFORE DELETE` trigger on the referenced
- * table, with the foreign key emitted as `NO ACTION`. The trigger's ordinary
- * `UPDATE`/`DELETE` recomputes generated columns, evaluates CHECKs and fires
- * child triggers, matching PostgreSQL through multi-level cascades.
- */
+// MySQL refuses SET NULL/CASCADE on columns read by generated columns or CHECKs, and native actions skip
+// triggers, so these delete actions run in a parent BEFORE DELETE trigger with the FK as NO ACTION.
 const MYSQL_EMULATED_ACTIONS = new Set(["set_null", "cascade"]);
 
 interface MysqlForeignKeys {
-	/** `ALTER TABLE ... ADD CONSTRAINT` statements. */
 	constraints: string[];
-	/** `CREATE TRIGGER` statements emulating actions MySQL cannot express. */
 	triggers: string[];
 }
 
@@ -440,37 +418,28 @@ const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
 	return { constraints, triggers };
 };
 
-/** A stored generated column the MySQL emulation adds to a table. */
 export interface MysqlEmulatedColumn {
 	name: string;
 	/** MySQL column type: `tinyint` for a predicate, `binary(32)` for a hash. */
 	type: "tinyint" | "binary(32)";
-	/** Body of the `generated always as (...)` clause. */
 	expression: string;
-	/** Columns the expression reads — a referential action may not write these. */
+	/** Columns the expression reads, which a referential action may not write. */
 	reads: ReadonlySet<string>;
 }
 
-/** One index as MySQL will actually be asked to create it. */
 export interface MysqlIndexPlan {
 	name: string;
 	unique: boolean;
-	/** Key parts in order; `prefix` is a character count when the part is narrowed. */
+	/** `prefix` is a character count, set only when the part is narrowed. */
 	keyParts: { column: string; prefix?: number }[];
-	/** Rendered expression key parts declared on the index, if any. */
 	expressions: string[];
 }
 
-/**
- * The MySQL shape of one table: the generated columns its emulation needs, and
- * the indexes as MySQL will see them.
- */
 export interface MysqlTablePlan {
 	columns: MysqlEmulatedColumn[];
 	indexes: MysqlIndexPlan[];
 }
 
-/** Whether MySQL lowers this writing action through parent-trigger DML. */
 export const mysqlEmulatesReferentialAction = (
 	action: ReferentialAction | undefined,
 ): boolean => action !== undefined && MYSQL_EMULATED_ACTIONS.has(action);
@@ -479,9 +448,6 @@ export const planMysqlTable = (table: TableIR): MysqlTablePlan => {
 	const columns = new Map<string, MysqlEmulatedColumn>();
 	const indexes: MysqlIndexPlan[] = [];
 
-	/**
-	 * Reserve the name of a generated column the emulation needs.
-	 */
 	const claimColumn = (
 		generated: MysqlEmulatedColumn,
 		source: string,
@@ -579,7 +545,6 @@ export const planMysqlTable = (table: TableIR): MysqlTablePlan => {
 	};
 };
 
-/** The plan rendered as DDL: generated columns first, then the indexes. */
 const renderMysqlTablePlan = (
 	table: TableIR,
 	plan: MysqlTablePlan,
@@ -633,10 +598,7 @@ const renderIndexes = (dialect: Dialect, table: TableIR): string[] => {
 	];
 };
 
-/**
- * Emit the sentinel table that makes MySQL reject `TRUNCATE` on a table with a
- * delete mutation guard. Throws when the table has no candidate key.
- */
+/** Emits the sentinel table that makes MySQL reject TRUNCATE; throws when the table has no candidate key. */
 export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	const guard = table.mutationGuard;
 	if (!guard?.operations.includes("delete")) {
@@ -686,10 +648,6 @@ export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	];
 };
 
-/**
- * Emit named enum types before PostgreSQL tables reference them. MySQL declares
- * enum members inline and needs no standalone type statements.
- */
 const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
 	if (dialect !== "postgres") return [];
 
@@ -711,10 +669,7 @@ const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
 	});
 };
 
-/**
- * Compile schema input and emit ordered DDL statements for one dialect. Throws
- * for an unsupported dialect or an invalid schema.
- */
+/** Compiles the schema and emits ordered DDL for one dialect; throws on an unsupported dialect or invalid schema. */
 export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 	assertDialect(input.dialect);
 	const schema = toSchemaIR(input.schema);

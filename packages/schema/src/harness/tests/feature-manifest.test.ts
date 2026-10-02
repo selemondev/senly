@@ -1,11 +1,3 @@
-/**
- * The feature-to-test coverage manifest is self-consistent, and every declared
- * feature is actually exercised at an executable-semantic layer.
- *
- * Every supported feature must name executable semantic coverage or document
- * why that coverage is unavailable. A builder feature without a manifest entry
- * remains unverified and fails this suite.
- */
 import { describe, expect, it } from "vitest";
 
 import {

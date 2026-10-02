@@ -1,7 +1,4 @@
-/**
- * Guarded referential actions are lowered through ordinary DML on MySQL.
- * The child mutation trigger then sees the write, matching PostgreSQL.
- */
+// MySQL lowers guarded actions to ordinary DML so the child's mutation trigger sees the write, as on PostgreSQL.
 import { describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";

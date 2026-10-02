@@ -1,30 +1,5 @@
-/**
- * Run one abstract case through the declared plan, semantic oracle, PostgreSQL,
- * and MySQL.
- *
- * The strongest of the conformance legs. A case is expressed ONCE as abstract
- * `Statement[]` (setup + one attack), and its acceptance is decided by four
- * independent observers:
- *
- *   1. the declared plan (`expected`);
- *   2. the in-memory `SemanticOracle`, reading only the `SchemaIR`;
- *   3. live PostgreSQL;
- *   4. live MySQL.
- *
- * The case passes only when all four agree on the attack's verdict. The plan is
- * the loudest catch: the oracle is deliberately derived from the declarative IR,
- * and the servers are the ground truth, so a plan that disagrees with the three
- * executable observers is a plan bug — the author mis-declared the intent. And
- * because the oracle shares no code with the SQL generators, an oracle that
- * agrees with the plan but is contradicted by both servers points at the *IR or
- * the generators* rather than at a shared SQL assumption (the classic "two
- * databases are wrong the same way" blind spot the differential exists to break).
- *
- * Abstraction is what both live renderings come from, so there is exactly one
- * description of each case. The same `Statement` that `SemanticOracle.apply`
- * interprets is handed to `renderStatement` for PostgreSQL and for MySQL — the
- * live half cannot drift away from the abstract half by hand-editing.
- */
+// The oracle shares no code with the SQL generators, so it catches both databases being wrong the same way.
+// One abstract `Statement` renders to both dialects, so the live and abstract halves can't drift.
 import type { Dialect, SchemaIR } from "@/engine/ir";
 import type { Verdict } from "@/harness/conformance/semantic-oracle";
 import { SemanticOracle } from "@/harness/conformance/semantic-oracle";
@@ -53,7 +28,6 @@ export interface DifferentialOutcome {
 	errors: Partial<Record<Observer, string>>;
 }
 
-/** The oracle's verdict for one case, from a fresh in-memory database. */
 export const oracleVerdict = (
 	schema: SchemaIR,
 	testCase: DifferentialCase,
@@ -73,7 +47,6 @@ export const oracleVerdict = (
 	return { observer: "oracle", verdict: decision.verdict };
 };
 
-/** Render a case's setup+attack for one dialect, for feeding a live server. */
 export const renderCase = (
 	dialect: Dialect,
 	testCase: DifferentialCase,
@@ -82,10 +55,7 @@ export const renderCase = (
 	renderStatement(dialect, testCase.attack),
 ];
 
-/**
- * The verdict a live server must return for the case. A failing setup aborts
- * and reports itself, so a fixture bug is never read as a passing case.
- */
+/** A failing setup aborts and reports itself, so a fixture bug never reads as a passing case. */
 export const liveVerdict = async (
 	run: (sql: string) => Promise<{ ok: boolean }>,
 	observer: "postgres" | "mysql",
@@ -109,13 +79,7 @@ export const liveVerdict = async (
 	}
 };
 
-/**
- * Decide one case four ways. The plan is `testCase.expected`; the oracle is the
- * in-memory model; the two live verdicts come from the supplied runners. Every
- * case runs on freshly reset + re-applied databases, so no case's data can leak
- * into the next (the same isolation `runLiveSemantics` enforces for the SQL
- * conformance leg).
- */
+/** Every case runs on freshly reset databases, so no case's data leaks into the next. */
 export const runDifferential = async (opts: {
 	schema: SchemaIR;
 	cases: DifferentialCase[];
@@ -162,10 +126,7 @@ export const runDifferential = async (opts: {
 	return outcomes;
 };
 
-/**
- * Human-readable disagreement report for one outcome. Returns an empty array
- * when all four observers agree; otherwise one entry per disagreement.
- */
+/** Returns one entry per disagreement, or an empty array when all four observers agree. */
 export const differentialFailures = (
 	outcome: DifferentialOutcome,
 ): string[] => {

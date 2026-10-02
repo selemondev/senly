@@ -1,21 +1,4 @@
-/**
- * Differential oracle — live leg. The strongest conformance assertion.
- *
- * Every differential case is decided FOUR ways: the declared plan, the
- * in-memory `SemanticOracle` (IR only), live PostgreSQL, and live MySQL. A case
- * passes only when all four agree. The same abstract `Statement` is interpreted
- * by the oracle and rendered for both servers — there is no hand-maintained SQL
- * to drift.
- *
- * A failure means one of four things, in increasing severity:
- *   - a mis-declared `expected` (plan disagrees with the three executable
- *     observers) — the fixture, not the compiler;
- *   - an oracle bug (oracle disagrees with plan + both servers) — the model,
- *     not the compiler;
- *   - a real portability defect (both servers disagree, or agree with the plan
- *     but not each other) — the compiler, and the reason this leg exists;
- *   - the schema install failed — the fixture's DDL, not a semantic disagreement.
- */
+// A failure is a mis-declared plan, an oracle bug, a real portability defect, or a failed schema install.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { generateSQL } from "@/engine/generators/sql";
@@ -80,7 +63,6 @@ describe.skipIf(skip !== undefined)(
 				const { case: testCase, verdicts, errors } = outcome;
 				const reference = testCase.expected;
 
-				// Each observer must have decided, and agreed with the plan.
 				for (const observer of [
 					"plan",
 					"oracle",
