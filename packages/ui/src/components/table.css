@@ -83,9 +83,12 @@
 	height: 2rem;
 }
 
+/* The height is the row's minimum and includes the padding and the 1px
+ * hairline. 3px of block padding still fits a 28px icon button on one
+ * 36px row, and keeps wrapped text off the hairlines. */
 :where(.senly-table[data-density="compact"]) :where(.senly-table__cell) {
 	height: 2.25rem;
-	padding-block: 0;
+	padding-block: 0.1875rem;
 }
 
 /* A pinned cell paints the surface under it, or the scrolled columns show
@@ -120,11 +123,11 @@
 	:where(
 			.senly-table[data-sticky-first] .senly-table__body .senly-table__row:hover
 		)
-		> :where(.senly-table__cell:first-child),
+		> :where(.senly-table__cell:first-child:not([colspan])),
 	:where(
 			.senly-table[data-sticky-last] .senly-table__body .senly-table__row:hover
 		)
-		> :where(.senly-table__cell:last-child) {
+		> :where(.senly-table__cell:last-child:not([colspan])) {
 		background-color: var(--senly-color-muted, #f0f0f2);
 	}
 }
@@ -134,13 +137,13 @@
 			.senly-table__body
 			.senly-table__row:has(:focus-visible)
 	)
-	> :where(.senly-table__cell:first-child),
+	> :where(.senly-table__cell:first-child:not([colspan])),
 :where(
 		.senly-table[data-sticky-last]
 			.senly-table__body
 			.senly-table__row:has(:focus-visible)
 	)
-	> :where(.senly-table__cell:last-child) {
+	> :where(.senly-table__cell:last-child:not([colspan])) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 

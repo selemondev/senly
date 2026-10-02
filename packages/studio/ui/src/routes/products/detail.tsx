@@ -35,6 +35,7 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { JsonCode } from "../../components/json-code";
+import { TimelineCard } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
 import {
 	formatDate,
@@ -77,8 +78,6 @@ const route = getRouteApi("/products/$id");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 const ADD_PRICE_HOTKEY: RawHotkey = { key: "P" };
-
-const COUNT = new Intl.NumberFormat();
 
 /** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
@@ -788,59 +787,7 @@ export const ProductDetailPage = (): ReactElement => {
 				)}
 			</Card>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">
-					Timeline
-					<Badge variant="secondary">{events.length}</Badge>
-				</h2>
-				{events.length === 0 ? (
-					<p className="domain-panel__empty">
-						No events reference this product yet.
-					</p>
-				) : (
-					<Table className="domain-related-table">
-						<TableHeader>
-							<TableRow>
-								<TableHead>Event</TableHead>
-								<TableHead>Type</TableHead>
-								<TableHead className="domain-cell--amount">Succeeded</TableHead>
-								<TableHead className="domain-cell--amount">Failed</TableHead>
-								<TableHead>Created</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{events.map((event) => (
-								<TableRow key={event.id}>
-									<TableCell>
-										<Link
-											to="/events/$id"
-											params={{ id: event.id }}
-											className="domain-row-link"
-											title={`Open ${event.id}`}
-										>
-											<span className="domain-row-link__id" translate="no">
-												{shortId(event.id)}
-											</span>
-										</Link>
-									</TableCell>
-									<TableCell className="domain-cell--muted">
-										{event.type}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.successfulDeliveries)}
-									</TableCell>
-									<TableCell className="domain-cell--amount">
-										{COUNT.format(event.failedDeliveries)}
-									</TableCell>
-									<TableCell title={event.createdAt}>
-										{formatDateTime(event.createdAt)}
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				)}
-			</Card>
+			<TimelineCard events={events} record="product" />
 
 			<ProductEditDialog
 				product={product}
