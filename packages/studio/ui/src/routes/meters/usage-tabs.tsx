@@ -7,11 +7,7 @@ import { initialMetersSearch } from "./search";
 
 type UsageView = "meters" | "events";
 
-/**
- * Usage is two views, each its own route so a filtered link to either
- * survives a reload. Replaced, not pushed, as the webhooks views are: a tab
- * switch is not a back-button stop.
- */
+/** Each view is its own route so a filtered link survives a reload; switching tabs replaces history. */
 export const UsageHead = ({ view }: { view: UsageView }): ReactElement => {
 	const navigate = useNavigate();
 	return (

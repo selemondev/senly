@@ -11,7 +11,7 @@ const CANCEL_PATH =
 const BASE_URL =
 	"Enter a full http or https address, like https://shop.example.com";
 
-/** The lane's rule: `//host` would send the buyer off-site. */
+/** A path starting `//` names a host, which would send the buyer off-site. */
 const SITE_PATH = /^\/(?!\/)/u;
 
 const isHttpUrl = (text: string): boolean => {
@@ -81,18 +81,14 @@ export const withLineRemoved = (
 		? values
 		: { ...values, lines: values.lines.filter((line) => line.id !== id) };
 
-/**
- * The remove button that takes focus once row `removedIndex` is gone: the row
- * that moved up into its place, else the one above. `null` when one row is
- * left, because its remove is disabled.
- */
+/** The row that moved up into the removed slot, else the one above; null when one row is left. */
 export const removeFocusIndex = (
 	remainingLines: number,
 	removedIndex: number,
 ): number | null =>
 	remainingLines <= 1 ? null : Math.min(removedIndex, remainingLines - 1);
 
-/** What a create could send, as comparable text; line ids are not part of it. */
+/** Leaves out line ids, which are never sent. */
 const checkoutTrace = (values: CheckoutFormValues): string =>
 	JSON.stringify([
 		values.customerId,
@@ -104,7 +100,6 @@ const checkoutTrace = (values: CheckoutFormValues): string =>
 
 const EMPTY_CHECKOUT_TRACE = checkoutTrace(emptyCheckoutForm());
 
-/** Whether closing the sheet would throw work away. */
 export const checkoutCreateDirty = (values: CheckoutFormValues): boolean =>
 	checkoutTrace(values) !== EMPTY_CHECKOUT_TRACE;
 

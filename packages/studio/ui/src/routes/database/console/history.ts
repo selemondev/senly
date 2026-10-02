@@ -1,14 +1,4 @@
-/**
- * The console's run trail: what was executed, when, and how it went.
- *
- * localStorage, no backend: a trail through someone else's database is the
- * reader's, and a dev tool has no business writing it to the app's disk.
- *
- * Everything here is pure except `createHistoryStore`, which is the only
- * function that touches `Storage`. That split is what lets the cases that
- * actually matter — an exhausted quota, a corrupt payload, eviction — be
- * proven without a DOM.
- */
+/* The run trail lives in localStorage: it belongs to the reader, so the dev tool never writes it to the app's disk. */
 import * as z from "zod";
 
 import {
@@ -23,44 +13,22 @@ import {
 import { DatabaseLaneError } from "../../../lib/database-client";
 import { readStored, removeStored, writeStored } from "./storage";
 
-/**
- * Runs kept per connector — data-peek's cap for the same list, and deep
- * enough that "what did I run before this broke" is still answerable after a
- * tuning session.
- */
+/** Runs kept per connector, matching data-peek's cap. */
 export const HISTORY_MAX_ENTRIES = 100;
 
-/**
- * The second cap, and the load-bearing one. `QUERY_SQL_MAX_CHARS` is 100_000,
- * so 100 entries at the wire maximum is 10MB against a ~5MB origin quota: the
- * entry cap alone guarantees the failure it is supposed to prevent.
- */
+/** 100 entries at the 100k-char wire max would be 10MB against a ~5MB quota, so characters are capped too. */
 export const HISTORY_MAX_CHARS = 262_144;
 
 export const HISTORY_KEY_PREFIX = "senly-studio.sql-history.";
 
-/**
- * Keyed on the connector's *identity* — `consoleScopeKey(handshake)`, which is
- * `${environment}:${appName}` — never on its pairing. The token rotates on
- * every connector start and the port floats across 4983-4993, so a key derived
- * from either empties the history on every restart, which is the most common
- * event in a development session.
- */
+/** Keyed on the app's identity, not its pairing, because the token and port change on every connector restart. */
 export const historyKey = (scope: string): string =>
 	`${HISTORY_KEY_PREFIX}${scope}`;
 
-/**
- * A run that failed with neither the lane's code nor a connector kind — the
- * client's own parse of an otherwise-fine response, say. It still has to
- * read as a failure, because an entry indistinguishable from a success is
- * exactly what makes a silent run unfindable afterwards.
- */
+/** For a failure with no lane code or connector kind, so it still reads as failed. */
 const UNCLASSIFIED_FAILURE = "failed";
 
-/**
- * Why the run has no result. The lane's codes and the connector's kinds are
- * disjoint words, so one field carries either without ambiguity.
- */
+/** The lane's codes and the connector's kinds share no words, so one field carries either. */
 export const historyFailureCodeSchema = z.union([
 	databaseErrorCodeSchema,
 	connectorFailureKindSchema,
@@ -75,7 +43,6 @@ const historyFailureCode = (error: Error): HistoryFailureCode => {
 	return UNCLASSIFIED_FAILURE;
 };
 
-/** One applied write statement: what kind it was and what it touched. */
 const historyWriteSchema = z.object({
 	kind: writeKindSchema,
 	tables: z.array(z.string()).min(1),
@@ -91,30 +58,15 @@ export const historyEntrySchema = z.object({
 	tookMs: z.number().nonnegative(),
 	rowCount: z.number().int().nonnegative(),
 	statements: z.number().int().nonnegative(),
-	/**
-	 * The write statements a run applied, as `kind tables` marks — the
-	 * trail's answer to "what did I change", which a RETURNING row count
-	 * never was. Carried by a confirmed run and by the writes that had
-	 * already applied when a run died mid-document; absent when the run
-	 * wrote nothing.
-	 */
+	/** Writes the run applied, including those before a mid-document failure; absent when it wrote nothing. */
 	writes: z.array(historyWriteSchema).optional(),
-	/**
-	 * What refused the run, or `null` when it answered. A run that never
-	 * reached the lane has no lane code and is recorded by its connector
-	 * kind: the trail's whole purpose is answering "what did I run before
-	 * this broke", which a failure filed as a success cannot serve.
-	 */
+	/** What refused the run, or null when it answered; a connector failure records its kind. */
 	errorCode: historyFailureCodeSchema.nullable(),
 });
 
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
-/**
- * Parse at the boundary: `JSON.parse` answers `any`, and a payload another
- * build (or a devtools edit) wrote is not ours to trust. One bad row costs
- * that row, not the whole trail.
- */
+/** Validates each row, so a payload from another build or a devtools edit costs only its bad rows. */
 export const parseHistory = (raw: string | null): HistoryEntry[] => {
 	if (raw === null) return [];
 	const decoded = ((): unknown => {
@@ -132,11 +84,7 @@ export const parseHistory = (raw: string | null): HistoryEntry[] => {
 	});
 };
 
-/**
- * Newest-first in, newest-first out. The newest entry is kept even when it
- * alone exceeds the character budget: an editor that loses the run you just
- * made is the one outcome worth no amount of tidiness.
- */
+/** Newest first; the newest entry is kept even when it alone exceeds the character budget. */
 export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {
 	const kept: HistoryEntry[] = [];
 	let chars = 0;
@@ -149,14 +97,7 @@ export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {
 	return kept;
 };
 
-/**
- * Tuning a statement is a loop of ⌘↵ on a document that barely changes, so a
- * run identical to the newest entry replaces it rather than pushing it down —
- * ten presses would otherwise evict ten real entries. A repeat that is *not*
- * consecutive is kept: returning to a query after running something else is a
- * different point in the session, and "what did I run before this broke" is
- * the question history exists to answer.
- */
+/** A run identical to the newest entry replaces it, so re-running while tuning doesn't evict real entries. */
 export const recordEntry = (
 	entries: HistoryEntry[],
 	next: HistoryEntry,
@@ -176,18 +117,12 @@ export type RunOutcome = {
 	/** Round-trip wall clock, the only timing a failed run has. */
 	elapsedMs: number;
 	result: QueryResult | null;
-	/**
-	 * The rejection itself rather than a code a caller classified: a run that
-	 * failed at the connector has no lane code and must still read as failed.
-	 */
+	/** The rejection itself, because a connector failure has no lane code and must still read as failed. */
 	error: Error | null;
 };
 
 export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
-	// A run that died mid-document answers with the statements that had
-	// already run on its rejection (`DatabaseLaneError.statements`); its
-	// `result` is null, so without reading the rejection the trail would
-	// file a partial death as though nothing it wrote had applied.
+	// A mid-document failure has a null result, so the statements that already ran come from the rejection.
 	const statements =
 		outcome.result?.statements ??
 		(outcome.error instanceof DatabaseLaneError
@@ -196,10 +131,7 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		[];
 	let rowCount = 0;
 	for (const statement of statements) rowCount += statement.rowCount;
-	// `write` is present iff the statement is one, so it is the whole mark:
-	// the kind and the parsed targets, not `applied`, because the trail's
-	// question is "what did I change" and not "how many rows" — the count
-	// is beside it in `rowCount` when RETURNING produced one.
+	// Marks record kind and targets, not row counts, because the trail answers "what did I change".
 	const writes = statements.flatMap((statement) =>
 		statement.write === undefined
 			? []
@@ -209,8 +141,7 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		id: outcome.id,
 		sql: outcome.sql,
 		at: outcome.at,
-		// The server's own total is the honest number when there is one; the
-		// wall clock includes the round trip, which is all a failure leaves.
+		// Prefer the server's total; a failure only has the round-trip wall clock.
 		tookMs: outcome.result?.totalMs ?? outcome.elapsedMs,
 		rowCount,
 		statements: statements.length,
@@ -222,14 +153,13 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 
 const LABEL_MAX_CHARS = 72;
 
-/** One line of the statement, for a picker row that must not grow. */
+/** One line of the statement, so a picker row never grows. */
 export const queryLabel = (sql: string): string => {
 	const collapsed = sql.replace(/\s+/g, " ").trim();
 	if (collapsed.length <= LABEL_MAX_CHARS) return collapsed;
 	return `${collapsed.slice(0, LABEL_MAX_CHARS - 1)}…`;
 };
 
-/** The `kind tables` pairs of a run's write marks, or null when there are none. */
 const writeMarks = (entry: HistoryEntry): string | null =>
 	entry.writes === undefined || entry.writes.length === 0
 		? null
@@ -240,17 +170,12 @@ const writeMarks = (entry: HistoryEntry): string | null =>
 export const historyMeta = (entry: HistoryEntry): string => {
 	const took = `${Math.round(entry.tookMs)} ms`;
 	if (entry.errorCode !== null) {
-		// A partial death is the one failed run that changed something: the
-		// code says what stopped it, the marks say what applied before it
-		// stopped — the reader asking "what did I change" needs both.
+		// A failed run can still have applied writes, so show both the code and the marks.
 		const marks = writeMarks(entry);
 		return marks === null
 			? `${entry.errorCode} · ${took}`
 			: `${entry.errorCode} · ${marks} · ${took}`;
 	}
-	// A write run is marked by what it changed — the kinds and targets the
-	// classifier parsed — because that is the question a write leaves
-	// behind, and a RETURNING row count never answered it.
 	const marks = writeMarks(entry);
 	if (marks !== null) return `${marks} · ${took}`;
 	const rows = entry.rowCount === 1 ? "1 row" : `${entry.rowCount} rows`;
@@ -259,7 +184,6 @@ export const historyMeta = (entry: HistoryEntry): string => {
 
 export const matchesNeedle = (haystack: string, needle: string): boolean => {
 	const trimmed = needle.trim();
-	// An empty box shows everything: a filter nobody typed filters nothing.
 	if (trimmed === "") return true;
 	return haystack.toLowerCase().includes(trimmed.toLowerCase());
 };
@@ -269,23 +193,13 @@ export type HistoryStore = {
 	record(entry: HistoryEntry): HistoryEntry[];
 	remove(id: string): HistoryEntry[];
 	clear(): HistoryEntry[];
-	/**
-	 * False while the stored trail is not the list you are looking at: a full
-	 * origin took only part of it, or refused it outright. The picker says so
-	 * rather than letting the reader believe a trail is safe.
-	 */
+	/** False when storage holds only part of the list, or none of it, so the picker can warn. */
 	persisted(): boolean;
 };
 
 /**
- * Another connector's trail is the cheapest thing in the origin: free it
- * before touching the reader's current one. Keys are collected before any
- * removal, since removing during an indexed walk reshuffles the iteration.
- *
- * The whole walk is guarded, not just the removals: this runs only after a
- * write was already refused, and an origin locked down hard enough to refuse
- * writes refuses enumeration too. Whatever was freed before the refusal still
- * counts — the caller retries the write with it.
+ * Frees other connectors' trails; keys are collected first because removal reshuffles the indexes.
+ * Fully guarded, because an origin that refuses writes may refuse enumeration too.
  */
 const evictOtherScopes = (storage: Storage, key: string): boolean => {
 	let freed = false;
@@ -307,20 +221,8 @@ const evictOtherScopes = (storage: Storage, key: string): boolean => {
 };
 
 /**
- * The quota ladder, under two rules that decide every rung:
- *
- *  1. Never lose what is already durable. `setItem` is atomic — a refused
- *     write leaves the previous value untouched — so nothing here deletes or
- *     shortens the stored trail hoping to make room for a new one. A reader
- *     whose origin fills up loses the run they just made, never the history
- *     they already had.
- *  2. Never shorten what the session shows. `list()` is always the whole
- *     trail; only the durable copy is clipped, and `persisted()` reports
- *     exactly that — the two answers never disagree silently.
- *
- * Rungs: the whole list; the whole list again once other connectors' trails
- * are freed; then halved prefixes, newest first, until one lands. If not even
- * a single entry fits, the stored trail stays exactly as it was.
+ * Tries the whole list, then again after evicting other trails, then halved prefixes.
+ * Never deletes the stored trail to make room: `setItem` is atomic, so a refused write keeps the old one.
  */
 const persist = (
 	storage: Storage,
@@ -328,9 +230,7 @@ const persist = (
 	entries: HistoryEntry[],
 ): boolean => {
 	if (entries.length === 0) {
-		// Erasing is the one intent a full origin can always honour, and the
-		// key has to actually go: leaving it would resurrect a trail the
-		// reader cleared on purpose.
+		// Remove the key, or a cleared trail would come back on reload.
 		return removeStored(storage, key);
 	}
 	let candidate = entries;
@@ -353,15 +253,12 @@ export const createHistoryStore = (input: {
 	scope: string;
 }): HistoryStore => {
 	const key = historyKey(input.scope);
-	// Capped on load as well as on write: a payload from a build with larger
-	// caps must not paint an unbounded list.
+	// Capped on load too, so a build with larger caps can't paint an unbounded list.
 	let entries = capHistory(parseHistory(readStored(input.storage, key)));
 	let persisted = true;
 
 	const commit = (next: HistoryEntry[]): HistoryEntry[] => {
-		// The list the caller renders is decided here and never by the quota:
-		// storage reports how much of it survived, it does not get a vote on
-		// what the session holds.
+		// The session keeps the full list; storage only reports how much of it survived.
 		entries = next;
 		persisted = persist(input.storage, key, next);
 		return entries;

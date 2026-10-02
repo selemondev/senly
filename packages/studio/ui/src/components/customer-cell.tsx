@@ -6,11 +6,7 @@ import { useCustomer } from "../lib/queries";
 import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
 
-/**
- * A row's customer: the name, linked to the person, or the short id when the
- * row names nobody. `lead` gives it foreground weight where it is the row's
- * first fact.
- */
+/** `lead` gives the name foreground weight when it is the row's first fact. */
 export const CustomerCell = ({
 	id,
 	name,
@@ -46,10 +42,7 @@ export const CustomerCell = ({
 	);
 };
 
-/**
- * The name a customer filter shows in chips and empty states, so they never
- * print a raw `cus_…` id. The short id stands in while the name loads.
- */
+/** Labels a customer filter by name so chips never show a raw `cus_…` id; the short id shows while it loads. */
 export const useCustomerLabel = (id: string | undefined): string | null => {
 	const client = useDomainClient();
 	const detail = useCustomer(client, id ?? "", id !== undefined);

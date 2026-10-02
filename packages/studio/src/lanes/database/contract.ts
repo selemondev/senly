@@ -1,19 +1,10 @@
-/**
- * Wire contract for the database lane: schema introspection and
- * read-only row reads. Imported by BOTH the connector routes and the UI, so
- * this module must stay free of node/browser APIs — types and zod schemas
- * only.
- *
- * Cells cross the wire as JSON-safe values: timestamps as ISO strings, bigint
- * and numeric as decimal strings (precision survives, JS numbers would not),
- * bytea as base64 with a byte length, json/jsonb parsed through. The column's
- * `dataType` tells the UI how to render, so the encoding stays boring.
- */
+// Imported by both the connector and the UI, so this module holds only types and zod schemas.
+// Cells travel JSON-safe; bigint and numeric go as decimal strings so precision survives.
 import * as z from "zod";
 
 export const DATABASE_LANE_BASE = "/api/studio/database";
 
-/** Postgres only for now: `KyselyDatabaseType` has a single member today. */
+/** Postgres only, because `KyselyDatabaseType` has one member. */
 export const databaseDialectSchema = z.enum(["postgres"]);
 export type DatabaseDialect = z.infer<typeof databaseDialectSchema>;
 
@@ -58,12 +49,9 @@ export const tableMetaSchema = z.object({
 	primaryKey: z.array(z.string()),
 	foreignKeys: z.array(foreignKeyMetaSchema),
 	indexes: z.array(indexMetaSchema),
-	/** Planner estimate — cheap. Exact counts come from the count endpoint. */
+	/** Planner estimate; exact counts come from the count endpoint. */
 	approximateRowCount: z.number().int().nullable(),
-	/**
-	 * True when the table is declared by the instance's compiled schema
-	 * (`senly.$schema`), false for tables the host app owns.
-	 */
+	/** True for tables declared by the instance's compiled schema (`senly.$schema`), false for host-app tables. */
 	senlyOwned: z.boolean(),
 });
 export type TableMeta = z.infer<typeof tableMetaSchema>;
@@ -74,11 +62,7 @@ export const schemaSnapshotSchema = z.object({
 	capturedAt: z.string(),
 	/** Server-side read-only lane state, mirrored from the connector flags. */
 	readOnly: z.boolean(),
-	/**
-	 * md5 over the snapshot's schema content (`dialect` and `tables`). A write
-	 * confirmation token issued under one hash is refused once it moves, so a
-	 * stale console cannot confirm a write against a changed schema.
-	 */
+	/** md5 of `dialect` and `tables`; a write token issued under one hash is refused once it changes. */
 	schemaHash: z.string().length(32),
 });
 export type SchemaSnapshot = z.infer<typeof schemaSnapshotSchema>;
@@ -163,11 +147,7 @@ export const rowsPageSchema = z.object({
 	schema: z.string(),
 	columns: z.array(z.string()),
 	rows: z.array(z.array(cellValueSchema)),
-	/**
-	 * The page size the lane actually applied. `rowsQuerySchema` caps the
-	 * requested limit at `ROWS_LIMIT_MAX`, so an over-max request is an
-	 * `invalid_query` 400 rather than a silently shortened page.
-	 */
+	/** The page size applied; an over-max request fails as `invalid_query` instead of being shortened. */
 	limit: z.number().int(),
 	offset: z.number().int(),
 	tookMs: z.number(),
@@ -182,52 +162,29 @@ export const rowCountSchema = z.object({
 });
 export type RowCount = z.infer<typeof rowCountSchema>;
 
-/**
- * The SQL console. The read fence is postgres' own `begin read only` on a
- * pinned connection (`executor.ts`), not the keyword check in `run.ts`.
- */
+// The console's read fence is Postgres's `begin read only` on a pinned connection, not the keyword check in `run.ts`.
 export const QUERY_SQL_MAX_CHARS = 100_000;
 export const QUERY_STATEMENTS_MAX = 10;
 export const QUERY_ROWS_MAX = 500;
 export const QUERY_TIMEOUT_MS_DEFAULT = 10_000;
 export const QUERY_TIMEOUT_MS_MAX = 30_000;
 
-/**
- * How many console runs may be in flight at once, across every tab and caller.
- * Each run pins a connection of the app's pool (ten by default for `pg`), and
- * the out-of-band cancel needs one more of its own.
- */
+/** Console runs in flight across all callers; each pins a pool connection (`pg` defaults to ten) and cancel needs one more. */
 export const QUERY_RUNS_MAX = 2;
 
-/**
- * The whole-run ceiling. `timeoutMs` bounds one statement, so without it a
- * document of {@link QUERY_STATEMENTS_MAX} statements could hold a pooled
- * connection for five minutes.
- */
+/** Whole-run ceiling, since `timeoutMs` bounds one statement and a full document could otherwise hold a connection for five minutes. */
 export const QUERY_RUN_TIMEOUT_MS = 60_000;
 
-/**
- * Bytes one run's whole {@link QueryResult} may carry, spent across every
- * statement in the document. {@link QUERY_ROWS_MAX} bounds only the row count,
- * and a single postgres value may be 1 GB.
- */
+/** Byte budget for one run's whole result, because {@link QUERY_ROWS_MAX} caps only rows and one Postgres value can be 1 GB. */
 export const QUERY_BYTES_MAX = 8 * 1024 * 1024;
 
 export const queryRequestSchema = z.object({
 	sql: z.string().min(1).max(QUERY_SQL_MAX_CHARS),
-	/**
-	 * The caller's id for this run, and the only handle `/cancel` has. The
-	 * client generates it; the lane refuses a second run under the same id
-	 * while the first is in flight.
-	 */
+	/** Client-generated id and the only handle `/cancel` has; a second run under a live id is refused. */
 	runId: z.string().min(8).max(64),
 	timeoutMs: z.number().int().positive().max(QUERY_TIMEOUT_MS_MAX).optional(),
 	rowLimit: z.number().int().positive().max(QUERY_ROWS_MAX).optional(),
-	/**
-	 * The token a `confirmation_required` reply issued for this exact
-	 * document. Absent on the first ask, which is what makes that ask a
-	 * preview and not a write.
-	 */
+	/** Token from a `confirmation_required` reply; without it the request is only a preview. */
 	confirmationToken: z.string().min(16).max(64).optional(),
 });
 export type QueryRequest = z.infer<typeof queryRequestSchema>;
@@ -238,31 +195,19 @@ export const cancelRequestSchema = z.object({
 export type CancelRequest = z.infer<typeof cancelRequestSchema>;
 
 /**
- * `false` when there was nothing left to stop — a late click, not an error.
- * The dividing instant is the run's `commit`: before it, a cancel rolls the
- * transaction back and the run rejects with `cancelled`; from it on, the run
- * is no longer cancellable, because postgres may have committed by the time a
- * cancel of the commit itself landed and nobody could then tell which
- * happened. `true` therefore means this run will reject with `cancelled`.
+ * `true` means the run will reject with `cancelled`. A run that has sent `commit` is no longer
+ * cancellable, because Postgres may already have committed.
  */
 export const cancelResultSchema = z.object({ cancelled: z.boolean() });
 export type CancelResult = z.infer<typeof cancelResultSchema>;
 
-/**
- * The DML kinds the console runs after a confirmation; every other statement
- * is refused with `write_statement`.
- */
+/** DML the console runs after confirmation; other non-read statements are refused with `write_statement`. */
 export const writeKindSchema = z.enum(["insert", "update", "delete"]);
 export type WriteKind = z.infer<typeof writeKindSchema>;
 
 /**
- * What a statement produced. `empty` is a comment-only statement: it is kept in
- * the results so the indexes line up with the document, and it is never sent to
- * the database. `explain` carries its plan as the single cell of a single row
- * (`columns: ["plan"]`), already normalized into {@link ExplainNode}s. `write`
- * is a DML statement that ran confirmed and alone, outside the read
- * transaction; its `RETURNING` output is ordinary `rows`, and
- * {@link StatementResult.write} carries what it did.
+ * `empty` is a comment-only statement, kept so indexes match the document and never sent.
+ * `explain` carries its plan as one `plan` cell; `write` ran confirmed, outside the read transaction.
  */
 export const statementKindSchema = z.enum([
 	"rows",
@@ -283,11 +228,7 @@ export type StatementLocation = z.infer<typeof statementLocationSchema>;
 export const statementResultSchema = statementLocationSchema.extend({
 	sql: z.string(),
 	kind: statementKindSchema,
-	/**
-	 * Present iff `kind === "write"`: the confirmed statement's kind, its
-	 * parsed target tables, and `applied` — the count the command tag
-	 * reported. Rows RETURNED are ordinary `rows` above, not this count.
-	 */
+	/** Set only for `write`; `applied` is the command-tag count, not the RETURNING rows. */
 	write: z
 		.object({
 			kind: writeKindSchema,
@@ -297,23 +238,15 @@ export const statementResultSchema = statementLocationSchema.extend({
 		.optional(),
 	columns: z.array(z.string()),
 	/**
-	 * One per column: "timestamp" for a column the driver answered with Date
-	 * values, else null. It names no time zone because the driver returns dates
-	 * and naive timestamps as Date too. Derived from values because a
-	 * kysely connection reports no field types. Optional because the hosted UI
-	 * also reads results from connector releases that predate it.
+	 * "timestamp" where the driver returned Date values, else null; derived from values because kysely reports no field types.
+	 * Optional because the hosted UI also reads results from older connectors.
 	 */
 	columnTypes: z.array(z.string().nullable()).optional(),
 	rows: z.array(z.array(cellValueSchema)),
 	/** Rows in this payload — the capped count when `truncated`. */
 	rowCount: z.number().int().nonnegative(),
 	truncated: z.boolean(),
-	/**
-	 * Which cap bit, absent when none did. `rows` is {@link QUERY_ROWS_MAX}:
-	 * more rows existed, so narrow the `where`. `bytes` is
-	 * {@link QUERY_BYTES_MAX}: the rows past the budget are not in `rowCount`
-	 * either, so narrow the projection.
-	 */
+	/** Which cap cut the rows; with `bytes`, rows past the budget are not in `rowCount` either. */
 	truncatedBy: z.enum(["rows", "bytes"]).optional(),
 	tookMs: z.number().nonnegative(),
 });
@@ -325,11 +258,7 @@ export const queryResultSchema = z.object({
 });
 export type QueryResult = z.infer<typeof queryResultSchema>;
 
-/**
- * One write statement of the preview a `confirmation_required` reply carries:
- * its kind, parsed target tables and exact text, parsed by the classifier and
- * never executed.
- */
+/** One write in a confirmation preview, parsed by the classifier and never executed. */
 export const writePreviewStatementSchema = z.object({
 	index: z.number().int().nonnegative(), // matches statementLocationSchema
 	kind: writeKindSchema,
@@ -338,12 +267,7 @@ export const writePreviewStatementSchema = z.object({
 });
 export type WritePreviewStatement = z.infer<typeof writePreviewStatementSchema>;
 
-/**
- * The handshake payload: what the token will run once confirmed, and until
- * when. Single-use and bound to the exact document text, which is what makes
- * the confirming resubmission a write the server asked for rather than a
- * boolean anyone could type.
- */
+/** Single-use and bound to the exact document text, so a confirmed write is one the server asked for. */
 export const writePreviewSchema = z.object({
 	statements: z.array(writePreviewStatementSchema).min(1),
 	token: z.string().min(16).max(64),
@@ -352,10 +276,8 @@ export const writePreviewSchema = z.object({
 export type WritePreview = z.infer<typeof writePreviewSchema>;
 
 /**
- * One node of a postgres plan, normalized so the UI never reads postgres' own
- * key names. `actualMs` is inclusive wall time already multiplied by loops;
- * `rowsPlanned`/`rowsActual` stay per-loop as postgres reports them. Every
- * measured field is null for a plan taken without ANALYZE.
+ * A Postgres plan node under lane-owned keys. `actualMs` is inclusive and multiplied by loops, row
+ * counts stay per-loop, and measured fields are null without ANALYZE.
  */
 export type ExplainNode = {
 	/** e.g. `Seq Scan on customers`, `Index Scan using customers_pkey on customers`. */
@@ -364,17 +286,11 @@ export type ExplainNode = {
 	rowsPlanned: number | null;
 	rowsActual: number | null;
 	actualMs: number | null;
-	/**
-	 * How the node hangs off its parent, as postgres names it — `Outer`,
-	 * `Inner`, `InitPlan`, `SubPlan`, `Member` — and null on the root, which
-	 * has no parent and carries no such key.
-	 */
+	/** Postgres's link to the parent (`Outer`, `Inner`, `InitPlan`, `SubPlan`, `Member`); null on the root. */
 	parentRelationship: string | null;
 	/**
-	 * The branch's own name where it has one: `CTE big`, `InitPlan 1 (returns
-	 * $0)`, `SubPlan 1`. A `CTE …` name marks the one branch whose time is
-	 * also counted inside every `CTE Scan` that reads it, so a self-time
-	 * calculation must not subtract it twice.
+	 * Branch name such as `CTE big` or `SubPlan 1`. A CTE's time is also counted in every `CTE Scan`
+	 * that reads it, so self time must not subtract it twice.
 	 */
 	subplanName: string | null;
 	/** Display lines: `Filter: …`, `Buffers: shared hit=…`, `Loops: …`. */
@@ -397,31 +313,12 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
 );
 
 /**
- * Errors the lane reports with a stable code so the UI can explain them
- * instead of showing a raw driver message:
- * - `no_sql_access`: the app passed an adapter factory, so no driver survives
- *   on `options.database` and raw reads are impossible.
- * - `unsupported_dialect`: the driver is not one the lane can read.
- * - `unknown_table` / `unknown_column`: identifier not in the snapshot.
- * - `timeout`: the statement exceeded the lane's timeout.
- * - `query_failed`: the database rejected the query.
- * - `too_many_statements`: the console document holds more statements than one
- *   run may carry.
- * - `confirmation_required`: the document holds DML, so this reply is its
- *   preview with a token; the write runs only when the same document comes
- *   back carrying that token.
- * - `confirmation_expired`: the token is past its TTL or was already consumed;
- *   the next run re-previews.
- * - `schema_drift`: the schema hash moved between preview and confirmation;
- *   nothing ran, and the answer is a reload.
- * - `read_only_connector`: the connector serves reads only, so no write
- *   handshake starts.
- * - `write_statement`: the statement is not DML — DDL, transaction control,
- *   locking reads, `SELECT … INTO` — and the console refuses it. The refusal
- *   happens before the statement is sent; the fence behind it is postgres'
- *   own `begin read only`.
- * - `cancelled`: the caller cancelled this run through `/cancel`, or closed the
- *   socket it was running on.
+ * Stable codes the UI explains instead of showing raw driver messages.
+ * - `no_sql_access`: the app passed an adapter factory, so no raw driver is available.
+ * - `confirmation_expired`: the token is past its TTL or already used.
+ * - `schema_drift`: the schema changed between preview and confirmation; nothing ran.
+ * - `write_statement`: not DML (DDL, transaction control, locking reads, `SELECT … INTO`), refused before it is sent.
+ * - `cancelled`: the caller called `/cancel` or closed the socket.
  */
 export const databaseErrorCodeSchema = z.enum([
 	"no_sql_access",
@@ -444,27 +341,15 @@ export type DatabaseErrorCode = z.infer<typeof databaseErrorCodeSchema>;
 export const databaseErrorSchema = z.object({
 	code: databaseErrorCodeSchema,
 	message: z.string(),
-	/**
-	 * Which statement of a console run failed, when the failure belongs to one.
-	 * The editor underlines this range; no other lane populates it.
-	 */
+	/** The failed console statement, for the editor to underline; only the console sets it. */
 	statement: statementLocationSchema.optional(),
-	/**
-	 * What a `confirmation_required` reply offers to confirm; no other code
-	 * populates it. The resubmission carrying the preview's token is the only
-	 * path to a write.
-	 */
+	/** Set only on `confirmation_required`; resubmitting with its token is the only path to a write. */
 	preview: writePreviewSchema.optional(),
-	/**
-	 * The results that had already answered when a run died mid-document —
-	 * reads and writes, in document order. A refusal that executed nothing
-	 * carries nothing.
-	 */
+	/** Results already returned when a run died mid-document, in document order. */
 	statements: z.array(statementResultSchema).optional(),
 });
 export type DatabaseErrorBody = z.infer<typeof databaseErrorSchema>;
 
-/** Serialize a rows query into the shareable query string the routes accept. */
 export const encodeRowsQuery = (query: RowsQuery): string => {
 	const params = new URLSearchParams();
 	params.set("table", query.table);
@@ -483,7 +368,6 @@ export const encodeRowsQuery = (query: RowsQuery): string => {
 	return params.toString();
 };
 
-/** Parse the query string produced by `encodeRowsQuery`. */
 export const decodeRowsQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<RowsQuery> => {
@@ -495,9 +379,7 @@ export const decodeRowsQuery = (
 		if (firstColon === -1 || secondColon === -1) continue;
 		filters.push({
 			column: raw.slice(0, firstColon),
-			// SAFETY: the slice is an unvalidated string; `rowsQuerySchema` below
-			// rejects anything outside the operator enum, so a bad value fails
-			// the parse rather than reaching the query builder.
+			// SAFETY: `rowsQuerySchema` below rejects anything outside the operator enum.
 			operator: raw.slice(firstColon + 1, secondColon) as FilterOperator,
 			value: raw.slice(secondColon + 1),
 		});

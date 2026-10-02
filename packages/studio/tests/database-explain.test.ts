@@ -1,22 +1,10 @@
-/**
- * Normalizing postgres' `FORMAT JSON` plans into the tree the console renders.
- *
- * The fixtures are postgres' own key names — `Node Type`, `Actual Total Time`,
- * `Shared Hit Blocks` — because that spelling is the whole correctness of this
- * parser. The subplan, sort and worker fixtures are trimmed copies of output
- * measured against PostgreSQL 16.15, not invented shapes.
- *
- * The payload arrives as `unknown` off a driver, so the cases that matter most
- * are the ones that are not a plan at all: the caller downgrades the statement
- * to `kind: "rows"` when this module rejects, and it can only do that for the
- * lane's own error type.
- */
+// Fixtures use postgres' own key names, trimmed from PostgreSQL 16.15 output, because that spelling is what the parser must match.
+// Non-plan payloads matter most: the caller downgrades to rows only on the lane's own error type.
 import { describe, expect, it } from "vitest";
 
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { parseExplainJson } from "../src/lanes/database/explain";
 
-/** A plan node exactly as postgres' FORMAT JSON writes it. */
 const seqScan = {
 	"Node Type": "Seq Scan",
 	"Relation Name": "console_notes",
@@ -26,12 +14,7 @@ const seqScan = {
 	Filter: "(title = 'n1'::text)",
 };
 
-/**
- * The rejection the parser is contracted to throw. A foreign throw — a
- * `RangeError` out of a decoder that ran out of stack, say — is rethrown
- * rather than swallowed, because that is the failure this helper exists to
- * surface: the caller downgrades on `StudioDatabaseError` and nothing else.
- */
+/** Rethrows anything that isn't a StudioDatabaseError, since the caller downgrades only on that type. */
 const rejectionOf = (parse: () => void): StudioDatabaseError => {
 	try {
 		parse();
@@ -42,7 +25,6 @@ const rejectionOf = (parse: () => void): StudioDatabaseError => {
 	throw new Error("expected a rejection");
 };
 
-/** A `Plans` chain `depth` nodes deep, built by loop rather than by hand. */
 type NestedPlan = { "Node Type": string; Plans?: NestedPlan[] };
 
 const nestedPlan = (depth: number): Array<{ Plan: NestedPlan }> => {
@@ -99,7 +81,7 @@ describe("explain plans", () => {
 			label: "Index Scan using console_notes_pkey on console_notes",
 			costTotal: 8.3,
 			rowsPlanned: 1,
-			// Per-loop, exactly as postgres reports it.
+			// Per-loop, as postgres reports it.
 			rowsActual: 2,
 			// Inclusive wall time: 0.25ms per loop across 4 loops.
 			actualMs: 1,
@@ -162,23 +144,18 @@ describe("explain plans", () => {
 	});
 
 	it("refuses a plan nested deeper than it reads, without a raw throw", () => {
-		// A depth the recursive decoder cannot survive: left unguarded it
-		// overflows the stack and the RangeError escapes, which would strand
-		// the caller with no statement to show at all.
+		// Deep enough to overflow an unguarded recursive decoder with a raw RangeError.
 		expect(rejectionOf(() => parseExplainJson(nestedPlan(10_000))).code).toBe(
 			"query_failed",
 		);
 
-		// Far deeper than a real plan, and still read: the cap refuses only
-		// what no server produces.
+		// Far deeper than any real plan, so the cap refuses only what no server produces.
 		const deep = parseExplainJson(nestedPlan(200));
 		expect(deep[0]?.label).toBe("Nested Loop");
 	});
 
 	it("names a materialized CTE branch after the subplan that produces it", () => {
-		// Measured: `with big as (…) select … from big b1 join big b2 …` on
-		// PostgreSQL 16.15. The producing branch is an InitPlan named after the
-		// CTE; the two readers are CTE Scans that name it back.
+		// Measured on PostgreSQL 16.15: the CTE's InitPlan is named after it, and its CTE Scans name it back.
 		const nodes = parseExplainJson([
 			{
 				Plan: {
@@ -240,8 +217,7 @@ describe("explain plans", () => {
 		});
 
 		expect(root?.children[0]).toMatchObject({
-			// Prefixed, as psql labels it: without this the branch renders as a
-			// bare "Aggregate" and the reader cannot tell which CTE it builds.
+			// Prefixed as psql does, so the reader can tell which CTE it builds.
 			label: "CTE big — Aggregate",
 			parentRelationship: "InitPlan",
 			subplanName: "CTE big",
@@ -253,7 +229,6 @@ describe("explain plans", () => {
 			"Sort Key: b1.customer_id",
 			"Sort Method: quicksort (Memory: 49kB)",
 		]);
-		// The reader names the CTE it scans, so the tree stays navigable.
 		expect(sort?.children[0]).toMatchObject({
 			label: "CTE Scan on big b1",
 			parentRelationship: "Outer",

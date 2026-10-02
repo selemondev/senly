@@ -6,11 +6,7 @@ import type { ReactElement } from "react";
 
 const COPIED_MS = 1600;
 
-/**
- * The async Clipboard API needs a secure context (Studio over the LAN is plain
- * http) and a permission the browser can refuse, so a refusal falls back to
- * the legacy selection-and-copy path.
- */
+/** The Clipboard API fails on plain-http LAN origins or a denied permission, so it falls back to execCommand. */
 export const writeClipboard = async (value: string): Promise<boolean> => {
 	try {
 		await navigator.clipboard.writeText(value);
@@ -54,11 +50,7 @@ export const useCopy = (): [boolean, (value: string) => void] => {
 	];
 };
 
-/**
- * The copy → check swap. The outgoing icon pops out of layout while the
- * incoming one blurs and scales in, so the button never jumps and the change
- * reads as feedback rather than a flicker.
- */
+/** The outgoing icon pops out of layout as the new one scales in, so the button never jumps. */
 export const CopyIcon = ({
 	copied,
 	placement,
@@ -86,17 +78,13 @@ export const CopyIcon = ({
 	</AnimatePresence>
 );
 
-/**
- * A detail page's own id, copyable and ellipsised when the column is narrow.
- * The status region is screen-reader only, so it never takes a flex line of
- * its own.
- */
+/** The status region is screen-reader only, so it never takes a flex line of its own. */
 export const IdChip = ({
 	id,
 	label,
 }: {
 	id: string;
-	/** The button's accessible name, e.g. "Copy customer id". */
+	/** Prefix of the button's accessible name, e.g. "Copy customer id". */
 	label: string;
 }): ReactElement => {
 	const [copied, copy] = useCopy();

@@ -127,13 +127,9 @@ import {
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
-/**
- * Invalidation roots live beside the leaf keys so a mutation can drop every
- * variant of a resource at once.
- */
+/** Roots sit beside leaf keys so a mutation can drop every variant of a resource at once. */
 export const studioQueryKeys = {
-	// Keyed by pairing: a new connector run must not read a previous run's
-	// cached error or identity.
+	// Keyed by pairing so a new connector run never reads the previous run's cached error or identity.
 	handshake: (clientId: string): string[] => ["handshake", clientId],
 	database: {
 		/** Root for the lane: invalidating this drops schema, rows and counts. */
@@ -145,23 +141,20 @@ export const studioQueryKeys = {
 			"rows",
 			query,
 		],
-		// Keyed by the filters too, not the table alone: a filtered count and
-		// the table's total are different numbers and must not share an entry.
+		// Keyed by filters too, since a filtered count and the table total are different numbers.
 		count: (clientId: string, query: RowsQuery): unknown[] => [
 			"database",
 			clientId,
 			"count",
 			{ schema: query.schema, table: query.table, filters: query.filters },
 		],
-		/** Runs are mutations; this is the root a run invalidates nothing of. */
 		query: (clientId: string): unknown[] => ["database", clientId, "query"],
 	},
 	domain: {
-		/** Root for the lane: invalidating this drops counters and customers. */
+		/** Invalidating this root drops every domain read. */
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
-		// The cursor is part of the key: two pages of the same filter are two
-		// different answers, and stepping back must hit the entry it left.
+		// Lists key on their whole query, cursor included, so stepping back hits the entry it left.
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -174,8 +167,6 @@ export const studioQueryKeys = {
 			"customer",
 			id,
 		],
-		// Every list keys on its whole query object, so a filtered page and an
-		// unfiltered one never share an entry, and each detail owns its id leaf.
 		paymentIntents: (
 			clientId: string,
 			query: PaymentIntentListQueryInput,
@@ -320,11 +311,7 @@ export const studioQueryKeys = {
 	},
 };
 
-/**
- * Neither a dead connector nor a lane error the server named on purpose is a
- * transient failure: both are screens the user has to act on, so retrying
- * them behind the user's back only delays the explanation.
- */
+/** Connector and lane errors need the user to act, so retrying them only delays the explanation. */
 const retryTransportOnly = (failureCount: number, error: Error): boolean =>
 	error instanceof ConnectorError ||
 	error instanceof DatabaseLaneError ||
@@ -338,21 +325,15 @@ export const useHandshake = (
 	useQuery({
 		queryKey: studioQueryKeys.handshake(client.id),
 		queryFn: ({ signal }) => client.handshake(signal),
-		// The handshake is fixed for a connector run; refetching it only tells
-		// us whether the connector is still alive, which the 15s poll covers.
+		// The handshake is fixed per run; the 15s poll only checks that the connector is alive.
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchInterval: 15_000,
-		// A stale token or a dead connector is a UI state, not a transient
-		// error worth retrying behind the user's back.
+		// A stale token or dead connector is a UI state, not worth retrying.
 		retry: (failureCount, error) =>
 			error instanceof ConnectorError ? false : failureCount < 1,
 	});
 
-/**
- * The schema is stable for a connector run in every practical sense — a
- * migration during a session is the exception — so it is cached for a minute
- * and otherwise refreshed on demand from the explorer's refresh action.
- */
+/** Cached for a minute since the schema rarely changes mid-run; the explorer's refresh action reloads it. */
 export const useSchemaSnapshot = (
 	client: DatabaseClient,
 ): UseQueryResult<SchemaSnapshot, Error> =>
@@ -364,11 +345,7 @@ export const useSchemaSnapshot = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * `keepPreviousData` is what makes paging and sorting feel like a table
- * instead of a page load: the previous page stays on screen (dimmed by the
- * grid's `isFetching`) rather than collapsing to a skeleton on every step.
- */
+/** `keepPreviousData` keeps the previous page on screen while paging instead of flashing a skeleton. */
 export const useTableRows = (
 	client: DatabaseClient,
 	query: RowsQuery,
@@ -381,10 +358,7 @@ export const useTableRows = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * An exact count is a full scan on a large table, so it never runs with the
- * page: the footer asks for it only when the user presses the count button.
- */
+/** An exact count is a full scan on a large table, so it runs only when the user asks for it. */
 export const useTableRowCount = (
 	client: DatabaseClient,
 	query: RowsQuery,
@@ -400,15 +374,8 @@ export const useTableRowCount = (
 	});
 
 /**
- * A run is a mutation because it is not idempotent in the way a cache entry
- * needs: the same SQL at two moments is two answers, `now()` moves, and a
- * second press of Run must reach the database rather than replay a cached
- * page. It invalidates nothing — reading cannot have changed a row.
- *
- * `meta.surface` is what keeps the app-wide mutation toast off this one: the
- * console puts a failed run in the results panel, where the reader is
- * already looking, and a toast saying the same thing in the domain lane's
- * words would be a second, wrong surface.
+ * A mutation, not a query, because the same SQL can answer differently on each run.
+ * `meta.surface: "inline"` skips the shared toast, since the console shows the failure in its results panel.
  */
 export const useRunQuery = (
 	client: DatabaseClient,
@@ -419,12 +386,7 @@ export const useRunQuery = (
 		meta: { surface: "inline" },
 	});
 
-/**
- * Cancellation is best-effort and its answer is a fact, not a state: the run
- * itself comes back as `cancelled` (499) through {@link useRunQuery}, which
- * is the error the panel shows. A failure to cancel is silent on purpose —
- * the run is already finishing either way.
- */
+/** Best-effort and silent on failure: the run itself comes back `cancelled` through {@link useRunQuery}. */
 export const useCancelQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<CancelResult, Error, string> =>
@@ -433,12 +395,7 @@ export const useCancelQuery = (
 		meta: { surface: "inline" },
 	});
 
-/**
- * The counters are aggregates over the whole instance: cheap to be a few
- * seconds stale, expensive to recompute on every navigation back to the
- * dashboard. The poll keeps an open dashboard roughly live without making
- * the page feel like it reloads.
- */
+/** Instance-wide aggregates: cheap to serve a few seconds stale, expensive to recompute on every visit. */
 export const useDomainOverview = (
 	client: DomainClient,
 ): UseQueryResult<DomainOverview, Error> =>
@@ -450,11 +407,7 @@ export const useDomainOverview = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * `keepPreviousData` is what keeps cursor paging from flashing: the page the
- * reader is looking at stays put (dimmed by the grid's `isFetching`) while
- * the next cursor resolves, instead of collapsing to a skeleton every step.
- */
+/** `keepPreviousData` stops cursor paging from flashing a skeleton. */
 export const useCustomerList = (
 	client: DomainClient,
 	query: CustomerListQueryInput,
@@ -482,11 +435,8 @@ export const useCustomer = (
 	});
 
 /**
- * Every write drops the whole lane root rather than a leaf key: a customer
- * write moves the overview's counter, list pages and its own detail entry at
- * once. Nothing is written through into the cache, because a write answers a
- * `CustomerSummary` while the detail entry holds a richer `CustomerDetail`.
- * Failures become the shared toast in `app.tsx`'s `MutationCache`.
+ * Writes drop the lane root because one write moves the counters, list pages and detail at once.
+ * Nothing is written into the cache, since a write returns a summary and the detail entry holds more.
  */
 export const useCreateCustomer = (
 	client: DomainClient,
@@ -494,8 +444,7 @@ export const useCreateCustomer = (
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (input: CustomerCreateInput) => client.createCustomer(input),
-		// Returning the promise keeps `isPending` true until the list is fresh,
-		// so the dialog closes onto a page that already has the new row.
+		// Returning the promise keeps `isPending` until the list is fresh, so the dialog closes onto the new row.
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
@@ -518,13 +467,7 @@ export const useUpdateCustomer = (
 	});
 };
 
-/**
- * The deleted customer's own entry is inside the root this invalidates, so
- * the page that is showing it would refetch an id the lane now answers
- * `unknown_customer` for. That is why {@link useCustomer} takes `enabled`:
- * the detail page switches its read off the moment the delete succeeds, and a
- * disabled query is marked stale by an invalidation without being refetched.
- */
+/** The detail page disables {@link useCustomer} on success, so the invalidation marks it stale without refetching a deleted id. */
 export const useDeleteCustomer = (
 	client: DomainClient,
 ): UseMutationResult<CustomerDeleted, Error, string> => {
@@ -653,11 +596,7 @@ export const useDelivery = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * A retried delivery changes the delivery itself, the event's delivery
- * counters and possibly the endpoint's next page — the lane root drop is
- * the established answer to "which of those went stale".
- */
+/** A retry touches the delivery, the event's counters and the endpoint's pages, so it drops the lane root. */
 export const useRetryDelivery = (
 	client: DomainClient,
 ): UseMutationResult<DeliverySummary, Error, string> => {
@@ -671,9 +610,7 @@ export const useRetryDelivery = (
 	});
 };
 
-// Every product write drops the lane root for `useCreateCustomer`'s reasons:
-// an archive also deactivates the product's prices, which show on the prices
-// list and on every price detail, so no narrower key is honest.
+// Product writes drop the lane root: an archive also deactivates its prices, which show on other pages.
 
 export const useProductList = (
 	client: DomainClient,
@@ -769,10 +706,7 @@ export const useDeleteProduct = (
 	});
 };
 
-// Every price write drops the lane root: a price shows inline on its product
-// (as the default) and on the prices list, and a create may also move the
-// product's default. A `partial` create is still a success, so it
-// invalidates too.
+// Price writes drop the lane root: a price shows on its product and the prices list, and a `partial` create still counts.
 
 export const usePriceList = (
 	client: DomainClient,
@@ -810,18 +744,8 @@ export const useMeterList = (
 	});
 
 /**
- * A price create, for Add price, Duplicate and a product create's first
- * price. Opted out of the shared failure toast, because every caller says
- * what became of the price itself:
- * - The price sheet shows the lane's refusal inline. After a refused tier
- *   table the price exists, archived, and the toast would say nothing was
- *   saved. The sheet raises the toast itself for every other failure.
- * - The product create lands on the product's page, which opens with an
- *   alert saying the price did not finish. A toast would say it twice.
- *
- * The lane is read again whether or not the create worked: a failure can
- * still leave an archived price behind, and a product's list row and
- * detail change with its first price.
+ * Opts out of the shared toast because each caller reports what became of the price itself.
+ * Invalidates even on failure, since a refused create can leave an archived price behind.
  */
 export const useCreatePrice = (
 	client: DomainClient,
@@ -865,8 +789,7 @@ export const useArchivePrice = (
 	});
 };
 
-// Every discount write drops the lane root: a discount lists its products,
-// prices and customers, and a delete takes it off every one of their pages.
+// Discount writes drop the lane root: a delete takes it off its products', prices' and customers' pages.
 
 export const useDiscountList = (
 	client: DomainClient,
@@ -936,11 +859,7 @@ export const useDeleteDiscount = (
 	});
 };
 
-// An invoice or subscription write drops the lane root: it moves the list,
-// the customer's related cards and the detail at once, and a subscription
-// cancel can credit an invoice. A write refused because the record moved on
-// under the page (`isStale`) drops it too, so the detail reloads into what
-// the record allows now.
+// Writes drop the lane root, and so does a stale refusal, so the detail reloads into what the record allows now.
 const useDomainWrite = <TData, TVariables>(
 	client: DomainClient,
 	isStale: (error: Error) => boolean,
@@ -1182,7 +1101,7 @@ export const useMeter = (
 		retry: retryTransportOnly,
 	});
 
-/** No customer picked is no read, not a paused one, so the key carries no stand-in query. */
+/** A null query skips the read rather than pausing it, so the key holds no stand-in query. */
 export const useMeterUsage = (
 	client: DomainClient,
 	id: string,
@@ -1210,9 +1129,7 @@ export const useUsageEventList = (
 		retry: retryTransportOnly,
 	});
 
-// No lane code means the meter moved under the page, so these need no stale
-// predicate; the shared mutation toast explains every refusal. Dropping
-// `domain.all` also refetches the events list and any open usage figures.
+// No lane error means a stale meter, so these need no stale predicate; the shared toast explains refusals.
 export const useCreateMeter = (
 	client: DomainClient,
 ): UseMutationResult<MeterSummary, Error, MeterCreateInput> => {
@@ -1254,13 +1171,10 @@ export const useCreateUsageEvent = (
 	});
 };
 
-// The system lane's live tails are streams, not queries: no cache and no
-// invalidation, just a buffer capped in place and a connection state the
-// page's chip renders.
+// Live tails are streams: no cache or invalidation, just a capped buffer and a connection state.
 
 export type StreamState = "connecting" | "open" | "reconnecting";
 
-/** The logs tail keeps half a screen of history; replay tops it up. */
 export const LOG_ROWS_MAX = 500;
 
 /** The events strip is a nudge to refresh, not a feed to read. */
@@ -1277,26 +1191,19 @@ type StreamOpen = (input: {
 	onFrame: (frame: SseFrame) => void;
 }) => StreamHandle;
 
-/**
- * Both tails share one spine: open, hand every frame onward, and when the
- * stream ends while still wanted, reopen it with backoff carrying the last
- * seen frame id so the server resumes instead of replaying. Any frame resets
- * the backoff — a frame is proof the connection is alive.
- */
+/** Reopens with backoff from the last frame id so the server resumes instead of replaying; any frame resets the backoff. */
 const useSystemStream = (
 	enabled: boolean,
 	open: StreamOpen,
 	onFrame: (frame: SseFrame) => void,
 ): { state: StreamState; retry: () => void } => {
 	const [state, setState] = useState<StreamState>("connecting");
-	// Bumping this tears the effect down and reopens immediately — the
-	// manual "Reconnect" that does not wait out the backoff.
+	// Bumping this reopens at once, for a manual Reconnect that skips the backoff.
 	const [nonce, setNonce] = useState(0);
 
 	useEffect(() => {
 		if (!enabled) {
-			// A disabled tail is neither open nor reconnecting; the chip shows
-			// the state it will have the moment it is switched back on.
+			// The chip shows the state the tail will have when switched back on.
 			setState("connecting");
 			return;
 		}
@@ -1325,9 +1232,7 @@ const useSystemStream = (
 				},
 			});
 			void handle.done.then(() => {
-				// `cancelled` covers every deliberate end — unmount, a disabled
-				// toggle, a changed query — so reaching here means the tail died
-				// while still wanted: reconnect.
+				// `cancelled` covers every deliberate end, so reaching here means the tail died while still wanted.
 				if (cancelled) return;
 				setState("reconnecting");
 				timer = window.setTimeout(openNow, nextBackoffMs(attempt));
@@ -1352,16 +1257,8 @@ const useSystemStream = (
 };
 
 /**
- * The logger's tail: replay plus live, filtered server-side. `rows` is the
- * capped buffer and `lastEventId` the resume point a reopen carries (and a
- * clear keeps, so the cleared history is not replayed back over the empty
- * buffer).
- *
- * The buffer belongs to one scope — a connector and a wire query. A changed
- * filter is a new scope and starts empty, reset during render so the previous
- * filter's rows never paint under the new one. Pausing keeps the scope: the
- * resumed stream carries the last id seen, so the server replays only what
- * arrived after it instead of the whole buffer again.
+ * A clear keeps `lastEventId` so a reopen does not replay the cleared rows.
+ * A changed filter resets the buffer during render so old rows never paint under it.
  */
 export const useLogStream = (
 	query: LogStreamQueryInput,
@@ -1392,20 +1289,15 @@ export const useLogStream = (
 		setBuffer({ scope, rows: [], lastEventId: null });
 	}
 
-	// The resume point read when a stream opens. It is a ref, not a
-	// dependency of `open`, so a frame never tears the stream down; it names
-	// its scope so a new filter never resumes from the old filter's id.
+	// A ref so a frame never tears the stream down; it names its scope so a new filter never resumes from the old id.
 	const resume = useRef<{ scope: typeof scope; id: string } | null>(null);
 
-	// Only `log` frames carry a record; `connected` is the sentinel that
-	// opens the stream and never a row.
+	// `connected` is the opening sentinel, never a row.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "log") return;
 			if (typeof frame.data !== "object" || frame.data === null) return;
-			// SAFETY: the guard above proves `data` is a non-null object, and a
-			// JSON object's own properties are string-keyed by construction —
-			// the record shape the logs page indexes into.
+			// SAFETY: the guard proves `data` is a non-null JSON object, whose keys are strings.
 			const record = frame.data as Record<string, unknown>;
 			const id = frame.id;
 			if (id !== null) resume.current = { scope, id };
@@ -1460,10 +1352,7 @@ export const useLogStream = (
 	};
 };
 
-/**
- * The runtime bus's live tail: a nudge that new events exist, capped at a
- * strip's worth. There is no resumption half — the bus keeps no buffer.
- */
+/** The bus keeps no buffer, so this tail cannot resume. */
 export const useEventTail = (
 	query: EventStreamQueryInput,
 	enabled: boolean,
@@ -1482,12 +1371,10 @@ export const useEventTail = (
 		scope: typeof scope;
 		events: RuntimeEventFrame[];
 	}>(() => ({ scope, events: [] }));
-	// Reset during render so a changed filter cannot paint the previous tail,
-	// even before effect cleanup runs. Pausing retains this scope's history.
+	// Reset during render so a changed filter never paints the previous tail; pausing keeps this scope.
 	if (buffer.scope !== scope) setBuffer({ scope, events: [] });
 
-	// A runtime frame that does not fit the structural schema has nothing a
-	// strip can show: it is dropped rather than rendered half-shaped.
+	// A frame that does not fit the schema is dropped rather than rendered half-shaped.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "event") return;

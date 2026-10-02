@@ -28,37 +28,13 @@ import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
-/**
- * Typed reads for the database lane.
- *
- * This mirrors `createConnectorClient`'s discipline — every response is
- * parsed here so no caller ever handles a raw payload, and transport-level
- * failures keep surfacing as `ConnectorError` so the shell's recovery screens
- * still apply. What it adds is the lane's own error envelope: a non-2xx
- * `{ code, message }` body becomes a `DatabaseLaneError`, which the explorer
- * branches on to explain *why* a read is impossible (an adapter factory left
- * no driver behind, say) instead of showing a driver message.
- *
- * It takes the connector client rather than extending it: `ConnectorClient`
- * is the handshake's shape, and the lane needs the pairing token that the
- * client deliberately does not expose.
- */
+/** The lane's `{ code, message }` error body, so the explorer can explain why a read failed instead of showing a driver message. */
 export class DatabaseLaneError extends Error {
 	readonly code: DatabaseErrorCode;
 	readonly status: number;
-	/**
-	 * The preview a `confirmation_required` reply carried, when it did. The
-	 * confirm sheet opens on this rather than on the error panel; every
-	 * other code, and a confirmation with no preview to show, leaves it
-	 * `undefined`.
-	 */
+	/** Set only when a `confirmation_required` reply carried a preview; the confirm sheet opens on it. */
 	readonly preview: WritePreview | undefined;
-	/**
-	 * The statements that had already answered when a run died
-	 * mid-document — reads and writes, in document order, exactly as they
-	 * would have sat in a whole run's result. Only a console run's death
-	 * carries them; a refusal that executed nothing leaves `undefined`.
-	 */
+	/** Statements that answered before a console run died mid-document; `undefined` when nothing ran. */
 	readonly statements: StatementResult[] | undefined;
 
 	constructor(
@@ -84,20 +60,12 @@ export type DatabaseClient = {
 	fetchRows(query: RowsQuery, signal?: AbortSignal): Promise<RowsPage>;
 	/** Exact count for the query's table and filters; paging is irrelevant. */
 	fetchRowCount(query: RowsQuery, signal?: AbortSignal): Promise<RowCount>;
-	/**
-	 * Reads run inside the lane's read-only transaction; a write runs only
-	 * behind the `confirmationToken` a `confirmation_required` reply issued
-	 * for the same document, which `runQuery` passes through untouched.
-	 */
+	/** A write runs only with the `confirmationToken` a `confirmation_required` reply issued for the same document. */
 	runQuery(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;
-	/** Asks the connector to cancel the run it is holding under this id. */
 	cancelQuery(runId: string, signal?: AbortSignal): Promise<CancelResult>;
 };
 
-/**
- * The count route reads only the table and the filters, so the paging and
- * ordering parts of the query are dropped rather than sent and ignored.
- */
+/** The count route reads only the table and filters, so paging and ordering are not sent. */
 const encodeCountQuery = (query: RowsQuery): string => {
 	const params = new URLSearchParams();
 	params.set("table", query.table);
@@ -111,11 +79,7 @@ const encodeCountQuery = (query: RowsQuery): string => {
 	return params.toString();
 };
 
-/**
- * A 403 is the origin gate unless it carries the lane's own envelope: the
- * console's `write_statement` is a 403 too, and the two need different
- * recovery screens.
- */
+/** The console's `write_statement` is also a 403, so only a 403 without the lane envelope is the origin gate. */
 const isLaneError = async (response: Response): Promise<boolean> => {
 	try {
 		return databaseErrorSchema.safeParse(await response.json()).success;
@@ -284,9 +248,7 @@ export const createDatabaseClient = (
 				signal,
 			),
 		runQuery: (input, signal) => {
-			// The contract validates before the wire, so an over-long or
-			// empty draft is refused here in the lane's own vocabulary
-			// rather than after a pointless round trip.
+			// Validated before sending so an over-long or empty draft fails without a round trip.
 			const parsed = queryRequestSchema.safeParse(input);
 			if (!parsed.success) {
 				return Promise.reject(

@@ -1,55 +1,22 @@
-/**
- * Raw-read access to whatever driver the app handed `createSenly`.
- *
- * A booted instance exposes no raw-SQL path: the adapter is model-typed and
- * the payment context keeps no driver handle. The one thing that survives
- * verbatim is `senly.options.database`, so the lane detects that object with
- * the same predicates the SDK's own adapter router uses
- * (packages/senly/src/db/adapters/get-adapter.ts).
- *
- * Every read runs inside `begin read only` with a `statement_timeout`, on one
- * connection: `query` gives one statement its own transaction, and `session`
- * pins the connection so the SQL console can run several inside one. That makes
- * both paths structurally incapable of writing — no flag to forget, no
- * allowlist to keep in sync — and bounds a careless filter to the lane's
- * budget.
- *
- * The kysely shapes are driven structurally (compiled raw queries, the
- * dialect's own driver) rather than through an imported `Kysely`: studio must
- * read the app's driver without pinning the app's kysely release.
- */
+// The adapter keeps no raw-SQL path, so the lane reads `senly.options.database` with the SDK adapter router's own checks.
+// Every read runs inside `begin read only` with a `statement_timeout`, so neither path can write.
+// Kysely is driven structurally so Studio does not pin the app's kysely release.
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 
 export type SqlExecutor = {
 	dialect: "postgres";
 	/** One statement, in its own read-only transaction. */
 	query<T>(text: string, params: readonly unknown[]): Promise<{ rows: T[] }>;
-	/**
-	 * Pin one connection for the whole callback and open NO transaction: the
-	 * caller owns it. This is what the SQL console runs on — several statements
-	 * inside one `begin read only`, a backend pid to cancel, and a cursor that
-	 * still exists on the next statement. Driver failures that escape the
-	 * callback are translated the same way `query`'s are.
-	 */
+	/** Pins one connection for the callback without opening a transaction; the caller owns it. */
 	session<T>(run: (statement: SqlStatement) => Promise<T>): Promise<T>;
 	close?(): Promise<void>;
 };
 
-/**
- * What a statement on a pinned connection answers, positionally: a row is an
- * array aligned with `fields`, never an object keyed by name, so two output
- * columns that share a name keep both values.
- */
+/** Rows are positional arrays aligned with `fields`, so two output columns that share a name keep both values. */
 export type SqlStatementResult = {
-	/** One array per row, in `fields` order. */
 	rows: unknown[][];
-	/** Every output column in order, duplicate names included. */
 	fields: readonly { name: string }[];
-	/**
-	 * The command tag's affected-row count for a DML statement, or null when
-	 * the driver reports none. Deliberately not `rows.length`: RETURNING
-	 * pages can differ from the tag, and a console write reports the tag.
-	 */
+	/** The command tag's count, or null; not `rows.length`, since RETURNING rows can differ from the tag. */
 	affectedCount?: number | null;
 };
 
@@ -58,7 +25,7 @@ export type SqlStatement = (
 	params: readonly unknown[],
 ) => Promise<SqlStatementResult>;
 
-/** Per-statement budget. Long enough for a cold count, short enough to fail. */
+/** Long enough for a cold count, short enough that a runaway explorer read fails fast instead of holding the app's connection. */
 export const STATEMENT_TIMEOUT_MS = 5000;
 
 type QueryRows = {
@@ -70,52 +37,31 @@ type QueryRows = {
 };
 
 /**
- * Whether this statement is the first of its own transaction, i.e. whether the
- * connection arrived without one already open: node-postgres does not reset a
- * connection on release, so an app can leak its transaction to the next
- * borrower.
- *
- * `transaction_timestamp()` equals `statement_timestamp()` exactly when this
- * statement opened its own transaction. Checking `transaction_read_only` after
- * `begin read only` would not catch it (postgres applies the options to the
- * open transaction), nor would an assigned xid (a read-only transaction has
- * none).
- *
- * Read before `begin`, so a connection that fails it is never written to.
+ * True when the statement opened its own transaction. node-postgres does not reset a released connection,
+ * so an app can leak an open transaction; read this before `begin read only`, which would hide it.
  */
 export const OWN_TRANSACTION_COLUMN =
 	"(transaction_timestamp() = statement_timestamp()) as own";
 
-/**
- * Whether a row of a statement carrying {@link OWN_TRANSACTION_COLUMN} proves
- * this session is the lane's own. An unreadable answer counts as inherited:
- * the boundary is what is being established, and one that cannot be read is
- * not one.
- */
+/** Proves the session is the lane's own; an unreadable answer counts as inherited. */
 export const isOwnSession = (row: unknown): boolean => {
 	if (!(row instanceof Object) || !("own" in row)) return false;
 	return row.own === true;
 };
 
-/** What every path refuses with when the connection is not the lane's to use. */
 export const inheritedTransaction = (): StudioDatabaseError =>
 	new StudioDatabaseError(
 		"query_failed",
 		"this connection arrived inside a transaction the lane did not open: running here would put the read inside the app's transaction, and ending it would commit or discard work that is not the lane's. Nothing was sent.",
 	);
 
-/**
- * Runs one statement on an already-acquired connection. `"array"` asks for
- * positional rows, which only `pg` can build; the default is rows keyed by
- * output column name, as every driver answers.
- */
+/** `"array"` asks for positional rows, which only `pg` can build; otherwise rows are keyed by column name. */
 type RunStatement = (
 	text: string,
 	params: readonly unknown[],
 	rowMode?: "array",
 ) => Promise<QueryRows>;
 
-/** Acquires one connection, runs the callback, always releases. */
 type WithConnection = <T>(
 	run: (statement: RunStatement) => Promise<T>,
 ) => Promise<T>;
@@ -133,11 +79,7 @@ type PgClientLike = {
 };
 type PgPoolLike = { connect(): Promise<PgClientLike> };
 
-/**
- * Shape-compatible with kysely's `CompiledQuery`. Drivers read `sql` and
- * `parameters`; the raw node and query id ride along so an executor that
- * inspects them behaves exactly as it would for `CompiledQuery.raw`.
- */
+/** Matches kysely's `CompiledQuery`, raw node included, so an executor that inspects it behaves as with `CompiledQuery.raw`. */
 type CompiledQueryLike = {
 	sql: string;
 	parameters: readonly unknown[];
@@ -178,15 +120,10 @@ const compileRaw = (
 	queryId: { queryId: "senly-studio" },
 });
 
-/**
- * A driver handle mid-detection: every member reads as `unknown`, so a probe
- * has to prove a shape before anything is called.
- */
 type DriverCandidate = Record<string, unknown>;
 
 const asCandidate = (value: unknown): DriverCandidate | null =>
-	// SAFETY: a non-null object viewed through a string index; every member
-	// still reads as `unknown` and is checked before it is used.
+	// SAFETY: every member still reads as `unknown` and is checked before use.
 	value instanceof Object ? (value as DriverCandidate) : null;
 
 const isPgPool = (database: DriverCandidate): database is PgPoolLike =>
@@ -211,35 +148,25 @@ const isDialectHolder = (
 const isDialect = (database: DriverCandidate): database is DialectLike =>
 	typeof database.createDriver === "function";
 
-/**
- * Wrap a connection provider so each statement is its own read-only,
- * time-boxed transaction, with driver failures translated to lane errors.
- */
 const readOnly = (
 	withConnection: WithConnection,
 	timeoutMs: number,
 ): SqlExecutor["query"] => {
-	// `set local` takes a literal, not a bind parameter, so the budget is
-	// forced to an integer before it reaches the statement text.
+	// `set local` takes a literal, not a bind parameter, so the budget is forced to an integer.
 	const budget = Math.max(1, Math.floor(timeoutMs));
 	return async <T>(text: string, params: readonly unknown[]) => {
 		try {
 			return await withConnection(async (statement) => {
-				// Before `begin`, because this path ends in `commit`: on a
-				// connection with a leaked transaction, the commit would commit
-				// the app's uncommitted work.
+				// Probe before `begin`: on a leaked transaction, this path's `commit` would commit the app's work.
 				const probe = await statement(`select ${OWN_TRANSACTION_COLUMN}`, []);
 				if (!isOwnSession(probe.rows?.[0])) throw inheritedTransaction();
 				await statement("begin read only", []);
 				try {
-					// `set local` reverts with the transaction, so the budget
-					// never leaks onto a pooled connection the app reuses.
+					// `set local` reverts with the transaction, so the budget never leaks onto a pooled connection.
 					await statement(`set local statement_timeout = ${budget}`, []);
 					const result = await statement(text, params);
 					await statement("commit", []);
-					// SAFETY: `query<T>` is a caller-declared row shape; the
-					// driver returns whatever the statement selected, exactly as
-					// `pool.query<T>` does.
+					// SAFETY: `T` is the caller's declared row shape, as with `pool.query<T>`.
 					return { rows: (result.rows ?? []) as T[] };
 				} catch (error) {
 					await statement("rollback", []).catch(() => undefined);
@@ -252,13 +179,7 @@ const readOnly = (
 	};
 };
 
-/**
- * Rows as arrays, however the driver built them. `pg` in array mode already
- * answers that way, with `fields` naming every column. Kysely's connection
- * cannot ask for that mode: it answers rows keyed by name and no `fields`, so
- * the first row's keys are the columns — and two output columns sharing a
- * name have already become one key by the time they arrive here.
- */
+/** Kysely cannot request array mode, so its rows arrive keyed by name with duplicate column names already merged. */
 const positional = (
 	result: QueryRows,
 ): Pick<SqlStatementResult, "rows" | "fields"> => {
@@ -267,8 +188,7 @@ const positional = (
 		// SAFETY: array mode builds every row of a result as an array.
 		return { rows: rows as unknown[][], fields: result.fields ?? [] };
 	}
-	// SAFETY: a driver row outside array mode is an object keyed by output
-	// column name — the same view `readRows` takes with `query<Record<…>>`.
+	// SAFETY: outside array mode, a driver row is an object keyed by output column name.
 	const keyed = rows as Record<string, unknown>[];
 	const names = Object.keys(keyed[0] ?? {});
 	return {
@@ -284,11 +204,6 @@ const asStatement =
 		return { ...positional(result), affectedCount: result.rowCount ?? null };
 	};
 
-/**
- * Both capabilities over one connection provider. `query` keeps its
- * one-statement-one-transaction contract; `session` hands the pinned connection
- * to the caller and translates whatever escapes.
- */
 const executorOver = (
 	withConnection: WithConnection,
 	timeoutMs: number,
@@ -301,10 +216,8 @@ const executorOver = (
 				try {
 					return await run(asStatement(statement));
 				} catch (error) {
-					// A failed callback may leave its transaction open or aborted on
-					// a connection the app's pool reuses, so the session ends it. The
-					// happy path sends nothing, keeping the app's log free of "there
-					// is no transaction in progress".
+					// A failed callback can leave a transaction open on a pooled connection. Rolling back only on
+					// failure keeps "there is no transaction in progress" out of the app's log.
 					await statement("rollback", []).catch(() => undefined);
 					throw error;
 				}
@@ -334,8 +247,7 @@ const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 const kyselyExecutor = (kysely: KyselyLike, timeoutMs: number): SqlExecutor =>
 	executorOver(
 		(run) =>
-			// `connection()` pins one connection for the callback: without it the
-			// transaction and the statement could land on different sessions.
+			// `connection()` pins one connection, so the transaction and the statement share a session.
 			kysely
 				.connection()
 				.execute((connected) =>
@@ -367,8 +279,7 @@ const dialectExecutor = (
 				await driver.releaseConnection(connection);
 			}
 		}, timeoutMs),
-		// A dialect built over a pool the app also uses shares that pool, and
-		// kysely's driver ends it on destroy.
+		// Kysely's driver ends its pool on destroy, and that pool may be shared with the app.
 		close: async () => {
 			if (started !== null) await driver.destroy?.();
 		},
@@ -385,11 +296,7 @@ const describe = (database: unknown): string => {
 		: `a ${name} instance`;
 };
 
-/**
- * Resolve a read-only SQL executor from `senly.options.database`, or explain
- * why the explorer cannot read this instance. `timeoutMs` is the per-statement
- * budget every read runs under.
- */
+/** Throws a `StudioDatabaseError` explaining why when `database` holds no readable Postgres driver. */
 export const resolveSqlExecutor = (
 	database: unknown,
 	timeoutMs: number = STATEMENT_TIMEOUT_MS,
@@ -403,8 +310,7 @@ export const resolveSqlExecutor = (
 
 	const candidate = asCandidate(database);
 	if (candidate !== null) {
-		// Same order as the SDK's adapter router: kysely shapes first, then the
-		// native pools, so studio reads through whatever it actually booted on.
+		// Same order as the SDK's adapter router, so Studio reads through whatever the app booted on.
 		if (isKyselyHolder(candidate))
 			return kyselyExecutor(candidate.db, timeoutMs);
 		if (isDialectHolder(candidate)) {

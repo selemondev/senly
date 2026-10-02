@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-/**
- * Deep links live in the hash rather than the path, for two reasons: the hash
- * is where pairing already arrives, so one link can carry both
- * (`#token=…&port=…&op=CreateCustomer`), and a hash link cold-loads correctly
- * from any static host without a history-fallback rule.
- *
- * The hash is parsed as `URLSearchParams`, which is what pairing uses, so the
- * two concerns share one format instead of fighting over the fragment.
- */
+// Routes live in the hash so one link carries pairing and the operation, and cold-loads on any static host.
 
 const OPERATION_PARAM = "op";
 const VERSION_PARAM = "version";
@@ -38,10 +30,6 @@ export const routeHref = (route: ReferenceRoute): string => {
 	return encoded === "" ? "#" : `#${encoded}`;
 };
 
-/**
- * Reads the route from the live hash and keeps it in sync with back/forward
- * navigation, so an operation link is a real history entry.
- */
 export const useRoute = () => {
 	const [route, setRoute] = useState<ReferenceRoute>(() =>
 		readRoute(window.location.hash),
@@ -52,9 +40,7 @@ export const useRoute = () => {
 			setRoute(readRoute(window.location.hash));
 		};
 		window.addEventListener("hashchange", onHashChange);
-		// Pairing capture rewrites the hash before React mounts, and a
-		// `replaceState` fires no `hashchange`; re-read once on mount so the
-		// deep link that survived the strip is not lost.
+		// Pairing capture rewrites the hash with `replaceState`, which fires no `hashchange`, so read once on mount.
 		onHashChange();
 		return () => {
 			window.removeEventListener("hashchange", onHashChange);

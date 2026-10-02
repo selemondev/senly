@@ -16,18 +16,12 @@ const SORT_ICON = 16;
 const PRIMARY_KEY_BADGE = 34;
 const FOREIGN_KEY_BADGE = 30;
 
-/**
- * Sample-sized columns stop here, so one long text or json value never costs
- * the reader the columns after it: at 1440 with the table list open, seven
- * customers columns fit. The full value is a hover or a drag away.
- */
+/** Caps sample-sized columns so one long value never pushes later columns off screen. */
 const TEXT_MAX = 136;
 
-/** The column width a cell of this many characters needs. */
 const cellTextWidth = (characters: number): number =>
 	Math.ceil(characters * CELL_CHAR) + CELL_PADDING;
 
-/** Types whose rendered shape is fixed; json shows a one-line preview. */
 const TYPE_WIDTHS: Record<string, number> = {
 	// `4001…4267`
 	uuid: cellTextWidth(9),
@@ -57,7 +51,6 @@ const isArrayType = (dataType: string): boolean => {
 	return trimmed.startsWith("_") || trimmed.endsWith("[]");
 };
 
-/** What the header needs for its name, key badges and sort icon, type aside. */
 const headerWidth = (column: HeaderColumn): number =>
 	Math.ceil(column.header.length * HEADER_CHAR) +
 	CELL_PADDING +
@@ -68,20 +61,11 @@ const headerWidth = (column: HeaderColumn): number =>
 		? 0
 		: FOREIGN_KEY_BADGE + HEADER_GAP);
 
-/**
- * Whether a column this wide has room for its type label. A label squeezed
- * below two characters reads as a stray glyph, so it is left out and the
- * header's title carries the type instead.
- */
+/** A type label squeezed below two characters reads as a stray glyph, so it is hidden and the title carries the type. */
 export const headerTypeFits = (column: HeaderColumn, width: number): boolean =>
 	width >= headerWidth(column) + TYPE_MIN;
 
-/**
- * A column's first width, from what it holds instead of one constant: the
- * name always fits; fixed-shape types take their shape's width; anything else
- * takes its 90th-percentile sample up to {@link TEXT_MAX}, so one long value
- * does not widen it.
- */
+/** Uses the 90th-percentile sample, capped at {@link TEXT_MAX}, so one long value does not widen the column. */
 export const initialColumnWidth = (
 	column: HeaderColumn & { dataType: string | null },
 	samples: readonly string[],

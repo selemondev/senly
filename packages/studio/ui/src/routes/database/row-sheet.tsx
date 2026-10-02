@@ -13,11 +13,7 @@ export type RowField = {
 	value: CellValue;
 };
 
-/**
- * The grid truncates; this is where a row is actually readable. It renders
- * the same `CellValueView` the cells use, so a JSON column looks the same in
- * both places — only unclipped.
- */
+/** The full row the grid truncates, rendered with the cells' own `CellValueView`. */
 export const RowSheet = ({
 	open,
 	onOpenChange,

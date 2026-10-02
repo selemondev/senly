@@ -1,11 +1,3 @@
-/**
- * The meter and usage event writes.
- *
- * The pure half pins the lane's own edges: the exact body, path and query
- * each write sends, and what each refuses before any callable or read. The
- * Docker half runs the app's real `$api` against PostgreSQL and Redis and
- * checks the rows each write leaves behind.
- */
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -115,11 +107,7 @@ type Step =
 	| "meterEvents.create"
 	| "customer";
 
-/**
- * A callable tree whose meter callables record each call in order and answer
- * from `answers`, and a customer reader that records its reads in the same
- * log. A step with no answer fails the case.
- */
+/** Calls and customer reads share one ordered log; a step with no answer fails the case. */
 const meterApi = (
 	answers: Partial<Record<Exclude<Step, "customer">, DomainWriteCallable>>,
 	customer: UsageCustomer | null = ADA,
@@ -368,8 +356,7 @@ describe("meter and usage event writes", () => {
 
 	it("refuses a bad body and a malformed id before any callable or read", async () => {
 		const { api, customerOf, calls } = meterApi({});
-		// Thunks, so each call starts only when its case is awaited and no
-		// rejection sits unhandled while an earlier case runs.
+		// Thunks, so no rejection sits unhandled while an earlier case runs.
 		const refused: Array<[string, () => Promise<unknown>, string]> = [
 			[
 				"COUNT with a property",
@@ -431,10 +418,7 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted as a user's would be: the statuses
-		 * and refusals asserted below are the SDK's, not the lane's.
-		 */
+		/** Booted like a user's app, since the statuses and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -476,16 +460,13 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches the members it needs
-			// structurally, as the lane and the connector do.
+			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-usage-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-usage-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
+				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

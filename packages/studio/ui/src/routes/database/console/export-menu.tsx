@@ -1,6 +1,4 @@
 /**
- * ⌘E, and the only part of exporting that needs a document.
- *
  * The anchor-click download is lifted from data-peek's `downloadFile` —
  * `apps/desktop/src/renderer/src/lib/export.ts`, MIT,
  * Copyright (c) 2024 Rohith Gilla.
@@ -64,11 +62,7 @@ export const ConsoleExportMenu = ({
 	disabled,
 }: {
 	source: ExportSource;
-	/**
-	 * The statement `source` was taken from. The menu's copy has to agree
-	 * with the bar's about what came back and what stopped it, so it reads
-	 * the answer rather than a boolean about it.
-	 */
+	/** The statement `source` came from, so the menu's wording matches the results bar. */
 	statement: StatementResult;
 	disabled: boolean;
 }): ReactElement => {
@@ -97,10 +91,7 @@ export const ConsoleExportMenu = ({
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
-				{/* The file is capped exactly as the grid is, and the label says
-				    so in the units and the cause the bar above it used: a
-				    500-row export of a larger result is not the result, and
-				    neither is what a spent byte budget let through. */}
+				{/* The export is capped exactly as the grid is, so the label says so in the bar's terms. */}
 				<DropdownMenuLabel>
 					{exportScopeLabel(statement, source.rows.length)}
 				</DropdownMenuLabel>
@@ -130,8 +121,7 @@ export const ConsoleExportMenu = ({
 					</DropdownMenuItem>
 				))}
 				<DropdownMenuSeparator />
-				{/* Shown disabled rather than hidden: a missing format reads as
-				    an oversight, and this one is a decision. */}
+				{/* Disabled, not hidden: a missing format reads as an oversight, and this one is a decision. */}
 				<DropdownMenuItem
 					disabled
 					className="db-export__reason"
