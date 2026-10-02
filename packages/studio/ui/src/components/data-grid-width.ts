@@ -23,21 +23,21 @@ const FOREIGN_KEY_BADGE = 30;
  */
 const TEXT_MAX = 136;
 
-/** The width a fixed rendered text needs, in cell characters. */
-const shapeWidth = (characters: number): number =>
+/** The column width a cell of this many characters needs. */
+const cellTextWidth = (characters: number): number =>
 	Math.ceil(characters * CELL_CHAR) + CELL_PADDING;
 
 /** Types whose rendered shape is fixed; json shows a one-line preview. */
 const TYPE_WIDTHS: Record<string, number> = {
 	// `4001…4267`
-	uuid: shapeWidth(9),
+	uuid: cellTextWidth(9),
 	bool: 72,
 	boolean: 72,
 	json: 104,
 	jsonb: 104,
 };
 /** `2025-12-25 09:00:00Z`, the only form `formatTimestamp` returns. */
-const TIMESTAMP_WIDTH = shapeWidth(20);
+const TIMESTAMP_WIDTH = cellTextWidth(20);
 
 /** Room for a type label that shows at least two characters and an ellipsis. */
 const TYPE_MIN = HEADER_GAP + Math.ceil(3 * TYPE_CHAR);
@@ -54,7 +54,7 @@ const clamp = (width: number): number =>
 /** `uuid[]` or postgres's `_uuid`: rendered as a JSON array, not its element's shape. */
 const isArrayType = (dataType: string): boolean => {
 	const trimmed = dataType.trim();
-	return trimmed.startsWith("_") || /\[\]$/.test(trimmed);
+	return trimmed.startsWith("_") || trimmed.endsWith("[]");
 };
 
 /** What the header needs for its name, key badges and sort icon, type aside. */
@@ -98,5 +98,5 @@ export const initialColumnWidth = (
 		lengths.length === 0
 			? 0
 			: (lengths[Math.ceil(lengths.length * 0.9) - 1] ?? 0);
-	return clamp(Math.max(name, Math.min(TEXT_MAX, shapeWidth(p90))));
+	return clamp(Math.max(name, Math.min(TEXT_MAX, cellTextWidth(p90))));
 };

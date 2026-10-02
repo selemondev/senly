@@ -670,7 +670,10 @@ export const InvoiceDetailPage = (): ReactElement => {
 				</div>
 				<div className="domain-detail__meta">
 					<span translate="no">{invoice.number}</span>
-					<InvoiceStatusBadge status={invoice.status} dueDate={invoice.dueDate} />
+					<InvoiceStatusBadge
+						status={invoice.status}
+						dueDate={invoice.dueDate}
+					/>
 					<InvoiceDueStamp invoice={invoice} />
 					<IdChip id={invoice.id} label="Copy invoice id" />
 				</div>

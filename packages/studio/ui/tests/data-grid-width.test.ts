@@ -8,9 +8,7 @@ import {
 
 describe("initialColumnWidth", () => {
 	it("gives fixed-shape types their own width, but never less than the name needs", () => {
-		expect(initialColumnWidth({ header: "id", dataType: "uuid" }, [])).toBe(
-			96,
-		);
+		expect(initialColumnWidth({ header: "id", dataType: "uuid" }, [])).toBe(96);
 		expect(
 			initialColumnWidth({ header: "payment_method_id", dataType: "uuid" }, []),
 		).toBe(169);

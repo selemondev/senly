@@ -13,12 +13,18 @@ import type { ReactElement } from "react";
 
 import type { MeterSummary } from "../../../../src/lanes/domain/contract";
 import type { DomainColumn } from "../../components/domain-columns";
-import { DomainEmpty, DomainListTable } from "../../components/domain-list-table";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { ALL_STATUSES_LABEL, STATUS_FILTER_LABEL } from "../../lib/domain-labels";
+import {
+	ALL_STATUSES_LABEL,
+	STATUS_FILTER_LABEL,
+} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useMeterList } from "../../lib/queries";

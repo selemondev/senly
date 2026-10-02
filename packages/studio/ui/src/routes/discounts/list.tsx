@@ -41,11 +41,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import {
-	DiscountStateBadge,
-	discountExpiry,
-	redemptionsLabel,
-} from "./detail";
+import { DiscountStateBadge, discountExpiry, redemptionsLabel } from "./detail";
 import { discountQueryFromSearch } from "./search";
 import type { DiscountActiveFilter, DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
