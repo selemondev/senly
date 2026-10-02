@@ -1,27 +1,4 @@
-/**
- * Adversarial tenant-scoped payment fixture for offline and live conformance.
- *
- * The schema under attack:
- *
- *  - a `payment_intents` parent keyed on a UUID with a **merchant-scoped
- *    unique key** `(merchant_id, id)`;
- *  - a `payment_attempts` child whose composite foreign key is
- *    `(merchant_id, payment_intent_id) → payment_intents (merchant_id, id)` —
- *    the tenant column rides inside the key, so a wrong-merchant reference is
- *    a *missing parent*, not a bookkeeping nicety;
- *  - attempt numbers positive, requested amounts positive;
- *  - **active** attempt numbers unique per payment (partial unique on
- *    `deleted = false`); deleted attempts may reuse a number;
- *  - **active** provider references unique per provider, with NULL accepted
- *    (the partial-unique predicate is `deleted = false AND provider_reference
- *    IS NOT NULL` — NULL never participates);
- *  - a successful attempt must carry a provider reference (`check`).
- *
- * Every one of those rules is asserted twice: offline (IR + both DDLs in
- * `tenant-payments.test.ts`) and live against real servers
- * (`tenant-payments.integration.test.ts`), where the SAME data-driven cases
- * run on both and must agree.
- */
+// The tenant column rides inside the composite FK, so a wrong-merchant reference is a missing parent.
 import { column } from "@/builder/column";
 import { check, foreignKey, positive, unique } from "@/builder/constraints";
 import { and, ne, or } from "@/builder/expressions";
@@ -86,11 +63,7 @@ export const buildTenantPayments = (): SchemaIR => {
 	});
 };
 
-/**
- * The data-driven semantics. One list, run against BOTH servers; a case is
- * only "covered" when the two targets agree with each other and with
- * `expected`.
- */
+/** A case counts as covered only when both servers agree with each other and with `expected`. */
 export const TENANT_PAYMENT_CASES: readonly SemanticCase[] = [
 	{
 		name: "correct merchant and intent",
