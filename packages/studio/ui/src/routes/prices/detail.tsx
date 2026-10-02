@@ -86,18 +86,13 @@ const packageRule = (price: PriceFull): string | null => {
 		: `${size}, ${rounding.toLocaleLowerCase()}`;
 };
 
-/** A tier as its row bills: the units it covers, and the currency to price them in. */
 type TierRow = PriceTier & {
 	id: string;
 	units: string;
 	currency: string;
 };
 
-/**
- * The tier table as it bills: each row's first unit is one past the bound
- * above it, and the unbounded row — last, whatever order the read returned —
- * runs to "and above".
- */
+/** Each row starts one past the bound above it; the unbounded row goes last, whatever the read order. */
 const tierRows = (
 	tiers: ReadonlyArray<PriceTier>,
 	currency: string,
@@ -322,8 +317,7 @@ export const PriceDetailPage = (): ReactElement => {
 								icon: (
 									<Copy size={13} aria-hidden="true" data-icon="inline-start" />
 								),
-								// A price belongs to a product; once that product is deleted
-								// there is nowhere to put the copy.
+								// A copy needs a product to belong to.
 								disabledReason:
 									readOnly ??
 									(product === null ? "its product was deleted" : null),
@@ -455,8 +449,7 @@ export const PriceDetailPage = (): ReactElement => {
 				onOpenChange={setDuplicating}
 				onCreated={(result, makeDefault) => {
 					if ("price" in result) {
-						// The copy is the price the reader means to keep, so its page
-						// is where they land; this one is a Back away for its archive.
+						// The copy is the price the reader keeps, so land on its page.
 						void navigate({
 							to: "/prices/$id",
 							params: { id: result.price.id },

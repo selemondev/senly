@@ -1,13 +1,3 @@
-/**
- * The subscription status actions.
- *
- * The pure half pins the lane's own edges: the exact body each action sends
- * (never `resumes_at`, never `ALWAYS_INVOICE`, no credit on a period-end
- * cancel), what it refuses before any callable, how the cancel answer's
- * credit is read, and which lane code each SDK refusal becomes. The Docker
- * half runs the app's real `$api` against PostgreSQL and Redis and checks
- * the row each action leaves behind.
- */
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";

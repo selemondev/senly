@@ -1,7 +1,3 @@
-/**
- * The subscription lane's own decisions, pure: which item names the plan,
- * the seconds-to-ISO edge, and which lane code each SDK refusal becomes.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {

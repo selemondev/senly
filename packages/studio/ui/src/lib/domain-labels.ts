@@ -60,7 +60,7 @@ export const DELIVERY_TRIGGER_LABELS: Record<DeliveryTrigger, string> = {
 export const STATUS_FILTER_LABEL = "Filter by status";
 export const ALL_STATUSES_LABEL = "All statuses";
 
-/** `ledger_account` (`packages/senly/src/generated/drizzle/pg/enums.ts:178-185`). */
+/** The `ledger_account` enum's values. */
 export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 	MPESA_CLEARING: "M-Pesa clearing",
 	CUSTOMER_RECEIVABLE: "Customer receivable",
@@ -80,7 +80,7 @@ export const LEDGER_SOURCE_LABELS: Record<string, string> = {
 export const ledgerSourceLabel = (source: string): string =>
 	LEDGER_SOURCE_LABELS[source.toLowerCase()] ?? sentenceCase(source);
 
-/** `refund_reason` (`enums.ts:163-168`). */
+/** The `refund_reason` enum's values. */
 export const REFUND_REASON_LABELS: Record<string, string> = {
 	REQUESTED_BY_CUSTOMER: "Requested by customer",
 	DUPLICATE: "Duplicate",

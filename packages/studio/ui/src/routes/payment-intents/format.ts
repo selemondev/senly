@@ -13,10 +13,7 @@ export const PAYMENT_INTENT_STATUS_LABELS: Record<PaymentIntentStatus, string> =
 		CANCELED: "Canceled",
 	};
 
-/**
- * For wire shapes that type the status as a plain string (customer detail).
- * A status this Studio does not know yet shows as sent rather than vanishing.
- */
+/** For plain-string statuses; an unknown status shows as sent rather than vanishing. */
 export const paymentIntentStatusLabel = (status: string): string => {
 	const known = paymentIntentStatusSchema.safeParse(status);
 	return known.success ? PAYMENT_INTENT_STATUS_LABELS[known.data] : status;
@@ -25,13 +22,8 @@ export const paymentIntentStatusLabel = (status: string): string => {
 /** Text with at least one visible character; a blank value reads as absent. */
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
-/**
- * The M-Pesa facts in an intent's `providerMetadata`. A parsed callback
- * carries the worker's snake_case keys; an intent the STK status query
- * recovered keeps only Daraja's own `MerchantRequestID`, `CheckoutRequestID`
- * and `ResultDesc`, so each falls back to that casing. Each field heals to
- * null on its own, so one odd value never hides the rest.
- */
+// Callbacks use snake_case keys; an intent recovered by the STK status query has only Daraja's PascalCase ones.
+// Each field falls back to null on its own, so one odd value never hides the rest.
 const mpesaMetadataSchema = z
 	.object({
 		provider_receipt_number: visibleText,

@@ -86,12 +86,7 @@ const CREATE_ORDER: readonly string[] = ["customer", "daysUntilDue"];
 const EDIT_ORDER: readonly string[] = ["daysUntilDue"];
 const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
 
-/**
- * Puts focus on the first box an invalid submit flagged: the sheet body
- * scrolls, so an error above the footer would otherwise go unseen. The
- * customer sheets' `useInvalidFocus` also walks metadata rows, which these
- * forms don't have and its error type requires.
- */
+/** Focuses the first invalid box, since the sheet body scrolls and an error could go unseen. */
 export const focusFirstInvalid = (
 	body: RefObject<HTMLDivElement | null>,
 	order: readonly string[],
@@ -229,10 +224,7 @@ const closeIfStale =
 		if (isStaleInvoiceWrite(error)) onOpenChange(false);
 	};
 
-/**
- * A failed write leaves the sheet open with the typed values intact; the
- * toast the mutation cache raises explains it.
- */
+/** A failed write keeps the sheet open with its values; the mutation toast explains it. */
 export const InvoiceCreateSheet = ({
 	open,
 	onOpenChange,
@@ -362,7 +354,6 @@ const editFormFor = (invoice: InvoiceFull): EditForm => {
 	return { shown, values: shown };
 };
 
-/** A draft's collection method, days until due and description. */
 export const InvoiceEditSheet = ({
 	invoice,
 	open,
@@ -482,11 +473,7 @@ export const InvoiceEditSheet = ({
 	);
 };
 
-/**
- * The VAT the line will carry. The SDK takes it from the price's product
- * when the line is saved, so this reads the same product; a free-text line
- * carries none. One stable status region, so a screen reader hears changes.
- */
+/** The SDK takes a line's VAT from the price's product, so this reads that product; a free-text line has none. */
 const LineVat = ({ priceId }: { priceId: string | null }): ReactElement => (
 	<p className="price-sheet__notice" role="status">
 		{priceId === null ? (
