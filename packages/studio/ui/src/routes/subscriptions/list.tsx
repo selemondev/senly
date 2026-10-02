@@ -45,6 +45,7 @@ import { SubscriptionStatusBadge } from "./detail";
 import {
 	formatPlanAmount,
 	periodEnd,
+	planAmountTitle,
 	SUBSCRIPTION_STATUS_LABELS,
 	subscriptionStatusNote,
 } from "./format";
@@ -110,6 +111,7 @@ const subscriptionColumns = (
 		header: "Amount",
 		kind: "money",
 		priority: 1,
+		title: (row) => planAmountTitle(row.plan),
 		cell: (row) =>
 			row.plan === null ? (
 				<span className="domain-cell--muted">—</span>
