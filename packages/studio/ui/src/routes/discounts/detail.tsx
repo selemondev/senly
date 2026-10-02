@@ -63,11 +63,7 @@ export const COUNT = new Intl.NumberFormat();
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-/**
- * Only a code that would redeem right now reads as good news. The dead ones
- * stay quiet rather than alarming: nothing about an expired or spent code
- * is a failure, and colour is never the only carrier — the badge says which.
- */
+// Only a code that redeems now reads as positive; an expired or spent code is not a failure, so it stays quiet.
 const DISCOUNT_STATES: Record<
 	DiscountState,
 	{ label: string; tone: StatusTone }
@@ -93,7 +89,6 @@ export const DiscountStateBadge = ({
 	</Badge>
 );
 
-/** "4 / 100" against a cap, or the bare count when there is none. */
 export const redemptionsLabel = (
 	discount: Pick<DiscountSummary, "timesRedeemed" | "maxUses">,
 ): string =>
@@ -113,11 +108,7 @@ export const discountExpiry = (
 		: { kind: "expires", at: discount.expiresAt };
 };
 
-/**
- * One list the discount is scoped to. "All …" stands in for the list when
- * its flag is set, since the lane sends no rows then; a list cut at the
- * lane's cap says how many it left out rather than ending as if complete.
- */
+// The lane sends no rows when the "all" flag is set, and a list cut at the lane's cap says how many it left out.
 const targetValue = (
 	all: boolean,
 	allLabel: string,
@@ -125,8 +116,7 @@ const targetValue = (
 	items: ReactElement[],
 ): ReactNode => {
 	if (all) return allLabel;
-	// Scoped with nothing chosen: a form here refuses that, but a row written
-	// some other way reads as the muted dash rather than a blank.
+	// A form refuses scoped-with-nothing, but a row written another way shows the muted dash.
 	if (count === 0 && items.length === 0) return null;
 	const hidden = count - items.length;
 	return (
@@ -181,8 +171,7 @@ const AppliesTo = ({
 								params={{ id: price.id }}
 								className="domain-field__link"
 							>
-								{/* Two products' prices can share an amount: the name tells
-								    them apart, as the prices list does. */}
+								{/* Two products' prices can share an amount, so the name tells them apart. */}
 								{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
 							</Link>
 						</li>
@@ -212,7 +201,7 @@ const AppliesTo = ({
 	</Card>
 );
 
-/** An amount the SDK reads 0 as "no such term" for. */
+/** The SDK reads 0 as "no such term". */
 const amountOr = (minorUnits: number, none: string): string =>
 	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
 
@@ -264,8 +253,7 @@ export const DiscountDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Off once the delete lands, before the invalidation reaches it: the
-	// reader never sees a flash of "No such discount" on the way to the list.
+	// Disabling the read before the invalidation lands avoids a "No such discount" flash on the way to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useDiscount(client, id, !deleted);
 	const update = useUpdateDiscount(client, id);

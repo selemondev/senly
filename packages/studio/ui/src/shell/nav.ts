@@ -1,20 +1,4 @@
-/**
- * The sidebar's information architecture: every API resource, then the
- * running system, then the raw database lane, then the reference.
- *
- * `to` is set only for surfaces that exist today. Everything else carries the
- * phase that builds it and renders disabled — the nav doubles as the roadmap
- * instead of linking to screens that would lie about being implemented.
- *
- * Every row carries an icon, so the column is uniform rather than a mix of
- * iconned and bare rows at a hanging indent. Where a resource has no obvious
- * shape the icon states what it *does* — a price is an amount, usage is a
- * meter, a benefit is an entitlement.
- *
- * The icons come from lucide-animated (`src/icons`): each is a Motion
- * component whose gesture is authored for that specific glyph, driven from
- * the row's own hover through its imperative handle.
- */
+// Items without a `to` render disabled with the phase that builds them, so the nav never links to unbuilt screens.
 import type { LetterKey } from "@tanstack/react-hotkeys";
 import type { AnyRouter } from "@tanstack/react-router";
 import type {
@@ -45,7 +29,7 @@ import { WebhookIcon } from "../icons/webhook";
 import { ZapIcon } from "../icons/zap";
 import { shortId } from "../lib/domain-format";
 
-/** What every lucide-animated component exposes so a parent can drive it. */
+/** The imperative handle a lucide-animated icon exposes so its row can drive it. */
 export type NavIconHandle = {
 	startAnimation: () => void;
 	stopAnimation: () => void;

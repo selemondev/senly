@@ -1,24 +1,7 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-/**
- * The domain lane against real PostgreSQL.
- *
- * The lane's whole job is to agree with the SDK about what a customer is, so
- * there is nothing to learn from a stubbed adapter: the counters are real
- * `count(*)`s over real enum columns, `has_more` comes from the SDK's
- * over-fetch-by-one, and the cursors compare real uuidv7 ids. The harness
- * spins a throwaway `postgres:16-alpine`, applies the generated Senly schema,
- * and hands back the same `internalAdapter` / `adapter` pair a booted
- * `PaymentContext` carries.
- *
- * Customers are seeded through `internalAdapter.createCustomer` — the SDK's own
- * write path, which is what makes their ids time-ordered and their emails
- * normalized. The surrounding objects (products, subscriptions, invoices,
- * payment intents, webhook deliveries) are seeded with explicit SQL so each
- * counter's filter can be proven against rows that should and should not
- * match.
- */
+// Runs against real PostgreSQL because counters, cursors and `has_more` depend on real enum columns and uuidv7 ids.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
@@ -68,7 +51,6 @@ import { bootOnFreePort } from "./support/free-port";
 
 const skip = integrationUnavailableReason();
 
-/** The slice of the booted context this suite subscribes to. */
 type RuntimeEvents = {
 	subscribe(listener: (event: SenlyRuntimeEvent) => void): () => void;
 };
@@ -126,7 +108,6 @@ const CUSTOMERS = [
 	},
 ];
 
-/** Assert the lane rejected, and hand back the error for code assertions. */
 const rejection = async (
 	run: () => Promise<unknown>,
 ): Promise<StudioDomainError> => {
@@ -1223,7 +1204,6 @@ describe.skipIf(writeSkip !== null)(
 		let runtimeEvents: RuntimeEvents;
 		let lane: DomainLane;
 
-		/** Collect every runtime event emitted while a call runs. */
 		const capture = () => {
 			const collected: SenlyRuntimeEvent[] = [];
 			const unsubscribe = runtimeEvents.subscribe((event) =>

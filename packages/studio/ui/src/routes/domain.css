@@ -1,11 +1,4 @@
-/*
- * Domain screens. Component styling lives in @senly/ui; everything here is
- * layout plus reads of the `--senly-*` token layer, with no literal fallbacks:
- * a light literal would be wrong in dark, and tests/tokens-defined.test.ts
- * catches a renamed token. A record is a person, not a row, so the rhythm is
- * not the explorer's: the Table's compact 36px rows, sentence-case headers,
- * and monospace only for real identifiers.
- */
+/* Token reads only, with no literal fallbacks: a light literal would be wrong in dark. */
 
 .domain-line {
 	height: 12px;
@@ -29,11 +22,7 @@
 	height: 24px;
 }
 
-/*
- * The page fills the shell's content column so the search box and the pager
- * stay put and only the rows scroll: a pager the reader has to scroll to
- * reach is a pager they will not find.
- */
+/* Only the rows scroll, so the search box and the pager stay in view. */
 .domain-list {
 	display: flex;
 	flex-direction: column;
@@ -43,12 +32,7 @@
 	container: domain-list / inline-size;
 }
 
-/*
- * A list head lays out in three areas: the title (and its count or tabs), the
- * tools, and the one primary action. Tools wrap inside their own column, so
- * Create never drops to a row of its own. Below a 40rem list the title and
- * Create share row 1 and the tools take the rows under it.
- */
+/* Tools wrap inside their own column, so Create never drops to a row of its own. */
 .domain-list__head {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
@@ -91,8 +75,7 @@
 	}
 }
 
-/* Usage events has five tools, too many for the middle column of a list
-   under 64rem, so they take the full row under the title there. */
+/* Usage events has five tools, too many for the middle column under 64rem. */
 @container domain-list (width < 64rem) {
 	.domain-list__head:has(.usage-date-filter) {
 		grid-template-columns: minmax(0, 1fr) auto;
@@ -115,11 +98,7 @@
 	text-wrap: balance;
 }
 
-/*
- * The tools take whatever the title leaves and sit at its far end; when the
- * column is too narrow for both they drop to a row of their own and wrap
- * inside it, still right-aligned, rather than pushing the page sideways.
- */
+/* Narrow columns wrap the tools onto their own row rather than pushing the page sideways. */
 .domain-list__tools {
 	display: flex;
 	flex: 1 1 auto;
@@ -130,32 +109,20 @@
 	min-width: 0;
 }
 
-/*
- * Placement only: the group draws itself (`@senly/ui/input-group`). The
- * toolbar wraps on the search's basis rather than its content, so the clear
- * button arriving with the first keystroke never re-wraps the row.
- */
+/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row. */
 .domain-search {
 	flex: 0 1 288px;
 	contain: inline-size;
 	contain-intrinsic-inline-size: 288px;
 }
 
-/*
- * The list toolbar's status/type Selects, sized so the filters line up. The
- * trigger fills its container by default, which in a wrapping toolbar is the
- * whole row; here it takes its content's width instead.
- */
+/* The Select trigger fills its container by default, which in a wrapping toolbar is the whole row. */
 .domain-filter {
 	width: auto;
 	min-width: 150px;
 }
 
-/*
- * The customer filter (invoices, subscriptions) sits beside the other filters
- * and shrinks with them, so a narrow toolbar wraps controls rather than the
- * page. Like the search, its group sizes it on its basis, not its content.
- */
+/* Sized on its basis, not its content, so a narrow toolbar wraps controls rather than the page. */
 .invoice-customer-filter {
 	flex: 0 1 240px;
 	min-width: 0;
@@ -163,11 +130,7 @@
 	contain-intrinsic-inline-size: 240px;
 }
 
-/*
- * Flexbox wraps each item on its own, so an icon button (refresh, clear)
- * with nothing after it could land on a row alone, away from the control it
- * acts beside. Grouped with that control, it wraps with it instead.
- */
+/* Grouped so an icon button wraps with the control it acts on, never alone. */
 .domain-list__group {
 	display: flex;
 	flex: 0 1 auto;
@@ -176,12 +139,7 @@
 	min-width: 0;
 }
 
-/*
- * Phone width: the tools take a row of their own under the title and every
- * wrapped row starts on the table's leading edge; right-aligned, each row
- * hung off the trailing edge at its own offset. Text fields grow to fill
- * their row and keep the icon buttons that act on them (refresh) beside them.
- */
+/* Right-aligned wrapped rows would each hang off the trailing edge at a different offset. */
 @media (max-width: 40rem) {
 	.domain-list__tools {
 		flex-basis: 100%;
@@ -201,22 +159,13 @@
 		flex: 1 1 auto;
 	}
 
-	/*
-	 * A filter never shrinks below its label's width: squeezed, the label
-	 * wraps and spills out of the trigger and its chevron falls out. Filters
-	 * grow to share a row as full-size touch targets, and one that no longer
-	 * fits wraps to the next row instead.
-	 */
+	/* Squeezed below its label's width, the label wraps and the chevron falls out. */
 	.domain-filter {
 		flex: 1 0 auto;
 		min-width: 0;
 	}
 
-	/*
-	 * Beside a text field the filter stays at its label's width and the field
-	 * takes the rest, on a basis that still fits beside it and refresh at
-	 * 320px.
-	 */
+	/* The field's basis still fits beside the filter and refresh at 320px. */
 	.domain-list__tools:has(.domain-search, .invoice-customer-filter)
 		.domain-filter {
 		flex: none;
@@ -233,12 +182,7 @@
 	}
 }
 
-/*
- * The rows are one table, framed by the table's own container (its border,
- * radius and fill) so the list reads as one object. A refetch dims it
- * instead of replacing it with a skeleton: the page the reader is looking at
- * stays where it is.
- */
+/* A refetch dims the rows instead of swapping in a skeleton, so the page stays put. */
 .domain-rows {
 	display: flex;
 	flex-direction: column;
@@ -251,22 +195,14 @@
 	opacity: 0.6;
 }
 
-/*
- * Inside a detail section the section's Card already draws the edge, so the
- * table's own frame would be a box inside a box. `@senly/ui`'s Table has no
- * frameless variant yet; until it does, the frame is dropped here.
- */
+/* The Card already draws the edge, and the Table has no frameless variant. */
 .domain-card .senly-table__container {
 	border: 0;
 	border-radius: 0;
 	background: transparent;
 }
 
-/*
- * The table's own container is the vertical scrollport, which is what lets
- * the column headers stick to the top of the card while the rows move under
- * them (a `sticky` header sticks to its nearest scroll container).
- */
+/* The container is the scrollport, so the sticky header sticks to it. */
 .domain-rows .senly-table__container {
 	flex: 0 1 auto;
 	min-height: 0;
@@ -285,8 +221,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The pinned first header sits above both the sticky header row and the
- * pinned first cells. */
+/* Sits above both the sticky header row and the pinned first cells. */
 .domain-rows__table th:first-child {
 	z-index: 2;
 }
@@ -329,18 +264,12 @@
 	white-space: normal;
 }
 
-/* The empty state is not a data row: hovering it or tabbing to its "Clear
- * filters" button must not paint it like a selected row. */
+/* The empty state is not a data row, so hover and focus must not paint it. */
 .domain-rows__row--empty:is(:hover, :has(:focus-visible)) {
 	background-color: transparent;
 }
 
-/*
- * When the columns are wider than the scroller, the empty state spans the
- * scroller's visible width (less the cell's inline padding) and stays put
- * while the header scrolls, instead of centring on — and clipping at — the
- * table's full width.
- */
+/* Sticky, so a wide table's empty state stays in the visible width instead of clipping. */
 .domain-rows__row--empty .domain-empty {
 	box-sizing: border-box;
 	position: sticky;
@@ -450,11 +379,7 @@
 	min-width: 0;
 }
 
-/*
- * A detail page's h1: a name or a figure in the title row's type. A name can
- * be one unbroken token (an event type, an endpoint host), so it wraps
- * anywhere rather than pushing the header past a narrow column.
- */
+/* A name can be one unbroken token, so it wraps anywhere rather than overflowing. */
 .domain-detail__title {
 	display: flex;
 	align-items: center;
@@ -470,11 +395,7 @@
 	overflow-wrap: anywhere;
 }
 
-/*
- * A detail page, or its error panel, moves focus to its h1 after a route or
- * status change, like the frame on a route change: a reading position, not a
- * control, so no ring.
- */
+/* Focus lands here after a route or status change as a reading position, so no ring. */
 .domain-detail__title:focus,
 .domain-error__title:focus {
 	outline: none;
@@ -494,12 +415,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/*
- * Chips. An id to copy is a stock secondary `xs` Button, a value to read is
- * an outline Badge; neither is restyled. What lives here is placement and
- * the value's mono face, which truncates so a long id never pushes the row
- * past a phone-width column — the full id stays in the copy and the title.
- */
+/* The value truncates so a long id never overflows a phone-width column; the title keeps it whole. */
 .domain-chip-group {
 	display: inline-flex;
 	flex-wrap: wrap;
@@ -521,7 +437,6 @@
 	max-width: 100%;
 }
 
-/* Raw ids are set in the mono face; the chip's own type is left alone. */
 .domain-chip__value,
 .domain-idchip__value {
 	min-width: 0;
@@ -542,11 +457,7 @@
 	flex: none;
 }
 
-/*
- * Detail sections: a stock Card (its own block padding and gap), with the
- * inline inset its `CardContent` would give, since these sections lay their
- * heading, fields and tables straight into the card.
- */
+/* The inline inset CardContent would give, since sections lay content straight into the card. */
 .domain-card {
 	padding-inline: 1.25rem;
 }
@@ -575,17 +486,12 @@
 	color: var(--senly-color-foreground);
 }
 
-/* A subtitle heads the fields under it as closely as a JSON block's: the
-   card's 16px gap less 10px leaves the same 6px. */
+/* The card's 16px gap less 10px leaves the same 6px as under a JSON block. */
 .domain-card__subtitle + .domain-fields {
 	margin-block-start: -10px;
 }
 
-/*
- * A transaction's ledger, one balanced set of legs per group. Groups after
- * the first are ruled off from the one above so the double-entry pairs read
- * as distinct events rather than one long table.
- */
+/* Groups after the first are ruled off so each double-entry set reads as distinct. */
 .domain-ledger-group {
 	display: flex;
 	flex-direction: column;
@@ -640,7 +546,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* A long identifier: one line, cut with an ellipsis, whole in its title. */
 .domain-field__value--truncate {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -651,8 +556,7 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* A field holding several values (a product's features, its images): one
-   per line, and long enough to wrap, so it gets reading line-height. */
+/* Values here are long enough to wrap, so they get reading line-height. */
 .domain-field__list {
 	display: flex;
 	flex-direction: column;
@@ -664,23 +568,16 @@
 	overflow-wrap: anywhere;
 }
 
-/* A card's show/hide control sits under its table at the leading edge. */
 .domain-card__toggle {
 	align-self: flex-start;
 }
 
-/* The ghost button's text, not its box, lines up with the card title; its
-   padding and hit area stay whole. */
+/* Aligns the ghost button's text, not its box, with the card title. */
 .domain-card > .domain-card__toggle {
 	margin-inline-start: -11px;
 }
 
-/*
- * Field links are text, not buttons, so they keep the value's line: as a box
- * (inline-block, or a flex item when it is the field's value itself) the 3px
- * padding grows the hit area to 24px, and the matching negative margin hands
- * those 6px back so the line box does not move.
- */
+/* The negative margin cancels the 3px padding so the larger hit area does not move the line. */
 .domain-field__link {
 	display: inline-block;
 	max-width: 100%;
@@ -705,12 +602,7 @@
 	border-radius: var(--senly-radius-small);
 }
 
-/*
- * A truncated identifier that is a link: the link does its own cutting, so
- * the value stops clipping and the link's focus ring and hit area stay whole.
- * A block, not an inline-block: a clipped inline-block sits on its bottom
- * edge and would push the line down.
- */
+/* The link clips itself so its focus ring stays whole; a clipped inline-block would push the line down. */
 .domain-field__value--truncate:has(> .domain-field__link) {
 	overflow: visible;
 }
@@ -736,11 +628,7 @@
 	tab-size: 2;
 }
 
-/*
- * A table set straight into a detail section: its first and last columns sit
- * on the section's own inset, so the column heads line up with the section
- * title above them instead of starting a cell's padding further in.
- */
+/* Edge columns sit on the section's inset so the heads line up with the section title. */
 .domain-related-table th:first-child,
 .domain-related-table td:first-child {
 	padding-left: 0;
@@ -760,11 +648,7 @@
 	font-size: var(--senly-text-sm);
 }
 
-/*
- * One value per cell, on one line: a narrow viewport scrolls the table inside
- * its container instead of stacking a date or an id over several lines. Any
- * cell class that sets its own wrapping outranks this.
- */
+/* A narrow viewport scrolls the table rather than stacking a value over several lines. */
 :where(.domain-rows__table, .domain-related-table) :is(th, td) {
 	white-space: nowrap;
 }
@@ -815,11 +699,7 @@
 	font-size: var(--senly-text-sm);
 }
 
-/*
- * Free text in a one-line cell (a name, a description) stops at a readable
- * width and ends in an ellipsis; the element or its cell carries the whole
- * value in `title`.
- */
+/* The element or its cell carries the whole value in `title`. */
 .domain-cell__clip {
 	display: block;
 	width: fit-content;
@@ -828,10 +708,6 @@
 	text-overflow: ellipsis;
 }
 
-/*
- * The error panel is a stock destructive Alert; this only bounds its width,
- * lays the title row out and spaces the ways out of the screen.
- */
 .domain-error {
 	max-width: 560px;
 }
@@ -875,13 +751,7 @@
 	margin-top: 8px;
 }
 
-/*
- * Status tones. `@senly/ui`'s emphasis variant is the brand fill, which on a
- * payment status reads as a warning, and it has no success badge yet, so
- * tone is carried here: enough colour to sort good from bad at a glance,
- * quiet enough not to turn a table into a traffic light. Every value is a
- * status token, defined for both themes, so there is no per-theme block.
- */
+/* The Badge has no success variant and its emphasis fill reads as a warning, so tones live here. */
 .domain-status[data-tone="positive"] {
 	border-color: color-mix(in srgb, var(--senly-color-success) 24%, transparent);
 	background: var(--senly-color-success-subtle);
@@ -904,11 +774,7 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
-/*
- * Settled and inactive states stay quieter than live ones: the muted text,
- * eased toward the badge fill, sits under the positive tone's contrast in
- * both themes while staying above 4.5:1.
- */
+/* Eased toward the badge fill to sit quieter than positive while staying above 4.5:1. */
 .domain-status[data-tone="neutral"] {
 	color: color-mix(
 		in srgb,
@@ -917,11 +783,6 @@
 	);
 }
 
-/*
- * The write affordances. The detail header's actions share one row with the
- * cross-lane link so the reader sees "leave this lane" and "act in this lane"
- * as one set of choices, told apart by weight rather than position.
- */
 .domain-detail__actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -929,10 +790,6 @@
 	gap: 8px;
 }
 
-/*
- * Beside the heading, the actions sit at the trailing edge; wrapped under it,
- * they stay there.
- */
 .domain-detail__head > .domain-detail__actions {
 	margin-left: auto;
 }
@@ -944,10 +801,7 @@
 	width: min(30rem, calc(100vw - 32px));
 }
 
-/*
- * A dialog's labelled radio group. The label names the group only, so each
- * radio keeps its own label as its accessible name.
- */
+/* The label names the group only, so each radio keeps its own accessible name. */
 .domain-write__choice {
 	display: flex;
 	flex-direction: column;
@@ -961,22 +815,13 @@
 	color: var(--senly-color-foreground);
 }
 
-/*
- * A right-side sheet, because the form grows downwards. The sheet primitive
- * owns position, padding, animation and z-index; this sets its width and
- * makes the body the one scrollport between the stock header and footer, so
- * the primary action never scrolls out of reach.
- */
+/* The body is the one scrollport, so the primary action never scrolls out of reach. */
 .customer-sheet {
 	width: min(27rem, calc(100vw - 3rem));
 	overflow: hidden;
 }
 
-/*
- * The only scrollport in the sheet. It bleeds 4px past the sheet's inset on
- * each side and pads it back, so a focused field's ring is not cut off by
- * the scroll edge.
- */
+/* Bleeds 4px and pads it back so a focused field's ring is not cut off by the scroll edge. */
 .customer-sheet__body {
 	display: flex;
 	flex-direction: column;
@@ -989,10 +834,7 @@
 	overscroll-behavior: contain;
 }
 
-/*
- * Groups are told apart by a hairline and breathing room rather than by a
- * card each: four boxes stacked in a 38rem column read as four screens.
- */
+/* A hairline per group, not a card: stacked boxes read as separate screens. */
 .customer-sheet__section {
 	display: flex;
 	flex-direction: column;
@@ -1014,11 +856,7 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/*
- * One field per row, at every width. A form read top to bottom has one
- * reading order; two columns give it two, and the reader has to decide which
- * one the labels mean.
- */
+/* One column at every width, so the form has one reading order. */
 .customer-sheet__grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -1029,10 +867,6 @@
 	grid-column: 1 / -1;
 }
 
-/*
- * Metadata is a list the reader builds, so the row is the unit: key, value
- * and its remove, under one pair of column labels.
- */
 .customer-sheet__meta {
 	display: flex;
 	flex-direction: column;
@@ -1063,7 +897,6 @@
 	align-self: flex-start;
 }
 
-/* A product feature: its box and its remove, the metadata row minus a column. */
 .product-sheet__feature-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 2rem;
@@ -1071,10 +904,6 @@
 	gap: 8px;
 }
 
-/*
- * A checkout line: its title and remove on one row, then price and
- * quantity. Lines sit twice as far apart as the boxes inside one.
- */
 .checkout-sheet__line {
 	display: flex;
 	flex-direction: column;
@@ -1100,7 +929,6 @@
 	white-space: nowrap;
 }
 
-/* The shareable link and its Copy button; the link wraps anywhere. */
 .checkout-link {
 	display: flex;
 	flex-wrap: wrap;
@@ -1109,10 +937,7 @@
 	min-width: 0;
 }
 
-/*
- * A checkbox and its label as one hit area on one centre line, at least
- * 24px tall so the 16px box is not the whole target.
- */
+/* At least 24px tall so the 16px box is not the whole target. */
 .product-sheet__check {
 	display: inline-flex;
 	align-items: center;
@@ -1122,7 +947,6 @@
 	font-size: var(--senly-text-base);
 }
 
-/* A pending write's spinner, beside the label it does not replace. */
 @media (prefers-reduced-motion: no-preference) {
 	.domain-spin {
 		animation: domain-spin 0.8s linear infinite;
@@ -1135,33 +959,26 @@
 	}
 }
 
-/* The toggle and its status as one unit: one centre line and one gap,
-   whatever row hosts it. */
 .domain-live-control {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
 }
 
-/* The live-tail indicator every live surface shares through `LiveControl`
-   (events, deliveries, logs): a dot that pulses while a stream is open. Its
-   keyframe is named for the design system so a second live surface reuses it
-   rather than redefining. */
+/* Shared by every live surface through `LiveControl`, so the keyframe is defined once. */
 .domain-live {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.4rem;
 }
 
-/* The state's word beside the dot: context, so it reads muted and small. */
 .domain-live--status {
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
 	white-space: nowrap;
 }
 
-/* Sized for the longest state, "Reconnecting…" (dot, gap and word, ~103px),
-   so no state change shifts the toolbar beside it. */
+/* Sized for the longest state, "Reconnecting…", so a state change never shifts the toolbar. */
 .domain-list__tools .domain-live--status {
 	min-width: 6.5rem;
 }
@@ -1198,9 +1015,7 @@
 	}
 }
 
-/* A delivery's headers: names stay on one line in a column that hugs them;
-   values (signatures, long tokens) wrap inside their cell instead of
-   widening the table. */
+/* Names hug their column and values wrap, so the table never widens. */
 .webhook-delivery__header-name {
 	width: 1%;
 	white-space: nowrap;
@@ -1211,7 +1026,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* The product filter and its clear button as one toolbar item. */
 .price-filter {
 	display: inline-flex;
 	align-items: center;
@@ -1225,18 +1039,13 @@
 	min-width: 0;
 }
 
-/*
- * Phone width: the search takes a row of its own, so the three filter
- * selects and refresh share the next one at a readable width instead of
- * all five squeezing onto one line.
- */
+/* Phone width: the search takes its own row so the filters and refresh share the next one. */
 @media (max-width: 40rem) {
 	.price-filter {
 		flex: 1 1 100%;
 	}
 }
 
-/* The billing segmented control spans the column, its segments equal. */
 .price-sheet__segments {
 	display: flex;
 	width: 100%;
@@ -1248,7 +1057,6 @@
 	white-space: nowrap;
 }
 
-/* A select option or meter with its one-line explanation beneath. */
 .price-sheet__option {
 	display: flex;
 	flex-direction: column;
@@ -1264,7 +1072,6 @@
 	text-wrap: pretty;
 }
 
-/* A group of boxes under one label, for a control that is not one box. */
 .price-sheet__block {
 	display: flex;
 	flex-direction: column;
@@ -1286,7 +1093,6 @@
 	align-items: start;
 }
 
-/* What stands in for the meter picker when there is nothing to pick. */
 .price-sheet__notice {
 	display: flex;
 	flex-wrap: wrap;
@@ -1299,10 +1105,7 @@
 	text-wrap: pretty;
 }
 
-/*
- * A checkbox or switch and its label as one hit area, at least 24px tall so
- * the row, not just the 16px box, takes the press.
- */
+/* At least 24px tall so the row, not just the 16px box, takes the press. */
 .price-sheet__check {
 	display: inline-flex;
 	align-items: center;
@@ -1312,12 +1115,7 @@
 	font-size: var(--senly-text-base);
 }
 
-/*
- * The tier table: the row's first unit, its bound, its two amounts and its
- * remove, under one row of column heads. Each row is its own grid, so every
- * track is a fixed or fractional size and the columns line up. The table
- * needs 24rem for its heads to read in full; narrower, it stacks.
- */
+/* Each row is its own grid of fixed tracks so the columns line up; under 24rem it stacks. */
 .price-sheet__tiers {
 	display: flex;
 	flex-direction: column;
@@ -1358,7 +1156,6 @@
 	display: none;
 }
 
-/* Centred on the boxes beside it, which are one control tall. */
 .price-sheet__tier-from,
 .price-sheet__tier-open {
 	display: flex;
@@ -1378,13 +1175,7 @@
 	min-height: 0;
 }
 
-/*
- * Narrow: each tier stacks into two rows of labelled fields, its range over
- * its amounts, with the remove beside the range. Tiers sit twice as far
- * apart as the fields inside one (the list's 8px gap plus this margin), so
- * each reads as a group. A container query cannot style its container, so
- * the extra space is the rows' own.
- */
+/* A container query cannot style its container, so the extra space between tiers is the rows' own. */
 @container price-tiers not (min-width: 24rem) {
 	.price-sheet__tier-row:not(.price-sheet__tier-heads)
 		+ .price-sheet__tier-row {
@@ -1422,14 +1213,12 @@
 		grid-area: flat;
 	}
 
-	/* Level with the boxes, below their one-line labels and the cell's gap. */
 	.price-sheet__tier-remove {
 		grid-area: remove;
 		margin-top: calc(var(--senly-leading-sm) + 4px);
 	}
 }
 
-/* The partial-create alert: the lane's sentence, then what finishes it. */
 .price-partial__body {
 	display: flex;
 	flex-direction: column;
@@ -1449,11 +1238,6 @@
 	gap: 12px;
 }
 
-/*
- * Catalog pickers: a search box, then (for prices) the chosen product's
- * checklist, then the picks as chips. Placement only; the chips are a stock
- * outline Badge and ghost `icon-xs` Button.
- */
 .catalog-picker {
 	display: flex;
 	flex-direction: column;
@@ -1461,7 +1245,6 @@
 	min-width: 0;
 }
 
-/* Chips wrap onto new rows rather than widening the sheet. */
 .catalog-picker__chips {
 	display: flex;
 	flex-wrap: wrap;
@@ -1495,7 +1278,6 @@
 	white-space: nowrap;
 }
 
-/* The remove button never shrinks below its 24px hit area. */
 .catalog-picker__chip-remove {
 	flex: none;
 }
@@ -1513,10 +1295,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/*
- * A row's own actions: the trailing column, on the table's trailing inset
- * like an amount, on one line. Each button's own box is its hit area.
- */
 .domain-cell--actions {
 	text-align: right;
 	white-space: nowrap;
@@ -1528,7 +1306,6 @@
 	gap: 4px;
 }
 
-/* The usage card's customer and period: one row that wraps, controls at their own width. */
 .usage-period {
 	display: flex;
 	flex-wrap: wrap;
@@ -1545,7 +1322,6 @@
 	flex: 1 1 240px;
 }
 
-/* A date filter in the events toolbar keeps its label and date on one line. */
 .usage-date-filter {
 	flex: 0 0 auto;
 	width: auto;
@@ -1569,7 +1345,6 @@
 	}
 }
 
-/* Column kinds (`components/domain-columns.ts`). */
 .domain-cell--mono {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
@@ -1584,7 +1359,6 @@
 	max-width: 8rem;
 }
 
-/* Skeleton bars sized by kind, on the cell's own alignment edge. */
 .domain-line[data-kind="id"] {
 	width: 96px;
 }
@@ -1616,7 +1390,6 @@
 	width: 104px;
 }
 
-/* A status cell: badges and a muted note, on one line. */
 .domain-status-cell {
 	display: inline-flex;
 	align-items: center;
@@ -1628,7 +1401,6 @@
 	margin-left: 0;
 }
 
-/* A squeezed table lets the note drop under its badge rather than overflow. */
 @container (width < 56rem) {
 	.domain-rows .domain-status-cell {
 		flex-wrap: wrap;
@@ -1636,13 +1408,11 @@
 	}
 }
 
-/* A customer that leads its row reads as the row's handle, not metadata. */
 .domain-row-link--lead {
 	color: var(--senly-color-foreground);
 	font-weight: 500;
 }
 
-/* The live tail's one-line nudge, shown only when frames are waiting. */
 .domain-live-banner {
 	display: flex;
 	flex-wrap: wrap;
@@ -1653,14 +1423,12 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Detail frame (components/detail-page.tsx). Between groups ≥ 2× the 16px inside a card. */
 @media (min-width: 40rem) {
 	.domain-detail {
 		gap: 32px;
 	}
 }
 
-/* The back link and the two header rows read as one group. */
 .domain-detail__header {
 	display: flex;
 	flex-direction: column;
@@ -1681,13 +1449,11 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* A failed payment's reason, first in the meta row under the amount. */
 .domain-detail__failure {
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-destructive-subtle-foreground);
 }
 
-/* Fields (components/detail-fields.tsx). */
 .domain-card__title + .domain-card__subtitle {
 	margin-block-start: 0;
 }
@@ -1696,7 +1462,6 @@
 	grid-column: 1 / -1;
 }
 
-/* Related and child tables (components/related-cards.tsx). */
 .domain-card .senly-table__container {
 	container-type: inline-size;
 }
@@ -1706,8 +1471,7 @@
 	outline-offset: 2px;
 }
 
-/* Priority hiding can drop the DOM's last column; the last cell still shown
-   then takes over the trailing inset that `:last-child` gives. */
+/* Priority hiding can drop the last column, so the last visible cell takes the trailing inset. */
 @container (width < 56rem) {
 	.domain-related-table [data-priority="3"] {
 		display: none;
@@ -1734,7 +1498,6 @@
 	}
 }
 
-/* The row's identity reads at full strength; other id cells stay muted. */
 .domain-related-table td:first-child .domain-row-link {
 	color: var(--senly-color-foreground);
 }
@@ -1763,7 +1526,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Raw JSON (components/json-card.tsx). The frame only: `.senly-json` owns the face and colours. */
+/* The frame only: `.senly-json` owns the face and colours. */
 .domain-json-section {
 	display: flex;
 	flex-direction: column;
@@ -1814,7 +1577,6 @@
 	overflow-clip-margin: content-box;
 }
 
-/* An invoice's totals: label and amount pairs on the trailing edge. */
 .domain-totals {
 	display: grid;
 	grid-template-columns: auto auto;
@@ -1845,12 +1607,10 @@
 	border-top: 1px solid var(--senly-color-border);
 }
 
-/* A disabled header action's tooltip trigger; it lays out as the button alone. */
 .domain-action-reason {
 	display: inline-flex;
 }
 
-/* A ⋯ menu entry with the reason it is unavailable under its label. */
 .domain-menu-item {
 	display: flex;
 	flex-direction: column;
@@ -1864,7 +1624,6 @@
 	white-space: normal;
 }
 
-/* Skeleton slots (DetailSkeleton). */
 .domain-skeleton-rows {
 	display: flex;
 	flex-direction: column;

@@ -76,8 +76,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			/>
 		);
 	}
-	// The first page of deliveries is part of the first paint: a table that
-	// lands after the page would first claim the endpoint has no deliveries.
+	// Wait for the first deliveries page, or the table would briefly claim there are none.
 	if (
 		detail.data === undefined ||
 		(deliveries.data === undefined && deliveries.error === null)
@@ -101,13 +100,11 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const hasMore = deliveries.data?.hasMore ?? false;
 	const first = rows[0];
 	const last = rows[rows.length - 1];
-	// One hop at a time: `hasMore` reports the page you paged into, so which
-	// button it enables flips with the direction of the last step.
+	// `hasMore` describes the page paged into, so the button it enables flips with direction.
 	const goingNewer = search.deliveriesDirection === "newer";
 	const canOlder = goingNewer ? rows.length > 0 : hasMore;
 	const canNewer = goingNewer ? hasMore : search.deliveriesCursor !== undefined;
-	// The card's cursor carries no page number, so past the first page the
-	// label counts the rows on screen rather than guessing a range.
+	// The cursor carries no page number, so past page one the label counts rows on screen.
 	const range = showingLabel(
 		cursorPager(
 			{
@@ -151,8 +148,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 						label="Enabled events"
 						span="full"
 						value={
-							// Dispatch matches with jsonb containment, so an empty list
-							// subscribes to nothing rather than to everything.
+							// Dispatch uses jsonb containment, so an empty list subscribes to nothing.
 							endpoint.enabledEvents.length === 0 ? (
 								"None, so this endpoint receives no deliveries."
 							) : (

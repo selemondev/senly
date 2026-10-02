@@ -117,10 +117,7 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 	YEAR: ["Year", "Years"],
 };
 
-/**
- * The box's label says what the amount buys, which the model decides. The
- * tiered models have no amount box, so they have no entry.
- */
+/** Tiered models have no amount box, so they have no label. */
 const AMOUNT_LABELS: Partial<Record<PricingModel, string>> = {
 	PER_UNIT: "Price per unit (KES)",
 	PACKAGE: "Price per package (KES)",
@@ -136,11 +133,7 @@ const ROUNDING_ITEMS: Record<string, string> = Object.fromEntries(
 
 const TIER_PARTS = ["upTo", "unitAmount", "flatAmount"] as const;
 
-/**
- * The boxes an invalid submit can land in, in the order the form shows them.
- * Tier boxes are named by path, so the walk finds `errors.tierRows[1].upTo`
- * the way it finds `errors.amount`.
- */
+/** Invalid-box focus order; tier boxes are named by path, like `tierRows[1].upTo`. */
 export const priceFieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
 	"amount",
 	...tiers.flatMap((_, index) =>
@@ -197,10 +190,7 @@ const TextField = ({
 	</Field>
 );
 
-/**
- * One box of the tier table. Its column header is visible above it and
- * hidden from a screen reader, so the box names its own row and column.
- */
+/** The column header is hidden from screen readers, so each box names its own row and column. */
 const TierBox = ({
 	name,
 	label,
@@ -237,22 +227,13 @@ const TierBox = ({
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/**
- * A row's first unit: one past the bound above it, read by the form's own
- * bound parser. A bound still being typed shows as "…" rather than a number
- * that is not true yet; the row's own error says what is wrong with it.
- */
+/** A row's first unit; "…" while the bound above is still being typed. */
 const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
 	const above = index === 0 ? 0 : boundFrom(tiers[index - 1]?.upTo ?? "");
 	return above === undefined ? "…" : COUNT.format(above + 1);
 };
 
-/**
- * The tier table for Graduated and Volume. The final row prices every unit
- * above the last bound, so its "up to" is words rather than a box. Too narrow
- * for four columns, each row stacks into labelled fields; both label sets are
- * hidden from a screen reader, since every box names its own row and column.
- */
+/** The final row has no upper bound, so its "up to" is text rather than a box. */
 const TierEditor = ({
 	tiers,
 	errors,
@@ -377,13 +358,7 @@ const TierEditor = ({
 	</div>
 );
 
-/**
- * The price form, shared by Create price, Duplicate and the product create's
- * first price. Only the boxes {@link visibleFields} names are shown; the rest
- * keep what was typed and are never sent. The product create passes
- * `lifecycle` and `metadata` false: its first price is always active and the
- * default, and its sheet already has the product's metadata editor.
- */
+/** Hidden fields keep what was typed but are never sent. */
 export const PriceFormFields = ({
 	values,
 	errors,
@@ -425,8 +400,7 @@ export const PriceFormFields = ({
 							value={[values.billing]}
 							disabled={disabled}
 							onValueChange={(next: unknown[]) => {
-								// Pressing the pressed segment would empty the group; a
-								// price always bills one way, so that press is ignored.
+								// A price always bills one way, so pressing the pressed segment is ignored.
 								const billing = BILLING_OPTIONS.find(
 									(option) => option.billing === next[0],
 								)?.billing;
@@ -548,8 +522,7 @@ export const PriceFormFields = ({
 					) : null}
 
 					{visible.has("aggregation") && values.billing === "METERED" ? (
-						// The SDK refuses a usage-based price whose aggregation is not
-						// its meter's, so the meter decides it and the box only says so.
+						// The SDK refuses an aggregation that differs from the meter's, so the meter decides it.
 						<Field name="aggregation">
 							<FieldLabel>Usage aggregation</FieldLabel>
 							<FieldControl
@@ -732,10 +705,7 @@ export const PriceFormFields = ({
 	);
 };
 
-/**
- * The submit button's pending state: a spinner beside the label it keeps.
- * Shared by the price, product and discount sheets.
- */
+/** Keeps its label beside the spinner while pending. */
 export const SubmitButton = ({
 	pending,
 	onClick,
@@ -764,14 +734,7 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
 	return { shown, values: shown };
 };
 
-/**
- * Create price and Duplicate (`prefill` comes from `duplicatePriceForm`). The
- * lane's refusal shows in the sheet in its own words
- * ({@link priceCreateFailure}); any other failure is the toast's. A partial
- * create is a success, so the sheet closes and the page shows a
- * `PartialPriceAlert`. `makeDefault` says whether the create asked to become
- * the default.
- */
+/** A partial create counts as success: the sheet closes and the page shows a `PartialPriceAlert`. */
 export const PriceCreateSheet = ({
 	productId,
 	prefill,
@@ -795,14 +758,12 @@ export const PriceCreateSheet = ({
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
-	// The body scrolls, and the refusal lands at its end, below the fold of
-	// a long form: it is brought into view as it appears.
+	// The body scrolls and the refusal lands below the fold, so it is scrolled into view.
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
 
-	// Each opening starts from what this opening was asked for: a Duplicate
-	// of another price must not inherit the last one's leftovers.
+	// Reseeded on each open, so a Duplicate never inherits the last price's leftovers.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -930,11 +891,7 @@ const editFormFor = (price: PriceFull): EditForm => {
 const EDIT_NOTE =
 	"Amount, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
 
-/**
- * A price changes only `active` and `metadata`, so that is all this sheet
- * offers. Metadata is sent whole or not at all: the column is assigned, so a
- * partial bag would delete what it omits.
- */
+/** Metadata is sent whole or not at all: the column is assigned, so a partial bag would delete keys. */
 export const PriceEditSheet = ({
 	price,
 	open,
@@ -952,8 +909,7 @@ export const PriceEditSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
 
-	// Opening again re-reads the price, so a stale metadata bag never
-	// overwrites keys written since.
+	// Re-read on open, so a stale metadata bag never overwrites keys written since.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -1144,13 +1100,7 @@ export const PriceArchiveDialog = ({
 	);
 };
 
-/**
- * A create that made the price but not everything asked of it. It stays on
- * the page until the reader finishes the job or leaves: the lane's message
- * says what exists, and the button runs the step that did not happen. The
- * lane stops at a failed activation, so when the create also asked to be the
- * default, activating hands over to "Make default".
- */
+/** The lane stops at a failed activation, so activating hands over to "Make default" when asked. */
 export const PartialPriceAlert = ({
 	partial,
 	makeDefault,

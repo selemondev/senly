@@ -41,7 +41,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps every request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -51,10 +50,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -68,8 +64,7 @@ afterEach(() => {
 
 describe("productsSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
-		// 7 is a valid lane limit but not a page size the picker offers, so it
-		// heals too: the select would otherwise show a value it has no item for.
+		// 7 is a valid lane limit but not a picker size, so the select would show a value it has no item for.
 		expect(productsSearchSchema.parse({ limit: "7", status: "nope" })).toEqual(
 			initialProductsSearch,
 		);
@@ -94,8 +89,7 @@ describe("productsSearchSchema", () => {
 	});
 
 	it("heals a search term the lane would refuse as too long", () => {
-		// The lane caps search at 100 characters after trimming; past that the
-		// list would answer invalid_query instead of a page.
+		// The lane caps search at 100 trimmed characters and answers invalid_query past that.
 		expect(productsSearchSchema.parse({ q: "k".repeat(101) }).q).toBe("");
 		const padded = ` ${"k".repeat(100)} `;
 		expect(productsSearchSchema.parse({ q: padded }).q).toBe(padded);
@@ -114,8 +108,7 @@ describe("productQueryFromSearch", () => {
 	});
 
 	it("sends no filter for all and no search for a blank box", () => {
-		// The lane rejects `search: ""`, so a cleared box must drop the key
-		// rather than turn into an invalid_query.
+		// The lane rejects `search: ""`, so a cleared box must drop the key.
 		const query = productQueryFromSearch({ ...initialProductsSearch, q: "  " });
 		expect(query).not.toHaveProperty("active");
 		expect(query).not.toHaveProperty("search");
@@ -133,8 +126,7 @@ describe("domain client products", () => {
 		const calls = stubFetch(answer(PRODUCT, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		// `type` and `active` are the create schema's defaults, but its
-		// inferred type is the parsed one, so a caller spells them out.
+		// The create schema's inferred type is the parsed one, so callers spell out its defaults.
 		const input = { name: "Starter kit", type: "good", active: true };
 		await expect(client.createProduct(input)).resolves.toMatchObject({
 			id: ID,
@@ -152,8 +144,7 @@ describe("domain client products", () => {
 	});
 
 	it("archives and unarchives through their own action paths", async () => {
-		// Two routes, not one PUT: the lane journals `products.archive` under
-		// its own op, so the verb names what the user did.
+		// Separate routes, not one PUT: the lane journals `products.archive` as its own op.
 		const calls = stubFetch(answer({ ...PRODUCT, active: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 

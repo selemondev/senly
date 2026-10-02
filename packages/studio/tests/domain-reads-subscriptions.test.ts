@@ -1,13 +1,8 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-/**
- * The subscription reads against a real instance. Products, prices, invoices
- * and the pause go through `$api`; subscriptions, items, seats and payment
- * intents are inserted as rows, because the SDK's own writers for them need a
- * payment method and an M-Pesa push. The ids are written in creation order,
- * as uuidv7 would give them, so the lists' newest-first order is observable.
- */
+// Subscriptions, items, seats and intents are inserted as rows because their SDK writers need a
+// payment method and an M-Pesa push; ids are in creation order so newest-first is observable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -89,7 +84,6 @@ describe.skipIf(skip !== null)(
 		const CY_PAYMENTS = 2_000;
 		const prices: Record<string, string> = {};
 		const products: Record<string, string> = {};
-		/** Subscriptions by role, oldest first: seated, trial, bare. */
 		const subs: Record<string, string> = {};
 		const items: Record<string, string> = {};
 		const invoices: string[] = [];
@@ -226,14 +220,12 @@ describe.skipIf(skip !== null)(
 			});
 			await insertSub("bare", 3, ada, { status: "ACTIVE" });
 
-			// Inserted seat item first so only the read's own order can put
-			// the older Growth item first.
+			// Seat item inserted first so only the read's own order can put Growth first.
 			await insertItem("seats", 2, "seated", prices.seats ?? "", 3);
 			await insertItem("growth", 1, "seated", prices.growth ?? "", 1);
 			await insertItem("legacy", 3, "trial", prices.legacy ?? "", 1);
 
-			// Two assigned seats and a revoked one: the revoked seat is neither
-			// counted nor listed.
+			// The revoked seat is neither counted nor listed.
 			for (const [n, status] of [
 				[1, "ASSIGNED"],
 				[2, "REVOKED"],
@@ -258,8 +250,7 @@ describe.skipIf(skip !== null)(
 				if (status === "ASSIGNED") seats.push(`seat_${id}`);
 			}
 
-			// The Legacy product is soft-deleted after its subscription began:
-			// the subscription still bills it and must still name it.
+			// A soft-deleted product must still be named by the subscription that bills it.
 			await kit.pool.query(`update products set deleted = true where id = $1`, [
 				rowId(products.legacy ?? ""),
 			]);
