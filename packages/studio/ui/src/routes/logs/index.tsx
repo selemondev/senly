@@ -140,7 +140,9 @@ export const LogsPage = (): ReactElement => {
 	return (
 		<div className="domain-list log">
 			<div className="domain-list__head">
-				<h1 className="domain-list__title">Logs</h1>
+				<div className="domain-list__heading">
+					<h1 className="domain-list__title">Logs</h1>
+				</div>
 
 				<div className="domain-list__tools">
 					<LiveControl
@@ -150,8 +152,8 @@ export const LogsPage = (): ReactElement => {
 						onToggle={() => setSearch({ live: !search.live })}
 					/>
 					{search.live && state === "reconnecting" ? (
-						<Button variant="outline" size="sm" onClick={() => retry()}>
-							<RotateCw size={13} aria-hidden="true" data-icon="inline-start" />
+						<Button variant="outline" onClick={() => retry()}>
+							<RotateCw size={14} aria-hidden="true" data-icon="inline-start" />
 							Reconnect
 						</Button>
 					) : null}

@@ -290,7 +290,9 @@ export const TransactionsListPage = (): ReactElement => {
 						className="domain-chip"
 						title={search.customer}
 					>
-						<span className="domain-chip__value">customer {customerLabel}</span>
+						<span className="domain-chip__value domain-chip__value--name">
+							customer <span translate="no">{customerLabel}</span>
+						</span>
 					</Badge>
 					<Button
 						variant="ghost"
