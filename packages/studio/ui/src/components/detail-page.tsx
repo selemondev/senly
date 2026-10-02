@@ -1,6 +1,6 @@
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
-import { createLink, useLocation } from "@tanstack/react-router";
+import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { forwardRef, useEffect, useRef } from "react";
 import type {
@@ -20,16 +20,14 @@ import { TimeCell } from "./time-cell";
 import "../routes/domain.css";
 
 /**
- * Names the tab after the record. The shell sets its path title in a layout
- * effect, which runs before this passive one, so this one wins; `pathname`
- * re-runs it after the shell's on every route change.
+ * Names the tab after the record. The effect must not depend on the path: it
+ * would re-run as the page unmounts and overwrite the next page's title.
  */
 export const useDocumentTitle = (
 	label: string | null,
 	section: string,
 	notFound = false,
 ): void => {
-	const { pathname } = useLocation();
 	useEffect(() => {
 		if (label === null && !notFound) return;
 		document.title = detailDocumentTitle({
@@ -37,7 +35,7 @@ export const useDocumentTitle = (
 			section,
 			notFound,
 		});
-	}, [label, section, notFound, pathname]);
+	}, [label, section, notFound]);
 };
 
 const BackAnchor = forwardRef<
