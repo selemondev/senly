@@ -88,9 +88,7 @@ describe("cloudflared connector", () => {
 		await connector.stop();
 	});
 
-	// Real process lifecycle: the stub re-execs asynchronously on the OS
-	// process clock, which fake timers cannot drive — a short real wait is
-	// required to observe the restart.
+	// The stub re-execs on the OS process clock, which fake timers can't drive, so a short real wait is needed.
 	it("restarts the child after an unexpected exit", async () => {
 		const dir = sandbox();
 		mkdirSync(dir, { recursive: true });

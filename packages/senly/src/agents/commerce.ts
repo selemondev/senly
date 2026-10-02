@@ -105,8 +105,7 @@ export const buildAgentQuoteSnapshot = async (
 			? CheckoutSessionMode.PAYMENT
 			: CheckoutSessionMode.SUBSCRIPTION;
 
-	// One-time payment orders only, keeping approval, checkout and settlement on one
-	// deterministic path.
+	// One-time payments only, so approval, checkout and settlement stay on one path.
 	if (mode !== CheckoutSessionMode.PAYMENT) {
 		throw new ApiError(
 			"Agent commerce currently supports one-time payment orders only",
@@ -197,7 +196,6 @@ export const evaluateAgentAuthorizationPolicy = (
 		);
 	}
 
-	// Senly records approval attestations but does not authenticate approvers.
-	// The host must authorize a human before it calls the approval endpoint.
+	// Senly records approvals but does not authenticate approvers; the host must.
 	return { approvalRequired: true as const };
 };

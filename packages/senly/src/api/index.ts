@@ -711,7 +711,6 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 	} as const;
 };
 
-/** The endpoint tree `createEndpointTree` builds, keyed by namespace. */
 export type SenlyEndpointTree = ReturnType<typeof createEndpointTree>;
 
 const flattenEndpoints = (
@@ -749,10 +748,7 @@ export const getEndpoints = <O extends SenlyOptions>(
 	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };
 };
 
-/**
- * The flat endpoint map `router()` mounts, built-ins plus plugin namespaces, so
- * the OpenAPI generator documents exactly the routes the router serves.
- */
+/** The flat endpoint map `router()` mounts, so OpenAPI documents exactly the served routes. */
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
 ): Record<string, unknown> =>
@@ -939,9 +935,7 @@ export function createPaymentEndpoint<
 		ctx: EndpointContext<Path, Opts, PaymentContext>,
 	) => {
 		if (versioned) {
-			// Parsed again here: middleware returns merge into `ctx.context`, not
-			// `ctx.body` or `ctx.query`, so the validation middleware can't hand its
-			// parsed input to the handler.
+			// Middleware returns merge into `ctx.context`, not `ctx.body`/`ctx.query`, so parse again.
 			const parsed = parseVersionedInputs(
 				options,
 				ctx.context.options!.version!,

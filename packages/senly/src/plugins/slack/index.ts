@@ -1,9 +1,4 @@
-/**
- * Slack Connect benefit plugin: invites the customer's email to a Slack channel
- * for a `SLACK_CONNECT` benefit. Because the target is an email there is no
- * OAuth, token storage or HTTP endpoint; delivery runs in BullMQ jobs so a
- * flaky Slack API can be retried without touching billing correctness.
- */
+// Delivery runs in BullMQ jobs so a flaky Slack API can retry without touching billing.
 
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
@@ -31,15 +26,13 @@ export const slack = (options: SlackPluginOptions) => {
 		id: "slack",
 		version: "1.0.0",
 
-		// No endpoints: Slack Connect delivery is email-driven, so there is no
-		// OAuth connect/callback surface to expose.
+		// No endpoints: delivery is email-driven, so there is no OAuth surface.
 
 		hooks: {
 			onBenefitGranted: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.SLACK_CONNECT) return;
 
-				// Find-or-create: a re-grant of the same benefit reuses the existing
-				// fulfillment row.
+				// A re-grant of the same benefit reuses the existing fulfillment row.
 				const existing =
 					await ctx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
 						event.benefitGrantId,
@@ -80,13 +73,7 @@ export const slack = (options: SlackPluginOptions) => {
 		},
 
 		jobs: () => ({
-			/**
-			 * Deliver the Slack Connect invite. Idempotent + retry-safe: a DELIVERED
-			 * fulfillment is a no-op; a customer with NO email is a PERMANENT failure
-			 * (recorded FAILED, NOT rethrown — a missing email won't fix itself on
-			 * retry); any Slack/API failure records FAILED and RETHROWS so BullMQ
-			 * retries the transient case with backoff.
-			 */
+			/** Idempotent: DELIVERED is a no-op, a missing email fails permanently without a rethrow, and Slack errors rethrow so BullMQ retries. */
 			deliver: defineSenlyJob<SlackJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
@@ -122,9 +109,7 @@ export const slack = (options: SlackPluginOptions) => {
 						payload.customerId,
 					);
 
-					// Permanent failure: without an email there is nowhere to send the
-					// invite and a retry can't change that. Record FAILED and return
-					// (do NOT rethrow) so we don't wedge the queue on hopeless retries.
+					// A retry can't add an email, so record FAILED and return instead of rethrowing.
 					if (!customer?.email) {
 						jobCtx.logger.warn(
 							"slack deliver: customer has no email, marking FAILED",
@@ -140,8 +125,7 @@ export const slack = (options: SlackPluginOptions) => {
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
 							);
-						// Emit only on a winning CAS, best-effort: a permanent no-email
-						// failure is still a fulfillment.failed event for webhooks.
+						// Emit only on a winning CAS; a permanent no-email failure is still a `fulfillment.failed` webhook event.
 						if (failedNoEmail) {
 							try {
 								await emitBenefitFulfillmentEvent(
@@ -151,7 +135,7 @@ export const slack = (options: SlackPluginOptions) => {
 									{ error: { message: "customer has no email" } },
 								);
 							} catch {
-								// swallow: the no-op return must still happen.
+								// Best-effort: the return must still happen.
 							}
 						}
 						return;
@@ -170,9 +154,7 @@ export const slack = (options: SlackPluginOptions) => {
 							botToken: options.botToken,
 						});
 
-						// Guard the transition before the CAS. `status` is a string
-						// union; the values match the enum and DELIVERED is excluded
-						// above.
+						// `status` is a string union matching the enum, and DELIVERED is excluded above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -189,8 +171,7 @@ export const slack = (options: SlackPluginOptions) => {
 									external_ref: inviteId,
 								},
 							);
-						// Emit only when THIS run won the CAS; a lost race must not
-						// re-emit.
+						// Emit only when this run won the CAS, so a lost race never re-emits.
 						if (delivered) {
 							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
 						}
@@ -207,15 +188,14 @@ export const slack = (options: SlackPluginOptions) => {
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
 							);
-						// Emit only on a winning CAS, best-effort: the emit must never
-						// mask the real delivery error we rethrow below.
+						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
 						if (failed) {
 							try {
 								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
 									error: { message },
 								});
 							} catch {
-								// swallow: the original error still propagates.
+								// Best-effort: the original error still propagates.
 							}
 						}
 						// Rethrow so BullMQ retries the transient case with backoff.
@@ -225,20 +205,13 @@ export const slack = (options: SlackPluginOptions) => {
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs: the sweep re-enqueues the same stable jobId,
-					// and BullMQ dedupes against any retained job of that id. The
-					// fulfillment CAS already prevents double-delivery.
+					// Drop terminal jobs: BullMQ would dedupe the sweep's re-enqueued jobId against a retained one; the CAS prevents double delivery.
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
 			}),
 
-			/**
-			 * Best-effort no-op: Slack Connect invites cannot be rescinded through
-			 * the public Web API, and accepted memberships belong to the external
-			 * workspace admin, so this only logs that manual removal may be needed.
-			 * It never throws, so an unreachable Slack can't wedge the queue.
-			 */
+			/** Only logs that manual removal may be needed: Slack Connect invites can't be rescinded through the Web API. Never throws. */
 			revoke: defineSenlyJob<SlackJobPayload>({
 				handler: async (payload, jobCtx) => {
 					jobCtx.logger.info(

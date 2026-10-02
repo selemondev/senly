@@ -1471,8 +1471,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 
 						paymentIntent = result;
 					} catch (error) {
-						// `payment_intent_open_invoice_idx` (one open intent per invoice):
-						// a concurrent /pay already opened an intent for this invoice.
+						// `payment_intent_open_invoice_idx` allows one open intent per invoice; a concurrent /pay won.
 						if (
 							error instanceof Error &&
 							error.message.includes("payment_intent_open_invoice_idx")

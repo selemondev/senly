@@ -18,9 +18,7 @@ export type WebhookJobData =
 	| { type: "delivery"; data: WebhookDeliveryJobData }
 	| { type: "reconcile_pending" };
 
-// Payload-less `*_check` / `status_poll` variants below are the scheduled
-// sweeps registered in `core/queue/scheduler.ts`: each run selects due rows
-// and enqueues per-row jobs whose jobIds provide the dedupe.
+// Payload-less `*_check` / `status_poll` jobs are scheduled sweeps; the per-row jobs they enqueue dedupe on jobId.
 
 export interface PaymentInitiationJobData {
 	payment_intent_id: string;
@@ -113,10 +111,7 @@ export type InvoiceJobData =
 
 export interface SubscriptionRenewalJobData {
 	subscription_id: string;
-	/**
-	 * ISO end of the period this renewal closes. Part of the jobId so each period
-	 * gets its own dedupe key and a completed job never blocks the next one.
-	 */
+	/** ISO end of the period this renewal closes; part of the jobId so each period dedupes separately. */
 	period_end: string;
 }
 
@@ -163,9 +158,7 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
-				// Hosted pay-link (`/pay/:token`) and due date accompany SEND_INVOICE
-				// arrears invoices. Optional because CHARGE_AUTOMATICALLY invoices have
-				// no customer-entered payment and other enqueue sites may omit them.
+				// Sent with SEND_INVOICE arrears invoices; CHARGE_AUTOMATICALLY invoices have no customer payment step.
 				payment_link?: string;
 				due_date?: number;
 			};
@@ -180,8 +173,7 @@ export type EmailJobData =
 				amount_due: number;
 				payment_link: string;
 				due_date: number;
-				// Which dunning nudge this is; the dunning sweep picks it relative to
-				// the invoice due date.
+				// The dunning sweep picks the stage relative to the invoice due date.
 				stage: "upcoming" | "due" | "overdue";
 			};
 	  }
@@ -239,8 +231,7 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				// Magic link to the hosted `/benefits/:token` portal where the customer
-				// collects everything they were granted. The token IS the capability.
+				// Magic link to the hosted `/benefits/:token` portal; the token is the capability.
 				portal_link: string;
 			};
 	  };
@@ -278,10 +269,7 @@ export interface WorkerMechanicOpts {
 
 export interface QueueMechanicOpts {
 	attempts: number;
-	/**
-	 * BullMQ backoff type. "custom" delegates to the owning worker's
-	 * settings.backoffStrategy. Defaults to "exponential".
-	 */
+	/** BullMQ backoff type; "custom" uses the worker's `settings.backoffStrategy`. Defaults to "exponential". */
 	backoffType?: "exponential" | "fixed" | "custom";
 	backoffDelay: number;
 	jitter: number;

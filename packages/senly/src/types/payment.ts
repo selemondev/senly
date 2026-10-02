@@ -32,15 +32,9 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;
 	$context: Promise<PaymentContext<Options>>;
 	$queues: Promise<InternalQueues | undefined>;
-	/**
-	 * The table set for the pinned version, resolved synchronously so the CLI can
-	 * introspect it under `SENLY_INTROSPECT` without booting Redis or the database.
-	 */
+	/** The pinned table set, resolved synchronously so the CLI can introspect it without booting Redis or the database. */
 	$schema: SchemaInput;
-	/**
-	 * The unflattened endpoint tree. Unlike the top-level callables, which forward only
-	 * `body`/`query`, these take `{ body, query, params, headers }`, so they can address `:id` routes.
-	 */
+	/** The unflattened endpoint tree; takes `{ body, query, params, headers }`, so it can reach `:id` routes. */
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
 } & FlattenEndpoint<SenlyEndpointTree> &

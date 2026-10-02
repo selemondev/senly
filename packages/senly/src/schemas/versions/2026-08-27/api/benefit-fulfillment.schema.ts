@@ -12,22 +12,19 @@ const BenefitGrantIdSchema = publicIdSchema("bgr");
 const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
 
-// Provider that actually delivers the benefit. Mirrors the
-// `benefit_fulfillment_provider` DB enum.
+// Mirrors the `benefit_fulfillment_provider` DB enum.
 const BenefitFulfillmentProviderSchema = z.enum([
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 	"SLACK_CONNECT",
 ]);
-// Delivery lifecycle. Mirrors the `benefit_fulfillment_status` DB enum and the
-// `BenefitFulfillmentStatus` shared enum.
+// Mirrors the `benefit_fulfillment_status` DB enum and `BenefitFulfillmentStatus`.
 const BenefitFulfillmentStatusSchema = z.enum([
 	"PENDING",
 	"DELIVERED",
 	"FAILED",
 ]);
-// OAuth-backed identity providers only (Slack uses email, no OAuth). Mirrors
-// the `benefit_oauth_provider` DB enum.
+// Slack uses email, not OAuth; mirrors the `benefit_oauth_provider` DB enum.
 const BenefitOauthProviderSchema = z.enum(["DISCORD", "GITHUB_REPOSITORY"]);
 
 export const benefitFulfillmentResponseSchema = z.object({
@@ -51,8 +48,7 @@ export const benefitFileResponseSchema = z.object({
 	benefit_id: BenefitIdSchema,
 	storage_key: z.string(),
 	filename: z.string(),
-	// `size` is a BIGINT column read with drizzle `mode: "number"`, so it comes
-	// back as a JS number and is returned as-is (no string coercion needed).
+	// The BIGINT column is read with drizzle `mode: "number"`, so it is already a JS number.
 	size: z.number().int(),
 	content_type: z.string().nullable(),
 	checksum: z.string().nullable(),
@@ -60,10 +56,7 @@ export const benefitFileResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
-// INTERNAL ONLY. This shape carries `access_token`/`refresh_token` and is used
-// solely by the OAuth broker + fulfillment plugins server-side. NEVER return it
-// on any customer- or API-facing response — use
-// `benefitOauthLinkPublicResponseSchema` for anything the portal/customer sees.
+// Internal only: it carries OAuth tokens. Use `benefitOauthLinkPublicResponseSchema` for anything customer-facing.
 export const benefitOauthLinkResponseSchema = z.object({
 	id: BenefitOauthLinkIdSchema,
 	object: z.literal("benefit_oauth_link"),
@@ -80,9 +73,7 @@ export const benefitOauthLinkResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
-// Portal-safe projection: identity only, tokens deliberately excluded so a
-// customer-facing surface can show "linked as @username" without ever leaking
-// the OAuth secrets.
+// Tokens are excluded so the portal can show the linked identity without leaking OAuth secrets.
 export const benefitOauthLinkPublicResponseSchema = z.object({
 	id: BenefitOauthLinkIdSchema,
 	object: z.literal("benefit_oauth_link"),

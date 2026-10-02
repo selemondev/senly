@@ -223,11 +223,7 @@ export interface IdempotencyRecord {
 	response_body: string | null;
 	response_status: number | null;
 	error_body: string | null;
-	/**
-	 * Epoch milliseconds, full precision. Doubles as the ownership generation:
-	 * strictly increasing across acquisition and takeover (takeover requires
-	 * expiry), and matched exactly — never truncated — to fence completion.
-	 */
+	/** Epoch ms at full precision; also the ownership generation, strictly increasing and matched exactly to fence completion. */
 	locked_until: number | null;
 	completed_at: number | null;
 	failed_at: number | null;
@@ -270,15 +266,10 @@ export type HookContext = {
 };
 
 export interface RedisClientConfig<T> {
-	/**
-	 * Redis client instance (ioredis or @upstash/redis)
-	 */
+	/** Redis client instance (ioredis or @upstash/redis). */
 	client: T;
 
-	/**
-	 * Key prefix for all Senly keys
-	 * @default "senly:"
-	 */
+	/** Key prefix for all Senly keys. @default "senly:" */
 	keyPrefix?: string;
 }
 
@@ -286,26 +277,19 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// A unique reference used as a key to identify this state within the request's WeakMap. Useful for debugging purposes.
+	// Identifies this state in the request's WeakMap, for debugging.
 	readonly ref: Readonly<object>;
 }
 export interface SenlyGlobal {
 	version: string;
-	/**
-	 * Used to track the number of Senly instances in the same process.
-	 *
-	 * Debugging purposes only.
-	 */
+	/** Bumped each time a different Senly version loads into this process; for debugging only. */
 	epoch: number;
 	context: Record<string, AsyncLocalStorage<unknown>>;
 }
 
 export interface SubscriptionResumeResult {
 	subscription: SubscriptionResponse;
-	/**
-	 * True when the resume came at or after period end and started a new period
-	 * from now; that period is not billed yet.
-	 */
+	/** True when the resume came at or after period end and started an unbilled new period from now. */
 	period_restarted: boolean;
 	/** Metered usage of the old period still unbilled; null after a trial period. */
 	unbilled_usage_period: { start: Date; end: Date } | null;
@@ -508,10 +492,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			failed_deliveries?: number;
 		},
 	): Promise<EventResponse>;
-	/**
-	 * Atomically bump per-event delivery counters for one attempt; safe under concurrent
-	 * per-endpoint jobs, where absolute writes via updateEventDelivery would lose updates.
-	 */
+	/** Atomic counter bump for one attempt; absolute writes via updateEventDelivery would lose updates under concurrent jobs. */
 	incrementEventDeliveryCounters(
 		event_id: string,
 		outcome: { succeeded: boolean; status: string },
@@ -629,13 +610,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
-	// The `payment_token` capability is a bearer credential for the public
-	// `/pay/:token` page, so it is deliberately kept off the version-locked
-	// InvoiceResponse; this scoped accessor exposes it for building email links.
+	// `payment_token` is a bearer credential for `/pay/:token`, so it stays off InvoiceResponse and is read only here for email links.
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
-	// Reverse lookup: resolve the invoice a public `/pay/:token` bearer token
-	// points at. The token is the capability, so this backs the unauthenticated
-	// hosted payment page.
+	// Backs the unauthenticated `/pay/:token` page; the token is the capability.
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
 	updateInvoice(
 		invoice_id: string,
@@ -684,18 +661,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<InvoiceListResponse>;
 	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
-	/**
-	 * OPEN, SEND_INVOICE invoices with due_date <= `before` — candidates for the
-	 * scheduled dunning sweep (reminder cadence + terminal UNCOLLECTIBLE).
-	 */
+	/** OPEN SEND_INVOICE invoices due by `before`, for the dunning sweep. */
 	findInvoicesForDunning(
 		before: Date,
 		limit: number,
 	): Promise<InvoiceResponse[]>;
-	/**
-	 * DRAFT invoices with auto_advance=true whose next_payment_attempt or
-	 * period_end has passed — candidates for the scheduled auto-finalize sweep.
-	 */
+	/** DRAFT auto-advance invoices whose next attempt or period end has passed, for the auto-finalize sweep. */
 	findInvoicesDueForAutoFinalize(before: Date): Promise<InvoiceResponse[]>;
 	updateInvoicePaymentAttempt(
 		invoice_id: string,
@@ -833,11 +804,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPaymentIntentsBySubscription(
 		subscription_id: string,
 	): Promise<PaymentIntentResponse[]>;
-	/**
-	 * Non-terminal payment intents (REQUIRES_CONFIRMATION | PROCESSING |
-	 * REQUIRES_ACTION) untouched since `before`, oldest first — the status
-	 * sweep's candidate set for lost-callback recovery.
-	 */
+	/** Non-terminal intents untouched since `before`, oldest first, so the status sweep can recover lost callbacks. */
 	findStalePaymentIntents(
 		before: Date,
 		limit: number,
@@ -885,11 +852,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findRefundsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<RefundResponse[]>;
-	/**
-	 * Refunds stuck in PROCESSING (reversal accepted, Result callback never
-	 * delivered) untouched since `before`, oldest first — the stale-refund
-	 * sweep's candidate set for reversal-timeout recovery.
-	 */
+	/** PROCESSING refunds whose reversal result never arrived, untouched since `before`, oldest first, for timeout recovery. */
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,
@@ -1026,9 +989,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 		subscription_id: string,
 	): Promise<BenefitGrantResponse[]>;
-	// Every GRANTED grant for a customer across all scopes (subscription and
-	// one-off). Backs the customer benefit portal's entitlement summary, which is
-	// per-customer rather than per-subscription.
+	// Every GRANTED grant across subscription and one-off scopes, for the per-customer benefit portal.
 	findGrantedBenefitGrantsByCustomer(
 		customer_id: string,
 	): Promise<BenefitGrantResponse[]>;
@@ -1050,25 +1011,18 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findBenefitFulfillmentsByCustomer(
 		customer_id: string,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// Stuck-delivery candidates for the pending-fulfillment sweep: PENDING
-	// fulfillments whose `updated_at` is at or before `stale_before`, oldest first.
+	// PENDING fulfillments updated at or before `stale_before`, oldest first, for the pending-fulfillment sweep.
 	findStalePendingBenefitFulfillments(
 		stale_before: Date,
 		limit: number,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// FAILED fulfillments still under the retry budget (attempts < max_attempts)
-	// and untouched since `stale_before` — candidates for the sweep to retry. This
-	// is the recovery route for integrations with no customer-driven reconnect
-	// (e.g. Slack Connect): the sweep resets them to PENDING and re-drives.
+	// The retry route for integrations without a customer reconnect (e.g. Slack Connect): the sweep resets these to PENDING.
 	findStaleRetriableFailedBenefitFulfillments(
 		stale_before: Date,
 		max_attempts: number,
 		limit: number,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// Compare-and-set on fulfillment status, mirroring
-	// updateBenefitGrantStatusIfCurrent: only the caller whose observed status is
-	// still one of `current_statuses` wins the transition. `delivered_at` is set
-	// automatically when the patch moves the row to DELIVERED.
+	// Compare-and-set: only a caller whose observed status is still in `current_statuses` wins; moving to DELIVERED sets `delivered_at`.
 	updateBenefitFulfillmentStatusIfCurrent(
 		fulfillment_id: string,
 		current_statuses: BenefitFulfillmentStatus[],
@@ -1081,8 +1035,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		},
 	): Promise<BenefitFulfillmentResponse | null>;
 
-	// NOTE: the returned shape is INTERNAL and carries access/refresh tokens;
-	// never surface it directly on a customer- or API-facing response.
+	// The returned shape carries access and refresh tokens; never expose it on a customer- or API-facing response.
 	upsertBenefitOauthLink(input: {
 		customer_id: string;
 		provider: BenefitOauthProvider;
@@ -1112,9 +1065,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findBenefitFileById(
 		benefit_file_id: string,
 	): Promise<BenefitFileResponse | null>;
-	// Remove a benefit_files row. The bucket object is deleted separately
-	// (best-effort) by the merchant delete endpoint; removing the row is what
-	// revokes entitlement, since the portal only issues download URLs for rows.
+	// Removing the row revokes entitlement, since the portal only issues URLs for existing rows; the bucket object is deleted separately.
 	deleteBenefitFile(benefit_file_id: string): Promise<boolean>;
 
 	createLicenseKey(input: {
@@ -1138,9 +1089,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		current_statuses: LicenseKeyStatus[],
 		status: LicenseKeyStatus,
 	): Promise<LicenseKeyResponse | null>;
-	// Merchant management: set only the provided non-status fields. Omitted
-	// fields are untouched; `null` clears a nullable limit / expiry. `expires_at`
-	// is unix seconds. Returns the updated key, or null if it does not exist.
+	// Sets only the provided fields; `null` clears a limit or expiry, `expires_at` is unix seconds, and a missing key returns null.
 	updateLicenseKey(
 		license_key_id: string,
 		input: {
@@ -1149,9 +1098,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			expires_at?: number | null;
 		},
 	): Promise<LicenseKeyResponse | null>;
-	// Atomically consume `amount` of usage via a conditional compare-and-set.
-	// Returns the updated key, or null when the limit would be exceeded or a
-	// concurrent bump won the race (both surface as LICENSE_KEY_USAGE_LIMIT).
+	// Atomic compare-and-set; null when the limit would be exceeded or a concurrent bump won (both are LICENSE_KEY_USAGE_LIMIT).
 	incrementLicenseKeyUsage(
 		license_key_id: string,
 		amount: number,
@@ -1171,8 +1118,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	listLicenseKeyActivations(
 		license_key_id: string,
 	): Promise<LicenseKeyActivationListResponse>;
-	// Deactivate (soft-delete) an activation, freeing a slot. Returns false when
-	// the activation is absent or already deactivated.
+	// Soft-deletes the activation to free a slot; false when absent or already deactivated.
 	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
 	listLicenseKeys(
 		limit?: number,
@@ -1294,10 +1240,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		subscription_id: string,
 		data: SubscriptionUpdateRequest,
 	): Promise<SubscriptionResponse>;
-	/**
-	 * Null when the row's status no longer allows this cancel. `proration_credit` names the
-	 * invoice an immediate prorated cancel reduced, and is null when no credit was written.
-	 */
+	/** Null when the status no longer allows the cancel; `proration_credit` names the invoice a prorated cancel reduced, or is null. */
 	cancelSubscription(
 		subscription_id: string,
 		data?: SubscriptionCancelRequest,
@@ -1343,10 +1286,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPendingSubscriptionInvoices(
 		subscription_id: string,
 	): Promise<InvoiceResponse[]>;
-	/**
-	 * From one read of a subscription's invoices: auto-advance drafts due for
-	 * finalize at `before`, and OPEN CHARGE_AUTOMATICALLY invoices with money due.
-	 */
+	/** One read yields auto-advance drafts due by `before` and OPEN CHARGE_AUTOMATICALLY invoices with money due. */
 	findHeldSubscriptionCollection(
 		subscription_id: string,
 		before: Date,
@@ -1778,12 +1718,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			delivered_at?: number | null;
 		},
 	): Promise<WebhookDeliveryResponse>;
-	/**
-	 * Compare-and-set variant of updateWebhookDeliveryStatus: applies the update
-	 * only while the delivery is in one of `expected_statuses`, returning null
-	 * on a lost race. Lets a delivery job claim PENDING|RETRYING -> PROCESSING
-	 * and guarantees a terminal SUCCEEDED row is never overwritten.
-	 */
+	/** Compare-and-set on `expected_statuses`, null on a lost race, so a job can claim a delivery and a SUCCEEDED row is never overwritten. */
 	updateWebhookDeliveryStatusIfCurrent(
 		delivery_id: string,
 		expected_statuses: WebHookStatus[],
@@ -1827,10 +1762,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		tables: SenlyDBSchema;
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
-		/**
-		 * Object storage for FILE_DOWNLOADS benefits. When absent, the file-download
-		 * endpoints fail loud rather than silently succeed.
-		 */
+		/** Storage for FILE_DOWNLOADS benefits; without it the file-download endpoints fail loudly. */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;
 		plugins: ResolvedSenlyPlugin[];

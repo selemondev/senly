@@ -1,11 +1,4 @@
-/**
- * Contract tests for Senly's own OpenAPI generator. Each assertion pins one
- * behaviour better-call's built-in `generator()` got wrong: dropped
- * PUT/PATCH/DELETE endpoints, colliding same-path methods, rou3 `:id` syntax
- * leaking into the document, `operationId` read from the wrong place, an
- * always-empty `components.schemas`, and a module-level accumulator that made
- * consecutive calls diverge.
- */
+/** Contract tests for Senly's OpenAPI generator; each pins a bug better-call's built-in generator() had. */
 
 import { SenlyError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
@@ -24,13 +17,7 @@ import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
 const VERSION = "2026-08-27";
 
-/**
- * The generator reads exactly four context fields, so the document is built
- * from the real endpoint tree and the real schema registry without booting a
- * database or Redis.
- * SAFETY: intentional partial context — `buildOpenApiDocument` touches only
- * `options`, `appName`, `baseURL` and `pluginNamespaces`.
- */
+// SAFETY: buildOpenApiDocument reads only options, appName, baseURL and pluginNamespaces, so no database or Redis is needed.
 const testContext = {
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
@@ -55,11 +42,7 @@ type Operation = {
 	responses?: Record<string, unknown>;
 };
 
-/**
- * SAFETY: `OpenApiDocument.paths` is deliberately `Record<string, unknown>` so
- * the connector can serialize it without depending on operation internals; the
- * generator always emits each path item as a `method -> operation` record.
- */
+// SAFETY: the generator always emits each path item as a method-to-operation record.
 const pathItem = (
 	source: OpenApiDocument,
 	template: string,
@@ -117,11 +100,7 @@ type RouterEndpoint = {
 	};
 };
 
-/**
- * SAFETY: better-call endpoints are callable objects carrying the `path` and
- * `options` the route declared — exactly the fields the generator reads, so
- * these assertions read the same source of truth the generator does.
- */
+// SAFETY: better-call endpoints are callable objects carrying the route's path and options.
 const routerEndpoints = (): RouterEndpoint[] =>
 	Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
@@ -208,8 +187,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("lifts operationId from the endpoint's top-level options", () => {
-		// `retrieveCustomer` is declared at the endpoint's top level, never
-		// inside `metadata.openapi` — the only place better-call looked.
+		// better-call only read operationId from metadata.openapi; this endpoint declares it at the top level.
 		expect(pathItem(document, "/customers/{id}").get?.operationId).toBe(
 			"retrieveCustomer",
 		);
@@ -245,16 +223,14 @@ describe("buildOpenApiDocument", () => {
 
 		expect(emitted?.summary).toBe(source.summary);
 		expect(emitted?.description).toBe(source.description);
-		// Deep equality covers the media-type `example` payloads, which the
-		// reference playground renders as the pre-filled request body.
+		// The reference playground renders the media-type examples as the pre-filled request body.
 		expect(emitted?.requestBody).toEqual(source.requestBody);
 		expect(emitted?.responses).toEqual(source.responses);
 		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
 	test("synthesizes a request body from the schema the endpoint validates", () => {
-		// Neither endpoint hand-wrote `metadata.openapi.requestBody`, so both
-		// rendered in the reference with no body and an empty playground.
+		// Neither endpoint hand-writes metadata.openapi.requestBody, so the body must come from its schema.
 		expect(pathItem(document, "/refunds").post?.requestBody).toEqual({
 			required: true,
 			content: {
@@ -272,8 +248,7 @@ describe("buildOpenApiDocument", () => {
 			},
 		});
 
-		// A `$ref` the components block does not answer renders as an empty
-		// schema, so the referenced body has to be the real thing.
+		// An unresolved $ref renders as an empty schema, so the component must hold the real schema.
 		expect(document.components.schemas.RefundCreateRequest).toMatchObject({
 			type: "object",
 			required: ["payment_intent_id"],
@@ -285,8 +260,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("marks a body required only when the schema refuses an absent one", () => {
-		// `refundProcessRequestSchema` accepts `undefined`, so the body is
-		// omittable and must not be advertised as required.
+		// refundProcessRequestSchema accepts undefined, so the body is optional.
 		expect(
 			pathItem(document, "/refunds/{id}/process").post?.requestBody,
 		).toEqual({
@@ -301,8 +275,7 @@ describe("buildOpenApiDocument", () => {
 	test("never overwrites a hand-written requestBody", () => {
 		const endpoint = routerEndpoint("createCheckoutSession");
 
-		// Synthesis would otherwise have fired here: the endpoint's body schema
-		// is registered, so the runtime options recorded its export name.
+		// The body schema is registered, so synthesis would fire here without the hand-written body.
 		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
 			"CheckoutSessionCreateRequestSchema",
 		);
@@ -339,16 +312,14 @@ describe("buildOpenApiDocument", () => {
 		}
 
 		expect(missing).toEqual([]);
-		// Guards the assertion against going vacuous if the seam is removed.
+		// Stops the check above from passing vacuously.
 		expect(covered).toBeGreaterThan(40);
 	});
 
 	test("reads the recorded schema name, never re-validating at the endpoint", () => {
 		const endpoint = routerEndpoint("createRefund");
 
-		// The version middleware owns runtime body validation, so a registered
-		// body schema MUST stay erased to `z.any()` on the endpoint. The
-		// generator documents it from the recorded export name instead.
+		// The version middleware validates bodies, so the endpoint keeps z.any() and the generator uses the recorded name.
 		expect(endpoint.options.body).toBeInstanceOf(z.ZodAny);
 		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
 			"refundCreateRequestSchema",
@@ -356,10 +327,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("never documents a default it computed from the clock", () => {
-		// `usageEventCreateSchema.timestamp` is `.default(() => new Date())` and
-		// zod evaluates that getter while converting, so emitting the value
-		// would document the moment of generation as the field's default — and
-		// make two builds of the same document differ.
+		// The timestamp default is new Date(), which zod evaluates while converting, so emitting it would make builds differ.
 		const usageEvent = document.components.schemas.UsageEventCreate;
 
 		expect(usageEvent).toHaveProperty("properties.timestamp", {});
@@ -390,9 +358,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("derives tag and path parameters for an endpoint declaring neither", async () => {
-		// SAFETY: same intentional partial context as `testContext`, plus one
-		// plugin namespace mounted the way a real plugin mounts routes; the
-		// endpoint deliberately declares no `tags` and no `parameters`.
+		// SAFETY: the partial test context plus one plugin namespace; the endpoint declares no tags or parameters on purpose.
 		const withPlugin = {
 			...testContext,
 			pluginNamespaces: {
@@ -451,10 +417,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("reports a component with no registered schema instead of throwing", () => {
-		// SAFETY: a name the schema registry does not export. `getSchema`
-		// throws on it; the generator's guarded read must degrade to `null` so
-		// the component is simply absent and the dangling-`$ref` check names
-		// it, rather than turning the whole document into a 500.
+		// SAFETY: a deliberately unregistered name; getSchema throws on it, and the generator must leave the component absent.
 		const unregistered = "notARegisteredSchema" as Parameters<
 			typeof readVersionedSchema
 		>[1];
@@ -499,7 +462,7 @@ describe("buildOpenApiDocument", () => {
 					: [],
 		);
 
-		// Guards against the assertion going vacuous if the routes are renamed.
+		// Stops the checks below from passing vacuously if the routes are renamed.
 		expect(mounted).toContain("/payment_intents/callback");
 		expect(mounted).toContain("/providers/daraja/c2b/validation");
 		expect(mounted).toContain("/providers/daraja/c2b/confirmation");
@@ -518,7 +481,7 @@ describe("buildOpenApiDocument", () => {
 		const html = await response.text();
 
 		expect(response.status).toBe(200);
-		// Guards against the page rendering no spec at all.
+		// Proves the page rendered a spec at all.
 		expect(html).toContain('"/checkout/sessions"');
 		expect(html).not.toContain('"/payment_intents/callback"');
 		expect(html).not.toContain('"/providers/daraja/c2b/validation"');
@@ -571,9 +534,7 @@ describe("listApiVersions", () => {
 	});
 
 	test("drops deprecated versions and lands current on the newest live one", () => {
-		// The real registry is a compile-time constant with no registration
-		// API, so passing a snapshot is the only way to reach the deprecated
-		// branch without mutating module state.
+		// The real registry has no registration API, so a snapshot is the only way to reach the deprecated branch.
 		const { versions, current } = listApiVersions({
 			"2025-01-01": { deprecated: true },
 			"2026-08-27": { deprecated: false },

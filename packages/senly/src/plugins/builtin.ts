@@ -1,8 +1,4 @@
-/**
- * Values are bound locally and exported as declarations, not `export ... from`:
- * bun's bundler collapses re-export-only entry files into stubs whose exports
- * don't exist.
- */
+// Bind locally and export declarations: bun's bundler turns re-export-only entry files into empty stubs.
 import { betterAuth } from "./better-auth";
 import { discord } from "./discord";
 import { github } from "./github";

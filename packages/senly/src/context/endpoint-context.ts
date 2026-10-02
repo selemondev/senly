@@ -14,11 +14,7 @@ const ensureAsyncStorage = async () => {
 		.endpointContextAsyncStorage as AsyncLocalStorage<PaymentEndpointContext>;
 };
 
-/**
- * This is for internal use only. Most users should use `getCurrentPaymentContext` instead.
- *
- * It is exposed for advanced use cases where you need direct access to the AsyncLocalStorage instance.
- */
+/** Internal; prefer `getCurrentPaymentContext`. */
 export const getCurrentPaymentContextAsyncLocalStorage = () =>
 	ensureAsyncStorage();
 

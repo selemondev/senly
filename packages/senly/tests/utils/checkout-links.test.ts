@@ -7,14 +7,12 @@ import {
 
 describe("buildBenefitPortalUrl", () => {
 	it("targets the site ORIGIN, not the API base path", () => {
-		// baseUrl is the instance base (includes the API mount). The portal PAGE
-		// lives at the origin, so the emitted link must drop `/api/billing`.
+		// baseUrl includes the API mount, but the portal page lives at the origin.
 		const url = buildBenefitPortalUrl(
 			"https://merchant.example.com/api/billing",
 			"cus_1.deadbeef",
 		);
 		expect(url).toBe("https://merchant.example.com/benefits/cus_1.deadbeef");
-		// Regression: must NOT carry the API path.
 		expect(url).not.toContain("/api/billing");
 	});
 

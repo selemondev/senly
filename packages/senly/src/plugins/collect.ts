@@ -4,10 +4,7 @@ import type {
 	SenlyPluginSchema,
 } from "./types";
 
-/**
- * One node of the plugin graph: a manifest plus its statically derivable
- * facts. Collection is pure — no plugin code runs, no side effects.
- */
+/** One plugin plus its statically derived facts; collecting runs no plugin code. */
 export type SenlyPluginNode = {
 	plugin: SenlyAnyPlugin;
 	namespace: string;

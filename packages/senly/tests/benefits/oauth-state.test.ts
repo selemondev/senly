@@ -40,7 +40,6 @@ describe("oauth-state", () => {
 			SECRET,
 		);
 		expect(verifyOAuthState(state, SECRET, NOW + 61)).toBeNull();
-		// Still valid one second before expiry.
 		expect(verifyOAuthState(state, SECRET, NOW + 59)).not.toBeNull();
 	});
 
@@ -50,7 +49,6 @@ describe("oauth-state", () => {
 			SECRET,
 		);
 		const [encoded, sig] = state.split(".");
-		// Flip a char in the encoded payload.
 		const tampered = `${encoded!.slice(0, -1)}${encoded!.at(-1) === "A" ? "B" : "A"}.${sig}`;
 		expect(verifyOAuthState(tampered, SECRET, NOW)).toBeNull();
 	});

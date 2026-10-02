@@ -99,7 +99,7 @@ export interface WorkerDependencies {
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
 	webhookSecret: string;
-	/** Optional email adapter. If not provided, email worker is not started. */
+	/** The email worker starts only when this is set. */
 	emailAdapter?: EmailAdapter;
 }
 
@@ -110,25 +110,15 @@ export interface WorkerInstances {
 	subscription: Worker;
 	email?: Worker;
 }
-/** Upper bound of due rows a single scheduled check run will enqueue. */
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 
-/**
- * How long a non-terminal intent may sit untouched before the status_poll sweep
- * queries the provider; the sweep only catches intents the status_check chain abandoned.
- */
+/** The status_poll sweep only catches intents the status_check chain abandoned. */
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
-/**
- * How long a refund may sit in PROCESSING before the refund-status sweep queries
- * it; a reversal Result callback can legitimately take several minutes.
- */
+/** A reversal Result callback can legitimately take several minutes. */
 const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
 
-/**
- * How long a webhook delivery may sit in PROCESSING before the reconcile sweep reclaims
- * it; well above the 10s fetch timeout so a live delivery is never reclaimed.
- */
+/** Well above the 10s fetch timeout so a live delivery is never reclaimed. */
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
 /** Matches scheduleNextDunningAttempt's 1/3/5/7-day schedule; the last attempt moves the subscription to UNPAID. */
@@ -252,10 +242,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						SCHEDULED_CHECK_BATCH_LIMIT,
 					);
 				case "dunning_check": {
-					// Recover dunning chains lost to a crash before scheduleNextDunningAttempt.
-					// The attempt reached is not persisted, so this re-drives from
-					// min(attempt_count + 1, 4); the sub-dun-<id>:<attempt> jobId dedupes against a
-					// still-live chain.
+					// Re-drives dunning chains lost to a crash; the sub-dun-<id>:<attempt> jobId dedupes against a live chain.
 					const candidates =
 						await internalAdapter.findSubscriptionsDueForDunning(
 							SCHEDULED_CHECK_BATCH_LIMIT,
@@ -367,9 +354,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 				await Promise.all(pending.map(reEnqueue));
 
-				// Reclaim rows a crashed worker left PROCESSING. updated_at bumps on every write,
-				// so a live worker's recent claim is excluded, and only rows whose
-				// PROCESSING->PENDING CAS won are re-enqueued.
+				// Reclaims rows a crashed worker left PROCESSING; updated_at bumps on every write, so live claims are excluded.
 				const staleBefore = new Date(Date.now() - STALE_PROCESSING_WEBHOOK_MS);
 				const stale =
 					await internalAdapter.findStaleProcessingWebhookDeliveries(
@@ -510,7 +495,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return;
 				}
 
-				// Non-2xx: record the attempt, then throw to trigger retry
 				const error = `HTTP ${response.status}: ${responseSummary}`;
 
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -534,8 +518,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const retryable =
 					!(err instanceof WebhookDeliveryError) || err.retryable;
 
-				// Only update delivery for network/timeout errors
-				// HTTP errors are already recorded above before the throw
+				// HTTP errors were already recorded before the throw.
 				if (!errorMessage.startsWith("HTTP ")) {
 					await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 						delivery_id,
@@ -581,9 +564,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		{
 			...workerOpts(connection, "webhook"),
 			settings: {
-				// Resolves the webhook queue's `backoff: { type: "custom" }` — BullMQ
-				// calls this with the 1-based number of the attempt that just failed,
-				// which matches getWebhookRetryDelay's schedule indexing.
+				// BullMQ passes the 1-based number of the failed attempt, matching getWebhookRetryDelay's indexing.
 				backoffStrategy: (attemptsMade: number) =>
 					getWebhookRetryDelay(attemptsMade),
 			},
@@ -683,9 +664,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						darajaClient,
 					);
 				case "status_poll": {
-					// Lost-callback safety net: converge stale intents via the provider's status
-					// query. Confirmed payments go through the idempotent payment-callback path;
-					// only a definitive failure is applied inline.
+					// Lost-callback safety net; confirmed payments go through the idempotent callback path.
 					const staleBefore = new Date(
 						Date.now() - PAYMENT_STATUS_POLL_STALE_MS,
 					);
@@ -705,9 +684,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								onConfirmed: async ({ state }) => {
 									await enqueueProviderPaymentResult(queues, {
 										provider: intent.provider,
-										// The registry is Daraja-only today; intents do not carry
-										// a provider account id, so the sweep uses the Daraja
-										// account like the initiation path does.
+										// Intents carry no provider account id and the registry is Daraja-only.
 										provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 										payment_intent_id: intent.id,
 										provider_transaction_id:
@@ -743,9 +720,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return { candidates: candidates.length, polled, errored };
 				}
 				case "ledger_conservation_check": {
-					// Defense-in-depth for the write-time guards: verify the ledger balances per
-					// entry group (I1) and is integer-only (I5). Violations are alerted, never
-					// auto-corrected.
+					// Backs up the write-time guards; violations are alerted, never auto-corrected.
 					const violations = await checkLedgerConservation(adapter);
 					if (violations.length > 0) {
 						createWorkerLog({
@@ -784,9 +759,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					);
 					const staleIds = new Set(stale.map((r) => r.id));
 
-					// A PROCESSING refund is NEVER failed by age: the reversal may have succeeded
-					// and only its Result was lost. Query the provider and surface it for
-					// reconciliation, leaving it PROCESSING.
+					// Never fail a PROCESSING refund by age: the reversal may have succeeded with only its Result lost.
 					let queried = 0;
 					let queryFailed = 0;
 					let errored = 0;
@@ -817,8 +790,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 													pending: true,
 													reason: "reversal_result_not_received",
 													last_reconcile_attempt_at_ms: Date.now(),
-													// Only true when the provider status query actually
-													// ran — never claim a query that threw or was skipped.
+													// False when the status query threw or was skipped.
 													status_query_initiated: statusQueried,
 												},
 											},
@@ -853,8 +825,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					};
 				}
 				case "pull_recovery_sweep": {
-					// Opt-in C2B recovery: replay the recent Pull Transactions window through the
-					// idempotent capture path; TransID receipt dedup makes re-sweeping safe.
+					// TransID receipt dedup makes re-sweeping safe.
 					const nominatedNumber =
 						process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim();
 					if (!nominatedNumber) {
@@ -870,9 +841,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						endAt.getTime() - lookbackHours * 60 * 60_000,
 					);
 					const pad = (n: number) => String(n).padStart(2, "0");
-					// Daraja interprets the Pull window (StartDate/EndDate) as East Africa
-					// Time (UTC+3). Format in EAT regardless of the host timezone so a UTC
-					// host doesn't query a window shifted 3h into the past.
+					// Daraja reads the Pull window as EAT (UTC+3), so format in EAT whatever the host timezone.
 					const fmt = (d: Date) => {
 						const eat = new Date(d.getTime() + 3 * 60 * 60_000);
 						return (
@@ -917,8 +886,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		// Converge an exhausted refund_initiation eagerly via the guarded
-		// PROCESSING→FAILED CAS; a late reversal Result that already settled it wins.
+		// The guarded PROCESSING->FAILED CAS lets a late reversal Result that already settled it win.
 		if (job.data.type === "refund_initiation") {
 			const refundId = job.data.data.refund_id;
 			const refund = await internalAdapter.findRefundById(refundId);
@@ -948,9 +916,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				"unknown_error",
 		);
 
-		// Compare-and-set from the non-terminal statuses only: a late success (or
-		// cancel) between this job's failure and this handler must win, and no
-		// failed event is emitted for an intent that is already terminal.
+		// CAS from non-terminal statuses only, so a late success or cancel wins and no failed event fires.
 		await atomicStateChange(adapter, internalAdapter, {
 			execute: () =>
 				internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -1074,8 +1040,7 @@ export const shutdownWorkers = async (
 	await flushRuntimeLogs();
 };
 
-// Money crosses the queue in KES minor units; format as shillings for humans
-// here (money-scale.ts is the Daraja boundary, not presentation).
+// money-scale.ts is the Daraja boundary, not presentation, so emails format shillings here.
 const KES_MINOR_UNITS_PER_SHILLING = 100;
 const formatKesMinorUnits = (minorUnits: number): string =>
 	`KES ${new Intl.NumberFormat("en-KE", {
@@ -1083,8 +1048,7 @@ const formatKesMinorUnits = (minorUnits: number): string =>
 		maximumFractionDigits: 2,
 	}).format(minorUnits / KES_MINOR_UNITS_PER_SHILLING)}`;
 
-// due_date crosses the queue as a unix epoch in SECONDS (matching the invoice
-// DTO's toUnix()); render it as a plain calendar date for the email.
+// due_date is unix seconds, matching the invoice DTO's toUnix().
 const formatDueDate = (dueDateUnixSeconds: number): string =>
 	new Intl.DateTimeFormat("en-KE", {
 		year: "numeric",

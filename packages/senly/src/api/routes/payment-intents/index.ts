@@ -663,9 +663,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								changes: { after: paymentIntent },
 								...getPaymentIntentAuditContext(ctx, event.api_version),
 							});
-							// Runs inside the same transaction, so the intent and its
-							// idempotency completion commit atomically — a crash can't leave
-							// a committed intent behind a pending record a retry re-executes.
+							// Same transaction, so a crash cannot leave a committed intent behind a pending record.
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId!,
 								lockToken: acquiredIdempotencyLockToken!,
@@ -710,18 +708,13 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				// Idempotency backstop: a concurrent replay that took over the pending
-				// record can race us to the `payment_intent_idempotency_key_idx` unique.
-				// Re-read the winner's intent and return it instead of erroring.
+				// A concurrent replay can win the `payment_intent_idempotency_key_idx` race; return its intent.
 				if (
 					isUniqueConstraintViolation(error) &&
 					error instanceof Error &&
 					error.message.includes("payment_intent_idempotency_key_idx")
 				) {
-					// The idempotency scope is per-customer (`payment_intent.create:${customer_id}`)
-					// but the `payment_intent.idempotency_key` column unique is global. Only return
-					// the raced intent to the customer that actually owns it — otherwise a second
-					// customer reusing the key would receive the first customer's intent.
+					// The idempotency scope is per customer but the column unique is global, so only the owner gets it.
 					const existing =
 						await ctx.context.internalAdapter.findPaymentIntentByIdempotencyKey(
 							idempotencyKey,
@@ -731,10 +724,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						stripPrefix(existing.customer_id) === stripPrefix(customer_id);
 
 					if (sameCustomer) {
-						// Complete the pending record we acquired so a later retry of this
-						// scope+key replays the completed response instead of hitting an
-						// in-progress error until expiry. Runs outside a transaction, which
-						// is acceptable for this backstop.
+						// Lets a later retry replay the response instead of erroring until the lock expires.
 						if (acquiredIdempotencyRecordId) {
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId,
@@ -751,8 +741,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						});
 					}
 
-					// Different customer (or the winner is no longer readable): fail the
-					// acquired record and reject without revealing the other intent.
+					// Reject without revealing another customer's intent.
 					if (acquiredIdempotencyRecordId) {
 						await failIdempotencyRecord(ctx.context, {
 							recordId: acquiredIdempotencyRecordId,
@@ -1919,21 +1908,15 @@ export const receiveDarajaCallback = () =>
 					);
 				}
 
-				// Defense-in-depth on top of the IP allowlist: STK callbacks are
-				// delivered to a per-transaction URL we signed. Enforce that token —
-				// scoped to STK callbacks so the shared route still accepts
-				// transaction-status/reversal/c2b results (which carry no token), and
-				// active only when a callback secret is configured (opt-in).
+				// STK callbacks carry a signed per-transaction token; other result types share this route
+				// without one, and the check runs only when a callback secret is configured.
 				const callbackTokenSecret = getCallbackTokenSecret();
 				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
 					const rawUrl = ctx.request?.url;
 					const callbackToken = rawUrl
 						? new URL(rawUrl).searchParams.get("t")
 						: null;
-					// Bind the token to the intent the body names: resolve the callback's
-					// CheckoutRequestID to our intent and require the token to attest to
-					// that same intent id. This blocks replaying a token minted for one
-					// intent against a forged callback for another.
+					// The token must name this intent, so one minted for another intent cannot be replayed.
 					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
 					const boundIntent = checkoutRequestId
 						? await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(

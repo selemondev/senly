@@ -8,21 +8,15 @@ import type {
 
 const DEFAULT_EXPIRES_SECONDS = 300;
 
-/**
- * In-memory StorageAdapter for tests and local development: bytes in a Map and
- * fake expiring `memory://` URLs. NOT for production (no persistence or access control).
- */
+/** For tests and local development only: no persistence or access control. */
 export const memoryStorageAdapter = (): StorageAdapter & {
-	/** Test helper: read stored bytes back. */
 	read(key: string): Uint8Array | undefined;
-	/** Test helper: how many objects are stored. */
 	size(): number;
 } => {
 	const store = new Map<string, { body: Uint8Array; contentType?: string }>();
 
 	const toBytes = (body: StoragePutInput["body"]): Uint8Array => {
 		if (body instanceof Uint8Array) return Buffer.from(body);
-		// ReadableStream is not materialised by the fake — tests pass Buffers.
 		throw new Error(
 			"memoryStorageAdapter: pass a Buffer or Uint8Array (streams unsupported in the fake)",
 		);
