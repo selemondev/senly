@@ -105,11 +105,7 @@ const CREATE_ORDER: readonly string[] = [
 	"aggregationProperty",
 ];
 
-/**
- * Where focus goes when a meter sheet or dialog closes: back to its opener,
- * or to `landing` when there is none to return to. Opened with a key or from
- * the palette, focus was on the page body or on the palette, now gone.
- */
+/** Returns focus to the opener on close, or to `landing` when it was opened by key or palette. */
 const useReturnFocus = (
 	open: boolean,
 	landing: RefObject<HTMLElement | null>,
@@ -134,10 +130,7 @@ const useReturnFocus = (
 	return { moved, returnFocus };
 };
 
-/**
- * Only the name changes: the event name, aggregation and property decide how
- * every price on the meter bills.
- */
+/** Only the name is editable: the other fields decide how every price on the meter bills. */
 export const MeterRenameSheet = ({
 	meter,
 	landing,
@@ -159,8 +152,7 @@ export const MeterRenameSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const body = useRef<HTMLDivElement>(null);
 
-	// Seeded when the sheet opens, not on every render, so a refetch while the
-	// reader types keeps their text.
+	// Seeded on open, not every render, so a refetch while typing keeps the text.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -285,8 +277,7 @@ export const MeterActiveDialog = ({
 	const client = useDomainClient();
 	const update = useUpdateMeter(client, meter.id);
 	const { moved, returnFocus } = useReturnFocus(open, landing);
-	// Read once on open, so the copy does not flip when the refetched meter
-	// arrives while the dialog closes.
+	// Read once on open, so the copy does not flip when the refetched meter arrives.
 	const [retiring, setRetiring] = useState(meter.active);
 	useLayoutEffect(() => {
 		if (open) setRetiring(meter.active);
@@ -347,10 +338,7 @@ export const MeterActiveDialog = ({
 	);
 };
 
-/**
- * A new meter, without a filter. A failed write leaves the sheet open with
- * the typed values intact; the toast the mutation cache raises explains it.
- */
+/** A failed write keeps the sheet open with its values; the mutation toast explains it. */
 export const MeterCreateSheet = ({
 	open,
 	onOpenChange,

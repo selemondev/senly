@@ -65,7 +65,6 @@ const answer = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-/** Stands in for the network and keeps every request the call made. */
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
 	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -75,10 +74,7 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/**
- * The one request the call made. Absent means the client never reached fetch,
- * which would otherwise read as a passing assertion against `undefined`.
- */
+/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -92,8 +88,7 @@ afterEach(() => {
 
 describe("invoicesSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
-		// 21 characters is past the lane's cap on a number, which would answer
-		// invalid_query instead of a page.
+		// 21 characters is past the lane's cap on a number, which would answer invalid_query.
 		expect(
 			invoicesSearchSchema.parse({
 				limit: "7",
@@ -195,8 +190,7 @@ describe("domain client invoices", () => {
 				"POST",
 				undefined,
 			]);
-			// A bodyless request with a content-type is one the connector has to
-			// guess about.
+			// A content-type on a bodyless request leaves the connector guessing.
 			expect(init.headers).not.toHaveProperty("content-type");
 		}
 	});
@@ -274,8 +268,7 @@ describe("domain client invoices", () => {
 
 describe("isStaleInvoiceWrite", () => {
 	it("reloads for a write the invoice's new state refused", () => {
-		// A payment in flight can still settle the invoice, so the page
-		// reloads rather than invite the same void again.
+		// A payment in flight can still settle the invoice, so the page reloads instead of offering the void again.
 		for (const code of [
 			"invoice_has_no_lines",
 			"invoice_not_draft",

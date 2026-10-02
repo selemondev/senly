@@ -34,12 +34,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Payload" },
 ];
 
-/**
- * The object an event happened to, in full: its type in words, then its whole
- * id, linked to its page where `objectRoute` names one. The list's
- * `ObjectLink` shortens both for a dense row; the record page keeps them
- * readable and selectable.
- */
+// Unlike the list's `ObjectLink`, the record page shows the full type and id so they stay selectable.
 const objectValue = (
 	objectType: string | null,
 	objectId: string | null,

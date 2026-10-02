@@ -2,10 +2,7 @@ import type { EventSummary } from "../../../../src/lanes/domain/contract";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/**
- * The event's delivery counters, named as attempts: the row count beside it
- * counts deliveries, and the two must not read as the same number.
- */
+/** Named as attempts so it never reads as the same number as the delivery row count. */
 export const deliveryAttemptsSummary = (
 	event: Pick<
 		EventSummary,

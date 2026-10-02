@@ -59,7 +59,6 @@ export const MODE_LABELS: Record<CheckoutSessionMode, string> = {
 	SUBSCRIPTION: "Subscription",
 };
 
-/** The status the SDK stores; the badge always carries the word. */
 export const CheckoutSessionStatusBadge = ({
 	status,
 }: {
@@ -79,7 +78,7 @@ export const formatSessionAmount = (session: {
 		? "—"
 		: formatMoney(session.amount, session.currency);
 
-/** The link works only while the session is open; after that it is a record. */
+/** The link works only while the session is open. */
 const CheckoutLinkValue = ({
 	linkUrl,
 	open,
@@ -111,8 +110,7 @@ const CheckoutLinkValue = ({
 			<span className="domain-field__value--mono" translate="no">
 				{linkUrl}
 			</span>
-			{/* Same confirmation as IdChip: a stable name, the icon swap as
-			    the visible cue, and an always-mounted status for readers. */}
+			{/* Same confirmation as IdChip: the icon swap is the visible cue, with an always-mounted status for screen readers. */}
 			<Button
 				variant="ghost"
 				size="xs"
@@ -186,13 +184,12 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useCheckoutSession(client, id);
 	const [expiring, setExpiring] = useState(false);
-	// Expire unmounts the item that opened it; focus lands here rather than
-	// falling to the document.
+	// Expire unmounts the item that opened it, so focus lands here rather than on the document.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const status = loaded?.session.status;
-	// Palette-only, with no key: an expire cannot be undone.
+	// Palette-only, with no shortcut: an expire cannot be undone.
 	const actions = useMemo<StudioAction[]>(
 		() =>
 			status !== "OPEN"
@@ -325,7 +322,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 							)
 						}
 					/>
-					{/* A completed session never expires; an expired one says so in the past tense. */}
 					{session.status === "COMPLETE" ? null : (
 						<Field
 							label={session.status === "EXPIRED" ? "Expired" : "Expires"}
