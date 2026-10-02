@@ -143,7 +143,7 @@ const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
 			<Link
 				to="/products/$id"
 				params={{ id: line.productId }}
-				className="domain-field__link"
+				className="domain-row-link"
 				title={`Open ${line.productId}`}
 			>
 				<span className="domain-cell__clip">{line.productName}</span>

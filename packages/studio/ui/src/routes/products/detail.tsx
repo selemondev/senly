@@ -5,7 +5,14 @@ import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
-import { Archive, Copy, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
+import {
+	Archive,
+	Copy,
+	LoaderCircle,
+	Pencil,
+	Plus,
+	TriangleAlert,
+} from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -482,7 +489,7 @@ export const ProductDetailPage = (): ReactElement => {
 				{
 					id: "create-price",
 					label: "Create price",
-					icon: <Plus aria-hidden="true" data-icon="inline-start" />,
+					icon: <Plus size={13} aria-hidden="true" data-icon="inline-start" />,
 					disabledReason: readOnly,
 					onSelect: createPrice,
 				},
@@ -512,6 +519,13 @@ export const ProductDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit product",
+								icon: (
+									<Pencil
+										size={13}
+										aria-hidden="true"
+										data-icon="inline-start"
+									/>
+								),
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},
