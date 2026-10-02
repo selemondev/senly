@@ -5,6 +5,7 @@ import type { ConnectorClient } from "../src/lib/connector";
 import { ConnectorError } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { isStaleCheckoutSessionWrite } from "../src/lib/domain-errors";
+import { expiresText } from "../src/routes/checkout-sessions/list";
 
 const PAIRING = { token: "tok-abcdef0123456789", port: 4983 };
 
@@ -157,5 +158,39 @@ describe("isStaleCheckoutSessionWrite", () => {
 		expect(
 			isStaleCheckoutSessionWrite(new ConnectorError("unreachable", "x")),
 		).toBe(false);
+	});
+});
+
+describe("expiresText", () => {
+	const now = new Date(2026, 6, 1, 12);
+	const inDays = (days: number) =>
+		new Date(2026, 6, 1 + days, 12).toISOString();
+	it("counts down an open session and dates an expired one", () => {
+		expect(
+			expiresText(
+				{ status: "OPEN", pastExpiry: false, expiresAt: inDays(3) },
+				now,
+			),
+		).toBe("in 3 days");
+		expect(
+			expiresText(
+				{ status: "OPEN", pastExpiry: true, expiresAt: inDays(-2) },
+				now,
+			),
+		).toBe("Expired 2 days ago");
+		expect(
+			expiresText(
+				{ status: "EXPIRED", pastExpiry: false, expiresAt: inDays(-2) },
+				now,
+			),
+		).toBe("Expired 2 days ago");
+	});
+	it("has no expiry to show once completed", () => {
+		expect(
+			expiresText(
+				{ status: "COMPLETE", pastExpiry: false, expiresAt: inDays(-2) },
+				now,
+			),
+		).toBeNull();
 	});
 });
