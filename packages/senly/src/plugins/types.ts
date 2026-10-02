@@ -18,13 +18,7 @@ export interface SenlyPluginEndpointTree {
 
 export type SenlyPluginEndpointScope = "rpc" | "server" | "http";
 
-// STRUCTURAL: the erased view of another plugin's server-scoped endpoint,
-// resolved by string namespace through `SenlyEndpointRegistry`, whose callers
-// supply the concrete tree type themselves. Neither the argument nor the
-// result belongs to the host: both are whatever the owning plugin's own
-// body/query schema decodes to, and better-call's StrictEndpoint is
-// contravariant in its options, so the generic endpoint type cannot stand in
-// for a concrete one here either.
+// STRUCTURAL: another plugin's erased endpoint; its input and output are that plugin's schema types, and StrictEndpoint's contravariance rules out a generic type.
 export type SenlyWrappedEndpoint = {
 	(data?: unknown): Promise<unknown>;
 	path?: string | undefined;
@@ -35,9 +29,7 @@ export interface SenlyWrappedEndpointTree {
 	[key: string]: SenlyWrappedEndpoint | SenlyWrappedEndpointTree;
 }
 
-// STRUCTURAL: this is the parse boundary itself. A Zod/Valibot-style `parse`
-// accepts any value by contract — the named domain type is its `Output` — so
-// the input side has nothing narrower to name.
+// STRUCTURAL: the parse boundary itself; `parse` accepts any value by contract.
 export interface SenlyParserSchema<Output = unknown> {
 	parse(value: unknown): Output;
 }
@@ -68,8 +60,7 @@ export type SenlyPluginJobDefinition<Payload = unknown> = {
 	options?: JobsOptions | undefined;
 };
 
-// Payload is contravariant in the handler, so the map's value type uses
-// `never` — every concrete SenlyPluginJobDefinition<P> is assignable to it.
+// The handler is contravariant in its payload, so `never` lets every concrete job definition assign here.
 export type SenlyAnyPluginJobDefinition = {
 	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
@@ -96,11 +87,7 @@ export interface SenlyPluginLogger {
 	error(message: string, ...args: unknown[]): void;
 }
 
-/**
- * Middleware compatible with better-call's `use` chain and with plugin
- * `middlewares` mounts. Structurally typed to avoid a value-level dependency
- * on the API layer from the plugin contract.
- */
+/** Works with better-call's `use` chain and plugin mounts; typed structurally so the plugin contract doesn't import the API layer. */
 export type SenlyPluginMiddleware = (
 	context: never,
 ) => Promise<unknown> | unknown;
@@ -118,12 +105,7 @@ export type SenlyPluginRateLimitOptions =
 			max: number;
 			/** Window length in seconds. */
 			window: number;
-			/**
-			 * Redis key for the counter, counted per client IP like core limits.
-			 * Defaults to `plugin:<pluginId>`, so each client shares one bucket
-			 * across the plugin's endpoints; pass a custom key for per-endpoint
-			 * buckets. Without a trusted client IP, every caller shares the bucket.
-			 */
+			/** Redis counter key, per client IP; defaults to `plugin:<pluginId>`, shared across the plugin's endpoints and by every caller without a trusted IP. */
 			key?: string | undefined;
 	  };
 
@@ -190,11 +172,7 @@ export type SenlyPluginContext = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	runtimeEvents: SenlyRuntimeEvents;
-	/**
-	 * Identity bridges use these notifications when they resolve or create a
-	 * customer outside the core customer routes. Delivery remains post-commit
-	 * and isolated exactly like core-originated lifecycle hooks.
-	 */
+	/** For identity bridges that resolve or create customers outside core routes; delivery is post-commit and isolated like core hooks. */
 	lifecycle: {
 		customerResolved(event: {
 			customerId: string;
@@ -205,20 +183,10 @@ export type SenlyPluginContext = {
 	/** Server-scoped endpoints of other plugins, callable by namespace. */
 	endpoints: SenlyEndpointRegistry;
 	logger: SenlyPluginLogger;
-	/**
-	 * Build a rate-limit middleware for this plugin's endpoints, counted per client
-	 * IP from `trustedIpHeaders` and shared by every caller when no trusted IP
-	 * resolves. Pass a core category (`"read"`, `"billing"`, …) to share the
-	 * platform buckets, or a custom `{ max, window }` for a plugin-owned bucket.
-	 */
+	/** Rate-limit middleware per client IP; pass a core category to share platform buckets, or `{ max, window }` for a plugin-owned one. */
 	rateLimit(options: SenlyPluginRateLimitOptions): PaymentMiddleware;
 	events: {
-		/**
-		 * Emit one of this plugin's declared events: validates the payload
-		 * against the event's schema, persists an event record, publishes it on
-		 * the runtime bus, and — when the declaration is `webhook: true` —
-		 * enqueues webhook deliveries, exactly like a core event.
-		 */
+		/** Validates against the declared schema, persists and publishes the event, and enqueues webhooks when declared `webhook: true`. */
 		emit(
 			name: string,
 			data: Record<string, unknown>,
@@ -249,10 +217,7 @@ export type SenlyPluginVersion =
 	| `${SenlyExactVersion}+${string}`
 	| `${SenlyExactVersion}-${string}+${string}`;
 
-// Endpoint trees are constrained loosely (`Record<string, unknown>`) rather
-// than to SenlyPluginEndpointTree: StrictEndpoint is contravariant in its
-// options, so a concrete endpoint tree never extends the generic tree. The
-// runtime narrows values with `isStrictEndpoint` instead.
+// Loosely constrained because StrictEndpoint is contravariant in its options, so a concrete tree never extends the generic one; the runtime checks with `isStrictEndpoint`.
 export type SenlyPlugin<
 	Id extends string = string,
 	Endpoints extends Record<string, unknown> = Record<string, unknown>,
@@ -263,13 +228,7 @@ export type SenlyPlugin<
 	schema?: SenlyPluginSchema | undefined;
 	events?: Events | undefined;
 	endpoints?: ((ctx: SenlyPluginContext) => Endpoints) | undefined;
-	/**
-	 * Applied to this plugin's own HTTP-routed endpoints by path match.
-	 * HTTP-only: in-process SDK calls (`billing.<namespace>.*`) and
-	 * server-scoped endpoint calls are trusted and bypass these mounts —
-	 * put invariants that must always hold in the endpoint handler or its
-	 * `use` chain instead.
-	 */
+	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it, so put must-hold invariants in the handler. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
 	hooks?: SenlyPluginHooks | undefined;
@@ -350,16 +309,12 @@ type FlattenEndpointLeaf<T> =
 					: () => Promise<R>
 		: never;
 
-// Both branches must avoid non-infer checks against the generic
-// StrictEndpoint/SenlyPluginEndpointTree types: endpoints are contravariant
-// in their options, so a concrete endpoint (or tree of them) never extends
-// the generic form. The leaf is detected via `infer`, the tree structurally.
+// Endpoints are contravariant in their options, so the leaf is matched via `infer` and the tree structurally.
 type FlattenEndpoint<T> =
 	T extends StrictEndpoint<string, infer _Opts, infer _R>
 		? FlattenEndpointLeaf<T>
 		: T extends Record<string, unknown>
-			? // Guard against the generic index-signature tree (e.g. from
-				// `SenlyAnyPlugin`), which would otherwise recurse without bound.
+			? // The generic index-signature tree (e.g. from `SenlyAnyPlugin`) would otherwise recurse without bound.
 				string extends keyof T
 				? {}
 				: OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>
@@ -375,11 +330,7 @@ type PluginEndpointsFor<P> = P extends {
 
 type PluginNamespaceObject<P> = P extends {
 	id: infer Id extends string;
-	// STRUCTURAL: the return type is intentionally unconstrained — StrictEndpoint
-	// is contravariant in its options, so concrete endpoint trees do not extend
-	// the generic SenlyPluginEndpointTree. This pattern only has to recognize
-	// that a plugin declares endpoints; `PluginEndpointsFor` infers the real
-	// tree afterwards.
+	// STRUCTURAL: unconstrained because concrete endpoint trees don't extend the generic tree; `PluginEndpointsFor` infers the real one.
 	endpoints: (...args: never[]) => unknown;
 }
 	? keyof PluginEndpointsFor<P> extends never

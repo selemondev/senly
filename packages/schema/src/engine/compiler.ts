@@ -36,10 +36,7 @@ import {
 	validateTables,
 } from "./validators/schema.js";
 
-/**
- * Only compiler outputs enter this set. Frozen hand-built IR must still pass
- * full validation before a generator can consume it.
- */
+// Only compiler outputs enter this set; hand-built IR, even frozen, must still pass full validation.
 const trustedCompiledSchemas = new WeakSet<object>();
 
 export interface BuildSchemaInput<
@@ -51,13 +48,7 @@ export interface BuildSchemaInput<
 > {
 	tables?: TTables;
 	plugins?: TPlugins;
-	/**
-	 * The supported schema version this compile targets (ISO date), if it is a
-	 * pinned release rather than authoring. Pins before the package baseline are
-	 * invalid. A versioned refusal applies only when its `since`
-	 * is at or before this, so a future refusal does not retroactively invalidate
-	 * an earlier supported pin. Absent ⇒ authoring: every refusal applies.
-	 */
+	/** Pinned release date (ISO); refusals added after it are skipped. Absent applies every refusal. */
 	schemaVersion?: string;
 }
 
@@ -67,8 +58,7 @@ const isSchemaIR = (schema: SchemaInput | unknown): schema is SchemaIR =>
 	"kind" in schema &&
 	schema.kind === "schema";
 
-// STRUCTURAL: re-checks an object that only claims to be canonical `SchemaIR`;
-// naming the parameter `SchemaIR` would assert the thing this verifies.
+// STRUCTURAL: re-checks an object that only claims to be `SchemaIR`, so that type would assert what this verifies.
 const canonicalSchemaIssues = (schema: unknown): SchemaIssue[] => {
 	if (!isSchemaIR(schema)) return [];
 	if (!Array.isArray(schema.tables) || !Array.isArray(schema.issues)) {
@@ -115,8 +105,7 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
 	const prototype = Object.getPrototypeOf(value);
 	return prototype === Object.prototype || prototype === null;
 };
-// STRUCTURAL: decodes one element of that claimed schema into `TableIR`, so its
-// input is a table-shaped candidate and not yet a table.
+// STRUCTURAL: decodes a table-shaped candidate from that unverified schema into `TableIR`.
 const toTableIR = (value: unknown): TableIR | undefined => {
 	if (typeof value !== "object" || value === null) return undefined;
 	const table =
@@ -148,8 +137,7 @@ const invalidCallbackResult = (
 		plugin,
 	});
 };
-// STRUCTURAL: the version arrives off the same object that only claims to be
-// canonical `SchemaIR`, so `string | undefined` is a claim until this checks it.
+// STRUCTURAL: the version comes off an unverified schema object, so its type is a claim until checked.
 const validateSchemaVersion = (
 	version: unknown,
 	issues: SchemaIssue[],
@@ -391,8 +379,7 @@ const applyExtension = (
 			table.ownership.columns[propertyName] = pluginOwner(pluginName);
 			continue;
 		}
-		// Tables can merge definitions across owners, but each column has one owner.
-		// Reject every column redeclaration; its shape selects only the diagnostic.
+		// Each column has one owner, so any redeclaration is rejected; its shape only picks the message.
 		if (sameColumn(existing, column)) {
 			issues.push({
 				level: "error",
@@ -424,8 +411,7 @@ const applyExtension = (
 		invalidCallbackResult(issues, pluginName, `extend("${tableName}").extras`);
 		return;
 	}
-	// STRUCTURAL: `extras` is whatever a plugin's callback returned, so this
-	// cannot claim `TableExtraIR` before resolving and checking it.
+	// STRUCTURAL: `extras` is whatever a plugin callback returned, unchecked until resolved here.
 	const resolveExtra = (extra: unknown): TableExtraIR | undefined => {
 		if (typeof extra !== "object" || extra === null) return undefined;
 		const resolved =
@@ -513,9 +499,7 @@ const applyExtension = (
 		if (extra.kind === "check")
 			appendExtra(table.checks, table.ownership.checks, extra, "check");
 		if (extra.kind === "mutation_guard") {
-			// Mutation guards control accepted DML. An extending plugin must not
-			// change the owning table's security policy, so guards belong in
-			// `plugin.tables`, not `extend`.
+			// Guards set the owning table's security policy, so an extending plugin may not add them.
 			issues.push({
 				level: "error",
 				code: "plugin_mutation_guard_unsupported",
@@ -787,11 +771,7 @@ const markOwnershipRecordOrphaned = (
 		]),
 	);
 
-/**
- * Return an immutable schema copy that marks one removed plugin's artifacts as
- * orphaned. The function preserves every artifact and appends one warning so a
- * caller can reconcile ownership without an implicit destructive change.
- */
+/** Marks a removed plugin's artifacts as orphaned with a warning instead of deleting them. */
 export const markPluginArtifactsOrphaned = (
 	schema: SchemaIR,
 	pluginName: string,
@@ -837,11 +817,7 @@ export const markPluginArtifactsOrphaned = (
 		],
 	});
 
-/**
- * Compose tables and plugins into immutable schema IR. Resolves deferred
- * foreign keys, validates structure and portability, and throws `SchemaError`
- * when any error-level issue remains.
- */
+/** Compiles tables and plugins into immutable schema IR; throws `SchemaError` on any error-level issue. */
 export const buildSchema = <
 	TTables extends Record<string, TableBuilder | TableIR> = Record<
 		string,
@@ -1028,11 +1004,9 @@ export const buildSchema = <
 	};
 	resolveForeignKeys(schema.tables, issues);
 	validateTables(schema.tables, issues);
-	// The pin is compared LEXICOGRAPHICALLY against each refusal's `since`,
-	// which is only sound for real ISO calendar dates.
+	// The pin is compared as a string against each `since`, which is only sound for real ISO dates.
 	validateSchemaVersion(schemaVersion, issues);
-	// A pinned compile drops refusals newer than the pin. Authoring keeps every
-	// refusal. Baseline validation is never versioned and therefore never filtered.
+	// A pinned compile drops refusals newer than the pin; baseline validation is never filtered.
 	const gated = filterVersionedRefusals(issues, schemaVersion);
 	schema.issues = gated;
 	throwOnErrors(gated);

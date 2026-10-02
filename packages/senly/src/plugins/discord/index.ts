@@ -1,12 +1,5 @@
-/**
- * Discord benefit plugin: grants guild membership (plus optional role) for a
- * `DISCORD` benefit. The Discord API is flaky, so delivery runs in its own
- * BullMQ jobs, never inside a DB transaction.
- *
- * SECURITY: `guilds.join` needs the user's token back at delivery time, so both
- * OAuth tokens are sealed (AES-256-GCM) before any write. No token or bot
- * secret is ever logged.
- */
+// Delivery runs in BullMQ jobs, never inside a DB transaction, because the Discord API is flaky.
+// `guilds.join` needs the user's token at delivery time, so both OAuth tokens are sealed before any write and never logged.
 
 import { ApiError } from "@senly/errors";
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
@@ -33,8 +26,7 @@ export type {
 	DiscordUser,
 } from "./types";
 
-// Least privilege: `identify` gives us the Discord id/username to target;
-// `guilds.join` is the only write we need. Nothing broader.
+// Least privilege: `identify` for the target id, `guilds.join` for the only write.
 const SCOPES = "identify guilds.join";
 const PROVIDER = "DISCORD" as const;
 const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
@@ -42,9 +34,7 @@ const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
 const redirect = (location: string): Response =>
 	new Response(null, { status: 302, headers: { Location: location } });
 
-// Assumes the portal shares the API's origin (API at `https://host/api/billing`,
-// portal at `https://host/benefits/:token`). If the portal ever moves to its own
-// origin, thread it through the factory options.
+// Assumes the portal shares the API's origin; pass it through the factory options if that changes.
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=discord`;
 
@@ -54,9 +44,7 @@ const buildRedirectUri = (baseURL: string): string =>
 export const discord = (options: DiscordPluginOptions) => {
 	const client = options.client ?? createDiscordClient();
 
-	// Runs from the OAuth callback as soon as the customer's identity lands, so
-	// benefits granted BEFORE they connected (parked at PENDING with no link)
-	// get delivered without waiting for another grant event.
+	// Called from the OAuth callback so benefits granted before the customer connected deliver without another grant.
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
 		customerId: string,
@@ -66,9 +54,7 @@ export const discord = (options: DiscordPluginOptions) => {
 
 		for (const fulfillment of fulfillments) {
 			if (fulfillment.provider !== PROVIDER) continue;
-			// FAILED is included on purpose: this IS the retry path. A hard-failed
-			// delivery would otherwise have no recovery route (the sweep only scans
-			// PENDING, and the exhausted BullMQ job is removed).
+			// FAILED is retried here on purpose: the sweep only scans PENDING and the exhausted job is gone.
 			if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) continue;
 
 			const grant = await ctx.internalAdapter.findBenefitGrantById(
@@ -97,11 +83,7 @@ export const discord = (options: DiscordPluginOptions) => {
 		version: "1.0.0",
 
 		endpoints: (ctx) => ({
-			/**
-			 * Portal entry: verify the portal token, then send the browser to
-			 * Discord's consent screen. The signed `state` binds the flow to this
-			 * customer.
-			 */
+			/** Portal entry: verifies the portal token and redirects to Discord's consent screen; the signed `state` binds the flow to this customer. */
 			connect: createSenlyEndpoint(
 				"/discord/connect",
 				{
@@ -168,9 +150,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						return new Response("Invalid portal token", { status: 400 });
 					}
 
-					// The token exchange hits Discord and can fail (bad/expired code,
-					// Discord 5xx). Don't give the customer a raw 500 mid-connect —
-					// bounce back to the portal with an error flag so it can retry.
+					// The exchange can fail (expired code, Discord 5xx), so bounce back to the portal with an error flag instead of a raw 500.
 					try {
 						const tokens = await client.exchangeCode({
 							code: query.code,
@@ -181,8 +161,7 @@ export const discord = (options: DiscordPluginOptions) => {
 
 						const user = await client.getCurrentUser(tokens.access_token);
 
-						// Seal BOTH tokens before they touch the DB: a dump of
-						// `benefit_oauth_links` must never yield a usable token.
+						// Seal both tokens so a dump of `benefit_oauth_links` never yields a usable token.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 						const sealedRefresh = tokens.refresh_token
 							? sealSecret(tokens.refresh_token, secret)
@@ -262,12 +241,7 @@ export const discord = (options: DiscordPluginOptions) => {
 		},
 
 		jobs: () => ({
-			/**
-			 * Deliver the membership. Idempotent + retry-safe: DELIVERED is a no-op,
-			 * a missing OAuth link stays PENDING (the callback re-enqueues on
-			 * connect), and any API failure records FAILED then rethrows so BullMQ
-			 * retries with backoff.
-			 */
+			/** Idempotent: DELIVERED is a no-op, an unlinked customer stays PENDING until the callback re-enqueues, and API errors record FAILED then rethrow for retry. */
 			deliver: defineSenlyJob<DiscordJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const secret = jobCtx.options.secret ?? "";
@@ -305,8 +279,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						payload.customerId,
 						PROVIDER,
 					);
-					// Not connected yet: stay PENDING. The callback re-enqueues as
-					// soon as the customer links Discord.
+					// Not connected yet: stay PENDING; the callback re-enqueues once the customer links Discord.
 					if (!link) {
 						jobCtx.logger.debug(
 							"discord deliver: customer not linked, leaving PENDING",
@@ -341,8 +314,7 @@ export const discord = (options: DiscordPluginOptions) => {
 							roles: roleId ? [roleId] : undefined,
 						});
 
-						// `roles` on the member-create call only applies on 201. For an
-						// already-present member (204) the role must be set explicitly.
+						// `roles` on member-create applies only on 201, so an existing member (204) gets the role explicitly.
 						if (roleId) {
 							await client.addGuildMemberRole({
 								guildId,
@@ -352,9 +324,7 @@ export const discord = (options: DiscordPluginOptions) => {
 							});
 						}
 
-						// Guard the transition before the CAS. `status` is a string
-						// union; the values match the enum and DELIVERED is excluded
-						// above.
+						// `status` is a string union matching the enum, and DELIVERED is excluded above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -371,8 +341,7 @@ export const discord = (options: DiscordPluginOptions) => {
 									external_ref: link.external_id,
 								},
 							);
-						// Emit only when THIS run won the CAS; a lost race must not
-						// re-emit.
+						// Emit only when this run won the CAS, so a lost race never re-emits.
 						if (delivered) {
 							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
 						}
@@ -389,15 +358,14 @@ export const discord = (options: DiscordPluginOptions) => {
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
 							);
-						// Emit only on a winning CAS, best-effort: the emit must never
-						// mask the real delivery error we rethrow below.
+						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
 						if (failed) {
 							try {
 								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
 									error: { message },
 								});
 							} catch {
-								// swallow: the original error still propagates.
+								// Best-effort: the original error still propagates.
 							}
 						}
 						// Rethrow so BullMQ retries with backoff.
@@ -407,20 +375,13 @@ export const discord = (options: DiscordPluginOptions) => {
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs: the callback and the sweep re-enqueue `deliver`
-					// with the same stable jobId and BullMQ dedupes against retained jobs,
-					// so a completed pre-connect run would swallow every later re-drive.
-					// The fulfillment-status CAS prevents double-delivery.
+					// Drop terminal jobs: callback and sweep re-enqueue the same jobId, which a retained run would swallow; the CAS prevents double delivery.
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
 			}),
 
-			/**
-			 * Revoke: remove only the role, not the guild membership — the customer
-			 * may be in the guild for other reasons. Errors are logged, not thrown:
-			 * an unreachable Discord must not wedge the queue.
-			 */
+			/** Removes only the role, since the customer may be in the guild for other reasons; logs errors so an unreachable Discord can't wedge the queue. */
 			revoke: defineSenlyJob<DiscordJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const link = await jobCtx.internalAdapter.findBenefitOauthLink(

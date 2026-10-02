@@ -1,8 +1,4 @@
-/**
- * Invariant predicates: pure functions of a {@link Snapshot} returning the
- * violations found. A predicate whose snapshot slice is absent returns none, so
- * partial snapshots are safe.
- */
+// A predicate whose snapshot slice is absent returns no violations, so partial snapshots are safe.
 
 import type {
 	Invariant,
@@ -19,12 +15,7 @@ const isNonNegativeInteger = (value: number): boolean =>
 const isPositiveInteger = (value: number): boolean =>
 	Number.isInteger(value) && value > 0;
 
-/**
- * I1 — CONSERVATION (double-entry). For every ledger entry group: debits equal
- * credits, all legs share one currency, there are at least two legs, and every leg
- * amount is a positive integer. This is the money-conservation backbone; it must hold
- * over any balanced set, so a group that fails to net to zero is a CRITICAL defect.
- */
+/** I1: every ledger group balances in one currency, with at least two positive integer legs. */
 export const conservation: Invariant = {
 	id: "I1_CONSERVATION",
 	severity: "CRITICAL",
@@ -83,12 +74,7 @@ export const conservation: Invariant = {
 	},
 };
 
-/**
- * I2 — ONE-TO-ONE SETTLEMENT. Each provider event settles at most once (its
- * providerEventId is unique across applied settlements), and no payment intent is
- * settled to a ledger group more than once. A double settlement is money created from
- * nothing — CRITICAL.
- */
+/** I2: each provider event and each payment intent settles at most once. */
 export const oneToOneSettlement: Invariant = {
 	id: "I2_ONE_TO_ONE_SETTLEMENT",
 	severity: "CRITICAL",
@@ -131,12 +117,7 @@ export const oneToOneSettlement: Invariant = {
 	},
 };
 
-/**
- * I3 — TERMINAL MONOTONICITY. Once an object enters a terminal state it never leaves.
- * Evaluated over the ordered transition log: no transition may originate FROM a
- * terminal state, and no transition may occur after the object first reached a
- * terminal state. benefit_grant is exempt (no terminal state by design).
- */
+/** I3: nothing leaves a terminal state; benefit_grant has none by design. */
 export const terminalMonotonicity: Invariant = {
 	id: "I3_TERMINAL_MONOTONICITY",
 	severity: "CRITICAL",
@@ -188,11 +169,7 @@ export const terminalMonotonicity: Invariant = {
 	},
 };
 
-/**
- * I4 — IDEMPOTENCY. A given (scope, key) produces exactly one persisted effect. The
- * write-time rules (same key + different body -> reuse error) are enforced elsewhere;
- * here we assert the durable outcome: no key ever attributed more than one effect.
- */
+/** I4: a (scope, key) has at most one persisted effect; the reuse rules are enforced at write time. */
 export const idempotency: Invariant = {
 	id: "I4_IDEMPOTENCY",
 	severity: "CRITICAL",
@@ -218,10 +195,7 @@ export const idempotency: Invariant = {
 	},
 };
 
-/**
- * I5 — INTEGER MONEY ONLY. Every money value in the snapshot is a non-negative
- * integer (KES cents / minor units). A float anywhere in a money path is a defect.
- */
+/** I5: every money value is a non-negative integer in minor units. */
 export const integerMoney: Invariant = {
 	id: "I5_INTEGER_MONEY",
 	severity: "CRITICAL",
@@ -255,10 +229,7 @@ export const integerMoney: Invariant = {
 	},
 };
 
-/**
- * I6 — INVOICE ARITHMETIC. For every invoice: total = subtotal + tax - discount,
- * amountDue = total - amountPaid, amountDue >= 0, and amountPaid within [0, total].
- */
+/** I6: total = subtotal + tax - discount and amountDue = total - amountPaid, both within range. */
 export const invoiceArithmetic: Invariant = {
 	id: "I6_INVOICE_ARITHMETIC",
 	severity: "HIGH",
@@ -314,11 +285,7 @@ export const invoiceArithmetic: Invariant = {
 	},
 };
 
-/**
- * I9 — BENEFIT-GRANT NON-DOUBLE-ISSUE. No benefit is GRANTED twice for the same
- * (customer, benefit, source) tuple — the durable outcome the scoped partial-unique +
- * PENDING->GRANTED CAS must guarantee.
- */
+/** I9: no benefit is GRANTED twice for the same customer, benefit and source. */
 export const benefitNonDoubleIssue: Invariant = {
 	id: "I9_BENEFIT_NON_DOUBLE_ISSUE",
 	severity: "HIGH",
@@ -348,11 +315,7 @@ export const benefitNonDoubleIssue: Invariant = {
 	},
 };
 
-/**
- * I10 — TAX LIABILITY. VAT_PAYABLE is the merchant's tax liability, never revenue:
- * only a refund un-booking tax or a remittance may debit it (never a capture), and
- * its balance (credits − debits) is never negative.
- */
+// I10: VAT_PAYABLE is a liability, debited only by refunds or remittances, and never negative.
 const VAT_PAYABLE_ACCOUNT = "VAT_PAYABLE";
 const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"refund",
@@ -413,13 +376,11 @@ export const ALL_INVARIANTS: readonly Invariant[] = [
 	taxLiability,
 ];
 
-/** Run every invariant and collect all violations. */
 export const checkInvariants = (
 	snapshot: Snapshot,
 	invariants: readonly Invariant[] = ALL_INVARIANTS,
 ): Violation[] => invariants.flatMap((invariant) => invariant.check(snapshot));
 
-/** Throw if any invariant is violated. Used as a runtime assertion in tests/jobs. */
 export const assertInvariants = (
 	snapshot: Snapshot,
 	invariants: readonly Invariant[] = ALL_INVARIANTS,

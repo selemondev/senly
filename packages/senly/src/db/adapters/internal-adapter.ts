@@ -980,8 +980,7 @@ const benefitFileResponse = (result: DbBenefitFile): BenefitFileResponse => ({
 	benefit_id: addPrefix("benefits", result.benefit_id),
 	storage_key: result.storage_key,
 	filename: result.filename,
-	// `size` is a BIGINT column read with drizzle `mode: "number"`, so it is
-	// already a JS number here and returned as-is.
+	// `size` is a BIGINT read in drizzle `mode: "number"`, so it is already a JS number.
 	size: result.size,
 	content_type: result.content_type,
 	checksum: result.checksum,
@@ -989,9 +988,7 @@ const benefitFileResponse = (result: DbBenefitFile): BenefitFileResponse => ({
 	updated_at: toUnix(result.updated_at),
 });
 
-// INTERNAL response: includes access/refresh tokens. Only ever returned to the
-// server-side OAuth broker + fulfillment plugins, never to a customer/API
-// surface (use the portal-safe DTO for that).
+// Includes access and refresh tokens; return it only to server-side OAuth and fulfillment code, never to a customer or API surface.
 const benefitOauthLinkResponse = (
 	result: DbBenefitOauthLink,
 ): BenefitOauthLinkResponse => ({
@@ -1300,8 +1297,7 @@ const webhookEventPayload = <T extends EventType>(
 	};
 };
 
-// STRUCTURAL: this compares two arbitrary stored JSON values for containment,
-// so neither side has a domain type to name.
+// STRUCTURAL: compares two arbitrary stored JSON values for containment.
 const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 	if (
 		expected === null ||
@@ -1348,8 +1344,7 @@ const aggregateUsageEvents = (
 	if (!property) {
 		throw new Error(`Meter ${meter.id} requires aggregation_property`);
 	}
-	// Events recorded before this meter existed may lack its property; they
-	// carry no value to aggregate, so reads skip them instead of failing.
+	// Events recorded before this meter existed may lack its property, so reads skip them instead of failing.
 	const values: number[] = [];
 	for (const event of matching) {
 		const value = readMeterProperty(event.properties, property);
@@ -1658,8 +1653,7 @@ const createTimestampPair = () => {
 	};
 };
 
-// Default number of days until a SEND_INVOICE invoice is due, applied at
-// create/finalize when the caller did not specify `days_until_due`.
+// Days until a SEND_INVOICE invoice is due when the caller sets no `days_until_due`.
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -1682,9 +1676,7 @@ export const createInternalAdapter = (
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
 
-	// Collection is suspended while a subscription is PAUSED, so the collection
-	// sweeps drop its invoices; invoices without a subscription stay in. Only the
-	// batch's own subscriptions are looked up, so the cost follows the batch.
+	// Collection is suspended while a subscription is PAUSED, so sweeps drop its invoices; only the batch's own subscriptions are looked up.
 	const withoutPausedSubscriptions = async (
 		invoices: DbInvoice[],
 	): Promise<DbInvoice[]> => {
@@ -1710,10 +1702,7 @@ export const createInternalAdapter = (
 		);
 	};
 
-	// Atomically shift `pending_proration_adjustment` (KES minor units) by a delta.
-	// `update` cannot express `SET col = col + :delta`, so this is a compare-and-set
-	// on the value read, retried on a lost race; because callers only ever apply their
-	// own delta, a concurrent add is never erased. Returns the resulting value.
+	// `update` can't express `SET col = col + :delta`, so this compare-and-sets on the read value and retries; callers apply only their own delta, so concurrent adds survive.
 	const adjustPendingProration = async (
 		subscriptionId: string,
 		deltaMinorUnits: number,
@@ -1767,9 +1756,7 @@ export const createInternalAdapter = (
 			});
 		}
 
-		// Freeze the UUIDv7 upper bound before paging. Events created after this
-		// point are excluded from this invoice snapshot. The id keyset prevents
-		// concurrent inserts from shifting or duplicating pages.
+		// Freeze the UUIDv7 upper bound so events created during paging stay out of this snapshot and pages never shift.
 		const latest = await findMany("usage_events", filters, {
 			limit: 1,
 			sortBy: { field: "id", direction: "desc" },
@@ -1911,9 +1898,7 @@ export const createInternalAdapter = (
 	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
 	const INVOICE_LINE_BATCH = 100;
 
-	// Every line write bumps its invoice row first. The bump only takes the row
-	// lock, so line writes and finalize on one invoice serialize, and the totals
-	// are summed from lines no other transaction is changing.
+	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
 		await update("invoices", [{ field: "id", value: invoiceId }], {
 			updated_at: new Date(),
@@ -1928,8 +1913,7 @@ export const createInternalAdapter = (
 		return invoice;
 	};
 
-	// The first read only finds which invoice to lock. The line is read again
-	// under that lock, because another writer may have changed or removed it.
+	// The line is read again under the invoice lock because another writer may have changed or removed it.
 	const lockInvoiceLine = async (
 		itemId: string,
 	): Promise<{ invoice: DbInvoice; line: DbInvoiceLineItem }> => {
@@ -1942,9 +1926,7 @@ export const createInternalAdapter = (
 		return { invoice, line };
 	};
 
-	// The subscription invoice rule (the product's VAT rate on the amount after
-	// discount), multiplied before dividing so integer rates stay exact. A line
-	// repriced below its discount has nothing to tax, never a negative VAT.
+	// Multiply before dividing so integer VAT rates stay exact; a line repriced below its discount gets zero VAT, never negative.
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
@@ -1990,8 +1972,7 @@ export const createInternalAdapter = (
 		}
 		const total = subtotal + tax - discount;
 		const amountDue = total - invoice.amount_paid;
-		// The invoices CHECK constraints reject negative totals; refusing here keeps
-		// the line write from surfacing as a raw 500 and never rewrites money.
+		// The invoices CHECK constraints reject negative totals; refusing here avoids a raw 500.
 		if (subtotal < 0 || total < 0 || amountDue < 0) {
 			throw new ApiError(
 				"This change would make the invoice total negative.",
@@ -2008,9 +1989,7 @@ export const createInternalAdapter = (
 		});
 	};
 
-	// Credits the subscription's latest DRAFT or OPEN invoice under the same row
-	// lock line writes take, then re-sums it, so a line written concurrently
-	// stays in its totals. Applies at most the invoice's amount due.
+	// Takes the same row lock as line writes and re-sums, so a concurrent line stays in the totals; credits at most the amount due.
 	const creditPendingInvoice = async (
 		subscriptionId: string,
 		requestedCredit: number,
@@ -2300,10 +2279,7 @@ export const createInternalAdapter = (
 		deleteCustomer: async (
 			customerId: string,
 		): Promise<CustomerDeleteResponse> => {
-			// Financial rows are never hard-deleted: customers are soft-deleted so
-			// their payment methods / invoices / subscriptions (restrict FKs) remain
-			// intact. The partial uniques on customers are all `WHERE deleted = false`,
-			// so a soft-deleted row frees up its phone/email/external_id.
+			// Soft-delete keeps restrict-FK financial rows intact; the partial uniques are `WHERE deleted = false`, so phone, email and external_id free up.
 			const deleted = await update(
 				"customers",
 				[
@@ -3127,9 +3103,7 @@ export const createInternalAdapter = (
 				{ field: "deleted", value: false },
 			]);
 
-			// CAS: only attach a method that is still detached and live. A lost race
-			// (already attached to someone, or deleted) yields 0 rows → throw so the
-			// route can map it to a 409 conflict.
+			// CAS: only attach a method that is still detached and live; a lost race throws so the route returns 409.
 			const response = await update(
 				"payment_methods",
 				[
@@ -3195,9 +3169,7 @@ export const createInternalAdapter = (
 					},
 				);
 
-				// Guard the promotion: the candidate could have been detached/deleted
-				// concurrently. 0 rows → fall back to clearing the customer's default
-				// pointer rather than pointing at a now-invalid method.
+				// The candidate may have been detached or deleted concurrently; if so, clear the default instead of pointing at it.
 				const promoted =
 					next.length > 0
 						? await update(
@@ -3246,8 +3218,7 @@ export const createInternalAdapter = (
 					},
 				);
 
-				// Guard the promotion: the candidate must still be live and belong to
-				// this customer. 0 rows → clear the customer's default pointer.
+				// The candidate must still be live and this customer's; otherwise clear the default.
 				const promoted =
 					next.length > 0
 						? await update(
@@ -3699,9 +3670,7 @@ export const createInternalAdapter = (
 					throw new Error("Discount is not valid");
 				}
 
-				// Take a row lock on the discount so concurrent redemptions
-				// serialize before counting — the count-then-insert below has no
-				// unique-constraint backstop.
+				// Row-lock the discount so concurrent redemptions serialize; the count-then-insert below has no unique-constraint backstop.
 				await update("discounts", [{ field: "id", value: discount.id }], {
 					updated_at: new Date(),
 				});
@@ -3941,7 +3910,7 @@ export const createInternalAdapter = (
 				} else if (subscription.collection_method === "SEND_INVOICE") {
 					initialStatus = SubscriptionStatus.ACTIVE;
 				} else {
-					// For auto-charge, starts incomplete until first payment succeeds
+					// Auto-charge subscriptions stay INCOMPLETE until the first payment succeeds.
 					initialStatus = SubscriptionStatus.INCOMPLETE;
 				}
 
@@ -4014,8 +3983,7 @@ export const createInternalAdapter = (
 							const meetsMinimum = subtotal >= (discount.minimum_amount ?? 0);
 
 							if (isStarted && isNotExpired && meetsMinimum) {
-								// Row-lock the discount so concurrent redemptions serialize
-								// before the unbackstopped count-then-insert below.
+								// Row-lock the discount so concurrent redemptions serialize before the unbackstopped count-then-insert below.
 								await update(
 									"discounts",
 									[{ field: "id", value: discount.id }],
@@ -4096,7 +4064,6 @@ export const createInternalAdapter = (
 
 					const total = subtotal - discountAmount + taxAmount;
 
-					// Snapshot customer info for invoice
 					const invoiceTimestamps = createTimestampPair();
 					const invoice = await create("invoices", {
 						number: generateInvoiceNumber(),
@@ -4421,8 +4388,7 @@ export const createInternalAdapter = (
 							days_until_due: data.days_until_due,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
-						// Replacing the items changes the subscription even when no column
-						// of its own does, and the write must not be empty.
+						// Replacing items changes the subscription even when none of its columns do, and the write must not be empty.
 						...(data.items !== undefined && { updated_at: new Date() }),
 					},
 				);
@@ -4479,9 +4445,7 @@ export const createInternalAdapter = (
 								throw new Error(`Customer ${updated.customer_id} not found`);
 							}
 
-							// The proration covers the rest of the period from this change. Starting
-							// it at the period start would collide with the cycle invoice on
-							// invoices_subscription_period_idx.
+							// The proration starts now; starting at the period start would collide with the cycle invoice on invoices_subscription_period_idx.
 							const changedAt = new Date();
 							const invoiceTimestamps = createTimestampPair();
 							const invoice = await create("invoices", {
@@ -4633,8 +4597,7 @@ export const createInternalAdapter = (
 						])
 					: [];
 
-			// A trial or an incomplete first period was never paid, so ending it now
-			// leaves nothing to credit.
+			// A trial or unpaid first period was never paid, so ending it leaves nothing to credit.
 			const requestedCredit =
 				!data?.cancel_at_period_end &&
 				data?.prorate &&
@@ -4678,8 +4641,7 @@ export const createInternalAdapter = (
 
 			let result: DbSubscription | null;
 
-			// Only the renewal and trial-end jobs end a subscription scheduled to
-			// cancel, and they handle only ACTIVE and TRIALING rows.
+			// Only the renewal and trial-end jobs end a scheduled cancel, and they handle only ACTIVE and TRIALING rows.
 			const scheduledCancelStatus = {
 				field: "status",
 				value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
@@ -4830,9 +4792,7 @@ export const createInternalAdapter = (
 
 			const now = new Date();
 			const firstPrice = items[0] ? priceMap.get(items[0].price_id) : undefined;
-			// Resuming at or after period end starts a new period from now, so the
-			// renewal job never bills the periods spent paused. A period-end cancel is
-			// left for the renewal job, which ends the subscription instead.
+			// Resuming at or after period end starts a new period from now so paused time is never billed; a period-end cancel is left to the renewal job.
 			const restartPeriod =
 				current.current_period_end !== null &&
 				current.current_period_end.getTime() <= now.getTime() &&
@@ -4863,10 +4823,7 @@ export const createInternalAdapter = (
 			);
 			if (!result) return null;
 
-			// Dunning is suspended while paused, so held SEND_INVOICE invoices get
-			// their deadlines moved by the paused time; otherwise the first sweep after
-			// a long pause would mark them uncollectible without a reminder.
-			// CHARGE_AUTOMATICALLY invoices are charged on resume and keep theirs.
+			// Dunning is suspended while paused, so held SEND_INVOICE deadlines shift by the paused time; CHARGE_AUTOMATICALLY invoices are charged on resume.
 			if (current.paused_at) {
 				const pausedMs = now.getTime() - current.paused_at.getTime();
 				const shift = (at: Date | null) =>
@@ -4905,9 +4862,7 @@ export const createInternalAdapter = (
 				};
 			}
 
-			// The rest of the period is billed once: not when its cycle invoice
-			// (DRAFT, OPEN or PAID) covers the whole period, nor when an earlier resume
-			// in this period already invoiced it or added it to the next invoice.
+			// Bill the rest of the period once: skip when a cycle invoice covers it or an earlier resume this period already billed or deferred it.
 			const periodEndMs = current.current_period_end?.getTime() ?? null;
 			const billedInvoices = await findMany("invoices", [
 				{ field: "subscription_id", value: subscriptionId },
@@ -4954,8 +4909,7 @@ export const createInternalAdapter = (
 							subscriptionId,
 							prorationAmount,
 						);
-						// Deferred prorations leave no invoice to find, so the period they
-						// covered is recorded on the subscription for the next resume.
+						// Deferred prorations leave no invoice, so the covered period is recorded on the subscription for the next resume.
 						await update(
 							"subscriptions",
 							[{ field: "id", value: subscriptionId }],
@@ -5093,8 +5047,7 @@ export const createInternalAdapter = (
 					`Subscription ${subscriptionId} has no current_period_end`,
 				);
 			}
-			// The CAS below compares against the value read here, so a period moved
-			// after this read is caught there and one moved before it is caught here.
+			// The CAS below compares with this read, so a period moved after the read is caught there and one moved before it is caught here.
 			if (
 				options?.expectedPeriodEnd !== undefined &&
 				Math.floor(periodEnd.getTime() / 1000) !== options.expectedPeriodEnd
@@ -5137,10 +5090,7 @@ export const createInternalAdapter = (
 					newEnd.setMonth(newEnd.getMonth() + 1);
 			}
 
-			// CAS rollover: only advance if the period boundary we read is still the
-			// current one (and, when given, the status matches). A lost race — a
-			// concurrent or replayed renewal/trial-end job that already advanced —
-			// matches 0 rows and returns null so the caller skips invoice creation.
+			// CAS: advance only if the period read is still current; a concurrent or replayed job matches 0 rows and returns null, so the caller skips invoicing.
 			const result = await update(
 				"subscriptions",
 				[
@@ -5634,11 +5584,7 @@ export const createInternalAdapter = (
 		},
 
 		findSubscriptionsDueForDunning: async (limit) => {
-			// Recovery signal for a dunning chain lost to a crash between an attempt
-			// and scheduleNextDunningAttempt. There is no persisted per-attempt
-			// dunning marker (next_payment_attempt/attempt_count are not written by
-			// the live dunning path), so the only durable state to reconcile from is:
-			// a PAST_DUE subscription that still has an unpaid OPEN invoice.
+			// Recovers dunning chains lost to a crash; with no per-attempt marker, the only durable signal is a PAST_DUE subscription with an unpaid OPEN invoice.
 			const subscriptions = await findMany(
 				"subscriptions",
 				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
@@ -5653,7 +5599,6 @@ export const createInternalAdapter = (
 				{ field: "amount_due", value: 0, operator: "gt" },
 			]);
 
-			// One dunning candidate per subscription (its unpaid OPEN invoice).
 			const bySubscription = new Map<string, (typeof invoices)[number]>();
 			for (const invoice of invoices) {
 				if (!invoice.subscription_id) continue;
@@ -5719,8 +5664,7 @@ export const createInternalAdapter = (
 		},
 
 		findHeldSubscriptionCollection: async (subscriptionId, before) => {
-			// One read, so a draft finalized meanwhile is never also counted as an
-			// open invoice to charge: its finalize queues that charge itself.
+			// One read, so a draft finalized meanwhile is never also charged as an open invoice; its finalize queues that charge.
 			const invoices = await findMany("invoices", [
 				{ field: "subscription_id", value: subscriptionId },
 				{
@@ -5976,10 +5920,7 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		// Atomically assign a seat while keeping ASSIGNED seats <= quantity. The partial
-		// unique index `subscription_seats_assigned_idx` rejects a duplicate live seat
-		// (23505, surfaced as SEAT_ALREADY_ASSIGNED); capacity is a count -> insert ->
-		// recount inside the caller's transaction.
+		// The partial unique `subscription_seats_assigned_idx` rejects a duplicate live seat (SEAT_ALREADY_ASSIGNED); capacity is count, insert, recount in the caller's transaction.
 		assignSubscriptionSeat: async ({
 			subscription_item_id,
 			quantity,
@@ -5991,9 +5932,7 @@ export const createInternalAdapter = (
 			external_seat_id: string;
 			metadata?: Metadata;
 		}): Promise<SubscriptionSeatResponse> => {
-			// Row-lock the parent subscription_items row so concurrent assigners serialize:
-			// under READ COMMITTED two transactions assigning different seats would otherwise
-			// both see room. The updated_at bump is a no-op write whose only purpose is the lock.
+			// This no-op updated_at bump row-locks the item so concurrent assigners serialize; under READ COMMITTED both would otherwise see room.
 			await update(
 				"subscription_items",
 				[{ field: "id", value: subscription_item_id }],
@@ -6044,10 +5983,7 @@ export const createInternalAdapter = (
 			return subscriptionSeatResponse(seat);
 		},
 
-		// Compare-and-set ASSIGNED -> REVOKED. The `status = ASSIGNED` guard in the
-		// where clause makes this idempotent-safe: a seat that is already REVOKED
-		// (or missing) yields no updated row, letting the route distinguish
-		// SEAT_NOT_FOUND from SEAT_ALREADY_REVOKED.
+		// CAS ASSIGNED to REVOKED; a revoked or missing seat updates nothing, so the route can tell SEAT_NOT_FOUND from SEAT_ALREADY_REVOKED.
 		revokeSubscriptionSeat: async (seatId) => {
 			const result = await update(
 				"subscription_seats",
@@ -6094,8 +6030,7 @@ export const createInternalAdapter = (
 		createInvoice: async (invoice: InvoiceCreateRequest) => {
 			const { days_until_due, ...rest } = invoice;
 			const timestamps = createTimestampPair();
-			// For SEND_INVOICE (email-link collection), stamp a due date at create so
-			// dunning has an anchor. CHARGE_AUTOMATICALLY invoices stay due-date-less.
+			// SEND_INVOICE invoices get a due date at create so dunning has an anchor.
 			const dueDate =
 				invoice.collection_method === CollectionMethod.SEND_INVOICE
 					? addDaysToDate(
@@ -6164,8 +6099,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: invoiceId },
 				]);
 				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
-				// Anchored to created_at as createInvoice does, so due_date − created_at
-				// reads back as the days. Only SEND_INVOICE invoices carry a due date.
+				// Anchored to created_at like createInvoice, so due_date minus created_at reads back as the days.
 				const collectionMethod =
 					data.collection_method ?? existing.collection_method;
 				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
@@ -6230,11 +6164,7 @@ export const createInternalAdapter = (
 		},
 
 		findInvoicesForDunning: async (before, limit) => {
-			// OPEN, SEND_INVOICE invoices due at or before `before` (callers widen it by the
-			// earliest reminder lead). Ordered oldest-due-first and bounded so a backlog
-			// larger than one batch drains FIFO instead of starving later invoices.
-			// Pages are read until the batch holds `limit` collectable invoices, so a
-			// head of paused-subscription invoices cannot starve the rest.
+			// Oldest-due first, paging until `limit` collectable rows so paused-subscription invoices can't starve the rest.
 			const collectable: DbInvoice[] = [];
 			for (let offset = 0; collectable.length < limit; offset += limit) {
 				const page = await findMany(
@@ -6268,9 +6198,7 @@ export const createInternalAdapter = (
 		},
 
 		findInvoicesDueForAutoFinalize: async (before) => {
-			// Conservative due criterion: a DRAFT auto-advance invoice is
-			// finalize-due once its next_payment_attempt or period_end has passed.
-			// Two queries merged by id, mirroring findPendingWebhookDeliveries.
+			// next_payment_attempt and period_end are queried separately and merged by id, as in findPendingWebhookDeliveries.
 			const dueByAttempt = await findMany("invoices", [
 				{ field: "status", value: InvoiceStatus.DRAFT },
 				{ field: "auto_advance", value: true },
@@ -6304,10 +6232,7 @@ export const createInternalAdapter = (
 			const finalizedAt = new Date();
 			const isSendInvoice =
 				invoice.collection_method === CollectionMethod.SEND_INVOICE;
-			// SEND_INVOICE invoices need a due date to anchor dunning and a capability token
-			// for the hosted pay page. The due date is anchored to finalization: set when
-			// missing and re-anchored when stale, so a lingering DRAFT is never finalized
-			// already overdue. A still-future due_date is left untouched.
+			// SEND_INVOICE needs a due date for dunning and a pay-page token; a missing or past due date is re-anchored to finalization so a lingering DRAFT is never finalized overdue.
 			const existingDueDate = invoice.due_date
 				? new Date(invoice.due_date)
 				: null;
@@ -7167,8 +7092,6 @@ export const createInternalAdapter = (
 			};
 		},
 
-		// Active, non-deleted benefits attached to any of the given products,
-		// deduplicated by benefit id. Used by the grant service on purchase.
 		findBenefitsForProducts: async (productIds) => {
 			if (productIds.length === 0) return [];
 			const links = await findMany("product_benefits", [
@@ -7231,9 +7154,7 @@ export const createInternalAdapter = (
 			return benefitGrantResponse(result);
 		},
 
-		// Compare-and-set on the grant status. The `status IN (...)` guard makes the
-		// per-type grant action run exactly once: only the transaction that flips
-		// PENDING -> GRANTED wins and performs the credits/license side effect.
+		// CAS on status so only the transaction that flips PENDING to GRANTED runs the credits or license side effect.
 		updateBenefitGrantStatusIfCurrent: async (
 			grantId,
 			currentStatuses,
@@ -7299,9 +7220,7 @@ export const createInternalAdapter = (
 			return results.map(benefitFulfillmentResponse);
 		},
 
-		// Join via benefit_grants.customer_id: the fulfillment row itself has no
-		// customer column, so resolve the customer's grants first, then their
-		// fulfillments. Needed by the portal to show delivery status per customer.
+		// Fulfillments have no customer column, so resolve the customer's grants first.
 		findBenefitFulfillmentsByCustomer: async (customerId) => {
 			const grants = await findMany("benefit_grants", [
 				{ field: "customer_id", value: customerId },
@@ -7317,8 +7236,7 @@ export const createInternalAdapter = (
 			return results.map(benefitFulfillmentResponse);
 		},
 
-		// Stuck-delivery candidates: PENDING rows last written at or before `staleBefore`,
-		// bounded and ordered oldest-first so a backlog drains deterministically across runs.
+		// Bounded and oldest first so a backlog drains deterministically across runs.
 		findStalePendingBenefitFulfillments: async (staleBefore, limit) => {
 			const results = await findMany(
 				"benefit_fulfillments",
@@ -7354,10 +7272,7 @@ export const createInternalAdapter = (
 			return results.map(benefitFulfillmentResponse);
 		},
 
-		// Compare-and-set on fulfillment status. The `status IN (...)` guard makes a
-		// transition (e.g. PENDING -> DELIVERED) apply exactly once. `delivered_at`
-		// is stamped when the patch moves the row to DELIVERED (also satisfies the
-		// DB check that DELIVERED rows carry a delivered_at).
+		// CAS so a transition applies once; moving to DELIVERED stamps `delivered_at`, which a DB check requires.
 		updateBenefitFulfillmentStatusIfCurrent: async (
 			fulfillmentId,
 			currentStatuses,
@@ -7381,9 +7296,7 @@ export const createInternalAdapter = (
 			return result ? benefitFulfillmentResponse(result) : null;
 		},
 
-		// Upsert on the (customer_id, provider) unique pair. The ops layer exposes
-		// no ON CONFLICT primitive, so this is a find-then-update-or-insert: on a
-		// re-link the identity + token fields are refreshed in place.
+		// The ops layer has no ON CONFLICT, so this is find-then-update-or-insert on (customer_id, provider).
 		upsertBenefitOauthLink: async (input) => {
 			const mutableFields = {
 				external_id: input.external_id,
@@ -7423,8 +7336,7 @@ export const createInternalAdapter = (
 				});
 				return benefitOauthLinkResponse(result);
 			} catch (error) {
-				// A concurrent connect won the (customer_id, provider) unique index between
-				// our find and insert; re-read and update in place instead.
+				// A concurrent connect won the unique index between our find and insert; re-read and update in place.
 				if (isUniqueConstraintViolation(error)) {
 					const raced = await findExisting();
 					if (raced) return applyUpdate(raced.id);
@@ -7518,7 +7430,6 @@ export const createInternalAdapter = (
 			return results.map(licenseKeyResponse);
 		},
 
-		// Compare-and-set GRANTED -> REVOKED for license-key revocation.
 		updateLicenseKeyStatusIfCurrent: async (
 			licenseKeyId,
 			currentStatuses,
@@ -7535,10 +7446,7 @@ export const createInternalAdapter = (
 			return result ? licenseKeyResponse(result) : null;
 		},
 
-		// Merchant management: set only the provided non-status fields. Omitted
-		// fields are left untouched; `null` clears a nullable limit / expiry.
-		// `expires_at` arrives as unix seconds and is stored as a Date (matching
-		// the rest of the codebase); `null` clears it.
+		// `expires_at` arrives as unix seconds and is stored as a Date; `null` clears a limit or expiry.
 		updateLicenseKey: async (licenseKeyId, input) => {
 			const data: Record<string, unknown> = {};
 			if (input.limit_activations !== undefined)
@@ -7561,9 +7469,7 @@ export const createInternalAdapter = (
 			return result ? licenseKeyResponse(result) : null;
 		},
 
-		// Atomically consume usage. `update` cannot express `SET usage = usage + n`, so read
-		// the row, enforce the limit in code, and guard the write on the `usage` read. A lost
-		// race or an exceeded limit both return null (LICENSE_KEY_USAGE_LIMIT).
+		// `update` can't express `SET usage = usage + n`, so the write is guarded on the read value; a lost race or exceeded limit returns null.
 		incrementLicenseKeyUsage: async (licenseKeyId, amount) => {
 			const current = await findOne("license_keys", [
 				{ field: "id", value: licenseKeyId },
@@ -7647,9 +7553,7 @@ export const createInternalAdapter = (
 			} satisfies LicenseKeyActivationListResponse;
 		},
 
-		// Deactivate = soft-delete the activation, freeing an activation slot
-		// (countLicenseKeyActivations excludes deleted rows). Returns false when
-		// the activation is absent or already deleted.
+		// Soft-delete frees a slot because countLicenseKeyActivations excludes deleted rows.
 		deleteLicenseKeyActivation: async (activationId) => {
 			const result = await update(
 				"license_key_activations",
@@ -7799,8 +7703,7 @@ export const createInternalAdapter = (
 					400,
 				);
 			}
-			// Events cannot be deleted, so one that a meter cannot aggregate would break
-			// that meter's usage and renewal invoices for the customer for good.
+			// Events can't be deleted, so one a meter can't aggregate would break that meter's billing for the customer for good.
 			for (const meter of activeMeters) {
 				const property = meter.aggregation_property;
 				if (
@@ -7876,8 +7779,7 @@ export const createInternalAdapter = (
 					operator: "lte",
 				});
 			}
-			// Newest event time first. `timestamp` is client-supplied, so it can
-			// disagree with id order; the keyset pager pages on (timestamp, id).
+			// `timestamp` is client-supplied and can disagree with id order, so pages key on (timestamp, id).
 			const { rows, hasMore } = await keysetPage(
 				"usage_events",
 				filters,
@@ -8451,9 +8353,7 @@ export const createInternalAdapter = (
 				delivery_count: event.delivery_count ?? 0,
 				successful_deliveries: event.successful_deliveries ?? 0,
 				failed_deliveries: event.failed_deliveries ?? 0,
-				// Written here, not by the column default: the database's clock
-				// keeps microseconds, a JS Date keeps milliseconds, and the events
-				// list pages on this value read back from the cursor row.
+				// Set here, not by the column default: the database keeps microseconds, and the events list pages on this value read back.
 				created_at: new Date(),
 			});
 			const response = eventResponse(result) as EventResponse<T>;
@@ -8523,11 +8423,7 @@ export const createInternalAdapter = (
 			eventId: string,
 			outcome: { succeeded: boolean; status: string },
 		) => {
-			// The generic update helper cannot express `SET col = col + 1`, so the
-			// increment is an optimistic compare-and-set on delivery_count: read the
-			// counters, write them back guarded by the value we read, retry on a
-			// lost race. N concurrent per-endpoint delivery jobs each land exactly
-			// one increment instead of overwriting each other with absolutes.
+			// `update` can't express `SET col = col + 1`, so this compare-and-sets on delivery_count and retries; concurrent jobs each land one increment.
 			const maxAttempts = 5;
 			for (let attempt = 0; attempt < maxAttempts; attempt++) {
 				const current = await findOne("events", [
@@ -9564,8 +9460,7 @@ export const createInternalAdapter = (
 					value: where.subscription_id,
 				});
 			if (where?.status) filters.push({ field: "status", value: where.status });
-			// Soonest first: `starting_after` is the next page in that order
-			// (later schedules), `ending_before` the adjacent earlier page.
+			// Soonest first: `starting_after` pages to later schedules, `ending_before` to earlier ones.
 			const { rows, hasMore } = await keysetPage(
 				"subscription_schedules",
 				filters,

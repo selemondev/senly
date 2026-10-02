@@ -41,8 +41,7 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 		options: { version: "2026-08-27" },
 		version: "2026-08-27",
 		baseURL: "https://example.test",
-		// Item writes run inside atomicStateChange; this runs the callback with no
-		// real transaction and answers its event and audit writes.
+		// Item writes run inside atomicStateChange, so this runs the callback without a real transaction.
 		adapter: {
 			transaction: async <R>(run: (trx: Record<string, never>) => Promise<R>) =>
 				run({}),

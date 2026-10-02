@@ -1,12 +1,3 @@
-/**
- * The catalog additions to the domain lane's wire contract, as pure zod:
- * the product and discount id shapes, the products, prices and discounts
- * list queries' round-trips, the SDK write schemas the forms validate
- * against, the one Studio-owned write input — the price create with its
- * tier table — and the order a discount's state is decided in. No database
- * sits behind these — they pin the shapes every route and page compiles
- * against.
- */
 import { describe, expect, it } from "vitest";
 
 import {

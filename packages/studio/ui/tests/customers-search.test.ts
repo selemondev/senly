@@ -32,8 +32,7 @@ describe("customerQueryFromSearch", () => {
 	});
 
 	it("omits the term when the box is empty or only whitespace", () => {
-		// The lane's schema rejects `""`, so a cleared box must send nothing
-		// rather than an empty string it would answer with invalid_query.
+		// The lane's schema rejects `""`, so a cleared box must send nothing.
 		expect(
 			customerQueryFromSearch({ ...initialCustomersSearch, q: "" }).search,
 		).toBeUndefined();

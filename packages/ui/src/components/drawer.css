@@ -16,7 +16,6 @@
 	opacity: 0;
 }
 
-/* Modal surface: shadow-modal is the only edge; radius on top corners only. */
 :where(.senly-drawer) {
 	position: fixed;
 	z-index: 51;

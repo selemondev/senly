@@ -2,7 +2,6 @@ import * as z from "zod";
 
 import type { Pairing } from "./pairing";
 
-/** The only connector protocol this UI build speaks. */
 export const PROTOCOL_VERSION = "1.0";
 
 export const handshakeSchema = z.object({
@@ -16,16 +15,8 @@ export const handshakeSchema = z.object({
 
 export type Handshake = z.infer<typeof handshakeSchema>;
 
-/**
- * Why the UI distinguishes these: each maps to a different recovery screen.
- * `unreachable` means no connector is listening (or the browser refused the
- * local-network request); `unauthorized` means the token is stale — the
- * connector rotates it every run; `forbidden` means this origin is not on the
- * connector's allowlist; `protocol` means we talked to something that is not
- * a connector of a version we understand.
- */
-// A schema rather than a bare union because the console's run trail persists
-// the kind of a failed run and parses it back out of `localStorage`.
+// Each kind gets its own recovery screen; `unauthorized` usually means a stale token, which the connector rotates every run.
+// A schema because the console's run trail parses the kind back out of `localStorage`.
 export const connectorFailureKindSchema = z.enum([
 	"unreachable",
 	"unauthorized",
@@ -47,9 +38,7 @@ export class ConnectorError extends Error {
 	}
 }
 
-// In dev the requests go through Vite's same-origin proxy (see vite.config.ts)
-// so the browser never treats them as local-network requests. `target` names
-// the connector itself either way — that is what a developer needs to see.
+// Dev requests go through Vite's same-origin proxy so the browser never treats them as local-network requests.
 export const connectorBaseUrl = (port: number): string =>
 	import.meta.env.DEV ? "/connector" : connectorTarget(port);
 
@@ -57,11 +46,7 @@ export const connectorTarget = (port: number): string =>
 	`http://127.0.0.1:${port}`;
 
 export type ConnectorClient = {
-	/**
-	 * Identifies this pairing for cache keys. A token prefix is enough to tell
-	 * two pairings apart (they are 32 random bytes) without spreading the
-	 * whole credential through query keys and devtools output.
-	 */
+	/** A token prefix tells pairings apart without spreading the credential through query keys and devtools. */
 	id: string;
 	/** URL prefix requests are sent to (a dev proxy path in development). */
 	baseUrl: string;
@@ -75,7 +60,6 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 	const target = connectorTarget(pairing.port);
 	const id = `${pairing.port}:${pairing.token.slice(0, 8)}`;
 
-	// Every response is parsed here, so no caller ever handles a raw payload.
 	const request = async <T>(
 		path: string,
 		schema: z.ZodType<T>,
@@ -96,8 +80,7 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection;
-		// in production the fetch above throws instead.
+		// The dev proxy answers 599 when the connector refuses the connection; in production fetch throws instead.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",

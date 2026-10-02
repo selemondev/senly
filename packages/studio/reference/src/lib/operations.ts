@@ -3,17 +3,7 @@ import * as z from "zod";
 
 import type { OpenApiDocument } from "./connector.ts";
 
-/**
- * Turns a fetched OpenAPI document into the two things the shell needs: a flat
- * list of operations addressable by a deep-link id, and the tag groups the
- * sidebar renders. Everything the operation body needs is left in the document
- * for Fumadocs to read.
- */
-
-/**
- * Ordered so the sidebar and the method badges follow the reading order of the
- * spec rather than object key order, which varies per generator.
- */
+// Fixed order so the sidebar doesn't depend on each generator's key order.
 const HTTP_METHODS = [
 	"get",
 	"post",
@@ -29,10 +19,6 @@ const HTTP_METHODS = [
 /** Operations with no `tags` still need a home in the sidebar. */
 export const UNTAGGED_GROUP = "Other";
 
-/**
- * Only the fields the shell itself displays or routes by. The operation object
- * carries much more; Fumadocs reads that straight off the document.
- */
 const operationMetaSchema = z.object({
 	operationId: z.string().min(1).optional(),
 	summary: z.string().min(1).optional(),
@@ -45,7 +31,6 @@ export type ReferenceOperation = {
 	id: string;
 	path: string;
 	method: HttpMethods;
-	/** Sidebar label. */
 	title: string;
 	deprecated: boolean;
 	tags: string[];
@@ -70,12 +55,7 @@ const slugify = (value: string): string =>
 		.replace(/^-+|-+$/g, "")
 		.toLowerCase();
 
-/**
- * `operationId` is the author's own name for the endpoint and survives a path
- * rename, so it makes the better shareable link. Paths are the fallback for
- * documents that omit it, and a numeric suffix breaks the (illegal but
- * possible) tie.
- */
+/** Prefers `operationId` because it survives a path rename; a numeric suffix breaks ties. */
 const assignId = (
 	taken: Record<string, true>,
 	operationId: string | undefined,
@@ -98,11 +78,7 @@ const assignId = (
 	return unique;
 };
 
-/**
- * Humanise an `operationId` (`CreateCustomer` -> `Create customer`) when the
- * document carries no `summary`, so the sidebar never falls back to a raw path
- * for an endpoint that does have a name.
- */
+/** Humanises `operationId` when there is no `summary`, so the sidebar avoids raw paths. */
 const titleOf = (
 	summary: string | undefined,
 	operationId: string | undefined,
@@ -132,8 +108,7 @@ export const buildReferenceModel = (
 			const raw = pathItem[method];
 			if (raw === undefined || raw === null) continue;
 			const meta = operationMetaSchema.safeParse(raw);
-			// A path item entry that is not an operation object (a `$ref`, a
-			// vendor extension) is not something the shell can link to.
+			// Skip entries that don't parse as operation objects; the shell can't link to them.
 			if (!meta.success) continue;
 
 			const operation: ReferenceOperation = {
@@ -152,11 +127,7 @@ export const buildReferenceModel = (
 	return { operations, groups: groupByTag(document, operations), byId };
 };
 
-/**
- * Declared `tags[]` order wins, because it is the document author's intended
- * navigation order. Tags used by an operation but never declared follow, then
- * the untagged bucket — so nothing silently disappears from the sidebar.
- */
+/** Declared tags first, then undeclared ones, then untagged, so nothing drops from the sidebar. */
 const groupByTag = (
 	document: OpenApiDocument,
 	operations: readonly ReferenceOperation[],

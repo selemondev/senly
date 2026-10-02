@@ -39,7 +39,6 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Static surface: border, no shadow. */
 :where(.senly-badge--outline) {
 	border-color: var(--senly-color-border, rgb(19 19 22 / 8%));
 	color: var(--senly-color-foreground, #131316);

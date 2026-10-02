@@ -42,7 +42,6 @@ export class ApiError extends Error {
 	context?: Record<string, unknown>;
 	requestId?: string;
 	timestamp?: number;
-	/** Response headers the HTTP error response must carry, such as `Retry-After`. */
 	headers?: Record<string, string>;
 
 	constructor(
@@ -111,11 +110,7 @@ export class IdempotencyRecordExpiredError extends ApiError {
 	}
 }
 
-/**
- * A stale idempotency owner tried to complete or fail a record after ownership
- * was legitimately taken over. Raised inside the enclosing transaction so the
- * surrounding resource mutation rolls back with it.
- */
+/** Thrown inside the transaction when a stale idempotency owner tries to finish a taken-over record, so the mutation rolls back. */
 export class IdempotencyOwnershipLostError extends ApiError {
 	constructor(recordId: string) {
 		super(

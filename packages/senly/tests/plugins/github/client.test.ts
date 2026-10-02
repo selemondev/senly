@@ -1,9 +1,3 @@
-/**
- * GitHub HTTP client coverage. The transport is a hand-built `GithubFetch` that
- * records every request and replays a scripted response, so we assert the exact
- * URL/method/headers/body GitHub receives — the required `User-Agent` on every
- * call and the 201-vs-204 semantics of collaborator add — with no network.
- */
 import { describe, expect, it } from "vitest";
 
 import { createGithubClient } from "@/core/plugins/github/client";

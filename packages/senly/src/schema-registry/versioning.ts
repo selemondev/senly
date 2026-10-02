@@ -6,16 +6,8 @@ import type {
 } from "@senly/schema/engine";
 import { buildSchema, sameTable, throwOnErrors } from "@senly/schema/engine";
 
-/**
- * Date-based table versioning (see docs/schema-versioning-examples.md).
- *
- * A schema version is a layer, not a snapshot: the base layer carries every
- * table, later layers carry only the tables that changed in that release plus
- * a manifest declaring the release's exact scope. Resolution folds all layers
- * with date <= the selected version in ascending order; the newest definition
- * per table wins. Resolution is a pure function of the layers — no
- * filesystem, no timestamps.
- */
+// A version is a layer, not a snapshot: layers dated <= the pin fold in ascending order and the
+// newest definition per table wins.
 
 export interface TableVersionRename {
 	readonly from: string;
@@ -23,37 +15,26 @@ export interface TableVersionRename {
 }
 
 export interface TableVersionManifest {
-	/** Release date in zero-padded ISO form, e.g. "2026-08-27". */
+	/** Zero-padded ISO date, e.g. "2026-08-27". */
 	readonly version: string;
-	/** Tables redefined in this release (full definitions, by table name). */
 	readonly changed?: readonly string[];
-	/** Tables introduced in this release (full definitions, by table name). */
 	readonly added?: readonly string[];
-	/** Tables that cease to exist at this release (no file — a tombstone). */
+	/** No file: a tombstone. */
 	readonly removed?: readonly string[];
-	/** Tables renamed at this release (no file — resolution renames in place). */
+	/** No file: resolution renames in place. */
 	readonly renamed?: readonly TableVersionRename[];
 }
 
 export interface TableVersionLayer {
 	readonly manifest: TableVersionManifest;
-	/**
-	 * The release's table definitions, keyed by schema key (the property name
-	 * used in the resolved schema map, e.g. `customerSchema`). Must contain
-	 * exactly the tables named by `manifest.changed` + `manifest.added`.
-	 */
+	/** Keyed by schema key; must hold exactly the tables in `manifest.changed` and `manifest.added`. */
 	readonly tables: Record<string, TableBuilder | TableIR>;
 }
 
 export interface ResolvedTablesAtVersion {
-	/** The version that was requested (the pin). */
 	readonly version: string;
-	/**
-	 * The complete table set at the pin, keyed by schema key — the same shape
-	 * `defineSchema({ tables })` accepts.
-	 */
+	/** The same shape `defineSchema({ tables })` accepts. */
 	readonly tables: Record<string, TableBuilder | TableIR>;
-	/** For each table name, the release its definition came from. */
 	readonly sourceVersionByTableName: Record<string, string>;
 }
 
@@ -285,7 +266,7 @@ const applyLayer = (
 	const { changed, added, removed, renamed } = manifestNames(layer.manifest);
 	const layerTablesByName = validateLayerTables(layer, tablesByName, issues);
 
-	// Overlay order is fixed by the design: removed → renamed → changed/added.
+	// Order matters: removed, then renamed, then changed and added.
 	for (const tableName of removed) {
 		tablesByName.delete(tableName);
 	}
@@ -312,11 +293,7 @@ const applyLayer = (
 	}
 };
 
-/**
- * The no-op guard compares compiled IR (foreign keys materialized), because
- * raw definitions carry unresolved reference closures — a change that only
- * retargets a foreign key is invisible before compilation.
- */
+// Compares compiled IR because a change that only retargets a foreign key is invisible before compilation.
 const detectNoOpChanges = (
 	layer: TableVersionLayer,
 	parentSchemaTables: Map<string, TableIR>,
@@ -397,9 +374,7 @@ const resolveLayersUpTo = (
 		applyLayer(layer, tablesByName, issues);
 		throwOnErrors(issues);
 
-		// Every release must compile as a whole schema — this is what forces a
-		// column-type change to ship its dependents in the same release, and it
-		// is the input the no-op guard needs.
+		// Each release must compile whole, which forces a column-type change to ship its dependents too.
 		const compiled = buildSchema({
 			schemaVersion: layer.manifest.version,
 			tables: toSchemaTableMap(tablesByName),

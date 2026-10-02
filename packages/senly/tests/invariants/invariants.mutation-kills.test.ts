@@ -1,12 +1,5 @@
-/**
- * Regression tests that kill specific mutants which survived the original suite;
- * each case names the mutant it kills.
- *
- * Known EQUIVALENT mutants (not killable):
- *  - `leg.direction === "DEBIT"` -> `!==` in I1 and ledger-writer: swapping every
- *    leg label preserves the balance of any group that balanced before.
- *  - string-literal / evidence-key mutants: diagnostic only, never asserted.
- */
+// Each case kills a named mutant that survived the original suite.
+// Equivalent mutants: flipping leg.direction === "DEBIT" keeps balance; string-literal mutants are never asserted.
 
 import { describe, expect, it } from "vitest";
 
@@ -19,8 +12,7 @@ import type {
 } from "@/core/invariants/types";
 
 describe("mutation kills — I1 conservation boundary", () => {
-	// Kills: isPositiveInteger `value > 0` -> `value >= 0`, and the ConditionalExpression
-	// -> true on the same predicate. A zero-amount leg is NOT a positive integer.
+	// Kills isPositiveInteger value > 0 -> value >= 0: a zero-amount leg is not a positive integer.
 	it("rejects a zero-amount ledger leg even when the group nets to zero", () => {
 		const legs: LedgerLeg[] = [
 			{
@@ -54,8 +46,7 @@ describe("mutation kills — I1 conservation boundary", () => {
 });
 
 describe("mutation kills — I2 null-ledger settlements", () => {
-	// Kills: `if (settlement.ledgerEntryGroupId === null) continue;` -> `false`. A settlement
-	// with no ledger group is not a money movement and must not count toward double-settle.
+	// Kills dropping the null-group continue: a settlement with no ledger group is not a money movement.
 	it("does not flag an intent that has two non-ledger (null-group) settlements", () => {
 		const settlements: SettlementRow[] = [
 			{
@@ -105,9 +96,7 @@ describe("mutation kills — I6 invoice amountPaid bounds", () => {
 		status: "OPEN",
 	};
 
-	// Kills the removal of the `amountPaid > total` branch (LogicalOperator / branch mutants
-	// at the amountPaid check). Asserts the SPECIFIC detail so a co-firing negative-amountDue
-	// violation cannot mask the missing branch.
+	// Kills removal of the amountPaid > total branch; the exact detail stops a co-firing violation masking it.
 	it("flags amountPaid greater than total with the [0, total] detail", () => {
 		const v = checkInvariants({
 			invoices: [{ ...base, amountPaid: 1500, amountDue: -500 }],
@@ -138,9 +127,7 @@ describe("mutation kills — I6 invoice amountPaid bounds", () => {
 });
 
 describe("mutation kills — I3 reached-terminal guard", () => {
-	// Kills the `reachedTerminalAtSeq === null` guard mutation (always-set) and the
-	// ConditionalExpression on the terminal-reach detection: a sequence whose ONLY terminal
-	// arrival is the final transition must NOT be flagged.
+	// Kills the reachedTerminalAtSeq === null guard mutants: reaching terminal only on the last step is legal.
 	it("accepts a legal sequence that reaches terminal exactly at the last step", () => {
 		const transitions: StatusTransition[] = [
 			{

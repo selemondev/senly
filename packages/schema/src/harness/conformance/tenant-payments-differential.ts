@@ -1,16 +1,4 @@
-/**
- * The differential fixture — the same tenant-payment semantics as
- * `tenant-payments.ts`'s `TENANT_PAYMENT_CASES`, but expressed as abstract
- * `Statement[]` so a single description feeds the in-memory oracle AND both
- * live renderings (see `differential-runner.ts`).
- *
- * These are not derived from the SQL cases — they are the same intent written
- * in the abstract operation language. Keeping the two fixtures parallel but
- * independent is deliberate: the SQL cases prove the *strings* the harness
- * renders are accepted/rejected as declared; the differential cases prove the
- * *abstract* operation is decided identically by the plan, the in-memory model,
- * PostgreSQL and MySQL. A bug in either encoding fails its own leg.
- */
+// Written independently of the SQL cases on purpose, so a bug in either encoding fails its own leg.
 
 import type { DifferentialCase } from "@/harness/conformance/differential-runner";
 import type { Statement } from "@/harness/write-sequences";

@@ -1,13 +1,8 @@
-/**
- * Start throwaway PostgreSQL and MySQL containers with the Docker CLI. The
- * harness needs only start, readiness, and stop operations, so an orchestration
- * dependency would add no behavior.
- */
+// Only start, readiness and stop are needed, so the Docker CLI replaces an orchestration dependency.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 
-// Explicit release lines make major and LTS selection reviewable. Patch images
-// can advance within each configured line.
+// Pinned to release lines so major and LTS changes get reviewed; patch images still advance.
 export const POSTGRES_IMAGE = "postgres:18-alpine";
 export const MYSQL_IMAGE = "mysql:9.7";
 
@@ -20,13 +15,7 @@ export const sleep = (ms: number): Promise<void> =>
 export const dockerAvailable = (): boolean =>
 	spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 
-/**
- * Why the oracle cannot run, or `undefined` when it can.
- *
- * Returned rather than thrown so the suite can skip with a stated reason. A
- * silently skipped oracle is indistinguishable from a passing one, which is the
- * failure mode worth designing and keeping out.
- */
+/** Returns why the oracle can't run instead of throwing, so the suite skips with a stated reason. */
 export const oracleUnavailableReason = (): string | undefined => {
 	if (process.env.SENLY_SCHEMA_ORACLE === "0") {
 		return "SENLY_SCHEMA_ORACLE=0";

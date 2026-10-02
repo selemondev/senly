@@ -49,9 +49,7 @@ const normalizeWhere = (where: Where[]): RequiredWhere[] => {
 	});
 };
 
-// Postgres reports SUM over integers as int8/numeric and mysql as DECIMAL, both
-// as strings; a sum past 2^53 cannot be a JS number without rounding, so it
-// fails instead of reporting a wrong total.
+// Postgres and MySQL return integer sums as strings; throw past 2^53 rather than report a rounded total.
 const sumToNumber = (sum: number | string | bigint | null): number => {
 	if (sum === null) return 0;
 	const value = Number(sum);

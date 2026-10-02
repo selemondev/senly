@@ -484,12 +484,7 @@ describe("Daraja C2B confirmation consistency", () => {
 	});
 });
 
-/**
- * A concurrent confirmation that won the insert race between our `find` (which
- * returned no receipt) and our `INSERT` (which then collides with the unique
- * index). `createPaymentReceipt` persists the winner's row, then surfaces the
- * unique-constraint violation our INSERT would hit — exactly once.
- */
+/** Wins the insert race: persists the rival's receipt, then throws the unique violation once. */
 class RaceWinnerInternalAdapter extends FakeInternalAdapter {
 	private receiptRaceArmed = true;
 
@@ -524,8 +519,7 @@ describe("Daraja C2B confirmation under concurrency", () => {
 
 		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
 
-		// The unique constraint + retry-on-conflict collapse the race into exactly
-		// one durable record of each kind — no double charge, no duplicate ledger.
+		// The unique constraint plus retry-on-conflict collapse the race into one record of each kind.
 		expect(internalAdapter.receipts.size).toBe(1);
 		expect(internalAdapter.paymentIntents.size).toBe(1);
 		expect(internalAdapter.transactions.size).toBe(1);
@@ -560,8 +554,7 @@ describe("Daraja C2B confirmation under concurrency", () => {
 			confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000"),
 		).rejects.toThrow(/connection reset/);
 
-		// A transient, non-idempotency error must surface for normal retry/alerting,
-		// never be misread as a duplicate and silently dropped.
+		// A transient error must surface for retry, not be misread as a duplicate and dropped.
 		expect(internalAdapter.receipts.size).toBe(0);
 		expect(internalAdapter.transactions.size).toBe(0);
 	});
@@ -582,9 +575,7 @@ describe("Pull Transactions recovery convergence", () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const ctx = createContext(internalAdapter);
 
-		// 1) Recovered from the 48h Pull sweep (a callback Safaricom discarded).
-		// The pulled row maps to the same C2B body a live callback carries, and
-		// matches the open invoice for the exact amount (15 shillings -> 1500).
+		// 1) The 48h Pull sweep recovers a callback Safaricom discarded; it matches the open invoice exactly.
 		const pullBody = buildC2BConfirmationFromPull(pullRow, {
 			shortCode: "123456",
 		});
@@ -594,8 +585,7 @@ describe("Pull Transactions recovery convergence", () => {
 		expect(recovered.callback.transaction_id).toBe("C2B_TX_PULL");
 		expect(recovered.callback.transaction_amount).toBe(1500);
 
-		// Settlement persists the receipt keyed by TransID, exactly as the live
-		// confirmation route does.
+		// Settlement keys the receipt by TransID, as the live confirmation route does.
 		await internalAdapter.createPaymentReceipt({
 			provider: PaymentProviders.DARAJA,
 			provider_transaction_id: recovered.callback.transaction_id,
@@ -603,8 +593,7 @@ describe("Pull Transactions recovery convergence", () => {
 		});
 		expect(internalAdapter.receipts.size).toBe(1);
 
-		// 2) The live callback for the SAME transaction finally arrives — the
-		// TransID dedup collapses it to the existing receipt: exactly one posting.
+		// 2) The late live callback for the same transaction dedups on TransID to the existing receipt.
 		const delayed = await processC2BConfirmation(ctx.context, { ...pullBody });
 		expect(delayed.duplicate).toBe(true);
 		expect(internalAdapter.receipts.size).toBe(1);

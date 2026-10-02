@@ -15,7 +15,7 @@ const preferredTheme = (): Theme => {
 export type ThemeControls = {
 	theme: Theme;
 	toggleTheme: () => void;
-	/** Pick a theme outright — the personalization cards choose, not flip. */
+	/** The personalization cards pick a theme rather than flip it. */
 	selectTheme: (next: Theme) => void;
 };
 
@@ -23,15 +23,11 @@ export const useTheme = (): ThemeControls => {
 	const [theme, setTheme] = useState<Theme>(preferredTheme);
 
 	useEffect(() => {
-		// Every surface re-reads its tokens at once; without this, each one's
-		// own colour transition plays and the switch smears across 150ms of
-		// half-themed controls. Transitions are off for exactly the frame the
-		// new tokens land in.
+		// Transitions are off for the one frame the new tokens land in, so the switch never smears across half-themed controls.
 		const freeze = document.createElement("style");
 		freeze.textContent = "*,*::before,*::after{transition:none!important}";
 		document.head.append(freeze);
-		// `@senly/ui` themes off an ancestor attribute; portalled surfaces
-		// (dialogs, menus, toasts) mount on <body>, so both nodes carry it.
+		// Portalled surfaces mount on <body>, so both it and <html> carry the theme attribute.
 		document.documentElement.dataset.senlyTheme = theme;
 		document.body.dataset.senlyTheme = theme;
 		document.documentElement.classList.toggle("dark", theme === "dark");

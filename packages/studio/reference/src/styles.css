@@ -1,30 +1,15 @@
-/*
- * Order matters: Tailwind's own layers first, then the Fumadocs colour palette
- * (`neutral`), then the Fumadocs UI preset that maps that palette onto its
- * component classes, then the OpenAPI preset that adds the reference-specific
- * pieces (method badges, schema tables, playground).
- */
+/* Import order matters: each Fumadocs preset builds on the layer before it. */
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-openapi/css/preset.css";
 
-/*
- * Tailwind v4 discovers utility classes by scanning sources. The Fumadocs
- * packages ship pre-built class names inside `dist`, which the default scan
- * skips because it honours `.gitignore`.
- */
+/* Tailwind's scan honours .gitignore, so it would skip the class names Fumadocs ships in dist. */
 @source "../node_modules/fumadocs-ui/dist";
 @source "../node_modules/fumadocs-openapi/dist";
 @source "../node_modules/@fumadocs/api-docs/dist";
 
-/*
- * Status classes reuse the four hues the sidebar already spends on HTTP
- * methods (`text-fd-info`, `-success`, `-warning`, `-error`), so a reader
- * learns one mapping. Fumadocs ships those at a single lightness for both
- * themes, which sits near 2:1 on the light panels — the hue angles are kept
- * and only the lightness is retuned per theme.
- */
+/* Same hues as the method badges, with lightness retuned per theme for contrast. */
 :root {
 	--senly-status-2xx: oklch(50% 0.13 149.579);
 	--senly-status-3xx: oklch(50% 0.16 259.815);
@@ -39,13 +24,7 @@
 	--senly-status-5xx: oklch(70% 0.18 25.331);
 }
 
-/*
- * Unlayered on purpose: Tailwind's utilities live in the `utilities` cascade
- * layer, so these win over the `text-fd-muted-foreground` and
- * `data-[state=active]:text-fd-primary` Fumadocs puts on the same buttons
- * without a specificity arms race. The active tab's border is untouched, so
- * the selected state still reads.
- */
+/* Unlayered so these beat Fumadocs' utility colours without a specificity fight. */
 [data-status-class="2xx"] {
 	color: var(--senly-status-2xx);
 }
@@ -62,8 +41,7 @@
 	color: var(--senly-status-5xx);
 }
 
-/* The accordion trigger's chevron strokes with `currentColor`; left alone it
- * becomes a coloured arrow competing with the code it points at. */
+/* Keep the chevron muted so it doesn't compete with the coloured code. */
 [data-status-class] > svg {
 	color: var(--color-fd-muted-foreground);
 }

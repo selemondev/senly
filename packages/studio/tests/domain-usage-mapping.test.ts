@@ -1,7 +1,3 @@
-/**
- * The usage lane's own decisions, pure: the shapes it maps, the reads each
- * surface makes, and which lane code each SDK refusal becomes.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {

@@ -1,18 +1,6 @@
-/**
- * Driver values to wire cells, shared by the row explorer and the SQL console
- * so a console result and an explorer page are byte-identical in shape.
- *
- * This cannot live in `contract.ts`: that module is imported by the browser
- * bundle and stays free of node APIs.
- */
+// Shared by the row explorer and the SQL console so both return cells in the same shape.
 import type { CellValue } from "./contract";
 
-/**
- * Encode a driver value as the JSON-safe cell the contract describes. The
- * driver has already told us what a value is: `Date` for timestamps, a decimal
- * string for `numeric`, `bigint` or a string for `int8`, bytes for `bytea`,
- * parsed objects for `json`/`jsonb`.
- */
 export const encodeCell = (value: unknown): CellValue => {
 	if (value === null || value === undefined) return null;
 	if (typeof value === "string" || typeof value === "boolean") return value;
@@ -36,11 +24,10 @@ export const encodeCell = (value: unknown): CellValue => {
 	return String(value);
 };
 
-/** `"…"` — the two quotes JSON puts around every string. */
 const QUOTE_COST = 2;
 /** Longer than any number's JSON text, so pricing one never stringifies it. */
 const NUMBER_COST = 24;
-/** `null`, `true`/`false`, `"1970-01-01T00:00:00.000Z"`. */
+/** JSON text lengths of `null`, `false` and a quoted ISO date. */
 const NULL_COST = 4;
 const BOOLEAN_COST = 5;
 const DATE_COST = 26;
@@ -54,13 +41,8 @@ const KEY_COST = QUOTE_COST + 2;
 const OPAQUE_COST = 32;
 
 /**
- * What {@link encodeCell} would cost, priced before it is paid: a `bytea` cell
- * is measured from `byteLength`, because a budget that has to build the value
- * to price it cannot stop it from being materialized.
- *
- * Counted in JS string units, as a ceiling on the encoded tree rather than the
- * body: the growth `JSON.stringify` adds by escaping `"`, `\` and C0 controls
- * is left unpriced, since measuring it needs a pass over every character.
+ * Upper bound on {@link encodeCell}'s output length, computed without encoding so an oversized `bytea` is caught before it is built.
+ * Growth from JSON escaping is not counted.
  */
 export const cellCost = (value: unknown): number => {
 	if (value === null || value === undefined) return NULL_COST;
@@ -89,10 +71,7 @@ export const cellCost = (value: unknown): number => {
 	return OPAQUE_COST;
 };
 
-/**
- * Chunked so a wide `bytea` cannot blow the argument limit `fromCharCode`
- * spreads into.
- */
+// Chunked so a wide `bytea` stays under the argument limit of the `fromCharCode` spread.
 const BASE64_CHUNK_BYTES = 8192;
 
 const toBase64 = (bytes: Uint8Array): string => {

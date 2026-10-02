@@ -112,9 +112,7 @@ const getProductErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	};
 };
 
-// STRUCTURAL: translates a caught throwable into an ApiError when it recognises
-// one, and otherwise returns the caught value unchanged for the caller to
-// rethrow — a JS throwable has no type to name on either side.
+// STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
 const mapProductRouteError = (
 	cause: unknown,
 	attemptedName?: string,

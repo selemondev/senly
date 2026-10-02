@@ -24,17 +24,12 @@ export interface ResumedSubscription {
 	subscription: SubscriptionResponse;
 	/** True when the resume came at or after period end and started a new period from now. */
 	periodRestarted: boolean;
-	/** The new period's invoice, created as renewal creates one. */
+	/** Created the way renewal creates one. */
 	renewalInvoice: InvoiceResponse | null;
 	renewalInvoiceEvent: EventResponse | null;
 }
 
-/**
- * Resumes a paused subscription inside the caller's transaction. A resume at or
- * after period end starts a new period from now and invoices it the way renewal
- * does, with its event and audit row, so the renewal job never bills the paused
- * periods. Null when the subscription is no longer PAUSED.
- */
+/** Restarting a period invoices it like renewal does, so the renewal job never bills the paused periods. */
 export const resumeSubscriptionInTransaction = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string,
@@ -97,11 +92,7 @@ export const resumeSubscriptionInTransaction = async (
 	};
 };
 
-/**
- * After commit: a restarted period's invoice goes to finalize (which charges
- * CHARGE_AUTOMATICALLY invoices) and the next renewal is scheduled at its end,
- * as the renewal job does for a period it opens.
- */
+/** Run after commit, matching what the renewal job does for a period it opens. */
 export const startRestartedPeriod = async (
 	context: PaymentContext & { requestId?: string },
 	queues: InternalQueues,
@@ -140,13 +131,7 @@ export const startRestartedPeriod = async (
 	}
 };
 
-/**
- * Re-queues the collection a pause held back, from one read of the invoices:
- * due drafts are finalized (finalize queues their charge) and invoices already
- * OPEN are charged. A collection job that ran while paused completed without
- * work and keeps its id for the queue's retention window, so these jobs take
- * ids scoped to `resumeKey`.
- */
+/** A collection job that ran while paused keeps its id for the retention window, so these ids are scoped to `resumeKey`. */
 export const requeueHeldCollection = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,

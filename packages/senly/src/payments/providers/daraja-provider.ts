@@ -15,11 +15,7 @@ import type {
 } from "../provider-registry";
 import { ProviderCapability } from "../provider-registry";
 
-/**
- * Map a Daraja Reversal `Result` code to a terminal refund outcome. Daraja
- * returns ResultCode 0 for an accepted/successful reversal and any nonzero code
- * for a failure (the ResultDesc carries the human-readable reason).
- */
+/** Daraja returns ResultCode 0 for a successful reversal and nonzero for any failure. */
 export const mapReversalResultCode = (
 	resultCode: number,
 ): "SUCCEEDED" | "FAILED" => (resultCode === 0 ? "SUCCEEDED" : "FAILED");
@@ -32,15 +28,11 @@ const DARAJA_STK_FAILURE_CODES = new Set([
 	"1037", // user could not be reached / DS timeout
 ]);
 
-/**
- * Map an M-Pesa STK Query result to a terminal state. Only codes M-Pesa treats as
- * definitive commit; anything ambiguous maps to `null` so the sweeper retries later.
- */
+/** Only codes M-Pesa treats as definitive commit; ambiguous ones return `null` so the sweeper retries. */
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
 ): TransactionStatus | null => {
-	// ResponseCode reflects whether the *query call* succeeded; if not, the
-	// transaction state is indeterminate.
+	// ResponseCode reports the query call itself; a failed query says nothing about the transaction.
 	if (response.ResponseCode !== "0") return null;
 	if (response.ResultCode === "0") return TransactionStatus.COMPLETED;
 	if (DARAJA_STK_FAILURE_CODES.has(response.ResultCode)) {
@@ -49,11 +41,7 @@ export const mapStkQueryResult = (
 	return null;
 };
 
-/**
- * Daraja (M-Pesa) provider: `initiate` enqueues the payment-initiation job.
- * Pass the instance's configured client so reversal ResultURLs resolve from its
- * `baseURL`; the default client only knows `SENLY_URL`.
- */
+/** Pass the instance's client so reversal ResultURLs follow its `baseURL`; the default client only knows `SENLY_URL`. */
 export const createDarajaProvider = (
 	client: DarajaClient = createDarajaClient(),
 ): PaymentProvider => {

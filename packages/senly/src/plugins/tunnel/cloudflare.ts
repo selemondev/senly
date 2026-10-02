@@ -1,13 +1,6 @@
 import { SenlyPluginError } from "@/core/plugins/errors";
 
-/**
- * Minimal Cloudflare API client for tunnel provisioning. Deliberately small:
- * find-or-create a named tunnel, fetch its connector token, and ensure the
- * DNS CNAME that pins the public hostname to the tunnel. Cloudflare is the
- * source of truth — nothing is cached locally.
- *
- * API reference: https://developers.cloudflare.com/api-next/resources/
- */
+// API reference: https://developers.cloudflare.com/api-next/resources/
 
 const API_BASE = "https://api.cloudflare.com/client/v4";
 
@@ -111,7 +104,7 @@ export const createCloudflareClient = (
 		try {
 			payload = (await response.json()) as CloudflareEnvelope<T>;
 		} catch {
-			// Non-JSON body — fall through to the status check below.
+			// A non-JSON body is handled by the status check below.
 		}
 
 		if (!response.ok || !payload?.success) {
@@ -156,11 +149,7 @@ export const createCloudflareClient = (
 			`/zones?account.id=${options.accountId}&per_page=50`,
 		);
 
-	/**
-	 * Pick the zone whose name is the longest suffix of `hostname`
-	 * (`senly.app.myapp.dev` matches `myapp.dev` over `app.myapp.dev`'s
-	 * parent — longest suffix wins).
-	 */
+	// The most specific zone wins when several are suffixes of the hostname.
 	const matchZone = (
 		zones: CloudflareZone[],
 		hostname: string,

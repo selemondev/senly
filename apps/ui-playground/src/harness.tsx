@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 
-/**
- * Playground harness primitives. Every section file under `./sections` is
- * built from these so the light and dark panes render identical trees.
- */
+// Every section is built from these primitives so the light and dark panes render identical trees.
 
 export function Section({
 	title,

@@ -1,18 +1,12 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/**
- * Signed, CSRF-safe OAuth `state` for benefit integrations, bound to one link
- * attempt so an attacker cannot link their external identity to a victim's
- * benefits. Stateless: the callback re-verifies the HMAC and expiry.
- *
- * Envelope: `<base64url(payload)>.<hmacHex>`, payload = `<expiryUnix>:<provider>:<portalToken>`,
- * base64url-encoded so the portal token's `.` never collides with the separator.
- */
+// The state is bound to one link attempt so an attacker cannot link their identity to a victim's benefits.
+// The payload is base64url-encoded so the portal token's `.` never collides with the separator.
 
 const SEPARATOR = ".";
 const FIELD_SEP = ":";
-const DEFAULT_TTL_SECONDS = 600; // 10 minutes — an OAuth round-trip is quick.
+const DEFAULT_TTL_SECONDS = 600;
 
 export type OAuthStateProvider = "DISCORD" | "GITHUB_REPOSITORY";
 
@@ -38,7 +32,6 @@ const decodePayload = (encoded: string): OAuthStatePayload | null => {
 	} catch {
 		return null;
 	}
-	// Portal tokens contain no ':', but rejoin trailing fields into the token defensively.
 	const firstSep = raw.indexOf(FIELD_SEP);
 	const secondSep = raw.indexOf(FIELD_SEP, firstSep + 1);
 	if (firstSep <= 0 || secondSep <= firstSep) return null;
@@ -49,7 +42,6 @@ const decodePayload = (encoded: string): OAuthStatePayload | null => {
 	return { expiresAt, provider, portalToken };
 };
 
-/** Build a signed `state` for the given portal token + provider. */
 export const signOAuthState = (
 	input: {
 		portalToken: string;
@@ -71,11 +63,7 @@ export const signOAuthState = (
 	return `${encoded}${SEPARATOR}${sign(encoded, secret)}`;
 };
 
-/**
- * Verify a `state`. Returns the payload when the signature is valid AND it has
- * not expired (per the injected `nowSeconds`); null otherwise. Constant-time
- * signature comparison.
- */
+/** Returns the payload only when the signature is valid and it has not expired; null otherwise. */
 export const verifyOAuthState = (
 	state: string | undefined | null,
 	secret: string,

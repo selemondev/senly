@@ -17,25 +17,18 @@ import {
 import type { EventListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/**
- * The events list keeps its whole state in the URL, so a shared link or a
- * reload reproduces the exact page. Every field self-heals with `.catch(...)`,
- * so a hand-edited URL degrades to the newest page; the paging model is
- * `lib/cursor-pager.ts`'s.
- */
+/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const eventsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** The one term the list is filtered by: an exact event type. */
+	/** Matched as an exact event type. */
 	type: z.string().optional().catch(undefined),
-	/** Narrows to one object's events; the pair a linking page sets. */
 	objectType: z.string().min(1).optional().catch(undefined),
 	objectId: z.string().min(1).optional().catch(undefined),
 });
 
 export type EventsSearch = z.infer<typeof eventsSearchSchema>;
 
-/** The search an events link starts from: newest page, no filter. */
 export const initialEventsSearch: EventsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
@@ -49,8 +42,7 @@ export const eventQueryFromSearch = (
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
-	// An empty box is no filter: the lane's schema rejects `""`, and sending
-	// it would turn a cleared box into an invalid_query.
+	// The lane rejects an empty term, so a cleared box sends no filter.
 	if (type !== "") query.type = type;
 	if (search.objectType !== undefined) query.objectType = search.objectType;
 	if (search.objectId !== undefined) query.objectId = search.objectId;
@@ -95,11 +87,7 @@ export type ObjectRouteTo =
 	(typeof OBJECT_ROUTES)[keyof typeof OBJECT_ROUTES]["to"];
 export type ObjectRoute = { to: ObjectRouteTo; id: string; objectType: string };
 
-/**
- * An event's object as a link: the stored bare uuid re-prefixed, then
- * validated with that resource's own id schema. A type with no page, or an id
- * that is not the resource's shape, gets no link.
- */
+/** Events store bare uuids, so the id is re-prefixed and checked against the resource's own id schema. */
 export const objectRoute = (
 	objectType: string | null,
 	objectId: string | null,

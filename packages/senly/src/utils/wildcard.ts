@@ -1,9 +1,5 @@
 //https://github.com/axtgr/wildcard-match
 
-/**
- * Escapes a character if it has a special meaning in regular expressions
- * and returns the character as is if it doesn't
- */
 const escapeRegExpChar = (char: string) => {
 	if (
 		char === "-" ||
@@ -28,9 +24,6 @@ const escapeRegExpChar = (char: string) => {
 	}
 };
 
-/**
- * Escapes all characters in a given string that have a special meaning in regular expressions
- */
 const escapeRegExpString = (str: string) => {
 	let result = "";
 	for (let i = 0; i < str.length; i++) {
@@ -39,9 +32,6 @@ const escapeRegExpString = (str: string) => {
 	return result;
 };
 
-/**
- * Transforms one or more glob patterns into a RegExp pattern
- */
 const transform = (
 	pattern: string | string[],
 	separator: string | boolean = true,
@@ -56,11 +46,7 @@ const transform = (
 	let wildcard = ".";
 
 	if (separator === true) {
-		// In this case forward slashes in patterns match both forward and backslashes in samples:
-		//
-		// `foo/bar` will match `foo/bar`
-		//           will match `foo\bar`
-		//
+		// Forward slashes in patterns match both forward and backslashes in samples.
 		separatorSplitter = "/";
 		separatorMatcher = "[/\\\\]";
 		wildcard = "[^/\\\\]";
@@ -76,18 +62,8 @@ const transform = (
 		}
 	}
 
-	// When a separator is explicitly specified in a pattern,
-	// it MUST match ONE OR MORE separators in a sample:
-	//
-	// `foo/bar/` will match  `foo//bar///`
-	//            won't match `foo/bar`
-	//
-	// When a pattern doesn't have a trailing separator,
-	// a sample can still optionally have them:
-	//
-	// `foo/bar` will match `foo/bar//`
-	//
-	// So we use different quantifiers depending on the index of a segment.
+	// An explicit separator must match one or more separators, while a trailing one stays optional,
+	// so the quantifier depends on the segment's position.
 	const requiredSeparator = separator ? `${separatorMatcher}+?` : "";
 	const optionalSeparator = separator ? `${separatorMatcher}*?` : "";
 
@@ -145,32 +121,15 @@ const transform = (
 };
 
 interface WildcardMatchOptions {
-	/** Separator to be used to split patterns and samples into segments */
 	separator?: string | boolean;
-
-	/** Flags to pass to the RegExp */
 	flags?: string;
 }
 
-// This overrides the function's signature because for the end user
-// the function is always bound to a RegExp
+// The exported function is always bound to a RegExp, so this overrides its signature.
 interface isMatch {
-	/**
-	 * Tests if a sample string matches the pattern(s)
-	 *
-	 * ```js
-	 * isMatch('foo'): // => true
-	 * ```
-	 */
 	(sample: string): boolean;
-
-	/** Compiled regular expression */
 	regexp: RegExp;
-
-	/** Original pattern or array of patterns that was used to compile the RegExp */
 	pattern: string | string[];
-
-	/** Options that were used to compile the RegExp */
 	options: WildcardMatchOptions;
 }
 
@@ -182,21 +141,7 @@ const isMatch = (regexp: RegExp, sample: string) => {
 	return regexp.test(sample);
 };
 
-/**
- * Compiles one or more glob patterns into a RegExp and returns an isMatch function.
- * The isMatch function takes a sample string as its only argument and returns `true`
- * if the string matches the pattern(s).
- *
- * ```js
- * wildcardMatch('src/*.js')('src/index.js') // => true
- * ```
- *
- * ```js
- * const isMatch = wildcardMatch('*.example.com', '.')
- * isMatch('foo.example.com') // => true
- * isMatch('foo.bar.com') // => false
- * ```
- */
+/** Compiles glob patterns into a matcher, e.g. `wildcardMatch('*.example.com', '.')('foo.example.com')`. */
 function wildcardMatch(
 	pattern: string | string[],
 	options?: string | boolean | WildcardMatchOptions,

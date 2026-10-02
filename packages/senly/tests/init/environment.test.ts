@@ -5,7 +5,6 @@ import {
 	validateEnvironment,
 } from "@/core/init/environment";
 
-// A minimal environment with every REQUIRED Daraja credential present.
 const validEnvironment = (): Record<string, string | undefined> => ({
 	DARAJA_CONSUMER_KEY: "ck_live",
 	DARAJA_CONSUMER_SECRET: "cs_live",
@@ -67,7 +66,6 @@ describe("validateEnvironment (F7)", () => {
 	it("treats reversal/integration credentials as optional when absent", () => {
 		const result = validateEnvironment(validEnvironment());
 		expect(result.ok).toBe(true);
-		// none of the optional vars provided → still ok
 	});
 
 	it("still rejects an optional credential that is present but empty", () => {
@@ -85,8 +83,7 @@ describe("validateEnvironment (F7)", () => {
 	});
 
 	it("catches the real MPESA_-vs-DARAJA_ misconfiguration", () => {
-		// MPESA_CONSUMER_KEY/SECRET are never read, so all four DARAJA_ credentials must
-		// be flagged missing and stop the boot with an actionable list.
+		// MPESA_CONSUMER_KEY/SECRET are never read, so all four DARAJA_ credentials must be flagged missing.
 		const result = validateEnvironment({
 			MPESA_CONSUMER_KEY: "ck",
 			MPESA_CONSUMER_SECRET: "cs",

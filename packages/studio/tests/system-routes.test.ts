@@ -1,12 +1,4 @@
-/**
- * The connector's system-lane mount, against a real connector booted on a
- * free port: the guard, the 404/405/501 translations and the one journal
- * line a stream settles into are socket facts, and only the booted
- * connector proves them. The lane's own suite covers frame shape through
- * fake responses; this one covers the wiring between http, guard, lane and
- * journal, so every case here drives the fake sources through a real
- * socket.
- */
+// Guard, status translations and the journal line are socket facts, so these cases boot a real connector.
 import { mkdtempSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -46,17 +38,7 @@ afterEach(async () => {
 	);
 });
 
-/**
- * Wait for a condition the connector reaches on its own schedule.
- *
- * The journal line lands from the response's close listener through a
- * serialized append chain, after `fetch` has already resolved — there is no
- * promise the test can await for it. Fake timers cannot drive the work
- * either: it is a real http server and real filesystem writes, not a timer
- * in code under test. So the case polls the observable condition instead
- * of sleeping a guessed duration — a failure then names the condition, not
- * a timeout.
- */
+/** The journal line lands after `fetch` resolves with nothing to await, so poll the condition instead of sleeping. */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -148,11 +130,7 @@ const handshake = () =>
 		readOnly: false,
 	});
 
-/**
- * Boot a connector with a system lane over the fake sources. `ctxPromise`
- * defaults to a resolved fake context; a rejecting one exercises the lane's
- * `no_context` degrade through the real socket.
- */
+/** A rejecting `ctxPromise` exercises the lane's `no_context` degrade through a real socket. */
 const bootSystem = async (
 	records: Array<Record<string, unknown>> = [],
 	ctxPromise?: Promise<SystemContext>,
@@ -192,11 +170,7 @@ const bootBare = async (): Promise<{ url: string; token: string }> => {
 	return { url: server.url, token };
 };
 
-/**
- * One opened tail: the reader pumps the body while `seen` accumulates the
- * decoded bytes, so a case can wait for a frame by its text and then keep
- * asserting over everything that crossed the wire.
- */
+/** The reader pumps the body into `seen`, so a case can wait for a frame and still assert over everything sent. */
 const openStream = async (input: {
 	url: string;
 	token: string;
@@ -301,8 +275,7 @@ describe("studio connector system routes", () => {
 		const lines = await entries(root, 1);
 		const entry = lines[lines.length - 1];
 		if (entry === undefined) throw new Error("the stream left no journal line");
-		// The sentinel counts with the lane's own rule, so connected plus one
-		// log frame is two events.
+		// The sentinel counts as an event, so connected plus one log frame is two.
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
@@ -363,8 +336,7 @@ describe("studio connector system routes", () => {
 		});
 		await tail(stream.reader, stream.seen, (text) => text.includes("third"));
 
-		// The replay section is record 3 only: the sentinel carries no id, and
-		// exactly one log frame crossed the wire.
+		// Replay is record 3 only: the sentinel has no id, and one log frame crossed the wire.
 		expect(stream.seen.text).not.toContain("first");
 		expect(stream.seen.text).not.toContain("second");
 		expect(stream.seen.text.match(/event: log\n/g)).toHaveLength(1);

@@ -3,7 +3,6 @@ import type { WideEvent } from "evlog";
 import type { LogFields } from "./fields.js";
 import type { LogEnricher } from "./logger.js";
 
-/** Adds normalized runtime metadata to every event. */
 export const createRuntimeEnricher = (
 	runtime: NonNullable<LogFields["runtime"]>,
 ): LogEnricher => {
