@@ -12,19 +12,13 @@ import llmstxt from "vitepress-plugin-llms";
 import { tabsMarkdownPlugin } from "vitepress-plugin-tabs";
 
 import { version } from "../../package.json";
-import { teamMembers } from "./contributors";
 import {
-	bluesky,
-	contributing,
-	discord,
-	font,
 	github,
-	mastodon,
 	ogImage,
 	ogUrl,
 	releases,
-	vitestDescription,
-	vitestName,
+	senlyDescription,
+	senlyName,
 } from "./meta";
 import { pwa } from "./scripts/pwa";
 import { transformHead } from "./scripts/transformHead";
@@ -34,8 +28,8 @@ export default () => {
 		extendConfig(
 			defineConfig({
 				lang: "en-US",
-				title: vitestName,
-				description: vitestDescription,
+				title: senlyName,
+				description: senlyDescription,
 				srcExclude: [
 					"**/guide/examples/*",
 					"**/guide/cli-generated.md",
@@ -44,20 +38,9 @@ export default () => {
 					// break the vue template compiler (see CI docs#build failures)
 					"superpowers/**",
 				],
-				locales: {
-					root: {
-						label: "English",
-						lang: "en-US",
-					},
-					zh: {
-						label: "简体中文",
-						lang: "zh",
-						link: "https://cn.vitest.dev/",
-					},
-				},
 				head: [
 					["meta", { name: "theme-color", content: "#FF5800" }],
-					["link", { rel: "icon", href: "/favicon.ico", sizes: "48x48" }],
+					["link", { rel: "icon", href: "/favicon.ico", sizes: "64x64" }],
 					[
 						"link",
 						{
@@ -70,7 +53,7 @@ export default () => {
 						"meta",
 						{
 							name: "author",
-							content: `${teamMembers.map((c) => c.name).join(", ")} and ${vitestName} contributors`,
+							content: `${senlyName} contributors`,
 						},
 					],
 					[
@@ -78,29 +61,14 @@ export default () => {
 						{
 							name: "keywords",
 							content:
-								"vitest, vite, test, coverage, snapshot, react, vue, preact, svelte, solid, lit, marko, ruby, cypress, puppeteer, jsdom, happy-dom, test-runner, jest, typescript, esm, node",
+								"senly, billing, mobile money, payments, subscriptions, usage billing, typescript",
 						},
 					],
-					["meta", { property: "og:title", content: vitestName }],
-					["meta", { property: "og:description", content: vitestDescription }],
+					["meta", { property: "og:title", content: senlyName }],
+					["meta", { property: "og:description", content: senlyDescription }],
 					["meta", { property: "og:url", content: ogUrl }],
 					["meta", { property: "og:image", content: ogImage }],
 					["meta", { name: "twitter:card", content: "summary_large_image" }],
-					[
-						"link",
-						{
-							rel: "preload",
-							as: "style",
-							onload: "this.onload=null;this.rel='stylesheet'",
-							href: font,
-						},
-					],
-					[
-						"noscript",
-						{},
-						`<link rel="stylesheet" crossorigin="anonymous" href="${font}" />`,
-					],
-					["link", { rel: "me", href: "https://m.webtoo.ls/@vitest" }],
 					[
 						"link",
 						{ rel: "mask-icon", href: "/logo-mark.svg", color: "#FF5800" },
@@ -168,47 +136,21 @@ export default () => {
 					logo: "/logo-mark.svg",
 
 					editLink: {
-						pattern:
-							"https://github.com/vitest-dev/vitest/edit/main/docs/:path",
+						pattern: "https://github.com/selemondev/senly/edit/dev/docs/:path",
 						text: "Suggest changes to this page",
 					},
 
 					search: {
 						provider: "local",
-						/* provider: 'algolia',
-      options: {
-        appId: 'ZTF29HGJ69',
-        apiKey: '9c3ced6fed60d2670bb36ab7e8bed8bc',
-        indexName: 'vitest',
-        // searchParameters: {
-        //   facetFilters: ['tags:en'],
-        // },
-      }, */
 					},
 
-					// banner: {
-					//   id: 'viteplus-alpha',
-					//   text: 'Announcing Vite+ Alpha: Open source. Unified. Next-gen.',
-					//   url: 'https://voidzero.dev/posts/announcing-vite-plus-alpha?utm_source=vitest&utm_content=top_banner',
-					// },
-
-					carbonAds: {
-						code: "CW7DVKJE",
-						placement: "vitestdev",
-					},
-
-					socialLinks: [
-						{ icon: "bluesky", link: bluesky },
-						{ icon: "mastodon", link: mastodon },
-						{ icon: "discord", link: discord },
-						{ icon: "github", link: github },
-					],
+					socialLinks: [{ icon: "github", link: github }],
 
 					footer: {
-						copyright: `© ${new Date().getFullYear()} VoidZero Inc. and Vitest contributors.`,
+						copyright: "© 2026 Senly contributors. MIT licensed.",
 						nav: [
 							{
-								title: "SENLY",
+								title: "Senly",
 								items: [
 									{ text: "Guides", link: "/guide/" },
 									{ text: "API", link: "/api/test" },
@@ -218,99 +160,22 @@ export default () => {
 							{
 								title: "Resources",
 								items: [
-									{ text: "Team", link: "/team" },
-									{ text: "Blog", link: "/blog" },
+									{ text: "GitHub", link: github },
 									{ text: "Releases", link: releases },
+									{
+										text: "Report a vulnerability",
+										link: "https://github.com/selemondev/senly/security/advisories/new",
+									},
 								],
 							},
-							{
-								title: "Versions",
-								items: [
-									{ text: "Unreleased Docs", link: "https://main.vitest.dev/" },
-									{ text: "Vitest v3 Docs", link: "https://v3.vitest.dev/" },
-									{ text: "Vitest v2 Docs", link: "https://v2.vitest.dev/" },
-									{ text: "Vitest v1 Docs", link: "https://v1.vitest.dev/" },
-									{ text: "Vitest v0 Docs", link: "https://v0.vitest.dev/" },
-								],
-							},
-							/* {
-            title: 'Legal',
-            items: [
-              { text: 'Terms & Conditions', link: 'https://voidzero.dev/terms' },
-              { text: 'Privacy Policy', link: 'https://voidzero.dev/privacy' },
-              { text: 'Cookie Policy', link: 'https://voidzero.dev/cookies' },
-            ],
-          }, */
 						],
-						social: [
-							{ icon: "github", link: github },
-							{ icon: "discord", link: discord },
-							// { icon: 'mastodon', link: mastodon }, -- the link shows github
-							{ icon: "bluesky", link: bluesky },
-						],
+						social: [{ icon: "github", link: github }],
 					},
 
 					nav: [
 						{ text: "Guides", link: "/guide/", activeMatch: "^/guide/" },
 						{ text: "API", link: "/api/test", activeMatch: "^/api/" },
 						{ text: "Config", link: "/config/", activeMatch: "^/config/" },
-						{
-							text: "Blog",
-							link: "/blog",
-						},
-						{
-							text: `v${version}`,
-							items: [
-								{
-									items: [
-										{
-											text: `v${version}`,
-											link: `https://github.com/vitest-dev/vitest/releases/tag/v${version}`,
-										},
-										{
-											text: "Releases Notes",
-											link: releases,
-										},
-										{
-											text: "Contributing",
-											link: contributing,
-										},
-										{
-											text: "Team",
-											link: "/team",
-										},
-										{
-											text: "Releases",
-											link: "/releases",
-										},
-									],
-								},
-								{
-									items: [
-										{
-											text: "unreleased",
-											link: "https://main.vitest.dev/",
-										},
-										{
-											text: "v3.x",
-											link: "https://v3.vitest.dev/",
-										},
-										{
-											text: "v2.x",
-											link: "https://v2.vitest.dev/",
-										},
-										{
-											text: "v1.x",
-											link: "https://v1.vitest.dev/",
-										},
-										{
-											text: "v0.x",
-											link: "https://v0.vitest.dev/",
-										},
-									],
-								},
-							],
-						},
 					],
 
 					sidebar: {

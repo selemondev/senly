@@ -1,36 +1,17 @@
-// noinspection ES6PreferShortImport: IntelliJ IDE hint to avoid warning to use `~/contributors`, will fail on build if changed
-
 /* Texts */
-export const vitestName = "SENLY";
-export const vitestShortName = "SENLY";
-export const vitestDescription =
-	"Next generation testing framework powered by Vite";
-
-/* CDN fonts and styles */
-export const googleapis = "https://fonts.googleapis.com";
-export const gstatic = "https://fonts.gstatic.com";
-export const font = `${googleapis}/css2?family=Readex+Pro:wght@200;400;600&display=swap`;
+export const senlyName = "Senly";
+export const senlyShortName = "Senly";
+export const senlyDescription = "Billing infrastructure for mobile money.";
 
 /* vitepress head */
-export const ogUrl = "https://vitest.dev/";
-export const ogImage = `${ogUrl}og.jpg`;
+export const ogUrl = "https://senly.app/";
+export const ogImage = `${ogUrl}og-senly.png`;
 
-/* GitHub and social links */
-export const github = "https://github.com/vitest-dev/vitest";
-export const releases = "https://github.com/vitest-dev/vitest/releases";
-export const contributing =
-	"https://github.com/vitest-dev/vitest/blob/main/CONTRIBUTING.md";
-export const discord = "https://chat.vitest.dev";
-export const bluesky = "https://bsky.app/profile/vitest.dev";
-export const mastodon = "https://elk.zone/m.webtoo.ls/@vitest";
-
-/* Avatar/Image/Sponsors servers */
-export const preconnectLinks = [googleapis, gstatic];
-export const preconnectHomeLinks = [googleapis, gstatic];
+/* GitHub links */
+export const github = "https://github.com/selemondev/senly";
+export const releases = `${github}/releases`;
 
 /* PWA runtime caching urlPattern regular expressions */
-export const pwaFontsRegex = new RegExp(`^${googleapis}/.*`, "i");
-export const pwaFontStylesRegex = new RegExp(`^${gstatic}/.*`, "i");
 // eslint-disable-next-line prefer-regex-literals
 export const githubusercontentRegex = new RegExp(
 	"^https://((i.ibb.co)|((raw|user-images).githubusercontent.com))/.*",
