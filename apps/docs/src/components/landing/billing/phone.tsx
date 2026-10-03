@@ -80,7 +80,7 @@ export function Phone({
 								<div className="min-w-0 flex-1">
 									<div className="flex items-baseline justify-between gap-2">
 										<p className="text-[13px] font-semibold leading-5">Acme</p>
-										<p className="text-[11px] text-white/45">now</p>
+										<p className="text-[11px] text-white/60">now</p>
 									</div>
 									<p className="text-[12px] leading-4 text-white/70">
 										Payment received. Pro is now active.
