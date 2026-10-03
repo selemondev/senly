@@ -10,5 +10,5 @@
     "noUncheckedIndexedAccess": true,
     "noEmit": true
   },
-  "include": ["snippets/*.ts"]
+  "include": ["snippets/**/*.ts"]
 }

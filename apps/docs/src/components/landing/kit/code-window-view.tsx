@@ -60,7 +60,7 @@ export function CodeWindowView({
 		<div
 			role="region"
 			aria-label={label}
-			className="code-window overflow-hidden rounded-xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]"
+			className="code-window overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]"
 		>
 			<div className="flex min-h-11 items-center gap-3 border-b border-white/10 pl-4 text-white/60">
 				<FrameDots />
@@ -69,7 +69,7 @@ export function CodeWindowView({
 						role="tablist"
 						aria-label={label}
 						onKeyDown={onKeyDown}
-						className="flex min-w-0 overflow-x-auto"
+						className="flex min-w-0 gap-2 overflow-x-auto"
 					>
 						{files.map((item, index) => {
 							const selected = index === current;

@@ -1,63 +1,21 @@
 "use client";
 
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+
 import {
-	useEffect,
-	useId,
-	useRef,
-	useState,
-	useSyncExternalStore,
-	type KeyboardEvent,
-} from "react";
-
-import { cn } from "@/components/landing/kit/client";
-
-const MANAGERS = [
-	{ id: "npm", command: "npm i @senly/core" },
-	{ id: "pnpm", command: "pnpm add @senly/core" },
-	{ id: "yarn", command: "yarn add @senly/core" },
-	{ id: "bun", command: "bun add @senly/core" },
-] as const;
-
-type Manager = (typeof MANAGERS)[number]["id"];
-
-const STORAGE_KEY = "senly-pm";
-const CHANGE_EVENT = "senly-pm-change";
-
-function readManager(): Manager {
-	try {
-		const stored = localStorage.getItem(STORAGE_KEY);
-		return MANAGERS.find((item) => item.id === stored)?.id ?? "npm";
-	} catch {
-		return "npm";
-	}
-}
-
-function subscribe(listener: () => void) {
-	window.addEventListener("storage", listener);
-	window.addEventListener(CHANGE_EVENT, listener);
-	return () => {
-		window.removeEventListener("storage", listener);
-		window.removeEventListener(CHANGE_EVENT, listener);
-	};
-}
-
-function storeManager(manager: Manager) {
-	try {
-		localStorage.setItem(STORAGE_KEY, manager);
-	} catch {}
-	window.dispatchEvent(new Event(CHANGE_EVENT));
-}
+	cn,
+	installCommand,
+	PACKAGE_MANAGERS,
+	usePackageManager,
+} from "@/components/landing/kit/client";
 
 type CopyState = "idle" | "copied" | "failed";
 
 export function InstallTabs({ className }: { className?: string }) {
 	const baseId = useId();
-	const manager = useSyncExternalStore(subscribe, readManager, () => "npm");
-	const current = Math.max(
-		0,
-		MANAGERS.findIndex((item) => item.id === manager),
-	);
-	const { id: currentId, command } = MANAGERS[current] ?? MANAGERS[0];
+	const [manager, setManager] = usePackageManager();
+	const current = PACKAGE_MANAGERS.indexOf(manager);
+	const command = installCommand(manager, "@senly/core");
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const [copy, setCopy] = useState<CopyState>("idle");
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -65,14 +23,14 @@ export function InstallTabs({ className }: { className?: string }) {
 	useEffect(() => () => clearTimeout(timer.current), []);
 
 	function select(index: number) {
-		const item = MANAGERS[index];
+		const item = PACKAGE_MANAGERS[index];
 		if (!item) return;
-		storeManager(item.id);
+		setManager(item);
 		tabRefs.current[index]?.focus();
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		const last = MANAGERS.length - 1;
+		const last = PACKAGE_MANAGERS.length - 1;
 		const next =
 			event.key === "ArrowRight"
 				? current === last
@@ -94,21 +52,20 @@ export function InstallTabs({ className }: { className?: string }) {
 
 	async function copyCommand() {
 		clearTimeout(timer.current);
-		setCopy("copied");
-		timer.current = setTimeout(() => setCopy("idle"), 2000);
+		let next: CopyState = "copied";
 		try {
 			await navigator.clipboard.writeText(command);
 		} catch {
-			clearTimeout(timer.current);
-			setCopy("failed");
-			timer.current = setTimeout(() => setCopy("idle"), 2000);
+			next = "failed";
 		}
+		setCopy(next);
+		timer.current = setTimeout(() => setCopy("idle"), 2000);
 	}
 
 	return (
 		<div
 			className={cn(
-				"w-full max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card/60 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] backdrop-blur-sm",
+				"w-full max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
 				className,
 			)}
 		>
@@ -116,23 +73,23 @@ export function InstallTabs({ className }: { className?: string }) {
 				role="tablist"
 				aria-label="Package manager"
 				onKeyDown={onKeyDown}
-				className="flex items-stretch gap-0.5 border-b border-fd-border px-1.5"
+				className="flex items-stretch gap-2 border-b border-fd-border px-1.5"
 			>
-				{MANAGERS.map((item, index) => {
+				{PACKAGE_MANAGERS.map((item, index) => {
 					const selected = index === current;
 					return (
 						<button
-							key={item.id}
+							key={item}
 							ref={(node) => {
 								tabRefs.current[index] = node;
 							}}
-							id={`${baseId}-tab-${item.id}`}
+							id={`${baseId}-tab-${item}`}
 							type="button"
 							role="tab"
 							aria-selected={selected}
 							aria-controls={`${baseId}-panel`}
 							tabIndex={selected ? 0 : -1}
-							onClick={() => storeManager(item.id)}
+							onClick={() => setManager(item)}
 							className={cn(
 								"relative inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
 								selected
@@ -140,7 +97,7 @@ export function InstallTabs({ className }: { className?: string }) {
 									: "text-fd-muted-foreground hover:text-fd-foreground",
 							)}
 						>
-							{item.id}
+							{item}
 							{selected ? (
 								<span
 									aria-hidden="true"
@@ -154,7 +111,7 @@ export function InstallTabs({ className }: { className?: string }) {
 			<div
 				id={`${baseId}-panel`}
 				role="tabpanel"
-				aria-labelledby={`${baseId}-tab-${currentId}`}
+				aria-labelledby={`${baseId}-tab-${manager}`}
 				className="flex items-center gap-2 py-0.5 pr-0.5 pl-4 font-mono text-sm"
 			>
 				<span
@@ -184,6 +141,18 @@ export function InstallTabs({ className }: { className?: string }) {
 							strokeLinejoin="round"
 						>
 							<path d="M3 8.5l3 3 7-7" />
+						</svg>
+					) : copy === "failed" ? (
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 16 16"
+							className="size-4 text-[var(--senly-color-destructive-subtle-foreground)]"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinecap="round"
+						>
+							<path d="M4 4l8 8M12 4l-8 8" />
 						</svg>
 					) : (
 						<svg

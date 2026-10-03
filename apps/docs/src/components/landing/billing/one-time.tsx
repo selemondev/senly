@@ -23,18 +23,22 @@ import { useSteps } from "./use-steps";
 const DURATIONS = [1500, 900, 3500] as const;
 const FEED_COUNT = [1, 2, 4] as const;
 const EVENTS = [
-	{ id: "created", label: "Checkout started", event: "payment_intent.created" },
 	{
-		id: "confirmed",
-		label: "Payment confirmed",
-		event: "payment_intent.confirmed",
+		id: "session",
+		label: "Checkout started",
+		event: "checkout_session.created",
+	},
+	{
+		id: "intent",
+		label: "Payment started",
+		event: "payment_intent.created",
 	},
 	{
 		id: "succeeded",
 		label: "Payment succeeded",
 		event: "payment_intent.succeeded",
 	},
-	{ id: "benefits", label: "Pro unlocked", event: "benefits.ready" },
+	{ id: "granted", label: "Pro unlocked", event: "benefit_grant.granted" },
 ] as const;
 
 export function OneTime() {

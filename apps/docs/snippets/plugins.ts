@@ -1,3 +1,5 @@
+import { env } from "node:process";
+
 import { createSenly } from "@senly/core";
 import {
 	betterAuth,
@@ -18,16 +20,16 @@ export const billing = createSenly({
 	plugins: [
 		betterAuth({ auth }),
 		github({
-			clientId: process.env.GITHUB_CLIENT_ID!,
-			clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-			token: process.env.GITHUB_TOKEN!,
+			clientId: env.GITHUB_ID!,
+			clientSecret: env.GITHUB_SECRET!,
+			token: env.GITHUB_TOKEN!,
 		}),
 		discord({
-			clientId: process.env.DISCORD_CLIENT_ID!,
-			clientSecret: process.env.DISCORD_CLIENT_SECRET!,
-			botToken: process.env.DISCORD_BOT_TOKEN!,
+			clientId: env.DISCORD_ID!,
+			clientSecret: env.DISCORD_SECRET!,
+			botToken: env.DISCORD_TOKEN!,
 		}),
-		slack({ botToken: process.env.SLACK_BOT_TOKEN! }),
+		slack({ botToken: env.SLACK_TOKEN! }),
 		cloudflare(),
 	],
 });

@@ -29,7 +29,7 @@ import {
 } from "@senly/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast, toastManager } from "@senly/ui/toast";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import {
 	useCallback,
 	useEffect,
@@ -45,8 +45,8 @@ import "./ui-showcase.css";
 type PlanId = "starter" | "pro" | "team";
 type Cycle = "monthly" | "yearly";
 type Theme = "dark" | "light";
-type AccentId = "orange" | "violet" | "teal" | "blue";
-type Status = "draft" | "open" | "paid" | "past-due";
+type AccentId = "orange" | "violet" | "teal";
+type Status = "open" | "paid" | "past-due";
 
 interface Invoice {
 	number: number;
@@ -75,7 +75,6 @@ const INITIAL_INVOICES: Invoice[] = [
 ];
 
 const STATUS_LABEL: Record<Status, string> = {
-	draft: "Draft",
 	open: "Open",
 	paid: "Paid",
 	"past-due": "Past due",
@@ -109,13 +108,6 @@ const ACCENTS: {
 		hover: "#115e59",
 		bright: "#14b8a6",
 	},
-	{
-		id: "blue",
-		label: "Blue",
-		primary: "#1d4ed8",
-		hover: "#1e40af",
-		bright: "#3b82f6",
-	},
 ];
 
 function accentVars(id: AccentId, theme: Theme): CSSProperties | undefined {
@@ -141,7 +133,7 @@ export function UiShowcase() {
 	const { active, reduced } = usePlayback(rootRef);
 
 	const [theme, setTheme] = useState<Theme>("dark");
-	const [accent, setAccent] = useState<AccentId>("orange");
+	const [accent, setAccent] = useState<AccentId>("violet");
 	const [switching, setSwitching] = useState(false);
 	const [code, setCode] = useState("");
 	const [cycle, setCycle] = useState<Cycle>("monthly");
@@ -225,7 +217,7 @@ export function UiShowcase() {
 				DEMO_CODE,
 				(_, index) =>
 					[
-						index === 0 ? 500 : 110,
+						index === 0 ? 0 : 110,
 						() => setCode(DEMO_CODE.slice(0, index + 1)),
 					] as [number, () => void],
 			),
@@ -278,7 +270,7 @@ export function UiShowcase() {
 			? `Switch to ${cycle} billing`
 			: "Current plan";
 	const limits = PLANS[current.plan];
-	const verified = code.length === DEMO_CODE.length;
+	const verified = /^\d{6}$/.test(code);
 
 	return (
 		<MotionConfig reducedMotion="user">
@@ -297,7 +289,7 @@ export function UiShowcase() {
 				/>
 				<div
 					aria-hidden="true"
-					className="pointer-events-none absolute -right-6 -bottom-10 -z-10 h-40 w-2/5 rounded-full bg-(--senly-color-brand) opacity-[0.1] blur-3xl transition-colors duration-500"
+					className="pointer-events-none absolute right-[4%] -bottom-10 -z-10 h-40 w-2/5 rounded-full bg-(--senly-color-brand) opacity-[0.1] blur-3xl transition-colors duration-500"
 				/>
 				<div className="overflow-hidden rounded-2xl border border-(--senly-color-border) bg-(--senly-color-background) text-(--senly-color-foreground) shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_32px_80px_-40px_rgb(0_0_0/0.6)]">
 					<div className="flex h-13 items-center justify-between gap-2 border-b border-(--senly-color-border) px-2 sm:px-4">
@@ -314,22 +306,22 @@ export function UiShowcase() {
 								acme.app/billing
 							</span>
 						</div>
-						<div className="flex items-center gap-1 sm:gap-3">
+						<div className="flex items-center gap-2">
 							<RadioChoice
 								aria-label="Accent color"
 								value={accent}
 								onValueChange={(value) => setAccent(value as AccentId)}
-								className="flex items-center"
+								className="flex items-center gap-2"
 							>
 								{ACCENTS.map((item) => (
 									<Radio.Root
 										key={item.id}
 										value={item.id}
 										aria-label={item.label}
-										className="group grid size-11 cursor-pointer place-items-center rounded-full outline-none"
+										className="group grid size-11 cursor-pointer place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-(--senly-color-ring)"
 									>
 										<span
-											className="size-5 rounded-full ring-1 ring-black/10 ring-inset transition-[box-shadow,transform] group-hover:scale-110 group-focus-visible:shadow-[0_0_0_2px_var(--senly-color-background),0_0_0_4px_var(--senly-color-ring)] group-data-checked:shadow-[0_0_0_2px_var(--senly-color-background),0_0_0_3.5px_var(--senly-color-foreground)]"
+											className="size-5 rounded-full ring-1 ring-black/10 ring-inset transition-[box-shadow,transform] group-hover:scale-110 group-data-checked:shadow-[0_0_0_2px_var(--senly-color-background),0_0_0_3.5px_var(--senly-color-foreground)]"
 											style={{ backgroundColor: item.primary }}
 										/>
 									</Radio.Root>
@@ -337,19 +329,19 @@ export function UiShowcase() {
 							</RadioChoice>
 							<span
 								aria-hidden="true"
-								className="h-5 w-px bg-(--senly-color-border)"
+								className="h-5 w-px bg-(--senly-color-border) max-[359px]:hidden"
 							/>
 							<RadioChoice
 								aria-label="Theme"
 								value={theme}
 								onValueChange={(value) => changeTheme(value as Theme)}
-								className="flex items-center rounded-lg"
+								className="flex items-center gap-2 rounded-lg"
 							>
 								{(["light", "dark"] as const).map((value) => (
 									<Radio.Root
 										key={value}
 										value={value}
-										className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-(--senly-color-muted-foreground) outline-none transition-colors hover:text-(--senly-color-foreground) focus-visible:outline-2 focus-visible:outline-(--senly-color-ring) data-checked:bg-(--senly-color-muted) data-checked:text-(--senly-color-foreground)"
+										className="inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-(--senly-color-muted-foreground) outline-none transition-colors hover:text-(--senly-color-foreground) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-(--senly-color-ring) data-checked:bg-(--senly-color-muted) data-checked:text-(--senly-color-foreground)"
 									>
 										{value === "light" ? <SunIcon /> : <MoonIcon />}
 										<span className="max-sm:sr-only">
@@ -506,38 +498,30 @@ export function UiShowcase() {
 											aria-label="Verification code"
 										/>
 										<div className="flex h-5 items-center">
-											<AnimatePresence initial={false} mode="wait">
-												{verified ? (
-													<motion.span
-														key="verified"
-														initial={
-															reduced ? false : { opacity: 0, scale: 0.9 }
-														}
-														animate={{ opacity: 1, scale: 1 }}
-														exit={{ opacity: 0 }}
-														transition={{
-															type: "spring",
-															stiffness: 500,
-															damping: 28,
-														}}
-													>
-														<Badge className="ui-status ui-status--paid">
-															<CheckIcon />
-															Verified
-														</Badge>
-													</motion.span>
-												) : (
-													<motion.span
-														key="hint"
-														initial={reduced ? false : { opacity: 0 }}
-														animate={{ opacity: 1 }}
-														exit={{ opacity: 0 }}
-														className="text-[13px] text-(--senly-color-muted-foreground) tabular-nums"
-													>
-														{code.length} of 6 digits
-													</motion.span>
-												)}
-											</AnimatePresence>
+											{verified ? (
+												<motion.span
+													key="verified"
+													initial={reduced ? false : { opacity: 0, scale: 0.9 }}
+													animate={{ opacity: 1, scale: 1 }}
+													transition={{
+														type: "spring",
+														stiffness: 500,
+														damping: 28,
+													}}
+												>
+													<Badge className="ui-status ui-status--paid">
+														<CheckIcon />
+														Verified
+													</Badge>
+												</motion.span>
+											) : (
+												<span
+													key="hint"
+													className="text-[13px] text-(--senly-color-muted-foreground) tabular-nums"
+												>
+													{code.length} of 6 digits
+												</span>
+											)}
 										</div>
 									</CardContent>
 								</Card>
@@ -551,12 +535,18 @@ export function UiShowcase() {
 										<Table>
 											<TableHeader>
 												<TableRow>
-													<TableHead className="w-[30%]">Invoice</TableHead>
-													<TableHead className="w-[20%]">Plan</TableHead>
+													<TableHead className="w-[30%] max-sm:w-[34%]">
+														Invoice
+													</TableHead>
+													<TableHead className="w-[20%] max-sm:w-[28%]">
+														Plan
+													</TableHead>
 													<TableHead className="ui-num w-[13%] max-sm:hidden">
 														Seats
 													</TableHead>
-													<TableHead className="w-[19%]">Status</TableHead>
+													<TableHead className="w-[19%] max-sm:w-[38%]">
+														Status
+													</TableHead>
 													<TableHead className="w-[18%] max-sm:hidden">
 														Date
 													</TableHead>
@@ -632,17 +622,22 @@ function Meter({
 					) : null}
 				</span>
 				<span className="text-(--senly-color-muted-foreground) tabular-nums">
-					<NumberFlow
-						value={used}
-						className="text-(--senly-color-foreground)"
-					/>
-					{" / "}
-					<NumberFlow value={limit} />
+					<span aria-hidden="true">
+						<NumberFlow
+							value={used}
+							className="text-(--senly-color-foreground)"
+						/>
+						{" / "}
+						<NumberFlow value={limit} />
+					</span>
+					<span className="sr-only">
+						{used.toLocaleString("en-US")} of {limit.toLocaleString("en-US")}
+					</span>
 				</span>
 			</div>
 			<Progress
 				value={Math.min(100, Math.round((used / limit) * 100))}
-				aria-label={label}
+				aria-hidden="true"
 			/>
 		</div>
 	);
@@ -656,25 +651,17 @@ function StatusBadge({
 	reduced: boolean;
 }) {
 	return (
-		<AnimatePresence initial={false} mode="wait">
-			<motion.span
-				key={status}
-				className="inline-flex"
-				initial={reduced ? false : { opacity: 0, scale: 0.9 }}
-				animate={{ opacity: 1, scale: 1 }}
-				exit={{ opacity: 0, scale: 0.9 }}
-				transition={{ duration: 0.18 }}
-			>
-				<Badge
-					variant="secondary"
-					className={
-						status === "draft" ? undefined : `ui-status ui-status--${status}`
-					}
-				>
-					{STATUS_LABEL[status]}
-				</Badge>
-			</motion.span>
-		</AnimatePresence>
+		<motion.span
+			key={status}
+			className="inline-flex"
+			initial={reduced ? false : { opacity: 0, scale: 0.9 }}
+			animate={{ opacity: 1, scale: 1 }}
+			transition={{ duration: 0.18 }}
+		>
+			<Badge variant="secondary" className={`ui-status ui-status--${status}`}>
+				{STATUS_LABEL[status]}
+			</Badge>
+		</motion.span>
 	);
 }
 
