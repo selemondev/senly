@@ -8,24 +8,32 @@ import { cn, usePlayback } from "@/components/landing/kit/client";
 
 import { CheckIcon } from "./ui";
 
-/** Each `await billing.…(…);` statement of snippets/billing-calls.ts, collapsed to one line, in file order. */
+const IMPORTS = Array.from(
+	callsSource.matchAll(/^import \{ ([\w, ]+) \} from "(?!\.)[^"]+";$/gm),
+	([line, names = ""]) => ({ line, names: names.split(/,\s*/) }),
+);
+
+/**
+ * Each `await billing.…(…);` statement of snippets/billing-calls.ts, collapsed to one line,
+ * in file order, preceded by the package imports it uses so every identifier has a visible origin.
+ */
 export const BILLING_CALLS = Array.from(
 	callsSource.matchAll(/await billing\.[\s\S]*?\);/g),
-	([statement]) =>
-		statement
+	([statement]) => {
+		const call = statement
 			.split("\n")
 			.map((line) => line.trim())
 			.join(" ")
-			.replace(/,\s*([}\]])/g, " $1"),
-);
-
-const LONGEST = BILLING_CALLS.reduce(
-	(longest, line) => (line.length > longest.length ? line : longest),
-	"",
+			.replace(/,\s*([}\]])/g, " $1");
+		const used = IMPORTS.filter(({ names }) =>
+			names.some((name) => new RegExp(`\\b${name}\\.`).test(call)),
+		).map(({ line }) => line);
+		return [...used, call].join("\n");
+	},
 );
 
 const TOKEN =
-	/("[^"]*")|\b(await)\b|\b(billing)\b|(\.[a-zA-Z]+)(?=\()|\b(\d+)\b|([a-z_]+)(?=:)/g;
+	/("[^"]*")|\b(await|import|from)\b|\b(billing)\b|(\.[a-zA-Z]+)(?=\()|\b(\d+)\b|([a-z_]+)(?=:)/g;
 
 type Part = { text: string; tone: string };
 
@@ -106,9 +114,15 @@ export function CallChip({ code }: { code: string }) {
 			</span>
 			<code className="relative grid min-w-0 flex-1 break-words whitespace-pre-wrap">
 				<span className="sr-only">{code}</span>
-				<span aria-hidden="true" className="invisible col-start-1 row-start-1">
-					{LONGEST}
-				</span>
+				{BILLING_CALLS.map((call) => (
+					<span
+						key={call}
+						aria-hidden="true"
+						className="invisible col-start-1 row-start-1"
+					>
+						{call}
+					</span>
+				))}
 				<span aria-hidden="true" className="col-start-1 row-start-1">
 					<Code parts={parts} limit={shown} />
 					{!done ? (

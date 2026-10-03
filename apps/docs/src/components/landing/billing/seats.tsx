@@ -161,7 +161,7 @@ export function Seats() {
 													"max-w-full truncate text-[11px] transition-colors duration-300 sm:text-xs",
 													taken
 														? "text-fd-foreground"
-														: "text-fd-muted-foreground/60",
+														: "text-fd-muted-foreground",
 												)}
 											>
 												{taken ? member.name : "Open"}
@@ -175,7 +175,7 @@ export function Seats() {
 									{draft ? (
 										<span className="truncate">{draft}</span>
 									) : (
-										<span className="truncate text-fd-muted-foreground/70">
+										<span className="truncate text-fd-muted-foreground">
 											Email address
 										</span>
 									)}
