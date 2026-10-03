@@ -20,8 +20,7 @@ export const senly = createSenly({
 	// A native pg pool routes getAdapter through the Postgres runtime and lets Studio's database lane read raw SQL.
 	database: pool,
 	redis: ioRedisAdapter({
-		// SAFETY: ioredis' overloaded signatures don't match the adapter's structural client type, but the client is compatible at runtime.
-		client: new Redis(process.env.REDIS_URL ?? REDIS_URL) as never,
+		client: new Redis(process.env.REDIS_URL ?? REDIS_URL),
 	}),
 });
 
