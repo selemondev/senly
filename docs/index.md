@@ -1,6 +1,6 @@
 ---
-title: SENLY
-titleTemplate: Next Generation testing framework
+title: Senly
+titleTemplate: Billing infrastructure for mobile money
 layout: home
 theme: dark
 ---
