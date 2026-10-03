@@ -10,12 +10,7 @@ export function Webhooks() {
 			label="Webhooks"
 			title="Every change, delivered."
 			lede="Signed events for payments, invoices and subscriptions. Verify in one call and replay any delivery."
-			actionSlot={
-				<CommandChip
-					command="bun add @senly/webhooks"
-					label="Copy install command"
-				/>
-			}
+			actionSlot={<CommandChip install="@senly/webhooks" />}
 		>
 			<div className="relative isolate overflow-hidden sm:rounded-2xl sm:border sm:border-fd-border sm:bg-fd-card/50 sm:p-4 sm:shadow-[inset_0_1px_0_rgb(255_255_255/0.05)] lg:p-6">
 				<div
