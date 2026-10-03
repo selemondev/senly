@@ -7,32 +7,20 @@
     "type": "git",
     "url": "git+https://github.com/selemondev/senly.git"
   },
-  "workspaces": {
-    "packages": [
-      "apps/*",
-      "docs",
-      "packages/*",
-      "packages/studio/reference"
-    ],
-    "catalog": {
-      "@iconify-json/carbon": "^1.2.26",
-      "@iconify-json/logos": "^1.2.13",
-      "@iconify/vue": "^5.0.1",
-      "@vitejs/plugin-vue": "^6.0.8",
-      "@vueuse/core": "^14.4.0",
-      "tinyglobby": "^0.2.17",
-      "vue": "^3.5.42"
-    }
-  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "packages/studio/reference"
+  ],
   "type": "module",
   "scripts": {
-    "build": "turbo build --filter=./packages/* --filter=./packages/studio/reference --filter=docs",
+    "build": "turbo build --filter=./packages/* --filter=./packages/studio/reference --filter=@senly/docs",
     "build:studio": "turbo build --filter=@senly/studio",
-    "dev": "turbo dev --filter=./packages/* --filter=docs",
-    "docs": "bun --filter docs dev",
-    "docs:build": "bun --filter docs build",
-    "docs:serve": "bun --filter docs serve",
-    "clean": "turbo clean --filter=./packages/* --filter=docs && rm -rf node_modules",
+    "dev": "turbo dev --filter=./packages/* --filter=@senly/docs",
+    "docs": "bun --filter @senly/docs dev",
+    "docs:build": "bun --filter @senly/docs build",
+    "docs:serve": "bun --filter @senly/docs start",
+    "clean": "turbo clean --filter=./packages/* --filter=@senly/docs && rm -rf node_modules",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",

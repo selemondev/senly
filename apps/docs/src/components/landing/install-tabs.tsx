@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+
+import {
+	cn,
+	installCommand,
+	PACKAGE_MANAGERS,
+	usePackageManager,
+} from "@/components/landing/kit/client";
+
+type CopyState = "idle" | "copied" | "failed";
+
+export function InstallTabs({ className }: { className?: string }) {
+	const baseId = useId();
+	const [manager, setManager] = usePackageManager();
+	const current = PACKAGE_MANAGERS.indexOf(manager);
+	const command = installCommand(manager, "@senly/core");
+	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const [copy, setCopy] = useState<CopyState>("idle");
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+	useEffect(() => () => clearTimeout(timer.current), []);
+
+	function select(index: number) {
+		const item = PACKAGE_MANAGERS[index];
+		if (!item) return;
+		setManager(item);
+		tabRefs.current[index]?.focus();
+	}
+
+	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+		const last = PACKAGE_MANAGERS.length - 1;
+		const next =
+			event.key === "ArrowRight"
+				? current === last
+					? 0
+					: current + 1
+				: event.key === "ArrowLeft"
+					? current === 0
+						? last
+						: current - 1
+					: event.key === "Home"
+						? 0
+						: event.key === "End"
+							? last
+							: null;
+		if (next === null) return;
+		event.preventDefault();
+		select(next);
+	}
+
+	async function copyCommand() {
+		clearTimeout(timer.current);
+		let next: CopyState = "copied";
+		try {
+			await navigator.clipboard.writeText(command);
+		} catch {
+			next = "failed";
+		}
+		setCopy(next);
+		timer.current = setTimeout(() => setCopy("idle"), 2000);
+	}
+
+	return (
+		<div
+			className={cn(
+				"w-full max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
+				className,
+			)}
+		>
+			<div
+				role="tablist"
+				aria-label="Package manager"
+				onKeyDown={onKeyDown}
+				className="flex items-stretch gap-2 border-b border-fd-border px-1.5"
+			>
+				{PACKAGE_MANAGERS.map((item, index) => {
+					const selected = index === current;
+					return (
+						<button
+							key={item}
+							ref={(node) => {
+								tabRefs.current[index] = node;
+							}}
+							id={`${baseId}-tab-${item}`}
+							type="button"
+							role="tab"
+							aria-selected={selected}
+							aria-controls={`${baseId}-panel`}
+							tabIndex={selected ? 0 : -1}
+							onClick={() => setManager(item)}
+							className={cn(
+								"relative inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+								selected
+									? "text-fd-foreground"
+									: "text-fd-muted-foreground hover:text-fd-foreground",
+							)}
+						>
+							{item}
+							{selected ? (
+								<span
+									aria-hidden="true"
+									className="absolute inset-x-2 -bottom-px h-px bg-brand"
+								/>
+							) : null}
+						</button>
+					);
+				})}
+			</div>
+			<div
+				id={`${baseId}-panel`}
+				role="tabpanel"
+				aria-labelledby={`${baseId}-tab-${manager}`}
+				className="flex items-center gap-2 py-0.5 pr-0.5 pl-4 font-mono text-sm"
+			>
+				<span
+					aria-hidden="true"
+					className="select-none text-fd-muted-foreground"
+				>
+					$
+				</span>
+				<code className="min-w-0 flex-1 truncate text-fd-foreground">
+					{command}
+				</code>
+				<button
+					type="button"
+					onClick={copyCommand}
+					aria-label={`Copy command: ${command}`}
+					className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand"
+				>
+					{copy === "copied" ? (
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 16 16"
+							className="size-4 text-brand-text"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M3 8.5l3 3 7-7" />
+						</svg>
+					) : copy === "failed" ? (
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 16 16"
+							className="size-4 text-[var(--senly-color-destructive-subtle-foreground)]"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinecap="round"
+						>
+							<path d="M4 4l8 8M12 4l-8 8" />
+						</svg>
+					) : (
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 16 16"
+							className="size-4"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinejoin="round"
+						>
+							<rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
+							<path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h6.5" strokeLinecap="round" />
+						</svg>
+					)}
+				</button>
+			</div>
+			<span role="status" aria-live="polite" className="sr-only">
+				{copy === "copied" ? "Copied" : copy === "failed" ? "Copy failed" : ""}
+			</span>
+		</div>
+	);
+}
