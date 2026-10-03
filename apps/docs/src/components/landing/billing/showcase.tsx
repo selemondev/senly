@@ -2,6 +2,7 @@
 
 import { AutoTabs, Frame } from "@/components/landing/kit/client";
 
+import { BILLING_CALLS, CallChip } from "./call-chip";
 import { OneTime } from "./one-time";
 import { Seats } from "./seats";
 import { Subscriptions } from "./subscriptions";
@@ -23,6 +24,16 @@ function Mock({ id }: { id: Model }) {
 	return <OneTime />;
 }
 
+function Panel({ id }: { id: Model }) {
+	const code = BILLING_CALLS[TABS.findIndex((tab) => tab.id === id)] ?? "";
+	return (
+		<div className="flex flex-col gap-2 sm:gap-3">
+			<CallChip code={code} />
+			<Mock id={id} />
+		</div>
+	);
+}
+
 export function BillingShowcase() {
 	return (
 		<Frame title="acme.app/billing">
@@ -31,7 +42,7 @@ export function BillingShowcase() {
 					label="Billing models"
 					durationMs={6000}
 					tabs={TABS}
-					render={(id) => <Mock id={id} />}
+					render={(id) => <Panel id={id} />}
 				/>
 			</div>
 		</Frame>

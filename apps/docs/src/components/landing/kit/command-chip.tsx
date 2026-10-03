@@ -2,15 +2,24 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { installCommand, usePackageManager } from "./package-manager";
+
 type CopyState = "idle" | "copied" | "failed";
 
-export function CommandChip({
-	command,
-	label,
-}: {
-	command: string;
-	label: string;
-}) {
+export type CommandChipProps =
+	| { command: string; install?: never; label?: string }
+	/** Package name; renders the add command for the visitor's chosen package manager. */
+	| { install: string; command?: never; label?: string };
+
+export function CommandChip(props: CommandChipProps) {
+	const [manager] = usePackageManager();
+	const command =
+		props.install === undefined
+			? props.command
+			: installCommand(manager, props.install);
+	const label =
+		props.label ??
+		(props.install === undefined ? "Copy command" : "Copy install command");
 	const [state, setState] = useState<CopyState>("idle");
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -36,7 +45,7 @@ export function CommandChip({
 			<button
 				type="button"
 				onClick={copy}
-				aria-label={label}
+				aria-label={`${label}: ${command}`}
 				className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:text-fd-foreground"
 			>
 				{state === "copied" ? (

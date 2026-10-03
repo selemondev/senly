@@ -60,12 +60,16 @@ async function tokenize(code: string): Promise<CodeLine[]> {
 	return tokens.map(toLine);
 }
 
+// The window shows one call per line; the snippet file keeps the formatter's layout.
+const normalize = (code: string) =>
+	code.replace(/\s+/g, "").replace(/,([}\])])/g, "$1");
+
 export async function buildPlayground(): Promise<Playground> {
 	// The all-plugins variant is a real, type-checked snippet; the composer must reproduce it.
 	const full = sourceLines(new Set(PLUGIN_IDS))
 		.map((line) => line.text)
 		.join("\n");
-	if (full !== pluginsSnippet.trimEnd())
+	if (normalize(full) !== normalize(pluginsSnippet))
 		throw new Error(
 			"plugins: snippets/plugins.ts no longer matches the playground composer",
 		);
