@@ -192,7 +192,7 @@ export function Subscriptions() {
 												"flex items-center gap-1.5 transition-colors duration-300",
 												index <= step
 													? "text-fd-foreground"
-													: "text-fd-muted-foreground/70",
+													: "text-fd-muted-foreground",
 											)}
 										>
 											<span

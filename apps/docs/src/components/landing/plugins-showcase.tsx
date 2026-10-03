@@ -378,7 +378,7 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 										>
 											<span
 												aria-hidden="true"
-												className="inline-block w-11 shrink-0 pr-5 text-right text-white/25 tabular-nums select-none"
+												className="inline-block w-11 shrink-0 pr-5 text-right text-white/50 tabular-nums select-none"
 											>
 												{index + 1}
 											</span>
