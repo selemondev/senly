@@ -57,8 +57,8 @@ code window). Voice: Stripe and Polar.
   dots and the filename in mono grey, line numbers in grey, code highlighted by
   Shiki `github-dark` (same theme as the docs' code blocks), horizontal scroll
   inside the window, never the page.
-- Motion: only `opacity`/`transform`/`background-color`/`border-color`
-  transitions ≤ 300ms, named properties, all neutralised under
+- Motion: only `opacity`/`transform`/`scale`/`color`/`background-color`/
+  `border-color` transitions ≤ 300ms, named properties, all neutralised under
   `prefers-reduced-motion: reduce`.
 - Responsive: works at 320, 360, 768, 1024 and 1440 px with no page-level
   horizontal scroll (`document.documentElement.scrollWidth <= innerWidth`).
@@ -66,6 +66,8 @@ code window). Voice: Stripe and Polar.
   `outline-offset: 2px`; tabs follow the WAI-ARIA tabs pattern (arrow keys,
   `aria-selected`, `aria-controls`); toggles are real `<button aria-pressed>`;
   decorative SVG `aria-hidden="true"`; screenshots have descriptive `alt`.
+  The sections sit in one `<main id="main">`; the closing call to action and
+  footer stay outside it. Copy buttons announce `Copied` or `Copy failed`.
   Text contrast ≥ 4.5:1 measured on its real background (grey `#867e8e` on
   `#16171d` must be measured; use `text-white/70` where grey fails).
 
@@ -122,7 +124,6 @@ Below `lg` the columns stack (copy first, code second).
 - Body: _Every team rebuilds checkout, renewals and receipts from scattered blog
   posts, and every rebuild misses something. Senly is the complete system, as a
   library you add to your app._
-- Link button: `Read why Senly exists` → `/guide/why`.
 
 ### 3. How it works (user's reference: numbered steps + phone on a dashed grid)
 
@@ -174,13 +175,13 @@ Below `lg` the columns stack (copy first, code second).
 ### 5. Reliability
 
 - Heading: **Every payment, accounted for.** / _Even when the network isn't._
-- Body: _Customers are charged once. You're paid for every payment that goes
-  through, even when confirmation arrives late or not at all._
-- Three points in a 3-column row with dividers:
+- Body: _Customers are charged once, and every payment that goes through
+  reaches you, even on a weak connection._
+- Three points in a row with dividers (three columns from `lg`, stacked below):
   - **Charged once, every time** — _A double tap or a dropped connection never
     becomes a second charge._
-  - **Late payments still count** — _Payments confirmed after the customer has
-    left are still matched to the right order._
+  - **Late payments still count** — _Customers who pay after closing the page
+    still get what they paid for._
   - **A full history of every change** — _Every payment, refund and plan change
     is recorded, so you can always answer "what happened?"_
 
@@ -192,7 +193,9 @@ Below `lg` the columns stack (copy first, code second).
 - Body: _Run one command and Studio opens your billing data in the browser.
   Browse usage, follow events as they happen and check every webhook
   delivery._
-- Command chip: `npx senly-studio` with a copy button.
+- Command chip: `npx senly-studio` with a copy button. Heading and body sit
+  side by side from `xl`, stacked below; the screenshot frame is capped at
+  `max-w-5xl` so it fits under the nav at 1440×900.
 - Tabs: `Events` · `Webhooks` · `Usage` · `Command palette` (Events selected
   by default; the Usage view has little data), each showing one real Studio
   screenshot in a browser-chrome frame (window dots + URL-less bar).
@@ -227,16 +230,21 @@ Below `lg` the columns stack (copy first, code second).
     Default on: Better Auth, GitHub.
 - Right: code window `senly.ts`:
 
-  ```ts
+  ```text
   import { createSenly } from "@senly/core";
   import { betterAuth, github } from "@senly/core/plugins";
 
   export const senly = createSenly({
-  	appName: "Acme",
-  	database: pool,
-  	plugins: [betterAuth({ auth }), github({ clientId, clientSecret, token })],
+    appName: "Acme",
+    database: pool,
+    plugins: [
+      betterAuth({ auth }),
+      github({ clientId, clientSecret, token }),
+    ],
   });
   ```
+
+  One plugin call per line, so each toggled line can be highlighted.
 
   The import names and plugin lines follow the enabled set in the fixed order
   Better Auth, GitHub, Discord, Slack, Local testing (import names in that
@@ -245,7 +253,7 @@ Below `lg` the columns stack (copy first, code second).
   line highlight (600 ms; none under reduced motion).
 
 - Footnote: _Need something custom? Write your own plugin, no fork required._
-  with link `Read the plugin guide` → `/guide/using-plugins`.
+  No link until the docs have a Senly plugin guide.
 
 ### 8. Batteries included
 
@@ -269,7 +277,8 @@ Below `lg` the columns stack (copy first, code second).
 ### 9. Ownership
 
 - Heading: **Your customers. Your database.** / _No cut of your revenue._
-- Three columns, each a mono label and three short lines:
+- Three columns (from `lg`, stacked below; heading left-aligned like every
+  other section), each a mono label and three short lines:
   - `Instead of a billing service` — _Customers, invoices and payments live in
     your database._ · _No fee on any payment._ · _Runs wherever you host._
   - `Instead of building it yourself` — _Renewals, refunds and late payments
