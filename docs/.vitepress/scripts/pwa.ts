@@ -2,11 +2,9 @@ import type { PwaOptions } from "@vite-pwa/vitepress";
 
 import {
 	githubusercontentRegex,
-	pwaFontStylesRegex,
-	pwaFontsRegex,
-	vitestDescription,
-	vitestName,
-	vitestShortName,
+	senlyDescription,
+	senlyName,
+	senlyShortName,
 } from "../meta";
 
 export const pwa: PwaOptions = {
@@ -15,9 +13,9 @@ export const pwa: PwaOptions = {
 	// include all static assets under public/
 	manifest: {
 		id: "/",
-		name: vitestName,
-		short_name: vitestShortName,
-		description: vitestDescription,
+		name: senlyName,
+		short_name: senlyShortName,
+		description: senlyDescription,
 		theme_color: "#FF5800",
 		start_url: "/",
 		lang: "en-US",
@@ -52,10 +50,10 @@ export const pwa: PwaOptions = {
 		],
 		screenshots: [
 			{
-				src: "og.jpg",
-				sizes: "2258x1185",
-				type: "image/jpeg",
-				label: `Screenshot of ${vitestName}`,
+				src: "og-senly.png",
+				sizes: "1200x630",
+				type: "image/png",
+				label: `Screenshot of ${senlyName}`,
 			},
 		],
 		handle_links: "preferred",
@@ -73,34 +71,6 @@ export const pwa: PwaOptions = {
 		// Rollup 4 change the layout: don't calculate revision (hash)
 		dontCacheBustURLsMatching: /^assets\//,
 		runtimeCaching: [
-			{
-				urlPattern: pwaFontsRegex,
-				handler: "CacheFirst",
-				options: {
-					cacheName: "google-fonts-cache",
-					expiration: {
-						maxEntries: 10,
-						maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
-					},
-					cacheableResponse: {
-						statuses: [0, 200],
-					},
-				},
-			},
-			{
-				urlPattern: pwaFontStylesRegex,
-				handler: "CacheFirst",
-				options: {
-					cacheName: "gstatic-fonts-cache",
-					expiration: {
-						maxEntries: 10,
-						maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
-					},
-					cacheableResponse: {
-						statuses: [0, 200],
-					},
-				},
-			},
 			{
 				urlPattern: githubusercontentRegex,
 				handler: "CacheFirst",
