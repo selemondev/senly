@@ -70,6 +70,7 @@
         "@vitejs/plugin-vue": "catalog:",
         "@voidzero-dev/vitepress-theme": "^5.0.6",
         "https-localhost": "^4.7.1",
+        "shiki": "^4.4.3",
         "tinyglobby": "catalog:",
         "vite": "^6.3.5",
         "vite-plugin-pwa": "^1.3.0",
