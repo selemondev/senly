@@ -210,7 +210,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 				}
 
 				idempotencyKey =
-					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+					(
+						ctx.getHeader("idempotency-key") ??
+						ctx.request?.headers.get("idempotency-key")
+					)?.trim() ?? "";
 				const idempotencyScope = `refund.create:${payment_intent_id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
