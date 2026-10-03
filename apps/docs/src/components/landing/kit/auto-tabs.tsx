@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import {
 	useEffect,
 	useId,
@@ -168,23 +168,45 @@ export function AutoTabs<T extends string>({
 				role="tabpanel"
 				aria-labelledby={`${baseId}-tab-${current.id}`}
 				tabIndex={0}
-				className="min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-xl"
+				className="grid min-w-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand"
 			>
-				<AnimatePresence mode="wait" initial={false}>
-					<motion.div
-						key={current.id}
-						initial={reduced ? false : { opacity: 0, y: 6 }}
-						animate={{ opacity: 1, y: 0 }}
-						exit={reduced ? { opacity: 1 } : { opacity: 0, y: -6 }}
-						transition={{
-							duration: reduced ? 0 : 0.2,
-							ease: [0.33, 1, 0.68, 1],
-						}}
-					>
+				<AnimatePresence initial={false}>
+					<PanelLayer key={current.id} reduced={reduced}>
 						{render(current.id)}
-					</motion.div>
+					</PanelLayer>
 				</AnimatePresence>
 			</div>
 		</div>
+	);
+}
+
+/** Stacks panels in one grid cell: the incoming one fades in on top before the outgoing one leaves. */
+function PanelLayer({
+	reduced,
+	children,
+}: {
+	reduced: boolean;
+	children: ReactNode;
+}) {
+	const present = useIsPresent();
+	return (
+		<motion.div
+			aria-hidden={present ? undefined : true}
+			inert={!present}
+			initial={reduced ? false : { opacity: 0 }}
+			animate={{ opacity: 1 }}
+			exit={
+				reduced
+					? { opacity: 0, transition: { duration: 0 } }
+					: { opacity: 0, transition: { delay: 0.24, duration: 0.12 } }
+			}
+			transition={{ duration: reduced ? 0 : 0.24, ease: [0.33, 1, 0.68, 1] }}
+			className={cn(
+				"col-start-1 row-start-1 min-w-0",
+				present ? "z-10" : "pointer-events-none z-0",
+			)}
+		>
+			{children}
+		</motion.div>
 	);
 }

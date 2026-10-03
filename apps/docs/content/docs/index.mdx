@@ -5,7 +5,7 @@ description: Install Senly, mount one handler, and open your first checkout.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-By the end of this page your app takes subscriptions, signs users in with Better Auth, and shows every row in Studio. You need Postgres and Redis running.
+By the end of this page your app takes subscriptions, signs users in with Better Auth, and shows every row in Studio. You need a Postgres database and a Redis URL.
 
 <Steps>
 <Step>
@@ -14,18 +14,22 @@ By the end of this page your app takes subscriptions, signs users in with Better
 
 ```bash tab="bun"
 bun add @senly/core @senly/redis pg ioredis better-auth
+bun add -d @senly/schema @senly/studio
 ```
 
 ```bash tab="npm"
 npm install @senly/core @senly/redis pg ioredis better-auth
+npm install -D @senly/schema @senly/studio
 ```
 
 ```bash tab="pnpm"
 pnpm add @senly/core @senly/redis pg ioredis better-auth
+pnpm add -D @senly/schema @senly/studio
 ```
 
 ```bash tab="yarn"
 yarn add @senly/core @senly/redis pg ioredis better-auth
+yarn add -D @senly/schema @senly/studio
 ```
 
 Add these to your `.env`. Generate the webhook secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
@@ -41,16 +45,16 @@ SENLY_WEBHOOK_SECRET=
 
 ### Configure the database
 
-One Postgres pool and one Redis client, shared by sign-in and billing.
+Read the database and Redis URLs from your environment.
 
-<include meta='title="src/db.ts"'>../../snippets/db.ts</include>
+<include meta='twoslash title="src/db.ts"'>../../snippets/db.ts</include>
 
 </Step>
 <Step>
 
 ### Add sign-in
 
-<include meta='title="src/auth.ts"'>../../snippets/auth.ts</include>
+<include meta='twoslash title="src/auth.ts"'>../../snippets/auth.ts</include>
 
 </Step>
 <Step>
@@ -59,27 +63,13 @@ One Postgres pool and one Redis client, shared by sign-in and billing.
 
 The `betterAuth` plugin links each signed-in user to a billing customer.
 
-<include meta='title="src/billing.ts"'>../../snippets/billing.ts</include>
+<include meta='twoslash title="src/billing.ts"'>
+	../../snippets/billing.ts
+</include>
 
-Create the tables once. Senly generates its SQL from the instance you just built, and Better Auth adds its own.
+Create the Senly and Better Auth tables once.
 
-```bash tab="bun"
-bun add -d @senly/schema
-```
-
-```bash tab="npm"
-npm install -D @senly/schema
-```
-
-```bash tab="pnpm"
-pnpm add -D @senly/schema
-```
-
-```bash tab="yarn"
-yarn add -D @senly/schema
-```
-
-```ts title="src/migrate.ts"
+```ts twoslash title="src/migrate.ts"
 import { generateSQL } from "@senly/schema/engine";
 import { getMigrations } from "better-auth/db/migration";
 
@@ -107,7 +97,7 @@ bun src/migrate.ts
 
 Every billing route lives under `/api/billing`.
 
-```ts tab="Next.js" title="app/api/billing/[...all]/route.ts"
+```ts twoslash tab="Next.js" title="app/api/billing/[...all]/route.ts"
 import { billing } from "@/billing";
 
 const handler = (request: Request) => billing.handler(request);
@@ -121,7 +111,7 @@ export {
 };
 ```
 
-```ts tab="Hono" title="src/server.ts"
+```ts twoslash tab="Hono" title="src/server.ts"
 import { Hono } from "hono";
 
 import { billing } from "./billing";
@@ -140,7 +130,9 @@ export default app;
 
 Call billing straight from your server code. Redirect the user to the URL it returns.
 
-<include meta='title="src/checkout.ts"'>../../snippets/checkout.ts</include>
+<include meta='twoslash title="src/checkout.ts"'>
+	../../snippets/checkout.ts
+</include>
 
 </Step>
 <Step>
