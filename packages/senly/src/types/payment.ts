@@ -16,13 +16,36 @@ type OmitNever<T> = {
 	[K in keyof T as T[K] extends never ? never : K]: T[K];
 };
 
+export type SenlyCallOptions = {
+	/** Reusing a key replays the first result; omitted, each call gets a fresh one. */
+	idempotencyKey?: string;
+};
+
+// Input keys and optionality, so schema defaults are optional; coerced/preprocessed fields
+// read as `unknown` on input, so those take the parsed type instead.
+type FieldInput<I, O> = {
+	[K in keyof I]: unknown extends I[K]
+		? K extends keyof O
+			? O[K]
+			: I[K]
+		: I[K];
+};
+type CallInput<S> = S extends ZodType
+	? unknown extends z.input<S>
+		? z.output<S>
+		: FieldInput<z.input<S>, z.output<S>>
+	: S;
+
+// Flat calls never forward params, so `:param` routes are omitted; `$api` reaches them.
 type FlattenEndpoint<T> =
-	T extends StrictEndpoint<string, infer Opts, infer R>
-		? Opts extends { body: infer B }
-			? (data: B extends ZodType ? z.infer<B> : B) => Promise<R>
-			: Opts extends { query: infer Q }
-				? (data?: Q extends ZodType ? z.infer<Q> : Q) => Promise<R>
-				: () => Promise<R>
+	T extends StrictEndpoint<infer P, infer Opts, infer R>
+		? P extends `${string}:${string}`
+			? never
+			: Opts extends { body: infer B }
+				? (data: CallInput<B>, options?: SenlyCallOptions) => Promise<R>
+				: Opts extends { query: infer Q }
+					? (data?: CallInput<Q>) => Promise<R>
+					: () => Promise<R>
 		: T extends Record<string, unknown>
 			? OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>
 			: T;
