@@ -1,8 +1,0 @@
-.vitepress/cache/
-.vitepress/dist/
-
-# Contributor avatars fetched at build time by `nr prefetch` (fetch-avatars.ts)
-public/user-avatars/
-
-# self-signed cert for LAN_HTTPS dev server
-.vitepress/https-dev/
