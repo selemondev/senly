@@ -20,6 +20,8 @@ export interface AutoTabsProps<T extends string> {
 	label: string;
 }
 
+const ROW_INSET = 4;
+
 export function AutoTabs<T extends string>({
 	tabs,
 	durationMs = 6000,
@@ -30,6 +32,7 @@ export function AutoTabs<T extends string>({
 	const rootRef = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLSpanElement>(null);
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const rowRef = useRef<HTMLDivElement>(null);
 	const elapsed = useRef(0);
 	const [index, setIndex] = useState(0);
 	const [stopped, setStopped] = useState(false);
@@ -41,16 +44,32 @@ export function AutoTabs<T extends string>({
 	useEffect(() => {
 		elapsed.current = 0;
 		if (barRef.current) barRef.current.style.transform = "scaleX(0)";
-	}, [index]);
+		const row = rowRef.current;
+		const tab = tabRefs.current[index];
+		if (!row || !tab) return;
+		// Scroll only the tab row; element.scrollIntoView would also move the page vertically.
+		const rowBox = row.getBoundingClientRect();
+		const tabBox = tab.getBoundingClientRect();
+		const overflowLeft = tabBox.left - rowBox.left - ROW_INSET;
+		const overflowRight = tabBox.right - rowBox.right + ROW_INSET;
+		const shift =
+			overflowLeft < 0 ? overflowLeft : overflowRight > 0 ? overflowRight : 0;
+		if (shift !== 0) {
+			row.scrollTo({
+				left: row.scrollLeft + shift,
+				behavior: reduced ? "auto" : "smooth",
+			});
+		}
+	}, [index, reduced]);
 
 	useEffect(() => {
 		if (!playing) return;
 		let frame = 0;
-		let last = performance.now();
+		let last: number | undefined;
 		const tick = (now: number) => {
-			elapsed.current += now - last;
+			elapsed.current += last === undefined ? 0 : Math.max(0, now - last);
 			last = now;
-			const progress = Math.min(elapsed.current / durationMs, 1);
+			const progress = Math.min(Math.max(elapsed.current / durationMs, 0), 1);
 			if (barRef.current)
 				barRef.current.style.transform = `scaleX(${progress})`;
 			if (progress >= 1) {
@@ -95,10 +114,11 @@ export function AutoTabs<T extends string>({
 	return (
 		<div ref={rootRef} className="flex flex-col gap-4">
 			<div
+				ref={rowRef}
 				role="tablist"
 				aria-label={label}
 				onKeyDown={onKeyDown}
-				className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1"
+				className="-mx-1 flex gap-3 overflow-x-auto px-1 py-1"
 			>
 				{tabs.map((tab, tabIndex) => {
 					const selected = tabIndex === index;

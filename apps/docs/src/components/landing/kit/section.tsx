@@ -2,16 +2,22 @@ import type { ReactNode } from "react";
 
 import { cn } from "./cn";
 
-export interface SectionProps {
+interface SectionBaseProps {
 	id: string;
 	label: string;
 	title: string;
 	continuation?: string;
 	lede: string;
-	action: { label: string; href: string };
 	children: ReactNode;
 	wide?: boolean;
 }
+
+/** Exactly one action per section: a text link, or a custom node such as a CommandChip. */
+export type SectionProps = SectionBaseProps &
+	(
+		| { action: { label: string; href: string }; actionSlot?: never }
+		| { action?: never; actionSlot: ReactNode }
+	);
 
 export function Section({
 	id,
@@ -20,10 +26,11 @@ export function Section({
 	continuation,
 	lede,
 	action,
+	actionSlot,
 	children,
 	wide,
 }: SectionProps) {
-	const external = /^https?:/.test(action.href);
+	const external = action ? /^https?:/.test(action.href) : false;
 	return (
 		<section
 			id={id}
@@ -53,25 +60,29 @@ export function Section({
 					<p className="max-w-xl text-base text-pretty text-fd-muted-foreground md:text-lg">
 						{lede}
 					</p>
-					<a
-						href={action.href}
-						{...(external ? { target: "_blank", rel: "noreferrer" } : {})}
-						className="group -my-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:underline"
-					>
-						{action.label}
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 16 16"
-							className="size-4 transition-transform group-hover:translate-x-0.5"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							strokeLinejoin="round"
+					{action ? (
+						<a
+							href={action.href}
+							{...(external ? { target: "_blank", rel: "noreferrer" } : {})}
+							className="group -my-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:underline"
 						>
-							<path d="M3 8h10M9 4l4 4-4 4" />
-						</svg>
-					</a>
+							{action.label}
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 16 16"
+								className="size-4 transition-transform group-hover:translate-x-0.5"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							>
+								<path d="M3 8h10M9 4l4 4-4 4" />
+							</svg>
+						</a>
+					) : (
+						actionSlot
+					)}
 				</header>
 				<div className="min-w-0">{children}</div>
 			</div>
