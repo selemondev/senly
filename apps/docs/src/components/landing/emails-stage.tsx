@@ -173,16 +173,31 @@ function Row({
 	);
 }
 
+const BAR = "block rounded-full bg-black/[0.07]";
+
 function Block({
 	children,
 	className,
+	innerClassName,
+	skeleton,
 }: {
 	children: ReactNode;
 	className?: string;
+	innerClassName?: string;
+	skeleton: ReactNode;
 }) {
 	return (
-		<div data-block="" className={className}>
-			{children}
+		<div className={cn("relative", className)}>
+			<span
+				aria-hidden="true"
+				data-skeleton=""
+				className="pointer-events-none absolute inset-0 flex flex-col justify-center gap-2 opacity-0"
+			>
+				{skeleton}
+			</span>
+			<div data-block="" className={innerClassName}>
+				{children}
+			</div>
 		</div>
 	);
 }
@@ -216,10 +231,17 @@ export function EmailsStage({ provider }: { provider: string }) {
 		const olderRows = root.querySelectorAll<HTMLElement>("[data-older-row]");
 		const selection = newRow.querySelector<HTMLElement>("[data-selection]");
 		const header = pane.querySelector<HTMLElement>("[data-pane-header]");
+		if (!selection || !header) return;
 		const blocks = card.querySelectorAll<HTMLElement>("[data-block]");
-		const touched: HTMLElement[] = [newRow, card, ...olderRows, ...blocks];
-		if (selection) touched.push(selection);
-		if (header) touched.push(header);
+		const skeletons = card.querySelectorAll<HTMLElement>("[data-skeleton]");
+		const touched: HTMLElement[] = [
+			newRow,
+			selection,
+			header,
+			...olderRows,
+			...blocks,
+			...skeletons,
+		];
 		let cancelled = false;
 
 		async function play(...list: AnimationPlaybackControls[]) {
@@ -234,18 +256,13 @@ export function EmailsStage({ provider }: { provider: string }) {
 
 		const hold = (seconds: number) =>
 			play(animate(0, 1, { duration: seconds }));
-		const fadeTargets: HTMLElement[] = header
-			? [header, ...blocks]
-			: [...blocks];
 
 		async function clear() {
-			if (!newRow) return;
+			if (!newRow || !selection || !header) return;
 			await play(
-				animate(fadeTargets, { opacity: 0 }, { duration: 0.2 }),
-				animate(newRow, { opacity: 0 }, { duration: 0.2 }),
-				...(selection
-					? [animate(selection, { opacity: 0 }, { duration: 0.2 })]
-					: []),
+				animate(blocks, { opacity: 0 }, { duration: 0.2 }),
+				animate(skeletons, { opacity: 1 }, { duration: 0.2 }),
+				animate([header, selection, newRow], { opacity: 0 }, { duration: 0.2 }),
 				animate(
 					olderRows,
 					{ y: "-100%" },
@@ -255,7 +272,7 @@ export function EmailsStage({ provider }: { provider: string }) {
 		}
 
 		async function arrive() {
-			if (!newRow) return;
+			if (!newRow || !selection || !header) return;
 			await play(
 				animate(
 					olderRows,
@@ -267,42 +284,31 @@ export function EmailsStage({ provider }: { provider: string }) {
 					{ opacity: [0, 1], scale: [0.97, 1] },
 					{ duration: 0.3, delay: 0.15, ease: EASE_OUT },
 				),
-				...(selection
-					? [
-							animate(
-								selection,
-								{ opacity: [0, 1] },
-								{ duration: 0.2, delay: 0.35 },
-							),
-						]
-					: []),
-				...(header
-					? [
-							animate(
-								header,
-								{ opacity: [0, 1] },
-								{ duration: 0.25, delay: 0.4 },
-							),
-						]
-					: []),
+				animate(selection, { opacity: [0, 1] }, { duration: 0.2, delay: 0.3 }),
+				animate(header, { opacity: [0, 1] }, { duration: 0.25, delay: 0.35 }),
 				animate(
 					blocks,
-					{ opacity: [0, 1], y: [10, 0] },
+					{ opacity: [0, 1], y: [6, 0] },
 					{
-						duration: 0.4,
-						delay: stagger(0.1, { startDelay: 0.45 }),
+						duration: 0.35,
+						delay: stagger(0.09, { startDelay: 0.4 }),
 						ease: EASE_OUT,
 					},
+				),
+				animate(
+					skeletons,
+					{ opacity: [1, 0] },
+					{ duration: 0.25, delay: stagger(0.09, { startDelay: 0.45 }) },
 				),
 			);
 		}
 
 		void (async () => {
 			try {
-				await hold(0.6);
+				await hold(0.15);
 				for (;;) {
 					await clear();
-					await hold(0.15);
+					await hold(0.35);
 					await arrive();
 					await hold(2.8);
 				}
@@ -379,7 +385,15 @@ export function EmailsStage({ provider }: { provider: string }) {
 						ref={cardRef}
 						className="w-full max-w-[24rem] rounded-xl bg-white p-6 text-[#131316] shadow-[0_32px_64px_-24px_rgb(0_0_0/0.6),0_0_0_1px_rgb(0_0_0/0.06)]"
 					>
-						<Block className="flex items-center justify-between gap-3">
+						<Block
+							innerClassName="flex items-center justify-between gap-3"
+							skeleton={
+								<span className="flex items-center justify-between">
+									<span className={cn(BAR, "h-6 w-20 rounded-md")} />
+									<span className={cn(BAR, "h-2.5 w-16")} />
+								</span>
+							}
+						>
 							<span className="flex items-center gap-2 text-sm font-semibold">
 								<AcmeMark />
 								Acme
@@ -388,7 +402,15 @@ export function EmailsStage({ provider }: { provider: string }) {
 								via {provider}
 							</span>
 						</Block>
-						<Block className="mt-6">
+						<Block
+							className="mt-6"
+							skeleton={
+								<>
+									<span className={cn(BAR, "h-4 w-3/4")} />
+									<span className={cn(BAR, "h-3 w-1/3")} />
+								</>
+							}
+						>
 							<p className="font-display text-xl font-semibold tracking-tight text-balance">
 								Your invoice is ready
 							</p>
@@ -400,7 +422,14 @@ export function EmailsStage({ provider }: { provider: string }) {
 							{ITEMS.map((item) => (
 								<Block
 									key={item.label}
-									className="flex items-center justify-between gap-3 border-b border-black/[0.08] py-2.5 text-sm"
+									className="border-b border-black/[0.08]"
+									innerClassName="flex items-center justify-between gap-3 py-2.5 text-sm"
+									skeleton={
+										<span className="flex items-center justify-between">
+											<span className={cn(BAR, "h-3 w-24")} />
+											<span className={cn(BAR, "h-3 w-10")} />
+										</span>
+									}
 								>
 									<span>{item.label}</span>
 									<span className="text-[#5f5f6f] tabular-nums">
@@ -409,7 +438,10 @@ export function EmailsStage({ provider }: { provider: string }) {
 								</Block>
 							))}
 						</div>
-						<Block className="mt-5">
+						<Block
+							className="mt-5"
+							skeleton={<span className={cn(BAR, "h-10 w-full rounded-lg")} />}
+						>
 							<span className="flex h-10 items-center justify-center rounded-lg bg-[#131316] text-sm font-medium text-white">
 								View invoice
 							</span>

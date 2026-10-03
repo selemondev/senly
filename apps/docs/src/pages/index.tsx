@@ -11,7 +11,7 @@ import { UiComponents } from "@/components/landing/ui-components";
 import { Webhooks } from "@/components/landing/webhooks";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
-import { SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
+import { SITE_DESCRIPTION, SITE_TAGLINE, SITE_TITLE } from "@/lib/site";
 
 const HomeLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -39,5 +39,5 @@ export default function HomePage() {
 
 export const getConfig = async () => ({
 	render: "static" as const,
-	takumiOptions: { node: <OgImage title={SITE_DESCRIPTION} /> },
+	takumiOptions: { node: <OgImage title={SITE_TAGLINE} /> },
 });

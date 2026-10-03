@@ -83,6 +83,7 @@ const MAX_SCALE = 0.75;
 const FRAME_MS = 1000 / 30;
 const SLOW_FRAME_MS = 120;
 const SLOW_FRAME_LIMIT = 10;
+const SLOW_WARMUP_MS = 1500;
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
 	const shader = gl.createShader(type);
@@ -171,7 +172,7 @@ const FALLBACK = [
 	"linear-gradient(155deg, #8a2300 0%, #ff5800 45%, #a32a00 75%, #2a0c02 100%)",
 ].join(", ");
 
-export function HeroTexture({ className }: { className?: string }) {
+export function HeroTexture() {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const rendererRef = useRef<Renderer | null>(null);
@@ -180,20 +181,29 @@ export function HeroTexture({ className }: { className?: string }) {
 	const [hidden, setHidden] = useState(false);
 	const [tooSlow, setTooSlow] = useState(false);
 	const { active, reduced } = usePlayback(rootRef);
+	const [wasActive, setWasActive] = useState(active);
+
+	if (active !== wasActive) {
+		setWasActive(active);
+		if (active) setTooSlow(false);
+	}
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
-		const renderer = createRenderer(canvas);
-		if (!renderer) return;
-		rendererRef.current = renderer;
-		renderer.resize();
-		renderer.draw(elapsedRef.current);
-		setReady(true);
-
-		const observer = new ResizeObserver(() => {
+		const start = () => {
+			const renderer = createRenderer(canvas);
+			rendererRef.current = renderer;
+			if (!renderer) return;
 			renderer.resize();
 			renderer.draw(elapsedRef.current);
+			setReady(true);
+		};
+		start();
+
+		const observer = new ResizeObserver(() => {
+			rendererRef.current?.resize();
+			rendererRef.current?.draw(elapsedRef.current);
 		});
 		observer.observe(canvas);
 		const onLost = (event: Event) => {
@@ -202,17 +212,23 @@ export function HeroTexture({ className }: { className?: string }) {
 			setReady(false);
 		};
 		canvas.addEventListener("webglcontextlost", onLost);
+		canvas.addEventListener("webglcontextrestored", start);
 		return () => {
 			observer.disconnect();
 			canvas.removeEventListener("webglcontextlost", onLost);
+			canvas.removeEventListener("webglcontextrestored", start);
+			rendererRef.current?.dispose();
 			rendererRef.current = null;
-			renderer.dispose();
 			setReady(false);
 		};
 	}, []);
 
 	useEffect(() => {
-		const update = () => setHidden(document.visibilityState === "hidden");
+		const update = () => {
+			const isHidden = document.visibilityState === "hidden";
+			setHidden(isHidden);
+			if (!isHidden) setTooSlow(false);
+		};
 		update();
 		document.addEventListener("visibilitychange", update);
 		return () => document.removeEventListener("visibilitychange", update);
@@ -223,15 +239,18 @@ export function HeroTexture({ className }: { className?: string }) {
 	useEffect(() => {
 		if (!playing) return;
 		let frame = 0;
-		let last = performance.now();
+		const startedAt = performance.now();
+		let last = startedAt;
 		let slowFrames = 0;
 		const tick = (now: number) => {
 			frame = requestAnimationFrame(tick);
 			const delta = now - last;
 			if (delta < FRAME_MS) return;
 			last = now;
-			// Software-rendered WebGL can't hold the frame rate; keep the still frame instead of janking the page.
-			slowFrames = delta > SLOW_FRAME_MS ? slowFrames + 1 : 0;
+			// Software-rendered WebGL can't hold the frame rate; keep the still frame until the
+			// section re-enters or the tab returns. The warm-up skips hydration jank.
+			const counted = now - startedAt > SLOW_WARMUP_MS && delta > SLOW_FRAME_MS;
+			slowFrames = counted ? slowFrames + 1 : 0;
 			if (slowFrames >= SLOW_FRAME_LIMIT) {
 				cancelAnimationFrame(frame);
 				setTooSlow(true);
@@ -248,8 +267,10 @@ export function HeroTexture({ className }: { className?: string }) {
 		<div
 			ref={rootRef}
 			aria-hidden="true"
-			data-texture-state={playing ? "playing" : ready ? "paused" : "fallback"}
-			className={cn("absolute inset-0 bg-[#2a0c02]", className)}
+			data-texture-state={
+				playing ? "playing" : !ready ? "fallback" : tooSlow ? "slow" : "paused"
+			}
+			className="absolute inset-0 bg-[#2a0c02]"
 			style={{ backgroundImage: FALLBACK }}
 		>
 			<canvas

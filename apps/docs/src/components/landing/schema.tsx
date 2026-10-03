@@ -6,8 +6,10 @@ import { snippets } from "@/lib/snippets";
 
 import {
 	SchemaShowcase,
+	type DialectOutput,
 	type ShowcaseLine,
 	type SqlDialect,
+	type TableColumn,
 } from "./schema-showcase";
 
 const TAB_WIDTH = 2;
@@ -54,6 +56,33 @@ function generatedSql(dialect: SqlDialect): string {
 }
 
 const firstIdentifier = /["`]([A-Za-z_][\w]*)["`]/;
+const columnLine = /^\s+["`](\w+)["`]\s+(.+?),?$/;
+const typeEnd =
+	/\s(?:not|null|default|collate|character|primary|references|check|generated)\b/;
+const uniqueIndex = /^create unique index .* \((.+)\);$/;
+
+function columnsOf(sqlText: string[]): TableColumn[] {
+	const unique = new Set(
+		sqlText.flatMap((text) => {
+			const list = uniqueIndex.exec(text)?.[1];
+			return list ? [...list.matchAll(/["`](\w+)["`]/g)].map((m) => m[1]) : [];
+		}),
+	);
+	return sqlText.flatMap((text, sqlLine) => {
+		const match = columnLine.exec(text);
+		if (!match?.[1] || !match[2]) return [];
+		const [, name, rest] = match;
+		const end = typeEnd.exec(rest)?.index ?? rest.length;
+		const flag: TableColumn["flag"] = rest.includes("primary key")
+			? "primary key"
+			: unique.has(name)
+				? "unique"
+				: / default /.test(` ${rest} `)
+					? "default"
+					: null;
+		return [{ name, type: rest.slice(0, end), flag, sqlLine }];
+	});
+}
 
 export async function Schema() {
 	const typescript = await toLines(snippets.schema, "ts");
@@ -65,11 +94,13 @@ export async function Schema() {
 		);
 		return index === -1 ? null : index;
 	};
-	const sql = async (dialect: SqlDialect) =>
-		(await toLines(generatedSql(dialect), "sql")).map(({ text, line }) => ({
-			...line,
-			pair: pairFor(text),
-		}));
+	const output = async (dialect: SqlDialect): Promise<DialectOutput> => {
+		const lines = await toLines(generatedSql(dialect), "sql");
+		return {
+			lines: lines.map(({ text, line }) => ({ ...line, pair: pairFor(text) })),
+			columns: columnsOf(lines.map(({ text }) => text)),
+		};
+	};
 
 	return (
 		<Section
@@ -78,17 +109,16 @@ export async function Schema() {
 			title="One schema."
 			continuation="Any database."
 			lede="Define tables once in TypeScript and get matching SQL for Postgres or MySQL."
-			actionSlot={
-				<CommandChip
-					command="bun add @senly/schema"
-					label="Copy install command"
-				/>
-			}
+			actionSlot={<CommandChip install="@senly/schema" />}
 		>
 			<SchemaShowcase
 				fileName="schema.ts"
+				tableName={projects.name}
 				typescript={typescript.map(({ line }) => line)}
-				sql={{ postgres: await sql("postgres"), mysql: await sql("mysql") }}
+				sql={{
+					postgres: await output("postgres"),
+					mysql: await output("mysql"),
+				}}
 			/>
 		</Section>
 	);
