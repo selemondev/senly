@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "fumapress/css/preset.css";
+@import "fumadocs-twoslash/twoslash.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@senly/ui/tokens.css";
+
+@theme {
+	--font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+	--font-display:
+		"Geist Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-mono:
+		"Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+	--color-brand: #ff5800;
+}
+
+@theme inline {
+	--color-brand-text: var(--docs-brand-text);
+}
+
+:root {
+	--docs-brand-text: #c24300;
+	--color-fd-background: var(--senly-color-background);
+	--color-fd-foreground: var(--senly-color-foreground);
+	--color-fd-muted: var(--senly-color-muted);
+	--color-fd-muted-foreground: var(--senly-color-muted-foreground);
+	--color-fd-popover: var(--senly-color-popover);
+	--color-fd-popover-foreground: var(--senly-color-popover-foreground);
+	--color-fd-card: var(--senly-color-card);
+	--color-fd-card-foreground: var(--senly-color-card-foreground);
+	--color-fd-border: var(--senly-color-border);
+	--color-fd-primary: #c24300;
+	--color-fd-primary-foreground: #ffffff;
+	--color-fd-secondary: var(--senly-color-secondary);
+	--color-fd-secondary-foreground: var(--senly-color-secondary-foreground);
+	--color-fd-accent: var(--senly-color-accent);
+	--color-fd-accent-foreground: var(--senly-color-accent-foreground);
+	--color-fd-ring: var(--senly-color-ring);
+}
+
+.dark {
+	--docs-brand-text: #ff5800;
+	--color-fd-primary: #ff5800;
+	--color-fd-primary-foreground: #131316;
+}
+
+@layer base {
+	body {
+		font-family: var(--font-sans);
+		font-feature-settings: var(--senly-font-features);
+	}
+
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-display);
+	}
+}
+
+@layer components {
+	.code-window pre {
+		margin: 0;
+		padding: 1rem 0;
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		line-height: 1.7;
+	}
+
+	.code-window code {
+		display: grid;
+		min-width: max-content;
+		counter-reset: line;
+	}
+
+	.code-window .line {
+		padding-right: 1.25rem;
+	}
+
+	.code-window .line::before {
+		counter-increment: line;
+		content: counter(line);
+		display: inline-block;
+		width: 3rem;
+		padding-right: 1.25rem;
+		text-align: right;
+		/* 5.3:1 on the code surface, 5.0:1 on highlighted rows. */
+		color: rgb(255 255 255 / 0.5);
+		user-select: none;
+	}
+
+	.code-window .line.highlighted {
+		background-color: rgb(255 88 0 / 0.1);
+		box-shadow: inset 2px 0 0 #ff5800;
+	}
+}

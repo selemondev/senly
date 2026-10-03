@@ -1,0 +1,147 @@
+import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
+import { applyMdxPreset } from "fumadocs-mdx/config";
+import { defineDocs } from "fumadocs-mdx/macro";
+import { transformerTwoslash } from "fumadocs-twoslash";
+import * as Twoslash from "fumadocs-twoslash/ui";
+import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
+import { defineConfig } from "fumapress";
+import { fumadocsMdx } from "fumapress/adapters/mdx";
+import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
+import { createDocsLayoutPage } from "fumapress/layouts/docs";
+import { createRootLayout } from "fumapress/layouts/root";
+import { linkValidationPlugin } from "fumapress/plugins/link-validation";
+import { takumiPlugin } from "fumapress/plugins/takumi";
+import takumiWasm from "fumapress/plugins/takumi.wasm";
+import { Children, Fragment, isValidElement, type ReactNode } from "react";
+
+import { SiteLogo } from "./src/components/site/logo";
+import { OgImage } from "./src/components/site/og-image";
+import { GITHUB_URL } from "./src/lib/site";
+
+const SITE_NAME = "Senly";
+
+// Twoslash places each code block in `.twoslash/<n>/`, so `./db` and `@/billing` point back at the
+// real snippet files and every block is checked against the published types.
+const snippetModule = (name: string) =>
+	`export * from "../../snippets/${name}";`;
+
+function withSiteName(node: ReactNode): ReactNode {
+	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+	if (node.type === "title") {
+		return <title>{`${node.props.children} | ${SITE_NAME}`}</title>;
+	}
+	if (node.type === Fragment) {
+		return <>{Children.map(node.props.children, withSiteName)}</>;
+	}
+	return node;
+}
+
+const docs = defineDocs({
+	dir: "content",
+	docs: {
+		async: true,
+		schema: pageSchema,
+		lastModified: true,
+		postprocess: {
+			includeProcessedMarkdown: true,
+		},
+		mdxOptions: applyMdxPreset({
+			rehypeCodeOptions: {
+				...rehypeCodeDefaultOptions,
+				transformers: [
+					...(rehypeCodeDefaultOptions.transformers ?? []),
+					transformerTwoslash({
+						twoslashOptions: {
+							compilerOptions: {
+								types: ["node"],
+								paths: { "@/*": ["../snippets/*"] },
+							},
+							extraFiles: {
+								"db.ts": snippetModule("db"),
+								"auth.ts": snippetModule("auth"),
+								"billing.ts": snippetModule("billing"),
+							},
+						},
+					}),
+				],
+			},
+		}),
+	},
+	meta: {
+		schema: metaSchema,
+	},
+});
+
+export default defineConfig({
+	mode: "static",
+	content: docs.toFumadocsSource(),
+	site: {
+		name: SITE_NAME,
+		baseUrl: "https://senly.app",
+	},
+	meta: {
+		root() {
+			return (
+				<>
+					<meta name="theme-color" content="#131316" />
+					<link rel="icon" href="/favicon.ico" sizes="any" />
+					<link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
+				</>
+			);
+		},
+	},
+	defaultLayoutProps: {
+		nav: {
+			title: <SiteLogo />,
+			url: "/",
+		},
+		links: [{ text: "Docs", url: "/docs", active: "nested-url" }],
+		githubUrl: GITHUB_URL,
+	},
+	renderRoot: createRootLayout({
+		providerProps: { theme: { defaultTheme: "dark" } },
+	}),
+	renderPage: createDocsLayoutPage({ treeRoot: "docs" }),
+})
+	.adapters(
+		fumadocsMdx({
+			async getMdxComponents(page) {
+				return {
+					...defaultMdxComponents,
+					...Twoslash,
+					a: createRelativeLink(await this.getLoader(), page),
+				};
+			},
+		}),
+	)
+	.plugins(
+		linkValidationPlugin(),
+		{
+			name: "senly-head",
+			configure() {
+				this.interceptPageMeta(({ next }) => withSiteName(next()));
+			},
+			configureRoutes({ getRoutes }) {
+				for (const route of getRoutes()) {
+					if (route.path !== "/") continue;
+					route.meta.push(() => (
+						<meta property="og:site_name" content={SITE_NAME} />
+					));
+				}
+			},
+		},
+		// The native renderer is not resolvable from the bundled server output under bun's isolated linker.
+		takumiPlugin({
+			options: { module: takumiWasm },
+			generate(page) {
+				return {
+					node: (
+						<OgImage
+							title={page.data.title ?? SITE_NAME}
+							description={page.data.description}
+						/>
+					),
+				};
+			},
+		}),
+	);
