@@ -15,15 +15,17 @@ import { Section } from "./kit/section";
 
 const COMMAND = "bunx senly-studio";
 const STUDIO_URL = "http://127.0.0.1:4983";
-const TYPE_START = 450;
-const TYPE_STEP = 62;
-const RUN_AT = TYPE_START + COMMAND.length * TYPE_STEP + 380;
-const OPEN_AT = RUN_AT + 900;
+const TYPE_START = 200;
+const TYPE_STEP = 30;
+const RUN_AT = TYPE_START + COMMAND.length * TYPE_STEP + 80;
+const OPEN_AT = RUN_AT;
 const OPEN_SETTLE = 700;
 const TAB_MS = 5000;
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 type Box = { left: number; top: number; width: number; height: number };
+
+type Pan = { phone: number; tablet: number };
 
 const VIEWS: {
 	id: string;
@@ -31,39 +33,39 @@ const VIEWS: {
 	src: string;
 	alt: string;
 	spot: Box;
-	focus: { x: number; y: number };
+	pan: Pan;
 }[] = [
 	{
 		id: "events",
 		label: "Events",
-		src: "/home/studio-events.webp",
+		src: "/home/studio-events",
 		alt: "Senly Studio Events view: a table of recent events such as customer.created, invoice.paid and subscription.updated, each with its object, failed attempts, ID and time, with a filter and a Watch live events button.",
-		spot: { left: 19.2, top: 16.4, width: 79.3, height: 4 },
-		focus: { x: 19, y: 7 },
+		spot: { left: 1.5, top: 16.4, width: 97, height: 4 },
+		pan: { phone: 0.5, tablet: 0 },
 	},
 	{
 		id: "webhooks",
 		label: "Webhooks",
-		src: "/home/studio-webhooks.webp",
+		src: "/home/studio-webhooks",
 		alt: "Senly Studio Webhooks view: every delivery to your endpoints with its status (Succeeded, Retrying, Failed, Pending), response code, attempts, duration and next retry, filterable by status, endpoint and time.",
-		spot: { left: 52.4, top: 16.4, width: 12.6, height: 72 },
-		focus: { x: 34, y: 7 },
+		spot: { left: 42.1, top: 16.4, width: 15.6, height: 75 },
+		pan: { phone: 41, tablet: 20 },
 	},
 	{
 		id: "usage",
 		label: "Usage",
-		src: "/home/studio-usage.webp",
+		src: "/home/studio-usage",
 		alt: "Senly Studio Usage view: the meters API calls (sum of quantity, active) and SMS sent (count, inactive) with their event names and slugs, and a Create meter button.",
-		spot: { left: 19.2, top: 20.4, width: 79.3, height: 4 },
-		focus: { x: 19, y: 7 },
+		spot: { left: 1.4, top: 20.4, width: 97.2, height: 4 },
+		pan: { phone: 0.5, tablet: 0 },
 	},
 	{
 		id: "palette",
 		label: "Command palette",
-		src: "/home/studio-palette.webp",
+		src: "/home/studio-palette",
 		alt: "Senly Studio command palette open over the Usage view, listing actions such as Go to Customers, Go to Products and Go to Prices with their keyboard shortcuts.",
-		spot: { left: 34.4, top: 27.2, width: 31.2, height: 45.6 },
-		focus: { x: 30, y: 25 },
+		spot: { left: 34.4, top: 27.2, width: 31.1, height: 45.5 },
+		pan: { phone: 36, tablet: 18.75 },
 	},
 ];
 
@@ -74,7 +76,7 @@ export function Studio() {
 			label="Studio"
 			title="Your billing, at a glance."
 			lede="One command opens every customer, invoice and event in your browser. Nothing to deploy."
-			actionSlot={<CommandChip command={COMMAND} label="Copy command" />}
+			actionSlot={<CommandChip command={COMMAND} />}
 		>
 			<StudioShowcase />
 		</Section>
@@ -118,7 +120,7 @@ function StudioShowcase() {
 		let frame = 0;
 		let last = performance.now();
 		const tick = (now: number) => {
-			const delta = Math.min(now - last, 250);
+			const delta = Math.min(now - last, 1000);
 			last = now;
 			if (!open) {
 				introMs.current += delta;
@@ -184,11 +186,18 @@ function StudioShowcase() {
 	const spring = reduced
 		? { duration: 0 }
 		: { type: "spring" as const, stiffness: 140, damping: 22, mass: 0.9 };
+	const reveal = reduced
+		? { duration: 0 }
+		: {
+				...spring,
+				opacity: { duration: 0.25, ease: EASE },
+				filter: { duration: 0.25, ease: EASE },
+			};
 
 	return (
 		<div
 			ref={rootRef}
-			className="relative isolate overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17171b] shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_40px_120px_-40px_rgb(0_0_0/0.8)] md:left-1/2 md:w-[min(calc(100vw-4rem),80rem)] md:-translate-x-1/2"
+			className="relative isolate overflow-hidden rounded-2xl border border-white/[0.08] bg-[#17171b] shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_24px_60px_-36px_rgb(0_0_0/0.3)] md:left-1/2 md:w-[min(calc(100vw-2rem),80rem)] md:-translate-x-1/2 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_40px_120px_-40px_rgb(0_0_0/0.8)]"
 		>
 			<div
 				aria-hidden="true"
@@ -271,7 +280,7 @@ function StudioShowcase() {
 								? { opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }
 								: { opacity: 0.14, scale: 0.94, y: 28, filter: "blur(6px)" }
 						}
-						transition={spring}
+						transition={reveal}
 					>
 						<div className="flex h-9 items-center gap-3 border-b border-white/[0.08] bg-[#1b1b20] px-3 sm:h-10 sm:px-4">
 							<span aria-hidden="true" className="flex shrink-0 gap-1.5">
@@ -288,16 +297,16 @@ function StudioShowcase() {
 							</span>
 							<span aria-hidden="true" className="hidden w-[46px] sm:block" />
 						</div>
-						<div className="relative aspect-[4/3] overflow-hidden sm:aspect-video">
+						<div className="relative aspect-[4/9] overflow-hidden sm:aspect-square lg:aspect-[4/3] xl:aspect-[1.6]">
 							<div
 								className={cn(
-									"absolute top-0 left-0 aspect-[1.6] w-[250%] max-sm:translate-x-(--focus-x) max-sm:translate-y-(--focus-y) sm:w-full",
-									!reduced && "transition-[translate] duration-500 ease-out",
+									"absolute inset-x-0 top-0 aspect-[1.6] origin-top-left [transform:scale(3.6)_translateX(var(--pan-phone))] sm:[transform:scale(1.6)_translateX(var(--pan-tablet))] lg:[transform:scale(1.2)_translateX(-8.333%)] xl:[transform:none]",
+									!reduced && "transition-transform duration-500 ease-out",
 								)}
 								style={
 									{
-										"--focus-x": `-${view.focus.x}%`,
-										"--focus-y": `-${view.focus.y}%`,
+										"--pan-phone": `-${view.pan.phone}%`,
+										"--pan-tablet": `-${view.pan.tablet}%`,
 									} as CSSProperties
 								}
 							>
@@ -306,7 +315,9 @@ function StudioShowcase() {
 									return (
 										<img
 											key={item.id}
-											src={item.src}
+											src={`${item.src}.webp`}
+											srcSet={`${item.src}-1200.webp 1200w, ${item.src}.webp 2880w`}
+											sizes="(max-width: 639px) 600px, (max-width: 1279px) 100vw, 1168px"
 											alt={selected ? item.alt : ""}
 											aria-hidden={selected ? undefined : true}
 											width={2880}
@@ -386,11 +397,11 @@ function StudioShowcase() {
 									<span className="size-2 rounded-full bg-white/20" />
 									<span className="size-2 rounded-full bg-white/20" />
 								</span>
-								<span className="text-[11px] text-white/40">Terminal</span>
+								<span className="text-[11px] text-white/60">Terminal</span>
 							</div>
 							<div className="px-4 py-3">
 								<p className="whitespace-nowrap">
-									<span className="text-white/40">~/acme $ </span>
+									<span className="text-white/60">~/acme $ </span>
 									<span className="text-white">
 										{COMMAND.slice(0, shownTyped)}
 									</span>
@@ -414,7 +425,7 @@ function StudioShowcase() {
 										shownRan ? "opacity-100" : "opacity-0",
 									)}
 								>
-									<span className="text-white/40">~/acme $ </span>
+									<span className="text-white/60">~/acme $ </span>
 									{shownRan ? <Cursor blink={active && !reduced} /> : null}
 								</p>
 							</div>

@@ -30,7 +30,7 @@ export function Stage({
 	);
 }
 
-export interface ActivityItem {
+interface ActivityItem {
 	id: string;
 	label: string;
 	event: string;

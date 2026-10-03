@@ -13,5 +13,3 @@ export const snippets = {
 	schema: schema.trimEnd(),
 	webhook: webhook.trimEnd(),
 } as const;
-
-export type SnippetName = keyof typeof snippets;

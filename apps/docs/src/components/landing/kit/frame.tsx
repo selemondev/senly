@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 
 import { cn } from "./cn";
 
-export const frameSurface =
-	"overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[0_24px_64px_-32px_rgb(0_0_0/0.5)]";
+/** The one radius for every framed visual on the landing page. */
+const frameRadius = "rounded-2xl";
+
+const frameSurface = `overflow-hidden ${frameRadius} border border-fd-border bg-fd-card shadow-[0_24px_64px_-32px_rgb(0_0_0/0.5)]`;
 
 export function FrameDots() {
 	return (

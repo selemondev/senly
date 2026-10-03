@@ -24,7 +24,7 @@ import {
 	HUB_WIDTH,
 	PLUGINS,
 	sourceLines,
-	VISIBLE_CODE_LINES,
+	MAX_CODE_LINES,
 	type CodeLine,
 	type Playground,
 	type PluginId,
@@ -41,6 +41,8 @@ const DEMO_STATES: readonly (readonly PluginId[])[] = [
 	[...DEFAULT_PLUGINS, "discord", "slack"],
 ];
 const FLASH_MS = 1400;
+// Long enough for a tile to finish its 500 ms snap and blend, even when another section is active.
+const INTERACT_MS = 1200;
 const LINE_SPRING: Transition = { type: "spring", stiffness: 520, damping: 40 };
 const LABEL_ABOVE: ReadonlySet<PluginId> = new Set(["betterAuth", "github"]);
 
@@ -124,21 +126,26 @@ function HubLabels({
 function Toggle({
 	id,
 	label,
+	description,
 	on,
 	onToggle,
 }: {
 	id: PluginId;
 	label: string;
+	description?: string;
 	on: boolean;
 	onToggle: () => void;
 }) {
+	const descriptionId = `plugins-toggle-${id}-description`;
 	return (
 		<button
 			type="button"
 			aria-pressed={on}
+			aria-describedby={description ? descriptionId : undefined}
 			onClick={onToggle}
 			className={cn(
-				"inline-flex min-h-11 items-center gap-2.5 rounded-full border py-1.5 pr-4 pl-2 text-left text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-[#18181c] sm:pr-2 sm:pl-3 lg:w-full lg:rounded-xl lg:py-2",
+				"inline-flex min-h-11 items-center gap-2.5 border py-1.5 pr-4 pl-2 text-left text-sm font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-[#18181c] sm:pr-2 sm:pl-3 lg:w-full lg:rounded-xl lg:py-2",
+				description ? "rounded-2xl" : "rounded-full",
 				on
 					? "border-brand/45 bg-brand/[0.08] text-white"
 					: "border-white/10 bg-white/[0.02] text-white/60 hover:border-white/20 hover:text-white/90",
@@ -155,7 +162,17 @@ function Toggle({
 			>
 				<PluginIcon id={id} className="size-3.5" />
 			</span>
-			<span className="lg:flex-1">{label}</span>
+			<span className="flex flex-col lg:flex-1">
+				{label}
+				{description ? (
+					<span
+						id={descriptionId}
+						className="text-xs font-normal text-white/55"
+					>
+						{description}
+					</span>
+				) : null}
+			</span>
 			<span
 				aria-hidden="true"
 				className={cn(
@@ -190,10 +207,15 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 	const [Rive, setRive] = useState<typeof PluginsRive>();
 	const [demo, setDemo] = useState(true);
 	const demoStep = useRef(0);
-	const codeRef = useRef<HTMLDivElement>(null);
+	const [interacting, setInteracting] = useState(false);
+	const interactTimer = useRef<number>(undefined);
 
 	useEffect(() => {
-		if (reduced || !near || hub !== "poster") return;
+		if (reduced) {
+			if (hub === "loading" || hub === "live") setHub("poster");
+			return;
+		}
+		if (!near || hub !== "poster") return;
 		setHub("loading");
 		import("./plugins-rive").then(
 			(module) => setRive(() => module.default),
@@ -217,32 +239,24 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 
 	function toggle(id: PluginId) {
 		setDemo(false);
+		setInteracting(true);
+		window.clearTimeout(interactTimer.current);
+		interactTimer.current = window.setTimeout(
+			() => setInteracting(false),
+			INTERACT_MS,
+		);
 		const next = new Set(enabled);
 		if (!next.delete(id)) next.add(id);
 		apply(next);
 	}
+
+	useEffect(() => () => window.clearTimeout(interactTimer.current), []);
 
 	useEffect(() => {
 		if (flash.size === 0) return;
 		const timer = window.setTimeout(() => setFlash(new Set()), FLASH_MS);
 		return () => window.clearTimeout(timer);
 	}, [flash]);
-
-	useEffect(() => {
-		const box = codeRef.current;
-		const rows = box?.querySelectorAll<HTMLElement>("[data-flash]");
-		const first = rows?.[0];
-		const last = rows?.[rows.length - 1];
-		if (!box || !first || !last) return;
-		const top = first.offsetTop;
-		const bottom = last.offsetTop + last.offsetHeight;
-		const view = box.scrollTop;
-		if (top >= view && bottom <= view + box.clientHeight) return;
-		box.scrollTo({
-			top: Math.max(0, top - 2 * first.offsetHeight),
-			behavior: reduced ? "instant" : "smooth",
-		});
-	}, [flash, reduced]);
 
 	const demoRunning =
 		demo && active && !reduced && (hub === "live" || hub === "failed");
@@ -257,7 +271,7 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 		return () => window.clearInterval(timer);
 	}, [demoRunning]);
 
-	const live = hub === "live";
+	const live = hub === "live" && !reduced;
 	const pg = playground.pluginImport;
 
 	return (
@@ -268,8 +282,8 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 				onKeyDown={() => setDemo(false)}
 				className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#18181c] shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_40px_100px_-48px_rgb(0_0_0/0.9)]"
 			>
-				<div className="grid lg:grid-cols-[minmax(0,1fr)_17rem]">
-					<div className="relative overflow-hidden px-4 pt-8 pb-6 sm:px-10 sm:pt-10 lg:py-8">
+				<div className="grid lg:grid-cols-[minmax(0,1fr)_19rem]">
+					<div className="relative overflow-hidden px-4 pt-8 pb-6 sm:px-10 sm:pt-10 lg:py-4">
 						<div
 							aria-hidden="true"
 							className="absolute inset-0 bg-[radial-gradient(rgb(255_255_255/0.08)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_72%)]"
@@ -278,15 +292,15 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 							aria-hidden="true"
 							className="absolute top-1/2 left-1/2 aspect-square w-[min(80%,460px)] -translate-1/2 rounded-full bg-[radial-gradient(closest-side,rgb(255_88_0/0.14),transparent)]"
 						/>
-						<div className="relative mx-auto aspect-[640/420] w-full max-w-[600px] [container-type:inline-size]">
+						<div className="relative mx-auto aspect-[640/420] w-full max-w-[600px] [container-type:inline-size] lg:max-w-[520px]">
 							<PluginsPoster
 								enabled={enabled}
 								className={cn(
-									"absolute inset-0 size-full transition-opacity duration-300",
+									"absolute inset-0 size-full transition-opacity duration-300 motion-reduce:transition-none",
 									live ? "opacity-0" : "opacity-100",
 								)}
 							/>
-							{Rive && (hub === "loading" || live) ? (
+							{Rive && !reduced && (hub === "loading" || hub === "live") ? (
 								<div
 									className={cn(
 										"absolute inset-0 transition-opacity duration-300",
@@ -295,7 +309,7 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 								>
 									<Rive
 										enabled={enabled}
-										playing={active}
+										playing={(active || interacting) && !reduced}
 										onReady={() => setHub("live")}
 										onError={() => setHub("failed")}
 									/>
@@ -315,6 +329,7 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 								key={plugin.id}
 								id={plugin.id}
 								label={plugin.label}
+								description={plugin.description}
 								on={enabled.has(plugin.id)}
 								onToggle={() => toggle(plugin.id)}
 							/>
@@ -325,23 +340,19 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 				<div
 					role="region"
 					aria-label="Plugin configuration example"
-					className="border-t border-white/[0.06] bg-[#141417] text-[#e1e4e8]"
+					className="relative border-t border-white/[0.06] bg-[#141417] text-[#e1e4e8]"
 				>
-					<div className="flex h-11 items-center gap-2 border-b border-white/[0.06] px-4 font-mono text-xs">
-						<span className="flex items-center gap-1.5" aria-hidden="true">
-							<span className="size-2.5 rounded-full bg-white/15" />
-							<span className="size-2.5 rounded-full bg-white/15" />
-							<span className="size-2.5 rounded-full bg-white/15" />
+					<div className="flex h-10 items-center border-b border-white/[0.06] px-4 lg:pointer-events-none lg:absolute lg:top-3 lg:right-4 lg:z-10 lg:h-auto lg:border-b-0 lg:p-0">
+						<span className="rounded-md border border-white/10 bg-[#141417] px-2 py-0.5 font-mono text-xs text-white/70">
+							billing.ts
 						</span>
-						<span className="ml-2 text-white/85">billing.ts</span>
 					</div>
 					<div
-						ref={codeRef}
 						tabIndex={0}
 						aria-label="billing.ts"
-						className="relative overflow-auto overscroll-contain py-4 font-mono text-[0.8125rem] leading-[1.7] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+						className="overflow-x-auto overscroll-x-contain py-3 font-mono text-[0.8125rem] leading-[1.6] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 						style={{
-							height: `calc(${VISIBLE_CODE_LINES} * 1.7 * 0.8125rem + 2rem)`,
+							height: `calc(${MAX_CODE_LINES} * 1.6 * 0.8125rem + 1.5rem)`,
 						}}
 					>
 						<pre className="m-0 min-w-max [tab-size:2]">
@@ -350,7 +361,6 @@ export function PluginsShowcase({ playground }: { playground: Playground }) {
 									{lines.map((line, index) => (
 										<motion.div
 											key={line.key}
-											data-flash={flash.has(line.key) ? "" : undefined}
 											layout="position"
 											initial={reduced ? false : { opacity: 0, x: -8 }}
 											animate={{ opacity: 1, x: 0 }}
