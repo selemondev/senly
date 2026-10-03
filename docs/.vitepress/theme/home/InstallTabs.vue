@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+
+import CommandChip from "./CommandChip.vue";
+import { useRovingTabs } from "./useRovingTabs";
 
 const MANAGERS = [
 	{ id: "npm", command: "npm i @senly/core" },
@@ -11,13 +14,9 @@ const MANAGERS = [
 type ManagerId = (typeof MANAGERS)[number]["id"];
 
 const STORAGE_KEY = "senly-pm";
-const COPIED_MS = 1500;
 const PANEL_ID = "senly-install-panel";
 
 const selected = ref<ManagerId>("npm");
-const copied = ref(false);
-const tabs: (HTMLButtonElement | null)[] = [];
-let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 const command = computed(
 	() =>
@@ -39,52 +38,16 @@ onMounted(() => {
 	} catch {}
 });
 
-onBeforeUnmount(() => clearTimeout(copiedTimer));
-
 function select(id: ManagerId) {
 	selected.value = id;
-	copied.value = false;
 	try {
 		localStorage.setItem(STORAGE_KEY, id);
 	} catch {}
 }
 
-function onKeydown(event: KeyboardEvent, index: number) {
-	const last = MANAGERS.length - 1;
-	let next: number;
-	switch (event.key) {
-		case "ArrowRight":
-			next = index === last ? 0 : index + 1;
-			break;
-		case "ArrowLeft":
-			next = index === 0 ? last : index - 1;
-			break;
-		case "Home":
-			next = 0;
-			break;
-		case "End":
-			next = last;
-			break;
-		default:
-			return;
-	}
-	event.preventDefault();
-	select(MANAGERS[next].id);
-	nextTick(() => tabs[next]?.focus());
-}
-
-async function copy() {
-	try {
-		await navigator.clipboard.writeText(command.value);
-	} catch {
-		return;
-	}
-	copied.value = true;
-	clearTimeout(copiedTimer);
-	copiedTimer = setTimeout(() => {
-		copied.value = false;
-	}, COPIED_MS);
-}
+const { tabs, onKeydown } = useRovingTabs(MANAGERS.length, (index) =>
+	select(MANAGERS[index].id),
+);
 </script>
 
 <template>
@@ -116,76 +79,24 @@ async function copy() {
 				{{ manager.id }}
 			</button>
 		</div>
-		<div
+		<CommandChip
 			:id="PANEL_ID"
 			role="tabpanel"
 			:aria-labelledby="tabId(selected)"
-			class="flex items-center gap-3 py-2 pl-4 pr-2"
-		>
-			<span
-				class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm text-white"
-			>
-				<span aria-hidden="true" class="select-none text-white/70">$ </span
-				>{{ command }}
-			</span>
-			<button
-				type="button"
-				class="install-copy grid size-8 shrink-0 place-items-center rounded-md text-white/70 hover:bg-white/10 hover:text-white"
-				aria-label="Copy install command"
-				@click="copy"
-			>
-				<svg
-					v-if="copied"
-					aria-hidden="true"
-					class="size-4 text-(--color-brand)"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M20 6 9 17l-5-5" />
-				</svg>
-				<svg
-					v-else
-					aria-hidden="true"
-					class="size-4"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<rect width="14" height="14" x="8" y="8" rx="2" />
-					<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-				</svg>
-			</button>
-			<span class="sr-only" aria-live="polite">{{
-				copied ? "Copied" : ""
-			}}</span>
-		</div>
+			:command="command"
+			label="Copy install command"
+		/>
 	</div>
 </template>
 
 <style scoped>
-.install-tab,
-.install-copy {
+.install-tab {
 	transition-property: color, background-color, border-color;
 	transition-duration: 150ms;
 }
 
-.install-tab:focus-visible,
-.install-copy:focus-visible {
+.install-tab:focus-visible {
 	outline: 2px solid var(--color-brand);
 	outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.install-tab,
-	.install-copy {
-		transition: none;
-	}
 }
 </style>

@@ -64,7 +64,7 @@ function toggle(id: PluginId) {
 						:key="id"
 						type="button"
 						:aria-pressed="enabled.has(id)"
-						class="plugin-toggle flex items-start gap-3 rounded-xl border p-4 text-left"
+						class="plugin-toggle flex items-start gap-3 rounded-xl border p-4 text-left sm:last:col-span-2"
 						:class="
 							enabled.has(id)
 								? 'border-(--color-brand) bg-(--color-brand)/5'
@@ -107,15 +107,15 @@ function toggle(id: PluginId) {
 				</div>
 				<p class="text-sm text-pretty text-white/70">
 					Need something custom? Write your own plugin, no fork required.
-					<a
-						href="/guide/using-plugins"
-						class="plugin-link text-white underline decoration-(--color-brand) underline-offset-4"
-						>Read the plugin guide</a
-					>
 				</p>
 			</div>
 			<div class="min-w-0">
-				<CodeWindow filename="senly.ts" :lines="lines" :flash="flash" />
+				<CodeWindow
+					filename="senly.ts"
+					label="Example: Senly plugin configuration"
+					:lines="lines"
+					:flash="flash"
+				/>
 			</div>
 		</div>
 	</section>
@@ -127,15 +127,8 @@ function toggle(id: PluginId) {
 	transition-duration: 200ms;
 }
 
-.plugin-toggle:focus-visible,
-.plugin-link:focus-visible {
+.plugin-toggle:focus-visible {
 	outline: 2px solid var(--color-brand);
 	outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.plugin-toggle {
-		transition: none;
-	}
 }
 </style>

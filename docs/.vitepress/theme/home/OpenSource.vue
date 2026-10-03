@@ -45,11 +45,8 @@ import SectionHeading from "./SectionHeading.vue";
 	outline-offset: 2px;
 }
 
+/* The theme zeroes transition time under reduced motion but keeps the button's hover scale. */
 @media (prefers-reduced-motion: reduce) {
-	.star {
-		transition: none;
-	}
-
 	.star:hover {
 		scale: none;
 	}
