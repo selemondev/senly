@@ -136,10 +136,4 @@ const label = computed(() =>
 	opacity: 0;
 	transform: translateY(8px);
 }
-
-@media (prefers-reduced-motion: reduce) {
-	.notify-enter-active {
-		transition: none;
-	}
-}
 </style>

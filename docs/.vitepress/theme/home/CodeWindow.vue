@@ -5,6 +5,7 @@ import type { CodeLine } from "./home.data";
 
 const props = defineProps<{
 	filename: string;
+	label: string;
 	lines: CodeLine[];
 	flash?: number[];
 }>();
@@ -34,15 +35,16 @@ watch(
 		</div>
 		<pre
 			class="code-window__pre overflow-x-auto py-4 font-mono text-[13px] leading-6 text-[#e1e4e8]"
+			role="region"
 			tabindex="0"
-			:aria-label="`${filename} code sample`"
+			:aria-label="label"
 		><code class="block w-max min-w-full"><span
 			v-for="(line, i) in lines"
 			:key="flashed.has(i) ? `${i}-${generation}` : i"
 			class="flex h-6 pr-4"
 			:class="{ 'code-window__flash': flashed.has(i) }"
 		><span
-			class="shrink-0 select-none pr-4 pl-4 text-right tabular-nums text-grey/60"
+			class="shrink-0 select-none pr-4 pl-4 text-right tabular-nums text-grey"
 			:style="{ width: `calc(${gutter} + 2rem)` }"
 			aria-hidden="true"
 		>{{ i + 1 }}</span><span

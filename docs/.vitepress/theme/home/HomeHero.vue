@@ -31,6 +31,7 @@ import SectionHeading from "./SectionHeading.vue";
 					class="hero-action button w-fit"
 				>
 					View on GitHub
+					<span class="sr-only">(opens in a new tab)</span>
 				</a>
 			</div>
 			<InstallTabs />
@@ -38,7 +39,11 @@ import SectionHeading from "./SectionHeading.vue";
 		<div
 			class="hero-background flex min-h-[22rem] min-w-0 flex-col justify-center px-5 py-8 sm:min-h-[30rem] sm:px-10 sm:py-14"
 		>
-			<CodeWindow filename="senly.ts" :lines="data.hero" />
+			<CodeWindow
+				filename="senly.ts"
+				label="Example: set up Senly and start a checkout"
+				:lines="data.hero"
+			/>
 		</div>
 	</section>
 </template>
