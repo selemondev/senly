@@ -161,11 +161,4 @@ onBeforeUnmount(stopAutoplay);
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Cpath d='M0 0.5H80M0.5 0V80' fill='none' stroke='%233B3440' stroke-dasharray='4 4'/%3E%3C/svg%3E");
 	background-position: center;
 }
-
-@media (prefers-reduced-motion: reduce) {
-	.step-number,
-	.step-title {
-		transition: none;
-	}
-}
 </style>

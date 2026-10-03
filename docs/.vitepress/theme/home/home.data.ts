@@ -3,8 +3,6 @@ import { defineLoader } from "vitepress";
 
 import { PLUGIN_ORDER, type PluginId } from "./plugins";
 
-export type { PluginId };
-
 export interface Token {
 	content: string;
 	color?: string;
@@ -65,13 +63,20 @@ const PLUGIN_CALLS: Record<PluginId, string> = {
 	cloudflare: "cloudflare(),",
 };
 
-function playgroundCode(plugins: string[]): string {
+const CORE_IMPORT = `import { createSenly } from "@senly/core";`;
+const PLUGIN_IMPORT = `import { ${PLUGIN_ORDER.join(", ")} } from "@senly/core/plugins";`;
+const PLUGINS_OPEN = "  plugins: [";
+const PLUGINS_CLOSE = "  ],";
+const PLUGINS_EMPTY = "  plugins: [],";
+const callText = (id: PluginId) => `    ${PLUGIN_CALLS[id]}`;
+
+function playgroundCode(plugins: PluginId[]): string {
 	const pluginLines = plugins.length
-		? ["  plugins: [", ...plugins.map((call) => `    ${call}`), "  ],"]
-		: ["  plugins: [],"];
+		? [PLUGINS_OPEN, ...plugins.map(callText), PLUGINS_CLOSE]
+		: [PLUGINS_EMPTY];
 	return [
-		`import { createSenly } from "@senly/core";`,
-		`import { ${PLUGIN_ORDER.join(", ")} } from "@senly/core/plugins";`,
+		CORE_IMPORT,
+		PLUGIN_IMPORT,
 		"",
 		"export const senly = createSenly({",
 		`  appName: "Acme",`,
@@ -79,6 +84,21 @@ function playgroundCode(plugins: string[]): string {
 		...pluginLines,
 		"});",
 	].join("\n");
+}
+
+// The playground is assembled from slices of these lines, so a snippet edit that moves or
+// drops one must fail the build instead of shipping a garbled code window.
+function indexOrThrow(index: number, what: string): number {
+	if (index === -1)
+		throw new Error(`home.data: playground snippet is missing ${what}`);
+	return index;
+}
+
+function lineIndex(code: string, line: string): number {
+	return indexOrThrow(
+		code.split("\n").indexOf(line),
+		`the line ${JSON.stringify(line)}`,
+	);
 }
 
 // Merging same-colored neighbours (whitespace takes any color) keeps the serialized data small.
@@ -130,46 +150,56 @@ export default defineLoader({
 			themes: [THEME],
 			langs: ["ts"],
 		});
-		const tokenize = (code: string) =>
-			highlighter
+		const tokenize = (code: string) => {
+			const lines = highlighter
 				.codeToTokens(code, { lang: "ts", theme: THEME })
 				.tokens.map(toLine);
+			if (lines.length !== code.split("\n").length)
+				throw new Error(
+					"home.data: highlighted lines do not match the source lines",
+				);
+			return lines;
+		};
 
-		const full = tokenize(
-			playgroundCode(PLUGIN_ORDER.map((id) => PLUGIN_CALLS[id])),
-		);
-		const empty = tokenize(playgroundCode([]));
+		const fullCode = playgroundCode(PLUGIN_ORDER);
+		const emptyCode = playgroundCode([]);
+		const full = tokenize(fullCode);
+		const empty = tokenize(emptyCode);
 		const hero = tokenize(HERO_CODE);
 		highlighter.dispose();
 
-		const importLine = full[1];
+		const importIndex = lineIndex(fullCode, PLUGIN_IMPORT);
+		const importLine = full[importIndex];
 		const importText = importLine.map((t) => t.content).join("");
-		const firstName = importText.indexOf(PLUGIN_ORDER[0]);
-		const firstNameEnd = firstName + PLUGIN_ORDER[0].length;
+		const nameStart = (name: PluginId) =>
+			indexOrThrow(importText.indexOf(name), `the import of ${name}`);
+		const firstName = PLUGIN_ORDER[0];
 		const lastName = PLUGIN_ORDER[PLUGIN_ORDER.length - 1];
-		const lastNameEnd = importText.indexOf(lastName) + lastName.length;
+		const firstNameStart = nameStart(firstName);
+		const firstNameEnd = firstNameStart + firstName.length;
+		const lastNameEnd = nameStart(lastName) + lastName.length;
 
-		const callsStart = 7;
-		const callsEnd = callsStart + PLUGIN_ORDER.length;
+		const pluginsOpen = lineIndex(fullCode, PLUGINS_OPEN);
+		const pluginsClose = lineIndex(fullCode, PLUGINS_CLOSE);
 		const callLine = (id: PluginId): CodeLine =>
-			full[callsStart + PLUGIN_ORDER.indexOf(id)];
+			full[lineIndex(fullCode, callText(id))];
 
 		return {
 			hero,
 			playground: {
-				coreImport: full[0],
+				coreImport: full[lineIndex(fullCode, CORE_IMPORT)],
 				pluginImport: {
-					prefix: sliceLine(importLine, 0, firstName),
-					nameColor: colorAt(importLine, firstName),
+					prefix: sliceLine(importLine, 0, firstNameStart),
+					nameColor: colorAt(importLine, firstNameStart),
 					separator: {
 						content: ", ",
 						color: colorAt(importLine, firstNameEnd),
 					},
 					suffix: sliceLine(importLine, lastNameEnd),
 				},
-				beforePlugins: full.slice(2, 6),
-				pluginsOpen: full[6],
-				pluginsEmpty: empty[6],
+				beforePlugins: full.slice(importIndex + 1, pluginsOpen),
+				pluginsOpen: full[pluginsOpen],
+				pluginsEmpty: empty[lineIndex(emptyCode, PLUGINS_EMPTY)],
 				pluginCalls: {
 					betterAuth: callLine("betterAuth"),
 					github: callLine("github"),
@@ -177,8 +207,8 @@ export default defineLoader({
 					slack: callLine("slack"),
 					cloudflare: callLine("cloudflare"),
 				},
-				pluginsClose: full[callsEnd],
-				tail: full.slice(callsEnd + 1),
+				pluginsClose: full[pluginsClose],
+				tail: full.slice(pluginsClose + 1),
 			},
 		};
 	},
