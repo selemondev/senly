@@ -30,6 +30,14 @@
 	background-image: url("@assets/rolldown/primary-button-background.jpg");
 }
 
+/* the footer CTA is a white button on orange-to-brown artwork where no single ring color reaches
+ * 3:1 everywhere, so the dark ring sits on a white halo that also separates it from the artwork */
+footer .button--white:focus-visible {
+	outline: 2px solid #16171d;
+	outline-offset: 2px;
+	box-shadow: 0 0 0 6px #fff;
+}
+
 /* the voidzero theme hardcodes a "Brought to you by VoidZero" banner in its
  * Sponsors component with no prop to disable it - hide it from our side */
 a:has(> img[alt="Brought to you by VoidZero"]) {
