@@ -15,14 +15,14 @@ import { createRateLimiters } from "../redis/rate-limit";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
-import type { Payment } from "../types/payment";
+import type { Payment, SenlyCallOptions } from "../types/payment";
 import { getBaseURL, getOrigin } from "../utils/url";
 import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
 
 // STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
 type WrappedEndpoint = {
-	(data?: unknown): Promise<unknown>;
+	(data?: unknown, options?: SenlyCallOptions): Promise<unknown>;
 	path?: string | undefined;
 	options?:
 		| {
@@ -58,12 +58,18 @@ const wrapEndpoints = (
 		if (typeof value === "function" || "path" in value) {
 			const endpoint = value as WrappedEndpoint;
 			// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
-			wrapped[key] = async (data?: unknown) => {
+			wrapped[key] = async (data?: unknown, options?: SenlyCallOptions) => {
 				const method = endpoint.options?.method;
 				if (method === "GET" || method === "DELETE") {
 					return endpoint({ query: data ?? {} });
 				}
-				return endpoint({ body: data });
+				// Writes that dedupe demand a key; a fresh one per call matches an HTTP client sending its own.
+				return endpoint({
+					body: data,
+					headers: {
+						"idempotency-key": options?.idempotencyKey ?? crypto.randomUUID(),
+					},
+				});
 			};
 		} else if (typeof value === "object" && value !== null) {
 			wrapped[key] = wrapEndpoints(value as Record<string, EndpointLike>);
