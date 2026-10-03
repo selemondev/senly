@@ -1,6 +1,7 @@
-// senly.$api reaches :id routes in process; the flattened senly.customers.* surface forwards only body/query and cannot.
+// senly.$api reaches :id routes in process; the flattened senly.customers.* surface forwards only body/query (plus an idempotency key) and cannot.
 // Real Postgres and Redis, because only a committed write proves the call ran the router's handler.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -54,8 +55,7 @@ describeIntegration("instance in-process api surface", () => {
 			secret: "instance-api-surface-secret",
 			version: DEFAULT_VERSION,
 			database: () => database.adapter,
-			// SAFETY: ioredis' overloaded signatures don't fit the adapter's structural client type, but the client is compatible.
-			redis: ioRedisAdapter({ client: client as never }),
+			redis: ioRedisAdapter({ client }),
 		});
 
 		// Fail here if the instance never boots, not inside a route call where it reads as a route bug.
@@ -120,15 +120,101 @@ describeIntegration("instance in-process api surface", () => {
 		const created = await createThroughApi("flattened@example.com");
 
 		// wrapEndpoints forwards only body/query, so the closure has no route identity to fill ctx.params.
+		// The flat type omits `:id` routes; these lines pin the runtime that sits behind that.
 		expect(Object.hasOwn(senly.$api.customers.update, "path")).toBe(true);
+		// @ts-expect-error `update` is a `:id` route, absent from the flat type.
 		expect(Object.hasOwn(senly.customers.update, "path")).toBe(false);
 
 		await expect(
+			// @ts-expect-error `update` is a `:id` route, absent from the flat type.
 			senly.customers.update({ first_name: "Hopper" }),
 		).rejects.toThrow();
 
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
 		).toMatchObject({ id: created.id, first_name: "Ada" });
+	}, 30_000);
+
+	let seq = 0;
+	const seedCheckout = async () => {
+		seq += 1;
+		const customer = await database.internalAdapter.createCustomer({
+			email: `flat-${seq}@example.com`,
+			first_name: "Ada",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+		const product = await senly.products.create({ name: `Course ${seq}` });
+		const price = await senly.prices.create({
+			product_id: product.id,
+			unit_amount: 30_000,
+		});
+		return {
+			mode: "PAYMENT" as const,
+			customer_id: customer.id,
+			success_url: "/billing/success",
+			cancel_url: "/billing/cancel",
+			line_items: [{ price_id: price.id }],
+		};
+	};
+
+	it("creates a checkout session through the flat surface without a key", async () => {
+		const body = await seedCheckout();
+
+		const first = await senly.checkout.sessions.create(body);
+		const second = await senly.checkout.sessions.create(body);
+
+		expect(first.id).toMatch(/^cs_/);
+		// A fresh key per call, so a repeated call is a new session rather than a replay.
+		expect(second.id).not.toBe(first.id);
+	}, 30_000);
+
+	it("replays a flat create when the caller supplies the same key", async () => {
+		const body = await seedCheckout();
+		const options = { idempotencyKey: `order-${seq}` };
+
+		const first = await senly.checkout.sessions.create(body, options);
+		const replay = await senly.checkout.sessions.create(body, options);
+
+		expect(first.id).toMatch(/^cs_/);
+		expect(replay.id).toBe(first.id);
+	}, 30_000);
+
+	it("creates a payment intent through the flat surface without a key", async () => {
+		const { customer_id } = await seedCheckout();
+
+		const intent = await senly.paymentIntents.create({
+			amount: 30_000,
+			phone_number: "+254700000001",
+			customer_id,
+		});
+
+		expect(intent.id).toMatch(/^pi_/);
+		expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+	}, 30_000);
+
+	it("creates a refund through the flat surface without a key", async () => {
+		const { customer_id } = await seedCheckout();
+		const intent = await database.internalAdapter.createPaymentIntent({
+			amount: 30_000,
+			currency: Currency.KES,
+			phone_number: "+254700000002",
+			customer_id,
+			provider: PaymentProviders.DARAJA,
+		});
+		await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
+			intent.id,
+			[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+			{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+		);
+
+		const refund = await senly.refunds.create({
+			payment_intent_id: intent.id,
+			amount: 10_000,
+		});
+
+		expect(refund).toMatchObject({
+			amount: 10_000,
+			payment_intent_id: intent.id,
+		});
 	}, 30_000);
 });
