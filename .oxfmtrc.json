@@ -18,7 +18,6 @@
     "**/.tsc/**",
     "**/playwright-report/**",
     "tools/oxlint/anti-slop/**",
-    "docs/.vitepress/dist/**",
     "**/node_modules/**"
   ],
   "overrides": [
