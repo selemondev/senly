@@ -90,7 +90,7 @@ function SqlRow({
 		>
 			<span
 				aria-hidden="true"
-				className="w-9 shrink-0 pr-3 text-right text-white/25 select-none tabular-nums"
+				className="w-9 shrink-0 pr-3 text-right text-white/50 select-none tabular-nums"
 			>
 				{number}
 			</span>
@@ -135,7 +135,7 @@ function TablePreview({
 					</svg>
 					{name}
 				</span>
-				<span className="text-white/45 tabular-nums">
+				<span className="text-white/50 tabular-nums">
 					{columns.length} columns · {dialect}
 				</span>
 			</div>
@@ -417,7 +417,7 @@ export function SchemaShowcase({
 											<span
 												aria-hidden="true"
 												className={cn(
-													"w-9 shrink-0 pr-3 text-right text-white/25 select-none tabular-nums",
+													"w-9 shrink-0 pr-3 text-right text-white/50 select-none tabular-nums",
 													!started && "invisible",
 												)}
 											>
