@@ -1,0 +1,47 @@
+{
+  "name": "@senly/docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "dev": "fumapress dev --host 127.0.0.1 --port 3335",
+    "build": "fumapress build",
+    "start": "fumapress start",
+    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.8.0",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@senly/core": "workspace:*",
+    "@senly/redis": "workspace:*",
+    "@senly/schema": "workspace:*",
+    "@senly/ui": "workspace:*",
+    "@senly/webhooks": "workspace:*",
+    "better-auth": "^1.4.18",
+    "fumadocs-core": "^16.15.14",
+    "fumadocs-mdx": "^15.4.5",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@^16.15.14",
+    "fumapress": "1.5.0",
+    "ioredis": "^5.10.1",
+    "motion": "^13.2.0",
+    "pg": "^8.21.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "shiki": "^4.4.3",
+    "waku": "1.0.0-rc.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.2",
+    "@types/pg": "^8.20.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "7.0.2",
+    "vite": "^8.3.0"
+  }
+}
