@@ -590,7 +590,10 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 
 				idempotencyKey =
-					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+					(
+						ctx.getHeader("idempotency-key") ??
+						ctx.request?.headers.get("idempotency-key")
+					)?.trim() ?? "";
 				const idempotencyScope = `payment_intent.create:${customer_id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
@@ -1450,7 +1453,10 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				const previousStatus = existing.status;
 				const idempotencyKey =
-					ctx.request?.headers.get("idempotency-key")?.trim() ?? "";
+					(
+						ctx.getHeader("idempotency-key") ??
+						ctx.request?.headers.get("idempotency-key")
+					)?.trim() ?? "";
 				const idempotencyScope = `payment_intent.confirm:${id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
