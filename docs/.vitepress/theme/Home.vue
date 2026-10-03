@@ -15,16 +15,18 @@ import WhySenly from "./home/WhySenly.vue";
 </script>
 
 <template>
-	<HomeHero />
-	<WhySenly />
-	<HowItWorks />
-	<ChargeModels />
-	<Reliability />
-	<StudioShowcase />
-	<PluginPlayground />
-	<Batteries />
-	<Ownership />
-	<OpenSource />
+	<main id="main">
+		<HomeHero />
+		<WhySenly />
+		<HowItWorks />
+		<ChargeModels />
+		<Reliability />
+		<StudioShowcase />
+		<PluginPlayground />
+		<Batteries />
+		<Ownership />
+		<OpenSource />
+	</main>
 	<Spacer />
 	<Footer
 		heading="Start billing this afternoon."

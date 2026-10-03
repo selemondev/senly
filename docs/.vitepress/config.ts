@@ -40,7 +40,7 @@ export default () => {
 				],
 				head: [
 					["meta", { name: "theme-color", content: "#FF5800" }],
-					["link", { rel: "icon", href: "/favicon.ico", sizes: "48x48" }],
+					["link", { rel: "icon", href: "/favicon.ico", sizes: "64x64" }],
 					[
 						"link",
 						{

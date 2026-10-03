@@ -35,11 +35,10 @@ const columns = [
 			<SectionHeading
 				title="Your customers. Your database."
 				continuation="No cut of your revenue."
-				align="center"
 			/>
 		</div>
 		<div
-			class="grid border-t border-nickel divide-y divide-nickel md:grid-cols-3 md:divide-y-0 md:divide-x"
+			class="grid border-t border-nickel divide-y divide-nickel lg:grid-cols-3 lg:divide-y-0 lg:divide-x"
 		>
 			<div
 				v-for="column in columns"

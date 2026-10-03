@@ -8,7 +8,7 @@ const points = [
 	},
 	{
 		title: "Late payments still count",
-		body: "Payments confirmed after the customer has left are still matched to the right order.",
+		body: "Customers who pay after closing the page still get what they paid for.",
 	},
 	{
 		title: "A full history of every change",
@@ -20,19 +20,19 @@ const points = [
 <template>
 	<section class="wrapper wrapper--ticks border-t">
 		<div
-			class="px-5 sm:px-10 py-14 lg:py-24 flex flex-col lg:flex-row lg:justify-between lg:items-end gap-5 lg:gap-8"
+			class="px-5 sm:px-10 py-14 lg:py-24 flex flex-col xl:flex-row xl:justify-between xl:items-end gap-5 xl:gap-8"
 		>
 			<SectionHeading
 				title="Every payment, accounted for."
 				continuation="Even when the network isn't."
 			/>
-			<p class="lg:max-w-md text-pretty text-white/70">
-				Customers are charged once. You're paid for every payment that goes
-				through, even when confirmation arrives late or not at all.
+			<p class="max-w-xl xl:max-w-md text-pretty text-white/70">
+				Customers are charged once, and every payment that goes through reaches
+				you, even on a weak connection.
 			</p>
 		</div>
 		<ul
-			class="grid md:grid-cols-3 border-t border-nickel divide-y md:divide-y-0 md:divide-x divide-nickel list-none p-0 m-0"
+			class="grid lg:grid-cols-3 border-t border-nickel divide-y lg:divide-y-0 lg:divide-x divide-nickel list-none p-0 m-0"
 		>
 			<li
 				v-for="point in points"
