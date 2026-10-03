@@ -5,13 +5,7 @@
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": [
-        "dist/**",
-        ".next/**",
-        "!.next/cache/**",
-        "!.next/dev/**",
-        ".vitepress/dist/**"
-      ]
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@senly/studio#build": {
       "dependsOn": ["^build", "@senly/studio-reference#build"],
@@ -30,6 +24,9 @@
     // `src`. Those files only exist once the dependencies are built, and CI
     // type-checks before it builds.
     "@senly/studio-fixture#check-types": {
+      "dependsOn": ["^build"]
+    },
+    "@senly/docs#check-types": {
       "dependsOn": ["^build"]
     },
     "test": {
