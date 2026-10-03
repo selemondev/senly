@@ -14,6 +14,7 @@
     "snippets/db.ts",
     "snippets/auth.ts",
     "snippets/webhook.ts",
-    "snippets/schema.ts"
+    "snippets/schema.ts",
+    "snippets/plugins.ts"
   ]
 }
