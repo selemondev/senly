@@ -17,6 +17,8 @@ export default defineConfig({
 		"**/.tsc/**",
 		"**/playwright-report/**",
 		"tools/oxlint/anti-slop/**",
+		// Vendored upstream number-flow source; kept close to upstream.
+		"packages/react/src/vendor/**",
 	],
 	jsPlugins: [
 		{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
