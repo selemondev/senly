@@ -2,6 +2,7 @@ import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Billing } from "@/components/landing/billing";
 import { Closing } from "@/components/landing/closing";
+import { ComponentsShowcase } from "@/components/landing/components-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
 import { Hero } from "@/components/landing/hero";
 import { Band } from "@/components/landing/kit";
@@ -26,6 +27,7 @@ export default function HomePage() {
 			<ScrollbarWidth />
 			<Hero />
 			<Billing />
+			<ComponentsShowcase />
 			<Band tone="inverse" notch="both">
 				<Platform />
 			</Band>
