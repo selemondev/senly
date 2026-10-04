@@ -27,6 +27,9 @@ out/
 build
 dist
 
+# e2e runner output (reports, artifacts, replay cache, logs)
+.e2e
+
 
 # Debug
 npm-debug.log*

@@ -8,7 +8,8 @@
     "dev": "fumapress dev --host 127.0.0.1 --port 3335",
     "build": "fumapress build",
     "start": "fumapress start",
-    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json"
+    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
+    "test:e2e": "e2e run"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
