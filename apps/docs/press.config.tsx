@@ -83,7 +83,7 @@ export default defineConfig({
 		root() {
 			return (
 				<>
-					<meta name="theme-color" content="#131316" />
+					<meta name="theme-color" content="#f7f7f8" />
 					<link rel="icon" href="/favicon.ico" sizes="any" />
 					<link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
 				</>
@@ -97,9 +97,13 @@ export default defineConfig({
 		},
 		links: [{ text: "Docs", url: "/docs", active: "nested-url" }],
 		githubUrl: GITHUB_URL,
+		themeSwitch: { enabled: false },
 	},
+	// The site is light only: the landing art and product screens are designed for one theme.
 	renderRoot: createRootLayout({
-		providerProps: { theme: { defaultTheme: "dark" } },
+		providerProps: {
+			theme: { defaultTheme: "light", forcedTheme: "light", hotKey: false },
+		},
 	}),
 	renderPage: createDocsLayoutPage({ treeRoot: "docs" }),
 })
