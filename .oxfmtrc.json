@@ -18,6 +18,7 @@
     "**/.tsc/**",
     "**/playwright-report/**",
     "tools/oxlint/anti-slop/**",
+    ".agents/skills/**",
     "**/node_modules/**"
   ],
   "overrides": [

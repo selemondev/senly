@@ -29,8 +29,10 @@
   ],
   "type": "module",
   "sideEffects": [
+    "./dist/*.js",
     "./dist/components/*.css",
     "./dist/tokens.css",
+    "./src/*.ts",
     "./src/components/*.css",
     "./src/styles/*.css"
   ],
