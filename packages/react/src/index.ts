@@ -1,3 +1,4 @@
+export * from "./components/animated-number";
 export * from "./components/checkout";
 export * from "./components/pricing-table";
 export * from "./components/customer-portal";
