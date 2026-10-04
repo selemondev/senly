@@ -1,0 +1,77 @@
+{
+  "name": "@senly/react",
+  "version": "0.0.0",
+  "description": "Billing components for Senly: checkout, pricing table, customer portal, invoices and usage.",
+  "keywords": [
+    "billing",
+    "components",
+    "react",
+    "senly"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/react"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/*.css",
+    "./src/components/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": {
+      "dev-source": "./src/styles.css",
+      "default": "./dist/styles.css"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "build:assets": "NODE_ENV=production bun scripts/build.ts",
+    "build:types": "tsc --project tsconfig.build.json",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json"
+  },
+  "dependencies": {
+    "@senly/ui": "workspace:*",
+    "recharts": "^3.10.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "react": ">=18.2.0"
+  }
+}
