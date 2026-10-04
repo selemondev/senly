@@ -38,6 +38,8 @@ export interface ShowcaseProps {
 	cardClassName?: string;
 	/** Classes for the cards around the open one. */
 	neighbourClassName?: string;
+	/** Column split between the list and the stage at lg. */
+	columnsClassName?: string;
 }
 
 /** Stage position by distance from the open view: open, next, previous, then below and above. */
@@ -57,6 +59,7 @@ export function Showcase({
 	stageClassName,
 	cardClassName,
 	neighbourClassName,
+	columnsClassName = "lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]",
 }: ShowcaseProps) {
 	const baseId = useId();
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -140,7 +143,7 @@ export function Showcase({
 			onPointerLeave={() => setHovered(false)}
 			onFocus={() => setFocused(true)}
 			onBlur={onBlur}
-			className="grid gap-10 lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)] lg:gap-12"
+			className={cn("grid gap-10 lg:gap-12", columnsClassName)}
 		>
 			<div className="flex min-w-0 flex-col">
 				{header}
@@ -178,7 +181,7 @@ export function Showcase({
 										/>
 										<span
 											className={cn(
-												"flex-1 font-mono text-[13px] font-medium tracking-[0.14em] uppercase transition-colors motion-reduce:transition-none",
+												"flex-1 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors motion-reduce:transition-none",
 												open
 													? "text-fd-foreground"
 													: "text-fd-muted-foreground group-hover:text-fd-foreground",
@@ -215,10 +218,10 @@ export function Showcase({
 								>
 									<div className="min-h-0 overflow-hidden">
 										<div className="pb-5 pl-7">
-											<p className="text-sm text-pretty text-fd-muted-foreground">
+											<p className="text-[13px] text-pretty text-fd-muted-foreground">
 												{item.description}
 											</p>
-											<ul className="mt-3 font-mono text-[13px]">
+											<ul className="mt-3 font-mono text-xs">
 												{item.items.map((entry, entryIndex) => (
 													<li
 														key={entry}

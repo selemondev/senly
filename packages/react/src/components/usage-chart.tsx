@@ -25,6 +25,8 @@ import {
 	YAxis,
 } from "recharts";
 
+import { AnimatedNumber } from "./animated-number";
+
 export type UsageChartDatum = { date: string } & Record<
 	string,
 	number | string
@@ -50,7 +52,8 @@ export type UsageChartProps = Omit<
 	data: UsageChartDatum[];
 	series: UsageChartSeries[];
 	type?: "area" | "bar";
-	total?: ReactNode;
+	/** A number rolls to each new value in the default locale format. */
+	total?: ReactNode | number;
 	totalLabel?: string;
 	ranges?: UsageChartRange[];
 	range?: string;
@@ -212,7 +215,13 @@ export function UsageChart({
 			{total !== undefined ? (
 				<div className="senly-usage-chart__total">
 					<span className="senly-usage-chart__total-label">{totalLabel}</span>
-					<span className="senly-usage-chart__total-value">{total}</span>
+					<span className="senly-usage-chart__total-value">
+						{typeof total === "number" ? (
+							<AnimatedNumber value={total} />
+						) : (
+							total
+						)}
+					</span>
 				</div>
 			) : null}
 			{series.length > 1 ? (
