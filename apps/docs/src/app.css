@@ -6,6 +6,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "@senly/ui/tokens.css";
+@import "@senly/react/styles.css";
 
 @theme {
 	--font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
@@ -20,7 +21,9 @@
 	--color-brand-text: var(--docs-brand-text);
 }
 
-:root {
+/* Custom properties inherit as values already resolved at :root, so an inverse band re-declares this mapping to pick up its own senly tokens. */
+:root,
+[data-band="inverse"] {
 	--docs-brand-text: #c24300;
 	--color-fd-background: var(--senly-color-background);
 	--color-fd-foreground: var(--senly-color-foreground);
@@ -44,6 +47,199 @@
 	--docs-brand-text: #ff5800;
 	--color-fd-primary: #ff5800;
 	--color-fd-primary-foreground: #131316;
+}
+
+/*
+ * Inverse band: the opposite theme's senly tokens, mirroring @senly/ui tokens.css. The package's
+ * [data-senly-theme] hook can't be used because the page theme is only known to CSS (html.dark).
+ */
+.dark [data-band="inverse"] {
+	color-scheme: light;
+	--docs-brand-text: #c24300;
+	--color-fd-primary: #c24300;
+	--color-fd-primary-foreground: #ffffff;
+
+	--senly-color-background: #f7f7f8;
+	--senly-color-foreground: #131316;
+	--senly-color-card: #ffffff;
+	--senly-color-card-foreground: #131316;
+	--senly-color-popover: #ffffff;
+	--senly-color-popover-foreground: #131316;
+	--senly-color-brand: #ff5800;
+	--senly-color-brand-emphasis: #c94600;
+	--senly-color-primary: #d14800;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-color-primary-border: #bc4100;
+	--senly-color-primary-hover: #bc4100;
+	--senly-color-secondary: #f0f0f2;
+	--senly-color-secondary-foreground: #131316;
+	--senly-color-secondary-hover: #e6e6ea;
+	--senly-color-muted: #f0f0f2;
+	--senly-color-muted-foreground: #5f5f6f;
+	--senly-color-accent: #f0f0f2;
+	--senly-color-accent-foreground: #131316;
+	--senly-color-raised: #e6e6ea;
+	--senly-color-destructive: #d02334;
+	--senly-color-destructive-foreground: #ffffff;
+	--senly-color-destructive-hover: #b01d2b;
+	--senly-color-destructive-subtle: #feedec;
+	--senly-color-destructive-subtle-foreground: #c12633;
+	--senly-color-success: #1d7d3e;
+	--senly-color-success-foreground: #ffffff;
+	--senly-color-success-subtle: #e6fae9;
+	--senly-color-success-subtle-foreground: #21763c;
+	--senly-color-warning: #f5a420;
+	--senly-color-warning-foreground: #131316;
+	--senly-color-warning-subtle: #fff4de;
+	--senly-color-warning-subtle-foreground: #955816;
+	--senly-color-border: rgb(19 19 22 / 8%);
+	--senly-color-input: rgb(19 19 22 / 12%);
+	--senly-color-border-strong: #82828a;
+	--senly-color-ring: #c94600;
+	--senly-color-disabled-foreground: #9a9aa5;
+	--senly-shadow-hairline: 0 0 0 1px rgb(19 19 22 / 8%);
+	--senly-shadow-card: 0 0 0 1px rgb(19 19 22 / 8%);
+	--senly-shadow-raised:
+		inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(19 19 22 / 16%);
+	--senly-shadow-floating:
+		0 0 0 1px rgb(19 19 22 / 8%), 0 4px 12px -2px rgb(19 19 22 / 10%),
+		0 12px 32px -8px rgb(19 19 22 / 12%);
+	--senly-shadow-modal:
+		0 0 0 1px rgb(19 19 22 / 8%), 0 16px 40px -12px rgb(19 19 22 / 24%);
+	--senly-color-backdrop: rgb(19 19 22 / 40%);
+}
+
+:root:not(.dark) [data-band="inverse"] {
+	color-scheme: dark;
+	--docs-brand-text: #ff5800;
+	--color-fd-primary: #ff5800;
+	--color-fd-primary-foreground: #131316;
+
+	--senly-color-background: #131316;
+	--senly-color-foreground: #f6f6f7;
+	--senly-color-card: #1b1b1f;
+	--senly-color-card-foreground: #f6f6f7;
+	--senly-color-popover: #212126;
+	--senly-color-popover-foreground: #f6f6f7;
+	--senly-color-brand: #ff6a1a;
+	--senly-color-brand-emphasis: #ff5800;
+	--senly-color-primary: #d14800;
+	--senly-color-primary-foreground: #ffffff;
+	--senly-color-primary-border: #ff6a1a;
+	--senly-color-primary-hover: #bc4100;
+	--senly-color-secondary: #2b2b34;
+	--senly-color-secondary-foreground: #f6f6f7;
+	--senly-color-secondary-hover: #34343e;
+	--senly-color-muted: #212126;
+	--senly-color-muted-foreground: #a3a3ad;
+	--senly-color-accent: #2b2b34;
+	--senly-color-accent-foreground: #f6f6f7;
+	--senly-color-raised: #2b2b34;
+	--senly-color-destructive: #c7373d;
+	--senly-color-destructive-foreground: #ffffff;
+	--senly-color-destructive-hover: #d14246;
+	--senly-color-destructive-subtle: #481b1a;
+	--senly-color-destructive-subtle-foreground: #fa8884;
+	--senly-color-success: #287c42;
+	--senly-color-success-foreground: #ffffff;
+	--senly-color-success-subtle: #17321e;
+	--senly-color-success-subtle-foreground: #6ed889;
+	--senly-color-warning: #f2a635;
+	--senly-color-warning-foreground: #131316;
+	--senly-color-warning-subtle: #3d290e;
+	--senly-color-warning-subtle-foreground: #f3b94c;
+	--senly-color-border: rgb(255 255 255 / 8%);
+	--senly-color-input: rgb(255 255 255 / 12%);
+	--senly-color-border-strong: #76767e;
+	--senly-color-ring: #ff6a1a;
+	--senly-color-disabled-foreground: #6b6b78;
+	--senly-shadow-hairline: 0 0 0 1px rgb(255 255 255 / 8%);
+	--senly-shadow-card: 0 0 0 1px rgb(255 255 255 / 8%);
+	--senly-shadow-raised:
+		inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-shadow-floating:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 4px 12px -2px rgb(0 0 0 / 40%),
+		0 12px 32px -8px rgb(0 0 0 / 50%);
+	--senly-shadow-modal:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 16px 40px -12px rgb(0 0 0 / 60%);
+	--senly-color-backdrop: rgb(0 0 0 / 60%);
+}
+
+/* `dark:` follows the band, not the page, so children style with the variant as usual. */
+@custom-variant dark {
+	&:where(.dark, .dark *):not(
+			:where([data-band="inverse"], [data-band="inverse"] *)
+		) {
+		@slot;
+	}
+	&:where(
+		:root:not(.dark) [data-band="inverse"],
+		:root:not(.dark) [data-band="inverse"] *
+	) {
+		@slot;
+	}
+}
+
+/* Clerk-style chamfered tab where the band meets its neighbour: the surface is cut, content is not. */
+.band {
+	--band-notch: 1.5rem;
+	--band-inset: max(1rem, calc((100% - 80rem) / 2));
+}
+@media (min-width: 48rem) {
+	.band {
+		--band-notch: 3rem;
+	}
+}
+.band[data-notch="top"],
+.band[data-notch="both"] {
+	padding-top: var(--band-notch);
+}
+.band[data-notch="bottom"],
+.band[data-notch="both"] {
+	padding-bottom: var(--band-notch);
+}
+.band-surface {
+	background-color: var(--color-fd-background);
+}
+.band[data-notch="top"] > .band-surface {
+	clip-path: polygon(
+		0 var(--band-notch),
+		var(--band-inset) var(--band-notch),
+		calc(var(--band-inset) + var(--band-notch)) 0,
+		calc(100% - var(--band-inset) - var(--band-notch)) 0,
+		calc(100% - var(--band-inset)) var(--band-notch),
+		100% var(--band-notch),
+		100% 100%,
+		0 100%
+	);
+}
+.band[data-notch="bottom"] > .band-surface {
+	clip-path: polygon(
+		0 0,
+		100% 0,
+		100% calc(100% - var(--band-notch)),
+		calc(100% - var(--band-inset)) calc(100% - var(--band-notch)),
+		calc(100% - var(--band-inset) - var(--band-notch)) 100%,
+		calc(var(--band-inset) + var(--band-notch)) 100%,
+		var(--band-inset) calc(100% - var(--band-notch)),
+		0 calc(100% - var(--band-notch))
+	);
+}
+.band[data-notch="both"] > .band-surface {
+	clip-path: polygon(
+		0 var(--band-notch),
+		var(--band-inset) var(--band-notch),
+		calc(var(--band-inset) + var(--band-notch)) 0,
+		calc(100% - var(--band-inset) - var(--band-notch)) 0,
+		calc(100% - var(--band-inset)) var(--band-notch),
+		100% var(--band-notch),
+		100% calc(100% - var(--band-notch)),
+		calc(100% - var(--band-inset)) calc(100% - var(--band-notch)),
+		calc(100% - var(--band-inset) - var(--band-notch)) 100%,
+		calc(var(--band-inset) + var(--band-notch)) 100%,
+		var(--band-inset) calc(100% - var(--band-notch)),
+		0 calc(100% - var(--band-notch))
+	);
 }
 
 @layer base {
@@ -93,5 +289,49 @@
 	.code-window .line.highlighted {
 		background-color: rgb(255 88 0 / 0.1);
 		box-shadow: inset 2px 0 0 #ff5800;
+	}
+}
+
+/* Same treatment as vitest.dev's primary button: the hero texture drifts inside a 2px border. */
+.btn-ember {
+	position: relative;
+	isolation: isolate;
+	border-radius: 0.5rem;
+}
+.btn-ember::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -2;
+	border-radius: inherit;
+	background-image: url("/home/hero-texture.webp");
+	background-size: 300% auto;
+	background-position: 0% 50%;
+	animation: ember-drift 16s linear infinite alternate;
+}
+.btn-ember::after {
+	content: "";
+	position: absolute;
+	inset: 2px;
+	z-index: -1;
+	border-radius: calc(0.5rem - 2px);
+	background: var(--color-fd-background);
+}
+/* On the light page the 2px ember border reads faintly; widen it and lift its saturation. */
+:root:not(.dark) .btn-ember::before {
+	filter: saturate(1.35) contrast(1.15);
+}
+:root:not(.dark) .btn-ember::after {
+	inset: 3px;
+	border-radius: calc(0.5rem - 3px);
+}
+@keyframes ember-drift {
+	to {
+		background-position: 100% 50%;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.btn-ember::before {
+		animation: none;
 	}
 }

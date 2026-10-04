@@ -1,0 +1,38 @@
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+// Bun picks the JSX runtime from NODE_ENV at startup; anything but production emits jsxDEV, which production React lacks.
+if (process.env.NODE_ENV !== "production") {
+	console.error(
+		"build: run with NODE_ENV=production (see the build:assets script).",
+	);
+	process.exit(1);
+}
+
+const fail = (label: string, logs: Bun.BuildOutput["logs"]) => {
+	console.error(`build: ${label} failed`);
+	console.error(logs);
+	process.exit(1);
+};
+
+// Node packages and CSS stay external so the consumer's bundler owns them.
+const js = await Bun.build({
+	entrypoints: [`${root}src/index.ts`],
+	outdir: `${root}dist`,
+	root: `${root}src`,
+	target: "browser",
+	format: "esm",
+	sourcemap: "linked",
+	minify: true,
+	packages: "external",
+	external: ["*.css"],
+});
+if (!js.success) fail("js", js.logs);
+
+const css = await Bun.build({
+	entrypoints: [`${root}src/styles.css`],
+	outdir: `${root}dist`,
+	minify: true,
+});
+if (!css.success) fail("css", css.logs);

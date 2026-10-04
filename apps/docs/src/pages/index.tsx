@@ -2,13 +2,13 @@ import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Billing } from "@/components/landing/billing";
 import { Closing } from "@/components/landing/closing";
-import { Emails } from "@/components/landing/emails";
+import { ComponentsShowcase } from "@/components/landing/components-showcase";
+import { Ecosystem } from "@/components/landing/ecosystem";
 import { Hero } from "@/components/landing/hero";
-import { Plugins } from "@/components/landing/plugins";
-import { Schema } from "@/components/landing/schema";
+import { Band } from "@/components/landing/kit";
+import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
+import { Platform } from "@/components/landing/platform";
 import { Studio } from "@/components/landing/studio";
-import { UiComponents } from "@/components/landing/ui-components";
-import { Webhooks } from "@/components/landing/webhooks";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
 import { SITE_DESCRIPTION, SITE_TAGLINE, SITE_TITLE } from "@/lib/site";
@@ -24,14 +24,17 @@ export default function HomePage() {
 			<meta name="description" content={SITE_DESCRIPTION} />
 			<meta property="og:title" content={SITE_TITLE} />
 			<meta property="og:description" content={SITE_DESCRIPTION} />
+			<ScrollbarWidth />
 			<Hero />
 			<Billing />
-			<Webhooks />
-			<Emails />
-			<Schema />
-			<UiComponents />
-			<Plugins />
+			<ComponentsShowcase />
+			<Band tone="inverse" notch="both">
+				<Platform />
+			</Band>
 			<Studio />
+			<Band tone="inverse" notch="top">
+				<Ecosystem />
+			</Band>
 			<Closing />
 		</HomeLayout>
 	);
