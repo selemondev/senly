@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "e2e": {
+      "source": "tester-army/e2e",
+      "sourceType": "github",
+      "skillPath": "skills/e2e/SKILL.md",
+      "computedHash": "9080147d820c505835e71911be12bd089ee73eaf7f1e58c034c6db35a0bee99f"
+    }
+  }
+}

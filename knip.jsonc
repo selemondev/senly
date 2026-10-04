@@ -12,10 +12,15 @@
 				"src/app.css",
 				"src/pages/**/*.{ts,tsx}",
 				"snippets/**/*.ts",
+				"e2e.config.ts",
+				"tests/**/*.e2e.ts",
 			],
 			// The quickstart's twoslash blocks import @senly/schema/engine (knip doesn't read MDX code fences);
 			// the ecosystem logos read @iconify-json/logos/icons.json through require.resolve, not an import.
 			"ignoreDependencies": ["@senly/schema", "@iconify-json/logos"],
+		},
+		"apps/ui-playground": {
+			"entry": ["e2e.config.ts", "tests/**/*.e2e.ts"],
 		},
 		"packages/ui": {
 			// shadcn CLI + tailwind are used interactively (components.json) and
