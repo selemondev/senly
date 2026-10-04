@@ -29,7 +29,7 @@ const PRO = [
 function PlanCard({
 	name,
 	features,
-	barClassName,
+	price,
 	buttonRef,
 	pressed = false,
 	animate,
@@ -37,7 +37,7 @@ function PlanCard({
 }: {
 	name: string;
 	features: string[];
-	barClassName: string;
+	price: string;
 	buttonRef?: RefObject<HTMLSpanElement | null>;
 	pressed?: boolean;
 	animate: boolean;
@@ -54,13 +54,10 @@ function PlanCard({
 				<p className="text-[12px] leading-4 font-semibold text-fd-foreground">
 					{name}
 				</p>
-				<div className="flex items-center gap-1.5">
-					<span
-						className={cn(
-							"h-5 rounded-[5px] bg-fd-foreground/10",
-							barClassName,
-						)}
-					/>
+				<div className="flex items-baseline gap-1.5">
+					<span className="text-[18px] leading-6 font-semibold tracking-tight text-fd-foreground tabular-nums">
+						{price}
+					</span>
 					<span className="text-[11px] text-fd-muted-foreground">/ month</span>
 				</div>
 				<div className="flex items-center gap-2">
@@ -131,14 +128,14 @@ export function PricingPage({
 				<PlanCard
 					name="Starter"
 					features={STARTER}
-					barClassName="w-9"
+					price="KES 1,000"
 					animate={animate}
 					className="hidden @lg:flex"
 				/>
 				<PlanCard
 					name="Pro"
 					features={PRO}
-					barClassName="w-11"
+					price="KES 2,500"
 					buttonRef={proButtonRef}
 					pressed={pressed}
 					animate={animate}
