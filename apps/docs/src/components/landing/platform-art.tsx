@@ -13,15 +13,6 @@ const fadeBottom =
 const hoverMotion =
 	"motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out";
 
-/** A grey placeholder bar standing in for amounts. */
-function Bar({ className }: { className?: string }) {
-	return (
-		<span
-			className={cn("block h-1.5 rounded-full bg-fd-foreground/10", className)}
-		/>
-	);
-}
-
 function CheckIcon({ className }: { className?: string }) {
 	return (
 		<svg
@@ -97,7 +88,7 @@ export function WebhookArt() {
 								"flex w-full max-w-sm items-center gap-3 rounded-xl px-4 py-3.5",
 							)}
 						>
-							<CheckIcon className="text-fd-muted-foreground" />
+							<CheckIcon className="text-[var(--senly-color-success-subtle-foreground)]" />
 							<span className="min-w-0 flex-1 truncate font-mono text-xs text-fd-foreground">
 								{event}
 							</span>
@@ -156,7 +147,7 @@ export function EntitlementArt() {
 						"absolute top-0 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium whitespace-nowrap text-fd-foreground",
 					)}
 				>
-					<CheckIcon className="size-3 text-brand-text" />
+					<CheckIcon className="size-3 text-[var(--senly-color-success-subtle-foreground)]" />
 					Payment cleared
 				</span>
 				{unlocks.map((unlock) => (
@@ -223,10 +214,10 @@ export function DiscountArt() {
 }
 
 const earlierEmails = [
-	"Reminder: Invoice #1042 is due soon",
-	"Invoice #1042 ready",
-	"Payment failed, action required",
-	"Your trial is ending soon",
+	{ subject: "Reminder: Invoice #1042 is due soon", failed: false },
+	{ subject: "Invoice #1042 ready", failed: false },
+	{ subject: "Payment failed, action required", failed: true },
+	{ subject: "Your trial is ending soon", failed: false },
 ];
 
 export function EmailArt() {
@@ -252,19 +243,26 @@ export function EmailArt() {
 					</span>
 					<span className="flex items-center justify-between">
 						<span className="text-xs text-fd-muted-foreground">Amount due</span>
-						<Bar className="h-2 w-16 bg-fd-foreground/15" />
+						<span className="text-sm font-semibold text-fd-foreground tabular-nums">
+							KES 2,500
+						</span>
 					</span>
 					<span className="flex h-8 w-fit items-center rounded-lg bg-fd-foreground px-4 text-xs font-medium text-fd-background">
 						Pay invoice
 					</span>
 				</div>
 			</div>
-			{earlierEmails.map((subject) => (
+			{earlierEmails.map(({ subject, failed }) => (
 				<div
 					key={subject}
 					className="flex w-full max-w-sm items-center gap-3 rounded-xl border border-fd-border px-4 py-3 text-fd-muted-foreground"
 				>
-					<EnvelopeIcon />
+					<EnvelopeIcon
+						className={cn(
+							failed &&
+								"text-[var(--senly-color-destructive-subtle-foreground)]",
+						)}
+					/>
 					<span className="min-w-0 truncate text-xs">{subject}</span>
 				</div>
 			))}
@@ -324,7 +322,7 @@ export function SchemaArt() {
 }
 
 const schedule = [
-	{ label: "Invoice #1042 finalised", note: "Sent", state: "done" },
+	{ label: "Invoice #1042 finalised", note: "KES 2,500", state: "done" },
 	{ label: "Due soon", note: "Reminder sent", state: "done" },
 	{ label: "Due today", note: "Reminder sent", state: "current" },
 	{ label: "Overdue", note: "If unpaid", state: "next" },
@@ -348,10 +346,11 @@ export function InvoiceArt() {
 							<span
 								className={cn(
 									"size-2.5 shrink-0 rounded-full",
-									step.state === "done" && "bg-fd-muted-foreground",
+									step.state === "done" &&
+										"bg-[var(--senly-color-success-subtle-foreground)]",
 									current && "border-2 border-brand bg-fd-card",
 									step.state === "next" &&
-										"border border-fd-foreground/25 bg-fd-card",
+										"border border-[var(--senly-color-destructive-subtle-foreground)] bg-fd-card",
 								)}
 							/>
 							<span
@@ -386,7 +385,7 @@ function ApprovedOrder({ agent }: { agent: string }) {
 				<span className="truncate">{agent}</span>
 			</span>
 			<span className="flex shrink-0 items-center gap-1">
-				<CheckIcon className="size-3" />
+				<CheckIcon className="size-3 text-[var(--senly-color-success-subtle-foreground)]" />
 				Approved
 			</span>
 		</div>
@@ -421,11 +420,16 @@ export function AgentArt() {
 						<span className="text-[11px] text-fd-muted-foreground">
 							Wants to buy
 						</span>
-						<span className="text-sm font-medium text-fd-foreground">
-							API credits, 1 pack
+						<span className="flex items-baseline justify-between gap-3">
+							<span className="text-sm font-medium text-fd-foreground">
+								API credits, 1 pack
+							</span>
+							<span className="shrink-0 text-sm font-semibold text-fd-foreground tabular-nums">
+								KES 500
+							</span>
 						</span>
 						<span className="flex items-center gap-1.5 text-[11px] text-fd-muted-foreground">
-							<CheckIcon className="size-3" />
+							<CheckIcon className="size-3 text-[var(--senly-color-success-subtle-foreground)]" />
 							Within spending limit
 						</span>
 					</div>
