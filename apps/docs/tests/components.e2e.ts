@@ -78,6 +78,20 @@ for (const width of [360, 1440]) {
 	});
 }
 
+test("the site stays light even when a dark preference was saved", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await browser.addInitScript(() => localStorage.setItem("theme", "dark"));
+	await app.open("/");
+	await expect(browser.locator("html")).toHaveAttribute(
+		"class",
+		/^(?!.*\bdark\b)/,
+	);
+	await expect(screen.getByRole("button", /theme/i)).toHaveCount(0);
+});
+
 for (const theme of ["light"] as const) {
 	test(`the showcased component looks like a finished product card in ${theme} mode`, async ({
 		app,
