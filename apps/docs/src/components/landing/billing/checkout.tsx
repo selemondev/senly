@@ -24,12 +24,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 	);
 }
 
-function Amount({ className }: { className: string }) {
-	return (
-		<span className={cn("h-3 rounded-[4px] bg-fd-foreground/10", className)} />
-	);
-}
-
 function PaymentForm({
 	waiting,
 	payButtonRef,
@@ -49,10 +43,10 @@ function PaymentForm({
 			</div>
 			<div className="flex flex-col gap-2 border-y border-fd-border py-3 text-[11px]">
 				<Row label="Pro plan × 1">
-					<Amount className="w-10" />
+					<span className="tabular-nums">KES 2,500</span>
 				</Row>
 				<Row label="Due today">
-					<Amount className="w-12 bg-fd-foreground/15" />
+					<span className="font-semibold tabular-nums">KES 2,500</span>
 				</Row>
 			</div>
 			<div className="flex flex-col gap-1.5">
@@ -84,7 +78,7 @@ function PaymentForm({
 				</span>
 			</motion.span>
 			<p className="mt-auto text-center text-[11px] text-fd-muted-foreground">
-				Secured by{" "}
+				Powered by{" "}
 				<span className="font-semibold text-fd-foreground">Senly</span>
 			</p>
 		</div>
@@ -106,7 +100,9 @@ function PaymentSuccess({ animate }: { animate: boolean }) {
 						))}
 					</div>
 					<motion.span
-						className="relative grid size-11 place-items-center rounded-full bg-fd-card text-fd-foreground shadow-[var(--senly-shadow-floating)]"
+						className="relative grid size-11 place-items-center rounded-full bg-[var(--senly-color-success-subtle)] text-[var(--senly-color-success-subtle-foreground)]"
+						role="img"
+						aria-label="Paid"
 						initial={animate ? { scale: 0.6, opacity: 0 } : false}
 						animate={{ scale: 1, opacity: 1 }}
 						transition={
@@ -128,6 +124,9 @@ function PaymentSuccess({ animate }: { animate: boolean }) {
 			<div className="flex flex-col gap-2 border-t border-fd-border p-4 text-[11px]">
 				<Row label="Plan">Pro</Row>
 				<Row label="Billing">Monthly</Row>
+				<Row label="Amount paid">
+					<span className="tabular-nums">KES 2,500</span>
+				</Row>
 				<Row label="Payment method">
 					<PhoneIcon />
 					Mobile money
