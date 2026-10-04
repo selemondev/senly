@@ -18,6 +18,7 @@
     "**/.tsc/**",
     "**/playwright-report/**",
     "tools/oxlint/anti-slop/**",
+    "packages/react/src/vendor/**",
     ".agents/skills/**",
     "**/node_modules/**"
   ],
