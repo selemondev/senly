@@ -3,9 +3,10 @@
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import { Switch } from "@senly/ui/switch";
 import type { ReactNode } from "react";
-import { useId, useState } from "react";
+import { useState } from "react";
+
+import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 
 export type PricingInterval = "monthly" | "yearly";
 
@@ -13,7 +14,7 @@ export type PricingPlan = {
 	id: string;
 	name: string;
 	description?: string;
-	price: { monthly: ReactNode; yearly?: ReactNode };
+	price: { monthly: ReactNode | number; yearly?: ReactNode | number };
 	features: string[];
 	badge?: string;
 	highlighted?: boolean;
@@ -27,11 +28,18 @@ export type PricingTableProps = {
 	onIntervalChange?: (interval: PricingInterval) => void;
 	currentPlanId?: string;
 	onSelect: (planId: string, interval: PricingInterval) => void;
+	monthlyLabel?: ReactNode;
 	yearlyLabel?: ReactNode;
+	/** Short note beside the yearly option, such as "2 months free". */
+	yearlyBadge?: ReactNode;
+	intervalLabel?: string;
 	ctaLabel?: string;
 	currentPlanLabel?: string;
 	perMonthLabel?: string;
 	perYearLabel?: string;
+	/** Number format for numeric prices. */
+	format?: AnimatedNumberFormat;
+	locales?: string;
 	className?: string;
 };
 
@@ -42,43 +50,65 @@ export function PricingTable({
 	onIntervalChange,
 	currentPlanId,
 	onSelect,
-	yearlyLabel = "Billed yearly",
+	monthlyLabel = "Monthly",
+	yearlyLabel = "Yearly",
+	yearlyBadge,
+	intervalLabel = "Billing interval",
 	ctaLabel = "Get started",
 	currentPlanLabel = "Current plan",
 	perMonthLabel = "/ month",
 	perYearLabel = "/ year",
+	format,
+	locales,
 	className,
 }: PricingTableProps) {
 	const [uncontrolled, setUncontrolled] =
 		useState<PricingInterval>(defaultInterval);
 	const interval = intervalProp ?? uncontrolled;
 	const hasYearly = plans.some((plan) => plan.price.yearly != null);
-	const switchId = useId();
 
 	const setInterval = (next: PricingInterval) => {
+		if (next === interval) return;
 		if (intervalProp === undefined) setUncontrolled(next);
 		onIntervalChange?.(next);
 	};
 
 	return (
-		<div className={cn("senly-pricing-table", className)}>
+		<div
+			className={cn("senly-pricing-table", className)}
+			data-columns={Math.min(Math.max(plans.length, 1), 3)}
+		>
 			{hasYearly ? (
 				<div className="senly-pricing-table__toolbar">
-					<Switch
-						id={switchId}
-						aria-labelledby={`${switchId}-label`}
-						checked={interval === "yearly"}
-						onCheckedChange={(checked) =>
-							setInterval(checked ? "yearly" : "monthly")
-						}
-					/>
-					<label
-						id={`${switchId}-label`}
-						htmlFor={switchId}
-						className="senly-pricing-table__toggle"
+					<div
+						role="group"
+						aria-label={intervalLabel}
+						className="senly-pricing-table__intervals"
+						data-interval={interval}
 					>
-						{yearlyLabel}
-					</label>
+						<span className="senly-pricing-table__thumb" aria-hidden="true" />
+						<button
+							type="button"
+							className="senly-pricing-table__interval"
+							aria-pressed={interval === "monthly"}
+							onClick={() => setInterval("monthly")}
+						>
+							{monthlyLabel}
+						</button>
+						<button
+							type="button"
+							className="senly-pricing-table__interval"
+							aria-pressed={interval === "yearly"}
+							onClick={() => setInterval("yearly")}
+						>
+							{yearlyLabel}
+							{yearlyBadge ? (
+								<span className="senly-pricing-table__saving">
+									{yearlyBadge}
+								</span>
+							) : null}
+						</button>
+					</div>
 				</div>
 			) : null}
 			<ul className="senly-pricing-table__grid">
@@ -110,22 +140,57 @@ export function PricingTable({
 									</p>
 								) : null}
 							</div>
-							<p className="senly-pricing-table__price">
-								<span className="senly-pricing-table__amount">
-									{yearly ? plan.price.yearly : plan.price.monthly}
-								</span>
-								<span className="senly-pricing-table__period">
-									{yearly ? perYearLabel : perMonthLabel}
-								</span>
-							</p>
-							<Button
-								className="senly-pricing-table__cta"
-								variant={plan.highlighted && !isCurrent ? "default" : "outline"}
-								disabled={isCurrent}
-								onClick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
-							>
-								{isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel)}
-							</Button>
+							<div className="senly-pricing-table__price">
+								{typeof plan.price.monthly === "number" &&
+								(plan.price.yearly == null ||
+									typeof plan.price.yearly === "number") ? (
+									<p className="senly-pricing-table__price-line" data-active="">
+										<AnimatedNumber
+											className="senly-pricing-table__amount"
+											value={
+												yearly && typeof plan.price.yearly === "number"
+													? plan.price.yearly
+													: plan.price.monthly
+											}
+											format={format}
+											locales={locales}
+										/>
+										<span className="senly-pricing-table__periods">
+											<span
+												className="senly-pricing-table__period"
+												data-active={yearly ? undefined : ""}
+												aria-hidden={yearly ? true : undefined}
+											>
+												{perMonthLabel}
+											</span>
+											{plan.price.yearly != null ? (
+												<span
+													className="senly-pricing-table__period"
+													data-active={yearly ? "" : undefined}
+													aria-hidden={yearly ? undefined : true}
+												>
+													{perYearLabel}
+												</span>
+											) : null}
+										</span>
+									</p>
+								) : (
+									<>
+										<PriceLine
+											active={!yearly}
+											amount={plan.price.monthly}
+											period={perMonthLabel}
+										/>
+										{plan.price.yearly != null ? (
+											<PriceLine
+												active={yearly}
+												amount={plan.price.yearly}
+												period={perYearLabel}
+											/>
+										) : null}
+									</>
+								)}
+							</div>
 							{plan.features.length > 0 ? (
 								<ul className="senly-pricing-table__features">
 									{plan.features.map((feature) => (
@@ -136,6 +201,14 @@ export function PricingTable({
 									))}
 								</ul>
 							) : null}
+							<Button
+								className="senly-pricing-table__cta"
+								variant={plan.highlighted && !isCurrent ? "default" : "outline"}
+								disabled={isCurrent}
+								onClick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
+							>
+								{isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel)}
+							</Button>
 						</li>
 					);
 				})}
@@ -144,20 +217,41 @@ export function PricingTable({
 	);
 }
 
+function PriceLine({
+	active,
+	amount,
+	period,
+}: {
+	active: boolean;
+	amount: ReactNode;
+	period: ReactNode;
+}) {
+	return (
+		<p
+			className="senly-pricing-table__price-line"
+			data-active={active ? "" : undefined}
+			aria-hidden={active ? undefined : true}
+		>
+			<span className="senly-pricing-table__amount">{amount}</span>
+			<span className="senly-pricing-table__period">{period}</span>
+		</p>
+	);
+}
+
 function CheckIcon() {
 	return (
 		<svg
 			className="senly-pricing-table__check"
-			viewBox="0 0 16 16"
-			width="16"
-			height="16"
+			viewBox="0 0 20 20"
+			width="20"
+			height="20"
 			fill="none"
 			aria-hidden="true"
 		>
 			<path
-				d="M3.5 8.5 6.5 11.5 12.5 4.5"
+				d="M5.5 10.5 8.5 13.5 14.5 6.5"
 				stroke="currentColor"
-				strokeWidth="1.5"
+				strokeWidth="1.75"
 				strokeLinecap="round"
 				strokeLinejoin="round"
 			/>
