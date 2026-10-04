@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { installCommand, usePackageManager } from "./package-manager";
+import { PackageManagerLogo } from "./package-manager-logo";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -38,9 +39,16 @@ export function CommandChip(props: CommandChipProps) {
 
 	return (
 		<div className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-0 pl-4 font-mono text-sm text-fd-foreground">
-			<span aria-hidden="true" className="select-none text-fd-muted-foreground">
-				$
-			</span>
+			{props.install === undefined ? (
+				<span
+					aria-hidden="true"
+					className="select-none text-fd-muted-foreground"
+				>
+					$
+				</span>
+			) : (
+				<PackageManagerLogo manager={manager} />
+			)}
 			<code className="min-w-0 truncate px-1">{command}</code>
 			<button
 				type="button"

@@ -6,6 +6,7 @@ import {
 	cn,
 	installCommand,
 	PACKAGE_MANAGERS,
+	PackageManagerLogo,
 	usePackageManager,
 } from "@/components/landing/kit/client";
 
@@ -91,12 +92,13 @@ export function InstallTabs({ className }: { className?: string }) {
 							tabIndex={selected ? 0 : -1}
 							onClick={() => setManager(item)}
 							className={cn(
-								"relative inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+								"relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
 								selected
 									? "text-fd-foreground"
 									: "text-fd-muted-foreground hover:text-fd-foreground",
 							)}
 						>
+							<PackageManagerLogo manager={item} />
 							{item}
 							{selected ? (
 								<span

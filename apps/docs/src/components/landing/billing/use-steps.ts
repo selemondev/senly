@@ -4,25 +4,30 @@ import { useEffect, useRef, useState } from "react";
 
 import { usePlayback } from "@/components/landing/kit/client";
 
+export const EASE = [0.33, 1, 0.68, 1] as const;
+
 /**
- * Steps through `durations.length` states while the enclosing section is the active
- * playback scope, looping back to 0. Under reduced motion it holds the last state.
+ * Loops through `durations.length` states, holding each for its duration, while the enclosing
+ * section is the active playback scope and `paused` is false. Reduced motion holds the last state.
  */
-export function useSteps(durations: readonly number[]) {
+export function useSteps(durations: readonly number[], paused: boolean) {
 	const ref = useRef<HTMLDivElement>(null);
 	const { active, reduced } = usePlayback(ref);
 	const [step, setStep] = useState(0);
-	const last = durations.length - 1;
-	const playing = active && !reduced;
+	const playing = active && !reduced && !paused;
 
 	useEffect(() => {
 		if (!playing) return;
 		const timer = window.setTimeout(
-			() => setStep((value) => (value >= last ? 0 : value + 1)),
+			() => setStep((value) => (value + 1) % durations.length),
 			durations[step] ?? 0,
 		);
 		return () => window.clearTimeout(timer);
-	}, [playing, step, last, durations]);
+	}, [playing, step, durations]);
 
-	return { ref, step: reduced ? last : step, playing, reduced };
+	return {
+		ref,
+		step: reduced ? durations.length - 1 : step,
+		animate: !reduced,
+	};
 }
