@@ -1,10 +1,11 @@
-export { AutoTabs } from "./auto-tabs";
+export { Band } from "./band";
+export { ChapterHeader } from "./chapter-header";
 export { CommandChip } from "./command-chip";
 export { cn } from "./cn";
-export { Frame } from "./frame";
 export {
 	installCommand,
 	PACKAGE_MANAGERS,
 	usePackageManager,
 } from "./package-manager";
-export { usePlayback, usePrefersReducedMotion } from "./use-playback";
+export { PackageManagerLogo } from "./package-manager-logo";
+export { usePlayback } from "./use-playback";
