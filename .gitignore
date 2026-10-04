@@ -48,3 +48,11 @@ yarn-error.log*
 # Local planning notes; never published
 docs/superpowers/
 .superpowers/
+# Agent skills and agent-facing docs; local only
+.agents/
+.claude/
+.cursor/
+AGENTS.md
+CLAUDE.md
+skills-lock.json
+.mcp.json
