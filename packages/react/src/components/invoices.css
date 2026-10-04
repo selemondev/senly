@@ -85,6 +85,25 @@
 	white-space: nowrap;
 }
 
+:where(
+	.senly-invoices__status[data-status="paid"],
+	.senly-invoices__status[data-status="overdue"]
+) {
+	gap: 0.375rem;
+}
+
+:where(
+	.senly-invoices__status[data-status="paid"],
+	.senly-invoices__status[data-status="overdue"]
+)::before {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	flex-shrink: 0;
+	border-radius: 999px;
+	background-color: currentColor;
+}
+
 :where(.senly-invoices__status[data-status="paid"]) {
 	border-color: transparent;
 	background-color: var(--senly-color-success-subtle, #e6fae9);
@@ -108,10 +127,10 @@
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-	gap: 1.75rem;
+	gap: 1.25rem;
 	width: 100%;
 	max-width: 40rem;
-	padding: 2rem;
+	padding: 1.5rem;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	border-radius: var(--senly-radius-surface, 0.75rem);
 	background-color: var(--senly-color-card, #ffffff);
@@ -154,9 +173,9 @@
 }
 
 :where(.senly-invoice__merchant-name) {
-	font-size: var(--senly-text-lg, 1rem);
+	font-size: 0.875rem;
 	font-weight: 600;
-	line-height: var(--senly-leading-lg, 1.5rem);
+	line-height: 1.375rem;
 	letter-spacing: var(--senly-tracking-lg, -0.01em);
 }
 
@@ -280,8 +299,8 @@
 	margin-top: 0.25rem;
 	padding-top: 0.75rem;
 	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	font-size: var(--senly-text-lg, 1rem);
-	line-height: var(--senly-leading-lg, 1.5rem);
+	font-size: 0.875rem;
+	line-height: 1.375rem;
 	font-weight: 600;
 }
 
@@ -294,8 +313,8 @@
 	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 0.5rem;
-	margin: 0.25rem -2rem -2rem;
-	padding: 1rem 2rem;
+	margin: 0.25rem -1.5rem -1.5rem;
+	padding: 0.875rem 1.5rem;
 	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	border-radius: 0 0 var(--senly-radius-surface, 0.75rem)
 		var(--senly-radius-surface, 0.75rem);
@@ -314,7 +333,7 @@
 
 	:where(.senly-invoice__footer) {
 		margin: 0.25rem -1.25rem -1.25rem;
-		padding: 1rem 1.25rem;
+		padding: 0.875rem 1.25rem;
 	}
 
 	:where(.senly-invoice__footer > *) {
