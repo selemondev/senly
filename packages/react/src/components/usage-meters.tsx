@@ -5,6 +5,8 @@ import { Button } from "@senly/ui/button";
 import type { ReactNode } from "react";
 import { useId } from "react";
 
+import { AnimatedNumber } from "./animated-number";
+
 export type UsageMeter = {
 	id: string;
 	name: string;
@@ -135,6 +137,13 @@ function UsageMeterRow({
 	const ratio = usageRatio(meter);
 	const tone = meterTone(ratio);
 	const used = formatNumber(meter.used);
+	// A custom formatter can return any string, so only the default format rolls.
+	const usedNode =
+		formatNumber === defaultFormatNumber ? (
+			<AnimatedNumber value={meter.used} />
+		) : (
+			used
+		);
 	const limit =
 		meter.limit === undefined ? undefined : formatNumber(meter.limit);
 	const valueText =
@@ -159,12 +168,12 @@ function UsageMeterRow({
 				<span className="senly-usage-meters__value">
 					{limit === undefined ? (
 						<>
-							<span className="senly-usage-meters__used">{used}</span>{" "}
+							<span className="senly-usage-meters__used">{usedNode}</span>{" "}
 							{meter.unit}
 						</>
 					) : (
 						<>
-							<span className="senly-usage-meters__used">{used}</span>
+							<span className="senly-usage-meters__used">{usedNode}</span>
 							<span className="senly-usage-meters__limit">
 								{" / "}
 								{limit} {meter.unit}
