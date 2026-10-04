@@ -12,8 +12,5 @@ export default defineConfig({
 			"@snippets/": fileURLToPath(new URL("./snippets/", import.meta.url)),
 		},
 	},
-	optimizeDeps: {
-		include: ["@rive-app/react-canvas"],
-	},
 	plugins: [press(), fumadocsMdx(), tailwindcss()],
 });

@@ -1,0 +1,298 @@
+"use client";
+
+import { motion } from "motion/react";
+import {
+	useEffect,
+	useId,
+	useRef,
+	useState,
+	type FocusEvent,
+	type KeyboardEvent,
+	type ReactNode,
+} from "react";
+
+import { cn } from "./cn";
+import { usePlayback } from "./use-playback";
+
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+export interface ShowcaseView {
+	id: string;
+	label: string;
+	description: string;
+	items: readonly string[];
+	/** Announces the stage as a single picture; omit when the view holds live, interactive UI. */
+	alt?: string;
+	/** Extra classes for this view's card on the stage, e.g. a wider width. */
+	cardClassName?: string;
+	render: (open: boolean) => ReactNode;
+}
+
+export interface ShowcaseProps {
+	header: ReactNode;
+	views: readonly ShowcaseView[];
+	rowMs?: number;
+	/** Size and edge fade of the stage beside the list. */
+	stageClassName?: string;
+	/** Classes for every card on the stage. */
+	cardClassName?: string;
+	/** Classes for the cards around the open one. */
+	neighbourClassName?: string;
+}
+
+/** Stage position by distance from the open view: open, next, previous, then below and above. */
+function slot(offset: number, count: number) {
+	if (offset === 0) return { x: "0%", y: "0%", opacity: 1 };
+	if (offset === 1) return { x: "104%", y: "14%", opacity: 0.5 };
+	if (offset === count - 1) return { x: "-104%", y: "-14%", opacity: 0.5 };
+	if (offset === 2) return { x: "0%", y: "106%", opacity: 0.4 };
+	if (offset === 3) return { x: "0%", y: "-106%", opacity: 0.4 };
+	return { x: "0%", y: "106%", opacity: 0 };
+}
+
+export function Showcase({
+	header,
+	views,
+	rowMs = 6000,
+	stageClassName,
+	cardClassName,
+	neighbourClassName,
+}: ShowcaseProps) {
+	const baseId = useId();
+	const rootRef = useRef<HTMLDivElement>(null);
+	const barRef = useRef<HTMLSpanElement>(null);
+	const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const elapsed = useRef(0);
+	const [index, setIndex] = useState(0);
+	const [stopped, setStopped] = useState(false);
+	const [hovered, setHovered] = useState(false);
+	const [focused, setFocused] = useState(false);
+	const { active, reduced } = usePlayback(rootRef);
+	const autoplay = !stopped && !reduced;
+	const playing = autoplay && active && !hovered && !focused;
+	const view = views[index] ?? views[0]!;
+
+	useEffect(() => {
+		elapsed.current = 0;
+		if (barRef.current) barRef.current.style.transform = "scaleX(0)";
+	}, [index]);
+
+	useEffect(() => {
+		if (!playing) return;
+		let frame = 0;
+		let last: number | undefined;
+		const tick = (now: number) => {
+			elapsed.current += last === undefined ? 0 : Math.max(0, now - last);
+			last = now;
+			const progress = Math.min(elapsed.current / rowMs, 1);
+			if (barRef.current)
+				barRef.current.style.transform = `scaleX(${progress})`;
+			if (progress >= 1) {
+				elapsed.current = 0;
+				setIndex((value) => (value + 1) % views.length);
+			}
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+		return () => cancelAnimationFrame(frame);
+	}, [playing, rowMs, views.length]);
+
+	function select(next: number) {
+		setStopped(true);
+		setIndex(next);
+	}
+
+	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+		const current = buttonRefs.current.findIndex(
+			(button) => button !== null && button === document.activeElement,
+		);
+		if (current === -1) return;
+		const last = views.length - 1;
+		const next =
+			event.key === "ArrowDown"
+				? current === last
+					? 0
+					: current + 1
+				: event.key === "ArrowUp"
+					? current === 0
+						? last
+						: current - 1
+					: event.key === "Home"
+						? 0
+						: event.key === "End"
+							? last
+							: null;
+		if (next === null) return;
+		event.preventDefault();
+		buttonRefs.current[next]?.focus();
+	}
+
+	function onBlur(event: FocusEvent<HTMLDivElement>) {
+		if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+	}
+
+	const pictured = view.alt !== undefined;
+
+	return (
+		<div
+			ref={rootRef}
+			onPointerEnter={() => setHovered(true)}
+			onPointerLeave={() => setHovered(false)}
+			onFocus={() => setFocused(true)}
+			onBlur={onBlur}
+			className="grid gap-10 lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)] lg:gap-12"
+		>
+			<div className="flex min-w-0 flex-col">
+				{header}
+				<div
+					onKeyDown={onKeyDown}
+					className="mt-10 border-t border-fd-border md:mt-12"
+				>
+					{views.map((item, itemIndex) => {
+						const open = itemIndex === index;
+						const buttonId = `${baseId}-${item.id}-button`;
+						const panelId = `${baseId}-${item.id}-panel`;
+						return (
+							<div key={item.id} className="relative border-b border-fd-border">
+								<h3>
+									<button
+										ref={(node) => {
+											buttonRefs.current[itemIndex] = node;
+										}}
+										id={buttonId}
+										type="button"
+										aria-expanded={open}
+										aria-controls={panelId}
+										aria-disabled={open || undefined}
+										onClick={() => select(itemIndex)}
+										className="group flex min-h-14 w-full items-center gap-4 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
+									>
+										<span
+											aria-hidden="true"
+											className={cn(
+												"size-3 shrink-0 rounded-full border transition-colors motion-reduce:transition-none",
+												open
+													? "border-brand bg-brand"
+													: "border-fd-muted-foreground/60",
+											)}
+										/>
+										<span
+											className={cn(
+												"flex-1 font-mono text-[13px] font-medium tracking-[0.14em] uppercase transition-colors motion-reduce:transition-none",
+												open
+													? "text-fd-foreground"
+													: "text-fd-muted-foreground group-hover:text-fd-foreground",
+											)}
+										>
+											{item.label}
+										</span>
+										<svg
+											aria-hidden="true"
+											viewBox="0 0 16 16"
+											className={cn(
+												"size-4 shrink-0 text-fd-muted-foreground transition-transform motion-reduce:transition-none",
+												open && "rotate-180",
+											)}
+											fill="none"
+											stroke="currentColor"
+											strokeWidth="1.5"
+											strokeLinecap="round"
+											strokeLinejoin="round"
+										>
+											<path d="M4.5 6.5 8 10l3.5-3.5" />
+										</svg>
+									</button>
+								</h3>
+								<div
+									id={panelId}
+									role="region"
+									aria-labelledby={buttonId}
+									inert={!open}
+									className={cn(
+										"grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
+										open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+									)}
+								>
+									<div className="min-h-0 overflow-hidden">
+										<div className="pb-5 pl-7">
+											<p className="text-sm text-pretty text-fd-muted-foreground">
+												{item.description}
+											</p>
+											<ul className="mt-3 font-mono text-[13px]">
+												{item.items.map((entry, entryIndex) => (
+													<li
+														key={entry}
+														className={cn(
+															"py-1.5",
+															entryIndex === 0
+																? "text-brand-text"
+																: "text-fd-foreground",
+														)}
+													>
+														{entry}
+													</li>
+												))}
+											</ul>
+										</div>
+									</div>
+								</div>
+								{open && autoplay ? (
+									<span
+										aria-hidden="true"
+										className="absolute inset-x-0 -bottom-px h-0.5 overflow-hidden"
+									>
+										<span
+											ref={barRef}
+											className="absolute inset-0 origin-left bg-brand"
+											style={{ transform: "scaleX(0)" }}
+										/>
+									</span>
+								) : null}
+							</div>
+						);
+					})}
+				</div>
+			</div>
+
+			<div
+				role={pictured ? "img" : undefined}
+				aria-label={view.alt}
+				className={cn(
+					"relative grid min-w-0 place-items-center overflow-hidden",
+					stageClassName,
+				)}
+			>
+				{views.map((item, itemIndex) => {
+					const offset = (itemIndex - index + views.length) % views.length;
+					const open = offset === 0;
+					return (
+						<motion.div
+							key={item.id}
+							inert={!pictured && !open}
+							aria-hidden={!pictured && !open ? true : undefined}
+							className={cn(
+								"col-start-1 row-start-1",
+								cardClassName,
+								item.cardClassName,
+								open ? "z-20" : cn("z-10", neighbourClassName),
+							)}
+							initial={false}
+							animate={slot(offset, views.length)}
+							transition={
+								reduced
+									? { duration: 0 }
+									: {
+											duration: 0.7,
+											ease: EASE,
+											opacity: { duration: 0.45, ease: EASE },
+										}
+							}
+						>
+							{item.render(open)}
+						</motion.div>
+					);
+				})}
+			</div>
+		</div>
+	);
+}
