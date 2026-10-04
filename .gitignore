@@ -41,3 +41,7 @@ yarn-error.log*
 # `senly-studio` run writes beside the app it booted.
 .senly/
 .omp/
+
+# Local planning notes; never published
+docs/superpowers/
+.superpowers/
