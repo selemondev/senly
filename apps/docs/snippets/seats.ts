@@ -23,22 +23,17 @@ export async function addMember(team: Team, userId: string) {
 
 // Someone leaves: free their seat, then bill the smaller team
 export async function removeMember(team: Team, seatId: string) {
-	await billing.$api.subscriptionItems.seats.revoke({
-		params: { id: team.itemId, seatId },
-	});
+	await billing.subscriptionItems.seats.revoke({ id: team.itemId, seatId });
 	await setSeats(team);
 }
 
 function setSeats({ itemId, seats }: Team) {
-	return billing.$api.subscriptionItems.update({
-		params: { id: itemId },
-		body: { quantity: seats },
-	});
+	return billing.subscriptionItems.update({ id: itemId, quantity: seats });
 }
 
 function giveSeat(itemId: string, userId: string) {
-	return billing.$api.subscriptionItems.seats.assign({
-		params: { id: itemId },
-		body: { external_seat_id: userId },
+	return billing.subscriptionItems.seats.assign({
+		id: itemId,
+		external_seat_id: userId,
 	});
 }
