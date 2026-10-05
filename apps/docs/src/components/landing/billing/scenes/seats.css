@@ -1,0 +1,759 @@
+.billing-scene.billing-seats {
+	--number-flow-mask-height: 0.5em;
+	/* Digits only roll vertically here, so a horizontal mask would only push past each number's box. */
+	--number-flow-mask-width: 0px;
+
+	position: relative;
+	gap: 0;
+	max-width: none;
+	height: 33rem;
+	padding: 0 0.5rem 0.5rem;
+	border-radius: 1.5rem;
+	background-color: var(--bs-shell);
+	box-shadow: var(--bs-shell-shadow);
+}
+
+.billing-seats :where(button) {
+	font-family: inherit;
+}
+
+.billing-seats__muted {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-seats__nowrap {
+	white-space: nowrap;
+}
+
+.billing-seats__head {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	min-width: 0;
+	padding: 0.75rem 0.75rem 0.5rem;
+}
+
+.billing-seats__who {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.billing-seats__title {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.375rem;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+}
+
+.billing-seats__tag {
+	flex-shrink: 0;
+	padding: 0 0.5rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-raised);
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-mono);
+	font-size: 0.6875rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.25rem;
+	white-space: nowrap;
+}
+
+.billing-seats__status {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	min-width: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: 1rem;
+	white-space: nowrap;
+}
+
+/* The label hugs the dot even while a longer old label fades out. */
+.billing-seats__status > .billing-seats__swap {
+	justify-items: end;
+}
+
+.billing-seats__live {
+	flex-shrink: 0;
+	width: 0.4375rem;
+	height: 0.4375rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-border-strong);
+	transition: background-color 300ms var(--bs-ease);
+}
+
+.billing-seats__status[data-tone="running"] .billing-seats__live,
+.billing-seats__live[data-tone="running"] {
+	background-color: var(--senly-color-brand);
+	animation: billing-seats-pulse 1.4s var(--bs-ease) infinite alternate;
+}
+
+.billing-seats__status[data-tone="warning"] .billing-seats__live {
+	background-color: var(--senly-color-warning);
+}
+
+.billing-seats__status[data-tone="success"] .billing-seats__live {
+	background-color: var(--senly-color-success);
+}
+
+@keyframes billing-seats-pulse {
+	to {
+		opacity: 0.35;
+	}
+}
+
+.billing-seats__panel {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	border-radius: 1rem;
+	background-color: var(--bs-panel);
+	box-shadow: var(--bs-panel-shadow);
+}
+
+/* The hero and slot keep their height; the activity feed takes what is left. */
+.billing-seats__body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 1rem;
+	min-height: 0;
+	padding: 1.125rem 1rem 0.75rem;
+}
+
+.billing-seats__body > :not(.billing-seats__activity) {
+	flex-shrink: 0;
+}
+
+.billing-seats__hero {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+}
+
+.billing-seats__usage {
+	font-size: 0.9375rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.375rem;
+	white-space: nowrap;
+}
+
+.billing-seats__meter {
+	display: flex;
+	height: 0.625rem;
+}
+
+.billing-seats__meter > span {
+	flex: 1 1 0;
+	min-width: 0;
+	margin-left: 0.25rem;
+	border-radius: 3px;
+	background-color: var(--senly-color-raised);
+	transition:
+		flex-grow 440ms var(--bs-ease),
+		margin-left 440ms var(--bs-ease),
+		opacity 300ms var(--bs-ease),
+		background-color 600ms var(--bs-ease);
+}
+
+.billing-seats__meter > span:first-child {
+	margin-left: 0;
+}
+
+.billing-seats__meter > span[data-gone] {
+	flex-grow: 0;
+	margin-left: 0;
+	opacity: 0;
+}
+
+.billing-seats__meter > span[data-used] {
+	background-color: var(--senly-color-brand);
+}
+
+/* A seat just bought and not yet taken: a light brand tint that fills once someone joins. */
+.billing-seats__meter > span[data-new]:not([data-used]) {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 30%,
+		var(--senly-color-raised)
+	);
+}
+
+.billing-seats__receipt {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0.25rem 0 0;
+	font-size: var(--senly-text-base);
+	line-height: 1.25rem;
+}
+
+.billing-seats__receipt > div {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+	white-space: nowrap;
+}
+
+.billing-seats__receipt dt {
+	color: var(--senly-color-muted-foreground);
+}
+
+.billing-seats__receipt dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.billing-seats__receipt > [data-total] {
+	margin-top: 0.25rem;
+	padding-top: 0.5rem;
+	border-top: 1px dashed var(--senly-color-input);
+}
+
+.billing-seats__receipt > [data-total] dt {
+	color: var(--senly-color-foreground);
+}
+
+.billing-seats__receipt > [data-total] dd {
+	font-weight: 600;
+}
+
+.billing-seats__per {
+	color: var(--senly-color-muted-foreground);
+	font-weight: 400;
+}
+
+.billing-seats__activity {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-height: 0;
+}
+
+.billing-seats__label {
+	flex-shrink: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: 1rem;
+}
+
+.billing-seats__invites {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.billing-seats__invites > li {
+	flex-shrink: 0;
+}
+
+/* Height opens first and the content fades in just behind it; closing fades out faster than it shrinks. */
+.billing-seats__reveal {
+	display: grid;
+	grid-template-rows: 0fr;
+	transition: grid-template-rows 420ms var(--bs-ease);
+}
+
+.billing-seats__reveal[data-open] {
+	grid-template-rows: 1fr;
+}
+
+.billing-seats__reveal > div {
+	min-height: 0;
+	overflow: hidden;
+	opacity: 0;
+	filter: blur(3px);
+	transition:
+		opacity 200ms var(--bs-ease),
+		filter 200ms var(--bs-ease);
+}
+
+.billing-seats__reveal[data-open] > div {
+	opacity: 1;
+	filter: none;
+	transition:
+		opacity 320ms var(--bs-ease) 80ms,
+		filter 320ms var(--bs-ease) 80ms;
+}
+
+/* Rows listed when a cycle starts stagger in; each later invite enters on its own. */
+@keyframes billing-seats-grow {
+	from {
+		grid-template-rows: 0fr;
+	}
+}
+
+@keyframes billing-seats-enter {
+	from {
+		opacity: 0;
+		filter: blur(3px);
+		transform: translateY(6px);
+	}
+}
+
+.billing-seats__invites .billing-seats__reveal[data-open] {
+	animation: billing-seats-grow 400ms var(--bs-ease) backwards;
+	animation-delay: calc(var(--i) * 100ms + 80ms);
+}
+
+/* The oldest row closes in step with the new row opening, so the list keeps its height. */
+.billing-seats__invites .billing-seats__reveal:not([data-open]) {
+	transition: grid-template-rows 400ms var(--bs-ease) 80ms;
+}
+
+.billing-seats__invites .billing-seats__reveal[data-open] .billing-seats__row {
+	animation: billing-seats-enter 400ms var(--bs-ease) backwards;
+	animation-delay: calc(var(--i) * 100ms + 80ms);
+}
+
+.billing-seats__invites > li:not([data-rank="0"]) .billing-seats__row {
+	border-top: 1px dashed var(--senly-color-input);
+}
+
+.billing-seats__row {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	min-height: 2.25rem;
+	padding: 0.375rem 0;
+}
+
+.billing-seats__icon {
+	flex-shrink: 0;
+	width: 1rem;
+	height: 1rem;
+	color: var(--senly-color-muted-foreground);
+	stroke-width: 1.75;
+}
+
+.billing-seats__email {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--senly-text-base);
+	line-height: 1.25rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-seats__pill {
+	flex-shrink: 0;
+	padding: 0.125rem 0.5rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-muted);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: 1rem;
+	white-space: nowrap;
+	transition:
+		background-color 300ms var(--bs-ease),
+		color 300ms var(--bs-ease);
+}
+
+.billing-seats__pill > .billing-seats__swap {
+	justify-items: center;
+}
+
+/* Invited stays neutral; joined is a success, and only a waiting invite, which needs action, is warm. */
+.billing-seats__pill[data-state="joined"] {
+	background-color: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
+}
+
+.billing-seats__pill[data-state="waiting"] {
+	background-color: var(--senly-color-warning-subtle);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
+/* One slot, one grid cell: its layers swap in place, so the panel never changes height. */
+.billing-seats__slot {
+	display: grid;
+	padding: 0.75rem 0.75rem 0.75rem 0.875rem;
+	border-radius: 0.75rem;
+	background-color: var(--bs-inset);
+	box-shadow: 0 0 0 1px transparent;
+	transition:
+		background-color 300ms var(--bs-ease),
+		box-shadow 300ms var(--bs-ease);
+}
+
+/* Only the prompt asks for action, so only the prompt is raised. */
+.billing-seats__slot[data-layer="prompt"] {
+	background-color: var(--bs-panel);
+	box-shadow: var(--bs-raised-shadow);
+}
+
+/* Every layer shares one layout: text rows on the left from the top, its amount or action on the right. The old layer fades out as the new one fades in just behind it. */
+.billing-seats__layer {
+	display: grid;
+	grid-area: 1 / 1;
+	grid-template-areas:
+		"title aside"
+		"line aside"
+		"note aside";
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-content: start;
+	gap: 0.125rem 1rem;
+	min-width: 0;
+	visibility: hidden;
+	opacity: 0;
+	filter: blur(3px);
+	transition:
+		opacity 200ms linear,
+		filter 200ms var(--bs-ease),
+		visibility 0s linear 200ms;
+}
+
+.billing-seats__layer[data-on] {
+	visibility: visible;
+	opacity: 1;
+	filter: none;
+	transition:
+		opacity 260ms var(--bs-ease) 60ms,
+		filter 260ms var(--bs-ease) 60ms,
+		visibility 0s;
+}
+
+.billing-seats__slot-title {
+	display: flex;
+	grid-area: title;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	line-height: 1.25rem;
+	white-space: nowrap;
+}
+
+.billing-seats__slot-line {
+	grid-area: line;
+	overflow: hidden;
+	font-size: var(--senly-text-base);
+	line-height: 1.25rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-seats__slot-note {
+	grid-area: note;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: 1rem;
+	text-wrap: pretty;
+}
+
+.billing-seats__layer > :is(.billing-seats__amount, .billing-seats__primary) {
+	grid-area: aside;
+	align-self: center;
+}
+
+.billing-seats__amount {
+	font-size: 0.9375rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.25rem;
+	white-space: nowrap;
+}
+
+.billing-seats__check {
+	display: grid;
+	flex-shrink: 0;
+	place-items: center;
+	width: 1rem;
+	height: 1rem;
+	border-radius: 999px;
+	background-color: var(--senly-color-success);
+	color: var(--senly-color-success-foreground);
+}
+
+.billing-seats__check > svg {
+	width: 0.5625rem;
+	height: 0.5625rem;
+}
+
+.billing-seats__primary {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	gap: 0.375rem;
+	height: 2rem;
+	/* Fits "Add seat", so the label swap never resizes the button. */
+	min-width: 6.5rem;
+	padding: 0 0.875rem 0 0.75rem;
+	border: 0;
+	border-radius: 999px;
+	background-color: var(--senly-color-primary);
+	color: var(--senly-color-primary-foreground);
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		transform 160ms var(--bs-ease),
+		background-color 150ms var(--bs-ease);
+}
+
+.billing-seats__primary:active,
+.billing-seats__primary[data-pressed] {
+	transform: scale(0.97);
+}
+
+.billing-seats__primary[data-pressed] {
+	background-color: var(--senly-color-primary-hover);
+}
+
+.billing-seats__foot {
+	display: grid;
+	flex-shrink: 0;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 3rem;
+	padding: 0.75rem 0 0 0.25rem;
+}
+
+.billing-seats__line {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0 0.5rem;
+	font-family: var(--senly-font-mono);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1rem;
+	white-space: nowrap;
+	transition: opacity 200ms var(--bs-ease);
+}
+
+.billing-seats__hint {
+	justify-self: end;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: 1rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	opacity: 0;
+	transition: opacity 200ms var(--bs-ease);
+}
+
+.billing-seats__foot[data-hint] .billing-seats__hint {
+	opacity: 1;
+}
+
+.billing-seats__stepper {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	height: 2rem;
+	padding: 0 0.125rem;
+	border-radius: 999px;
+	background-color: var(--bs-panel);
+	box-shadow: 0 1px 2px rgb(19 19 22 / 6%);
+}
+
+.billing-seats__stepper > button {
+	display: grid;
+	place-items: center;
+	width: 1.75rem;
+	height: 1.75rem;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--senly-color-foreground);
+	cursor: pointer;
+	transition:
+		transform 160ms var(--bs-ease),
+		background-color 150ms var(--bs-ease),
+		opacity 150ms var(--bs-ease);
+}
+
+.billing-seats__stepper > button:is(:disabled, [aria-disabled="true"]) {
+	opacity: 0.35;
+}
+
+.billing-seats__stepper > button:disabled {
+	cursor: default;
+}
+
+.billing-seats__stepper > button:not(:disabled):active {
+	transform: scale(0.97);
+}
+
+.billing-seats__count {
+	display: inline-grid;
+	place-items: center;
+	min-width: 1.5rem;
+	font-family: var(--senly-font-mono);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1rem;
+}
+
+.billing-seats
+	:where(
+		.billing-seats__primary,
+		.billing-seats__stepper > button
+	):focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-seats__stepper > button:not(:disabled):hover {
+		background-color: var(--senly-color-raised);
+	}
+
+	.billing-seats__primary:hover {
+		background-color: var(--senly-color-primary-hover);
+	}
+}
+
+.billing-seats__swap {
+	display: inline-grid;
+	grid-template-columns: minmax(0, max-content);
+	max-width: 100%;
+	vertical-align: top;
+}
+
+.billing-seats__swap > span {
+	grid-area: 1 / 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.billing-seats__swap > [data-leaving] {
+	animation: billing-seats-swap-out 200ms linear both;
+}
+
+.billing-seats__swap > [data-leaving] + span {
+	animation: billing-seats-swap-in 260ms var(--bs-ease) 60ms both;
+}
+
+@keyframes billing-seats-swap-in {
+	from {
+		opacity: 0;
+		filter: blur(3px);
+	}
+}
+
+@keyframes billing-seats-swap-out {
+	to {
+		opacity: 0;
+		filter: blur(3px);
+	}
+}
+
+@container (max-width: 30rem) {
+	.billing-seats__tag,
+	.billing-seats__renews,
+	.billing-seats__per-month {
+		display: none;
+	}
+
+	.billing-seats__body {
+		gap: 0.625rem;
+		padding: 0.875rem 0.75rem 0.75rem;
+	}
+
+	.billing-seats__hero {
+		gap: 0.5rem;
+	}
+
+	.billing-seats__receipt {
+		gap: 0.125rem;
+		margin-top: 0;
+	}
+
+	.billing-seats__receipt > [data-total] {
+		padding-top: 0.375rem;
+	}
+
+	.billing-seats__layer {
+		grid-template-areas:
+			"title aside"
+			"line line"
+			"note note";
+	}
+
+	.billing-seats__foot {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	/* No room for both, so the hint takes the line's place while it shows. */
+	.billing-seats__line,
+	.billing-seats__hint {
+		grid-area: 1 / 1;
+	}
+
+	.billing-seats__hint {
+		justify-self: start;
+		padding-left: 0.5rem;
+	}
+
+	.billing-seats__foot[data-hint] .billing-seats__line {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.billing-seats__live[data-tone],
+	.billing-seats__status[data-tone] .billing-seats__live,
+	.billing-seats__invites .billing-seats__reveal[data-open],
+	.billing-seats__invites
+		.billing-seats__reveal[data-open]
+		.billing-seats__row {
+		animation: none;
+	}
+
+	.billing-seats__swap > [data-leaving] + span {
+		animation-name: billing-seats-fade-in;
+	}
+
+	.billing-seats__swap > [data-leaving] {
+		animation-name: billing-seats-fade-out;
+	}
+
+	@keyframes billing-seats-fade-in {
+		from {
+			opacity: 0;
+		}
+	}
+
+	@keyframes billing-seats-fade-out {
+		to {
+			opacity: 0;
+		}
+	}
+
+	.billing-seats__reveal,
+	.billing-seats__meter > span {
+		transition-property: opacity, background-color;
+	}
+
+	.billing-seats__reveal > div,
+	.billing-seats__reveal[data-open] > div,
+	.billing-seats__layer {
+		filter: none;
+	}
+
+	.billing-seats__primary[data-pressed] {
+		transform: none;
+	}
+}
