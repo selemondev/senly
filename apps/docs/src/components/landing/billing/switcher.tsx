@@ -92,7 +92,7 @@ export function Switcher({
 				<span
 					ref={thumbRef}
 					aria-hidden="true"
-					className="absolute top-1 bottom-1 left-0 overflow-hidden rounded-full bg-fd-background shadow-[0_0_0_1px_rgb(19_19_22/6%),0_1px_2px_-1px_rgb(19_19_22/6%),0_2px_4px_rgb(19_19_22/4%)] transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+					className="absolute top-1 bottom-1 left-0 overflow-hidden rounded-full bg-fd-background shadow-[0_0_0_1px_rgb(19_19_22/6%),0_1px_2px_-1px_rgb(19_19_22/6%),0_2px_4px_rgb(19_19_22/4%)] transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none dark:bg-fd-accent dark:shadow-[0_0_0_1px_rgb(255_255_255/8%),0_1px_2px_rgb(0_0_0/40%)]"
 				>
 					{showProgress ? (
 						<span className="absolute inset-x-4 bottom-0 h-0.5 overflow-hidden rounded-full">
