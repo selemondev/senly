@@ -544,17 +544,6 @@
 	gap: 0.25rem;
 }
 
-.senly-customer-portal__method-actions .senly-customer-portal__remove {
-	color: var(--senly-color-destructive, #d02334);
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.senly-customer-portal__method-actions .senly-customer-portal__remove:hover {
-		background-color: var(--senly-color-destructive-subtle, #feedec);
-		color: var(--senly-color-destructive-subtle-foreground, #c12633);
-	}
-}
-
 :where(.senly-customer-portal__add) {
 	display: flex;
 	align-items: center;

@@ -1,17 +1,8 @@
 "use client";
 
 import { cn } from "@senly/ui";
-import {
-	AlertDialog,
-	AlertDialogClose,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
 import { Badge } from "@senly/ui/badge";
-import { Button, buttonVariants } from "@senly/ui/button";
+import { Button } from "@senly/ui/button";
 import { Switch } from "@senly/ui/switch";
 import type { ComponentPropsWithoutRef, KeyboardEvent, ReactNode } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -30,7 +21,9 @@ import {
 	PlusIcon,
 	UsageIcon,
 } from "./customer-portal-icons";
+import { HoldToConfirm } from "./hold-to-confirm";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
+import { ScrollFadeList } from "./scroll-fade-list";
 import {
 	UsageChart,
 	type UsageChartDatum,
@@ -145,10 +138,10 @@ type CustomerPortalLabels = {
 	subtotal: string;
 	totalDueToday: string;
 	payWith: string;
-	cancelTitle: string;
-	cancelDescription: string;
-	cancelConfirm: string;
-	cancelDismiss: string;
+	holdToCancel: string;
+	cancelPending: string;
+	holdHint: string;
+	undo: string;
 	upcomingInvoice: string;
 	nextCharge: string;
 	usageThisPeriod: string;
@@ -159,10 +152,8 @@ type CustomerPortalLabels = {
 	notIncluded: string;
 	makeDefault: string;
 	removeMethod: string;
-	removeTitle: string;
-	removeDescription: string;
-	removeConfirm: string;
-	removeDismiss: string;
+	holdToRemove: string;
+	removePending: string;
 	billingDetails: string;
 	editBillingDetails: string;
 	billingName: string;
@@ -222,11 +213,10 @@ const defaultLabels: CustomerPortalLabels = {
 	subtotal: "Subtotal",
 	totalDueToday: "Total due today",
 	payWith: "Pay with",
-	cancelTitle: "Cancel your plan?",
-	cancelDescription:
-		"You keep access until the end of the current billing period. You can resume any time before then.",
-	cancelConfirm: "Cancel plan",
-	cancelDismiss: "Keep plan",
+	holdToCancel: "Hold to cancel",
+	cancelPending: "Plan will be cancelled. Press Undo to keep it.",
+	holdHint: "Press and hold to confirm",
+	undo: "Undo",
 	upcomingInvoice: "Upcoming invoice",
 	nextCharge: "Next charge on",
 	usageThisPeriod: "Usage this period",
@@ -237,11 +227,8 @@ const defaultLabels: CustomerPortalLabels = {
 	notIncluded: "Not included",
 	makeDefault: "Make default",
 	removeMethod: "Remove",
-	removeTitle: "Remove this payment method?",
-	removeDescription:
-		"It will no longer be charged. You can add it again at any time.",
-	removeConfirm: "Remove",
-	removeDismiss: "Keep",
+	holdToRemove: "Hold to remove",
+	removePending: "Payment method will be removed. Press Undo to keep it.",
 	billingDetails: "Billing details",
 	editBillingDetails: "Edit",
 	billingName: "Name",
@@ -411,90 +398,95 @@ function InvoiceTable({
 		return <p className="senly-customer-portal__empty">{labels.noInvoices}</p>;
 	}
 	return (
-		<table
-			className="senly-customer-portal__invoices"
-			data-full={full ? "" : undefined}
+		<ScrollFadeList
+			className="senly-customer-portal__invoice-scroll"
+			maxHeight={full ? "24rem" : undefined}
 		>
-			<colgroup>
-				<col />
-				<col className="senly-customer-portal__col-date" />
-				{full ? <col className="senly-customer-portal__col-due" /> : null}
-				<col className="senly-customer-portal__col-amount" />
-				<col className="senly-customer-portal__col-status" />
-				<col className="senly-customer-portal__col-action" />
-			</colgroup>
-			<thead
-				className={
-					full
-						? "senly-customer-portal__invoice-head"
-						: "senly-customer-portal__sr-only"
-				}
+			<table
+				className="senly-customer-portal__invoices"
+				data-full={full ? "" : undefined}
 			>
-				<tr>
-					<th scope="col">{labels.invoiceNumber}</th>
-					<th scope="col" className="senly-customer-portal__invoice-date">
-						{labels.invoiceDate}
-					</th>
-					{full ? (
+				<colgroup>
+					<col />
+					<col className="senly-customer-portal__col-date" />
+					{full ? <col className="senly-customer-portal__col-due" /> : null}
+					<col className="senly-customer-portal__col-amount" />
+					<col className="senly-customer-portal__col-status" />
+					<col className="senly-customer-portal__col-action" />
+				</colgroup>
+				<thead
+					className={
+						full
+							? "senly-customer-portal__invoice-head"
+							: "senly-customer-portal__sr-only"
+					}
+				>
+					<tr>
+						<th scope="col">{labels.invoiceNumber}</th>
 						<th scope="col" className="senly-customer-portal__invoice-date">
-							{labels.invoiceDue}
+							{labels.invoiceDate}
 						</th>
-					) : null}
-					<th scope="col" className="senly-customer-portal__invoice-amount">
-						{labels.invoiceAmount}
-					</th>
-					<th scope="col">{labels.invoiceStatusLabel}</th>
-					<th scope="col">
-						<span className="senly-customer-portal__sr-only">Actions</span>
-					</th>
-				</tr>
-			</thead>
-			<tbody>
-				{invoices.map((invoice) => (
-					<tr key={invoice.id} className="senly-customer-portal__invoice">
-						<td className="senly-customer-portal__invoice-number">
-							{invoice.number}
-						</td>
-						<td className="senly-customer-portal__invoice-date">
-							{invoice.date}
-						</td>
 						{full ? (
-							<td className="senly-customer-portal__invoice-date">
-								{invoice.dueDate}
-							</td>
+							<th scope="col" className="senly-customer-portal__invoice-date">
+								{labels.invoiceDue}
+							</th>
 						) : null}
-						<td className="senly-customer-portal__invoice-amount">
-							{invoice.amount}
-						</td>
-						<td className="senly-customer-portal__invoice-status">
-							<StatusPill tone={invoiceStatus[invoice.status].tone}>
-								{invoiceStatus[invoice.status].label}
-							</StatusPill>
-						</td>
-						<td className="senly-customer-portal__invoice-action">
-							{invoice.status === "overdue" && onPayInvoice ? (
-								<Button
-									size="xs"
-									aria-label={`${labels.payNow}, invoice ${invoice.number}`}
-									onClick={() => onPayInvoice(invoice.id)}
-								>
-									{labels.payNow}
-								</Button>
-							) : (
-								<Button
-									size="xs"
-									variant="ghost"
-									aria-label={`${labels.viewInvoice} invoice ${invoice.number}`}
-									onClick={() => onViewInvoice?.(invoice.id)}
-								>
-									{labels.viewInvoice}
-								</Button>
-							)}
-						</td>
+						<th scope="col" className="senly-customer-portal__invoice-amount">
+							{labels.invoiceAmount}
+						</th>
+						<th scope="col">{labels.invoiceStatusLabel}</th>
+						<th scope="col">
+							<span className="senly-customer-portal__sr-only">Actions</span>
+						</th>
 					</tr>
-				))}
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					{invoices.map((invoice) => (
+						<tr key={invoice.id} className="senly-customer-portal__invoice">
+							<td className="senly-customer-portal__invoice-number">
+								{invoice.number}
+							</td>
+							<td className="senly-customer-portal__invoice-date">
+								{invoice.date}
+							</td>
+							{full ? (
+								<td className="senly-customer-portal__invoice-date">
+									{invoice.dueDate}
+								</td>
+							) : null}
+							<td className="senly-customer-portal__invoice-amount">
+								{invoice.amount}
+							</td>
+							<td className="senly-customer-portal__invoice-status">
+								<StatusPill tone={invoiceStatus[invoice.status].tone}>
+									{invoiceStatus[invoice.status].label}
+								</StatusPill>
+							</td>
+							<td className="senly-customer-portal__invoice-action">
+								{invoice.status === "overdue" && onPayInvoice ? (
+									<Button
+										size="xs"
+										aria-label={`${labels.payNow}, invoice ${invoice.number}`}
+										onClick={() => onPayInvoice(invoice.id)}
+									>
+										{labels.payNow}
+									</Button>
+								) : (
+									<Button
+										size="xs"
+										variant="ghost"
+										aria-label={`${labels.viewInvoice} invoice ${invoice.number}`}
+										onClick={() => onViewInvoice?.(invoice.id)}
+									>
+										{labels.viewInvoice}
+									</Button>
+								)}
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</ScrollFadeList>
 	);
 }
 
@@ -509,7 +501,7 @@ function MethodRow({
 	labels: CustomerPortalLabels;
 	onUpdate?: (id?: string) => void;
 	onMakeDefault?: (id?: string) => void;
-	onRemove?: (method: CustomerPortalPaymentMethod) => void;
+	onRemove?: (id?: string) => void;
 }) {
 	const manage = !method.isDefault && (onMakeDefault || onRemove);
 	return (
@@ -541,14 +533,15 @@ function MethodRow({
 							</Button>
 						) : null}
 						{onRemove ? (
-							<Button
-								size="sm"
-								variant="ghost"
-								className="senly-customer-portal__remove"
-								onClick={() => onRemove(method)}
-							>
-								{labels.removeMethod}
-							</Button>
+							<HoldToConfirm
+								tone="destructive"
+								label={labels.removeMethod}
+								holdLabel={labels.holdToRemove}
+								hint={labels.holdHint}
+								undoLabel={labels.undo}
+								pendingAnnouncement={labels.removePending}
+								onConfirm={() => onRemove(method.id)}
+							/>
 						) : null}
 					</>
 				) : (
@@ -741,9 +734,6 @@ function CustomerPortal({
 	const [interval, setInterval] = useState<PricingInterval>(
 		subscription?.interval === "year" ? "yearly" : "monthly",
 	);
-	const [confirmOpen, setConfirmOpen] = useState(false);
-	const [removeTarget, setRemoveTarget] =
-		useState<CustomerPortalPaymentMethod | null>(null);
 	const [invoiceFilter, setInvoiceFilter] = useState<InvoiceFilter>("all");
 
 	const navRef = useRef<HTMLUListElement>(null);
@@ -880,13 +870,15 @@ function CustomerPortal({
 								{labels.changePlan}
 							</Button>
 							{canCancel ? (
-								<Button
-									size="sm"
-									variant="ghost"
-									onClick={() => setConfirmOpen(true)}
-								>
-									{labels.cancelPlan}
-								</Button>
+								<HoldToConfirm
+									tone="destructive"
+									label={labels.cancelPlan}
+									holdLabel={labels.holdToCancel}
+									hint={labels.holdHint}
+									undoLabel={labels.undo}
+									pendingAnnouncement={labels.cancelPending}
+									onConfirm={() => onCancelSubscription?.()}
+								/>
 							) : null}
 						</div>
 					</div>
@@ -1123,7 +1115,7 @@ function CustomerPortal({
 								labels={labels}
 								onUpdate={onUpdatePaymentMethod}
 								onMakeDefault={onMakeDefaultPaymentMethod}
-								onRemove={onRemovePaymentMethod ? setRemoveTarget : undefined}
+								onRemove={onRemovePaymentMethod}
 							/>
 						))}
 					</ul>
@@ -1457,65 +1449,6 @@ function CustomerPortal({
 					</div>
 				) : null}
 			</div>
-
-			<AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{labels.cancelTitle}</AlertDialogTitle>
-						<AlertDialogDescription>
-							{labels.cancelDescription}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogClose
-							className={buttonVariants({ variant: "outline" })}
-						>
-							{labels.cancelDismiss}
-						</AlertDialogClose>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								setConfirmOpen(false);
-								onCancelSubscription?.();
-							}}
-						>
-							{labels.cancelConfirm}
-						</Button>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
-
-			<AlertDialog
-				open={removeTarget !== null}
-				onOpenChange={(open) => {
-					if (!open) setRemoveTarget(null);
-				}}
-			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{labels.removeTitle}</AlertDialogTitle>
-						<AlertDialogDescription>
-							{labels.removeDescription}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogClose
-							className={buttonVariants({ variant: "outline" })}
-						>
-							{labels.removeDismiss}
-						</AlertDialogClose>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								onRemovePaymentMethod?.(removeTarget?.id);
-								setRemoveTarget(null);
-							}}
-						>
-							{labels.removeConfirm}
-						</Button>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
 		</div>
 	);
 }
