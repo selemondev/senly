@@ -1,19 +1,22 @@
 /* Labels, prices, buttons and rows stay on one line; free text truncates instead of wrapping. */
 :where(
+	.senly-checkout__merchant-name,
 	.senly-checkout__title,
-	.senly-checkout__description,
-	.senly-checkout__price,
+	.senly-checkout__price-value,
 	.senly-checkout__price-note,
+	.senly-checkout__item-name,
 	.senly-checkout__item-meta,
+	.senly-checkout__item-amount,
 	.senly-checkout__row > dt,
 	.senly-checkout__row > dd,
-	.senly-checkout__item-amount,
 	.senly-checkout__discount-toggle,
+	.senly-checkout__chip-code,
+	.senly-checkout__discount-amount,
 	.senly-checkout__apply,
 	.senly-checkout__label,
 	.senly-checkout__check > span,
-	.senly-checkout__pay,
-	.senly-checkout__status,
+	.senly-checkout__pay-label,
+	.senly-checkout__continue,
 	.senly-checkout__success-title,
 	.senly-checkout__detail > dt,
 	.senly-checkout__detail > dd,
@@ -25,26 +28,44 @@
 	white-space: nowrap;
 }
 
-:where(.senly-checkout__chip) {
-	white-space: nowrap;
-}
-
+/* A grey shell holds white panels: the same materials as the landing page's billing scenes. */
 :where(.senly-checkout) {
-	--senly-checkout-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-	--senly-checkout-gap: 1.25rem;
+	--senly-checkout-ease-out: var(
+		--senly-ease-out,
+		cubic-bezier(0.23, 1, 0.32, 1)
+	);
+	--senly-checkout-shell: var(--senly-color-muted, #f0f0f2);
+	--senly-checkout-panel: var(--senly-color-card, #ffffff);
+	--senly-checkout-field: var(--senly-color-background, #f7f7f8);
+	--senly-checkout-pill: var(--senly-color-muted, #f0f0f2);
+	--senly-checkout-pill-hover: var(--senly-color-raised, #e6e6ea);
+	--senly-checkout-dash: var(--senly-color-input, rgb(19 19 22 / 12%));
+	--senly-checkout-shell-shadow:
+		0 0 0 1px rgb(19 19 22 / 6%), 0 1px 2px rgb(19 19 22 / 4%),
+		0 12px 32px -12px rgb(19 19 22 / 14%);
+	--senly-checkout-panel-shadow:
+		0 1px 2px rgb(19 19 22 / 4%), 0 2px 8px -2px rgb(19 19 22 / 4%);
+	--senly-checkout-control-shadow:
+		0 0 0 1px rgb(19 19 22 / 8%), 0 1px 2px -1px rgb(19 19 22 / 8%),
+		0 2px 4px rgb(19 19 22 / 4%);
+	--senly-checkout-pay-shadow:
+		inset 0 0 0 1px rgb(19 19 22 / 10%), 0 2px 5px rgb(19 19 22 / 10%),
+		0 1px 1px rgb(19 19 22 / 7%);
+	--senly-checkout-pay-shadow-hover:
+		inset 0 0 0 1px rgb(19 19 22 / 10%), 0 6px 15px -3px rgb(19 19 22 / 18%),
+		0 2px 2px rgb(19 19 22 / 8%);
 
 	box-sizing: border-box;
-	container-type: inline-size;
+	container: senly-checkout / inline-size;
+	display: flex;
+	flex-direction: column;
 	width: 100%;
-	max-width: 45rem;
-	overflow: hidden;
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background-color: var(--senly-color-card, #ffffff);
-	box-shadow:
-		var(--senly-shadow-card, 0 0 0 1px rgb(19 19 22 / 6%)),
-		0 1px 2px -1px rgb(19 19 22 / 6%),
-		0 2px 4px rgb(19 19 22 / 4%);
-	color: var(--senly-color-card-foreground, #131316);
+	max-width: 50rem;
+	padding: 0.375rem;
+	border-radius: 1.125rem;
+	background-color: var(--senly-checkout-shell);
+	box-shadow: var(--senly-checkout-shell-shadow);
+	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-base, 0.8125rem);
@@ -54,70 +75,68 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
+/* Dark: the shell is the card, panels lift to the popover tone and take a faint white edge. */
+:where(.dark, [data-senly-theme="dark"]) :where(.senly-checkout) {
+	--senly-checkout-shell: var(--senly-color-background, #131316);
+	--senly-checkout-panel: var(--senly-color-popover, #212126);
+	--senly-checkout-field: var(--senly-color-card, #1b1b1f);
+	--senly-checkout-pill: var(--senly-color-raised, #2b2b34);
+	--senly-checkout-pill-hover: var(--senly-color-secondary-hover, #34343e);
+	--senly-checkout-shell-shadow:
+		0 0 0 1px rgb(255 255 255 / 8%), 0 12px 32px -12px rgb(0 0 0 / 60%);
+	--senly-checkout-panel-shadow:
+		0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-checkout-control-shadow:
+		0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-checkout-pay-shadow:
+		inset 0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
+	--senly-checkout-pay-shadow-hover:
+		inset 0 0 0 1px rgb(255 255 255 / 14%), 0 6px 15px -3px rgb(0 0 0 / 50%);
+}
+
 :where(.senly-checkout *, .senly-checkout *::before, .senly-checkout *::after) {
 	box-sizing: border-box;
 }
 
 :where(
 	.senly-checkout p,
+	.senly-checkout h2,
 	.senly-checkout dl,
 	.senly-checkout dd,
-	.senly-checkout ul,
-	.senly-checkout fieldset
+	.senly-checkout ul
 ) {
 	margin: 0;
 }
 
-:where(.senly-checkout__layout) {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-}
-
-/* Order summary */
-
-:where(.senly-checkout__summary) {
-	display: flex;
-	flex-direction: column;
-	gap: 1.25rem;
-	padding: 1.25rem;
-	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-muted, #f0f0f2) 60%,
-		var(--senly-color-card, #ffffff)
-	);
-}
-
-:where(.senly-checkout__pane) {
-	display: flex;
-	container-type: inline-size;
-	flex-direction: column;
-	gap: 1.25rem;
-	min-width: 0;
-	padding: 1.25rem 1.25rem 1rem;
-}
-
-@container (min-width: 600px) {
-	:where(.senly-checkout__layout) {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
-	:where(.senly-checkout__summary) {
-		padding: 1.5rem;
-		border-right: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-		border-bottom: 0;
-	}
-
-	:where(.senly-checkout__pane) {
-		padding: 1.5rem 1.5rem 1rem;
-	}
-}
+/* Shell header and footer */
 
 :where(.senly-checkout__merchant) {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
 	min-width: 0;
+	min-height: 2.75rem;
+	padding: 0.375rem 0.625rem 0.5rem;
+}
+
+:where(.senly-checkout__back) {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 1.75rem;
+	height: 1.75rem;
+	margin-left: -0.375rem;
+	padding: 0;
+	border: 0;
+	border-radius: 9999px;
+	background: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	cursor: pointer;
+	transition:
+		color 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out),
+		transform 160ms var(--senly-checkout-ease-out);
 }
 
 :where(.senly-checkout__logo) {
@@ -127,12 +146,7 @@
 	justify-content: center;
 	width: 1.25rem;
 	height: 1.25rem;
-	overflow: hidden;
-	border-radius: var(--senly-radius-small, 0.25rem);
-	background-color: var(--senly-color-foreground, #131316);
-	color: var(--senly-color-card, #ffffff);
-	font-size: 0.6875rem;
-	font-weight: 600;
+	color: var(--senly-color-foreground, #131316);
 }
 
 :where(.senly-checkout__logo > svg, .senly-checkout__logo > img) {
@@ -143,27 +157,146 @@
 }
 
 :where(.senly-checkout__merchant-name) {
-	overflow: hidden;
 	color: var(--senly-color-foreground, #131316);
+	font-size: 0.875rem;
 	font-weight: 600;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	line-height: 1.25rem;
+	letter-spacing: -0.01em;
+}
+
+:where(.senly-checkout__footer) {
+	padding: 0.875rem 0.625rem 0.5rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	text-align: center;
+}
+
+:where(.senly-checkout__footer strong) {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+}
+
+/* Panels */
+
+:where(.senly-checkout__layout) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.375rem;
+}
+
+:where(.senly-checkout__summary, .senly-checkout__pane) {
+	min-width: 0;
+	padding: 1.5rem 1rem;
+	border-radius: var(--senly-radius-surface, 0.75rem);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: var(--senly-checkout-panel-shadow);
+}
+
+:where(.senly-checkout__summary) {
+	display: flex;
+	flex-direction: column;
+	gap: 2rem;
+}
+
+:where(.senly-checkout__pane) {
+	display: grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+@container senly-checkout (min-width: 600px) {
+	:where(.senly-checkout__layout) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	:where(.senly-checkout__summary, .senly-checkout__pane) {
+		padding: 3rem 2.25rem;
+	}
+}
+
+/* Order summary */
+
+:where(.senly-checkout__headline) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+/* The eyebrow over the price, "Subscribe to Acme Pro" in subscription mode, as on Stripe Checkout. */
+:where(.senly-checkout__title) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: 0.875rem;
+	font-weight: 500;
+	line-height: 1.25rem;
+	text-wrap: balance;
+}
+
+:where(.senly-checkout__price) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 0.375rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__price-value) {
+	color: var(--senly-color-foreground, #131316);
+	font-size: 1.5rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+	line-height: 2rem;
+}
+
+:where(.senly-checkout__price-note) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-checkout__description) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1.125rem;
+	text-wrap: pretty;
+}
+
+:where(.senly-checkout__items) {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	list-style: none;
+}
+
+:where(.senly-checkout__item) {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.875rem;
+}
+
+:where(.senly-checkout__item + .senly-checkout__item) {
+	margin-top: 1.125rem;
 }
 
 :where(.senly-checkout__thumb) {
+	position: relative;
 	display: inline-flex;
 	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	width: 2rem;
-	height: 2rem;
+	width: 2.5rem;
+	height: 2.5rem;
 	overflow: hidden;
 	border-radius: var(--senly-radius-large, 0.5rem);
-	background-color: var(--senly-color-card, #ffffff);
-	box-shadow:
-		0 0 0 1px var(--senly-color-border, rgb(19 19 22 / 8%)),
-		0 1px 2px -1px rgb(19 19 22 / 6%);
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+/* The hairline sits over the image so artwork with a light edge still reads as a tile. */
+:where(.senly-checkout__thumb)::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 1px var(--senly-color-border, rgb(19 19 22 / 8%));
+	pointer-events: none;
 }
 
 :where(.senly-checkout__thumb > svg, .senly-checkout__thumb > img) {
@@ -173,83 +306,17 @@
 	object-fit: cover;
 }
 
-:where(.senly-checkout__thumb > .senly-checkout__glyph) {
-	width: 1rem;
-	height: 1rem;
-}
-
-:where(.senly-checkout__headline) {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-}
-
-:where(.senly-checkout__title) {
-	margin: 0 0 0.25rem;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-base, 0.8125rem);
-	font-weight: 500;
-	line-height: var(--senly-leading-base, 1.125rem);
-	text-wrap: balance;
-}
-
-:where(.senly-checkout__description) {
-	margin-top: 0.5rem;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	line-height: var(--senly-leading-sm, 1rem);
-	text-wrap: pretty;
-}
-
-:where(.senly-checkout__price) {
-	color: var(--senly-color-foreground, #131316);
-	font-size: 1.25rem;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	letter-spacing: -0.02em;
-	line-height: 1.75rem;
-}
-
-:where(.senly-checkout__price-note) {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-variant-numeric: tabular-nums;
-	line-height: var(--senly-leading-sm, 1rem);
-}
-
-:where(.senly-checkout__price-note strong) {
-	color: var(--senly-color-foreground, #131316);
-	font-weight: 600;
-}
-
-:where(.senly-checkout__items) {
-	display: flex;
-	flex-direction: column;
-	gap: 0.75rem;
-	padding: 0;
-	list-style: none;
-}
-
-:where(.senly-checkout__item) {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
-}
-
 :where(.senly-checkout__item-body) {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	gap: 0;
+	gap: 0.125rem;
 	min-width: 0;
 }
 
 :where(.senly-checkout__item-name) {
-	overflow: hidden;
 	color: var(--senly-color-foreground, #131316);
 	font-weight: 500;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 :where(.senly-checkout__item-meta) {
@@ -268,162 +335,266 @@
 
 /* Totals */
 
+:where(.senly-checkout__totals) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+	padding-top: 1.125rem;
+	border-top: 1px dashed var(--senly-checkout-dash);
+}
+
+/* With thumbnails, totals line up with the item names, as Stripe indents them. */
+:where(.senly-checkout__summary[data-thumbs] .senly-checkout__totals) {
+	margin-left: 3.375rem;
+}
+
 :where(.senly-checkout__rows) {
 	display: flex;
 	flex-direction: column;
-	padding-top: 1rem;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+	gap: 0.625rem;
 }
 
 :where(.senly-checkout__row) {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	grid-template-rows: 1fr;
+	display: flex;
 	align-items: baseline;
-	column-gap: 1rem;
+	justify-content: space-between;
+	gap: 1rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-:where(.senly-checkout__row + .senly-checkout__row) {
-	margin-top: 0.5rem;
-}
-
 :where(.senly-checkout__row > dd) {
+	flex-shrink: 0;
 	color: var(--senly-color-foreground, #131316);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
 }
 
 :where(.senly-checkout__row[data-emphasis]) {
-	margin-top: 0.75rem;
-	padding-top: 0.75rem;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	color: var(--senly-color-foreground, #131316);
-	font-weight: 600;
-}
-
-:where(.senly-checkout__row--discount) {
-	grid-template-rows: 0fr;
-	margin-top: 0;
-	opacity: 0;
-	transition:
-		grid-template-rows 220ms var(--senly-checkout-ease-out),
-		margin-top 220ms var(--senly-checkout-ease-out),
-		opacity 160ms var(--senly-checkout-ease-out);
-}
-
-:where(
-	.senly-checkout__row--discount > dt,
-	.senly-checkout__row--discount > dd
-) {
-	display: flex;
-	align-items: center;
-	gap: 0.375rem;
-	min-height: 0;
-	overflow: hidden;
-}
-
-:where(.senly-checkout__row--discount > dd) {
-	justify-content: flex-end;
-	color: var(--senly-color-success-subtle-foreground, #21763c);
-}
-
-:where(.senly-checkout__row--discount[data-open]) {
-	grid-template-rows: 1fr;
 	margin-top: 0.5rem;
-	opacity: 1;
-	transition:
-		grid-template-rows 220ms var(--senly-checkout-ease-out),
-		margin-top 220ms var(--senly-checkout-ease-out),
-		opacity 220ms var(--senly-checkout-ease-out);
+	padding-top: 1.125rem;
+	border-top: 1px dashed var(--senly-checkout-dash);
+	color: var(--senly-color-foreground, #131316);
+	font-size: 0.875rem;
+	font-weight: 500;
 }
 
-:where(.senly-checkout__rows > .senly-checkout__row--discount:first-child) {
-	margin-top: 0;
-}
-
-@starting-style {
-	:where(.senly-checkout__row--discount[data-open]) {
-		grid-template-rows: 0fr;
-		margin-top: 0;
-		opacity: 0;
-	}
-}
-
-:where(.senly-checkout__row-code) {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 0.6875rem;
-}
-
-/* Discount control */
+/* Discount: the add pill, the code input and the applied chip are rows that open and close on one curve. */
 
 :where(.senly-checkout__discount) {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	margin-block: -0.5rem;
+}
+
+:where(.senly-checkout__collapse) {
+	display: grid;
+	grid-template-rows: 0fr;
+	min-width: 0;
+	transition: grid-template-rows 400ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__collapse[data-open]) {
+	grid-template-rows: 1fr;
+}
+
+/* The 4px bleed keeps focus rings unclipped; the negative margin cancels it when the row is closed. */
+:where(.senly-checkout__collapse-inner) {
+	min-height: 0;
+	margin: -4px;
+	padding: 4px;
+	overflow: hidden;
+	filter: blur(3px);
+	opacity: 0;
+	transform: translateY(-4px) scale(0.98);
+	transition:
+		opacity 150ms var(--senly-checkout-ease-out),
+		filter 150ms var(--senly-checkout-ease-out),
+		transform 200ms var(--senly-checkout-ease-out);
+}
+
+/* Content follows the height: it fades in once the row has started to open. */
+:where(.senly-checkout__collapse[data-open] > .senly-checkout__collapse-inner) {
+	filter: blur(0);
+	opacity: 1;
+	transform: none;
+	transition:
+		opacity 280ms var(--senly-checkout-ease-out) 80ms,
+		filter 280ms var(--senly-checkout-ease-out) 80ms,
+		transform 340ms var(--senly-checkout-ease-out) 80ms;
+}
+
+/* Add, input and applied rows share one 32px height (the input's), so swapping them never moves the totals. */
+:where(.senly-checkout__discount-row) {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-width: 0;
+	min-height: 2rem;
+}
+
+/* The label sits beside the chip, so applying a code never changes the row's height. */
+:where(.senly-checkout__discount-code) {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__discount-label) {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* While paying and on the receipt the summary is a record: discount controls fade out in place, with no height change. */
+:where(
+	.senly-checkout__discount[data-locked]
+		> .senly-checkout__collapse:not(:last-child)
+		> .senly-checkout__collapse-inner,
+	.senly-checkout__discount[data-locked] .senly-checkout__chip-remove
+) {
+	filter: blur(2px);
+	opacity: 0;
+	transition:
+		opacity 220ms var(--senly-checkout-ease-out),
+		filter 220ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__pill) {
+	display: inline-flex;
+	flex-shrink: 1;
+	align-items: center;
+	gap: 0.375rem;
+	height: 1.5rem;
+	padding: 0 0.625rem;
+	border: 0;
+	border-radius: 9999px;
+	background-color: var(--senly-checkout-pill);
+	color: var(--senly-color-foreground, #131316);
+	font: inherit;
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1rem;
 }
 
 :where(.senly-checkout__discount-toggle) {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.3125rem;
-	height: 1.75rem;
-	margin-left: -0.5rem;
-	padding: 0 0.5rem;
-	border: 0;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: none;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font: inherit;
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
 	cursor: pointer;
 	transition:
-		color 160ms var(--senly-checkout-ease-out),
-		background-color 160ms var(--senly-checkout-ease-out),
+		color 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out),
 		transform 160ms var(--senly-checkout-ease-out);
 }
 
-:where(.senly-checkout__discount-toggle[aria-expanded="true"]) {
-	color: var(--senly-color-foreground, #131316);
+:where(.senly-checkout__discount-toggle > svg) {
+	flex-shrink: 0;
 }
 
-:where(.senly-checkout__reveal) {
-	display: grid;
-	grid-template-rows: 0fr;
-	width: 100%;
-	transition: grid-template-rows 180ms var(--senly-checkout-ease-out);
+:where(.senly-checkout__chip) {
+	max-width: 100%;
+	padding-right: 0.1875rem;
+	white-space: nowrap;
 }
 
-:where(.senly-checkout__reveal[data-open]) {
-	grid-template-rows: 1fr;
-	transition-duration: 220ms;
+:where(.senly-checkout__chip > svg) {
+	flex-shrink: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-:where(.senly-checkout__reveal-inner) {
-	display: flex;
-	flex-direction: column;
-	gap: 0.375rem;
-	min-height: 0;
+:where(.senly-checkout__chip-code) {
 	overflow: hidden;
-	padding-inline: 2px;
-	filter: blur(2px);
-	opacity: 0;
-	transform: translateY(-4px);
-	transition:
-		opacity 140ms var(--senly-checkout-ease-out),
-		transform 180ms var(--senly-checkout-ease-out),
-		filter 180ms var(--senly-checkout-ease-out);
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	text-overflow: ellipsis;
 }
 
-:where(.senly-checkout__reveal[data-open] > .senly-checkout__reveal-inner) {
-	padding-block: 0.375rem 2px;
-	filter: blur(0);
+:where(.senly-checkout__chip-remove) {
+	position: relative;
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 1.125rem;
+	height: 1.125rem;
+	padding: 0;
+	border: 0;
+	border-radius: 9999px;
+	background: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	cursor: pointer;
+	transition:
+		color 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out),
+		transform 160ms var(--senly-checkout-ease-out),
+		opacity 220ms var(--senly-checkout-ease-out),
+		filter 220ms var(--senly-checkout-ease-out);
+}
+
+/* Extends the 18px button to a 24px hit area. */
+:where(.senly-checkout__chip-remove)::before {
+	content: "";
+	position: absolute;
+	inset: -0.1875rem;
+	border-radius: inherit;
+}
+
+:where(.senly-checkout__discount-amount) {
+	flex-shrink: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.5rem;
+}
+
+:where(.senly-checkout__discount-field) {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+}
+
+/* A drawn caret for a code the host fills in while the input is unfocused. */
+:where(.senly-checkout__ghost) {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	padding: 0 0.75rem;
+	overflow: hidden;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 0.75rem;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	white-space: pre;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__ghost[data-on]) {
 	opacity: 1;
-	transform: translateY(0);
-	transition-duration: 220ms;
+}
+
+:where(.senly-checkout__ghost-text) {
+	color: transparent;
+}
+
+:where(.senly-checkout__caret) {
+	flex-shrink: 0;
+	width: 1px;
+	height: 0.875rem;
+	margin-left: 1px;
+	background-color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-checkout__discount-error) {
+	padding-top: 0.375rem;
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	text-wrap: pretty;
 }
 
 :where(.senly-checkout__discount-form) {
@@ -436,21 +607,18 @@
 	flex-shrink: 0;
 	place-items: center;
 	min-width: 4rem;
-	height: 2.25rem;
+	height: 2rem;
 	padding: 0 0.75rem;
 	border: 0;
 	border-radius: var(--senly-radius-control, 0.375rem);
-	background-color: var(--senly-color-card, #ffffff);
-	box-shadow:
-		0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%)),
-		0 1px 2px rgb(19 19 22 / 4%);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: var(--senly-checkout-control-shadow);
 	color: var(--senly-color-foreground, #131316);
 	font: inherit;
 	font-weight: 500;
 	cursor: pointer;
 	transition:
-		box-shadow 160ms var(--senly-checkout-ease-out),
-		background-color 160ms var(--senly-checkout-ease-out),
+		box-shadow 150ms var(--senly-checkout-ease-out),
 		transform 160ms var(--senly-checkout-ease-out);
 }
 
@@ -459,55 +627,19 @@
 	cursor: default;
 }
 
+/* A short press when applying starts, from a click, Enter or the host. */
 :where(.senly-checkout__apply[data-busy]) {
 	cursor: progress;
+	animation: senly-checkout-press 260ms var(--senly-checkout-ease-out);
 }
 
-:where(.senly-checkout__chip) {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.3125rem;
-	height: 1.5rem;
-	padding: 0 0.125rem 0 0.5rem;
-	border-radius: 9999px;
-	background-color: var(--senly-color-success-subtle, #e6fae9);
-	color: var(--senly-color-success-subtle-foreground, #21763c);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
-	animation: senly-checkout-enter 220ms var(--senly-checkout-ease-out) both;
-}
-
-:where(.senly-checkout__chip-code) {
-	font-family: var(--senly-font-mono, ui-monospace, monospace);
-	font-size: 0.75rem;
-	letter-spacing: 0.02em;
-}
-
-:where(.senly-checkout__chip-remove) {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 1.25rem;
-	height: 1.25rem;
-	padding: 0;
-	border: 0;
-	border-radius: 9999px;
-	background: none;
-	color: inherit;
-	cursor: pointer;
-	transition:
-		background-color 160ms var(--senly-checkout-ease-out),
-		transform 160ms var(--senly-checkout-ease-out);
-}
-
-/* Label/spinner crossfade shared by Pay and Apply */
+/* Label/spinner crossfade on Apply */
 
 :where(.senly-checkout__swap) {
 	display: inline-flex;
 	grid-area: 1 / 1;
 	align-items: center;
 	justify-content: center;
-	gap: 0.375rem;
 	transition:
 		opacity 180ms var(--senly-checkout-ease-out),
 		transform 180ms var(--senly-checkout-ease-out),
@@ -527,19 +659,83 @@
 	transform: scale(1);
 }
 
+:where(.senly-checkout__spinner) {
+	display: inline-block;
+	width: 0.75rem;
+	height: 0.75rem;
+	border: 1.5px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 9999px;
+	animation: senly-checkout-spin 0.7s linear infinite;
+}
+
+/* Features */
+
+:where(.senly-checkout__features) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 1rem 0 0;
+	border-top: 1px dashed var(--senly-checkout-dash);
+	list-style: none;
+}
+
+:where(.senly-checkout__features > li) {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+	color: var(--senly-color-foreground, #131316);
+	text-wrap: pretty;
+}
+
+:where(.senly-checkout__features > li > svg) {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	margin-top: 0.125rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
 /* Form */
 
 :where(.senly-checkout__form) {
 	display: flex;
+	grid-area: 1 / 1;
 	flex-direction: column;
-	gap: 1.25rem;
+	gap: 2rem;
+	min-width: 0;
+	transition:
+		opacity 200ms var(--senly-checkout-ease-out),
+		transform 200ms var(--senly-checkout-ease-out),
+		filter 200ms var(--senly-checkout-ease-out);
 }
 
-:where(.senly-checkout__fields) {
+:where(.senly-checkout__form[data-hidden]) {
+	filter: blur(4px);
+	opacity: 0;
+	transform: scale(0.98);
+	pointer-events: none;
+}
+
+/* Fieldsets with a floated legend, so the legend lays out as an ordinary flex child. */
+:where(.senly-checkout__section) {
 	display: flex;
 	flex-direction: column;
-	gap: 0.75rem;
+	gap: 0.875rem;
 	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+:where(.senly-checkout__heading) {
+	float: left;
+	width: 100%;
+	padding: 0;
+	color: var(--senly-color-foreground, #131316);
+	font-size: 0.875rem;
+	font-weight: 500;
+	line-height: 1.25rem;
 }
 
 :where(.senly-checkout__notice) {
@@ -548,13 +744,13 @@
 	gap: 0.5rem;
 	padding: 0.625rem 0.75rem;
 	border-radius: var(--senly-radius-large, 0.5rem);
-	background-color: var(--senly-color-muted, #f0f0f2);
+	background-color: var(--senly-checkout-field);
 }
 
 :where(.senly-checkout__notice > svg) {
 	flex-shrink: 0;
 	margin-top: 0.0625rem;
-	color: var(--senly-color-foreground, #131316);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 :where(.senly-checkout__notice-body) {
@@ -590,7 +786,7 @@
 }
 
 :where(.senly-checkout__label) {
-	color: var(--senly-color-foreground, #131316);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 	line-height: var(--senly-leading-sm, 1rem);
@@ -603,18 +799,46 @@
 	padding: 0 0.75rem;
 	border: 0;
 	border-radius: var(--senly-radius-control, 0.375rem);
-	background-color: var(--senly-color-card, #ffffff);
-	box-shadow:
-		0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%)),
-		0 1px 2px rgb(19 19 22 / 4%);
+	outline: none;
+	background-color: var(--senly-checkout-field);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
 	color: var(--senly-color-foreground, #131316);
 	font: inherit;
 	font-size: var(--senly-text-base, 0.8125rem);
 	font-variant-numeric: tabular-nums;
-	transition: box-shadow 160ms var(--senly-checkout-ease-out);
+	transition:
+		box-shadow 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__input::placeholder) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 1;
+}
+
+/* Pointer focus: the field lifts to the panel tone and its ring darkens. */
+:where(.senly-checkout__input:focus) {
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-foreground, #131316) 32%, transparent);
+}
+
+/* The brand ring shows on focus unless the last input was a pointer (data-pointer is set by the component). */
+:where(.senly-checkout:not([data-pointer]) .senly-checkout__input:focus) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(.senly-checkout__input:disabled) {
+	cursor: default;
+}
+
+:where(.senly-checkout__input[aria-invalid="true"]) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-checkout__input--discount) {
+	height: 2rem;
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: 0.75rem;
 	letter-spacing: 0.02em;
@@ -625,41 +849,6 @@
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	letter-spacing: 0;
 	text-transform: none;
-}
-
-:where(.senly-checkout__input::placeholder) {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	opacity: 0.6;
-}
-
-:where(.senly-checkout__input:focus-visible) {
-	outline: none;
-	box-shadow:
-		0 0 0 1px var(--senly-color-ring, #c94600),
-		0 0 0 3px
-			color-mix(in srgb, var(--senly-color-ring, #c94600) 16%, transparent);
-}
-
-:where(.senly-checkout__input:disabled) {
-	cursor: not-allowed;
-	opacity: 0.6;
-}
-
-:where(.senly-checkout__input[aria-invalid="true"]) {
-	box-shadow:
-		0 0 0 1px var(--senly-color-destructive, #d02334),
-		0 1px 2px rgb(19 19 22 / 4%);
-}
-
-:where(.senly-checkout__input[aria-invalid="true"]:focus-visible) {
-	box-shadow:
-		0 0 0 1px var(--senly-color-destructive, #d02334),
-		0 0 0 3px
-			color-mix(
-				in srgb,
-				var(--senly-color-destructive, #d02334) 16%,
-				transparent
-			);
 }
 
 :where(.senly-checkout__field-error) {
@@ -673,189 +862,255 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 0.5rem;
+	min-width: 0;
+	margin-top: 0.125rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	cursor: pointer;
 }
 
 :where(.senly-checkout__check > input) {
+	display: grid;
+	flex-shrink: 0;
+	place-content: center;
 	width: 0.875rem;
 	height: 0.875rem;
 	margin: 0;
-	accent-color: var(--senly-color-primary, #d14800);
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-border-strong, #82828a);
+	cursor: pointer;
+	appearance: none;
+	transition:
+		background-color 150ms var(--senly-checkout-ease-out),
+		box-shadow 150ms var(--senly-checkout-ease-out);
 }
+
+:where(.senly-checkout__check > input:checked) {
+	background-color: var(--senly-color-primary, #d14800);
+	box-shadow: inset 0 0 0 1px var(--senly-color-primary, #d14800);
+}
+
+:where(.senly-checkout__check > input)::after {
+	content: "";
+	width: 0.5rem;
+	height: 0.5rem;
+	background-color: var(--senly-color-primary-foreground, #ffffff);
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M1.25 4.25 3.1 6 6.75 2' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+	opacity: 0;
+	transform: scale(0.6);
+	transition:
+		opacity 150ms var(--senly-checkout-ease-out),
+		transform 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__check > input:checked)::after {
+	opacity: 1;
+	transform: scale(1);
+}
+
+/* Submit: full-width pay button, as on Stripe Checkout */
 
 :where(.senly-checkout__submit) {
 	display: flex;
 	flex-direction: column;
-	gap: 0.5rem;
 }
 
-:where(.senly-checkout__pay) {
-	display: inline-grid;
+:where(.senly-checkout__pay, .senly-checkout__continue) {
+	position: relative;
+	display: grid;
 	place-items: center;
 	width: 100%;
-	height: 2.25rem;
-	padding: 0 1rem;
+	height: 2.5rem;
+	padding: 0;
+	overflow: hidden;
 	border: 0;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	background-color: var(--senly-color-primary, #d14800);
-	box-shadow:
-		inset 0 0 0 1px var(--senly-color-primary-border, #bc4100),
-		inset 0 1px 0 rgb(255 255 255 / 14%),
-		0 1px 2px rgb(19 19 22 / 10%);
+	box-shadow: var(--senly-checkout-pay-shadow);
 	color: var(--senly-color-primary-foreground, #ffffff);
 	font: inherit;
 	font-size: var(--senly-text-base, 0.8125rem);
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
+	font-weight: 500;
 	cursor: pointer;
 	transition:
-		background-color 160ms var(--senly-checkout-ease-out),
-		transform 160ms var(--senly-checkout-ease-out);
-}
-
-:where(.senly-checkout__pay:disabled) {
-	cursor: not-allowed;
-	opacity: 0.6;
-}
-
-:where(.senly-checkout__pay[data-busy]) {
-	cursor: progress;
-	opacity: 1;
-}
-
-/* Pay hugs its current label; width animates between label sizes and is interruptible. */
-:where(.senly-checkout__submit > .senly-checkout__pay) {
-	align-self: center;
-	max-width: 100%;
-	min-width: 6rem;
-	grid-template-columns: minmax(0, 1fr);
-	overflow: hidden;
-	padding: 0 1.25rem;
-}
-
-:where(.senly-checkout__submit > .senly-checkout__pay[data-sized]) {
-	transition:
-		width 320ms var(--senly-checkout-ease-out),
 		background-color 200ms var(--senly-checkout-ease-out),
-		transform 160ms var(--senly-checkout-ease-out);
+		box-shadow 150ms var(--senly-checkout-ease-out),
+		transform 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__continue) {
+	padding: 0 1rem;
+}
+
+:where(.senly-checkout__pay[aria-disabled="true"]) {
+	cursor: progress;
 }
 
 :where(.senly-checkout__pay[data-phase="paid"]) {
 	background-color: var(--senly-color-success, #1d7d3e);
-	box-shadow:
-		inset 0 1px 0 rgb(255 255 255 / 14%),
-		0 1px 2px rgb(19 19 22 / 10%);
 	color: var(--senly-color-success-foreground, #ffffff);
-	opacity: 1;
 	cursor: default;
 }
 
+/* Labels slide sideways as they change, the way Stripe's button does. */
 :where(.senly-checkout__pay-label) {
-	display: inline-flex;
 	grid-area: 1 / 1;
-	align-items: center;
-	gap: 0.375rem;
-	white-space: nowrap;
-	opacity: 0;
+	max-width: 100%;
+	padding-inline: 2.5rem;
 	filter: blur(2px);
-	transform: translateY(0.25rem);
+	opacity: 0;
+	transform: translateX(1rem);
 	transition:
 		opacity 200ms var(--senly-checkout-ease-out),
 		transform 200ms var(--senly-checkout-ease-out),
 		filter 200ms var(--senly-checkout-ease-out);
 }
 
-:where(.senly-checkout__pay[data-phase="idle"] > [data-pay-label="idle"]),
-:where(.senly-checkout__pay[data-phase="pending"] > [data-pay-label="pending"]),
-:where(.senly-checkout__pay[data-phase="paid"] > [data-pay-label="paid"]) {
-	opacity: 1;
+:where(
+	.senly-checkout__pay:not([data-phase="idle"]) > [data-pay-label="idle"],
+	.senly-checkout__pay[data-phase="paid"] > [data-pay-label="pending"]
+) {
+	transform: translateX(-1rem);
+}
+
+:where(
+	.senly-checkout__pay[data-phase="idle"] > [data-pay-label="idle"],
+	.senly-checkout__pay[data-phase="pending"] > [data-pay-label="pending"]
+) {
 	filter: blur(0);
+	opacity: 1;
 	transform: none;
 }
 
-:where(
-	.senly-checkout__pay:active:not(:disabled),
-	.senly-checkout__apply:active:not(:disabled),
-	.senly-checkout__discount-toggle:active,
-	.senly-checkout__chip-remove:active,
-	.senly-checkout__retry:active
-) {
-	transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-	:where(.senly-checkout__pay:hover:not(:disabled)) {
-		background-color: var(--senly-color-primary-hover, #bc4100);
-	}
-
-	:where(.senly-checkout__apply:hover:not(:disabled)) {
-		box-shadow:
-			0 0 0 1px var(--senly-color-border-strong, #82828a),
-			0 1px 2px rgb(19 19 22 / 6%);
-	}
-
-	:where(.senly-checkout__discount-toggle:hover) {
-		background-color: var(--senly-color-accent, #f0f0f2);
-		color: var(--senly-color-foreground, #131316);
-	}
-
-	:where(.senly-checkout__chip-remove:hover) {
-		background-color: color-mix(in srgb, currentColor 14%, transparent);
-	}
-
-	:where(
-		.senly-checkout__input:hover:not(
-				:focus-visible,
-				:disabled,
-				[aria-invalid="true"]
-			)
-	) {
-		box-shadow:
-			0 0 0 1px
-				color-mix(
-					in srgb,
-					var(--senly-color-foreground, #131316) 20%,
-					transparent
-				),
-			0 1px 2px rgb(19 19 22 / 6%);
-	}
-
-	:where(.senly-checkout__link:hover) {
-		color: var(--senly-color-foreground, #131316);
-	}
+/* The spinner sits at the trailing edge while processing, then slides to the centre and closes into a check. */
+:where(.senly-checkout__pay-icon) {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	padding-inline-end: 0.75rem;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 200ms var(--senly-checkout-ease-out),
+		transform 300ms var(--senly-checkout-ease-out);
 }
 
 :where(
-	.senly-checkout__pay:focus-visible,
-	.senly-checkout__apply:focus-visible,
-	.senly-checkout__discount-toggle:focus-visible,
-	.senly-checkout__chip-remove:focus-visible,
-	.senly-checkout__retry:focus-visible,
-	.senly-checkout__link:focus-visible,
-	.senly-checkout__check > input:focus-visible
+	.senly-checkout__pay:not([data-phase="idle"]) > .senly-checkout__pay-icon
 ) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	opacity: 1;
 }
 
-:where(.senly-checkout__status) {
+:where(.senly-checkout__pay[data-phase="paid"] > .senly-checkout__pay-icon) {
+	transform: translateX(calc(-50% + 1.25rem));
+}
+
+:where(.senly-checkout__pay-icon-scale) {
+	display: grid;
+	transition: scale 300ms var(--senly-checkout-ease-out);
+}
+
+:where(
+	.senly-checkout__pay[data-phase="paid"] .senly-checkout__pay-icon-scale
+) {
+	scale: 1.25;
+}
+
+:where(.senly-checkout__pay-ring, .senly-checkout__pay-tick) {
+	grid-area: 1 / 1;
+	width: 1rem;
+	height: 1rem;
+	overflow: visible;
+}
+
+:where(
+	.senly-checkout__pay:not([data-phase="idle"]) .senly-checkout__pay-ring
+) {
+	animation: senly-checkout-spin 0.6s linear infinite;
+}
+
+:where(.senly-checkout__pay-arc) {
+	stroke-dasharray: 44;
+	stroke-dashoffset: 30;
+	transition: stroke-dashoffset 300ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__pay[data-phase="pending"] .senly-checkout__pay-arc) {
+	stroke-dashoffset: 14;
+}
+
+:where(.senly-checkout__pay[data-phase="paid"] .senly-checkout__pay-arc) {
+	stroke-dashoffset: 0;
+}
+
+:where(.senly-checkout__pay-check) {
+	stroke-dasharray: 10;
+	stroke-dashoffset: 10;
+	opacity: 0;
+}
+
+:where(.senly-checkout__pay[data-phase="paid"] .senly-checkout__pay-check) {
+	stroke-dashoffset: 0;
+	opacity: 1;
+	transition:
+		stroke-dashoffset 360ms var(--senly-checkout-ease-out) 280ms,
+		opacity 1ms linear 280ms;
+}
+
+:where(.senly-checkout__message) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	padding-top: 0.75rem;
+}
+
+:where(.senly-checkout__message > *) {
+	grid-area: 1 / 1;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.125rem;
+	text-align: center;
+	text-wrap: pretty;
+	transition:
+		opacity 220ms var(--senly-checkout-ease-out),
+		transform 220ms var(--senly-checkout-ease-out),
+		filter 220ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__approve, .senly-checkout__terms) {
+	align-self: start;
+}
+
+:where(.senly-checkout__approve) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(
+	.senly-checkout__message:not([data-state="approve"])
+		> .senly-checkout__approve,
+	.senly-checkout__message:not([data-state="terms"]) > .senly-checkout__terms
+) {
+	filter: blur(2px);
+	opacity: 0;
+	transform: translateY(4px);
+	pointer-events: none;
+}
+
+:where(.senly-checkout__failed) {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: center;
 	gap: 0.5rem;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	text-align: center;
-	animation: senly-checkout-enter 220ms var(--senly-checkout-ease-out) both;
-}
-
-:where(.senly-checkout__status:empty) {
-	display: none;
-}
-
-:where(.senly-checkout__status--failed) {
+	padding-top: 0.75rem;
 	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1.125rem;
+	text-align: center;
+	text-wrap: pretty;
 }
 
 :where(.senly-checkout__retry) {
@@ -865,36 +1120,11 @@
 	background: none;
 	color: inherit;
 	font: inherit;
-	font-weight: 600;
+	font-weight: 500;
 	text-decoration: underline;
 	text-underline-offset: 2px;
 	cursor: pointer;
 	transition: transform 160ms var(--senly-checkout-ease-out);
-}
-
-:where(.senly-checkout__spinner) {
-	display: inline-block;
-	flex-shrink: 0;
-	width: 0.875rem;
-	height: 0.875rem;
-	border: 2px solid currentColor;
-	border-right-color: transparent;
-	border-radius: 9999px;
-	animation: senly-checkout-spin 0.7s linear infinite;
-}
-
-:where(.senly-checkout__apply .senly-checkout__spinner) {
-	width: 0.75rem;
-	height: 0.75rem;
-	border-width: 1.5px;
-}
-
-:where(.senly-checkout__terms) {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: 0.6875rem;
-	line-height: 1rem;
-	text-align: center;
-	text-wrap: pretty;
 }
 
 :where(.senly-checkout__terms a) {
@@ -903,39 +1133,110 @@
 	text-underline-offset: 2px;
 }
 
-:where(.senly-checkout__features) {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	padding: 1rem 0 0;
-	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	list-style: none;
+/* Pressing and hovering */
+
+:where(
+	.senly-checkout__pay:active:not([aria-disabled="true"]),
+	.senly-checkout__continue:active
+) {
+	transform: scale(0.99);
 }
 
-:where(.senly-checkout__features > li) {
-	display: flex;
-	align-items: flex-start;
-	gap: 0.5rem;
-	color: var(--senly-color-foreground, #131316);
+:where(
+	.senly-checkout__apply:active:not(:disabled),
+	.senly-checkout__discount-toggle:active,
+	.senly-checkout__chip-remove:active,
+	.senly-checkout__retry:active
+) {
+	transform: scale(0.97);
 }
 
-:where(.senly-checkout__features > li > svg) {
-	flex-shrink: 0;
-	width: 0.875rem;
-	height: 0.875rem;
-	margin-top: 0.125rem;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+@media (hover: hover) and (pointer: fine) {
+	:where(
+		.senly-checkout__pay:hover:not([aria-disabled="true"]),
+		.senly-checkout__continue:hover
+	) {
+		background-color: var(--senly-color-primary-hover, #bc4100);
+		box-shadow: var(--senly-checkout-pay-shadow-hover);
+	}
+
+	:where(.senly-checkout__apply:hover:not(:disabled)) {
+		box-shadow:
+			0 0 0 1px
+				color-mix(
+					in srgb,
+					var(--senly-color-foreground, #131316) 16%,
+					transparent
+				),
+			0 1px 2px -1px rgb(19 19 22 / 10%),
+			0 2px 4px rgb(19 19 22 / 6%);
+	}
+
+	:where(.senly-checkout__discount-toggle:hover) {
+		background-color: var(--senly-checkout-pill-hover);
+		color: var(--senly-color-foreground, #131316);
+	}
+
+	:where(.senly-checkout__chip-remove:hover, .senly-checkout__back:hover) {
+		background-color: var(--senly-checkout-pill-hover);
+		color: var(--senly-color-foreground, #131316);
+	}
+
+	:where(
+		.senly-checkout__input:hover:not(:focus, :disabled, [aria-invalid="true"])
+	) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 20%,
+				transparent
+			);
+	}
+
+	:where(.senly-checkout__check:hover > input:not(:checked)) {
+		box-shadow: inset 0 0 0 1px var(--senly-color-foreground, #131316);
+	}
+
+	:where(.senly-checkout__link:hover) {
+		color: var(--senly-color-foreground, #131316);
+	}
+}
+
+:where(
+	.senly-checkout__pay:focus-visible,
+	.senly-checkout__continue:focus-visible,
+	.senly-checkout__apply:focus-visible,
+	.senly-checkout__discount-toggle:focus-visible,
+	.senly-checkout__chip-remove:focus-visible,
+	.senly-checkout__back:focus-visible,
+	.senly-checkout__retry:focus-visible,
+	.senly-checkout__link:focus-visible,
+	.senly-checkout__check > input:focus-visible
+) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
 /* Success */
 
 :where(.senly-checkout__success) {
 	display: flex;
+	grid-area: 1 / 1;
 	flex-direction: column;
 	align-items: center;
-	gap: 0.75rem;
-	padding-top: 1rem;
+	justify-content: center;
+	gap: 0.875rem;
+	min-width: 0;
 	text-align: center;
+	transition:
+		opacity 200ms var(--senly-checkout-ease-out),
+		filter 200ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__success[data-hidden]) {
+	filter: blur(4px);
+	opacity: 0;
+	pointer-events: none;
 }
 
 :where(.senly-checkout__success > *) {
@@ -958,11 +1259,11 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 2.5rem;
-	height: 2.5rem;
+	width: 2.25rem;
+	height: 2.25rem;
 	border-radius: 9999px;
-	background-color: var(--senly-color-success-subtle, #e6fae9);
-	color: var(--senly-color-success-subtle-foreground, #21763c);
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-success, #1d7d3e);
+	color: var(--senly-color-success, #1d7d3e);
 }
 
 :where(.senly-checkout__badge > svg) {
@@ -974,15 +1275,21 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0.25rem;
+	max-width: 100%;
 }
 
 :where(.senly-checkout__success-title) {
+	margin: 0;
 	color: var(--senly-color-foreground, #131316);
-	font-size: var(--senly-text-lg, 1rem);
+	font-size: 0.9375rem;
 	font-weight: 600;
 	letter-spacing: -0.01em;
-	line-height: var(--senly-leading-lg, 1.5rem);
-	text-wrap: balance;
+	line-height: 1.375rem;
+}
+
+/* Focus lands here programmatically when the receipt replaces the form; the heading is not a control. */
+:where(.senly-checkout__success-title:focus) {
+	outline: none;
 }
 
 :where(.senly-checkout__success-description) {
@@ -993,16 +1300,10 @@
 :where(.senly-checkout__details) {
 	display: flex;
 	flex-direction: column;
-	gap: 0.5rem;
 	width: 100%;
-	margin: 0.25rem 0 0.5rem;
-	padding: 0.75rem 0.875rem;
+	padding: 0.25rem 0.875rem;
 	border-radius: var(--senly-radius-large, 0.5rem);
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-muted, #f0f0f2) 60%,
-		var(--senly-color-card, #ffffff)
-	);
+	background-color: var(--senly-checkout-field);
 }
 
 :where(.senly-checkout__detail) {
@@ -1010,6 +1311,11 @@
 	align-items: baseline;
 	justify-content: space-between;
 	gap: 1rem;
+	padding-block: 0.5rem;
+}
+
+:where(.senly-checkout__detail + .senly-checkout__detail) {
+	border-top: 1px dashed var(--senly-checkout-dash);
 }
 
 :where(.senly-checkout__detail > dt) {
@@ -1017,28 +1323,16 @@
 }
 
 :where(.senly-checkout__detail > dd) {
+	flex-shrink: 0;
+	max-width: 60%;
 	color: var(--senly-color-foreground, #131316);
 	font-variant-numeric: tabular-nums;
-	font-weight: 500;
 	text-align: right;
 }
 
 :where(.senly-checkout__mono) {
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: 0.75rem;
-}
-
-:where(.senly-checkout__footer) {
-	margin-top: auto;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: 0.6875rem;
-	line-height: 1rem;
-	text-align: center;
-}
-
-:where(.senly-checkout__footer strong) {
-	color: var(--senly-color-foreground, #131316);
-	font-weight: 600;
 }
 
 :where(.senly-checkout__sr-only) {
@@ -1058,52 +1352,63 @@
 	}
 }
 
+@keyframes senly-checkout-press {
+	35% {
+		scale: 0.95;
+	}
+}
+
 @keyframes senly-checkout-spin {
 	to {
-		transform: rotate(360deg);
+		rotate: 360deg;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	:where(
-		.senly-checkout__reveal-inner,
+		.senly-checkout__collapse-inner,
+		.senly-checkout__message > *,
+		.senly-checkout__success,
 		.senly-checkout__swap,
-		.senly-checkout__swap--busy,
-		[data-busy] > .senly-checkout__swap--label,
-		.senly-checkout__pay-label
+		.senly-checkout__pay-label,
+		.senly-checkout__form
 	) {
-		filter: none;
-		transform: none;
+		filter: none !important;
+		transform: none !important;
 	}
 
 	:where(
 		.senly-checkout__pay,
+		.senly-checkout__continue,
 		.senly-checkout__apply,
 		.senly-checkout__discount-toggle,
 		.senly-checkout__chip-remove,
 		.senly-checkout__retry
 	) {
-		transform: none;
+		transform: none !important;
 	}
 
-	:where(.senly-checkout__submit > .senly-checkout__pay[data-sized]) {
-		transition: background-color 200ms var(--senly-checkout-ease-out);
+	:where(.senly-checkout__pay-icon) {
+		transition: opacity 200ms var(--senly-checkout-ease-out);
 	}
 
-	:where(.senly-checkout__reveal, .senly-checkout__row--discount) {
+	:where(.senly-checkout__pay-icon-scale) {
 		transition: none;
 	}
 
-	:where(
-		.senly-checkout__chip,
-		.senly-checkout__field-error,
-		.senly-checkout__status,
-		.senly-checkout__success > *
-	) {
+	:where(.senly-checkout__collapse) {
+		transition: none;
+	}
+
+	:where(.senly-checkout__apply[data-busy]) {
+		animation: none;
+	}
+
+	:where(.senly-checkout__field-error, .senly-checkout__success > *) {
 		animation-name: senly-checkout-fade;
 	}
 
-	:where(.senly-checkout__spinner) {
+	:where(.senly-checkout__spinner, .senly-checkout__pay-ring) {
 		animation-duration: 2.4s;
 	}
 }
@@ -1111,5 +1416,22 @@
 @keyframes senly-checkout-fade {
 	from {
 		opacity: 0;
+	}
+}
+
+/* Wide checkout proportions, after the base rules so they win at equal (zero) specificity. */
+@container senly-checkout (min-width: 600px) {
+	:where(.senly-checkout__price-value) {
+		font-size: 2rem;
+		line-height: 2.5rem;
+	}
+
+	/* Stripe-like proportions: taller fields and a 44px pay button. */
+	:where(.senly-checkout__input:not(.senly-checkout__input--discount)) {
+		height: 2.5rem;
+	}
+
+	:where(.senly-checkout__pay, .senly-checkout__continue) {
+		height: 2.75rem;
 	}
 }

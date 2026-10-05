@@ -2,14 +2,7 @@
 
 import { cn } from "@senly/ui";
 import type { FormEvent, ReactNode } from "react";
-import {
-	Fragment,
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 
@@ -17,9 +10,12 @@ export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
 
 export type CheckoutDiscountStatus = "idle" | "applying";
 
+/** `payment` charges once; `subscription` starts a plan that renews until cancelled. */
+export type CheckoutMode = "payment" | "subscription";
+
 export type CheckoutMerchant = {
 	name: string;
-	/** Merchant logo. Without one, a monogram tile of the name's first letter is shown. */
+	/** Monochrome mark shown before the name; it inherits `currentColor`. */
 	logo?: ReactNode;
 };
 
@@ -32,7 +28,7 @@ export type CheckoutLineItem = {
 	name: ReactNode;
 	description?: ReactNode;
 	quantity?: number;
-	/** 32px thumbnail. Without one, a neutral tile with a product glyph is shown. */
+	/** Optional 40px thumbnail, e.g. a product image; rows without one show text only. */
 	image?: ReactNode;
 	amount: ReactNode | number;
 };
@@ -46,6 +42,8 @@ export type CheckoutSummaryRow = {
 export type CheckoutDiscount = {
 	code: string;
 	amount: ReactNode | number;
+	/** Muted line under the code, e.g. "20% off". */
+	label?: ReactNode;
 };
 
 export type CheckoutNotice = {
@@ -64,23 +62,40 @@ export type CheckoutPayment = {
 
 export type CheckoutProps = {
 	merchant: CheckoutMerchant;
+	/** Shows a back arrow before the merchant name, e.g. to return to the store. */
+	onBack?: () => void;
+	backLabel?: string;
 	product: CheckoutProduct;
+	/** Sets the default pay label ("Pay" or "Subscribe"), terms and success title. */
+	mode?: CheckoutMode;
 	/** Headline, e.g. a formatted price or "1 month free". */
 	price: ReactNode | number;
-	/** Muted line under the headline, e.g. what is billed after a trial. */
+	/** Muted text beside the headline, e.g. "per month". */
 	priceNote?: ReactNode;
 	items?: CheckoutLineItem[];
 	/** Totals. The discount row is inserted before the first `emphasis` row. */
 	summary?: CheckoutSummaryRow[];
-	/** Amount shown as paid on the success view; a number is also appended to the pay button. */
+	/** Amount shown as paid on the success view. */
 	total: ReactNode | number;
 	features?: ReactNode[];
 	discount?: CheckoutDiscount;
 	onApplyDiscount?: (code: string) => void;
 	onRemoveDiscount?: () => void;
 	discountStatus?: CheckoutDiscountStatus;
+	/** Shown under the code input, which stays open; e.g. "This code isn't valid". */
 	discountError?: ReactNode;
+	/** Controlled code in the discount input. */
+	discountCode?: string;
+	defaultDiscountCode?: string;
+	onDiscountCodeChange?: (code: string) => void;
+	/** Controlled open state of the discount input row. */
+	discountOpen?: boolean;
+	onDiscountOpenChange?: (open: boolean) => void;
+	/** Announced to screen readers when a discount is applied or removed. */
+	discountAppliedMessage?: string;
+	discountRemovedMessage?: string;
 	discountLabel?: ReactNode;
+	/** Accessible name of the applied discount row. */
 	discountRowLabel?: ReactNode;
 	discountPlaceholder?: string;
 	applyLabel?: ReactNode;
@@ -106,12 +121,14 @@ export type CheckoutProps = {
 	phonePlaceholder?: string;
 	allowBusiness?: boolean;
 	businessLabel?: ReactNode;
+	/** Defaults to "Pay", or "Subscribe" in subscription mode. */
 	payLabel?: ReactNode;
 	onPay?: (payment: CheckoutPayment) => void;
+	/** Line under the button while the customer approves the prompt; defaults to naming their masked number. */
 	processingLabel?: ReactNode;
-	/** Short label the Pay button shows while the payment waits for approval. */
+	/** Pay button label while the payment is processing. */
 	pendingLabel?: ReactNode;
-	/** Label the Pay button settles on before the receipt replaces the form. */
+	/** Accessible label of the Pay button once the payment succeeds. */
 	paidLabel?: ReactNode;
 	error?: ReactNode;
 	retryLabel?: ReactNode;
@@ -129,8 +146,12 @@ export type CheckoutProps = {
 	lastNameRequiredMessage?: string;
 	requiredMessage?: string;
 	invalidMessage?: string;
+	/** Line under the Pay button; subscription mode has a default. */
 	terms?: ReactNode;
 	footer?: ReactNode;
+	/** Legends of the form's two groups: email and name, then the phone that gets the payment prompt. */
+	contactHeading?: ReactNode;
+	paymentHeading?: ReactNode;
 	/** Number format for numeric amounts. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
@@ -153,6 +174,11 @@ const NO_ERRORS: FieldErrors = {
 
 const PHONE_PATTERN = /^[+\d\s]+$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The button keeps its success check on screen this long before the receipt replaces the form. */
+const RECEIPT_DELAY_MS = 1400;
+/** Matches the success view's fade-out in checkout.css. */
+const RECEIPT_EXIT_MS = 220;
 
 function validatePhone(
 	value: string,
@@ -177,39 +203,45 @@ function validateEmail(
 	return null;
 }
 
-function ProductGlyph() {
+/** "0712 345 678" → "0712 ···678", enough for the customer to recognise the phone being prompted. */
+function maskPhone(value: string): string {
+	const compact = value.replace(/\s+/g, "");
+	if (compact.length < 8) return compact;
+	return `${compact.slice(0, 4)} ···${compact.slice(-3)}`;
+}
+
+function CheckIcon() {
 	return (
 		<svg
-			className="senly-checkout__glyph"
-			viewBox="0 0 24 24"
+			viewBox="0 0 16 16"
 			fill="none"
 			stroke="currentColor"
 			strokeWidth="1.5"
-			strokeLinejoin="round"
-			aria-hidden="true"
-			focusable="false"
-		>
-			<path d="M12 3.25 19.75 7.5v9L12 20.75 4.25 16.5v-9L12 3.25Z" />
-			<path d="M4.5 7.6 12 11.75l7.5-4.15M12 11.75v8.75" />
-		</svg>
-	);
-}
-
-function CheckIcon({ size = 22 }: { size?: number }) {
-	return (
-		<svg
-			viewBox="0 0 24 24"
-			width={size}
-			height={size}
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2.25"
 			strokeLinecap="round"
 			strokeLinejoin="round"
 			aria-hidden="true"
 			focusable="false"
 		>
-			<path d="M5 12.5l4.5 4.5L19 7.5" />
+			<path d="M3.75 8.25l2.75 2.75 5.75-6" />
+		</svg>
+	);
+}
+
+function BackIcon() {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width="16"
+			height="16"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<path d="M12.75 8H3.5M7.5 4 3.5 8l4 4" />
 		</svg>
 	);
 }
@@ -237,11 +269,11 @@ function CloseIcon() {
 	return (
 		<svg
 			viewBox="0 0 16 16"
-			width="12"
-			height="12"
+			width="10"
+			height="10"
 			fill="none"
 			stroke="currentColor"
-			strokeWidth="1.5"
+			strokeWidth="1.75"
 			strokeLinecap="round"
 			aria-hidden="true"
 			focusable="false"
@@ -255,8 +287,8 @@ function TagIcon() {
 	return (
 		<svg
 			viewBox="0 0 16 16"
-			width="14"
-			height="14"
+			width="12"
+			height="12"
 			fill="none"
 			stroke="currentColor"
 			strokeWidth="1.5"
@@ -268,6 +300,42 @@ function TagIcon() {
 			<path d="M2.25 8.4V3.25a1 1 0 0 1 1-1H8.4a1 1 0 0 1 .7.3l4.6 4.6a1 1 0 0 1 0 1.4l-5.15 5.15a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1-.3-.7Z" />
 			<circle cx="5.5" cy="5.5" r="0.9" fill="currentColor" stroke="none" />
 		</svg>
+	);
+}
+
+/** Spinner that closes into a ring, then a check draws inside it; only the ring spins. */
+function PayIcon() {
+	return (
+		<>
+			<svg
+				className="senly-checkout__pay-ring"
+				viewBox="0 0 16 16"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1"
+				strokeLinecap="round"
+				aria-hidden="true"
+				focusable="false"
+			>
+				<circle className="senly-checkout__pay-arc" cx="8" cy="8" r="7" />
+			</svg>
+			<svg
+				className="senly-checkout__pay-tick"
+				viewBox="0 0 16 16"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				aria-hidden="true"
+				focusable="false"
+			>
+				<path
+					className="senly-checkout__pay-check"
+					d="M5.25 8.25l1.9 1.9 3.6-3.9"
+				/>
+			</svg>
+		</>
 	);
 }
 
@@ -287,17 +355,12 @@ function useControllable(
 	] as const;
 }
 
-function Tile({ image, className }: { image?: ReactNode; className: string }) {
-	return (
-		<span className={className} aria-hidden={image ? undefined : true}>
-			{image ?? <ProductGlyph />}
-		</span>
-	);
-}
-
 export function Checkout({
 	merchant,
+	onBack,
+	backLabel = "Back",
 	product,
+	mode = "payment",
 	price,
 	priceNote,
 	items = [],
@@ -313,6 +376,13 @@ export function Checkout({
 	discountRowLabel = "Discount",
 	discountPlaceholder = "Discount code",
 	applyLabel = "Apply",
+	discountCode,
+	defaultDiscountCode = "",
+	onDiscountCodeChange,
+	discountOpen,
+	onDiscountOpenChange,
+	discountAppliedMessage = "Discount applied",
+	discountRemovedMessage = "Discount removed",
 	notice,
 	status = "idle",
 	email,
@@ -335,15 +405,15 @@ export function Checkout({
 	phonePlaceholder = "07XX XXX XXX",
 	allowBusiness = false,
 	businessLabel = "I'm purchasing as a business",
-	payLabel = "Pay",
+	payLabel,
 	onPay,
-	processingLabel = "Waiting for approval on your phone",
-	pendingLabel = "Waiting for approval",
+	processingLabel,
+	pendingLabel = "Processing",
 	paidLabel = "Paid",
 	error,
 	retryLabel = "Try again",
 	onRetry,
-	successTitle = "Payment successful",
+	successTitle,
 	successDescription,
 	amountPaidLabel = "Amount paid",
 	paymentMethodLabel = "Mobile money",
@@ -358,6 +428,8 @@ export function Checkout({
 	invalidMessage = "Use digits, spaces and + only.",
 	terms,
 	footer,
+	contactHeading = "Contact information",
+	paymentHeading = "Payment method",
 	format,
 	locales,
 	className,
@@ -374,7 +446,12 @@ export function Checkout({
 	const discountId = `${id}-discount`;
 	const discountPanelId = `${id}-discount-panel`;
 	const discountErrorId = `${id}-discount-error`;
+	const rootRef = useRef<HTMLElement>(null);
 	const discountInputRef = useRef<HTMLInputElement>(null);
+	const discountToggleRef = useRef<HTMLButtonElement>(null);
+	const discountRemoveRef = useRef<HTMLButtonElement>(null);
+	const discountFormRef = useRef<HTMLDivElement>(null);
+	const discountBlockRef = useRef<HTMLDivElement>(null);
 
 	const [emailValue, setEmailValue] = useControllable(
 		email,
@@ -398,65 +475,174 @@ export function Checkout({
 	);
 	const [business, setBusiness] = useState(false);
 	const [errors, setErrors] = useState<FieldErrors>(NO_ERRORS);
-	const [discountOpen, setDiscountOpen] = useState(false);
-	const [discountCode, setDiscountCode] = useState("");
-	// Keeps the last applied code so its summary row can animate out after removal.
+	const [innerDiscountOpen, setInnerDiscountOpen] = useState(false);
+	const discountOpenValue = discountOpen ?? innerDiscountOpen;
+	const setDiscountOpen = (next: boolean) => {
+		if (discountOpen === undefined) setInnerDiscountOpen(next);
+		onDiscountOpenChange?.(next);
+	};
+	const [discountCodeValue, setDiscountCode] = useControllable(
+		discountCode,
+		defaultDiscountCode,
+		onDiscountCodeChange,
+	);
+	// Keeps the last applied code and error so their rows can collapse after they clear.
 	const [shownDiscount, setShownDiscount] = useState(discount);
+	const [shownError, setShownError] = useState(discountError);
+	const failed = status === "failed";
+	const failureText = error ?? "The payment did not go through.";
+	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
+	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
+	useEffect(() => {
+		if (failed) setShownFailure(failureText);
+	}, [failed, failureText]);
+	const [announcement, setAnnouncement] = useState("");
+	const [typing, setTyping] = useState(false);
+	const hadDiscount = useRef(Boolean(discount));
+	// Tracked from focus events because the row holding focus turns inert in the same commit that applies or removes the code.
+	const focusInDiscount = useRef(false);
+	const appliedCode = discount?.code;
+	const visibleDiscount = discount ?? shownDiscount;
 
 	useEffect(() => {
-		if (discount) {
-			setShownDiscount(discount);
+		if (discount) setShownDiscount(discount);
+	}, [discount]);
+
+	// Runs on the code appearing or clearing, not on every new discount object. A layout effect, so focus moves
+	// to the row that just opened before the browser drops it from the row that went inert.
+	useLayoutEffect(() => {
+		const applied = appliedCode !== undefined;
+		if (applied === hadDiscount.current) return;
+		hadDiscount.current = applied;
+		setAnnouncement(applied ? discountAppliedMessage : discountRemovedMessage);
+		const active = document.activeElement;
+		const focusWasInside =
+			focusInDiscount.current &&
+			(active === null ||
+				active === document.body ||
+				discountBlockRef.current?.contains(active) === true);
+		if (applied) {
 			setDiscountOpen(false);
 			setDiscountCode("");
 		}
-	}, [discount]);
+		if (focusWasInside)
+			(applied ? discountRemoveRef : discountToggleRef).current?.focus();
+	}, [appliedCode]);
+
+	useEffect(() => {
+		if (!discountError) return;
+		setShownError(discountError);
+		const form = discountFormRef.current;
+		if (!form || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		form.animate(
+			[
+				{ transform: "translateX(0)" },
+				{ transform: "translateX(-4px)" },
+				{ transform: "translateX(4px)" },
+				{ transform: "translateX(-2px)" },
+				{ transform: "translateX(0)" },
+			],
+			{ duration: 360, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+		);
+	}, [discountError]);
+
+	// A code that changes while the input is unfocused (filled by the host) gets a drawn caret so the typing reads.
+	useEffect(() => {
+		if (
+			!discountCodeValue ||
+			document.activeElement === discountInputRef.current
+		) {
+			setTyping(false);
+			return;
+		}
+		setTyping(true);
+		const timer = window.setTimeout(() => setTyping(false), 1200);
+		return () => clearTimeout(timer);
+	}, [discountCodeValue]);
+
+	// Inputs show the brand ring on focus unless the last input was a pointer, since `:focus-visible` also matches a
+	// click into a text field. Typing in a field keeps pointer mode; Tab or keys elsewhere leave it.
+	useEffect(() => {
+		const root = rootRef.current;
+		if (!root) return;
+		const onPointer = (event: PointerEvent) => {
+			root.setAttribute("data-pointer", "");
+			const block = discountBlockRef.current;
+			if (!(event.target instanceof Node && block?.contains(event.target)))
+				focusInDiscount.current = false;
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Tab" || !(event.target instanceof HTMLInputElement))
+				root.removeAttribute("data-pointer");
+		};
+		document.addEventListener("pointerdown", onPointer, true);
+		document.addEventListener("keydown", onKey, true);
+		return () => {
+			document.removeEventListener("pointerdown", onPointer, true);
+			document.removeEventListener("keydown", onKey, true);
+		};
+	}, []);
 
 	const processing = status === "processing";
 	const succeeded = status === "succeeded";
 	const phase = succeeded ? "paid" : processing ? "pending" : "idle";
-	const payRef = useRef<HTMLButtonElement>(null);
-	// The button holds "Paid" for a beat so the width change reads before the receipt swaps in.
 	const [receipt, setReceipt] = useState(succeeded);
 	useEffect(() => {
 		if (!succeeded) {
 			setReceipt(false);
 			return;
 		}
-		const timer = window.setTimeout(() => setReceipt(true), 900);
+		const timer = window.setTimeout(() => setReceipt(true), RECEIPT_DELAY_MS);
 		return () => clearTimeout(timer);
 	}, [succeeded]);
-
+	// The receipt stays mounted while it fades out, so the form fades in over it rather than over an empty pane.
+	const [receiptMounted, setReceiptMounted] = useState(receipt);
+	useEffect(() => {
+		if (receipt) {
+			setReceiptMounted(true);
+			return;
+		}
+		const timer = window.setTimeout(
+			() => setReceiptMounted(false),
+			RECEIPT_EXIT_MS,
+		);
+		return () => clearTimeout(timer);
+	}, [receipt]);
+	const payFocused = useRef(false);
+	const successTitleRef = useRef<HTMLHeadingElement>(null);
+	// The form goes inert as the receipt shows; a keyboard user on Pay lands on the receipt heading instead of <body>.
 	useLayoutEffect(() => {
-		const button = payRef.current;
-		if (!button) return;
-		const fit = () => {
-			const label = button.querySelector<HTMLElement>(
-				`[data-pay-label="${button.dataset.phase}"]`,
-			);
-			if (!label) return;
-			const { paddingLeft, paddingRight } = getComputedStyle(button);
-			const width =
-				label.offsetWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
-			button.style.width = `${Math.ceil(width)}px`;
-		};
-		fit();
-		if (!button.hasAttribute("data-sized")) {
-			// First fit lands without a transition; later fits animate.
-			requestAnimationFrame(() => button.setAttribute("data-sized", ""));
+		if (receipt && payFocused.current) {
+			payFocused.current = false;
+			successTitleRef.current?.focus();
 		}
-		// Labels change size after fonts load and the amount ticks.
-		const observer = new ResizeObserver(fit);
-		for (const label of button.querySelectorAll("[data-pay-label]")) {
-			observer.observe(label);
-		}
-		return () => observer.disconnect();
-	});
+	}, [receipt]);
+
 	const applying = discountStatus === "applying";
-	const revealOpen = discountOpen && !discount;
+	const revealOpen = discountOpenValue && !discount;
+	const showAddDiscount = !revealOpen && !discount;
+	// Once the payment starts, the summary is a record: the discount controls fade out and stop taking input.
+	const discountLocked = processing || succeeded || receipt;
+	const subscription = mode === "subscription";
+	const payText = payLabel ?? (subscription ? "Subscribe" : "Pay");
+	const maskedPhone = phone.trim() ? maskPhone(phone) : null;
+	const approveText =
+		processingLabel ??
+		(maskedPhone
+			? `Approve the payment on your phone (${maskedPhone})`
+			: "Approve the payment on your phone");
+	const termsText =
+		terms ??
+		(subscription
+			? `By subscribing, you authorize ${merchant.name} to charge you according to their terms until you cancel.`
+			: null);
+	const successText =
+		successTitle ??
+		(subscription ? "Subscription started" : "Payment successful");
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (processing) return;
+		if (processing || succeeded) return;
 		const next: FieldErrors = {
 			email: validateEmail(
 				emailValue,
@@ -479,15 +665,23 @@ export function Checkout({
 	}
 
 	function applyDiscount() {
-		const code = discountCode.trim();
+		const code = discountCodeValue.trim();
 		if (!code || applying) return;
 		onApplyDiscount?.(code);
 	}
 
-	function toggleDiscount() {
-		const next = !discountOpen;
-		setDiscountOpen(next);
-		if (next) requestAnimationFrame(() => discountInputRef.current?.focus());
+	function removeDiscount() {
+		onRemoveDiscount?.();
+	}
+
+	function openDiscount() {
+		setDiscountOpen(true);
+		requestAnimationFrame(() => discountInputRef.current?.focus());
+	}
+
+	function closeDiscount() {
+		setDiscountOpen(false);
+		requestAnimationFrame(() => discountToggleRef.current?.focus());
 	}
 
 	function field(
@@ -516,6 +710,7 @@ export function Checkout({
 					inputMode={input.inputMode}
 					autoComplete={input.autoComplete}
 					placeholder={input.placeholder}
+					spellCheck={input.type === "email" ? false : undefined}
 					className="senly-checkout__input"
 					value={input.value}
 					disabled={processing}
@@ -535,53 +730,248 @@ export function Checkout({
 		);
 	}
 
-	const discountRow =
-		shownDiscount && (onApplyDiscount || discount) ? (
-			<div
-				key="senly-discount"
-				className="senly-checkout__row senly-checkout__row--discount"
-				data-open={discount ? "" : undefined}
-				aria-hidden={discount ? undefined : true}
-			>
-				<dt>
-					{discountRowLabel}
-					<span className="senly-checkout__row-code">{shownDiscount.code}</span>
-				</dt>
-				<dd>{money(shownDiscount.amount)}</dd>
-			</div>
-		) : null;
+	const hasDiscount = Boolean(onApplyDiscount || discount);
+	// Add, input and applied are stacked rows that open and close together on one curve, so the block's
+	// height interpolates between them instead of jumping.
+	const discountBlock = hasDiscount ? (
+		<div
+			ref={discountBlockRef}
+			className="senly-checkout__discount"
+			data-locked={discountLocked ? "" : undefined}
+			onFocus={() => {
+				focusInDiscount.current = true;
+			}}
+			onBlur={(event) => {
+				const next = event.relatedTarget;
+				if (next instanceof Node && !event.currentTarget.contains(next))
+					focusInDiscount.current = false;
+			}}
+		>
+			<p className="senly-checkout__sr-only" role="status" aria-live="polite">
+				{announcement}
+			</p>
+			{onApplyDiscount ? (
+				<div
+					className="senly-checkout__collapse"
+					data-open={showAddDiscount ? "" : undefined}
+					inert={!showAddDiscount || discountLocked}
+				>
+					<div className="senly-checkout__collapse-inner">
+						<div className="senly-checkout__discount-row">
+							<button
+								ref={discountToggleRef}
+								type="button"
+								className="senly-checkout__pill senly-checkout__discount-toggle"
+								aria-expanded={revealOpen}
+								aria-controls={discountPanelId}
+								onClick={openDiscount}
+							>
+								<TagIcon />
+								{discountLabel}
+							</button>
+						</div>
+					</div>
+				</div>
+			) : null}
+			{onApplyDiscount ? (
+				<div
+					id={discountPanelId}
+					className="senly-checkout__collapse"
+					data-open={revealOpen ? "" : undefined}
+					inert={!revealOpen || discountLocked}
+					onBlur={(event) => {
+						const next = event.relatedTarget;
+						if (
+							!discountCodeValue.trim() &&
+							!(next instanceof Node && event.currentTarget.contains(next))
+						)
+							setDiscountOpen(false);
+					}}
+				>
+					<div className="senly-checkout__collapse-inner">
+						<div
+							ref={discountFormRef}
+							className="senly-checkout__discount-form"
+						>
+							<div className="senly-checkout__discount-field">
+								<label htmlFor={discountId} className="senly-checkout__sr-only">
+									{discountPlaceholder}
+								</label>
+								<input
+									ref={discountInputRef}
+									id={discountId}
+									className="senly-checkout__input senly-checkout__input--discount"
+									placeholder={discountPlaceholder}
+									value={discountCodeValue}
+									readOnly={applying}
+									autoComplete="off"
+									spellCheck={false}
+									aria-invalid={discountError ? true : undefined}
+									aria-describedby={discountError ? discountErrorId : undefined}
+									onChange={(event) => setDiscountCode(event.target.value)}
+									onKeyDown={(event) => {
+										if (event.key === "Enter") {
+											event.preventDefault();
+											applyDiscount();
+										}
+										if (event.key === "Escape") closeDiscount();
+									}}
+								/>
+								<span
+									className="senly-checkout__ghost"
+									data-on={typing && !applying ? "" : undefined}
+									aria-hidden="true"
+								>
+									<span className="senly-checkout__ghost-text">
+										{discountCodeValue}
+									</span>
+									<span className="senly-checkout__caret" />
+								</span>
+							</div>
+							<button
+								type="button"
+								className="senly-checkout__apply"
+								data-busy={applying ? "" : undefined}
+								aria-busy={applying || undefined}
+								disabled={!discountCodeValue.trim() && !applying}
+								onClick={applyDiscount}
+							>
+								<span className="senly-checkout__swap senly-checkout__swap--label">
+									{applyLabel}
+								</span>
+								<span
+									className="senly-checkout__swap senly-checkout__swap--busy"
+									aria-hidden="true"
+								>
+									<span className="senly-checkout__spinner" />
+								</span>
+							</button>
+						</div>
+						<p className="senly-checkout__sr-only" role="alert">
+							{discountError}
+						</p>
+						<div
+							className="senly-checkout__collapse"
+							data-open={discountError ? "" : undefined}
+						>
+							<div className="senly-checkout__collapse-inner">
+								<p
+									id={discountErrorId}
+									className="senly-checkout__discount-error"
+									aria-hidden="true"
+								>
+									{discountError ?? shownError}
+								</p>
+							</div>
+						</div>
+					</div>
+				</div>
+			) : null}
+			{onApplyDiscount || visibleDiscount ? (
+				<div
+					className="senly-checkout__collapse"
+					data-open={discount ? "" : undefined}
+					inert={!discount}
+					aria-hidden={discount ? undefined : true}
+				>
+					<div className="senly-checkout__collapse-inner">
+						<div className="senly-checkout__discount-row">
+							<div
+								className="senly-checkout__discount-code"
+								inert={discountLocked}
+							>
+								<span className="senly-checkout__pill senly-checkout__chip">
+									<TagIcon />
+									<span className="senly-checkout__sr-only">
+										{discountRowLabel}{" "}
+									</span>
+									<span className="senly-checkout__chip-code" translate="no">
+										{visibleDiscount?.code}
+									</span>
+									{onRemoveDiscount ? (
+										<button
+											ref={discountRemoveRef}
+											type="button"
+											className="senly-checkout__chip-remove"
+											aria-label={`Remove discount ${visibleDiscount?.code ?? ""}`}
+											onClick={removeDiscount}
+										>
+											<CloseIcon />
+										</button>
+									) : null}
+								</span>
+								{visibleDiscount?.label ? (
+									<span className="senly-checkout__discount-label">
+										{visibleDiscount.label}
+									</span>
+								) : null}
+							</div>
+							<span className="senly-checkout__discount-amount">
+								{visibleDiscount ? money(visibleDiscount.amount) : null}
+							</span>
+						</div>
+					</div>
+				</div>
+			) : null}
+		</div>
+	) : null;
+
 	const totalIndex = summary.findIndex((row) => row.emphasis);
 	const discountAt = totalIndex === -1 ? summary.length : totalIndex;
+	const rows = summary.map((row, index) => (
+		<div
+			key={index}
+			className="senly-checkout__row"
+			data-emphasis={row.emphasis ? "" : undefined}
+		>
+			<dt>{row.label}</dt>
+			<dd>{money(row.value)}</dd>
+		</div>
+	));
+	const rowsBefore = rows.slice(0, discountAt);
+	const rowsAfter = rows.slice(discountAt);
 
 	return (
 		<section
+			ref={rootRef}
 			className={cn("senly-checkout", className)}
 			data-status={status}
 			aria-labelledby={titleId}
 		>
-			<div className="senly-checkout__layout">
-				<div className="senly-checkout__summary">
-					<header className="senly-checkout__merchant">
-						<span className="senly-checkout__logo">
-							{merchant.logo ?? (
-								<span aria-hidden="true">
-									{merchant.name.trim().charAt(0).toUpperCase()}
-								</span>
-							)}
-						</span>
-						<span className="senly-checkout__merchant-name">
-							{merchant.name}
-						</span>
-					</header>
+			<header className="senly-checkout__merchant">
+				{onBack ? (
+					<button
+						type="button"
+						className="senly-checkout__back"
+						aria-label={backLabel}
+						onClick={onBack}
+					>
+						<BackIcon />
+					</button>
+				) : null}
+				{merchant.logo ? (
+					<span className="senly-checkout__logo">{merchant.logo}</span>
+				) : null}
+				<span className="senly-checkout__merchant-name">{merchant.name}</span>
+			</header>
 
+			<div className="senly-checkout__layout">
+				<div
+					className="senly-checkout__summary"
+					data-thumbs={items.some((item) => item.image) ? "" : undefined}
+				>
 					<div className="senly-checkout__headline">
 						<h2 id={titleId} className="senly-checkout__title">
-							{product.name}
+							{subscription ? <>Subscribe to {product.name}</> : product.name}
 						</h2>
-						<p className="senly-checkout__price">{money(price)}</p>
-						{priceNote ? (
-							<p className="senly-checkout__price-note">{priceNote}</p>
-						) : null}
+						<p className="senly-checkout__price">
+							<span className="senly-checkout__price-value">
+								{money(price)}
+							</span>
+							{priceNote ? (
+								<span className="senly-checkout__price-note">{priceNote}</span>
+							) : null}
+						</p>
 						{product.description ? (
 							<p className="senly-checkout__description">
 								{product.description}
@@ -593,7 +983,9 @@ export function Checkout({
 						<ul className="senly-checkout__items">
 							{items.map((item, index) => (
 								<li key={index} className="senly-checkout__item">
-									<Tile image={item.image} className="senly-checkout__thumb" />
+									{item.image ? (
+										<span className="senly-checkout__thumb">{item.image}</span>
+									) : null}
 									<div className="senly-checkout__item-body">
 										<span className="senly-checkout__item-name">
 											{item.name}
@@ -614,125 +1006,16 @@ export function Checkout({
 						</ul>
 					) : null}
 
-					{onApplyDiscount || discount ? (
-						<div className="senly-checkout__discount">
-							{discount ? (
-								<div className="senly-checkout__chip">
-									<TagIcon />
-									<span className="senly-checkout__chip-code">
-										{discount.code}
-									</span>
-									{onRemoveDiscount ? (
-										<button
-											type="button"
-											className="senly-checkout__chip-remove"
-											aria-label={`Remove discount ${discount.code}`}
-											onClick={onRemoveDiscount}
-										>
-											<CloseIcon />
-										</button>
-									) : null}
-								</div>
-							) : (
-								<>
-									<button
-										type="button"
-										className="senly-checkout__discount-toggle"
-										aria-expanded={revealOpen}
-										aria-controls={discountPanelId}
-										onClick={toggleDiscount}
-									>
-										<TagIcon />
-										{discountLabel}
-									</button>
-									<div
-										id={discountPanelId}
-										className="senly-checkout__reveal"
-										data-open={revealOpen ? "" : undefined}
-										inert={!revealOpen}
-									>
-										<div className="senly-checkout__reveal-inner">
-											<div className="senly-checkout__discount-form">
-												<label
-													htmlFor={discountId}
-													className="senly-checkout__sr-only"
-												>
-													{discountPlaceholder}
-												</label>
-												<input
-													ref={discountInputRef}
-													id={discountId}
-													className="senly-checkout__input senly-checkout__input--discount"
-													placeholder={discountPlaceholder}
-													value={discountCode}
-													autoComplete="off"
-													spellCheck={false}
-													aria-invalid={discountError ? true : undefined}
-													aria-describedby={
-														discountError ? discountErrorId : undefined
-													}
-													onChange={(event) =>
-														setDiscountCode(event.target.value)
-													}
-													onKeyDown={(event) => {
-														if (event.key === "Enter") {
-															event.preventDefault();
-															applyDiscount();
-														}
-														if (event.key === "Escape") setDiscountOpen(false);
-													}}
-												/>
-												<button
-													type="button"
-													className="senly-checkout__apply"
-													data-busy={applying ? "" : undefined}
-													aria-busy={applying || undefined}
-													disabled={!discountCode.trim() && !applying}
-													onClick={applyDiscount}
-												>
-													<span className="senly-checkout__swap senly-checkout__swap--label">
-														{applyLabel}
-													</span>
-													<span
-														className="senly-checkout__swap senly-checkout__swap--busy"
-														aria-hidden="true"
-													>
-														<span className="senly-checkout__spinner" />
-													</span>
-												</button>
-											</div>
-											{discountError ? (
-												<p
-													id={discountErrorId}
-													className="senly-checkout__field-error"
-													role="alert"
-												>
-													{discountError}
-												</p>
-											) : null}
-										</div>
-									</div>
-								</>
-							)}
+					{summary.length > 0 || discountBlock ? (
+						<div className="senly-checkout__totals">
+							{rowsBefore.length > 0 ? (
+								<dl className="senly-checkout__rows">{rowsBefore}</dl>
+							) : null}
+							{discountBlock}
+							{rowsAfter.length > 0 ? (
+								<dl className="senly-checkout__rows">{rowsAfter}</dl>
+							) : null}
 						</div>
-					) : null}
-
-					{summary.length > 0 || discountRow ? (
-						<dl className="senly-checkout__rows">
-							{summary.map((row, index) => (
-								<Fragment key={index}>
-									{index === discountAt ? discountRow : null}
-									<div
-										className="senly-checkout__row"
-										data-emphasis={row.emphasis ? "" : undefined}
-									>
-										<dt>{row.label}</dt>
-										<dd>{money(row.value)}</dd>
-									</div>
-								</Fragment>
-							))}
-							{discountAt === summary.length ? discountRow : null}
-						</dl>
 					) : null}
 
 					{features.length > 0 ? (
@@ -748,13 +1031,202 @@ export function Checkout({
 				</div>
 
 				<div className="senly-checkout__pane">
-					{succeeded && receipt ? (
-						<div className="senly-checkout__success" role="status">
+					<form
+						className="senly-checkout__form"
+						noValidate
+						onSubmit={handleSubmit}
+						data-hidden={receipt ? "" : undefined}
+						inert={receipt}
+						aria-hidden={receipt ? true : undefined}
+					>
+						{notice ? (
+							<div className="senly-checkout__notice">
+								<InfoIcon />
+								<div className="senly-checkout__notice-body">
+									<p className="senly-checkout__notice-title">{notice.title}</p>
+									{notice.description ? (
+										<p className="senly-checkout__notice-text">
+											{notice.description}
+										</p>
+									) : null}
+									{notice.action ? (
+										<a
+											className="senly-checkout__link"
+											href={notice.action.href}
+										>
+											{notice.action.label}
+										</a>
+									) : null}
+								</div>
+							</div>
+						) : null}
+
+						<fieldset className="senly-checkout__section">
+							<legend className="senly-checkout__heading">
+								{contactHeading}
+							</legend>
+							{field("email", emailLabel, {
+								value: emailValue,
+								onChange: setEmailValue,
+								type: "email",
+								inputMode: "email",
+								autoComplete: "email",
+								placeholder: emailPlaceholder,
+							})}
+							{field("firstName", firstNameLabel, {
+								value: firstNameValue,
+								onChange: setFirstNameValue,
+								autoComplete: "given-name",
+							})}
+							{field("lastName", lastNameLabel, {
+								value: lastNameValue,
+								onChange: setLastNameValue,
+								autoComplete: "family-name",
+							})}
+						</fieldset>
+
+						<fieldset className="senly-checkout__section">
+							<legend className="senly-checkout__heading">
+								{paymentHeading}
+							</legend>
+							{field("phone", phoneLabel, {
+								value: phone,
+								onChange: setPhone,
+								type: "tel",
+								inputMode: "tel",
+								autoComplete: "tel",
+								placeholder: phonePlaceholder,
+							})}
+							{allowBusiness ? (
+								<label className="senly-checkout__check">
+									<input
+										type="checkbox"
+										checked={business}
+										disabled={processing}
+										onChange={(event) => setBusiness(event.target.checked)}
+									/>
+									<span>{businessLabel}</span>
+								</label>
+							) : null}
+						</fieldset>
+
+						<div className="senly-checkout__submit">
+							<button
+								type="submit"
+								className="senly-checkout__pay"
+								data-phase={phase}
+								aria-disabled={processing || succeeded ? true : undefined}
+								onFocus={() => {
+									payFocused.current = true;
+								}}
+								onBlur={(event) => {
+									if (event.relatedTarget) payFocused.current = false;
+								}}
+								aria-describedby={statusId}
+							>
+								<span
+									className="senly-checkout__pay-label"
+									data-pay-label="idle"
+									aria-hidden={phase !== "idle"}
+								>
+									{payText}
+								</span>
+								<span
+									className="senly-checkout__pay-label"
+									data-pay-label="pending"
+									aria-hidden={phase !== "pending"}
+								>
+									{pendingLabel}
+								</span>
+								<span
+									className="senly-checkout__sr-only"
+									aria-hidden={phase !== "paid"}
+								>
+									{paidLabel}
+								</span>
+								<span className="senly-checkout__pay-icon" aria-hidden="true">
+									<span className="senly-checkout__pay-icon-scale">
+										<PayIcon />
+									</span>
+								</span>
+							</button>
+							<p
+								id={statusId}
+								className="senly-checkout__sr-only"
+								role="status"
+								aria-live="polite"
+							>
+								{processing ? approveText : succeeded ? successText : null}
+							</p>
+							{/* The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. */}
+							<p className="senly-checkout__sr-only" role="alert">
+								{failed ? failureText : null}
+							</p>
+							<div
+								className="senly-checkout__collapse"
+								data-open={failed ? "" : undefined}
+								inert={!failed}
+							>
+								<div className="senly-checkout__collapse-inner">
+									<p className="senly-checkout__failed">
+										<span aria-hidden="true">
+											{failed ? failureText : shownFailure}
+										</span>
+										{onRetry ? (
+											<button
+												type="button"
+												className="senly-checkout__retry"
+												onClick={onRetry}
+											>
+												{retryLabel}
+											</button>
+										) : null}
+									</p>
+								</div>
+							</div>
+							{/* The approval line and the terms share one cell, so the form never changes height while processing. */}
+							<div
+								className="senly-checkout__message"
+								data-state={processing ? "approve" : "terms"}
+							>
+								<p
+									className="senly-checkout__approve"
+									aria-hidden="true"
+									inert={!processing}
+								>
+									{approveText}
+								</p>
+								{termsText ? (
+									<p
+										className="senly-checkout__terms"
+										aria-hidden={processing ? true : undefined}
+										inert={processing}
+									>
+										{termsText}
+									</p>
+								) : null}
+							</div>
+						</div>
+					</form>
+
+					{receipt || receiptMounted ? (
+						<div
+							className="senly-checkout__success"
+							aria-hidden={receipt ? undefined : true}
+							data-hidden={receipt ? undefined : ""}
+							inert={!receipt}
+						>
 							<span className="senly-checkout__badge" aria-hidden="true">
 								<CheckIcon />
 							</span>
 							<div className="senly-checkout__success-head">
-								<p className="senly-checkout__success-title">{successTitle}</p>
+								<h3
+									ref={successTitleRef}
+									className="senly-checkout__success-title"
+									tabIndex={-1}
+								>
+									{successText}
+								</h3>
 								{successDescription ? (
 									<p className="senly-checkout__success-description">
 										{successDescription}
@@ -773,163 +1245,31 @@ export function Checkout({
 								{reference ? (
 									<div className="senly-checkout__detail">
 										<dt>Reference</dt>
-										<dd className="senly-checkout__mono">{reference}</dd>
+										<dd className="senly-checkout__mono" translate="no">
+											{reference}
+										</dd>
 									</div>
 								) : null}
 							</dl>
 							<button
 								type="button"
-								className="senly-checkout__pay"
+								className="senly-checkout__continue"
 								onClick={onContinue}
 							>
 								{continueLabel}
 							</button>
 						</div>
-					) : (
-						<form
-							className="senly-checkout__form"
-							noValidate
-							onSubmit={handleSubmit}
-						>
-							{notice ? (
-								<div className="senly-checkout__notice">
-									<InfoIcon />
-									<div className="senly-checkout__notice-body">
-										<p className="senly-checkout__notice-title">
-											{notice.title}
-										</p>
-										{notice.description ? (
-											<p className="senly-checkout__notice-text">
-												{notice.description}
-											</p>
-										) : null}
-										{notice.action ? (
-											<a
-												className="senly-checkout__link"
-												href={notice.action.href}
-											>
-												{notice.action.label}
-											</a>
-										) : null}
-									</div>
-								</div>
-							) : null}
-
-							<div className="senly-checkout__fields">
-								{field("email", emailLabel, {
-									value: emailValue,
-									onChange: setEmailValue,
-									type: "email",
-									inputMode: "email",
-									autoComplete: "email",
-									placeholder: emailPlaceholder,
-								})}
-								{field("firstName", firstNameLabel, {
-									value: firstNameValue,
-									onChange: setFirstNameValue,
-									autoComplete: "given-name",
-								})}
-								{field("lastName", lastNameLabel, {
-									value: lastNameValue,
-									onChange: setLastNameValue,
-									autoComplete: "family-name",
-								})}
-								{field("phone", phoneLabel, {
-									value: phone,
-									onChange: setPhone,
-									type: "tel",
-									inputMode: "tel",
-									autoComplete: "tel",
-									placeholder: phonePlaceholder,
-								})}
-								{allowBusiness ? (
-									<label className="senly-checkout__check">
-										<input
-											type="checkbox"
-											checked={business}
-											disabled={processing}
-											onChange={(event) => setBusiness(event.target.checked)}
-										/>
-										<span>{businessLabel}</span>
-									</label>
-								) : null}
-							</div>
-
-							<div className="senly-checkout__submit">
-								<button
-									ref={payRef}
-									type="submit"
-									className="senly-checkout__pay"
-									data-phase={phase}
-									data-busy={processing ? "" : undefined}
-									disabled={processing || succeeded}
-									aria-describedby={statusId}
-								>
-									<span
-										className="senly-checkout__pay-label"
-										data-pay-label="idle"
-										aria-hidden={phase !== "idle"}
-									>
-										{payLabel}
-										{typeof total === "number" ? <> {money(total)}</> : null}
-									</span>
-									<span
-										className="senly-checkout__pay-label"
-										data-pay-label="pending"
-										aria-hidden={phase !== "pending"}
-									>
-										<span className="senly-checkout__spinner" />
-										{pendingLabel}
-									</span>
-									<span
-										className="senly-checkout__pay-label"
-										data-pay-label="paid"
-										aria-hidden={phase !== "paid"}
-									>
-										<CheckIcon size={14} />
-										{paidLabel}
-									</span>
-								</button>
-								<p
-									id={statusId}
-									className="senly-checkout__status"
-									role="status"
-									aria-live="polite"
-								>
-									{processing ? processingLabel : null}
-								</p>
-								{status === "failed" ? (
-									<p
-										className="senly-checkout__status senly-checkout__status--failed"
-										role="alert"
-									>
-										<span>{error ?? "The payment did not go through."}</span>
-										{onRetry ? (
-											<button
-												type="button"
-												className="senly-checkout__retry"
-												onClick={onRetry}
-											>
-												{retryLabel}
-											</button>
-										) : null}
-									</p>
-								) : null}
-							</div>
-
-							{terms ? <p className="senly-checkout__terms">{terms}</p> : null}
-						</form>
-					)}
-
-					<footer className="senly-checkout__footer">
-						{footer ?? (
-							<span>
-								Powered by <strong>Senly</strong>
-							</span>
-						)}
-					</footer>
+					) : null}
 				</div>
 			</div>
+
+			<footer className="senly-checkout__footer">
+				{footer ?? (
+					<span>
+						Powered by <strong>Senly</strong>
+					</span>
+				)}
+			</footer>
 		</section>
 	);
 }
