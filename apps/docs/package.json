@@ -26,6 +26,7 @@
     "fumadocs-ui": "npm:@fumadocs/base-ui@^16.15.14",
     "fumapress": "1.5.0",
     "ioredis": "^5.10.1",
+    "lucide-react": "^1.52.0",
     "motion": "^13.2.0",
     "pg": "^8.21.0",
     "react": "^19.3.0",
