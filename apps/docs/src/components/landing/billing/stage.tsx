@@ -196,9 +196,9 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 				role="tabpanel"
 				aria-labelledby={tabId(baseId, current.id)}
 				data-model={current.id}
-				className="grid overflow-hidden rounded-2xl bg-fd-card shadow-[0_0_0_1px_rgb(19_19_22/8%),0_1px_2px_-1px_rgb(19_19_22/6%),0_12px_32px_-16px_rgb(19_19_22/14%)] lg:h-[620px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+				className="grid overflow-hidden rounded-2xl bg-fd-card shadow-[0_0_0_1px_rgb(19_19_22/8%),0_1px_2px_-1px_rgb(19_19_22/6%),0_12px_32px_-16px_rgb(19_19_22/14%)] lg:h-[620px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] dark:shadow-[0_0_0_1px_rgb(255_255_255/10%),0_1px_2px_rgb(0_0_0/40%),0_24px_48px_-24px_rgb(0_0_0/70%)]"
 			>
-				<div className="code-window flex min-h-0 min-w-0 flex-col bg-[#16161a] text-[#e1e4e8]">
+				<div className="code-window flex min-h-0 min-w-0 flex-col bg-[#16161a] text-[#e1e4e8] dark:bg-[#1c1c21]">
 					<div className="flex min-h-11 items-center gap-3 border-b border-white/10 px-4 text-white/60">
 						<FrameDots />
 						<span className="grid min-w-0 font-mono text-xs">
@@ -250,14 +250,18 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 						<div
 							aria-hidden="true"
 							className={cn(
-								"pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-[#16161a] to-transparent transition-opacity duration-200 motion-reduce:transition-none",
+								"pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-[#16161a] to-transparent transition-opacity duration-200 motion-reduce:transition-none dark:from-[#1c1c21]",
 								moreBelow ? "opacity-100" : "opacity-0",
 							)}
 						/>
 					</div>
 				</div>
 
-				<div className="flex min-h-0 min-w-0 flex-col gap-5 border-t border-fd-border bg-fd-muted/40 p-5 sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+				{/* A light island: on the dark band the scenes stay light so they don't compete with the code pane. Opaque, so the panel's dark card never shows through. */}
+				<div
+					data-theme="light"
+					className="flex min-h-0 min-w-0 flex-col gap-5 border-t border-fd-border bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] p-5 text-fd-foreground sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+				>
 					<p className="grid text-[13px] text-pretty text-fd-muted-foreground">
 						{models.map((model) => (
 							<span
