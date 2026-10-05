@@ -292,7 +292,8 @@
 	}
 
 	/* Tab change: the new file rises in out of a slight blur; the old one just fades. */
-	.code-window__file {
+	.code-window__file,
+	.billing-stage__scene {
 		opacity: 0;
 		visibility: hidden;
 		filter: blur(4px);
@@ -304,7 +305,8 @@
 			visibility 0s linear 140ms;
 	}
 
-	.code-window__file[data-active] {
+	.code-window__file[data-active],
+	.billing-stage__scene[data-active] {
 		opacity: 1;
 		visibility: visible;
 		filter: none;
@@ -317,7 +319,9 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.code-window__file,
-		.code-window__file[data-active] {
+		.code-window__file[data-active],
+		.billing-stage__scene,
+		.billing-stage__scene[data-active] {
 			filter: none;
 			transform: none;
 		}
