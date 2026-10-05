@@ -1,10 +1,22 @@
-import { shared } from "@senly/core";
-
 import { billing } from "./billing";
-import { pool } from "./db";
 
 // Acme Field Guide, KES 2,500 paid once
+const COURSE_PRODUCT = "prod_field_guide";
 const COURSE_PRICE = "price_field_guide";
+
+// Run once: every paid order of the guide grants an ACME-… course key
+export async function setupCourseAccess() {
+	const access = await billing.benefits.create({
+		type: "LICENSE_KEYS",
+		name: "Field Guide access",
+		slug: "field-guide-access",
+		properties: { prefix: "ACME" },
+	});
+	await billing.products.benefits.attach({
+		id: COURSE_PRODUCT,
+		benefit_id: access.id,
+	});
+}
 
 // Buyer clicks "Buy course"
 export async function buyCourse(customerId: string) {
@@ -18,28 +30,11 @@ export async function buyCourse(customerId: string) {
 	return checkout.url;
 }
 
-// Back on /library: unlock the course once checkout is complete
-export async function unlockCourse(customerId: string) {
-	const { data } = await billing.checkout.sessions.list({
+// On /library: Senly granted the key when payment cleared, so read it back
+export async function courseKey(customerId: string) {
+	const { data } = await billing.licenseKeys.list({
 		customer_id: customerId,
-		status: shared.CheckoutSessionStatus.COMPLETE,
-		limit: 100,
+		status: "GRANTED",
 	});
-	const paid = data.some((session) =>
-		session.line_items.some((item) => item.price_id === COURSE_PRICE),
-	);
-	if (!paid) return false;
-	await pool.query(
-		"insert into enrollments values ($1, $2) on conflict do nothing",
-		[customerId, COURSE_PRICE],
-	);
-	return true;
+	return data[0]?.display_key ?? null;
 }
-
-// Run once: hear about paid checkouts even if the buyer closes the tab
-export const watchPaidCheckouts = () =>
-	billing.webhooks.create({
-		url: "https://acme.example/hooks/senly",
-		enabled_events: [shared.EventsEnum.CHECKOUT_SESSION_COMPLETED],
-		api_version: "2026-08-27",
-	});
