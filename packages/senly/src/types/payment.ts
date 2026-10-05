@@ -12,10 +12,6 @@ import type { PaymentContext } from "./context";
 import type { SenlyOptions } from "./init";
 import type { InternalQueues } from "./queues.interface";
 
-type OmitNever<T> = {
-	[K in keyof T as T[K] extends never ? never : K]: T[K];
-};
-
 export type SenlyCallOptions = {
 	/** Reusing a key replays the first result; omitted, each call gets a fresh one. */
 	idempotencyKey?: string;
@@ -36,18 +32,35 @@ type CallInput<S> = S extends ZodType
 		: FieldInput<z.input<S>, z.output<S>>
 	: S;
 
-// Flat calls never forward params, so `:param` routes are omitted; `$api` reaches them.
+type PathParamNames<P> = P extends `${string}:${infer Param}/${infer Rest}`
+	? Param | PathParamNames<`/${Rest}`>
+	: P extends `${string}:${infer Param}`
+		? Param
+		: never;
+
+// `:param` segments become required string fields beside the body or query fields.
+type PathParams<P> = { [K in PathParamNames<P>]: string };
+
 type FlattenEndpoint<T> =
 	T extends StrictEndpoint<infer P, infer Opts, infer R>
-		? P extends `${string}:${string}`
-			? never
-			: Opts extends { body: infer B }
+		? [PathParamNames<P>] extends [never]
+			? Opts extends { body: infer B }
 				? (data: CallInput<B>, options?: SenlyCallOptions) => Promise<R>
 				: Opts extends { query: infer Q }
 					? (data?: CallInput<Q>) => Promise<R>
 					: () => Promise<R>
+			: Opts extends { body: infer B }
+				? (
+						data: PathParams<P> & CallInput<B>,
+						options?: SenlyCallOptions,
+					) => Promise<R>
+				: Opts extends { query: infer Q }
+					? (data: PathParams<P> & CallInput<Q>) => Promise<R>
+					: Opts extends { method: "GET" | "DELETE" }
+						? (data: PathParams<P>) => Promise<R>
+						: (data: PathParams<P>, options?: SenlyCallOptions) => Promise<R>
 		: T extends Record<string, unknown>
-			? OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>
+			? { [K in keyof T]: FlattenEndpoint<T[K]> }
 			: T;
 export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	handler: (request: Request) => Promise<Response>;
@@ -57,7 +70,7 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$queues: Promise<InternalQueues | undefined>;
 	/** The pinned table set, resolved synchronously so the CLI can introspect it without booting Redis or the database. */
 	$schema: SchemaInput;
-	/** The unflattened endpoint tree; takes `{ body, query, params, headers }`, so it can reach `:id` routes. */
+	/** The unflattened endpoint tree; takes `{ body, query, params, headers }` for full request control. */
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
 } & FlattenEndpoint<SenlyEndpointTree> &

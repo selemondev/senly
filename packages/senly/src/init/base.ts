@@ -50,6 +50,20 @@ interface WrappedEndpointTree {
 	[key: string]: WrappedEndpoint | WrappedEndpointTree;
 }
 
+// Path params ride in the same object as the body or query; split them out by the route's `:name` segments.
+const splitPathParams = (names: string[], data: unknown) => {
+	if (names.length === 0 || typeof data !== "object" || data === null) {
+		return { params: undefined, rest: data };
+	}
+	const params: Record<string, unknown> = {};
+	const rest: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(data)) {
+		if (names.includes(key)) params[key] = value;
+		else rest[key] = value;
+	}
+	return { params, rest };
+};
+
 const wrapEndpoints = (
 	endpoints: Record<string, EndpointLike>,
 ): WrappedEndpointTree => {
@@ -57,15 +71,22 @@ const wrapEndpoints = (
 	for (const [key, value] of Object.entries(endpoints)) {
 		if (typeof value === "function" || "path" in value) {
 			const endpoint = value as WrappedEndpoint;
+			const paramNames = (endpoint.path ?? "")
+				.split("/")
+				.flatMap((segment) =>
+					segment.startsWith(":") ? [segment.slice(1)] : [],
+				);
 			// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
 			wrapped[key] = async (data?: unknown, options?: SenlyCallOptions) => {
+				const { params, rest } = splitPathParams(paramNames, data);
 				const method = endpoint.options?.method;
 				if (method === "GET" || method === "DELETE") {
-					return endpoint({ query: data ?? {} });
+					return endpoint({ ...(params && { params }), query: rest ?? {} });
 				}
 				// Writes that dedupe demand a key; a fresh one per call matches an HTTP client sending its own.
 				return endpoint({
-					body: data,
+					...(params && { params }),
+					body: rest,
 					headers: {
 						"idempotency-key": options?.idempotencyKey ?? crypto.randomUUID(),
 					},

@@ -1,4 +1,4 @@
-// senly.$api reaches :id routes in process; the flattened senly.customers.* surface forwards only body/query (plus an idempotency key) and cannot.
+// senly.$api takes raw `{ body, query, params }`; the flattened senly.customers.* surface takes one object and splits path params out of it.
 // Real Postgres and Redis, because only a committed write proves the call ran the router's handler.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
@@ -116,23 +116,27 @@ describeIntegration("instance in-process api surface", () => {
 		expect(senly.$api.customers.delete.path).toBe("/customers/:id");
 	});
 
-	it("cannot reach a :id route through the flattened top-level surface", async () => {
+	it("reaches a :id route through the flat surface", async () => {
 		const created = await createThroughApi("flattened@example.com");
+		const other = await createThroughApi("untouched@example.com");
 
-		// wrapEndpoints forwards only body/query, so the closure has no route identity to fill ctx.params.
-		// The flat type omits `:id` routes; these lines pin the runtime that sits behind that.
-		expect(Object.hasOwn(senly.$api.customers.update, "path")).toBe(true);
-		// @ts-expect-error `update` is a `:id` route, absent from the flat type.
-		expect(Object.hasOwn(senly.customers.update, "path")).toBe(false);
-
-		await expect(
-			// @ts-expect-error `update` is a `:id` route, absent from the flat type.
-			senly.customers.update({ first_name: "Hopper" }),
-		).rejects.toThrow();
+		const updated = await senly.customers.update({
+			id: created.id,
+			first_name: "Hopper",
+		});
+		expect(updated).toMatchObject({ id: created.id, first_name: "Hopper" });
 
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
-		).toMatchObject({ id: created.id, first_name: "Ada" });
+		).toMatchObject({ id: created.id, first_name: "Hopper" });
+		expect(
+			await database.internalAdapter.findCustomerById(other.id),
+		).toMatchObject({ id: other.id, first_name: "Ada" });
+
+		// A GET `:id` route takes the param from the same object.
+		expect(await senly.customers.retrieve({ id: created.id })).toMatchObject({
+			id: created.id,
+		});
 	}, 30_000);
 
 	let seq = 0;
