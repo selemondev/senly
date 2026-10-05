@@ -35,9 +35,9 @@ export async function getProPlan(customerId: string) {
 export async function cancelPro(customerId: string) {
 	const sub = await getProPlan(customerId);
 	if (!sub) return null;
-	await billing.$api.subscriptions.cancel({
-		params: { id: sub.id },
-		body: { cancel_at_period_end: true },
+	await billing.subscriptions.cancel({
+		id: sub.id,
+		cancel_at_period_end: true,
 	});
 	return new Date(sub.current_period_end * 1000);
 }
