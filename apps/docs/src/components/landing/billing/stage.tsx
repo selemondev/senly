@@ -14,6 +14,7 @@ import {
 import { cn } from "@/components/landing/kit/cn";
 import { FrameDots } from "@/components/landing/kit/frame";
 import { usePlayback } from "@/components/landing/kit/use-playback";
+import { useSwap } from "@/components/landing/kit/use-swap";
 
 import { AgentsScene } from "./scenes/agents";
 import { OneTimeScene } from "./scenes/one-time";
@@ -150,15 +151,22 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		setMoreBelow(code.scrollTop + code.clientHeight < code.scrollHeight - 1);
 	}
 
+	// The scroll resets while the outgoing file is faded out, so the swap never jumps.
+	const { shown, leaving, phase } = useSwap(current, (a, b) => a.id === b.id, {
+		mustHide: () => (codeRef.current?.scrollTop ?? 0) > 0,
+		onSwap: () => {
+			if (codeRef.current) codeRef.current.scrollTop = 0;
+		},
+	});
+
 	useEffect(() => {
 		const code = codeRef.current;
 		if (!code) return;
-		code.scrollTop = 0;
 		updateFade();
 		const observer = new ResizeObserver(updateFade);
 		observer.observe(code);
 		return () => observer.disconnect();
-	}, [index]);
+	}, [shown.id]);
 
 	function onBlur(event: FocusEvent<HTMLDivElement>) {
 		if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
@@ -202,18 +210,20 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 					<div className="flex min-h-11 items-center gap-3 border-b border-white/10 px-4 text-white/60">
 						<FrameDots />
 						<span className="grid min-w-0 font-mono text-xs">
-							{models.map((model) => (
+							{leaving ? (
 								<span
-									key={model.id}
-									aria-hidden={model.id === current.id ? undefined : true}
-									className={cn(
-										"[grid-area:1/1] truncate transition-opacity duration-200 motion-reduce:transition-none",
-										model.id === current.id ? "opacity-100" : "opacity-0",
-									)}
+									aria-hidden="true"
+									className="code-leaving [grid-area:1/1] truncate"
 								>
-									{model.file}
+									{leaving.file}
 								</span>
-							))}
+							) : null}
+							<span
+								data-phase={phase}
+								className="code-swap [grid-area:1/1] truncate"
+							>
+								{shown.file}
+							</span>
 						</span>
 					</div>
 					<div className="relative flex min-h-0 flex-1 flex-col">
@@ -225,26 +235,20 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 							onScroll={updateFade}
 							className="max-h-[28rem] min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset lg:max-h-none"
 						>
-							<div className="relative">
-								{models.map((model) => {
-									const open = model.id === current.id;
-									return (
-										<div
-											key={model.id}
-											aria-hidden={open ? undefined : true}
-											inert={!open}
-											data-active={open ? "" : undefined}
-											className={cn(
-												"code-window__file min-w-0",
-												// Only the open file sets the scroll height; the others overlay it while they fade.
-												open
-													? "relative"
-													: "absolute inset-x-0 top-0 h-full overflow-hidden",
-											)}
-											dangerouslySetInnerHTML={{ __html: model.html }}
-										/>
-									);
-								})}
+							<div className="grid">
+								{leaving ? (
+									<div
+										aria-hidden="true"
+										inert
+										className="code-leaving [grid-area:1/1] min-w-0"
+										dangerouslySetInnerHTML={{ __html: leaving.html }}
+									/>
+								) : null}
+								<div
+									data-phase={phase}
+									className="code-window__code [grid-area:1/1] min-w-0"
+									dangerouslySetInnerHTML={{ __html: shown.html }}
+								/>
 							</div>
 						</div>
 						<div
