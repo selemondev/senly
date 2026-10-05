@@ -11,7 +11,7 @@ import {
 	type CheckoutStatus,
 	type CustomerPortalSection,
 } from "@senly/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Section } from "./kit/section";
 import { Showcase, type ShowcaseView } from "./kit/showcase";
@@ -26,74 +26,314 @@ const KES_FORMAT: AnimatedNumberFormat = {
 	maximumFractionDigits: 0,
 };
 
-/** Applies LAUNCH20, removes it, applies it again, then pays; loops while the Checkout row is open. */
-const CHECKOUT_STEPS: readonly {
-	status: CheckoutStatus;
-	discounted: boolean;
+type CheckoutBeat = {
 	ms: number;
-}[] = [
-	{ status: "idle", discounted: true, ms: 1600 },
-	{ status: "idle", discounted: false, ms: 1600 },
-	{ status: "idle", discounted: true, ms: 1600 },
-	{ status: "processing", discounted: true, ms: 2200 },
-	{ status: "succeeded", discounted: true, ms: 3200 },
+	open: boolean;
+	code: string;
+	applying: boolean;
+	discounted: boolean;
+	status: CheckoutStatus;
+	error?: string;
+};
+
+const DISCOUNT_CODE = "LAUNCH20";
+// Keystroke gaps with a little jitter so the typing reads as a person's.
+const KEYSTROKE_MS = [52, 47, 58, 45, 56, 49, 60, 51];
+
+const IDLE_BEAT: CheckoutBeat = {
+	ms: 1200,
+	open: false,
+	code: "",
+	applying: false,
+	discounted: false,
+	status: "idle",
+};
+
+/** Opens the code field, types LAUNCH20, applies it, removes it, then pays; loops while the Checkout row is open. */
+const CHECKOUT_BEATS: readonly CheckoutBeat[] = [
+	IDLE_BEAT,
+	{ ...IDLE_BEAT, ms: 700, open: true },
+	...KEYSTROKE_MS.map((ms, index) => ({
+		...IDLE_BEAT,
+		ms,
+		open: true,
+		code: DISCOUNT_CODE.slice(0, index + 1),
+	})),
+	{ ...IDLE_BEAT, ms: 500, open: true, code: DISCOUNT_CODE },
+	{ ...IDLE_BEAT, ms: 900, open: true, code: DISCOUNT_CODE, applying: true },
+	{ ...IDLE_BEAT, ms: 2000, discounted: true },
+	{ ...IDLE_BEAT, ms: 1400 },
+	{ ...IDLE_BEAT, ms: 2600, status: "processing" },
+	{ ...IDLE_BEAT, ms: 3600, status: "succeeded" },
 ];
 
-function CheckoutDemo({ open }: { open: boolean }) {
+/** One full loop, so the Components stage waits for the payment to land before moving on. */
+const CHECKOUT_LOOP_MS = CHECKOUT_BEATS.reduce((sum, beat) => sum + beat.ms, 0);
+
+/** Reduced motion skips the loop and shows the code already applied. */
+const SETTLED_BEAT: CheckoutBeat = { ...IDLE_BEAT, discounted: true };
+
+/** Product art for the demo's line items: neutral surfaces from the theme, so it sits calmly in light and dark. */
+function AcmeProArt() {
+	return (
+		<svg
+			viewBox="0 0 40 40"
+			aria-hidden="true"
+			style={{ color: "var(--senly-color-muted-foreground)" }}
+		>
+			<rect width="40" height="40" fill="var(--senly-color-muted)" />
+			<rect
+				x="8.5"
+				y="10.5"
+				width="23"
+				height="19"
+				rx="3"
+				fill="var(--senly-color-card)"
+				stroke="currentColor"
+				strokeOpacity="0.2"
+			/>
+			<path d="M8.5 15.5h23" stroke="currentColor" strokeOpacity="0.14" />
+			<circle cx="11.5" cy="13" r="0.75" fill="currentColor" opacity="0.4" />
+			<circle cx="14" cy="13" r="0.75" fill="currentColor" opacity="0.4" />
+			<rect
+				x="12"
+				y="23"
+				width="2.5"
+				height="3.5"
+				rx="0.75"
+				fill="currentColor"
+				opacity="0.3"
+			/>
+			<rect
+				x="16"
+				y="21"
+				width="2.5"
+				height="5.5"
+				rx="0.75"
+				fill="currentColor"
+				opacity="0.3"
+			/>
+			<rect
+				x="20"
+				y="19.5"
+				width="2.5"
+				height="7"
+				rx="0.75"
+				fill="currentColor"
+				opacity="0.3"
+			/>
+			<rect
+				x="24"
+				y="18"
+				width="2.5"
+				height="8.5"
+				rx="0.75"
+				fill="var(--senly-color-brand)"
+			/>
+		</svg>
+	);
+}
+
+function ExtraSeatArt() {
+	return (
+		<svg
+			viewBox="0 0 40 40"
+			aria-hidden="true"
+			style={{ color: "var(--senly-color-muted-foreground)" }}
+		>
+			<rect width="40" height="40" fill="var(--senly-color-muted)" />
+			<rect
+				x="12.5"
+				y="8.5"
+				width="20"
+				height="14"
+				rx="2.5"
+				fill="var(--senly-color-card)"
+				stroke="currentColor"
+				strokeOpacity="0.14"
+			/>
+			<rect
+				x="7.5"
+				y="14.5"
+				width="22"
+				height="16"
+				rx="2.5"
+				fill="var(--senly-color-card)"
+				stroke="currentColor"
+				strokeOpacity="0.22"
+			/>
+			<rect
+				x="10.5"
+				y="19"
+				width="5"
+				height="4"
+				rx="1"
+				fill="currentColor"
+				opacity="0.3"
+			/>
+			<rect
+				x="18"
+				y="19.5"
+				width="8"
+				height="1.5"
+				rx="0.75"
+				fill="currentColor"
+				opacity="0.3"
+			/>
+			<rect
+				x="18"
+				y="22.5"
+				width="5.5"
+				height="1.5"
+				rx="0.75"
+				fill="currentColor"
+				opacity="0.2"
+			/>
+			<circle cx="26" cy="27" r="1.25" fill="var(--senly-color-brand)" />
+		</svg>
+	);
+}
+
+const REJECTED = "This code isn't valid";
+
+function CheckoutDemo({ open, playing }: { open: boolean; playing: boolean }) {
 	const reduced = usePrefersReducedMotion();
 	const [step, setStep] = useState(0);
-	const cycling = open && !reduced;
+	const [touched, setTouched] = useState(false);
+	const [manual, setManual] = useState<CheckoutBeat>(IDLE_BEAT);
+	const cycling = open && playing && !reduced && !touched;
+	// Time left on the current beat, so a pause (stage off screen or hovered) holds the beat instead of restarting it.
+	const remaining = useRef(CHECKOUT_BEATS[0]!.ms);
+
+	const timers = useRef<number[]>([]);
 
 	useEffect(() => {
 		setStep(0);
+		remaining.current = CHECKOUT_BEATS[0]!.ms;
+		setTouched(false);
+		setManual(IDLE_BEAT);
+		for (const timer of timers.current) window.clearTimeout(timer);
+		timers.current = [];
 	}, [open]);
 
 	useEffect(() => {
 		if (!cycling) return;
-		const timer = window.setTimeout(
-			() => setStep((value) => (value + 1) % CHECKOUT_STEPS.length),
-			CHECKOUT_STEPS[step]!.ms,
-		);
-		return () => window.clearTimeout(timer);
+		const started = performance.now();
+		const left = remaining.current;
+		let fired = false;
+		const timer = window.setTimeout(() => {
+			fired = true;
+			const next = (step + 1) % CHECKOUT_BEATS.length;
+			remaining.current = CHECKOUT_BEATS[next]!.ms;
+			setStep(next);
+		}, left);
+		return () => {
+			window.clearTimeout(timer);
+			// Only a pause banks the time spent; a fired timer has already set the next beat's time.
+			if (!fired)
+				remaining.current = Math.max(0, left - (performance.now() - started));
+		};
 	}, [cycling, step]);
 
-	const current = CHECKOUT_STEPS[cycling ? step : 0]!;
+	const scripted = open && !reduced && !touched;
+	const current = touched
+		? manual
+		: scripted
+			? CHECKOUT_BEATS[step]!
+			: reduced
+				? SETTLED_BEAT
+				: IDLE_BEAT;
 	const total = current.discounted ? 2800 : 3500;
+	useEffect(
+		() => () => {
+			for (const timer of timers.current) window.clearTimeout(timer);
+		},
+		[],
+	);
+	const later = (ms: number, run: () => void) => {
+		timers.current.push(window.setTimeout(run, ms));
+	};
+	const update = (patch: Partial<CheckoutBeat>) =>
+		setManual((value) => ({ ...value, ...patch }));
+
+	// The first touch stops the script and hands the visitor the beat on screen.
+	const take = () => {
+		if (touched) return;
+		setTouched(true);
+		setManual({
+			...current,
+			applying: false,
+			status: current.status === "processing" ? "idle" : current.status,
+		});
+	};
 
 	return (
-		<Checkout
-			merchant={{ name: "Acme" }}
-			product={{ name: "Acme Pro" }}
-			price={2500}
-			priceNote="per month"
-			items={[
-				{ name: "Acme Pro", description: "Monthly plan", amount: 2500 },
-				{ name: "Extra seat", quantity: 2, amount: 1000 },
-			]}
-			summary={[
-				{ label: "Subtotal", value: 3500 },
-				{ label: "Taxes", value: 0 },
-				{ label: "Total due today", value: total, emphasis: true },
-			]}
-			discount={
-				current.discounted ? { code: "LAUNCH20", amount: -700 } : undefined
-			}
-			onApplyDiscount={ignore}
-			onRemoveDiscount={ignore}
-			total={total}
-			format={KES_FORMAT}
-			locales="en-KE"
-			status={current.status}
-			defaultEmail="ada@acme.dev"
-			defaultFirstName="Amani"
-			defaultLastName="Otieno"
-			defaultPhoneNumber="0712 345 678"
-			allowBusiness
-			onPay={ignore}
-			reference="ACME-7F3K2Q"
-			onContinue={ignore}
-			terms="By paying you agree to Acme's terms."
-		/>
+		<div onPointerDownCapture={take} onKeyDownCapture={take}>
+			<Checkout
+				merchant={{ name: "Acme" }}
+				product={{ name: "Acme Pro" }}
+				mode="subscription"
+				price={2500}
+				priceNote="per month"
+				items={[
+					{
+						name: "Acme Pro",
+						description: "Billed monthly",
+						image: <AcmeProArt />,
+						amount: 2500,
+					},
+					{
+						name: "Extra seat",
+						description: "Billed monthly",
+						quantity: 2,
+						image: <ExtraSeatArt />,
+						amount: 1000,
+					},
+				]}
+				summary={[
+					{ label: "Subtotal", value: 3500 },
+					{ label: "Taxes", value: 0 },
+					{ label: "Total due today", value: total, emphasis: true },
+				]}
+				discount={
+					current.discounted
+						? { code: DISCOUNT_CODE, label: "20% off", amount: -700 }
+						: undefined
+				}
+				discountOpen={current.open}
+				onDiscountOpenChange={(next) => update({ open: next })}
+				discountCode={current.code}
+				onDiscountCodeChange={(code) => update({ code, error: undefined })}
+				discountStatus={current.applying ? "applying" : "idle"}
+				discountError={current.error}
+				onApplyDiscount={(code) => {
+					update({ applying: true, error: undefined });
+					later(800, () =>
+						update(
+							code.trim().toUpperCase() === DISCOUNT_CODE
+								? { applying: false, discounted: true }
+								: { applying: false, error: REJECTED },
+						),
+					);
+				}}
+				onRemoveDiscount={() => update({ discounted: false })}
+				total={total}
+				format={KES_FORMAT}
+				locales="en-KE"
+				status={current.status}
+				defaultEmail="ada@acme.dev"
+				defaultFirstName="Amani"
+				defaultLastName="Otieno"
+				defaultPhoneNumber="0712 345 678"
+				allowBusiness
+				onPay={() => {
+					update({ status: "processing" });
+					later(2600, () => update({ status: "succeeded" }));
+				}}
+				reference="ACME-7F3K2Q"
+				onContinue={() => update({ status: "idle" })}
+			/>
+		</div>
 	);
 }
 
@@ -346,8 +586,9 @@ const VIEWS: readonly ShowcaseView[] = [
 		description:
 			"A two-pane checkout: an order summary beside a form that takes an email and phone number, waits for approval and confirms the payment.",
 		items: ["<Checkout />"],
-		cardClassName: "w-[min(45rem,100%)]",
-		render: (open) => <CheckoutDemo open={open} />,
+		cardClassName: "w-[min(50rem,100%)]",
+		ms: CHECKOUT_LOOP_MS,
+		render: (open, playing) => <CheckoutDemo open={open} playing={playing} />,
 	},
 	{
 		id: "pricing",
