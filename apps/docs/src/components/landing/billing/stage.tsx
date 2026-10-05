@@ -3,10 +3,12 @@
 import {
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
 	type ComponentType,
 	type FocusEvent,
+	type KeyboardEvent,
 } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
@@ -15,12 +17,11 @@ import { usePlayback } from "@/components/landing/kit/use-playback";
 
 import { AgentsScene } from "./scenes/agents";
 import { OneTimeScene } from "./scenes/one-time";
+import type { SceneProps } from "./scenes/scene-kit";
 import { SeatsScene } from "./scenes/seats";
 import { SubscriptionsScene } from "./scenes/subscriptions";
 import { UsageScene } from "./scenes/usage";
 import { Switcher, tabId } from "./switcher";
-
-const ROW_MS = 7000;
 
 const SCENES = {
 	"one-time": OneTimeScene,
@@ -28,10 +29,27 @@ const SCENES = {
 	usage: UsageScene,
 	seats: SeatsScene,
 	agents: AgentsScene,
-} satisfies Record<string, ComponentType<{ active: boolean }>>;
+} satisfies Record<string, ComponentType<SceneProps>>;
+
+type BillingModelId = keyof typeof SCENES;
+
+/** Time from a scene turning active to it reporting done, measured on the built page. */
+const EXPECTED_MS: Record<BillingModelId, number> = {
+	"one-time": 7000,
+	subscriptions: 22_400,
+	usage: 20_800,
+	seats: 19_300,
+	agents: 57_700,
+};
+
+/** The progress line rests here once the expected time is up and the scene hasn't reported. */
+const WAITING_PROGRESS = 0.95;
+const FINISH_MS = 250;
+/** A scene that never reports done is cut off after twice its expected time, at least this. */
+const MIN_CAP_MS = 20_000;
 
 export interface BillingModel {
-	id: keyof typeof SCENES;
+	id: BillingModelId;
 	label: string;
 	file: string;
 	summary: string;
@@ -45,40 +63,81 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	const progressRef = useRef<HTMLSpanElement>(null);
 	const codeRef = useRef<HTMLDivElement>(null);
 	const elapsed = useRef(0);
+	const finished = useRef(0);
 	const [index, setIndex] = useState(0);
+	const [doneId, setDoneId] = useState<BillingModelId | null>(null);
 	const [stopped, setStopped] = useState(false);
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
 	const [moreBelow, setMoreBelow] = useState(false);
+	const panelRef = useRef<HTMLDivElement>(null);
 	const { active, reduced } = usePlayback(rootRef);
+	const [panelInView, setPanelInView] = useState(false);
 	const autoplay = !stopped && !reduced;
-	const playing = autoplay && active && !hovered && !focused;
+	const held = hovered || focused;
 	const current = models[index] ?? models[0]!;
+	// After a manual pick the open scene keeps looping instead of freezing on its end state.
+	const done = autoplay && doneId === current.id;
+	// Once the visitor has taken over, their run keeps going while any of the panel is on screen,
+	// even if another section wins the page's playback arbitration.
+	const sceneActive = stopped ? panelInView : active;
 
 	useEffect(() => {
+		const panel = panelRef.current;
+		if (!panel) return;
+		const observer = new IntersectionObserver(([entry]) =>
+			setPanelInView(entry?.isIntersecting ?? false),
+		);
+		observer.observe(panel);
+		return () => observer.disconnect();
+	}, []);
+
+	// Stable per model, so handing it to a scene never restarts the scene's timers.
+	const onDone = useMemo(
+		() => new Map(models.map((model) => [model.id, () => setDoneId(model.id)])),
+		[models],
+	);
+
+	// The wait carries across visibility changes because most scenes resume mid-cycle. Once a
+	// scene has reported done it stays frozen on its end state until the stage moves on.
+	useEffect(() => {
+		finished.current = 0;
+		if (done) return;
 		elapsed.current = 0;
 		if (progressRef.current) progressRef.current.style.transform = "scaleX(0)";
-	}, [index]);
+	}, [current.id, done]);
 
+	// Hover and focus only hold the advance; the scene keeps playing, so the line keeps up.
 	useEffect(() => {
-		if (!playing) return;
+		if (!autoplay || !active) return;
+		const expected = EXPECTED_MS[current.id];
+		const cap = Math.max(expected * 2, MIN_CAP_MS);
 		let frame = 0;
 		let last: number | undefined;
 		const tick = (now: number) => {
-			elapsed.current += last === undefined ? 0 : Math.max(0, now - last);
+			const delta = last === undefined ? 0 : Math.max(0, now - last);
 			last = now;
-			const progress = Math.min(elapsed.current / ROW_MS, 1);
+			elapsed.current += delta;
+			if (!done && elapsed.current >= cap) {
+				setDoneId(current.id);
+				return;
+			}
+			if (done && !held) finished.current += delta;
+			const waiting =
+				WAITING_PROGRESS * Math.min(elapsed.current / expected, 1);
+			const finish = Math.min(finished.current / FINISH_MS, 1);
 			if (progressRef.current)
-				progressRef.current.style.transform = `scaleX(${progress})`;
-			if (progress >= 1) {
-				elapsed.current = 0;
+				progressRef.current.style.transform = `scaleX(${waiting + (1 - waiting) * finish})`;
+			if (finish >= 1) {
+				setDoneId(null);
 				setIndex((value) => (value + 1) % models.length);
+				return;
 			}
 			frame = requestAnimationFrame(tick);
 		};
 		frame = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frame);
-	}, [playing, models.length]);
+	}, [autoplay, active, held, current.id, done, models.length]);
 
 	function select(next: number) {
 		setStopped(true);
@@ -105,6 +164,13 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
 	}
 
+	// A visitor-driven scene never reports done, so playing with it ends autoplay like a tab pick.
+	// Tabbing through and bare modifiers don't count.
+	function onSceneKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+		if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key))
+			setStopped(true);
+	}
+
 	return (
 		<div
 			ref={rootRef}
@@ -125,6 +191,7 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 			/>
 
 			<div
+				ref={panelRef}
 				id={panelId}
 				role="tabpanel"
 				aria-labelledby={tabId(baseId, current.id)}
@@ -205,7 +272,11 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 							</span>
 						))}
 					</p>
-					<div className="grid min-h-0 flex-1 items-start lg:items-center">
+					<div
+						onPointerDown={() => setStopped(true)}
+						onKeyDown={onSceneKeyDown}
+						className="grid min-h-0 flex-1 items-start lg:items-center"
+					>
 						{models.map((model) => {
 							const Scene = SCENES[model.id];
 							const open = model.id === current.id;
@@ -218,7 +289,10 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 									data-active={open ? "" : undefined}
 									className="billing-stage__scene [grid-area:1/1] flex min-w-0 justify-center"
 								>
-									<Scene active={open && active} />
+									<Scene
+										active={open && sceneActive && !done}
+										onDone={open ? onDone.get(model.id) : undefined}
+									/>
 								</div>
 							);
 						})}
