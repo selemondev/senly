@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type KeyboardEvent,
+} from "react";
 
 import {
 	cn,
@@ -9,6 +16,7 @@ import {
 	PackageManagerLogo,
 	usePackageManager,
 } from "@/components/landing/kit/client";
+import { useSwap } from "@/components/landing/kit/use-swap";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -18,10 +26,27 @@ export function InstallTabs({ className }: { className?: string }) {
 	const current = PACKAGE_MANAGERS.indexOf(manager);
 	const command = installCommand(manager, "@senly/core");
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const indicatorRef = useRef<HTMLSpanElement>(null);
+	const { shown, leaving, phase } = useSwap(command, (a, b) => a === b);
 	const [copy, setCopy] = useState<CopyState>("idle");
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
+
+	// One indicator slides to the selected tab, matching the tab's inset-x-2 underline.
+	useLayoutEffect(() => {
+		const tab = tabRefs.current[current];
+		const indicator = indicatorRef.current;
+		if (!tab || !indicator) return;
+		const place = () => {
+			indicator.style.transform = `translateX(${tab.offsetLeft + 8}px)`;
+			indicator.style.width = `${Math.max(0, tab.offsetWidth - 16)}px`;
+		};
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(tab);
+		return () => observer.disconnect();
+	}, [current]);
 
 	function select(index: number) {
 		const item = PACKAGE_MANAGERS[index];
@@ -74,7 +99,7 @@ export function InstallTabs({ className }: { className?: string }) {
 				role="tablist"
 				aria-label="Package manager"
 				onKeyDown={onKeyDown}
-				className="flex items-stretch gap-2 border-b border-fd-border px-1.5"
+				className="relative flex items-stretch gap-2 border-b border-fd-border px-1.5"
 			>
 				{PACKAGE_MANAGERS.map((item, index) => {
 					const selected = index === current;
@@ -100,15 +125,14 @@ export function InstallTabs({ className }: { className?: string }) {
 						>
 							<PackageManagerLogo manager={item} />
 							{item}
-							{selected ? (
-								<span
-									aria-hidden="true"
-									className="absolute inset-x-2 -bottom-px h-px bg-brand"
-								/>
-							) : null}
 						</button>
 					);
 				})}
+				<span
+					ref={indicatorRef}
+					aria-hidden="true"
+					className="code-window__indicator absolute -bottom-px left-0 h-px bg-brand"
+				/>
 			</div>
 			<div
 				id={`${baseId}-panel`}
@@ -122,8 +146,21 @@ export function InstallTabs({ className }: { className?: string }) {
 				>
 					$
 				</span>
-				<code className="min-w-0 flex-1 truncate text-fd-foreground">
-					{command}
+				<code className="grid min-w-0 flex-1 text-fd-foreground">
+					{leaving ? (
+						<span
+							aria-hidden="true"
+							className="code-leaving [grid-area:1/1] truncate"
+						>
+							{leaving}
+						</span>
+					) : null}
+					<span
+						data-phase={phase}
+						className="code-swap [grid-area:1/1] truncate"
+					>
+						{shown}
+					</span>
 				</code>
 				<button
 					type="button"
