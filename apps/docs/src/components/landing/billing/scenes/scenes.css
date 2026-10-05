@@ -38,6 +38,23 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
+/* Dark context: the inverse band on the light page, or the page itself in dark, unless a light island holds the scene. Raised surfaces get lighter, edges come from a white ring, shadows go black. */
+:root:not(.dark)
+	[data-band="inverse"]
+	.billing-scene:not([data-theme="light"] .billing-scene),
+.dark .billing-scene:not([data-band="inverse"] .billing-scene) {
+	--bs-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 1px 2px rgb(0 0 0 / 40%);
+	--bs-shell: var(--senly-color-card);
+	--bs-panel: var(--senly-color-popover);
+	--bs-inset: var(--senly-color-raised);
+	--bs-ring: rgb(255 255 255 / 8%);
+	--bs-shell-shadow:
+		0 0 0 1px var(--bs-ring), 0 12px 32px -12px rgb(0 0 0 / 60%);
+	--bs-panel-shadow:
+		0 0 0 1px rgb(255 255 255 / 5%), 0 1px 2px rgb(0 0 0 / 40%);
+	--bs-raised-shadow: 0 0 0 1px var(--bs-ring), 0 2px 6px -2px rgb(0 0 0 / 50%);
+}
+
 .billing-scene *,
 .billing-scene *::before,
 .billing-scene *::after {
