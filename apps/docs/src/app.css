@@ -17,6 +17,13 @@
 	--color-brand: #ff5800;
 }
 
+/* Components from @senly/ui and @senly/react use the site's fonts, not the system monospace. */
+:root,
+[data-senly-theme] {
+	--senly-font-sans: var(--font-sans);
+	--senly-font-mono: var(--font-mono);
+}
+
 @theme inline {
 	--color-brand-text: var(--docs-brand-text);
 }
