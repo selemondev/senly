@@ -41,7 +41,28 @@ expectTypeOf(ioRedisAdapter).toBeCallableWith({ client });
 void senly.prices.list({ limit: "abc" });
 expectTypeOf(senly.prices.list).toBeCallableWith({ limit: 20 });
 
-// @ts-expect-error `:id` routes need params, which flat calls never forward; use `$api`.
+expectTypeOf(senly.customers.update).toBeCallableWith({
+	id: "cus_0192",
+	first_name: "Hopper",
+});
+expectTypeOf(senly.subscriptions.cancel).toBeCallableWith(
+	{ id: "sub_0192", cancel_at_period_end: true },
+	{ idempotencyKey: "cancel-42" },
+);
+expectTypeOf(senly.subscriptionItems.seats.revoke).toBeCallableWith({
+	id: "si_0192",
+	seatId: "seat_0192",
+});
+expectTypeOf(senly.meters.usage).toBeCallableWith({
+	id: "meter_0192",
+	customer_id: "cus_0192",
+	period_start: new Date(0),
+	period_end: new Date(),
+});
+
+// @ts-expect-error a `:id` route needs its path param.
 void senly.paymentIntents.confirm({});
-// @ts-expect-error `:id` routes need params, which flat calls never forward; use `$api`.
+// @ts-expect-error a `:id` route needs its path param.
 void senly.customers.update({ first_name: "Hopper" });
+// @ts-expect-error every path param is required, not just the first.
+void senly.subscriptionItems.seats.revoke({ id: "si_0192" });
