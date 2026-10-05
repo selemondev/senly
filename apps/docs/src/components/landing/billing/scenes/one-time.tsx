@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
-import { useSceneStep } from "./scene-kit";
+import { useSceneStep, type SceneProps } from "./scene-kit";
 
 const PRINTING = 1;
 const PAID = 2;
@@ -116,8 +116,8 @@ function StatusIcon({ paid }: { paid: boolean }) {
 }
 
 /** A one-time purchase: payment clears and a receipt prints with the license key on it. */
-export function OneTimeScene({ active }: { active: boolean }) {
-	const step = useSceneStep(active, DURATIONS);
+export function OneTimeScene({ active, onDone }: SceneProps) {
+	const step = useSceneStep(active, DURATIONS, onDone);
 	const reduced = usePrefersReducedMotion();
 	const stage = STAGES[step] ?? STAGES[PAID];
 	const paid = step >= PAID;
