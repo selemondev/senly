@@ -317,8 +317,7 @@
 		box-shadow: inset 2px 0 0 #ff5800;
 	}
 
-	/* Tab change: the new file rises in out of a slight blur; the old one just fades. */
-	.code-window__file,
+	/* Billing scenes swap as a whole: the new one rises in out of a slight blur; the old one fades. */
 	.billing-stage__scene {
 		opacity: 0;
 		visibility: hidden;
@@ -331,7 +330,6 @@
 			visibility 0s linear 140ms;
 	}
 
-	.code-window__file[data-active],
 	.billing-stage__scene[data-active] {
 		opacity: 1;
 		visibility: visible;
@@ -343,14 +341,228 @@
 			transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
+	/* Code swaps in place (kit/use-swap.ts): the frame stays, the old text fades out, and the new
+	   lines rise in one after another. */
+	.code-window__code[data-phase="out"],
+	.code-window__tabs[data-phase="out"] .code-window__label,
+	.code-swap[data-phase="out"] {
+		opacity: 0;
+		transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.code-window__code[data-phase="in"] .line,
+	.code-swap[data-phase="in"] {
+		animation: code-line-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(2) {
+		animation-delay: 15ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(3) {
+		animation-delay: 30ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(4) {
+		animation-delay: 45ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(5) {
+		animation-delay: 60ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(6) {
+		animation-delay: 75ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(7) {
+		animation-delay: 90ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(8) {
+		animation-delay: 105ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(9) {
+		animation-delay: 120ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(10) {
+		animation-delay: 135ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(11) {
+		animation-delay: 150ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(12) {
+		animation-delay: 165ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(13) {
+		animation-delay: 180ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(14) {
+		animation-delay: 195ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(15) {
+		animation-delay: 210ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(16) {
+		animation-delay: 225ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(17) {
+		animation-delay: 240ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(18) {
+		animation-delay: 255ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(19) {
+		animation-delay: 270ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(20) {
+		animation-delay: 285ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(21) {
+		animation-delay: 300ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(22) {
+		animation-delay: 315ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(23) {
+		animation-delay: 330ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(24) {
+		animation-delay: 345ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(25) {
+		animation-delay: 360ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(26) {
+		animation-delay: 375ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(27) {
+		animation-delay: 390ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(28) {
+		animation-delay: 405ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(29) {
+		animation-delay: 420ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(30) {
+		animation-delay: 435ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(31) {
+		animation-delay: 450ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(32) {
+		animation-delay: 465ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(33) {
+		animation-delay: 480ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(34) {
+		animation-delay: 495ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(35) {
+		animation-delay: 510ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(36) {
+		animation-delay: 525ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(37) {
+		animation-delay: 540ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(38) {
+		animation-delay: 555ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(39) {
+		animation-delay: 570ms;
+	}
+
+	.code-window__code[data-phase="in"] .line:nth-child(40) {
+		animation-delay: 585ms;
+	}
+
+	.code-window__tabs[data-phase="in"] .code-window__label {
+		animation: code-label-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+	}
+
+	/* The previous content, fading out over the new one in the same grid cell. */
+	.code-leaving {
+		pointer-events: none;
+		animation: code-out 160ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+	}
+
+	.code-window__indicator {
+		transition:
+			transform 240ms cubic-bezier(0.23, 1, 0.32, 1),
+			width 240ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
 	@media (prefers-reduced-motion: reduce) {
-		.code-window__file,
-		.code-window__file[data-active],
 		.billing-stage__scene,
 		.billing-stage__scene[data-active] {
 			filter: none;
 			transform: none;
 		}
+
+		.code-window__code[data-phase="in"] .line,
+		.code-swap[data-phase="in"],
+		.code-window__tabs[data-phase="in"] .code-window__label {
+			animation: none;
+		}
+
+		.code-window__indicator {
+			transition: none;
+		}
+	}
+}
+
+@keyframes code-line-in {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+		filter: blur(2px);
+	}
+}
+
+@keyframes code-out {
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes code-label-in {
+	from {
+		opacity: 0;
 	}
 }
 

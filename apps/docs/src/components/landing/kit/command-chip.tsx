@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { installCommand, usePackageManager } from "./package-manager";
 import { PackageManagerLogo } from "./package-manager-logo";
+import { useSwap } from "./use-swap";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -22,6 +23,7 @@ export function CommandChip(props: CommandChipProps) {
 		props.label ??
 		(props.install === undefined ? "Copy command" : "Copy install command");
 	const [state, setState] = useState<CopyState>("idle");
+	const { shown, leaving, phase } = useSwap(command, (a, b) => a === b);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
@@ -49,7 +51,19 @@ export function CommandChip(props: CommandChipProps) {
 			) : (
 				<PackageManagerLogo manager={manager} />
 			)}
-			<code className="min-w-0 truncate px-1">{command}</code>
+			<code className="grid min-w-0 px-1">
+				{leaving ? (
+					<span
+						aria-hidden="true"
+						className="code-leaving [grid-area:1/1] truncate"
+					>
+						{leaving}
+					</span>
+				) : null}
+				<span data-phase={phase} className="code-swap [grid-area:1/1] truncate">
+					{shown}
+				</span>
+			</code>
 			<button
 				type="button"
 				onClick={copy}
