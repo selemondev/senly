@@ -26,6 +26,15 @@
 
 @theme inline {
 	--color-brand-text: var(--docs-brand-text);
+
+	/* Colours for the vendored AI Elements; the variables are set only inside the agent scene and its popovers (billing/scenes/agents.css). */
+	--color-foreground: var(--foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-secondary: var(--secondary);
+	--color-accent: var(--accent);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-border: var(--border);
 }
 
 /* Custom properties inherit as values already resolved at :root, so an inverse band re-declares this mapping to pick up its own senly tokens. */
