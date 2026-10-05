@@ -26,7 +26,9 @@ export default function HomePage() {
 			<meta property="og:description" content={SITE_DESCRIPTION} />
 			<ScrollbarWidth />
 			<Hero />
-			<Billing />
+			<Band tone="inverse" notch="both">
+				<Billing />
+			</Band>
 			<ComponentsShowcase />
 			<Band tone="inverse" notch="both">
 				<Platform />

@@ -12,7 +12,7 @@ export function Hero() {
 			id="hero"
 			data-playback-scope=""
 			aria-labelledby="hero-title"
-			className="relative isolate -mx-4 -mt-6 overflow-hidden border-b border-fd-border pb-12 sm:pb-20"
+			className="relative isolate -mx-4 -mt-6 overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
 			<div className="relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
