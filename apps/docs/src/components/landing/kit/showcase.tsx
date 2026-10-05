@@ -25,7 +25,10 @@ export interface ShowcaseView {
 	alt?: string;
 	/** Extra classes for this view's card on the stage, e.g. a wider width. */
 	cardClassName?: string;
-	render: (open: boolean) => ReactNode;
+	/** How long autoplay stays on this view, so a scripted demo can finish its loop; defaults to `rowMs`. */
+	ms?: number;
+	/** `playing` is true while the stage's autoplay clock runs, so a scripted demo can pause and resume with it. */
+	render: (open: boolean, playing: boolean) => ReactNode;
 }
 
 export interface ShowcaseProps {
@@ -73,7 +76,10 @@ export function Showcase({
 	const { active, reduced } = usePlayback(rootRef);
 	const autoplay = !stopped && !reduced;
 	const playing = autoplay && active && !hovered && !focused;
+	// Demos keep time with the autoplay clock; once a visitor picks a row there is no clock, so they run while on screen.
+	const demoPlaying = playing || (stopped && active && !reduced);
 	const view = views[index] ?? views[0]!;
+	const viewMs = view.ms ?? rowMs;
 
 	useEffect(() => {
 		elapsed.current = 0;
@@ -87,7 +93,7 @@ export function Showcase({
 		const tick = (now: number) => {
 			elapsed.current += last === undefined ? 0 : Math.max(0, now - last);
 			last = now;
-			const progress = Math.min(elapsed.current / rowMs, 1);
+			const progress = Math.min(elapsed.current / viewMs, 1);
 			if (barRef.current)
 				barRef.current.style.transform = `scaleX(${progress})`;
 			if (progress >= 1) {
@@ -98,7 +104,7 @@ export function Showcase({
 		};
 		frame = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frame);
-	}, [playing, rowMs, views.length]);
+	}, [playing, viewMs, views.length]);
 
 	function select(next: number) {
 		setStopped(true);
@@ -291,7 +297,7 @@ export function Showcase({
 										}
 							}
 						>
-							{item.render(open)}
+							{item.render(open, demoPlaying)}
 						</motion.div>
 					);
 				})}
