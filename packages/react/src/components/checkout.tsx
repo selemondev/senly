@@ -2,7 +2,14 @@
 
 import { cn } from "@senly/ui";
 import type { FormEvent, ReactNode } from "react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import {
+	Fragment,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 
@@ -102,6 +109,10 @@ export type CheckoutProps = {
 	payLabel?: ReactNode;
 	onPay?: (payment: CheckoutPayment) => void;
 	processingLabel?: ReactNode;
+	/** Short label the Pay button shows while the payment waits for approval. */
+	pendingLabel?: ReactNode;
+	/** Label the Pay button settles on before the receipt replaces the form. */
+	paidLabel?: ReactNode;
 	error?: ReactNode;
 	retryLabel?: ReactNode;
 	onRetry?: () => void;
@@ -184,12 +195,12 @@ function ProductGlyph() {
 	);
 }
 
-function CheckIcon() {
+function CheckIcon({ size = 22 }: { size?: number }) {
 	return (
 		<svg
 			viewBox="0 0 24 24"
-			width="22"
-			height="22"
+			width={size}
+			height={size}
 			fill="none"
 			stroke="currentColor"
 			strokeWidth="2.25"
@@ -327,6 +338,8 @@ export function Checkout({
 	payLabel = "Pay",
 	onPay,
 	processingLabel = "Waiting for approval on your phone",
+	pendingLabel = "Waiting for approval",
+	paidLabel = "Paid",
 	error,
 	retryLabel = "Try again",
 	onRetry,
@@ -400,6 +413,44 @@ export function Checkout({
 
 	const processing = status === "processing";
 	const succeeded = status === "succeeded";
+	const phase = succeeded ? "paid" : processing ? "pending" : "idle";
+	const payRef = useRef<HTMLButtonElement>(null);
+	// The button holds "Paid" for a beat so the width change reads before the receipt swaps in.
+	const [receipt, setReceipt] = useState(succeeded);
+	useEffect(() => {
+		if (!succeeded) {
+			setReceipt(false);
+			return;
+		}
+		const timer = window.setTimeout(() => setReceipt(true), 900);
+		return () => clearTimeout(timer);
+	}, [succeeded]);
+
+	useLayoutEffect(() => {
+		const button = payRef.current;
+		if (!button) return;
+		const fit = () => {
+			const label = button.querySelector<HTMLElement>(
+				`[data-pay-label="${button.dataset.phase}"]`,
+			);
+			if (!label) return;
+			const { paddingLeft, paddingRight } = getComputedStyle(button);
+			const width =
+				label.offsetWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
+			button.style.width = `${Math.ceil(width)}px`;
+		};
+		fit();
+		if (!button.hasAttribute("data-sized")) {
+			// First fit lands without a transition; later fits animate.
+			requestAnimationFrame(() => button.setAttribute("data-sized", ""));
+		}
+		// Labels change size after fonts load and the amount ticks.
+		const observer = new ResizeObserver(fit);
+		for (const label of button.querySelectorAll("[data-pay-label]")) {
+			observer.observe(label);
+		}
+		return () => observer.disconnect();
+	});
 	const applying = discountStatus === "applying";
 	const revealOpen = discountOpen && !discount;
 
@@ -697,7 +748,7 @@ export function Checkout({
 				</div>
 
 				<div className="senly-checkout__pane">
-					{succeeded ? (
+					{succeeded && receipt ? (
 						<div className="senly-checkout__success" role="status">
 							<span className="senly-checkout__badge" aria-hidden="true">
 								<CheckIcon />
@@ -806,21 +857,37 @@ export function Checkout({
 
 							<div className="senly-checkout__submit">
 								<button
+									ref={payRef}
 									type="submit"
 									className="senly-checkout__pay"
+									data-phase={phase}
 									data-busy={processing ? "" : undefined}
-									disabled={processing}
+									disabled={processing || succeeded}
 									aria-describedby={statusId}
 								>
-									<span className="senly-checkout__swap senly-checkout__swap--label">
+									<span
+										className="senly-checkout__pay-label"
+										data-pay-label="idle"
+										aria-hidden={phase !== "idle"}
+									>
 										{payLabel}
 										{typeof total === "number" ? <> {money(total)}</> : null}
 									</span>
 									<span
-										className="senly-checkout__swap senly-checkout__swap--busy"
-										aria-hidden="true"
+										className="senly-checkout__pay-label"
+										data-pay-label="pending"
+										aria-hidden={phase !== "pending"}
 									>
 										<span className="senly-checkout__spinner" />
+										{pendingLabel}
+									</span>
+									<span
+										className="senly-checkout__pay-label"
+										data-pay-label="paid"
+										aria-hidden={phase !== "paid"}
+									>
+										<CheckIcon size={14} />
+										{paidLabel}
 									</span>
 								</button>
 								<p
