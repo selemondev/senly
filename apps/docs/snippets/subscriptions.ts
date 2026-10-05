@@ -41,3 +41,8 @@ export async function cancelPro(customerId: string) {
 	});
 	return new Date(sub.current_period_end * 1000);
 }
+
+// A renewal charge failed and its invoice is still open: ask the buyer to pay again
+export async function retryRenewal(invoiceId: string) {
+	return billing.invoices.pay({ id: invoiceId });
+}
