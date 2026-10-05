@@ -378,3 +378,12 @@
 		animation: none;
 	}
 }
+
+/* Landing scroll areas (code panes, agent chat, tab bars, portal lists) still scroll by wheel,
+   touch and keyboard, and fade at their edges, but show no scrollbar. The page's own stays. */
+#nd-home-layout * {
+	scrollbar-width: none;
+}
+#nd-home-layout *::-webkit-scrollbar {
+	display: none;
+}
