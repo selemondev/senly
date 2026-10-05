@@ -1,51 +1,130 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type KeyboardEvent,
+} from "react";
 
 import { cn } from "./cn";
 import { FrameDots } from "./frame";
+import { useSwap } from "./use-swap";
 
 export interface HighlightedFile {
 	name: string;
 	html: string;
 }
 
+interface Shown {
+	contentKey: string | undefined;
+	tab: number;
+	files: HighlightedFile[];
+}
+
+/**
+ * The frame, tab bar and size stay put when the file changes; only the code and, when `contentKey`
+ * changes, the tab labels fade out and the next file rises in line by line.
+ */
 export function CodeWindowView({
 	files,
 	defaultFile,
+	contentKey,
+	steady = true,
+	id,
 	label,
+	className,
 }: {
 	files: HighlightedFile[];
 	defaultFile?: string;
+	/** Names the current set of files; a new key opens the new set on its first file. */
+	contentKey?: string;
+	/** Sizes the code area to the tallest file so switching never changes the window's height. */
+	steady?: boolean;
+	id?: string;
 	label: string;
+	className?: string;
 }) {
 	const baseId = useId();
-	const [current, setCurrent] = useState(() =>
+	const panelRef = useRef<HTMLDivElement>(null);
+	const tabListRef = useRef<HTMLDivElement>(null);
+	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const indicatorRef = useRef<HTMLSpanElement>(null);
+	const [tab, setTab] = useState(() =>
 		Math.max(
 			0,
 			files.findIndex((file) => file.name === defaultFile),
 		),
 	);
-	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-	const tabbed = files.length > 1;
-	const file = files[current];
+	const [openedKey, setOpenedKey] = useState(contentKey);
+	const [labelsSwapped, setLabelsSwapped] = useState(false);
 
-	function select(index: number) {
-		setCurrent(index);
-		tabRefs.current[index]?.focus();
+	if (openedKey !== contentKey) {
+		setOpenedKey(contentKey);
+		setTab(0);
 	}
+
+	const { shown, leaving, phase, reduced } = useSwap<Shown>(
+		{ contentKey, tab, files },
+		(a, b) => a.contentKey === b.contentKey && a.tab === b.tab,
+		{
+			mustHide: () =>
+				(panelRef.current?.scrollTop ?? 0) > 0 ||
+				(panelRef.current?.scrollLeft ?? 0) > 0,
+			onSwap: () => {
+				const panel = panelRef.current;
+				if (panel) {
+					panel.scrollTop = 0;
+					panel.scrollLeft = 0;
+				}
+				setLabelsSwapped(shown.contentKey !== contentKey);
+			},
+		},
+	);
+	const leavingFile = leaving ? leaving.files[leaving.tab] : undefined;
+
+	const tabbed = files.length > 1;
+	const shownFile = shown.files[shown.tab] ?? shown.files[0];
+	const keyChanging = shown.contentKey !== contentKey;
+	const labelPhase =
+		phase === "out" && keyChanging
+			? "out"
+			: phase === "in" && labelsSwapped
+				? "in"
+				: "idle";
+
+	useLayoutEffect(() => {
+		const list = tabListRef.current;
+		const indicator = indicatorRef.current;
+		if (!list || !indicator) return;
+		const place = () => {
+			const selected = tabRefs.current[tab];
+			if (!selected) return;
+			indicator.style.transform = `translateX(${selected.offsetLeft + 12}px)`;
+			indicator.style.width = `${Math.max(0, selected.offsetWidth - 24)}px`;
+			const start = selected.offsetLeft;
+			const end = start + selected.offsetWidth;
+			if (start < list.scrollLeft || end > list.scrollLeft + list.clientWidth)
+				list.scrollTo({ left: start, behavior: reduced ? "auto" : "smooth" });
+		};
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(list);
+		return () => observer.disconnect();
+	}, [tab, shown, reduced]);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		const last = files.length - 1;
 		const next =
 			event.key === "ArrowRight"
-				? current === last
+				? tab === last
 					? 0
-					: current + 1
+					: tab + 1
 				: event.key === "ArrowLeft"
-					? current === 0
+					? tab === 0
 						? last
-						: current - 1
+						: tab - 1
 					: event.key === "Home"
 						? 0
 						: event.key === "End"
@@ -53,88 +132,102 @@ export function CodeWindowView({
 							: null;
 		if (next === null) return;
 		event.preventDefault();
-		select(next);
+		setTab(next);
+		tabRefs.current[next]?.focus();
 	}
 
 	return (
 		<div
+			id={id}
 			role="region"
 			aria-label={label}
-			className="code-window overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]"
+			className={cn(
+				"code-window overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]",
+				className,
+			)}
 		>
 			<div className="flex min-h-11 items-center gap-3 border-b border-white/10 pl-4 text-white/60">
 				<FrameDots />
 				{tabbed ? (
 					<div
+						ref={tabListRef}
 						role="tablist"
 						aria-label={label}
 						onKeyDown={onKeyDown}
-						className="flex min-w-0 gap-2 overflow-x-auto"
+						data-phase={labelPhase}
+						className="code-window__tabs relative flex min-w-0 gap-2 overflow-x-auto"
 					>
-						{files.map((item, index) => {
-							const selected = index === current;
+						{files.map((file, at) => {
+							const selected = at === tab;
 							return (
 								<button
-									key={item.name}
+									// Slots, not files, so a new set of files reuses the same tab buttons.
+									key={at}
 									ref={(node) => {
-										tabRefs.current[index] = node;
+										tabRefs.current[at] = node;
 									}}
-									id={`${baseId}-tab-${index}`}
+									id={`${baseId}-tab-${at}`}
 									type="button"
 									role="tab"
 									aria-selected={selected}
 									aria-controls={`${baseId}-panel`}
 									tabIndex={selected ? 0 : -1}
-									onClick={() => setCurrent(index)}
-									className={cn(
-										"relative inline-flex min-h-11 shrink-0 items-center px-3 font-mono text-xs transition-colors",
-										selected
-											? "text-white"
-											: "text-white/55 hover:text-white/85",
-									)}
+									onClick={() => setTab(at)}
+									className="inline-flex min-h-11 shrink-0 items-center px-3 font-mono text-xs text-white/55 transition-colors hover:text-white/85 aria-selected:text-white"
 								>
-									{item.name}
-									{selected ? (
-										<span
-											aria-hidden="true"
-											className="absolute inset-x-3 bottom-0 h-px bg-brand"
-										/>
-									) : null}
+									<span className="code-window__label">
+										{shown.files[at]?.name ?? file.name}
+									</span>
 								</button>
 							);
 						})}
+						<span
+							ref={indicatorRef}
+							aria-hidden="true"
+							className="code-window__indicator absolute bottom-0 left-0 h-px bg-brand"
+						/>
 					</div>
 				) : (
-					<span className="truncate font-mono text-xs">{file?.name}</span>
+					<span className="truncate font-mono text-xs">{files[0]?.name}</span>
 				)}
 			</div>
-			{file ? (
-				<div
-					id={`${baseId}-panel`}
-					role={tabbed ? "tabpanel" : undefined}
-					aria-labelledby={tabbed ? `${baseId}-tab-${current}` : undefined}
-					aria-label={tabbed ? undefined : file.name}
-					tabIndex={0}
-					className="max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
-				>
-					{/* Every file shares one grid cell, so the window keeps the tallest file's size on every tab. */}
-					<div className="grid">
-						{files.map((item, index) => {
-							const active = index === current;
-							return (
+			<div
+				ref={panelRef}
+				id={`${baseId}-panel`}
+				role={tabbed ? "tabpanel" : undefined}
+				aria-labelledby={tabbed ? `${baseId}-tab-${tab}` : undefined}
+				aria-label={tabbed ? undefined : files[0]?.name}
+				tabIndex={0}
+				className="code-window__panel max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+			>
+				<div className="grid">
+					{leavingFile ? (
+						<div
+							aria-hidden="true"
+							inert
+							className="code-leaving [grid-area:1/1] min-w-0"
+							dangerouslySetInnerHTML={{ __html: leavingFile.html }}
+						/>
+					) : null}
+					<div
+						data-phase={phase}
+						className="code-window__code [grid-area:1/1] min-w-0"
+						dangerouslySetInnerHTML={{ __html: shownFile?.html ?? "" }}
+					/>
+					{/* Invisible copies of every file share the cell, so it keeps the tallest file's size. */}
+					{steady
+						? files.map((file) => (
 								<div
-									key={item.name}
-									aria-hidden={active ? undefined : true}
-									inert={!active}
-									data-active={active ? "" : undefined}
-									className="code-window__file [grid-area:1/1] min-w-0"
-									dangerouslySetInnerHTML={{ __html: item.html }}
+									key={file.name}
+									aria-hidden="true"
+									inert
+									className="invisible [grid-area:1/1] min-w-0"
+									dangerouslySetInnerHTML={{ __html: file.html }}
 								/>
-							);
-						})}
-					</div>
+							))
+						: null}
 				</div>
-			) : null}
+			</div>
 		</div>
 	);
 }
