@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const TITLE = "Billing screens, ready to ship";
+const TITLE = "Billing screens, ready to drop in";
 
 const ROWS = [
 	{ row: "Pricing table", role: "heading", name: "Scale" },
