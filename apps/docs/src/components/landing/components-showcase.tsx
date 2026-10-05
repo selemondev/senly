@@ -673,7 +673,7 @@ export function ComponentsShowcase() {
 			id="components"
 			wide
 			label="Components"
-			title="Billing screens, ready to ship"
+			title="Billing screens, ready to drop in"
 			lede="Drop-in React components for checkout, pricing, the customer portal, invoices and usage. They pick up your brand and work in light and dark."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
