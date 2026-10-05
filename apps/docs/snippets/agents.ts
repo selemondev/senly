@@ -37,9 +37,9 @@ export const tools = {
 };
 
 // A teammate approves the order before anything is paid
-export async function approveOrder(orderId: string, userId: string) {
-	await billing.$api.agents.orders.approve({
-		params: { id: orderId },
-		body: { approved_by_type: "human", approved_by_id: userId },
+export const approveOrder = (orderId: string, userId: string) =>
+	billing.agents.orders.approve({
+		id: orderId,
+		approved_by_type: "human",
+		approved_by_id: userId,
 	});
-}
