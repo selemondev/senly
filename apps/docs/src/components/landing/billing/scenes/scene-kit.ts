@@ -1,7 +1,7 @@
 "use client";
 
 import type { AnimatedNumberFormat } from "@senly/react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
 
@@ -22,18 +22,32 @@ export const KES_CENTS: AnimatedNumberFormat = {
 
 export const LOCALE = "en-KE";
 
+export interface SceneProps {
+	active: boolean;
+	/**
+	 * Called once per finished cycle, after its end state has held on screen for its beat. The
+	 * stage moves to the next tab on it, so a scene must reach it while `active` with no visitor
+	 * input.
+	 */
+	onDone?: () => void;
+}
+
 /**
  * Index of the scene's current step. Loops through `durations` from the first step while
- * `active`; otherwise, and under reduced motion, it rests on the last step.
+ * `active`, calling `onDone` each time the last step's beat ends; otherwise, and under reduced
+ * motion, it rests on the last step.
  */
 export function useSceneStep(
 	active: boolean,
 	durations: readonly number[],
+	onDone?: () => void,
 ): number {
 	const reduced = usePrefersReducedMotion();
 	const last = durations.length - 1;
 	const playing = active && !reduced;
 	const [step, setStep] = useState(last);
+	const done = useRef(onDone);
+	done.current = onDone;
 
 	useEffect(() => {
 		if (playing) setStep(0);
@@ -41,12 +55,12 @@ export function useSceneStep(
 
 	useEffect(() => {
 		if (!playing) return;
-		const timer = window.setTimeout(
-			() => setStep((value) => (value + 1) % durations.length),
-			durations[step],
-		);
+		const timer = window.setTimeout(() => {
+			if (step === last) done.current?.();
+			setStep((value) => (value + 1) % durations.length);
+		}, durations[step]);
 		return () => window.clearTimeout(timer);
-	}, [durations, playing, step]);
+	}, [durations, last, playing, step]);
 
 	return playing ? step : last;
 }
