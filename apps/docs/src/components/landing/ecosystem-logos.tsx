@@ -24,7 +24,16 @@ export type LogoId =
 interface IconSet {
 	width: number;
 	height: number;
-	icons: Record<string, { body: string; width?: number; height?: number }>;
+	icons: Record<
+		string,
+		{
+			body: string;
+			left?: number;
+			top?: number;
+			width?: number;
+			height?: number;
+		}
+	>;
 }
 
 // Read from disk at render time so the 7 MB icon set never enters a bundle.
@@ -36,12 +45,12 @@ const ICONIFY_LOGOS = JSON.parse(
 	),
 ) as IconSet;
 
-interface VectorMark {
+export interface VectorMark {
 	viewBox: string;
 	body: string;
 }
 
-function iconifyMark(
+export function iconifyMark(
 	name: string,
 	overrides: [string, string][] = [],
 ): VectorMark {
@@ -50,13 +59,13 @@ function iconifyMark(
 	let body = icon.body;
 	for (const [from, to] of overrides) body = body.replaceAll(from, to);
 	return {
-		viewBox: `0 0 ${icon.width ?? ICONIFY_LOGOS.width} ${icon.height ?? ICONIFY_LOGOS.height}`,
+		viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${icon.width ?? ICONIFY_LOGOS.width} ${icon.height ?? ICONIFY_LOGOS.height}`,
 		body,
 	};
 }
 
 /** Inner markup and viewBox of a downloaded brand SVG, minus metadata. */
-function fileMark(svg: string): VectorMark {
+export function fileMark(svg: string): VectorMark {
 	const match = /<svg\b[^>]*?viewBox="([^"]+)"[^>]*>([\s\S]*)<\/svg>/.exec(svg);
 	if (!match?.[1] || match[2] === undefined)
 		throw new Error("Logo SVG has no viewBox");
