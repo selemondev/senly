@@ -7,6 +7,7 @@ test("every landing chapter renders", async ({ app, screen }) => {
 		"Charge any way you like",
 		"Everything around billing, already built",
 		"Your billing, at a glance.",
+		"Works with your favourite frameworks",
 		"Extend Senly in one line",
 		"Send with the provider you already use",
 	]) {
