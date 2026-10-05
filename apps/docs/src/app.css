@@ -37,9 +37,10 @@
 	--color-border: var(--border);
 }
 
-/* Custom properties inherit as values already resolved at :root, so an inverse band re-declares this mapping to pick up its own senly tokens. */
+/* Custom properties inherit as values already resolved at :root, so an inverse band (and a light island inside one) re-declares this mapping to pick up its own senly tokens. */
 :root,
-[data-band="inverse"] {
+[data-band="inverse"],
+[data-theme="light"] {
 	--docs-brand-text: #c24300;
 	--color-fd-background: var(--senly-color-background);
 	--color-fd-foreground: var(--senly-color-foreground);
@@ -68,8 +69,12 @@
 /*
  * Inverse band: the opposite theme's senly tokens, mirroring @senly/ui tokens.css. The package's
  * [data-senly-theme] hook can't be used because the page theme is only known to CSS (html.dark).
+ * A `data-theme="light"` island takes the light set back wherever it sits, so product UI can stay
+ * light beside dark code, including popovers it portals to the body.
  */
-.dark [data-band="inverse"] {
+.dark [data-band="inverse"],
+.dark [data-theme="light"],
+:root:not(.dark) [data-band="inverse"] [data-theme="light"] {
 	color-scheme: light;
 	--docs-brand-text: #c24300;
 	--color-fd-primary: #c24300;
@@ -184,14 +189,19 @@
 /* `dark:` follows the band, not the page, so children style with the variant as usual. */
 @custom-variant dark {
 	&:where(.dark, .dark *):not(
-			:where([data-band="inverse"], [data-band="inverse"] *)
+			:where(
+				[data-band="inverse"],
+				[data-band="inverse"] *,
+				[data-theme="light"],
+				[data-theme="light"] *
+			)
 		) {
 		@slot;
 	}
 	&:where(
-		:root:not(.dark) [data-band="inverse"],
-		:root:not(.dark) [data-band="inverse"] *
-	) {
+			:root:not(.dark) [data-band="inverse"],
+			:root:not(.dark) [data-band="inverse"] *
+		):not(:where([data-theme="light"], [data-theme="light"] *)) {
 		@slot;
 	}
 }
