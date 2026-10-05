@@ -4,6 +4,23 @@
 	--bs-shadow:
 		0 0 0 1px rgb(19 19 22 / 6%), 0 1px 2px -1px rgb(19 19 22 / 6%),
 		0 2px 4px rgb(19 19 22 / 4%);
+	/* Console surfaces, so every scene reads the same in the light page and the dark band. */
+	--bs-shell: var(--senly-color-muted);
+	--bs-panel: var(--senly-color-card);
+	--bs-inset: color-mix(
+		in srgb,
+		var(--senly-color-muted) 55%,
+		var(--senly-color-card)
+	);
+	--bs-ring: color-mix(in srgb, var(--senly-color-foreground) 6%, transparent);
+	--bs-shell-shadow:
+		0 0 0 1px var(--bs-ring), 0 1px 2px rgb(19 19 22 / 4%),
+		0 12px 32px -12px rgb(19 19 22 / 14%);
+	--bs-panel-shadow:
+		0 1px 2px rgb(19 19 22 / 4%), 0 2px 8px -2px rgb(19 19 22 / 4%);
+	--bs-raised-shadow:
+		0 0 0 1px var(--bs-ring), 0 1px 2px -1px rgb(19 19 22 / 6%),
+		0 2px 4px rgb(19 19 22 / 4%);
 
 	box-sizing: border-box;
 	container-type: inline-size;
@@ -286,6 +303,10 @@
 .billing-scene__screen-icon [data-icon="spinner"] {
 	color: rgb(255 255 255 / 60%);
 	animation: billing-scene-spin 800ms linear infinite;
+}
+
+.billing-scene__screen-icon [data-icon="spinner"]:not([data-on]) {
+	animation-play-state: paused;
 }
 
 .billing-scene__screen-icon [data-icon="check"] {
