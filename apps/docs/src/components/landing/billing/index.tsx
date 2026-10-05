@@ -37,7 +37,8 @@ const MODELS = [
 		label: "AI agents",
 		file: "agents.ts",
 		code: snippets.agents,
-		summary: "Bill by the token, and let agents buy within a limit you set.",
+		summary:
+			"Let agents do the busywork, bill every step they take, and approve what they spend.",
 	},
 ] as const;
 
