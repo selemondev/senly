@@ -4,6 +4,7 @@ import { Billing } from "@/components/landing/billing";
 import { Closing } from "@/components/landing/closing";
 import { ComponentsShowcase } from "@/components/landing/components-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
+import { Frameworks } from "@/components/landing/frameworks";
 import { Hero } from "@/components/landing/hero";
 import { Band } from "@/components/landing/kit";
 import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
@@ -35,6 +36,7 @@ export default function HomePage() {
 			</Band>
 			<Studio />
 			<Band tone="inverse" notch="top">
+				<Frameworks />
 				<Ecosystem />
 			</Band>
 			<Closing />
