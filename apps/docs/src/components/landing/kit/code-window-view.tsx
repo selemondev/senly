@@ -116,8 +116,24 @@ export function CodeWindowView({
 					aria-label={tabbed ? undefined : file.name}
 					tabIndex={0}
 					className="max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
-					dangerouslySetInnerHTML={{ __html: file.html }}
-				/>
+				>
+					{/* Every file shares one grid cell, so the window keeps the tallest file's size on every tab. */}
+					<div className="grid">
+						{files.map((item, index) => {
+							const active = index === current;
+							return (
+								<div
+									key={item.name}
+									aria-hidden={active ? undefined : true}
+									inert={!active}
+									data-active={active ? "" : undefined}
+									className="code-window__file [grid-area:1/1] min-w-0"
+									dangerouslySetInnerHTML={{ __html: item.html }}
+								/>
+							);
+						})}
+					</div>
+				</div>
 			) : null}
 		</div>
 	);
