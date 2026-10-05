@@ -1,0 +1,36 @@
+@property --senly-scroll-fade-top {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --senly-scroll-fade-bottom {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+:where(.senly-scroll-fade) {
+	--senly-scroll-fade-size: 1.5rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	mask-image: linear-gradient(
+		to bottom,
+		transparent 0,
+		#000 var(--senly-scroll-fade-top),
+		#000 calc(100% - var(--senly-scroll-fade-bottom)),
+		transparent 100%
+	);
+	transition:
+		--senly-scroll-fade-top 180ms cubic-bezier(0.23, 1, 0.32, 1),
+		--senly-scroll-fade-bottom 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:where(.senly-scroll-fade[data-fade-top]) {
+	--senly-scroll-fade-top: var(--senly-scroll-fade-size);
+}
+
+:where(.senly-scroll-fade[data-fade-bottom]) {
+	--senly-scroll-fade-bottom: var(--senly-scroll-fade-size);
+}

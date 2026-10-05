@@ -724,6 +724,56 @@
 	opacity: 1;
 }
 
+/* Pay hugs its current label; width animates between label sizes and is interruptible. */
+:where(.senly-checkout__submit > .senly-checkout__pay) {
+	align-self: center;
+	max-width: 100%;
+	min-width: 6rem;
+	grid-template-columns: minmax(0, 1fr);
+	overflow: hidden;
+	padding: 0 1.25rem;
+}
+
+:where(.senly-checkout__submit > .senly-checkout__pay[data-sized]) {
+	transition:
+		width 320ms var(--senly-checkout-ease-out),
+		background-color 200ms var(--senly-checkout-ease-out),
+		transform 160ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__pay[data-phase="paid"]) {
+	background-color: var(--senly-color-success, #1d7d3e);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 14%),
+		0 1px 2px rgb(19 19 22 / 10%);
+	color: var(--senly-color-success-foreground, #ffffff);
+	opacity: 1;
+	cursor: default;
+}
+
+:where(.senly-checkout__pay-label) {
+	display: inline-flex;
+	grid-area: 1 / 1;
+	align-items: center;
+	gap: 0.375rem;
+	white-space: nowrap;
+	opacity: 0;
+	filter: blur(2px);
+	transform: translateY(0.25rem);
+	transition:
+		opacity 200ms var(--senly-checkout-ease-out),
+		transform 200ms var(--senly-checkout-ease-out),
+		filter 200ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__pay[data-phase="idle"] > [data-pay-label="idle"]),
+:where(.senly-checkout__pay[data-phase="pending"] > [data-pay-label="pending"]),
+:where(.senly-checkout__pay[data-phase="paid"] > [data-pay-label="paid"]) {
+	opacity: 1;
+	filter: blur(0);
+	transform: none;
+}
+
 :where(
 	.senly-checkout__pay:active:not(:disabled),
 	.senly-checkout__apply:active:not(:disabled),
@@ -1019,7 +1069,8 @@
 		.senly-checkout__reveal-inner,
 		.senly-checkout__swap,
 		.senly-checkout__swap--busy,
-		[data-busy] > .senly-checkout__swap--label
+		[data-busy] > .senly-checkout__swap--label,
+		.senly-checkout__pay-label
 	) {
 		filter: none;
 		transform: none;
@@ -1033,6 +1084,10 @@
 		.senly-checkout__retry
 	) {
 		transform: none;
+	}
+
+	:where(.senly-checkout__submit > .senly-checkout__pay[data-sized]) {
+		transition: background-color 200ms var(--senly-checkout-ease-out);
 	}
 
 	:where(.senly-checkout__reveal, .senly-checkout__row--discount) {
