@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
-import { renderUsage } from "citty";
+import { type CommandDef, defineCommand, renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import init from "../../src/commands/init";
+import init, { createInit, type InitPrompts } from "../../src/commands/init";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -43,23 +43,50 @@ beforeEach(async () => {
 	vi.spyOn(process, "exit").mockImplementation((code) => {
 		throw new ExitCalled(Number(code));
 	});
+	// The package manager that runs the tests would otherwise become init's default.
+	vi.stubEnv("npm_config_user_agent", undefined);
+	vi.stubEnv("npm_execpath", undefined);
 });
 
 afterEach(async () => {
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 	await rm(dir, { recursive: true, force: true });
 });
 
-const run = async (...args: string[]): Promise<number> => {
+const runWith = async (root: CommandDef, argv: string[]): Promise<number> => {
 	stdout = [];
 	stderr = [];
 	try {
-		await runCli(main, ["init", "--cwd", dir, ...args]);
+		await runCli(root, argv);
 	} catch (error) {
 		if (error instanceof ExitCalled) return error.code;
 		throw error;
 	}
 	return -1;
+};
+
+const run = (...args: string[]): Promise<number> =>
+	runWith(main, ["init", "--cwd", dir, ...args]);
+
+/** Answers like a user pressing Enter on text (its default); confirm records each question and answers `yes(message)`. */
+const answering = (
+	asked: string[],
+	yes: (message: string) => boolean,
+): InitPrompts => {
+	const unexpected = async (): Promise<never> => {
+		throw new Error("init asked a question this test passes a flag for");
+	};
+	return {
+		confirm: async ({ message }) => {
+			asked.push(message);
+			return yes(message);
+		},
+		text: async ({ defaultValue }) => defaultValue ?? "",
+		multiselect: unexpected,
+		password: unexpected,
+		select: unexpected,
+	};
 };
 
 const printed = (): string => stdout.join("") + stderr.join("");
@@ -547,6 +574,7 @@ describe("init", () => {
 		["--database", "x", "UNKNOWN_DATABASE"],
 		["--redis", "x", "UNKNOWN_REDIS"],
 		["--agents", "claude,x", "UNKNOWN_AGENT"],
+		["--package-manager", "x", "UNKNOWN_PACKAGE_MANAGER"],
 	])("refuses %s %s with a usage error", async (flag, value, code) => {
 		await nextApp();
 
@@ -592,6 +620,134 @@ describe("init", () => {
 		expect(text).toContain("not detected");
 		expect(await read("AGENTS.md")).toContain("Senly");
 		expect(await read("billing.js")).toContain('from "mysql2/promise";');
+	});
+
+	it("keeps the saved agent order, so a re-run changes nothing", async () => {
+		await nextApp();
+
+		expect(await run("--agents", "codex,claude", "--yes", "--no-install")).toBe(
+			0,
+		);
+		expect(JSON.parse(await read("senly.json"))).toEqual({
+			agents: ["codex", "claude"],
+		});
+		const first = await snapshot();
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect(printed()).toContain("Already set up");
+		expect(await snapshot()).toEqual(first);
+	});
+
+	it("puts every answer in the fix line when it can't confirm", async () => {
+		await app({ hono: "4.0.0" });
+		await mkdir(join(dir, "src"));
+
+		expect(
+			await run(
+				"--database",
+				"mysql",
+				"--redis",
+				"upstash",
+				"--no-migrate",
+				"--json",
+			),
+		).toBe(3);
+
+		const { error } = JSON.parse(stdout.join(""));
+		expect(error.code).toBe("CONFIRM_REQUIRED");
+		expect(error.fix).toBe(
+			'npx @senly/cli init --framework hono --package-manager npm --agents "" --database mysql --redis upstash --no-migrate --yes',
+		);
+	});
+
+	it("uses the package manager that launched it when there's no lockfile", async () => {
+		vi.stubEnv("npm_config_user_agent", "bun/1.2.0 npm/? node/v22.0.0");
+		await nextApp();
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const text = stripVTControlCharacters(printed());
+		expect(text).toContain("Package manager  not detected");
+		expect(text).toContain(
+			"Install the Senly packages: bun add @senly/core @senly/schema @senly/redis ioredis pg",
+		);
+		expect(text).toContain("bunx @senly/cli migrate");
+
+		vi.stubEnv("npm_config_user_agent", undefined);
+		expect(await run("--yes", "--no-install")).toBe(0);
+		expect(printed()).toContain(
+			"npm install @senly/core @senly/schema @senly/redis ioredis pg",
+		);
+	});
+
+	it("installs with --package-manager over the lockfile", async () => {
+		await nextApp();
+		await put("bun.lock", "");
+
+		expect(
+			await run("--package-manager", "pnpm", "--yes", "--no-install"),
+		).toBe(0);
+
+		const text = stripVTControlCharacters(printed());
+		expect(text).toContain(
+			"Install the Senly packages: pnpm add @senly/core @senly/schema @senly/redis ioredis pg",
+		);
+		expect(text).toContain("pnpm dlx @senly/cli migrate");
+	});
+
+	it("doesn't offer the migration when --no-install left its packages out", async () => {
+		await app({ hono: "4.0.0" });
+		await mkdir(join(dir, "src"));
+		await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
+		const asked: string[] = [];
+		const prompts = answering(
+			asked,
+			(message) => message === "Apply these changes?",
+		);
+		const streams = [process.stdin, process.stdout];
+		const saved = streams.map((stream) =>
+			Object.getOwnPropertyDescriptor(stream, "isTTY"),
+		);
+		for (const stream of streams) {
+			Object.defineProperty(stream, "isTTY", {
+				configurable: true,
+				value: true,
+			});
+		}
+		try {
+			expect(
+				await runWith(
+					defineCommand({ subCommands: { init: createInit(prompts) } }),
+					[
+						"init",
+						"--cwd",
+						dir,
+						"--package-manager",
+						"npm",
+						"--database",
+						"postgres",
+						"--redis",
+						"ioredis",
+						"--agents",
+						"claude",
+						"--no-install",
+					],
+				),
+			).toBe(0);
+		} finally {
+			streams.forEach((stream, index) => {
+				const descriptor = saved[index];
+				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
+				else Reflect.deleteProperty(stream, "isTTY");
+			});
+		}
+
+		expect(asked).toContain("Apply these changes?");
+		expect(asked).not.toContain("Run the database migration now?");
+		const text = stripVTControlCharacters(printed());
+		expect(text).toContain("Skipped the migration until @senly/core");
+		expect(text).toContain("npx @senly/cli migrate");
 	});
 
 	describe("migration", () => {
@@ -682,6 +838,14 @@ describe("init", () => {
 			const { data: result } = JSON.parse(stdout.join(""));
 			expect(result.migrate).toBeNull();
 			expect(result.next).toContain("npx @senly/cli migrate");
+		}, 60_000);
+
+		it("summarizes the migration instead of printing its SQL", async () => {
+			expect(await run("--yes", "--no-install", "--config", BILLING)).toBe(0);
+
+			const text = stripVTControlCharacters(printed());
+			expect(text).toMatch(/\d+ changes across \d+ tables/);
+			expect(text).not.toMatch(/create table/i);
 		}, 60_000);
 	});
 });
