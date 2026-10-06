@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { main, runCli } from "../../src/main";
+import { useNpxRunner } from "../npx-runner";
 import {
 	CONNECTED,
 	type DevApp,
@@ -9,6 +10,8 @@ import {
 	startDevApp,
 	type TestProject,
 } from "./dev-app";
+
+useNpxRunner();
 
 class ExitCalled extends Error {
 	constructor(readonly code: number) {
@@ -83,14 +86,22 @@ const streamingApp = (frames: string[]) =>
 	});
 
 describe("listen", () => {
-	it("points to init --tunnel when the tunnel is disabled", async () => {
+	it("names the tunnel keys to set when the plugin reports the tunnel off", async () => {
 		app = await startDevApp((_request, response) =>
 			json(response, 200, { state: "disabled" }),
 		);
 
 		expect(await run("--url", app.url)).toBe(1);
 		expect(err()).toContain("The tunnel isn't enabled");
-		expect(err()).toContain("fix: npx @senly/cli init --tunnel");
+		const fix = err().slice(err().indexOf("fix:"));
+		for (const key of [
+			"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
+			"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
+			"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
+		])
+			expect(fix).toContain(key);
+		// init --tunnel only answers "Already set up" once the plugin is in the config.
+		expect(fix).not.toContain("init --tunnel");
 		expect(app.requests.map((request) => request.path)).toEqual([
 			"/api/billing/tunnel/status",
 		]);
@@ -103,6 +114,17 @@ describe("listen", () => {
 		expect(err()).toContain("fix: npx @senly/cli init --tunnel");
 	});
 
+	it("prints a failed check once, as the error", async () => {
+		app = await startDevApp((_request, response) => json(response, 404, {}));
+
+		expect(await run("--url", app.url)).toBe(1);
+		const printed = out() + err();
+		expect(printed.split("Checking the tunnel").length - 1).toBeLessThanOrEqual(
+			1,
+		);
+		expect(err().split("The tunnel isn't enabled").length - 1).toBe(1);
+	});
+
 	it("explains a tunnel error with the app's message", async () => {
 		app = await startDevApp((_request, response) =>
 			json(response, 200, { state: "error", message: "token rejected" }),
@@ -112,7 +134,7 @@ describe("listen", () => {
 		expect(err()).toContain("token rejected");
 	});
 
-	it("tells you to start the app when nothing answers", async () => {
+	it("tells you to start the app, then rerun with the same --url, when nothing answers", async () => {
 		app = await startDevApp(() => {});
 		const { url } = app;
 		await app.close();
@@ -121,8 +143,21 @@ describe("listen", () => {
 		expect(await run("--url", url)).toBe(1);
 		expect(err()).toContain(`Couldn't reach your app at ${url}`);
 		expect(err()).toContain(
-			"fix: start your dev server, then run npx @senly/cli listen",
+			`fix: start your dev server, then run npx @senly/cli listen --url ${url}`,
 		);
+	});
+
+	it("says why localhost didn't answer", async () => {
+		app = await startDevApp(() => {});
+		const port = new URL(app.url).port;
+		await app.close();
+		app = undefined;
+
+		// Node tries ::1 and 127.0.0.1 for localhost and reports both failures in one AggregateError with no message.
+		expect(await run("--url", `http://localhost:${port}`, "--json")).toBe(1);
+		const { error } = JSON.parse(out());
+		expect(error.code).toBe("APP_UNREACHABLE");
+		expect(error.why.trim()).not.toBe("");
 	});
 
 	it("asks for a URL when the config has none", async () => {
@@ -265,5 +300,25 @@ describe("listen", () => {
 		expect(await run("--url", app.url)).toBe(1);
 		expect(err()).toContain("Lost the connection to your app");
 		expect(err()).toContain("fix: npx @senly/cli listen");
+	});
+
+	it("builds the callback URL without a double slash when the base path is /", async () => {
+		await project.cleanup();
+		project = await makeProject({ basePath: "/", secret: "s3cret" });
+		app = await startDevApp((request, response) => {
+			if (request.path === "/tunnel/status")
+				return json(response, 200, CONNECTED);
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.write(": keepalive 1\n\n");
+		});
+
+		const exit = run("--url", app.url, "--json");
+		await vi.waitFor(() => expect(out()).toContain("callbackUrl"));
+		process.emit("SIGINT");
+
+		expect(await exit).toBe(0);
+		expect(JSON.parse(out().split("\n")[0] ?? "").data.callbackUrl).toBe(
+			"https://pay-dev.example.com/payment_intents/callback",
+		);
 	});
 });
