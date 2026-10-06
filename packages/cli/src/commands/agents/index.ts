@@ -19,7 +19,10 @@ import {
 	readSavedAgents,
 } from "./targets";
 
-const parseAgentFlag = (value: string): AgentId[] => {
+const parseAgentFlag = (
+	value: string,
+	cli: (argv: string[]) => string,
+): AgentId[] => {
 	const ids = [
 		...new Set(
 			value
@@ -37,7 +40,7 @@ const parseAgentFlag = (value: string): AgentId[] => {
 					? `Unknown agent: ${unknown.join(", ")}`
 					: "No agent given",
 			why: `--agent takes a comma-separated list of: ${AGENT_IDS.join(", ")}.`,
-			fix: "npx @senly/cli agents --agent claude,codex",
+			fix: cli(["agents", "--agent", "claude,codex"]),
 			exit: EXIT.usage,
 		});
 	}
@@ -72,7 +75,7 @@ export default defineCommand({
 
 		let agents: AgentId[];
 		if (args.agent !== undefined) {
-			agents = parseAgentFlag(args.agent);
+			agents = parseAgentFlag(args.agent, cli);
 		} else {
 			const saved = await readSavedAgents(cwd);
 			const defaults = saved.length > 0 ? saved : detectAgents(cwd);
