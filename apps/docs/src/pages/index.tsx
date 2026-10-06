@@ -1,6 +1,7 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Billing } from "@/components/landing/billing";
+import { Cli } from "@/components/landing/cli";
 import { Closing } from "@/components/landing/closing";
 import { ComponentsShowcase } from "@/components/landing/components-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
@@ -35,6 +36,7 @@ export default function HomePage() {
 				<Platform />
 			</Band>
 			<Studio />
+			<Cli />
 			<Band tone="inverse" notch="top">
 				<Frameworks />
 				<Ecosystem />
