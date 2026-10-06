@@ -470,6 +470,15 @@ describe("init", () => {
 		expect((await read(".env")).match(/^SENLY_URL=/gm)).toHaveLength(1);
 	});
 
+	it("adds no SENLY_URL when the app already sets a URL alias", async () => {
+		await app({ astro: "5.0.0" });
+		await put(".env", "PUBLIC_SENLY_URL=https://shop.example\n");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect(await read(".env")).not.toMatch(/^SENLY_URL=/m);
+	});
+
 	it("describes --no-install in its help", async () => {
 		const usage = stripVTControlCharacters(await renderUsage(init));
 		const row = usage
