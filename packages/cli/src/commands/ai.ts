@@ -200,6 +200,7 @@ export const agentLaunch = (
 	installed: InstalledAgent,
 	prompt: string,
 	platform: NodeJS.Platform = process.platform,
+	task?: string,
 ): AgentLaunch => {
 	const { agent, path } = installed;
 	if (platform !== "win32" || !/\.(cmd|bat)$/i.test(path)) {
@@ -210,8 +211,9 @@ export const agentLaunch = (
 		throw new CliError({
 			code: "AGENT_SHIM_UNSUPPORTED",
 			message: `${AGENT_LABELS[agent]} can't be started safely from here on Windows`,
-			why: `${path} is a script that Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin.`,
-			fix: "irm 'https://cursor.com/install?win32=true' | iex",
+			// Cursor's Windows installer only ships the .cmd shim, so reinstalling can't help.
+			why: `${path} is a script Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin. Run this from WSL, or hand the task to another agent.`,
+			fix: rerunWith(task, "claude"),
 		});
 	}
 	// cmd.exe gets the command line as one string, so the path is quoted for spaces; Windows paths can't contain `"`.
@@ -445,7 +447,7 @@ export default defineCommand({
 			rules: senlyBlock(),
 			skill: await senlySkill(),
 		});
-		const launch = agentLaunch(installed, prompt);
+		const launch = agentLaunch(installed, prompt, process.platform, task);
 
 		output.step(`${AGENT_LABELS[agent]} is working`);
 		// --json keeps stdout for the result document, so the agent's output is captured instead of streamed.
