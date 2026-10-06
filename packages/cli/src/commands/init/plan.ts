@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CANDIDATES } from "../../core/config";
+import { URL_ENV } from "../../core/dev-app";
 import {
 	exists,
 	type FrameworkId,
@@ -228,7 +229,9 @@ export const planInit = async (input: {
 		envKeys({
 			answers: input.answers,
 			tunnel: input.tunnel,
-			appUrl: `http://localhost:${DEV_PORTS[framework]}`,
+			appUrl: URL_ENV.some((key) => Object.hasOwn(project.env, key))
+				? null
+				: `http://localhost:${DEV_PORTS[framework]}`,
 		}),
 		project.env,
 	);
