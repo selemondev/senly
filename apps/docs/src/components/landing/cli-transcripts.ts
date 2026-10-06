@@ -168,7 +168,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		success("Database: Connected (postgres)"),
 		success("Schema: Schema is up to date"),
 		success("Provider keys: Provider keys are set"),
-		success("Tunnel: Tunnel plugin isn't enabled"),
+		success("Tunnel: Tunnel keys are set"),
 		{
 			mark: ["yellow", "▲"],
 			text: "  Routes: Couldn't tell where your app is running: Your billing config has no baseURL and SENLY_URL isn't set.",
