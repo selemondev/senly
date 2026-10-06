@@ -28,13 +28,13 @@ export const TUNNEL_KEYS = [
 export const envKeys = (input: {
 	answers: EnvAnswers;
 	tunnel: boolean;
-	/** Where the dev server runs, so doctor and listen can find the app. */
-	appUrl: string;
+	/** Where the dev server runs, so doctor and listen can find the app; null when the app already names its URL. */
+	appUrl: string | null;
 }): EnvKey[] => [
 	{ key: "DATABASE_URL", value: input.answers.databaseUrl ?? "" },
 	{ key: "REDIS_URL", value: "redis://localhost:6379" },
 	{ key: "SENLY_WEBHOOK_SECRET", value: randomBytes(32).toString("hex") },
-	{ key: "SENLY_URL", value: input.appUrl },
+	...(input.appUrl === null ? [] : [{ key: "SENLY_URL", value: input.appUrl }]),
 	{ key: "DARAJA_CONSUMER_KEY", value: input.answers.consumerKey ?? "" },
 	{ key: "DARAJA_CONSUMER_SECRET", value: input.answers.consumerSecret ?? "" },
 	{ key: "DARAJA_BUSINESS_SHORT_CODE", value: SANDBOX_SHORT_CODE },
