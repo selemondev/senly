@@ -45,6 +45,9 @@ const ENV_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
 	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
+	"REDIS_URL",
+	"UPSTASH_REDIS_REST_URL",
+	"UPSTASH_REDIS_REST_TOKEN",
 ];
 
 const PROVIDER_ENV = {
@@ -174,6 +177,7 @@ const IDS: CheckId[] = [
 	"config",
 	"secret",
 	"database",
+	"redis",
 	"schema",
 	"providers",
 	"tunnel",
@@ -287,6 +291,7 @@ describe("doctor", () => {
 	it("passes every check on a healthy project", async () => {
 		Object.assign(process.env, PROVIDER_ENV, {
 			SENLY_WEBHOOK_SECRET: "s".repeat(64),
+			REDIS_URL: "redis://localhost:6379",
 		});
 		await billing(`{ baseURL: "${(await serve(200)).url}", database: {} }`);
 
@@ -429,6 +434,44 @@ describe("doctor", () => {
 		expect(check.status).toBe("fail");
 		expect(check.message).toContain("DARAJA_PASS_KEY");
 		expect(check.message).not.toContain("DARAJA_CONSUMER_KEY");
+	});
+
+	it("passes the redis check for ioredis when REDIS_URL is set", async () => {
+		await put(
+			"package.json",
+			JSON.stringify({ dependencies: { ioredis: "^5.0.0" } }),
+		);
+		await billing(`{}`);
+		expect(byId(await runChecks({ cwd: dir }), "redis")).toMatchObject({
+			status: "fail",
+			fix: "set REDIS_URL in .env",
+		});
+
+		process.env.REDIS_URL = "redis://localhost:6379";
+		const check = byId(await runChecks({ cwd: dir }), "redis");
+
+		expect(check.status).toBe("pass");
+		expect(check.message).toContain("ioredis");
+	});
+
+	it("names the missing Upstash token in the redis fix", async () => {
+		await put(
+			"package.json",
+			JSON.stringify({ dependencies: { "@upstash/redis": "^1.0.0" } }),
+		);
+		await put(
+			".env",
+			"UPSTASH_REDIS_REST_URL=https://example.upstash.io\nREDIS_URL=rediss://example.upstash.io:6379\n",
+		);
+		await billing(`{}`);
+
+		const check = byId(await runChecks({ cwd: dir }), "redis");
+
+		expect(check).toMatchObject({
+			status: "fail",
+			fix: "set UPSTASH_REDIS_REST_TOKEN in .env",
+		});
+		expect(check.message).toContain("Upstash");
 	});
 
 	it("checks the tunnel env only when the plugin is enabled", async () => {
