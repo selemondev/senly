@@ -12,7 +12,7 @@ By the end of this page your app takes subscriptions, checks its own setup, and 
 
 ### Set up billing
 
-Run this in your app's root folder.
+Run this in your app's root folder, or in an empty folder to start a new app.
 
 ```bash tab="npm"
 npx @senly/cli init
@@ -74,7 +74,7 @@ Each check prints a pass, a warning or a failure. Anything that fails comes with
 ```txt
 ┌  Senly doctor
 │
-◆  Ran 8 checks
+◆  Ran 9 checks
 │
 ◆  Runtime: Node 22.11.0
 │
@@ -83,6 +83,8 @@ Each check prints a pass, a warning or a failure. Anything that fails comes with
 ◆  Webhook secret: SENLY_WEBHOOK_SECRET is set
 │
 ◆  Database: Connected (postgres)
+│
+◆  Redis: ioredis keys are set
 │
 ◆  Schema: Schema is up to date
 │
