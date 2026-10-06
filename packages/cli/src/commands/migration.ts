@@ -192,6 +192,7 @@ export const withMigrationPlan = async <T>(
 		}
 		return await fn({ cwd, loaded, database, plan: planned, next, rerun });
 	} finally {
-		await database.close();
+		// The command's own result or error is what matters; the process exits right after, so a failed close is moot.
+		await database.close().catch(() => undefined);
 	}
 };
