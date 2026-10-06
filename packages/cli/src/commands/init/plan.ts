@@ -9,7 +9,7 @@ import {
 	type Project,
 } from "../../core/project";
 import { appendEnv, type EnvAnswers, envKeys } from "./env";
-import { TEMPLATES } from "./templates";
+import { DEV_PORTS, TEMPLATES } from "./templates";
 import { addTunnelPlugin } from "./templates/shared";
 import type { TemplateContext, TemplateFile } from "./templates/types";
 
@@ -225,7 +225,11 @@ export const planInit = async (input: {
 	const envBefore = await readText(join(cwd, envPath));
 	const env = appendEnv(
 		envBefore,
-		envKeys({ answers: input.answers, tunnel: input.tunnel }),
+		envKeys({
+			answers: input.answers,
+			tunnel: input.tunnel,
+			appUrl: `http://localhost:${DEV_PORTS[framework]}`,
+		}),
 		project.env,
 	);
 
