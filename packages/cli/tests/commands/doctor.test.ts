@@ -24,6 +24,9 @@ class ExitCalled extends Error {
 const ENV_KEYS = [
 	"SENLY_WEBHOOK_SECRET",
 	"SENLY_URL",
+	"NEXT_PUBLIC_SENLY_URL",
+	"PUBLIC_SENLY_URL",
+	"NUXT_PUBLIC_SENLY_URL",
 	"DARAJA_CONSUMER_KEY",
 	"DARAJA_CONSUMER_SECRET",
 	"DARAJA_BUSINESS_SHORT_CODE",
@@ -110,15 +113,23 @@ const run = async (...args: string[]): Promise<number> => {
 	return -1;
 };
 
-const serve = async (status: number): Promise<string> => {
-	const server = createServer((_req, res) => {
+/** Answers every request with `status` and records the paths it was asked for. */
+const serve = async (
+	status: number,
+): Promise<{ url: string; paths: string[] }> => {
+	const paths: string[] = [];
+	const server = createServer((req, res) => {
+		paths.push(req.url ?? "");
 		res.statusCode = status;
 		res.end("ok");
 	});
 	servers.push(server);
 	await once(server.listen(0, "127.0.0.1"), "listening");
 	// SAFETY: listen(port, host) binds TCP, so address() is an AddressInfo.
-	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	return {
+		url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		paths,
+	};
 };
 
 /** A port nothing listens on: bind one, then close it. */
@@ -206,18 +217,53 @@ describe("doctor", () => {
 	});
 
 	it("passes the route when the Senly router answers, fails it on a 404", async () => {
-		await billing(`{ baseURL: "${await serve(200)}" }`);
+		const up = await serve(200);
+		await billing(`{ baseURL: "${up.url}" }`);
 		expect(byId(await runChecks({ cwd: dir }), "route").status).toBe("pass");
+		expect(up.paths).toEqual(["/api/billing/reference"]);
 
-		await billing(`{ baseURL: "${await serve(404)}" }`);
+		const missing = await serve(404);
+		await billing(`{ baseURL: "${missing.url}" }`);
 		expect(byId(await runChecks({ cwd: dir }), "route").status).toBe("fail");
+		expect(missing.paths).toEqual(["/api/billing/reference"]);
+	});
+
+	it("probes a baseURL that carries a path as the full API URL", async () => {
+		const app = await serve(200);
+		await billing(
+			`{ baseURL: "${app.url}/custom/billing/", basePath: "/ignored" }`,
+		);
+
+		const check = byId(await runChecks({ cwd: dir }), "route");
+
+		expect(check.status).toBe("pass");
+		expect(app.paths).toEqual(["/custom/billing/reference"]);
+	});
+
+	it("reads the public app URL variables when there's no baseURL", async () => {
+		const app = await serve(200);
+		process.env.NEXT_PUBLIC_SENLY_URL = app.url;
+		await billing(`{}`);
+
+		expect(byId(await runChecks({ cwd: dir }), "route").status).toBe("pass");
+		expect(app.paths).toEqual(["/api/billing/reference"]);
+	});
+
+	it("warns without a fix that needs --url when no app URL is set", async () => {
+		await billing(`{}`);
+
+		const check = byId(await runChecks({ cwd: dir }), "route");
+
+		expect(check.status).toBe("warn");
+		expect(check.fix).toContain("SENLY_URL");
+		expect(check.fix).not.toContain("--url");
 	});
 
 	it("passes every check on a healthy project", async () => {
 		Object.assign(process.env, PROVIDER_ENV, {
 			SENLY_WEBHOOK_SECRET: "s".repeat(64),
 		});
-		await billing(`{ baseURL: "${await serve(200)}", database: {} }`);
+		await billing(`{ baseURL: "${(await serve(200)).url}", database: {} }`);
 
 		const checks = await runChecks({
 			cwd: dir,

@@ -5,7 +5,8 @@ import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 import { defineCommand } from "citty";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
-import { CliError, EXIT } from "../core/errors";
+import { resolveDevApp } from "../core/dev-app";
+import { CliError, EXIT, toCliError } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput, flushOutput, type Output } from "../core/output";
 import { readEnvFiles } from "../core/project";
@@ -31,7 +32,7 @@ export interface Check {
 }
 
 export interface DoctorDeps {
-	openDatabase?: (database: unknown, source: string) => Promise<Database>;
+	openDatabase?: typeof openDatabase;
 }
 
 // Always mounted by Senly's router, so a 404 here means the routes aren't.
@@ -78,9 +79,6 @@ const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 	message: `Skipped: ${reason}`,
 	fix,
 });
-
-const errorText = (error: unknown): string =>
-	error instanceof Error ? error.message : String(error);
 
 /** Rejects with `message` once `ms` pass; the work itself isn't cancelled. */
 const within = async <T>(
@@ -201,7 +199,7 @@ const checkDatabase = async (
 				message:
 					error instanceof CliError
 						? `${error.message}: ${error.why}`
-						: errorText(error),
+						: toCliError(error).why,
 				fix:
 					error instanceof CliError
 						? error.fix
@@ -231,7 +229,7 @@ const checkDatabase = async (
 			{
 				id: "database",
 				status: "fail",
-				message: `Couldn't reach the database: ${errorText(error)}`,
+				message: `Couldn't reach the database: ${toCliError(error).why}`,
 				fix: `start your database or fix its connection settings, then rerun ${RERUN}`,
 			},
 			skipped(
@@ -274,24 +272,31 @@ const checkDatabase = async (
 			{
 				id: "schema",
 				status: "fail",
-				message: `Couldn't compare the schema: ${errorText(error)}`,
+				message: `Couldn't compare the schema: ${toCliError(error).why}`,
 				fix: "npx @senly/cli migrate --dry-run",
 			},
 		];
 	}
 };
 
-const checkRoute = async (config: LoadedConfig, env: Env): Promise<Check> => {
-	const base = (config.baseURL ?? env.SENLY_URL)?.replace(/\/+$/, "");
-	if (!base) {
+const checkRoute = async (config: LoadedConfig): Promise<Check> => {
+	let apiURL: string;
+	try {
+		({ apiURL } = resolveDevApp(config, { url: undefined, rerun: RERUN }));
+	} catch (error) {
+		// Its fixes suggest --url, which doctor doesn't take.
+		const failure = toCliError(error);
 		return {
 			id: "route",
 			status: "warn",
-			message: "No app URL to check",
-			fix: "set baseURL in your billing file, or add SENLY_URL=http://localhost:3000 to .env",
+			message: `${failure.message}: ${failure.why}`,
+			fix:
+				failure.code === "APP_URL_INVALID"
+					? "fix baseURL in your billing file or SENLY_URL in .env, e.g. http://localhost:3000"
+					: "set baseURL in your billing file, or add SENLY_URL=http://localhost:3000 to .env",
 		};
 	}
-	const url = `${base}${config.basePath}${ROUTE_PROBE}`;
+	const url = `${apiURL}${ROUTE_PROBE}`;
 	let response: Response;
 	try {
 		response = await fetch(url, {
@@ -301,18 +306,19 @@ const checkRoute = async (config: LoadedConfig, env: Env): Promise<Check> => {
 		return {
 			id: "route",
 			status: "warn",
-			message: `Your app isn't answering at ${base}`,
+			message: `Your app isn't answering at ${new URL(apiURL).origin}`,
 			fix: `start your dev server, then rerun ${RERUN}`,
 		};
 	}
 	await response.body?.cancel();
-	if (response.ok) return pass("route", `Mounted at ${base}${config.basePath}`);
+	if (response.ok) return pass("route", `Mounted at ${apiURL}`);
 	if (response.status === 404) {
+		const mountPath = new URL(apiURL).pathname;
 		return {
 			id: "route",
 			status: "fail",
-			message: `Routes not mounted at ${config.basePath}`,
-			fix: `mount billing.handler at ${config.basePath} in your app (npx @senly/cli init writes it for you)`,
+			message: `Routes not mounted at ${apiURL}`,
+			fix: `mount billing.handler at ${mountPath} in your app (npx @senly/cli init writes it for you)`,
 		};
 	}
 	return {
@@ -347,7 +353,7 @@ export const runChecks = async (opts: {
 			message:
 				error instanceof CliError
 					? `${error.message}: ${error.why}`
-					: errorText(error),
+					: toCliError(error).why,
 			fix: error instanceof CliError ? error.fix : "npx @senly/cli init",
 		});
 	}
@@ -373,7 +379,7 @@ export const runChecks = async (opts: {
 		...(await checkDatabase(config, shown, opts.deps ?? {})),
 		checkProviders(env),
 		checkTunnel(env, config),
-		await checkRoute(config, env),
+		await checkRoute(config),
 	);
 	return checks;
 };
