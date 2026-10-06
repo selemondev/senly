@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { discoverConfig } from "../../src/core/config";
 import { CliError } from "../../src/core/errors";
+import { useNpxRunner } from "../npx-runner";
+
+useNpxRunner();
 
 const dirs: string[] = [];
 

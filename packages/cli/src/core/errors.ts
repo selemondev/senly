@@ -1,4 +1,5 @@
 import { palette } from "./color";
+import { cli } from "./runner";
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, refused: 3 } as const;
 
@@ -47,6 +48,6 @@ export const toCliError = (error: unknown): CliError => {
 		code: "UNEXPECTED",
 		message: "Something went wrong",
 		why,
-		fix: "npx @senly/cli doctor",
+		fix: cli("doctor"),
 	});
 };
