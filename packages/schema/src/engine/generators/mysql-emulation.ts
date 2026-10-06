@@ -252,6 +252,17 @@ export interface MysqlEnumDomainCheck {
 	expression: string;
 }
 
+/**
+ * MySQL stores a CHECK's string literals backslash-escaped and re-reads them under NO_BACKSLASH_ESCAPES, so a quote
+ * fails to parse and a backslash doubles on every rewrite of the table. Hex literals read back unchanged.
+ */
+const mysqlCheckLiteral = (value: string): string => {
+	// Rendered either way: it rejects text no SQL literal can hold.
+	const literal = stringLiteral("mysql", value);
+	if (!/['\\]/.test(value)) return literal;
+	return `0x${Array.from(new TextEncoder().encode(value), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+};
+
 /** Enum CHECKs, since MySQL's ENUM only rejects bad values under a strict `sql_mode` that any session can relax. */
 export const mysqlEnumDomainChecks = (table: TableIR): MysqlEnumDomainCheck[] =>
 	mysqlEnumCheckedColumns(table).map((column) => ({
@@ -259,5 +270,5 @@ export const mysqlEnumDomainChecks = (table: TableIR): MysqlEnumDomainCheck[] =>
 		column: column.name,
 		expression:
 			`${quoteIdentifier("mysql", column.name)} in ` +
-			`(${(column.enumValues ?? []).map((value) => stringLiteral("mysql", value)).join(", ")})`,
+			`(${(column.enumValues ?? []).map(mysqlCheckLiteral).join(", ")})`,
 	}));
