@@ -30,7 +30,7 @@ export interface DevApp {
 }
 
 // The same variables Senly reads when createSenly has no baseURL.
-const URL_ENV = [
+export const URL_ENV = [
 	"SENLY_URL",
 	"NEXT_PUBLIC_SENLY_URL",
 	"PUBLIC_SENLY_URL",
