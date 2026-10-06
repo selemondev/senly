@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { main, runCli } from "../../src/main";
+import { useNpxRunner } from "../npx-runner";
 import {
 	CONNECTED,
 	type DevApp,
@@ -12,6 +13,8 @@ import {
 	startDevApp,
 	type TestProject,
 } from "./dev-app";
+
+useNpxRunner();
 
 class ExitCalled extends Error {
 	constructor(readonly code: number) {
@@ -145,7 +148,7 @@ describe("trigger", () => {
 		);
 
 		expect(await run("payment.cancelled", "--url", app.url)).toBe(3);
-		expect(err()).toContain("fix: npx @senly/cli init --tunnel");
+		expect(err()).toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
 		expect(routes(app)).toEqual(["GET /api/billing/tunnel/status"]);
 	});
 
@@ -156,6 +159,31 @@ describe("trigger", () => {
 
 		expect(await run("payment.cancelled", "--url", app.url)).toBe(3);
 		expect(err()).toContain("The tunnel isn't connected yet");
+	});
+
+	it("refuses when it can't read the tunnel status", async () => {
+		app = await startDevApp((_request, response) =>
+			json(response, 200, { state: "sideways" }),
+		);
+
+		expect(await run("payment.cancelled", "--url", app.url, "--json")).toBe(3);
+		expect(JSON.parse(out()).error.code).toBe("TUNNEL_STATUS_UNKNOWN");
+		expect(routes(app)).toEqual(["GET /api/billing/tunnel/status"]);
+	});
+
+	it("says to start listen before it creates the payment, not after", async () => {
+		let printedBeforePayment = "";
+		app = await paymentsApp({
+			existingCustomer: true,
+			onCreateIntent: (response) => {
+				printedBeforePayment = out();
+				json(response, 201, INTENT);
+			},
+		});
+
+		expect(await run("payment.cancelled", "--url", app.url)).toBe(0);
+		expect(printedBeforePayment).toContain("npx @senly/cli listen");
+		expect(out().slice(printedBeforePayment.length)).not.toContain("listen");
 	});
 
 	it("creates the test customer once, then a payment, and cancels it", async () => {
@@ -182,7 +210,6 @@ describe("trigger", () => {
 			cancellation_reason: "requested_by_customer",
 		});
 		expect(out()).toContain("pi_019a");
-		expect(out()).toContain("npx @senly/cli listen");
 	});
 
 	it("reuses the test customer", async () => {
