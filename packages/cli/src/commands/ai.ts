@@ -120,29 +120,38 @@ const isExecutable = async (path: string): Promise<boolean> => {
 	}
 };
 
-const onPath = async (
+/** The first `bin` on `env.PATH`, trying PATHEXT on Windows, or null. */
+const findOnPath = async (
 	bin: string,
 	env: NodeJS.ProcessEnv,
-): Promise<boolean> => {
+): Promise<string | null> => {
 	const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
+	// npm puts an extensionless sh script next to each .cmd shim on Windows; Windows can't run it, so require an extension.
 	const exts =
 		process.platform === "win32"
-			? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")]
+			? (env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean)
 			: [""];
 	for (const dir of dirs) {
 		for (const ext of exts) {
-			if (await isExecutable(join(dir, bin + ext))) return true;
+			const path = join(dir, bin + ext);
+			if (await isExecutable(path)) return path;
 		}
 	}
-	return false;
+	return null;
 };
 
-/** Resolves to `agent` once its binary is on `env.PATH`; otherwise rejects with the official install command. */
+export interface InstalledAgent {
+	agent: HeadlessAgent;
+	/** Absolute path of the binary found on PATH. */
+	path: string;
+}
+
+/** Finds the agent's binary on `env.PATH`; rejects with the official install command when it isn't there. */
 export const ensureInstalled = async (
 	agent: AgentId,
 	env: NodeJS.ProcessEnv = process.env,
 	task?: string,
-): Promise<HeadlessAgent> => {
+): Promise<InstalledAgent> => {
 	if (!isHeadless(agent)) {
 		throw new CliError({
 			code: "AGENT_NO_CLI",
@@ -152,13 +161,61 @@ export const ensureInstalled = async (
 		});
 	}
 	const bin = BINARIES[agent];
-	if (await onPath(bin, env)) return agent;
+	const path = await findOnPath(bin, env);
+	if (path !== null) return { agent, path };
 	throw new CliError({
 		code: "AGENT_NOT_INSTALLED",
 		message: `${AGENT_LABELS[agent]} isn't installed`,
 		why: `Couldn't find ${bin} on your PATH.`,
 		fix: INSTALL[agent],
 	});
+};
+
+export interface AgentLaunch {
+	cmd: string;
+	args: string[];
+	shell: boolean;
+	/** The prompt, sent on stdin when it can't travel as an argument. */
+	input?: string;
+}
+
+// The prompt is free text (newlines, `|`, `&`, backticks), so it never goes through cmd.exe. Windows only runs .cmd and
+// .bat shims through it, so for those the prompt goes on stdin, which each of these CLIs documents reading.
+const STDIN_TASK = `"Do the task described in the input."`;
+const STDIN_ARGS: Record<HeadlessAgent, string[] | null> = {
+	// `cat file | claude -p "query"`: piped input plus the query.
+	claude: ["-p", STDIN_TASK, "--permission-mode", "acceptEdits"],
+	// `codex exec -` reads the whole prompt from stdin.
+	codex: ["exec", "--sandbox", "workspace-write", "-"],
+	// -p is appended to the stdin input.
+	gemini: ["-p", STDIN_TASK, "--approval-mode", "auto_edit"],
+	// A piped prompt runs non-interactively; -p would make it ignore stdin.
+	copilot: ["--allow-tool=write"],
+	// No documented stdin prompt.
+	cursor: null,
+};
+
+/** How to start `agent` from the binary at `path` without passing the prompt through a shell. */
+export const agentLaunch = (
+	installed: InstalledAgent,
+	prompt: string,
+	platform: NodeJS.Platform = process.platform,
+): AgentLaunch => {
+	const { agent, path } = installed;
+	if (platform !== "win32" || !/\.(cmd|bat)$/i.test(path)) {
+		return { cmd: path, args: agentCommand(agent, prompt).args, shell: false };
+	}
+	const args = STDIN_ARGS[agent];
+	if (args === null) {
+		throw new CliError({
+			code: "AGENT_SHIM_UNSUPPORTED",
+			message: `${AGENT_LABELS[agent]} can't be started safely from here on Windows`,
+			why: `${path} is a script that Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin.`,
+			fix: "irm 'https://cursor.com/install?win32=true' | iex",
+		});
+	}
+	// cmd.exe gets the command line as one string, so the path is quoted for spaces; Windows paths can't contain `"`.
+	return { cmd: `"${path}"`, args, shell: true, input: prompt };
 };
 
 /**
@@ -207,8 +264,19 @@ const countTables = (schema: unknown): number => {
 	return Object.keys(schema).length;
 };
 
-/** The facts about this project's billing setup an agent can't cheaply work out itself. */
-export const summarizeConfig = (loaded: LoadedConfig, cwd: string): string => {
+/**
+ * The facts about this project's billing setup an agent can't cheaply work out itself. A discovery error still yields a
+ * summary: fixing a missing or broken billing file is a task an agent can do.
+ */
+export const summarizeConfig = (
+	loaded: LoadedConfig | CliError,
+	cwd: string,
+): string => {
+	if (loaded instanceof CliError) {
+		return loaded.code === "CONFIG_NOT_FOUND"
+			? "Billing file: not found"
+			: `Billing file: fails to load (${loaded.message}: ${loaded.why})`;
+	}
 	const plugins = loaded.instance.options.plugins ?? [];
 	return [
 		`Billing file: ${relative(cwd, loaded.path) || loaded.path}`,
@@ -294,13 +362,13 @@ const showChanges = async (
 	if (!(await isGitRepo(cwd))) return null;
 	const diffStat = await run("git", ["--no-pager", "diff", "--stat"], { cwd });
 	const summary = diffStat.stdout.trimEnd();
-	output.step("Changes");
 	if (summary === "") {
+		output.step("Changes");
 		output.info("No changes to tracked files.");
 		return summary;
 	}
+	output.note(summary, "Changes");
 	if (!output.json) {
-		process.stdout.write(`${summary}\n\n`);
 		await run("git", ["--no-pager", "diff"], { cwd, inherit: true });
 	}
 	return summary;
@@ -337,6 +405,7 @@ export default defineCommand({
 				exit: EXIT.usage,
 			});
 		}
+		output.intro("Hand a task to your coding agent");
 		const interactive =
 			!args.json &&
 			!args.yes &&
@@ -351,25 +420,40 @@ export default defineCommand({
 			select: pickInteractively,
 		});
 		if (picked === null) {
-			output.info("Nothing run.");
+			output.outro("Nothing run.");
 			return;
 		}
-		const agent = await ensureInstalled(picked, process.env, task);
+		const installed = await ensureInstalled(picked, process.env, task);
+		const { agent } = installed;
 
-		const loaded = await discoverConfig({ cwd, config: args.config });
+		let loaded: LoadedConfig | CliError;
+		try {
+			loaded = await discoverConfig({ cwd, config: args.config });
+		} catch (error) {
+			if (
+				!(error instanceof CliError) ||
+				(error.code !== "CONFIG_NOT_FOUND" &&
+					error.code !== "CONFIG_LOAD_FAILED")
+			) {
+				throw error;
+			}
+			loaded = error;
+		}
 		const prompt = buildPrompt({
 			task,
 			config: summarizeConfig(loaded, cwd),
 			rules: senlyBlock(),
 			skill: await senlySkill(),
 		});
-		const command = agentCommand(agent, prompt);
+		const launch = agentLaunch(installed, prompt);
 
 		output.step(`${AGENT_LABELS[agent]} is working`);
 		// --json keeps stdout for the result document, so the agent's output is captured instead of streamed.
-		const agentRun = await run(command.bin, command.args, {
+		const agentRun = await run(launch.cmd, launch.args, {
 			cwd,
 			inherit: !args.json,
+			shell: launch.shell,
+			input: launch.input,
 		});
 
 		const changes = await showChanges(cwd, output);
@@ -440,6 +524,7 @@ export default defineCommand({
 			});
 		}
 
+		output.outro(`${AGENT_LABELS[agent]} finished and the checks pass`);
 		output.result({
 			agent,
 			exitCode: agentRun.code,
