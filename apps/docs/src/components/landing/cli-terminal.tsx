@@ -119,21 +119,20 @@ export function CliTerminal({
 }) {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const clock = useRef(0);
-	const [time, setTime] = useState({ id, ms: 0 });
+	const [ms, setMs] = useState(0);
 	const [leavingMs, setLeavingMs] = useState(0);
 	const { shown, leaving, phase, reduced } = useSwap(id, (a, b) => a === b, {
 		mustHide: () => (panelRef.current?.scrollLeft ?? 0) > 0,
+		// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
 		onSwap: () => {
-			setLeavingMs(time.id === shown ? time.ms : 0);
+			setLeavingMs(ms);
+			setMs(0);
+			clock.current = 0;
 			if (panelRef.current) panelRef.current.scrollLeft = 0;
 		},
 	});
-	const now = reduced ? Infinity : time.id === shown ? time.ms : 0;
+	const now = reduced ? Infinity : ms;
 	const end = TRANSCRIPTS[shown].done;
-
-	useEffect(() => {
-		clock.current = 0;
-	}, [shown]);
 
 	useEffect(() => {
 		if (!playing || reduced) return;
@@ -142,11 +141,9 @@ export function CliTerminal({
 		const tick = (stamp: number) => {
 			clock.current += last === undefined ? 0 : Math.max(0, stamp - last);
 			last = stamp;
-			const ms = Math.min(end, Math.floor(clock.current / TICK_MS) * TICK_MS);
-			setTime((prev) =>
-				prev.id === shown && prev.ms === ms ? prev : { id: shown, ms },
-			);
-			if (ms < end) frame = requestAnimationFrame(tick);
+			const next = Math.min(end, Math.floor(clock.current / TICK_MS) * TICK_MS);
+			setMs(next);
+			if (next < end) frame = requestAnimationFrame(tick);
 		};
 		frame = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frame);

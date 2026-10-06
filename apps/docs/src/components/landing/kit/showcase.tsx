@@ -74,6 +74,33 @@ function slot(offset: number, count: number) {
 	return { x: "0%", y: "106%", opacity: 0 };
 }
 
+function PanelBody({ item, hidden }: { item: ShowcaseItem; hidden: boolean }) {
+	return (
+		<div
+			aria-hidden={hidden || undefined}
+			inert={hidden}
+			className={cn("[grid-area:1/1]", hidden && "invisible")}
+		>
+			<p className="text-[13px] text-pretty text-fd-muted-foreground">
+				{item.description}
+			</p>
+			<ul className="mt-3 font-mono text-xs">
+				{item.items.map((entry, entryIndex) => (
+					<li
+						key={entry}
+						className={cn(
+							"py-1.5",
+							entryIndex === 0 ? "text-brand-text" : "text-fd-foreground",
+						)}
+					>
+						{entry}
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
 export function Showcase(props: ShowcaseProps) {
 	const {
 		header,
@@ -241,25 +268,16 @@ export function Showcase(props: ShowcaseProps) {
 									)}
 								>
 									<div className="min-h-0 overflow-hidden">
-										<div className="pb-5 pl-7">
-											<p className="text-[13px] text-pretty text-fd-muted-foreground">
-												{item.description}
-											</p>
-											<ul className="mt-3 font-mono text-xs">
-												{item.items.map((entry, entryIndex) => (
-													<li
-														key={entry}
-														className={cn(
-															"py-1.5",
-															entryIndex === 0
-																? "text-brand-text"
-																: "text-fd-foreground",
-														)}
-													>
-														{entry}
-													</li>
-												))}
-											</ul>
+										{/* Every row's text shares the cell, invisible but for this row's, so the open panel is
+										    as tall as the tallest one and the section keeps its height when the row changes. */}
+										<div className="grid pb-5 pl-7">
+											{views.map((other) => (
+												<PanelBody
+													key={other.id}
+													item={other}
+													hidden={other.id !== item.id}
+												/>
+											))}
 										</div>
 									</div>
 								</div>
