@@ -12,7 +12,12 @@ import {
 	senlySkill,
 	upsertBlock,
 } from "../../src/commands/agents/block";
-import { readSavedAgents } from "../../src/commands/agents/targets";
+import {
+	defaultAgentSelection,
+	parseAgentList,
+	readSavedAgents,
+} from "../../src/commands/agents/targets";
+import { CliError, EXIT } from "../../src/core/errors";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -248,6 +253,71 @@ describe("agents", () => {
 			]).toContain(event);
 			if (event !== "payment.cancelled") expect(args).toMatch(/--phone \S+/);
 		}
+	});
+});
+
+describe("parseAgentList", () => {
+	const strict = { allowEmpty: false, fix: "pick claude" };
+
+	const captureError = (fn: () => unknown): CliError => {
+		try {
+			fn();
+		} catch (error) {
+			if (error instanceof CliError) return error;
+			throw error;
+		}
+		throw new Error("expected a CliError");
+	};
+
+	it("keeps the given order, trims and drops duplicates", () => {
+		expect(parseAgentList(" gemini, claude,gemini ,,claude", strict)).toEqual([
+			"gemini",
+			"claude",
+		]);
+	});
+
+	it("rejects an unknown id as a usage error with the given fix", () => {
+		const error = captureError(() => parseAgentList("claude,vim", strict));
+		expect(error.code).toBe("UNKNOWN_AGENT");
+		expect(error.exit).toBe(EXIT.usage);
+		expect(error.message).toContain("vim");
+		expect(error.why).toContain("claude, codex, cursor");
+		expect(error.fix).toBe("pick claude");
+	});
+
+	it("rejects an unknown id even when an empty list is allowed", () => {
+		const error = captureError(() =>
+			parseAgentList("vim", { allowEmpty: true, fix: "f" }),
+		);
+		expect(error.code).toBe("UNKNOWN_AGENT");
+	});
+
+	it("returns no agents for an empty list when allowed", () => {
+		expect(parseAgentList(" , ", { allowEmpty: true, fix: "f" })).toEqual([]);
+	});
+
+	it("refuses an empty list when not allowed", () => {
+		const error = captureError(() => parseAgentList("", strict));
+		expect(error.code).toBe("UNKNOWN_AGENT");
+		expect(error.exit).toBe(EXIT.usage);
+		expect(error.fix).toBe("pick claude");
+	});
+});
+
+describe("defaultAgentSelection", () => {
+	it("uses the saved order over the agents found in the project", async () => {
+		await put("CLAUDE.md", "# Notes\n");
+		await put("AGENTS.md", "# Notes\n");
+		await put("senly.json", JSON.stringify({ agents: ["windsurf", "gemini"] }));
+
+		expect(await defaultAgentSelection(dir)).toEqual(["windsurf", "gemini"]);
+	});
+
+	it("falls back to the detected agents when nothing is saved", async () => {
+		await put("CLAUDE.md", "# Notes\n");
+		await put("senly.json", JSON.stringify({ agents: [] }));
+
+		expect(await defaultAgentSelection(dir)).toEqual(["claude"]);
 	});
 });
 

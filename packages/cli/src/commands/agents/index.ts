@@ -13,39 +13,10 @@ import {
 	AGENT_IDS,
 	AGENT_LABELS,
 	type AgentId,
-	detectAgents,
-	isAgentId,
+	defaultAgentSelection,
+	parseAgentList,
 	planAgentFiles,
-	readSavedAgents,
 } from "./targets";
-
-const parseAgentFlag = (
-	value: string,
-	cli: (argv: string[]) => string,
-): AgentId[] => {
-	const ids = [
-		...new Set(
-			value
-				.split(",")
-				.map((id) => id.trim())
-				.filter((id) => id !== ""),
-		),
-	];
-	const unknown = ids.filter((id) => !isAgentId(id));
-	if (ids.length === 0 || unknown.length > 0) {
-		throw new CliError({
-			code: "UNKNOWN_AGENT",
-			message:
-				unknown.length > 0
-					? `Unknown agent: ${unknown.join(", ")}`
-					: "No agent given",
-			why: `--agent takes a comma-separated list of: ${AGENT_IDS.join(", ")}.`,
-			fix: cli(["agents", "--agent", "claude,codex"]),
-			exit: EXIT.usage,
-		});
-	}
-	return ids.filter(isAgentId);
-};
 
 export default defineCommand({
 	meta: {
@@ -75,10 +46,12 @@ export default defineCommand({
 
 		let agents: AgentId[];
 		if (args.agent !== undefined) {
-			agents = parseAgentFlag(args.agent, cli);
+			agents = parseAgentList(args.agent, {
+				allowEmpty: false,
+				fix: cli(["agents", "--agent", "claude,codex"]),
+			});
 		} else {
-			const saved = await readSavedAgents(cwd);
-			const defaults = saved.length > 0 ? saved : detectAgents(cwd);
+			const defaults = await defaultAgentSelection(cwd);
 			if (interactive) {
 				const picked = await multiselect<AgentId>({
 					message: "Which coding agents should know about Senly?",
