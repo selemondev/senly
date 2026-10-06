@@ -6,6 +6,7 @@ import { defineCommand } from "citty";
 
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
+import { cli } from "../core/runner";
 import type { SqlDialect } from "./database";
 import { confirmChange, withMigrationPlan } from "./migration";
 
@@ -157,7 +158,7 @@ export default defineCommand({
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, content);
 				output.note(
-					"Apply it with your migration tool, or run\nnpx @senly/cli migrate to apply the same changes.",
+					`Apply it with your migration tool, or run\n${cli("migrate")} to apply the same changes.`,
 					"Next",
 				);
 				output.result({ file, statements: plan.statements, existing: false });
