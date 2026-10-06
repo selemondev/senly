@@ -120,17 +120,19 @@ describe("agentLaunch", () => {
 		},
 	);
 
-	it("refuses a Cursor shim on Windows instead of passing the prompt through cmd.exe", () => {
+	it("refuses a Cursor shim on Windows and points at another agent or WSL", () => {
 		expect(() =>
 			agentLaunch(
 				{ agent: "cursor", path: "C:\\tools\\cursor-agent.cmd" },
 				prompt,
 				"win32",
+				"add a plan",
 			),
 		).toThrow(
 			expect.objectContaining({
 				code: "AGENT_SHIM_UNSUPPORTED",
-				fix: expect.stringContaining("cursor.com/install"),
+				why: expect.stringContaining("WSL"),
+				fix: `npx @senly/cli ai 'add a plan' --agent claude`,
 			}),
 		);
 	});
