@@ -52,7 +52,9 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 		id: "tunnel",
 		endpoints: () => ({
 			status: statusEndpoint(),
-			events: createTunnelEventsEndpoint(),
+			events: createTunnelEventsEndpoint(() =>
+				status.state === "connected" ? status.url : undefined,
+			),
 		}),
 		init: async (ctx) => {
 			if (!tunnelPluginEnabled()) {
