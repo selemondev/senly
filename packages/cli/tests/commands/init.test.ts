@@ -759,6 +759,48 @@ describe("init", () => {
 		expect(text).toContain("npx @senly/cli migrate");
 	});
 
+	it("shows the framework lists in a scrolling window of 7", async () => {
+		const shown: { message: string; maxItems?: number }[] = [];
+		const prompts: InitPrompts = {
+			...answering([], () => false),
+			select: async ({ message, maxItems }) => {
+				shown.push({ message, maxItems });
+				throw new Error("stop after the framework question");
+			},
+		};
+		const streams = [process.stdin, process.stdout];
+		const saved = streams.map((stream) =>
+			Object.getOwnPropertyDescriptor(stream, "isTTY"),
+		);
+		for (const stream of streams) {
+			Object.defineProperty(stream, "isTTY", {
+				configurable: true,
+				value: true,
+			});
+		}
+		const root = defineCommand({
+			subCommands: { init: createInit({ prompts }) },
+		});
+		try {
+			const args = ["init", "--cwd", dir, "--package-manager", "npm"];
+			expect(await runWith(root, args)).not.toBe(0);
+			await app({});
+			await mkdir(join(dir, "src"));
+			expect(await runWith(root, args)).not.toBe(0);
+		} finally {
+			streams.forEach((stream, index) => {
+				const descriptor = saved[index];
+				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
+				else Reflect.deleteProperty(stream, "isTTY");
+			});
+		}
+
+		expect(shown).toEqual([
+			{ message: "Which framework do you want to start with?", maxItems: 7 },
+			{ message: "Which framework does this app use?", maxItems: 7 },
+		]);
+	});
+
 	describe("in a folder with no package.json", () => {
 		it("creates the app with a fake scaffolder, then sets up billing inside it", async () => {
 			const created: Parameters<InitDeps["scaffoldApp"]>[0][] = [];
