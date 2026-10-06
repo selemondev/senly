@@ -38,8 +38,8 @@ const findConfig = async (
 		throw new CliError({
 			code: "CONFIG_NOT_FOUND",
 			message: "Billing config not found",
-			why: `There's no file at ${path}.`,
-			fix: "Pass the path to your billing file with --config, or run npx @senly/cli init",
+			why: `There's no file at ${path}. Pass your billing file with --config, or create one with init.`,
+			fix: "npx @senly/cli init",
 		});
 	}
 	for (const candidate of CANDIDATES) {
@@ -68,6 +68,17 @@ export const discoverConfig = async (opts: {
 	const cwd = resolve(opts.cwd);
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
+	// The command as the user ran it (shell-quoted where needed), so a fix can say exactly what to run again.
+	const rerun = [
+		"npx @senly/cli",
+		...process.argv
+			.slice(2)
+			.map((arg) =>
+				/^[\w@%+=:,./-]+$/.test(arg)
+					? arg
+					: `'${arg.replaceAll("'", "'\\''")}'`,
+			),
+	].join(" ");
 
 	// Frameworks load .env before the config runs; existing variables still win.
 	for (const [key, value] of Object.entries(await readEnvFiles(cwd))) {
@@ -81,7 +92,8 @@ export const discoverConfig = async (opts: {
 		tsconfigPaths: (await exists(tsconfig, "file")) ? tsconfig : false,
 	});
 
-	// SENLY_INTROSPECT stops createSenly from connecting to Redis or starting workers while we only read the instance.
+	// SENLY_INTROSPECT stops createSenly's own boot (its Redis connection and workers). Clients the billing file constructs
+	// itself still open, which is why runCli exits explicitly once a command finishes.
 	const introspect = process.env.SENLY_INTROSPECT;
 	process.env.SENLY_INTROSPECT = "1";
 	let mod: Record<string, unknown>;
@@ -92,7 +104,7 @@ export const discoverConfig = async (opts: {
 			code: "CONFIG_LOAD_FAILED",
 			message: `Couldn't load ${shown}`,
 			why: error instanceof Error ? error.message : String(error),
-			fix: `Fix the error in ${shown}, then run the command again`,
+			fix: `edit ${shown}, then rerun ${rerun}`,
 		});
 	} finally {
 		if (introspect === undefined) delete process.env.SENLY_INTROSPECT;
@@ -108,7 +120,7 @@ export const discoverConfig = async (opts: {
 			code: "CONFIG_LOAD_FAILED",
 			message: `${shown} doesn't export a Senly instance`,
 			why: "Expected an export created with createSenly, named billing or default.",
-			fix: `Add to ${shown}: export const billing = createSenly({ ... })`,
+			fix: `edit ${shown} to add \`export const billing = createSenly({ ... })\`, then rerun ${rerun}`,
 		});
 	}
 
