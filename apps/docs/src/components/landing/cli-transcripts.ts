@@ -12,14 +12,14 @@ export interface TerminalLine {
 	spin?: string;
 }
 
-/** Where an open prompt's cursor sits and which options are checked. */
+/** Where an open list prompt's cursor sits and which options are checked. */
 export interface PromptFrame {
 	cursor: number;
 	checked: readonly number[];
 }
 
-/** One clack prompt the run answers: the list opens, the cursor walks to the pick, then it collapses to the answer. */
-export interface Prompt {
+/** One clack list prompt the run answers: the list opens, the cursor walks to the pick, then it collapses to the answer. */
+export interface ListPrompt {
 	kind: "select" | "multiselect" | "confirm";
 	message: string;
 	options: readonly string[];
@@ -27,15 +27,38 @@ export interface Prompt {
 	picks: readonly number[];
 	/** The open prompt's states: the first as it opens, then one per cursor move or toggle. */
 	frames: readonly PromptFrame[];
+	/** Clack's `maxItems`: a longer list shows this many rows and scrolls with the cursor. */
+	maxItems?: number;
 }
 
+/** One clack text prompt: the placeholder shows, the value types in, then it collapses to the answer. */
+export interface TextPrompt {
+	kind: "text";
+	message: string;
+	placeholder: string;
+	value: string;
+}
+
+export type Prompt = ListPrompt | TextPrompt;
+
 export type TerminalEntry = TerminalLine | Prompt;
+
+/** A `cd` typed at the fresh prompt once the run is over. */
+export interface ChangeDir {
+	dir: string;
+	/** When `cd` starts typing. */
+	start: number;
+	/** When it is entered: a fresh prompt follows and the window's title shows the folder. */
+	enter: number;
+}
 
 export interface Transcript {
 	command: string;
 	entries: readonly TerminalEntry[];
 	/** True for a command that keeps running, so no fresh prompt follows its output. */
 	running: boolean;
+	/** The folder the window's title shows. */
+	cwd: string;
 	/** When the command starts typing. */
 	start: number;
 	/** When each entry appears; the command has finished typing before the first. */
@@ -44,10 +67,11 @@ export interface Transcript {
 	settles: readonly number[];
 	/** When the run is over and the prompt returns. */
 	done: number;
+	cd?: ChangeDir;
+	/** When the replay stops changing. */
+	end: number;
 	/** How long the view holds before autoplay moves on. */
 	total: number;
-	/** When an open prompt list makes the run taller than its finished output; unset otherwise. */
-	peak?: number;
 }
 
 const START_MS = 400;
@@ -63,18 +87,28 @@ const PROMPT_OPEN_MS = 600;
 const PROMPT_STEP_MS = 250;
 /** How long the pick holds before the prompt collapses to its answer. */
 const PROMPT_SUBMIT_MS = 450;
+/** One character typed into a text prompt; slower than the command so the answer reads as typed. */
+const TYPE_MS = 90;
+/** How long the fresh prompt waits before a `cd` types in. */
+const CD_PAUSE_MS = 900;
+
+/** The folder the init run starts in and the app it creates; the other runs happen inside that app. */
+const PROJECTS = "~/projects";
+const APP = "chai-club";
 
 export const isPrompt = (entry: TerminalEntry): entry is Prompt =>
 	"kind" in entry;
 
 const promptMs = (prompt: Prompt): number =>
 	PROMPT_OPEN_MS +
-	(prompt.frames.length - 1) * PROMPT_STEP_MS +
+	(prompt.kind === "text"
+		? prompt.value.length * TYPE_MS
+		: (prompt.frames.length - 1) * PROMPT_STEP_MS) +
 	PROMPT_SUBMIT_MS;
 
-/** The prompt's state `elapsed` ms after it opens; undefined once it is answered. */
+/** The list prompt's state `elapsed` ms after it opens; undefined once it is answered. */
 export function promptFrame(
-	prompt: Prompt,
+	prompt: ListPrompt,
 	elapsed: number,
 ): PromptFrame | undefined {
 	if (elapsed >= promptMs(prompt)) return undefined;
@@ -82,47 +116,92 @@ export function promptFrame(
 	return prompt.frames[Math.min(prompt.frames.length - 1, Math.max(0, step))];
 }
 
+/** How many characters of the text prompt's value are typed `elapsed` ms after it opens; undefined once it is answered. */
+export function promptTyped(
+	prompt: TextPrompt,
+	elapsed: number,
+): number | undefined {
+	if (elapsed >= promptMs(prompt)) return undefined;
+	return Math.min(
+		prompt.value.length,
+		Math.max(0, Math.floor((elapsed - PROMPT_OPEN_MS) / TYPE_MS) + 1),
+	);
+}
+
+/** The options an open list shows, windowed like clack's `limitOptions`: a `...` row stands in for each hidden side. */
+export interface OptionWindow {
+	/** First and one past the last option shown. */
+	from: number;
+	to: number;
+	above: boolean;
+	below: boolean;
+}
+
+export function optionWindow(
+	count: number,
+	cursor: number,
+	maxItems = Number.POSITIVE_INFINITY,
+): OptionWindow {
+	// Clack never windows below five rows; the `...` rows count toward the window.
+	const size = Math.max(maxItems, 5);
+	const first =
+		cursor >= size - 3
+			? Math.max(Math.min(cursor - size + 3, count - size), 0)
+			: 0;
+	const above = size < count && first > 0;
+	const below = size < count && first + size < count;
+	return {
+		from: first + (above ? 1 : 0),
+		to: Math.min(first + size, count) - (below ? 1 : 0),
+		above,
+		below,
+	};
+}
+
 function transcript(
 	command: string,
 	entries: readonly TerminalEntry[],
-	running = false,
+	{
+		running = false,
+		cwd = `${PROJECTS}/${APP}`,
+		cd,
+	}: { running?: boolean; cwd?: string; cd?: string } = {},
 ): Transcript {
 	const shows: number[] = [];
 	const settles: number[] = [];
 	let at = START_MS + command.length * CHAR_MS + ENTER_MS;
-	let rows = 0;
-	let tallest = 0;
-	let peak: number | undefined;
 	for (const entry of entries) {
 		shows.push(at);
 		if (isPrompt(entry)) {
-			// An open list shows the message, its options (one row for a confirm) and the closing bar.
-			const open =
-				rows + (entry.kind === "confirm" ? 1 : entry.options.length) + 2;
-			if (open > tallest) {
-				tallest = open;
-				peak = at;
-			}
 			at += promptMs(entry);
 		} else if (entry.spin !== undefined) {
 			at += SPIN_MS;
 		}
 		settles.push(at);
 		at += LINE_MS;
-		rows += isPrompt(entry) ? 2 : 1;
 	}
-	// The finished run ends with a fresh `$` prompt unless the command keeps running.
-	const finished = rows + (running ? 0 : 1);
+	const done = at;
+	const changeDir: ChangeDir | undefined =
+		cd === undefined || running
+			? undefined
+			: {
+					dir: cd,
+					start: done + CD_PAUSE_MS,
+					enter: done + CD_PAUSE_MS + `cd ${cd}`.length * CHAR_MS + ENTER_MS,
+				};
+	const end = changeDir?.enter ?? done;
 	return {
 		command,
 		entries,
 		running,
+		cwd,
 		start: START_MS,
 		shows,
 		settles,
-		done: at,
-		total: at + HOLD_MS,
-		peak: tallest > finished ? peak : undefined,
+		done,
+		cd: changeDir,
+		end,
+		total: end + HOLD_MS,
 	};
 }
 
@@ -154,11 +233,12 @@ const spinner = (label: string, done: string): TerminalLine => ({
 
 /** The open prompt's states as the cursor walks one row at a time to each pick, toggling it on a multiselect. */
 function prompt(
-	kind: Prompt["kind"],
+	kind: ListPrompt["kind"],
 	message: string,
 	options: readonly string[],
 	picked: readonly string[],
-): Prompt {
+	maxItems?: number,
+): ListPrompt {
 	const picks = picked.map((label) => {
 		const index = options.indexOf(label);
 		if (index < 0)
@@ -178,10 +258,39 @@ function prompt(
 			frames.push({ cursor, checked: [...checked] });
 		}
 	}
-	return { kind, message, options, picks, frames };
+	return { kind, message, options, picks, frames, maxItems };
 }
-const select = (message: string, options: readonly string[], pick: string) =>
-	prompt("select", message, options, [pick]);
+const select = (
+	message: string,
+	options: readonly string[],
+	pick: string,
+	maxItems?: number,
+) => prompt("select", message, options, [pick], maxItems);
+
+/** A line create-hono prints itself while init runs it, outside clack's gutter. */
+const created = (text: string): TerminalLine => ({
+	mark: ["green", "✔"],
+	text: ` ${text}`,
+});
+
+/** The frameworks init offers for a new app, in the CLI's FRAMEWORK_LABELS order; it doesn't create Remix apps. */
+const NEW_APP_FRAMEWORKS = [
+	"Next.js",
+	"Nuxt",
+	"SvelteKit",
+	"Astro",
+	"React Router",
+	"SolidStart",
+	"TanStack Start",
+	"Waku",
+	"Express",
+	"Hono",
+	"Elysia",
+	"Nitro",
+	"Node.js",
+	"Bun",
+	"Deno",
+];
 
 /** Clack's note box: the title on the top border, the body padded inside. */
 function note(title: string, body: readonly string[]): TerminalLine[] {
@@ -226,49 +335,72 @@ export const TRANSCRIPT_IDS = [
 export type TranscriptId = (typeof TRANSCRIPT_IDS)[number];
 
 export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
-	init: transcript("npx @senly/cli init", [
-		intro("Set up Senly billing"),
-		...note("Detected", [
-			"Package manager  not detected",
-			"Database         not detected",
-			"Redis client     not detected",
-		]),
-		select(
-			"Which package manager do you use?",
-			["npm", "pnpm", "yarn", "bun"],
-			"bun",
-		),
-		select(
-			"Which database does this app use?",
-			["PostgreSQL", "MySQL"],
-			"PostgreSQL",
-		),
-		select(
-			"Which Redis client should billing use?",
-			["ioredis", "Upstash"],
-			"ioredis",
-		),
-		prompt(
-			"multiselect",
-			"Which coding agents do you use?",
-			[
-				"Claude Code",
-				"Codex",
-				"Cursor",
-				"Gemini CLI",
-				"GitHub Copilot",
-				"Windsurf",
-			],
-			["Claude Code", "Codex"],
-		),
-		prompt("confirm", "Apply these changes?", ["Yes", "No"], ["Yes"]),
-		spinner(
-			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
-			"Installed 5 packages with bun",
-		),
-		spinner("Applying 429 changes", "429 changes applied"),
-		outro("Billing is mounted at /api/billing."),
-	]),
+	init: transcript(
+		"npx @senly/cli init",
+		[
+			intro("Set up Senly billing"),
+			select(
+				"Which framework do you want to start with?",
+				NEW_APP_FRAMEWORKS,
+				"Hono",
+				7,
+			),
+			{
+				kind: "text",
+				message: "Project name",
+				placeholder: "my-app",
+				value: APP,
+			},
+			select(
+				"Which package manager do you use?",
+				["npm", "pnpm", "yarn", "bun"],
+				"bun",
+			),
+			info(`Running bun create hono@latest ${APP}`),
+			created(`Using target directory … ${APP}`),
+			created("Which template do you want to use? bun"),
+			created("Cloning the template"),
+			...note("Detected", [
+				"Framework        Hono",
+				"Language         TypeScript",
+				"Database         not detected",
+				"Redis client     not detected",
+				"Agent files      not detected",
+			]),
+			select(
+				"Which database does this app use?",
+				["PostgreSQL", "MySQL"],
+				"PostgreSQL",
+			),
+			select(
+				"Which Redis client should billing use?",
+				["ioredis", "Upstash"],
+				"ioredis",
+			),
+			prompt(
+				"multiselect",
+				"Which coding agents do you use?",
+				[
+					"Claude Code",
+					"Codex",
+					"Cursor",
+					"Gemini CLI",
+					"GitHub Copilot",
+					"Windsurf",
+				],
+				["Claude Code", "Codex"],
+			),
+			prompt("confirm", "Apply these changes?", ["Yes", "No"], ["Yes"]),
+			spinner(
+				"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+				"Installed 5 packages with bun",
+			),
+			spinner("Applying 429 changes", "429 changes applied"),
+			...note("Next", [`cd ${APP}   Go to your new app`]),
+			outro(`Billing is mounted at /api/billing. Next: cd ${APP}`),
+		],
+		{ cwd: PROJECTS, cd: APP },
+	),
 	migrate: transcript("npx @senly/cli migrate --yes", [
 		intro("Migrate your database"),
 		spinner("Reading your database", "Read your database"),
@@ -316,7 +448,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 			event("09:43:52", "payment.callback_received", "", "91ms"),
 			event("09:43:52", "payment.cancelled", "", "18.6s"),
 		],
-		true,
+		{ running: true },
 	),
 	ai: transcript(`npx @senly/cli ai "add a Pro plan"`, [
 		intro("Hand a task to your coding agent"),

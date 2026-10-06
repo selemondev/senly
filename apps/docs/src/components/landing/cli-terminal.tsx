@@ -3,6 +3,7 @@
 import {
 	Fragment,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -12,10 +13,13 @@ import {
 import {
 	CHAR_MS,
 	isPrompt,
+	optionWindow,
 	promptFrame,
+	promptTyped,
 	SPIN_FRAME_MS,
 	TRANSCRIPT_IDS,
 	TRANSCRIPTS,
+	type ListPrompt,
 	type Prompt,
 	type PromptFrame,
 	type Tone,
@@ -62,36 +66,14 @@ function Typed({
 	});
 }
 
-/** A clack prompt: open, its options with the cursor and checks; answered, the message and the pick. */
-function PromptRows({
-	prompt,
-	frame,
-	colors,
-	row,
-}: {
-	prompt: Prompt;
-	/** Undefined once the prompt is answered. */
-	frame: PromptFrame | undefined;
-	colors: TerminalColors;
-	row: string;
-}) {
+/** A list prompt's open rows: its options, windowed like clack's `maxItems`, with the cursor and checks. */
+function listRows(
+	prompt: ListPrompt,
+	{ cursor, checked: checks }: PromptFrame,
+	colors: TerminalColors,
+	row: string,
+): ReactNode[] {
 	const tone = (name: Tone) => ({ color: colors[name] });
-	// Keyed so the message row stays put as the list collapses and only the answer rises in.
-	const rows = [
-		<div key="message" data-phase="in" className={row}>
-			<span style={tone("green")}>{frame ? "◆" : "◇"}</span>
-			{`  ${prompt.message}`}
-		</div>,
-	];
-	if (!frame) {
-		rows.push(
-			<div key="answer" data-phase="in" className={row} style={tone("dim")}>
-				{`│  ${prompt.picks.map((pick) => prompt.options[pick]).join(", ")}`}
-			</div>,
-		);
-		return rows;
-	}
-	const { cursor, checked: checks } = frame;
 	const option = (label: string, at: number) => {
 		const active = cursor === at;
 		const checked = checks.includes(at);
@@ -124,7 +106,7 @@ function PromptRows({
 	};
 	const bar = <span style={tone("green")}>│</span>;
 	if (prompt.kind === "confirm") {
-		rows.push(
+		return [
 			<div key="options" data-phase="in" className={row}>
 				{bar}
 				{"  "}
@@ -135,24 +117,101 @@ function PromptRows({
 					</Fragment>
 				))}
 			</div>,
-		);
-	} else {
-		prompt.options.forEach((label, at) => {
-			rows.push(
-				<div key={`option-${at}`} data-phase="in" className={row}>
-					{bar}
-					{"  "}
-					{option(label, at)}
-				</div>,
-			);
-		});
+		];
 	}
-	rows.push(
+	const { from, to, above, below } = optionWindow(
+		prompt.options.length,
+		cursor,
+		prompt.maxItems,
+	);
+	// null is a `...` row standing in for the options scrolled out of the window.
+	const shown = [
+		...(above ? [null] : []),
+		...Array.from({ length: to - from }, (_, at) => from + at),
+		...(below ? [null] : []),
+	];
+	// Keyed by row, not option, so the window redraws in place as it scrolls, like clack's.
+	return shown.map((at, slot) => (
+		<div key={`row-${slot}`} data-phase="in" className={row}>
+			{bar}
+			{"  "}
+			{at === null ? (
+				<span style={tone("dim")}>...</span>
+			) : (
+				option(prompt.options[at]!, at)
+			)}
+		</div>
+	));
+}
+
+/** A clack prompt `elapsed` ms after it opens: open, its options or typed value; answered, the message and the answer. */
+function PromptRows({
+	prompt,
+	elapsed,
+	colors,
+	row,
+}: {
+	prompt: Prompt;
+	elapsed: number;
+	colors: TerminalColors;
+	row: string;
+}) {
+	const tone = (name: Tone) => ({ color: colors[name] });
+	let body: ReactNode[] | undefined;
+	if (prompt.kind === "text") {
+		const typed = promptTyped(prompt, elapsed);
+		if (typed !== undefined) {
+			body = [
+				<div key="input" data-phase="in" className={row}>
+					<span style={tone("green")}>│</span>
+					{"  "}
+					{typed === 0 ? (
+						// Clack shows the placeholder dim, its first character inverted as the cursor.
+						<>
+							<span className="bg-white/70 text-[#16161a]">
+								{prompt.placeholder[0]}
+							</span>
+							<span style={tone("dim")}>{prompt.placeholder.slice(1)}</span>
+						</>
+					) : (
+						<>
+							{prompt.value.slice(0, typed)}
+							<Cursor />
+						</>
+					)}
+				</div>,
+			];
+		}
+	} else {
+		const frame = promptFrame(prompt, elapsed);
+		if (frame) body = listRows(prompt, frame, colors, row);
+	}
+	// Keyed so the message row stays put as the prompt collapses and only the answer rises in.
+	const message = (
+		<div key="message" data-phase="in" className={row}>
+			<span style={tone("green")}>{body ? "◆" : "◇"}</span>
+			{`  ${prompt.message}`}
+		</div>
+	);
+	if (!body) {
+		const answer =
+			prompt.kind === "text"
+				? prompt.value
+				: prompt.picks.map((pick) => prompt.options[pick]).join(", ");
+		return [
+			message,
+			<div key="answer" data-phase="in" className={row} style={tone("dim")}>
+				{`│  ${answer}`}
+			</div>,
+		];
+	}
+	return [
+		message,
+		...body,
 		<div key="end" data-phase="in" className={row} style={tone("green")}>
 			└
 		</div>,
-	);
-	return rows;
+	];
 }
 
 /** A run as it stands `now` ms in. `live` rows rise in as they print. */
@@ -169,10 +228,11 @@ function Run({
 	now: number;
 	live?: boolean;
 }) {
-	const { entries, running, start, shows, settles, done } = TRANSCRIPTS[id];
+	const { entries, running, start, shows, settles, done, cd } = TRANSCRIPTS[id];
 	const typing = now < shows[0]!;
 	const row = live ? "code-swap whitespace-pre" : "whitespace-pre";
 	const tone = (name: Tone) => ({ color: colors[name] });
+	const entered = cd !== undefined && now >= cd.enter;
 	return (
 		<>
 			<div className="whitespace-pre">
@@ -190,7 +250,7 @@ function Run({
 						<PromptRows
 							key={at}
 							prompt={line}
-							frame={promptFrame(line, now - shows[at]!)}
+							elapsed={now - shows[at]!}
 							colors={colors}
 							row={row}
 						/>
@@ -226,16 +286,29 @@ function Run({
 			{running || now < done ? null : (
 				<div data-phase="in" className={row}>
 					<span style={tone("dim")}>$ </span>
-					<Cursor />
+					{cd && now >= cd.start
+						? `cd ${cd.dir}`.slice(0, Math.floor((now - cd.start) / CHAR_MS))
+						: null}
+					{entered ? null : <Cursor />}
 				</div>
 			)}
+			{entered ? (
+				<div data-phase="in" className={row}>
+					<span style={tone("dim")}>$ </span>
+					<Cursor />
+				</div>
+			) : null}
 		</>
 	);
 }
 
+/** Every run but init, finished, sets the window's height; init runs longer than that and scrolls. */
+const SIZER_IDS = TRANSCRIPT_IDS.filter((id) => id !== "init");
+
 /**
  * Replays a CLI run: the command types in, then the output prints line by line and holds. The window
- * stays put when `id` changes; only the lines swap. `playing` pauses and resumes the run.
+ * stays put when `id` changes; only the lines swap. Its height is fixed, so a longer run scrolls and
+ * keeps the newest line in view. `playing` pauses and resumes the run.
  */
 function CliTerminal({
 	id,
@@ -249,46 +322,42 @@ function CliTerminal({
 	colors: TerminalColors;
 }) {
 	const panelRef = useRef<HTMLDivElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
 	const clock = useRef(0);
 	const [ms, setMs] = useState(0);
 	const [leavingMs, setLeavingMs] = useState(0);
 	const { shown, leaving, phase, reduced } = useSwap(id, (a, b) => a === b, {
-		mustHide: () => (panelRef.current?.scrollLeft ?? 0) > 0,
+		mustHide: () => {
+			const panel = panelRef.current;
+			return panel !== null && (panel.scrollLeft > 0 || panel.scrollTop > 0);
+		},
 		// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
 		onSwap: () => {
 			setLeavingMs(ms);
 			setMs(0);
 			clock.current = 0;
-			if (panelRef.current) panelRef.current.scrollLeft = 0;
+			if (contentRef.current) contentRef.current.style.minHeight = "";
+			if (panelRef.current) {
+				panelRef.current.scrollLeft = 0;
+				panelRef.current.scrollTop = 0;
+			}
 		},
 	});
 	const now = reduced ? Infinity : ms;
-	const end = TRANSCRIPTS[shown].done;
-	// Every run, finished and invisible, shares the cell so the window keeps the largest size; a run whose
-	// open prompt list stands taller than its finished output also holds that moment. Built once, not on
-	// every tick of the replay clock.
+	const { cwd, cd, end } = TRANSCRIPTS[shown];
+	// Built once, not on every tick of the replay clock.
 	const sizers = useMemo(
 		() =>
-			TRANSCRIPT_IDS.flatMap((other) => {
-				const { peak } = TRANSCRIPTS[other];
-				return (peak === undefined ? [Infinity] : [Infinity, peak]).map(
-					(moment) => (
-						<div
-							key={`${other}-${moment}`}
-							aria-hidden="true"
-							inert
-							className="invisible [grid-area:1/1] px-5"
-						>
-							<Run
-								id={other}
-								tokens={commands[other]}
-								colors={colors}
-								now={moment}
-							/>
-						</div>
-					),
-				);
-			}),
+			SIZER_IDS.map((other) => (
+				<div key={other} className="[grid-area:1/1] px-5">
+					<Run
+						id={other}
+						tokens={commands[other]}
+						colors={colors}
+						now={Infinity}
+					/>
+				</div>
+			)),
 		[commands, colors],
 	);
 
@@ -307,6 +376,17 @@ function CliTerminal({
 		return () => cancelAnimationFrame(frame);
 	}, [playing, reduced, shown, end]);
 
+	// Follows the newest line while the run plays; once it stops changing the visitor can scroll back.
+	useLayoutEffect(() => {
+		const panel = panelRef.current;
+		const content = contentRef.current;
+		if (!panel || !content) return;
+		// A terminal never scrolls back down: when a prompt collapses its rows go blank and later output
+		// fills them, so the content keeps the tallest height it has reached.
+		content.style.minHeight = `${content.offsetHeight}px`;
+		panel.scrollTop = panel.scrollHeight;
+	}, [shown, now]);
+
 	return (
 		<div
 			role="region"
@@ -317,43 +397,56 @@ function CliTerminal({
 		>
 			<div className="flex min-h-11 items-center gap-3 border-b border-white/10 pl-4 text-white/60">
 				<FrameDots />
-				<span className="truncate font-mono text-xs">~/hono-app</span>
+				<span className="truncate font-mono text-xs">
+					{cd && now >= cd.enter ? `${cwd}/${cd.dir}` : cwd}
+				</span>
 			</div>
-			<div
-				ref={panelRef}
-				tabIndex={0}
-				aria-label={TRANSCRIPTS[shown].command}
-				className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
-			>
-				<div className="grid min-w-max py-4 font-mono text-[0.8125rem] leading-normal">
-					{leaving ? (
+			<div className="relative">
+				<div
+					aria-hidden="true"
+					inert
+					className="invisible grid grid-cols-[minmax(0,1fr)] overflow-hidden py-4 font-mono text-[0.8125rem] leading-normal"
+				>
+					{sizers}
+				</div>
+				<div
+					ref={panelRef}
+					tabIndex={0}
+					aria-label={TRANSCRIPTS[shown].command}
+					className="absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+				>
+					<div
+						ref={contentRef}
+						className="grid min-w-max py-4 font-mono text-[0.8125rem] leading-normal"
+					>
+						{leaving ? (
+							<div
+								aria-hidden="true"
+								inert
+								className="code-leaving [grid-area:1/1] px-5"
+							>
+								<Run
+									id={leaving}
+									tokens={commands[leaving]}
+									colors={colors}
+									now={leavingMs}
+								/>
+							</div>
+						) : null}
 						<div
-							aria-hidden="true"
-							inert
-							className="code-leaving [grid-area:1/1] px-5"
+							data-phase={phase === "out" ? "out" : undefined}
+							className="code-swap [grid-area:1/1] px-5"
 						>
 							<Run
-								id={leaving}
-								tokens={commands[leaving]}
+								key={shown}
+								id={shown}
+								tokens={commands[shown]}
 								colors={colors}
-								now={leavingMs}
+								now={now}
+								live
 							/>
 						</div>
-					) : null}
-					<div
-						data-phase={phase === "out" ? "out" : undefined}
-						className="code-swap [grid-area:1/1] px-5"
-					>
-						<Run
-							key={shown}
-							id={shown}
-							tokens={commands[shown]}
-							colors={colors}
-							now={now}
-							live
-						/>
 					</div>
-					{sizers}
 				</div>
 			</div>
 		</div>
