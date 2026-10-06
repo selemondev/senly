@@ -1,3 +1,5 @@
+import type { DatabaseId, RedisId } from "../stack";
+
 export interface TemplateContext {
 	/** The project keeps its code under `src/`. */
 	srcDir: boolean;
@@ -10,6 +12,8 @@ export interface TemplateContext {
 	dependencies: Record<string, string>;
 	/** Where the billing file is (or goes) instead of the template's default path. */
 	billing?: string;
+	database: DatabaseId;
+	redis: RedisId;
 }
 
 export interface TemplateFile {
