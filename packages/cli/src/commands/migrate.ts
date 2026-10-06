@@ -14,7 +14,7 @@ const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
  * PostgreSQL commits new enum labels first, then applies the rest in one transaction. MySQL commits each DDL statement on
  * its own, so it runs them in order. Either way the plan is recomputed from the live schema, so a re-run resumes.
  */
-const apply = async (
+export const applyPlan = async (
 	dialect: SqlDialect,
 	query: QueryFn,
 	session: string[],
@@ -29,12 +29,15 @@ const apply = async (
 		? statements.filter((statement) => !ADD_ENUM_LABEL.test(statement.sql))
 		: [];
 	let saved = 0;
+	// Every statement, including the session settings, `begin` and `commit`, fails the same way: a MIGRATION_FAILED
+	// that says how much is already in place.
 	const run = async (
-		statement: PlannedStatement,
+		sql: string,
+		table: string,
 		inTransaction: boolean,
 	): Promise<void> => {
 		try {
-			await query(statement.sql);
+			await query(sql);
 		} catch (error) {
 			if (inTransaction) {
 				// The statement's error is the one to report; a failed rollback just means the connection is gone too.
@@ -44,9 +47,9 @@ const apply = async (
 			const resume = `${saved} of ${statements.length} changes are in place; running migrate again continues from there.`;
 			throw new CliError({
 				code: "MIGRATION_FAILED",
-				message: `Couldn't update ${statement.table || "the database"}`,
+				message: `Couldn't update ${table || "the database"}`,
 				why:
-					saved === 0 && postgres
+					saved === 0
 						? `${cause}. Nothing was changed.`
 						: postgres
 							? `${cause}. ${resume}`
@@ -56,15 +59,16 @@ const apply = async (
 		}
 	};
 
-	for (const sql of session) await query(sql);
+	for (const sql of session) await run(sql, "", false);
 	for (const statement of autocommit) {
-		await run(statement, false);
+		await run(statement.sql, statement.table, false);
 		saved++;
 	}
 	if (transaction.length === 0) return;
-	await query("begin");
-	for (const statement of transaction) await run(statement, true);
-	await query("commit");
+	await run("begin", "", false);
+	for (const statement of transaction)
+		await run(statement.sql, statement.table, true);
+	await run("commit", "", true);
 };
 
 export default defineCommand({
@@ -133,7 +137,7 @@ export default defineCommand({
 				);
 				await database
 					.withConnection((query) =>
-						apply(
+						applyPlan(
 							database.dialect,
 							query,
 							plan.session,

@@ -8,6 +8,8 @@ import { diffSchema, introspect } from "@senly/schema/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderMigrationSQL } from "../../src/commands/generate";
+import { applyPlan } from "../../src/commands/migrate";
+import { CliError } from "../../src/core/errors";
 import { main, runCli } from "../../src/main";
 import { schema } from "../fixtures/migrate-app/schema";
 
@@ -120,6 +122,12 @@ describe("migrate", () => {
 		});
 		expect(json().error?.fix).toMatch(/^npx @senly\/cli migrate .*--yes$/);
 		expect(await tables()).toEqual([]);
+	}, 60_000);
+
+	it("keeps exit 3 when closing the database fails afterwards", async () => {
+		vi.stubEnv("SENLY_FIXTURE_CLOSE_FAILS", "1");
+		expect(await run("migrate", "--json")).toBe(3);
+		expect(json().error?.code).toBe("CONFIRM_REQUIRED");
 	}, 60_000);
 
 	it("holds back data loss with exit 3 until --accept-data-loss", async () => {
@@ -243,8 +251,21 @@ describe("generate", () => {
 	it("writes no file when the database is up to date", async () => {
 		expect(await run("migrate", "--yes")).toBe(0);
 		expect(await run("generate", "--yes", "--json")).toBe(0);
-		expect(data$()).toEqual({ file: null, statements: [] });
+		expect(data$()).toEqual({ file: null, statements: [], existing: false });
 		expect(await readdir(cwd)).toEqual([]);
+	}, 60_000);
+
+	it("points at the file it already wrote instead of writing the same plan twice", async () => {
+		expect(await run("generate", "--yes", "--json")).toBe(0);
+		const first = String(data$().file);
+		expect(data$().existing).toBe(false);
+
+		expect(await run("generate", "--yes", "--json")).toBe(0);
+		expect(data$()).toMatchObject({ file: first, existing: true });
+		expect(await readdir(join(cwd, "senly/migrations"))).toHaveLength(1);
+
+		expect(await run("generate", "--yes")).toBe(0);
+		expect(stdout.join("")).toContain(`Already generated: ${first}`);
 	}, 60_000);
 });
 
@@ -296,5 +317,69 @@ describe("renderMigrationSQL", () => {
 			`${trigger}$$`,
 			"delimiter ;",
 		]);
+	});
+});
+
+describe("applyPlan", () => {
+	const statement = {
+		sql: 'create table "a" ("id" int);',
+		table: "a",
+		kind: "create" as const,
+	};
+
+	const failOn =
+		(failing: string, log: string[]) =>
+		async (sql: string): Promise<{ rows: Record<string, unknown>[] }> => {
+			log.push(sql);
+			if (sql === failing) throw new Error(`${failing} broke`);
+			return { rows: [] };
+		};
+
+	const capture = async (promise: Promise<unknown>): Promise<CliError> => {
+		try {
+			await promise;
+		} catch (error) {
+			if (error instanceof CliError) return error;
+			throw error;
+		}
+		throw new Error("expected a CliError");
+	};
+
+	it.each(["set timezone = 'UTC';", "begin", "commit"])(
+		"reports a failing %s as MIGRATION_FAILED",
+		async (failing) => {
+			const log: string[] = [];
+			const error = await capture(
+				applyPlan(
+					"postgres",
+					failOn(failing, log),
+					["set timezone = 'UTC';"],
+					[statement],
+					"npx @senly/cli migrate",
+				),
+			);
+			expect(error.code).toBe("MIGRATION_FAILED");
+			expect(error.why).toContain(`${failing} broke`);
+			expect(error.why).toContain("Nothing was changed");
+			expect(error.fix).toBe(
+				"fix the error above, then run npx @senly/cli migrate",
+			);
+			if (failing === "commit") expect(log.at(-1)).toBe("rollback");
+		},
+	);
+
+	it("tells MySQL users how many changes are in place", async () => {
+		const second = { ...statement, sql: 'create table "b" ("id" int);' };
+		const error = await capture(
+			applyPlan(
+				"mysql",
+				failOn(second.sql, []),
+				[],
+				[statement, second],
+				"npx @senly/cli migrate",
+			),
+		);
+		expect(error.code).toBe("MIGRATION_FAILED");
+		expect(error.why).toContain("1 of 2 changes are in place");
 	});
 });
