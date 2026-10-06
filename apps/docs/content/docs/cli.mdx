@@ -118,6 +118,7 @@ npx @senly/cli init
 | `--redis <id>`     | Redis client to use: `ioredis` or `upstash`.                                                       |
 | `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.                    |
 | `--agents <ids>`   | Coding agents to set up, comma-separated, such as `claude,codex`. Same ids as [`agents`](#agents). |
+| `--name <name>`    | Name of the new app, when you run `init` in a folder with no `package.json`. Default `my-app`.     |
 | `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead.           |
 | `--no-migrate`     | Skip the database migration. `init` prints the `migrate` command to run later.                     |
 
@@ -161,19 +162,30 @@ Each framework's id and where its billing file goes:
 
 For Next.js and the server frameworks, a project with a `src/` folder gets the billing file inside it, for example `src/billing.ts`. JavaScript projects get `.js` files.
 
+### Start a new app
+
+Run `init` in an empty folder, one with no `package.json`, and it creates the app first:
+
+1. **Framework**: which one to use. Or pass `--framework`.
+2. **Project name**: the new app's folder, `my-app` by default. Or pass `--name`.
+3. `init` runs the framework's official create command with your package manager, such as `create-next-app` for Next.js. The create tool asks its own questions as usual.
+4. `init` carries on in the new folder and sets up billing as described below.
+
+Express, Node.js, Bun and Deno have no official create command, so `init` writes a minimal starter for them instead.
+
 ### What init asks
 
 In a terminal, `init` starts by listing what it detected: framework, package manager, TypeScript or JavaScript, database, Redis client and agent files. It then asks only what it couldn't detect, in this order:
 
 1. **Framework**, when your `package.json` doesn't name one. Or pass `--framework`.
 2. **Database**: PostgreSQL or MySQL. Detected from the database driver you have installed or the scheme of `DATABASE_URL`. Or pass `--database postgres` or `--database mysql`.
-3. **Redis client**: ioredis or Upstash. Detected from the Redis package you have installed. Or pass `--redis ioredis` or `--redis upstash`.
-4. **`DATABASE_URL`**, when it isn't set.
+3. **`DATABASE_URL`**, when it isn't set. What you type is hidden.
+4. **Redis client**: ioredis or Upstash. Detected from the Redis package you have installed. Or pass `--redis ioredis` or `--redis upstash`.
 5. **Payment provider sandbox keys**, when they aren't set.
 6. **Dev tunnel**: yes or no. Or pass `--tunnel`.
 7. **Coding agents** to set up: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf. Agents whose files are already in your project start ticked. Or pass `--agents claude,codex`.
 
-Then `init` shows the preview and asks **Apply these changes?** Once the files are written, it installs the packages, unless you pass `--no-install`. When `DATABASE_URL` is set, it asks **Run the database migration now?** and runs the same migration as [`migrate`](#migrate), with the same refusals for data loss. Pass `--no-migrate` to skip it. If the billing file can't load yet, for example because you skipped the install, `init` skips the migration and prints the `migrate` command instead.
+Then `init` shows the preview and asks **Apply these changes?** Once the files are written, it installs the packages, unless you pass `--no-install`. When `DATABASE_URL` is set, it shows a one-line summary of the migration, such as `4 changes across 3 tables`, then asks **Run the database migration now?** and runs the same migration as [`migrate`](#migrate), with the same refusals for data loss. To see the full SQL first, run `migrate --dry-run`. Pass `--no-migrate` to skip it. With `--no-install`, when the packages aren't installed yet, `init` skips the migration question and prints the `migrate` command instead. The same happens if the billing file can't load for another reason.
 
 Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
 
@@ -276,16 +288,17 @@ Checks your setup and prints the fix for anything that's wrong. `doctor` takes o
 npx @senly/cli doctor
 ```
 
-| Check          | What it looks at                                                                                |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| Runtime        | Node 20.12 or later, or Bun.                                                                    |
-| Config         | Your billing file is found and loads.                                                           |
-| Webhook secret | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both.                            |
-| Database       | The database in your billing file answers.                                                      |
-| Schema         | Your tables match the billing file. If not, run `migrate`.                                      |
-| Provider keys  | Your payment provider keys are in `.env`.                                                       |
-| Tunnel         | The tunnel keys are set, when the tunnel is enabled.                                            |
-| Routes         | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`. |
+| Check          | What it looks at                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime        | Node 20.12 or later, or Bun.                                                                                                                                  |
+| Config         | Your billing file is found and loads.                                                                                                                         |
+| Webhook secret | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both.                                                                                          |
+| Database       | The database in your billing file answers.                                                                                                                    |
+| Redis          | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash. |
+| Schema         | Your tables match the billing file. If not, run `migrate`.                                                                                                    |
+| Provider keys  | Your payment provider keys are in `.env`.                                                                                                                     |
+| Tunnel         | The tunnel keys are set, when the tunnel is enabled.                                                                                                          |
+| Routes         | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                               |
 
 ```txt
 ■  Schema: Schema is behind: 3 changes pending
