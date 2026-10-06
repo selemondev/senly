@@ -9,7 +9,13 @@ import {
 	type PackageManager,
 	type Project,
 } from "../../core/project";
+import {
+	type AgentId,
+	type FileChange,
+	planAgentFiles,
+} from "../agents/targets";
 import { appendEnv, type EnvAnswers, envKeys } from "./env";
+import type { DatabaseId, RedisId } from "./stack";
 import { DEV_PORTS, TEMPLATES } from "./templates";
 import { addTunnelPlugin } from "./templates/shared";
 import type { TemplateContext, TemplateFile } from "./templates/types";
@@ -38,6 +44,8 @@ export interface InitPlan {
 	};
 	/** The packages to add and the command that adds them; empty when everything is installed. */
 	install: { packages: string[]; command: string[] };
+	/** The coding agent files among `files`, `senly.json` included. */
+	agents: string[];
 }
 
 const CORE_PACKAGES = ["@senly/core", "@senly/schema"];
@@ -69,6 +77,14 @@ const readManifest = async (path: string): Promise<Manifest> => {
 	}
 };
 
+/** The app's dependencies and devDependencies from package.json; dependencies win on a clash. */
+export const readDependencies = async (
+	cwd: string,
+): Promise<Record<string, string>> => {
+	const pkg = await readManifest(join(cwd, "package.json"));
+	return { ...pkg.devDependencies, ...pkg.dependencies };
+};
+
 /** `acme-shop` or `@acme/shop` -> `Acme Shop`. */
 const appNameFrom = (name: string | undefined): string => {
 	if (!name) return "My App";
@@ -89,6 +105,8 @@ export const inspectBilling = async (input: {
 	framework: FrameworkId;
 	basePath: string;
 	tunnel: boolean;
+	database: DatabaseId;
+	redis: RedisId;
 	/** Project-relative billing file from --config. */
 	config?: string;
 }): Promise<{
@@ -110,6 +128,8 @@ export const inspectBilling = async (input: {
 		ts: project.typescript,
 		appName: appNameFrom(pkg.name),
 		tunnel: input.tunnel,
+		database: input.database,
+		redis: input.redis,
 		dependencies: { ...pkg.devDependencies, ...pkg.dependencies },
 	};
 	if (input.config !== undefined) {
@@ -185,13 +205,30 @@ const planFile = (
 	return planned(file.patch?.(before) ?? null);
 };
 
+const planAgentFile = (change: FileChange): PlannedFile => ({
+	path: change.path,
+	before: change.before,
+	after: change.after,
+	status:
+		change.before === null
+			? "create"
+			: change.before === change.after
+				? "unchanged"
+				: "update",
+	manual: "",
+});
+
 /** Works out every change init would make, without writing anything. */
 export const planInit = async (input: {
 	project: Project;
 	framework: FrameworkId;
 	basePath: string;
 	tunnel: boolean;
+	database: DatabaseId;
+	redis: RedisId;
 	answers: EnvAnswers;
+	/** Coding agents to write Senly instructions for; none leaves agent files and senly.json alone. */
+	agents: readonly AgentId[];
 	/** Project-relative billing file from --config. */
 	config?: string;
 }): Promise<InitPlan> => {
@@ -219,6 +256,13 @@ export const planInit = async (input: {
 			),
 		);
 	}
+	const agentFiles =
+		input.agents.length === 0
+			? []
+			: (await planAgentFiles(cwd, input.agents, project.packageManager)).map(
+					planAgentFile,
+				);
+	files.push(...agentFiles);
 
 	const hasEnv = await exists(join(cwd, ".env"), "file");
 	const hasEnvLocal = await exists(join(cwd, ".env.local"), "file");
@@ -229,6 +273,8 @@ export const planInit = async (input: {
 		envKeys({
 			answers: input.answers,
 			tunnel: input.tunnel,
+			database: input.database,
+			redis: input.redis,
 			appUrl: URL_ENV.some((key) => Object.hasOwn(project.env, key))
 				? null
 				: `http://localhost:${DEV_PORTS[framework]}`,
@@ -265,6 +311,7 @@ export const planInit = async (input: {
 					? []
 					: installCommand(project.packageManager, framework, packages),
 		},
+		agents: agentFiles.map((file) => file.path),
 	};
 };
 

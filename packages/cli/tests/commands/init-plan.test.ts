@@ -12,15 +12,18 @@ import {
 	addTunnelPlugin,
 	importPath,
 } from "../../src/commands/init/templates/shared";
+import type { TemplateContext } from "../../src/commands/init/templates/types";
 import type { FrameworkId } from "../../src/core/project";
 
-const ctx = {
+const ctx: TemplateContext = {
 	srcDir: true,
 	basePath: "/api/billing",
 	ts: true,
 	appName: "Acme",
 	tunnel: false,
 	dependencies: {},
+	database: "postgres",
+	redis: "ioredis",
 };
 
 const paths = (framework: FrameworkId, overrides = {}): string[] =>
@@ -181,12 +184,92 @@ describe("framework variants", () => {
 });
 
 describe("billing file", () => {
-	it("doesn't open a Redis connection when it's imported", () => {
-		const billing = TEMPLATES.hono(ctx).files.find(
+	const billing = (overrides: Partial<TemplateContext> = {}) =>
+		TEMPLATES.hono({ ...ctx, ...overrides }).files.find(
 			(file) => file.role === "billing",
 		);
-		expect(billing?.content).toMatch(
+
+	it("doesn't open a Redis connection when it's imported", () => {
+		expect(billing()?.content).toMatch(
 			/new Redis\(process\.env\.REDIS_URL!, \{ lazyConnect: true \}\)/,
+		);
+	});
+
+	it.each<
+		[TemplateContext["database"], TemplateContext["redis"], string[], string[]]
+	>([
+		[
+			"postgres",
+			"ioredis",
+			[
+				'import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";',
+				'import { Redis } from "ioredis";',
+				'import { Pool } from "pg";',
+			],
+			["@senly/redis", "ioredis", "pg"],
+		],
+		[
+			"mysql",
+			"ioredis",
+			[
+				'import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";',
+				'import { Redis } from "ioredis";',
+				'import { createPool } from "mysql2/promise";',
+			],
+			["@senly/redis", "ioredis", "mysql2"],
+		],
+		[
+			"postgres",
+			"upstash",
+			[
+				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
+				'import { Redis } from "@upstash/redis";',
+				'import { Redis as IORedis } from "ioredis";',
+				'import { Pool } from "pg";',
+			],
+			["@senly/redis", "@upstash/redis", "ioredis", "pg"],
+		],
+		[
+			"mysql",
+			"upstash",
+			[
+				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
+				'import { Redis } from "@upstash/redis";',
+				'import { Redis as IORedis } from "ioredis";',
+				'import { createPool } from "mysql2/promise";',
+			],
+			["@senly/redis", "@upstash/redis", "ioredis", "mysql2"],
+		],
+	])("%s with %s imports what it uses", (database, redis, imports, deps) => {
+		const file = billing({ database, redis });
+		const lines = file?.content
+			.split("\n")
+			.filter((line) => line.startsWith("import "));
+		expect(lines).toEqual([
+			'import { createSenly } from "@senly/core";',
+			...imports,
+		]);
+		expect(file?.dependencies).toEqual(deps);
+	});
+
+	it("passes a mysql2 pool built from DATABASE_URL", () => {
+		expect(billing({ database: "mysql" })?.content).toContain(
+			"  database: createPool({ uri: process.env.DATABASE_URL }),",
+		);
+	});
+
+	it("gives Upstash a REST client and BullMQ a lazy TCP connection", () => {
+		const content = billing({ redis: "upstash" })?.content;
+		expect(content).toContain("url: process.env.UPSTASH_REDIS_REST_URL!,");
+		expect(content).toContain("token: process.env.UPSTASH_REDIS_REST_TOKEN!,");
+		expect(content).toMatch(
+			/queueConnection: new IORedis\(process\.env\.REDIS_URL!, \{\s*maxRetriesPerRequest: null,\s*lazyConnect: true,\s*\}\)/,
+		);
+	});
+
+	it("leaves out non-null assertions in JavaScript", () => {
+		expect(billing({ redis: "upstash", ts: false })?.content).not.toContain(
+			"!",
 		);
 	});
 });
@@ -254,6 +337,8 @@ describe("appendEnv", () => {
 			answers: {},
 			tunnel: false,
 			appUrl: "http://localhost:3000",
+			database: "postgres" as const,
+			redis: "ioredis" as const,
 		};
 		const first = secret(envKeys(input));
 		expect(first).toMatch(/^[0-9a-f]{64}$/);
