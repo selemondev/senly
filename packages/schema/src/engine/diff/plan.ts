@@ -1,6 +1,9 @@
 import { toSchemaIR } from "../compiler.js";
 import { requiredSessionSQL, stringLiteral } from "../generators/literals.js";
-import { renderColumnType } from "../generators/mysql-emulation.js";
+import {
+	mysqlEnumDomainChecks,
+	renderColumnType,
+} from "../generators/mysql-emulation.js";
 import type { IndexStatement } from "../generators/sql.js";
 import {
 	renderColumn,
@@ -107,12 +110,14 @@ const catalogType = (dialect: Dialect, column: ColumnIR): string => {
 const VARCHAR = /^(?:character varying|varchar)\((\d+)\)$/;
 const DECIMAL = /^(?:numeric|decimal)\((\d+),(\d+)\)$/;
 
-const enumLabels = (type: string): string[] | undefined => {
-	const body = /^enum\((.*)\)$/s.exec(type)?.[1];
-	if (body === undefined) return undefined;
-	return [...body.matchAll(/'((?:[^']|'')*)'/g)].map((match) =>
+const stringLiterals = (text: string): string[] =>
+	[...text.matchAll(/'((?:[^']|'')*)'/g)].map((match) =>
 		(match[1] ?? "").replaceAll("''", "'"),
 	);
+
+const enumLabels = (type: string): string[] | undefined => {
+	const body = /^enum\((.*)\)$/s.exec(type)?.[1];
+	return body === undefined ? undefined : stringLiterals(body);
 };
 
 /** Conversions every existing value survives unchanged. */
@@ -269,6 +274,43 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		}
 
 		const changes = diffColumns(dialect, table, live, acceptDataLoss);
+		// A MySQL enum CHECK keeps its name when labels change; only the labels it lists show it is stale.
+		const staleChecks = new Set<string>();
+		if (dialect === "mysql") {
+			const refusedColumns = new Set(
+				changes.refusals.map((entry) => entry.column),
+			);
+			for (const check of mysqlEnumDomainChecks(table)) {
+				const checkName = truncateIdentifier(check.name);
+				const definition = live.constraints.find(
+					(entry) => entry.name === checkName,
+				)?.definition;
+				if (
+					definition == null ||
+					refusedColumns.has(truncateIdentifier(check.column))
+				) {
+					continue;
+				}
+				const expected =
+					Object.values(table.columns).find(
+						(column) => column.name === check.column,
+					)?.enumValues ?? [];
+				// The catalog spells each label `_utf8mb4\'x\'`.
+				const listed = stringLiterals(definition.replaceAll("\\'", "'"));
+				if (
+					listed.length === expected.length &&
+					expected.every((label) => listed.includes(label))
+				) {
+					continue;
+				}
+				staleChecks.add(checkName);
+				statements.push(
+					planned("alter")(
+						`alter table ${quotedTable} drop check ${quoteLive(dialect, checkName)};`,
+					),
+				);
+			}
+		}
 		statements.push(...changes.statements);
 		refusals.push(...changes.refusals);
 
@@ -291,7 +333,9 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			statements.push(planned("add-column")(column.sql));
 		}
 		for (const check of rendered.checks) {
-			if (liveConstraints.has(check.name) || !ready(check.sql)) continue;
+			const present =
+				liveConstraints.has(check.name) && !staleChecks.has(check.name);
+			if (present || !ready(check.sql)) continue;
 			statements.push(
 				planned("alter")(`alter table ${quotedTable} add ${check.sql};`),
 			);
