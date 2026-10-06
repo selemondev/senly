@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { MigrationPlan } from "@senly/schema/engine";
@@ -101,7 +101,7 @@ export default defineCommand({
 			passthrough,
 			async ({ cwd, database, plan, rerun }) => {
 				if (plan.upToDate) {
-					output.result({ file: null, statements: [] });
+					output.result({ file: null, statements: [], existing: false });
 					output.outro("Already up to date");
 					return;
 				}
@@ -116,6 +116,27 @@ export default defineCommand({
 				const content = renderMigrationSQL(plan, database.dialect);
 				const before = await readFile(path, "utf8").catch(() => null);
 
+				// Until the plan is applied, a re-run would plan the same SQL; point at the file already written instead.
+				const candidates = out.endsWith(".sql")
+					? [out]
+					: (await readdir(out).catch(() => []))
+							.toSorted()
+							.flatMap((name) =>
+								name.endsWith(".sql") ? [join(out, name)] : [],
+							);
+				for (const candidate of candidates) {
+					if ((await readFile(candidate, "utf8").catch(() => null)) !== content)
+						continue;
+					const existing = relative(cwd, candidate) || candidate;
+					output.result({
+						file: existing,
+						statements: plan.statements,
+						existing: true,
+					});
+					output.outro(`Already generated: ${existing}`);
+					return;
+				}
+
 				output.step("Migration file");
 				output.diff(file, before, content);
 				const ok = await confirmChange(
@@ -125,7 +146,11 @@ export default defineCommand({
 					rerun("--yes"),
 				);
 				if (!ok) {
-					output.result({ file: null, statements: plan.statements });
+					output.result({
+						file: null,
+						statements: plan.statements,
+						existing: false,
+					});
 					return;
 				}
 
@@ -135,7 +160,7 @@ export default defineCommand({
 					"Apply it with your migration tool, or run\nnpx @senly/cli migrate to apply the same changes.",
 					"Next",
 				);
-				output.result({ file, statements: plan.statements });
+				output.result({ file, statements: plan.statements, existing: false });
 				output.outro(`Migration written to ${file}`);
 			},
 		);
