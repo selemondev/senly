@@ -136,6 +136,32 @@ describe.skipIf(skip !== undefined)(
 			expect(await plan()).toEqual(upToDate);
 		});
 
+		it("converges when a foreign key's emulation trigger name is hashed to fit 64 characters", async () => {
+			const long = buildSchema({
+				tables: {
+					subscriptions: defineTable("subscriptions", { id: column.id() }),
+					subscriptionItems: defineTable(
+						"subscription_items",
+						{
+							id: column.id(),
+							subscriptionId: column.bigint("subscription_id").notNull(),
+						},
+						(table) => ({
+							subscriptionFk: foreignKey(
+								"subscription_items_subscription_id_fk",
+							)
+								.columns(table.subscriptionId)
+								.references((schema) => schema.subscriptions!.id!)
+								.onDelete("cascade"),
+						}),
+					),
+				},
+			});
+
+			await apply(await plan(long));
+			expect(await plan(long)).toEqual(upToDate);
+		});
+
 		it("replaces a foreign key whose action changed and drops its emulation trigger", async () => {
 			await apply(await plan());
 			const restricted = schemaWith({
