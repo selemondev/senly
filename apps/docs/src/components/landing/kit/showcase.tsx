@@ -32,7 +32,7 @@ export interface ShowcaseItem {
 export interface ShowcaseView extends ShowcaseItem {
 	/** Extra classes for this view's card on the stage, e.g. a wider width. */
 	cardClassName?: string;
-	/** `playing` is true while the stage's autoplay clock runs, so a scripted demo can pause and resume with it. */
+	/** `playing` is true while the stage is on screen and motion is allowed; hover and focus do not pause it. */
 	render: (open: boolean, playing: boolean) => ReactNode;
 }
 
@@ -121,8 +121,8 @@ export function Showcase(props: ShowcaseProps) {
 	const { active, reduced } = usePlayback(rootRef);
 	const autoplay = !stopped && !reduced;
 	const playing = autoplay && active && !hovered && !focused;
-	// Demos keep time with the autoplay clock; once a visitor picks a row there is no clock, so they run while on screen.
-	const demoPlaying = playing || (stopped && active && !reduced);
+	// Hover, focus and a manual pick pause only the row clock; the demo runs whenever it is on screen.
+	const demoPlaying = active && !reduced;
 	const view = views[index] ?? views[0]!;
 	const viewMs = view.ms ?? rowMs;
 

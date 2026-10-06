@@ -13,12 +13,12 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			id: "init",
 			label: "init",
 			description:
-				"Adds billing to your app: a billing file, the route, and the keys in .env.",
+				"Starts a new app or adds billing to yours: the billing file, the route, and the keys in .env.",
 			items: [
-				"Detects your framework",
+				"Starts new apps with the framework's own scaffolder",
+				"Asks only what it can't detect",
 				"Shows every change before writing",
-				"Generates a webhook secret",
-				"Adds the dev tunnel with --tunnel",
+				"Installs packages and runs the migration",
 			],
 		},
 		{
