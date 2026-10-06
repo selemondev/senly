@@ -110,13 +110,20 @@ const readPackageJson = async (cwd: string): Promise<PackageJson> => {
 	}
 };
 
-const isPackageManager = (value: string): value is PackageManager =>
-	value === "npm" || value === "pnpm" || value === "yarn" || value === "bun";
+export const PACKAGE_MANAGERS: readonly PackageManager[] = [
+	"npm",
+	"pnpm",
+	"yarn",
+	"bun",
+];
 
-const detectPackageManager = async (
+export const isPackageManager = (value: unknown): value is PackageManager =>
+	PACKAGE_MANAGERS.some((pm) => pm === value);
+
+const managerOf = async (
 	cwd: string,
 	pkg: PackageJson,
-): Promise<PackageManager> => {
+): Promise<PackageManager | null> => {
 	// Walk up so a package inside a monorepo uses the workspace's lockfile.
 	for (let dir = cwd; ; dir = dirname(dir)) {
 		for (const [file, manager] of LOCKFILES) {
@@ -125,7 +132,15 @@ const detectPackageManager = async (
 		if (dirname(dir) === dir) break;
 	}
 	const declared = pkg.packageManager?.split("@")[0];
-	return declared && isPackageManager(declared) ? declared : "npm";
+	return isPackageManager(declared) ? declared : null;
+};
+
+/** The project's package manager from a lockfile here or above, else package.json's `packageManager`; null when neither. */
+export const detectPackageManager = async (
+	cwd: string,
+): Promise<PackageManager | null> => {
+	const root = resolve(cwd);
+	return managerOf(root, await readPackageJson(root));
 };
 
 const detectFramework = async (
@@ -183,7 +198,7 @@ export const detectProject = async (cwd: string): Promise<Project> => {
 	const pkg = await readPackageJson(root);
 	const [packageManager, framework, hasTsconfig, srcDir, env] =
 		await Promise.all([
-			detectPackageManager(root, pkg),
+			managerOf(root, pkg).then((manager) => manager ?? "npm"),
 			detectFramework(root, pkg),
 			exists(join(root, "tsconfig.json"), "file"),
 			exists(join(root, "src"), "dir"),
