@@ -1,4 +1,4 @@
-import type { Dialect } from "../ir.js";
+import type { Dialect, ReferentialAction } from "../ir.js";
 import { introspectMysql } from "./mysql.js";
 import { introspectPostgres } from "./postgres.js";
 
@@ -24,11 +24,23 @@ export interface LiveIndex {
 	unique: boolean;
 }
 
+/** A foreign key as enforced; actions use `ReferentialAction`'s spelling. */
+export interface LiveForeignKey {
+	columns: string[];
+	referencedTable: string;
+	referencedColumns: string[];
+	/** On MySQL a Senly emulation trigger's action wins over the NO ACTION the constraint itself reports. */
+	onDelete: ReferentialAction | "set_default";
+	onUpdate: ReferentialAction | "set_default";
+}
+
 export interface LiveConstraint {
 	name: string;
 	kind: "primary-key" | "unique" | "foreign-key" | "check";
 	/** A CHECK's expression as the catalog spells it; null for other kinds. */
 	definition: string | null;
+	/** Null for kinds other than foreign keys. */
+	foreignKey: LiveForeignKey | null;
 }
 
 export interface LiveTable {
