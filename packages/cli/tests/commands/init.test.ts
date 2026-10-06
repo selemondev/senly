@@ -350,7 +350,12 @@ describe("init", () => {
 		const { ok, data } = JSON.parse(stdout.join(""));
 		expect(ok).toBe(true);
 		expect(data.framework).toBe("elysia");
-		expect(data.written).toEqual(["src/billing.ts", "src/index.ts", ".env"]);
+		expect(data.written).toEqual([
+			"src/billing.ts",
+			"src/index.ts",
+			".gitignore",
+			".env",
+		]);
 		expect(data.install).toEqual({
 			command: "npm install @senly/core @senly/schema @senly/redis ioredis pg",
 			ran: false,
@@ -790,8 +795,21 @@ describe("init", () => {
 			).toBe(0);
 
 			expect(created).toMatchObject([
-				{ cwd: dir, name: "shop", framework: "hono", packageManager: "npm" },
+				{
+					cwd: dir,
+					name: "shop",
+					framework: "hono",
+					packageManager: "npm",
+					skipInstall: true,
+				},
 			]);
+			// retry builds its line when called, so it carries the answers resolved after scaffolding.
+			expect(created[0]?.fixes?.retry("shop-app")).toBe(
+				'npx @senly/cli init --framework hono --name shop-app --package-manager npm --agents "" --database postgres --redis ioredis --no-install',
+			);
+			expect(created[0]?.fixes?.inside).toBe(
+				"npx @senly/cli init --framework hono --package-manager npm --no-install",
+			);
 			const { data } = JSON.parse(stdout.join(""));
 			expect(data.scaffolded).toEqual({
 				framework: "hono",
@@ -814,6 +832,23 @@ describe("init", () => {
 				"npx @senly/cli init --framework hono --name my-app --yes",
 			);
 			expect(await snapshot()).toEqual({});
+		});
+
+		it("keeps the flags that were passed in the --framework fix", async () => {
+			expect(
+				await run(
+					"--name",
+					"shop",
+					"--database",
+					"mysql",
+					"--no-install",
+					"--json",
+				),
+			).toBe(2);
+
+			expect(JSON.parse(stdout.join("")).error.fix).toBe(
+				"npx @senly/cli init --framework hono --name shop --database mysql --no-install --yes",
+			);
 		});
 
 		it("refuses an invalid --name with a usage error", async () => {
@@ -843,6 +878,66 @@ describe("init", () => {
 			);
 			expect(await snapshot()).toEqual({});
 		});
+	});
+
+	describe(".gitignore", () => {
+		it("creates one that ignores node_modules and .env", async () => {
+			await nextApp();
+
+			expect(await run("--yes", "--no-install")).toBe(0);
+
+			expect(await read(".gitignore")).toBe("node_modules\n.env\n");
+		});
+
+		it("appends .env to one that doesn't ignore it, once", async () => {
+			await nextApp();
+			await put(".gitignore", "node_modules\ndist");
+
+			expect(await run("--yes", "--no-install")).toBe(0);
+			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
+
+			expect(await run("--yes", "--no-install")).toBe(0);
+			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
+			expect(printed()).toContain("Already set up");
+		});
+
+		it("leaves one alone when a pattern already covers .env", async () => {
+			await nextApp();
+			await put(".gitignore", "node_modules\n.env*\n");
+
+			expect(await run("--yes", "--no-install", "--json")).toBe(0);
+
+			expect(await read(".gitignore")).toBe("node_modules\n.env*\n");
+			expect(JSON.parse(stdout.join("")).data.written).not.toContain(
+				".gitignore",
+			);
+		});
+	});
+
+	it("marks values that came from flags in the Detected note", async () => {
+		await nextApp();
+
+		expect(
+			await run(
+				"--database",
+				"mysql",
+				"--redis",
+				"upstash",
+				"--package-manager",
+				"pnpm",
+				"--agents",
+				"claude",
+				"--yes",
+				"--no-install",
+			),
+		).toBe(0);
+
+		const text = stripVTControlCharacters(printed());
+		expect(text).toContain("MySQL (from --database)");
+		expect(text).toContain("pnpm (from --package-manager)");
+		expect(text).toContain("Claude Code (from --agents)");
+		expect(text).toMatch(/Redis client\s+\S.* \(from --redis\)/);
+		expect(text).toContain("Framework        Next.js");
 	});
 
 	describe("migration", () => {

@@ -200,6 +200,29 @@ describe("agents", () => {
 		});
 	});
 
+	it("names the project's own billing file", async () => {
+		await put("lib/billing.ts", "export const billing = {};\n");
+
+		expect(await run("--agent", "claude", "--yes")).toBe(0);
+
+		const claude = await read("CLAUDE.md");
+		expect(claude).toContain("exported as `billing` from `lib/billing.ts`");
+		expect(claude).not.toContain("src/billing.ts");
+		const skill = await read(".claude/skills/senly/SKILL.md");
+		expect(skill).toContain("lib/billing.ts");
+		expect(skill).not.toContain("src/billing.ts");
+	});
+
+	it("names the billing file passed with --config", async () => {
+		await put("server/billing.ts", "export const billing = {};\n");
+
+		expect(
+			await run("--agent", "codex", "--config", "server/billing.ts", "--yes"),
+		).toBe(0);
+
+		expect(await read("AGENTS.md")).toContain("from `server/billing.ts`");
+	});
+
 	it("rejects an unknown agent id as a usage error", async () => {
 		expect(await run("--agent", "claude,vim", "--yes", "--json")).toBe(2);
 		const error = JSON.parse(stdout.join("")).error;

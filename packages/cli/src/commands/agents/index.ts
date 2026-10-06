@@ -14,6 +14,7 @@ import {
 	AGENT_LABELS,
 	type AgentId,
 	defaultAgentSelection,
+	findBillingPath,
 	parseAgentList,
 	planAgentFiles,
 } from "./targets";
@@ -80,9 +81,14 @@ export default defineCommand({
 			}
 		}
 
-		const changes = (await planAgentFiles(cwd, agents, packageManager)).filter(
-			(change) => change.before !== change.after,
-		);
+		const changes = (
+			await planAgentFiles(
+				cwd,
+				agents,
+				packageManager,
+				await findBillingPath(cwd, args.config),
+			)
+		).filter((change) => change.before !== change.after);
 		if (changes.length === 0) {
 			output.outro("Already set up");
 			output.result({ agents, written: [] });
