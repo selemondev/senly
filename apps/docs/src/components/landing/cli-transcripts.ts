@@ -12,21 +12,42 @@ export interface TerminalLine {
 	spin?: string;
 }
 
+/** Where an open prompt's cursor sits and which options are checked. */
+export interface PromptFrame {
+	cursor: number;
+	checked: readonly number[];
+}
+
+/** One clack prompt the run answers: the list opens, the cursor walks to the pick, then it collapses to the answer. */
+export interface Prompt {
+	kind: "select" | "multiselect" | "confirm";
+	message: string;
+	options: readonly string[];
+	/** The picked options' indices, in list order. */
+	picks: readonly number[];
+	/** The open prompt's states: the first as it opens, then one per cursor move or toggle. */
+	frames: readonly PromptFrame[];
+}
+
+export type TerminalEntry = TerminalLine | Prompt;
+
 export interface Transcript {
 	command: string;
-	lines: readonly TerminalLine[];
+	entries: readonly TerminalEntry[];
 	/** True for a command that keeps running, so no fresh prompt follows its output. */
 	running: boolean;
 	/** When the command starts typing. */
 	start: number;
-	/** When each line appears; the command has finished typing before the first. */
+	/** When each entry appears; the command has finished typing before the first. */
 	shows: readonly number[];
-	/** When each spinner line resolves; equal to `shows` for plain lines. */
+	/** When each spinner resolves or prompt is answered; equal to `shows` for plain lines. */
 	settles: readonly number[];
 	/** When the run is over and the prompt returns. */
 	done: number;
 	/** How long the view holds before autoplay moves on. */
 	total: number;
+	/** When an open prompt list makes the run taller than its finished output; unset otherwise. */
+	peak?: number;
 }
 
 const START_MS = 400;
@@ -36,30 +57,72 @@ const LINE_MS = 110;
 const SPIN_MS = 900;
 const HOLD_MS = 3200;
 export const SPIN_FRAME_MS = 80;
+/** How long a prompt's list shows before the cursor first moves. */
+const PROMPT_OPEN_MS = 600;
+/** One cursor move or toggle. */
+const PROMPT_STEP_MS = 250;
+/** How long the pick holds before the prompt collapses to its answer. */
+const PROMPT_SUBMIT_MS = 450;
+
+export const isPrompt = (entry: TerminalEntry): entry is Prompt =>
+	"kind" in entry;
+
+const promptMs = (prompt: Prompt): number =>
+	PROMPT_OPEN_MS +
+	(prompt.frames.length - 1) * PROMPT_STEP_MS +
+	PROMPT_SUBMIT_MS;
+
+/** The prompt's state `elapsed` ms after it opens; undefined once it is answered. */
+export function promptFrame(
+	prompt: Prompt,
+	elapsed: number,
+): PromptFrame | undefined {
+	if (elapsed >= promptMs(prompt)) return undefined;
+	const step = Math.floor((elapsed - PROMPT_OPEN_MS) / PROMPT_STEP_MS) + 1;
+	return prompt.frames[Math.min(prompt.frames.length - 1, Math.max(0, step))];
+}
 
 function transcript(
 	command: string,
-	lines: readonly TerminalLine[],
+	entries: readonly TerminalEntry[],
 	running = false,
 ): Transcript {
 	const shows: number[] = [];
 	const settles: number[] = [];
 	let at = START_MS + command.length * CHAR_MS + ENTER_MS;
-	for (const entry of lines) {
+	let rows = 0;
+	let tallest = 0;
+	let peak: number | undefined;
+	for (const entry of entries) {
 		shows.push(at);
-		at += entry.spin === undefined ? 0 : SPIN_MS;
+		if (isPrompt(entry)) {
+			// An open list shows the message, its options (one row for a confirm) and the closing bar.
+			const open =
+				rows + (entry.kind === "confirm" ? 1 : entry.options.length) + 2;
+			if (open > tallest) {
+				tallest = open;
+				peak = at;
+			}
+			at += promptMs(entry);
+		} else if (entry.spin !== undefined) {
+			at += SPIN_MS;
+		}
 		settles.push(at);
 		at += LINE_MS;
+		rows += isPrompt(entry) ? 2 : 1;
 	}
+	// The finished run ends with a fresh `$` prompt unless the command keeps running.
+	const finished = rows + (running ? 0 : 1);
 	return {
 		command,
-		lines,
+		entries,
 		running,
 		start: START_MS,
 		shows,
 		settles,
 		done: at,
 		total: at + HOLD_MS,
+		peak: tallest > finished ? peak : undefined,
 	};
 }
 
@@ -88,6 +151,37 @@ const spinner = (label: string, done: string): TerminalLine => ({
 	...step(done),
 	spin: label,
 });
+
+/** The open prompt's states as the cursor walks one row at a time to each pick, toggling it on a multiselect. */
+function prompt(
+	kind: Prompt["kind"],
+	message: string,
+	options: readonly string[],
+	picked: readonly string[],
+): Prompt {
+	const picks = picked.map((label) => {
+		const index = options.indexOf(label);
+		if (index < 0)
+			throw new Error(`"${label}" is not an option of "${message}"`);
+		return index;
+	});
+	let cursor = 0;
+	const checked: number[] = [];
+	const frames: PromptFrame[] = [{ cursor, checked: [] }];
+	for (const pick of picks) {
+		while (cursor !== pick) {
+			cursor += cursor < pick ? 1 : -1;
+			frames.push({ cursor, checked: [...checked] });
+		}
+		if (kind === "multiselect") {
+			checked.push(pick);
+			frames.push({ cursor, checked: [...checked] });
+		}
+	}
+	return { kind, message, options, picks, frames };
+}
+const select = (message: string, options: readonly string[], pick: string) =>
+	prompt("select", message, options, [pick]);
 
 /** Clack's note box: the title on the top border, the body padded inside. */
 function note(title: string, body: readonly string[]): TerminalLine[] {
@@ -132,18 +226,48 @@ export const TRANSCRIPT_IDS = [
 export type TranscriptId = (typeof TRANSCRIPT_IDS)[number];
 
 export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
-	init: transcript("npx @senly/cli init --yes --no-install", [
+	init: transcript("npx @senly/cli init", [
 		intro("Set up Senly billing"),
-		...note("Plan", [
-			"├─ src/",
-			"│  ├─ billing.ts  new",
-			"│  └─ index.ts  edit",
-			"└─ .env  new: 7 keys",
+		...note("Detected", [
+			"Package manager  not detected",
+			"Database         not detected",
+			"Redis client     not detected",
 		]),
-		success("src/billing.ts"),
-		success("src/index.ts"),
-		success(".env (DATABASE_URL, REDIS_URL, SENLY_WEBHOOK_SECRET, …)"),
-		outro("Billing is mounted at /api/billing. Next: npx @senly/cli migrate"),
+		select(
+			"Which package manager do you use?",
+			["npm", "pnpm", "yarn", "bun"],
+			"bun",
+		),
+		select(
+			"Which database does this app use?",
+			["PostgreSQL", "MySQL"],
+			"PostgreSQL",
+		),
+		select(
+			"Which Redis client should billing use?",
+			["ioredis", "Upstash"],
+			"ioredis",
+		),
+		prompt(
+			"multiselect",
+			"Which coding agents do you use?",
+			[
+				"Claude Code",
+				"Codex",
+				"Cursor",
+				"Gemini CLI",
+				"GitHub Copilot",
+				"Windsurf",
+			],
+			["Claude Code", "Codex"],
+		),
+		prompt("confirm", "Apply these changes?", ["Yes", "No"], ["Yes"]),
+		spinner(
+			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+			"Installed 5 packages with bun",
+		),
+		spinner("Applying 429 changes", "429 changes applied"),
+		outro("Billing is mounted at /api/billing."),
 	]),
 	migrate: transcript("npx @senly/cli migrate --yes", [
 		intro("Migrate your database"),
