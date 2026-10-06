@@ -4,7 +4,7 @@
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
   "bin": {
-    "senly-studio": "./src/cli.ts"
+    "studio": "./src/cli.ts"
   },
   "type": "module",
   "exports": {

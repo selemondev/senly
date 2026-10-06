@@ -279,7 +279,7 @@
       "name": "@senly/studio",
       "version": "0.0.0",
       "bin": {
-        "senly-studio": "./src/cli.ts",
+        "studio": "./src/cli.ts",
       },
       "dependencies": {
         "@codemirror/autocomplete": "^6.20.3",

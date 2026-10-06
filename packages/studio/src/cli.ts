@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 import { launchStudio, parseStudioFlags } from "./server/launch";
 import { createBrowserOpener } from "./server/opener";
 import { pickFreePort } from "./server/ports";
