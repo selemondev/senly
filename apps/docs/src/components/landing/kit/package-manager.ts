@@ -2,23 +2,17 @@
 
 import { useSyncExternalStore } from "react";
 
-export const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;
-export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
+import { PACKAGE_MANAGERS, type PackageManager } from "./install-command";
+
+export {
+	installCommand,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+} from "./install-command";
 
 const STORAGE_KEY = "senly-pm";
 const CHANGE_EVENT = "senly-pm-change";
 const DEFAULT_MANAGER: PackageManager = "npm";
-
-const ADD_COMMAND: Record<PackageManager, string> = {
-	npm: "npm install",
-	pnpm: "pnpm add",
-	yarn: "yarn add",
-	bun: "bun add",
-};
-
-export function installCommand(manager: PackageManager, pkg: string): string {
-	return `${ADD_COMMAND[manager]} ${pkg}`;
-}
 
 function isPackageManager(value: unknown): value is PackageManager {
 	return PACKAGE_MANAGERS.includes(value as PackageManager);

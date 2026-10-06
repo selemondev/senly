@@ -7,12 +7,14 @@ import {
 export type CodeLang = "ts" | "tsx" | "sql" | "bash";
 
 const THEME = "github-dark";
+/** The same palette for light surfaces, such as the install card on the light page. */
+const LIGHT_THEME = "github-light";
 
 let highlighter: Promise<Highlighter> | undefined;
 
 function getHighlighter(): Promise<Highlighter> {
 	highlighter ??= createHighlighter({
-		themes: [THEME],
+		themes: [THEME, LIGHT_THEME],
 		langs: ["ts", "tsx", "sql", "bash"],
 	});
 	return highlighter;
@@ -49,9 +51,11 @@ export async function highlightCode(
 	});
 }
 
+/** A token with the colours the code theme gives it on a light and on a dark surface. */
 export interface CommandToken {
 	content: string;
-	color: string;
+	light: string;
+	dark: string;
 }
 
 /** A one-line shell command as coloured tokens, for text that reveals or swaps token by token. */
@@ -59,13 +63,17 @@ export async function highlightCommand(
 	command: string,
 ): Promise<CommandToken[]> {
 	const shiki = await getHighlighter();
-	const { tokens, fg } = shiki.codeToTokens(command, {
-		lang: "bash",
-		theme: THEME,
-	});
-	return tokens
+	return shiki
+		.codeToTokensWithThemes(command, {
+			lang: "bash",
+			themes: { light: LIGHT_THEME, dark: THEME },
+		})
 		.flat()
-		.map(({ content, color }) => ({ content, color: color ?? fg ?? "" }));
+		.map(({ content, variants }) => ({
+			content,
+			light: variants.light?.color ?? "",
+			dark: variants.dark?.color ?? "",
+		}));
 }
 
 /** The colours clack paints with, as the code theme draws them in a terminal. */
