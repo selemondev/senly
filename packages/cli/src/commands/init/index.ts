@@ -47,6 +47,7 @@ import {
 	renderTree,
 } from "./plan";
 import { isValidAppName, needsScaffold, scaffoldApp } from "./scaffold";
+import type { ScaffoldFramework } from "./scaffold-commands";
 import {
 	DATABASE_IDS,
 	DATABASE_LABELS,
@@ -325,16 +326,16 @@ export const createInit = ({
 			let scaffolded: Scaffolded | null = null;
 			// `cd` into the app init created, for next steps and fix lines; null when it set up an existing app.
 			let enter: string | null = null;
-			/** The command that repeats this run's answers, for cancel and confirmation fix lines. */
-			const rerun = (): string => {
-				const command = cli([
+			/** This run's init line with its flags and answers; `over` swaps the framework or name in fix lines. */
+			const initLine = (
+				over: { framework?: FrameworkId; name?: string | null } = {},
+			): string => {
+				const framework = over.framework ?? chosen.framework;
+				const name = over.name === undefined ? chosen.name : over.name;
+				return cli([
 					"init",
-					...(chosen.framework === undefined
-						? []
-						: ["--framework", chosen.framework]),
-					...(chosen.name === undefined || enter !== null
-						? []
-						: ["--name", chosen.name]),
+					...(framework === undefined ? [] : ["--framework", framework]),
+					...(name === undefined || name === null ? [] : ["--name", name]),
 					...(chosen.packageManager === undefined
 						? []
 						: ["--package-manager", chosen.packageManager]),
@@ -352,8 +353,10 @@ export const createInit = ({
 					...(args.migrate ? [] : ["--no-migrate"]),
 					...(chosen.tunnel ? ["--tunnel"] : []),
 				]);
-				return enter === null ? command : `${enter} && ${command}`;
 			};
+			/** The command that repeats this run's answers, for cancel and confirmation fix lines. */
+			const rerun = (): string =>
+				enter === null ? initLine() : `${enter} && ${initLine({ name: null })}`;
 			const askPackageManager = async (): Promise<PackageManager> =>
 				answer(
 					await prompts.select<PackageManager>({
@@ -365,20 +368,17 @@ export const createInit = ({
 				);
 
 			if (await needsScaffold(base)) {
-				let framework: FrameworkId;
+				let framework: ScaffoldFramework;
 				if (chosen.framework === "remix") {
 					// Remix v2's docs send new projects to React Router, and a new app is detected as one anyway.
 					throw new CliError({
 						code: "FRAMEWORK_NOT_SCAFFOLDED",
 						message: "init doesn't create new Remix apps",
 						why: "New Remix projects start on React Router, which init can create.",
-						fix: cli([
-							"init",
-							"--framework",
-							"react-router",
-							"--name",
-							chosen.name ?? DEFAULT_APP_NAME,
-						]),
+						fix: initLine({
+							framework: "react-router",
+							name: chosen.name ?? DEFAULT_APP_NAME,
+						}),
 						exit: EXIT.usage,
 					});
 				}
@@ -386,10 +386,12 @@ export const createInit = ({
 					framework = chosen.framework;
 				} else if (interactive) {
 					framework = answer(
-						await prompts.select<FrameworkId>({
+						await prompts.select<ScaffoldFramework>({
 							message: "Which framework do you want to start with?",
-							options: FRAMEWORK_OPTIONS.filter(
-								(option) => option.value !== "remix",
+							options: FRAMEWORK_OPTIONS.flatMap((option) =>
+								option.value === "remix"
+									? []
+									: [{ value: option.value, label: option.label }],
 							),
 						}),
 						rerun(),
@@ -399,14 +401,7 @@ export const createInit = ({
 						code: "FRAMEWORK_REQUIRED",
 						message: "There's no app here to set up",
 						why: `${base} has no package.json, so init creates a new app first, and it needs --framework for that.`,
-						fix: cli([
-							"init",
-							"--framework",
-							"hono",
-							"--name",
-							DEFAULT_APP_NAME,
-							"--yes",
-						]),
+						fix: `${initLine({ framework: "hono", name: chosen.name ?? DEFAULT_APP_NAME })} --yes`,
 						exit: EXIT.usage,
 					});
 				}
@@ -447,6 +442,11 @@ export const createInit = ({
 					framework,
 					packageManager,
 					output,
+					skipInstall: !args.install,
+					fixes: {
+						retry: (retryName) => initLine({ name: retryName }),
+						inside: initLine({ name: null }),
+					},
 				});
 				scaffolded = { framework, name, dir };
 				enter = `cd ${quote(relative(process.cwd(), dir) || ".")}`;
@@ -469,30 +469,52 @@ export const createInit = ({
 				redis: detectRedis(dependencies),
 				agents: detectAgents(cwd),
 			};
+			const fromFlag = (value: string, flag: string): string =>
+				`${value} (from --${flag})`;
 			const found: [string, string][] = [
 				[
 					"Framework",
-					project.framework === null
-						? NOT_DETECTED
-						: FRAMEWORK_LABELS[project.framework],
+					args.framework !== undefined && isFramework(args.framework)
+						? fromFlag(FRAMEWORK_LABELS[args.framework], "framework")
+						: project.framework === null
+							? NOT_DETECTED
+							: FRAMEWORK_LABELS[project.framework],
 				],
-				["Package manager", detectedPm ?? NOT_DETECTED],
+				[
+					"Package manager",
+					flaggedPm === undefined
+						? (detectedPm ?? NOT_DETECTED)
+						: fromFlag(flaggedPm, "package-manager"),
+				],
 				["Language", project.typescript ? "TypeScript" : "JavaScript"],
 				[
 					"Database",
-					detected.database === null
-						? NOT_DETECTED
-						: DATABASE_LABELS[detected.database],
+					chosen.database !== undefined
+						? fromFlag(DATABASE_LABELS[chosen.database], "database")
+						: detected.database === null
+							? NOT_DETECTED
+							: DATABASE_LABELS[detected.database],
 				],
 				[
 					"Redis client",
-					detected.redis === null ? NOT_DETECTED : REDIS_LABELS[detected.redis],
+					chosen.redis !== undefined
+						? fromFlag(REDIS_LABELS[chosen.redis], "redis")
+						: detected.redis === null
+							? NOT_DETECTED
+							: REDIS_LABELS[detected.redis],
 				],
 				[
 					"Agent files",
-					detected.agents.length === 0
-						? NOT_DETECTED
-						: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
+					flaggedAgents !== undefined
+						? fromFlag(
+								flaggedAgents.length === 0
+									? "none"
+									: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
+								"agents",
+							)
+						: detected.agents.length === 0
+							? NOT_DETECTED
+							: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
 				],
 			];
 			output.note(

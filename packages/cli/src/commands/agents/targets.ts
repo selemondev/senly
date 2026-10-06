@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
+import { CANDIDATES } from "../../core/config";
 import { CliError, EXIT } from "../../core/errors";
-import type { PackageManager } from "../../core/project";
+import { exists, type PackageManager } from "../../core/project";
 import { senlyBlock, senlySkill, upsertBlock } from "./block";
 
 export const AGENT_IDS = [
@@ -166,18 +167,40 @@ export const defaultAgentSelection = async (
 	return saved.length > 0 ? saved : detectAgents(cwd);
 };
 
-/** Every file `agents` writes for this selection, `senly.json` last. */
+/**
+ * The billing file as a project-relative POSIX path: `config` when that file exists, otherwise the first discovery
+ * candidate that does. Only checks paths; never loads the file.
+ */
+export const findBillingPath = async (
+	cwd: string,
+	config?: string,
+): Promise<string | undefined> => {
+	for (const candidate of config === undefined ? CANDIDATES : [config]) {
+		const path = resolve(cwd, candidate);
+		if (await exists(path, "file")) {
+			return relative(cwd, path).split(sep).join("/");
+		}
+	}
+	return undefined;
+};
+
+/** Every file `agents` writes for this selection, `senly.json` last. `billingPath` is project-relative. */
 export const planAgentFiles = async (
 	cwd: string,
 	agents: readonly AgentId[],
 	pm: PackageManager,
+	billingPath?: string,
 ): Promise<FileChange[]> => {
 	const changes: FileChange[] = [];
-	const body = senlyBlock(pm);
+	const body = senlyBlock(pm, billingPath);
 	for (const target of agents.flatMap((agent) => TARGETS[agent])) {
 		const before = await readIfExists(join(cwd, target.path));
 		if (target.kind === "skill") {
-			changes.push({ path: target.path, before, after: await senlySkill(pm) });
+			changes.push({
+				path: target.path,
+				before,
+				after: await senlySkill(pm, billingPath),
+			});
 			continue;
 		}
 		const frontmatter =

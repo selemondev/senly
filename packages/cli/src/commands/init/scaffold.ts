@@ -10,7 +10,7 @@ import {
 	type PackageManager,
 } from "../../core/project";
 import { cli, quote } from "../../core/runner";
-import { scaffoldPlan } from "./scaffold-commands";
+import { type ScaffoldFramework, scaffoldPlan } from "./scaffold-commands";
 
 const MANIFESTS = ["package.json", "deno.json", "deno.jsonc"];
 
@@ -191,25 +191,41 @@ export const scaffoldApp = async (
 	input: {
 		cwd: string;
 		name: string;
-		framework: FrameworkId;
+		framework: ScaffoldFramework;
 		packageManager: PackageManager;
 		output: Output;
+		/** Asks the create command not to install dependencies, for when init installs them afterwards. */
+		skipInstall?: boolean;
+		/**
+		 * Fix lines that repeat the user's own init command: `retry` with a different `--name`, and `inside` to run in the
+		 * created folder. Defaults to a bare `senly init`.
+		 */
+		fixes?: { retry: (name: string) => string; inside: string };
 	},
 	deps: { run?: typeof run } = {},
 ): Promise<string> => {
-	const { cwd, name, framework, packageManager, output } = input;
+	const { cwd, name, framework, packageManager, output, skipInstall } = input;
+	const fixes = input.fixes ?? {
+		retry: (other: string) => cli("init", "--name", other),
+		inside: cli("init"),
+	};
 	const dir = resolve(cwd, name);
 	if (!(await isEmptyOrMissing(dir))) {
 		throw new CliError({
 			code: "SCAFFOLD_TARGET_EXISTS",
 			message: `${name} already exists`,
 			why: `The folder ${dir} isn't empty, and a new app needs an empty one.`,
-			fix: cli("init", "--name", `${name}-app`),
+			fix: fixes.retry(`${name}-app`),
 			exit: EXIT.usage,
 		});
 	}
 
-	const plan = scaffoldPlan(framework, packageManager, name);
+	const plan = scaffoldPlan(
+		framework,
+		packageManager,
+		name,
+		skipInstall ?? false,
+	);
 	if (plan.kind === "minimal") {
 		await writeMinimal(dir, name, framework);
 		return dir;
@@ -230,7 +246,7 @@ export const scaffoldApp = async (
 			code: "SCAFFOLD_FAILED",
 			message: `Couldn't create ${name}`,
 			why: `${command} exited with code ${result.code}.${detail ? `\n${detail}` : ""} See ${plan.docs}`,
-			fix: `Run ${command} yourself, then run ${cli("init")} inside ${name}`,
+			fix: `Run ${command} yourself, then run ${fixes.inside} inside ${name}`,
 		});
 	}
 
@@ -242,6 +258,6 @@ export const scaffoldApp = async (
 		code: "SCAFFOLD_MISSING",
 		message: `Couldn't find ${name}`,
 		why: `${command} finished, but ${dir} has no ${manifests.join(" or ")}. The create command may have put the app in another folder.`,
-		fix: `Go into the folder it created, then run ${cli("init")}`,
+		fix: `Go into the folder it created, then run ${fixes.inside}`,
 	});
 };
