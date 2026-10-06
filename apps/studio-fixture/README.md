@@ -21,7 +21,7 @@ bun run seed   # apply the DDL (once) and insert fixture rows
 Then, from the **repo root**:
 
 ```bash
-bunx senly-studio ./apps/studio-fixture/src/senly.ts
+bunx @senly/studio ./apps/studio-fixture/src/senly.ts
 ```
 
 Studio prints its local URL and a hosted-UI pairing URL:

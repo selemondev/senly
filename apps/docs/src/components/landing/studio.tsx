@@ -12,7 +12,7 @@ import {
 	WebhooksScreen,
 } from "./studio-screens";
 
-const COMMAND = "bunx senly-studio";
+const COMMAND = "bunx @senly/studio";
 
 const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	Screen: ComponentType;

@@ -3,7 +3,7 @@ import type { E2EConfig } from "e2e";
 
 import { agents } from "../../tools/e2e/agents";
 
-// Port 4993 sits at the top of the connector's 4983-4993 range so a developer's own `senly-studio` on 4983 keeps running.
+// Port 4993 sits at the top of the connector's 4983-4993 range so a developer's own Studio on 4983 keeps running.
 export default {
 	tests: "e2e/**/*.e2e.ts",
 	targets: [

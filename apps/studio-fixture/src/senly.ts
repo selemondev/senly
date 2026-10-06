@@ -5,7 +5,7 @@ import { Redis } from "ioredis";
 import { REDIS_URL } from "./containers";
 import { applySchema, pool } from "./database";
 
-// The instance module senly-studio resolves, backed by the fixture's real Postgres and Redis; run `bun run up` and `bun run seed` first.
+// The instance module Studio resolves, backed by the fixture's real Postgres and Redis; run `bun run up` and `bun run seed` first.
 // Redis is required even in studio mode because createSenly always builds BullMQ queues.
 await applySchema();
 
