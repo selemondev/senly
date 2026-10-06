@@ -12,6 +12,7 @@ import { discoverConfig, type LoadedConfig } from "../core/config";
 import { CliError, EXIT } from "../core/errors";
 import type { Output } from "../core/output";
 import { detectProject, runCommand } from "../core/project";
+import { cli, quote } from "../core/runner";
 import { type Database, openDatabase } from "./database";
 
 export interface MigrationArgs {
@@ -32,9 +33,6 @@ export interface MigrationContext {
 	/** The command as typed, for fixes: `rerun("--yes")`. */
 	rerun: (...extra: string[]) => string;
 }
-
-const quote = (arg: string): string =>
-	/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 
 const describeRefusal = (refusal: MigrationRefusal): string =>
 	`${refusal.column ? `${refusal.table}.${refusal.column}` : refusal.table}: ${refusal.reason}`;
@@ -128,14 +126,13 @@ export const withMigrationPlan = async <T>(
 ): Promise<T> => {
 	const cwd = resolve(args.cwd ?? process.cwd());
 	const rerun = (...extra: string[]): string =>
-		[
-			"npx @senly/cli",
+		cli(
 			command,
 			...(args.cwd === undefined ? [] : ["--cwd", quote(args.cwd)]),
 			...(args.config === undefined ? [] : ["--config", quote(args.config)]),
-			...passthrough.map(quote),
+			...passthrough.map((arg) => quote(arg)),
 			...extra,
-		].join(" ");
+		);
 
 	const loaded = await discoverConfig({ cwd, config: args.config });
 	const shown = relative(cwd, loaded.path) || loaded.path;
@@ -168,12 +165,12 @@ export const withMigrationPlan = async <T>(
 			dialect: database.dialect,
 			query: database.query,
 		}).catch((error: unknown) => {
-			reading.error("Couldn't read your database");
+			reading.clear();
 			throw new CliError({
 				code: "DATABASE_UNREACHABLE",
 				message: "Couldn't read the database",
 				why: error instanceof Error ? error.message : String(error),
-				fix: "npx @senly/cli doctor",
+				fix: cli("doctor"),
 			});
 		});
 		reading.stop("Read your database");

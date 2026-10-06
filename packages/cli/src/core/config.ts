@@ -4,6 +4,7 @@ import { createJiti } from "jiti";
 
 import { CliError } from "./errors";
 import { exists, readEnvFiles } from "./project";
+import { cli, quote } from "./runner";
 
 export interface LoadedConfig {
 	path: string;
@@ -49,7 +50,7 @@ const findConfig = async (
 			code: "CONFIG_NOT_FOUND",
 			message: "Billing config not found",
 			why: `There's no file at ${path}. Pass your billing file with --config, or create one with init.`,
-			fix: "npx @senly/cli init",
+			fix: cli("init"),
 		});
 	}
 	for (const candidate of CANDIDATES) {
@@ -60,7 +61,7 @@ const findConfig = async (
 		code: "CONFIG_NOT_FOUND",
 		message: "Billing config not found",
 		why: `Looked for ${BILLING_FILES.map((file) => `${file}.ts`).join(", ")} (or .js) in ${cwd}.`,
-		fix: "npx @senly/cli init",
+		fix: cli("init"),
 	});
 };
 
@@ -79,16 +80,7 @@ export const discoverConfig = async (opts: {
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
 	// The command as the user ran it (shell-quoted where needed), so a fix can say exactly what to run again.
-	const rerun = [
-		"npx @senly/cli",
-		...process.argv
-			.slice(2)
-			.map((arg) =>
-				/^[\w@%+=:,./-]+$/.test(arg)
-					? arg
-					: `'${arg.replaceAll("'", "'\\''")}'`,
-			),
-	].join(" ");
+	const rerun = cli(...process.argv.slice(2).map((arg) => quote(arg)));
 
 	// Frameworks load .env before the config runs; existing variables still win.
 	for (const [key, value] of Object.entries(await readEnvFiles(cwd))) {
