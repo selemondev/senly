@@ -1,0 +1,202 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import pkg from "../../package.json" with { type: "json" };
+import {
+	SENLY_END,
+	SENLY_START,
+	senlyBlock,
+	senlySkill,
+	upsertBlock,
+} from "../../src/commands/agents/block";
+import { readSavedAgents } from "../../src/commands/agents/targets";
+import { main, runCli } from "../../src/main";
+
+class ExitCalled extends Error {
+	constructor(readonly code: number) {
+		super(`process.exit(${code})`);
+	}
+}
+
+let dir: string;
+let stdout: string[];
+
+beforeEach(async () => {
+	dir = await mkdtemp(join(tmpdir(), "senly-agents-"));
+	stdout = [];
+	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+		stdout.push(String(chunk));
+		return true;
+	});
+	vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+	vi.spyOn(process, "exit").mockImplementation((code) => {
+		throw new ExitCalled(Number(code));
+	});
+});
+
+afterEach(async () => {
+	vi.restoreAllMocks();
+	await rm(dir, { recursive: true, force: true });
+});
+
+const run = async (...args: string[]): Promise<number> => {
+	stdout = [];
+	try {
+		await runCli(main, ["agents", "--cwd", dir, ...args]);
+	} catch (error) {
+		if (error instanceof ExitCalled) return error.code;
+		throw error;
+	}
+	return -1;
+};
+
+const read = (path: string): Promise<string> =>
+	readFile(join(dir, path), "utf8");
+
+const put = async (path: string, content: string): Promise<void> => {
+	await mkdir(dirname(join(dir, path)), { recursive: true });
+	await writeFile(join(dir, path), content);
+};
+
+const ALL = "claude,codex,cursor,gemini,copilot,windsurf";
+const PATHS = [
+	"CLAUDE.md",
+	".claude/skills/senly/SKILL.md",
+	"AGENTS.md",
+	".cursor/rules/senly.mdc",
+	"GEMINI.md",
+	".github/copilot-instructions.md",
+	".windsurf/rules/senly.md",
+];
+
+const snapshot = async (): Promise<Record<string, string>> =>
+	Object.fromEntries(
+		await Promise.all(
+			[...PATHS, "senly.json"].map(async (path) => [path, await read(path)]),
+		),
+	);
+
+describe("agents", () => {
+	it("writes every agent's file and remembers the selection", async () => {
+		expect(await run("--agent", ALL, "--yes")).toBe(0);
+
+		const block = `${SENLY_START}\n${senlyBlock()}\n${SENLY_END}\n`;
+		for (const path of ["CLAUDE.md", "AGENTS.md", "GEMINI.md"]) {
+			expect(await read(path)).toBe(block);
+		}
+		expect(await read(".github/copilot-instructions.md")).toBe(block);
+		expect(await read(".claude/skills/senly/SKILL.md")).toBe(
+			await senlySkill(),
+		);
+		const cursor = await read(".cursor/rules/senly.mdc");
+		expect(cursor).toMatch(/^---\ndescription: .+\nalwaysApply: false\n---\n/);
+		expect(cursor.endsWith(block)).toBe(true);
+		const windsurf = await read(".windsurf/rules/senly.md");
+		expect(windsurf).toMatch(/^---\ntrigger: model_decision\n/);
+		expect(windsurf.endsWith(block)).toBe(true);
+
+		expect(JSON.parse(await read("senly.json"))).toEqual({
+			agents: ["claude", "codex", "cursor", "gemini", "copilot", "windsurf"],
+		});
+	});
+
+	it("is byte-identical on a re-run", async () => {
+		await run("--agent", ALL, "--yes");
+		const first = await snapshot();
+		expect(await run("--agent", ALL, "--yes")).toBe(0);
+		expect(await snapshot()).toEqual(first);
+		expect(stdout.join("")).toContain("Already set up");
+	});
+
+	it("keeps the user's content outside the markers", async () => {
+		await put("CLAUDE.md", "# My project\n\nUse pnpm.\n");
+		await put(
+			"AGENTS.md",
+			`# Notes\n\n${SENLY_START}\nold rules\n${SENLY_END}\n\n## Footer\nkeep me\n`,
+		);
+
+		expect(await run("--agent", "claude,codex", "--yes")).toBe(0);
+
+		const block = `${SENLY_START}\n${senlyBlock()}\n${SENLY_END}`;
+		expect(await read("CLAUDE.md")).toBe(
+			`# My project\n\nUse pnpm.\n\n${block}\n`,
+		);
+		expect(await read("AGENTS.md")).toBe(
+			`# Notes\n\n${block}\n\n## Footer\nkeep me\n`,
+		);
+	});
+
+	it("uses the saved selection with --yes and keeps other senly.json keys", async () => {
+		await put("senly.json", '{ "agents": ["gemini"], "other": 1 }\n');
+
+		expect(await run("--yes")).toBe(0);
+
+		expect(await read("GEMINI.md")).toContain(SENLY_START);
+		expect(JSON.parse(await read("senly.json"))).toEqual({
+			agents: ["gemini"],
+			other: 1,
+		});
+		expect(await readSavedAgents(dir)).toEqual(["gemini"]);
+	});
+
+	it("defaults to the agents the project already has files for", async () => {
+		await put(".cursor/rules/other.mdc", "x\n");
+		await put("AGENTS.md", "# Notes\n");
+
+		expect(await run("--yes")).toBe(0);
+
+		expect(await read(".cursor/rules/senly.mdc")).toContain(SENLY_START);
+		expect(JSON.parse(await read("senly.json"))).toEqual({
+			agents: ["codex", "cursor"],
+		});
+	});
+
+	it("rejects an unknown agent id as a usage error", async () => {
+		expect(await run("--agent", "claude,vim", "--yes", "--json")).toBe(2);
+		const error = JSON.parse(stdout.join("")).error;
+		expect(error.code).toBe("UNKNOWN_AGENT");
+		expect(error.message).toContain("vim");
+	});
+
+	it("needs an agent when nothing is saved and it can't prompt", async () => {
+		expect(await run("--yes", "--json")).toBe(2);
+		expect(JSON.parse(stdout.join("")).error.fix).toContain("--agent");
+	});
+
+	it("refuses to write without --yes when it can't ask", async () => {
+		expect(await run("--agent", "codex", "--json")).toBe(3);
+		expect(JSON.parse(stdout.join("")).error.fix).toContain("--yes");
+		await expect(read("AGENTS.md")).rejects.toThrow();
+	});
+
+	it("reports the written files in --json", async () => {
+		expect(await run("--agent", "codex", "--yes", "--json")).toBe(0);
+		expect(JSON.parse(stdout.join(""))).toEqual({
+			ok: true,
+			data: { agents: ["codex"], written: ["AGENTS.md", "senly.json"] },
+		});
+	});
+
+	it("publishes the skill it installs", () => {
+		expect(pkg.files).toContain("skills");
+	});
+});
+
+describe("upsertBlock", () => {
+	it("appends to a file without markers and replaces only the marked region", () => {
+		const once = upsertBlock("a\n", "one", "X");
+		expect(once).toBe(`a\n\n${SENLY_START}\none\n${SENLY_END}\n`);
+		expect(upsertBlock(once, "two", "X")).toBe(
+			`a\n\n${SENLY_START}\ntwo\n${SENLY_END}\n`,
+		);
+	});
+
+	it("refuses a start marker without an end marker", () => {
+		expect(() => upsertBlock(`${SENLY_START}\nhalf`, "x", "X.md")).toThrow(
+			/X\.md/,
+		);
+	});
+});
