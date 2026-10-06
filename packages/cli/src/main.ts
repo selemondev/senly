@@ -10,7 +10,7 @@ import {
 
 import pkg from "../package.json" with { type: "json" };
 import { CliError, EXIT, toCliError } from "./core/errors";
-import { createOutput } from "./core/output";
+import { createOutput, flushOutput } from "./core/output";
 
 // Lazy so `--help` and each command load only what they need.
 const subCommands: SubCommandsDef = {};
@@ -56,6 +56,20 @@ export const runCli = async (
 	root: CommandDef,
 	rawArgs: string[],
 ): Promise<void> => {
+	// Node writes to pipes asynchronously, so process.exit (below or in Output.fail) would cut off queued output, e.g. a
+	// large `--json` result piped into jq. Blocking pipe writes finish before exit; tsc does the same. The handle is
+	// Node-internal; Bun has none and relies on flushOutput instead.
+	for (const stream of [process.stdout, process.stderr]) {
+		const handle = "_handle" in stream ? stream._handle : undefined;
+		if (
+			typeof handle === "object" &&
+			handle !== null &&
+			"setBlocking" in handle &&
+			typeof handle.setBlocking === "function"
+		) {
+			handle.setBlocking(true);
+		}
+	}
 	const json = rawArgs.includes("--json");
 	const output = createOutput({ json });
 	try {
@@ -94,6 +108,7 @@ export const runCli = async (
 		output.fail(toCliError(error));
 	}
 	// The user's billing file may open clients (Redis, a database pool) at module scope that keep the event loop alive, so a
-	// finished command exits instead of waiting on them. Long-running commands never get here.
+	// finished command exits instead of waiting on them, once its output is flushed. Long-running commands never get here.
+	await flushOutput();
 	process.exit(EXIT.ok);
 };

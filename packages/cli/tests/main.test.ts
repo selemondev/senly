@@ -125,6 +125,30 @@ describe("runCli", () => {
 });
 
 describe("runCli in a real process", () => {
+	// spawn's own timeout kills a hung child so a test fails on the exit code instead of leaking a process.
+	const runFixture = async (
+		fixture: string,
+		arg: string,
+	): Promise<{ code: number | null; out: string }> => {
+		const script = fileURLToPath(
+			new URL(`./fixtures/${fixture}`, import.meta.url),
+		);
+		const child = spawn(
+			process.execPath,
+			["--import", "jiti/register", script, arg],
+			{
+				cwd: fileURLToPath(new URL("..", import.meta.url)),
+				timeout: 15_000,
+			},
+		);
+		let out = "";
+		child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+			out += chunk;
+		});
+		const [code] = await once(child, "close");
+		return { code, out };
+	};
+
 	it("exits 0 even when the billing file holds the event loop open", async () => {
 		const cwd = await mkdtemp(join(tmpdir(), "senly-cli-open-handle-"));
 		try {
@@ -135,20 +159,7 @@ describe("runCli in a real process", () => {
 				join(cwd, "src/billing.ts"),
 				"setInterval(() => {}, 1000);\nexport const billing = { $schema: {}, options: {} };\n",
 			);
-			const script = fileURLToPath(
-				new URL("./fixtures/load-config-cli.ts", import.meta.url),
-			);
-			// spawn's own timeout kills a hung child so the test fails on the exit code instead of leaking a process.
-			const child = spawn(
-				process.execPath,
-				["--import", "jiti/register", script, cwd],
-				{ cwd: fileURLToPath(new URL("..", import.meta.url)), timeout: 15_000 },
-			);
-			let out = "";
-			child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-				out += chunk;
-			});
-			const [code] = await once(child, "close");
+			const { code, out } = await runFixture("load-config-cli.ts", cwd);
 			expect(code).toBe(0);
 			expect(JSON.parse(out)).toEqual({
 				ok: true,
@@ -158,4 +169,63 @@ describe("runCli in a real process", () => {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	}, 30_000);
+
+	it("writes a json result larger than a pipe buffer in full before exiting", async () => {
+		const { code, out } = await runFixture("large-output-cli.ts", "succeed");
+		expect(code).toBe(0);
+		expect(JSON.parse(out)).toEqual({
+			ok: true,
+			data: { big: "x".repeat(300_000) },
+		});
+	}, 30_000);
+
+	it("writes a json error larger than a pipe buffer in full before exiting", async () => {
+		const { code, out } = await runFixture("large-output-cli.ts", "fail");
+		expect(code).toBe(1);
+		expect(JSON.parse(out)).toMatchObject({
+			ok: false,
+			error: { code: "BIG", why: "x".repeat(300_000) },
+		});
+	}, 30_000);
+
+	// The consumer sleeps before reading so the pipe fills and the CLI's writes back up, as with a slow `| jq`. A real
+	// delay is the point: only a reader that lags the writer exposes output lost at process.exit. Bun's fail path is
+	// not covered: Output.fail can't wait for a drain, and error documents are far below a pipe buffer.
+	it.each([
+		["node", "succeed", 0],
+		["node", "fail", 1],
+		["bun", "succeed", 0],
+	] as const)(
+		"%s: a %s json document survives a slow reader",
+		async (runtime, mode, exit) => {
+			const script = fileURLToPath(
+				new URL("./fixtures/large-output-cli.ts", import.meta.url),
+			);
+			const run =
+				runtime === "node"
+					? `${JSON.stringify(process.execPath)} --import jiti/register`
+					: "bun";
+			const child = spawn(
+				"bash",
+				[
+					"-o",
+					"pipefail",
+					"-c",
+					`${run} ${JSON.stringify(script)} ${mode} | (sleep 1; cat)`,
+				],
+				{ cwd: fileURLToPath(new URL("..", import.meta.url)), timeout: 15_000 },
+			);
+			let out = "";
+			child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+				out += chunk;
+			});
+			const [code] = await once(child, "close");
+			expect(code).toBe(exit);
+			const doc = JSON.parse(out);
+			expect(mode === "succeed" ? doc.data.big : doc.error.why).toBe(
+				"x".repeat(300_000),
+			);
+		},
+		30_000,
+	);
 });
