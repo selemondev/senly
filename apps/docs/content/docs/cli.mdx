@@ -25,7 +25,7 @@ pnpm dlx @senly/cli <command>
 yarn dlx @senly/cli <command>
 ```
 
-The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version.
+The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. Fix lines use the runner you started the CLI with, so under `bunx` they read `bunx @senly/cli ...` and under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
 
 | Command                 | What it does                                                    |
 | ----------------------- | --------------------------------------------------------------- |
@@ -92,7 +92,7 @@ A failure carries a stable `code` you can match on, plus the same message, reaso
 | ---- | -------------------------------------------------------------------------------------------------------------------- |
 | `0`  | Success.                                                                                                             |
 | `1`  | The command failed: the database is unreachable, a check failed, a request to your app errored.                      |
-| `2`  | Usage error: an unknown command, flag value, framework, event or agent, or a missing argument.                       |
+| `2`  | Usage error: an unknown command or flag, a bad flag value, framework, event or agent, or a missing argument.         |
 | `3`  | Refused: the change needs confirmation (`--yes`), could lose data (`--accept-data-loss`), or isn't safe to run here. |
 
 Every error prints what failed, why, and the exact command or edit that fixes it:
@@ -278,7 +278,7 @@ npx @senly/cli listen
 `listen` needs:
 
 - your dev server running in development (`NODE_ENV=development`)
-- the dev tunnel enabled and connected. Add it with `npx @senly/cli init --tunnel`.
+- the dev tunnel enabled and connected. Add it with `npx @senly/cli init --tunnel`, then set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN` and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
 - `SENLY_WEBHOOK_SECRET` set to the same secret your app runs with
 
 It prints the callback URL your payment provider calls, then one line per event with the time, event, amount, reference and how long it took. Press `Ctrl+C` to stop.
