@@ -12,6 +12,9 @@ import { applyPlan } from "../../src/commands/migrate";
 import { CliError } from "../../src/core/errors";
 import { main, runCli } from "../../src/main";
 import { schema } from "../fixtures/migrate-app/schema";
+import { useNpxRunner } from "../npx-runner";
+
+useNpxRunner();
 
 class ExitCalled extends Error {
 	constructor(readonly code: number) {
