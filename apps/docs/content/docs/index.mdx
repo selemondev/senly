@@ -34,7 +34,7 @@ yarn dlx @senly/cli init
 
 - a billing file that creates your Senly instance
 - a route that mounts every billing endpoint at `/api/billing`
-- the keys your app needs in `.env`, with a freshly generated webhook secret
+- the keys your app needs in `.env`, with a freshly generated webhook secret and `SENLY_URL` set to your framework's dev server address
 - the Senly packages, installed with your package manager
 
 Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. The rest of this page uses `npx`; `bunx`, `pnpm dlx` and `yarn dlx` work the same way.
@@ -55,7 +55,7 @@ npx @senly/cli migrate
 
 ### Check your setup
 
-Doctor finds your running app through `baseURL` in the billing file or `SENLY_URL`, so add the URL your dev server prints to `.env`:
+Doctor finds your running app through `baseURL` in the billing file or `SENLY_URL`. `init` set `SENLY_URL` to your framework's default dev server address, such as `http://localhost:3000` for Next.js. If your dev server prints a different URL, change it in `.env`:
 
 ```bash title=".env"
 SENLY_URL=http://localhost:3000
