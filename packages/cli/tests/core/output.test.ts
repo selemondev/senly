@@ -128,6 +128,58 @@ describe("createOutput human", () => {
 	});
 });
 
+describe("createOutput colour detection", () => {
+	const streams = [process.stdout, process.stderr];
+	let saved: (PropertyDescriptor | undefined)[] = [];
+
+	const setTTY = (stdoutTTY: boolean, stderrTTY: boolean): void => {
+		Object.defineProperty(process.stdout, "isTTY", {
+			configurable: true,
+			value: stdoutTTY,
+		});
+		Object.defineProperty(process.stderr, "isTTY", {
+			configurable: true,
+			value: stderrTTY,
+		});
+	};
+
+	beforeEach(() => {
+		saved = streams.map((stream) =>
+			Object.getOwnPropertyDescriptor(stream, "isTTY"),
+		);
+		vi.stubEnv("NO_COLOR", undefined);
+		vi.stubEnv("FORCE_COLOR", undefined);
+		vi.stubEnv("TERM", "xterm-256color");
+	});
+
+	afterEach(() => {
+		streams.forEach((stream, index) => {
+			const descriptor = saved[index];
+			if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
+			else Reflect.deleteProperty(stream, "isTTY");
+		});
+		vi.unstubAllEnvs();
+	});
+
+	it("colours stderr when only stderr is a terminal", () => {
+		setTTY(false, true);
+		const output = createOutput({ json: false });
+		output.success("Done");
+		output.warn("Careful");
+		expect(stdout.join("")).toBe("✓ Done\n");
+		expect(stderr.join("")).toBe("\u001b[33m▲ Careful\u001b[39m\n");
+	});
+
+	it("colours stdout when only stdout is a terminal", () => {
+		setTTY(true, false);
+		const output = createOutput({ json: false });
+		output.success("Done");
+		output.warn("Careful");
+		expect(stdout.join("")).toBe("\u001b[32m✓ Done\u001b[39m\n");
+		expect(stderr.join("")).toBe("▲ Careful\n");
+	});
+});
+
 describe("CliError", () => {
 	it("defaults to the failure exit code", () => {
 		const plain = new CliError({ code: "X", message: "m", why: "w", fix: "f" });
