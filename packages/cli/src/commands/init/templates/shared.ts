@@ -2,7 +2,10 @@ import { posix } from "node:path";
 
 import type { TemplateContext, TemplateFile } from "./types";
 
-/** The billing file every framework gets; the same instance as the docs' frameworks snippet. */
+/**
+ * The billing file every framework gets: the docs' frameworks snippet, except Redis connects on first use, so CLI
+ * commands that import the file don't open a connection.
+ */
 export const billingFile = (
 	ctx: TemplateContext,
 	defaultPath: string,
@@ -20,7 +23,9 @@ export const billingFile = (
 		`  appName: ${JSON.stringify(ctx.appName)},`,
 		`  basePath: ${JSON.stringify(ctx.basePath)},`,
 		"  database: new Pool({ connectionString: process.env.DATABASE_URL }),",
-		`  redis: ioRedisAdapter({ client: new Redis(process.env.REDIS_URL${ctx.ts ? "!" : ""}) }),`,
+		"  redis: ioRedisAdapter({",
+		`    client: new Redis(process.env.REDIS_URL${ctx.ts ? "!" : ""}, { lazyConnect: true }),`,
+		"  }),",
 		...(ctx.tunnel ? ["  plugins: [cloudflare()],"] : []),
 		"});",
 		"",
