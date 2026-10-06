@@ -4,7 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import * as clack from "@clack/prompts";
 
-import { palette, supportsColor } from "./color";
+import { type Palette, palette, supportsColor } from "./color";
 import { renderFileDiff } from "./diff";
 import { type CliError, renderError } from "./errors";
 
@@ -53,30 +53,36 @@ const write = (stream: NodeJS.WriteStream, text: string): void => {
  * colour is off (clack colours by its own detection).
  */
 const sink = (stream: NodeJS.WriteStream, color: boolean): Writable =>
-	// SAFETY: clack's log, intro, outro and note only call `write` and read `columns`, `rows` and `isTTY`.
+	// SAFETY: clack's log, intro, outro and note only call `write` and read `columns`.
 	({
 		write: (chunk: string | Uint8Array) => {
 			const text = String(chunk);
 			write(stream, color ? text : stripVTControlCharacters(text));
 			return true;
 		},
+		// A pty that reports no size says 0; clack falls back to 80 columns only for a missing value.
 		get columns() {
-			return stream.columns;
-		},
-		get rows() {
-			return stream.rows;
-		},
-		get isTTY() {
-			return stream.isTTY;
+			return stream.columns || undefined;
 		},
 	}) as unknown as Writable;
 
-const silentSpinner: Spinner = {
-	start: () => {},
-	message: () => {},
-	stop: () => {},
-	error: () => {},
-};
+/**
+ * One clack log block. Symbols are painted here rather than by clack so colour follows this stream's detection, not
+ * clack's check of stdout.
+ */
+const log = (
+	target: Writable,
+	p: Palette,
+	symbol: string,
+	text: string,
+	spacing: number,
+): void =>
+	clack.log.message(text, {
+		output: target,
+		symbol,
+		secondarySymbol: p.gray(clack.S_BAR),
+		spacing,
+	});
 
 /**
  * Resolves once everything Output wrote has reached the OS. Bun's stdio never blocks and its write callbacks fire before
@@ -94,16 +100,19 @@ const renderTable = (rows: string[][]): string => {
 		});
 	}
 	return rows
-		.map(
-			(row) =>
-				`  ${row.map((cell, index) => (index === row.length - 1 ? cell : cell.padEnd(widths[index] ?? 0))).join("  ")}\n`,
+		.map((row) =>
+			row
+				.map((cell, index) =>
+					index === row.length - 1 ? cell : cell.padEnd(widths[index] ?? 0),
+				)
+				.join("  "),
 		)
-		.join("");
+		.join("\n");
 };
 
 /**
  * In json mode stdout carries exactly one JSON document (the result or the error), so progress lines are dropped and
- * warnings go to stderr.
+ * warnings go to stderr. Human mode renders through clack.
  */
 export const createOutput = (opts: {
 	json: boolean;
@@ -114,55 +123,71 @@ export const createOutput = (opts: {
 	const errorColor = !json && (opts.color ?? supportsColor(process.stderr));
 	const c = palette(color);
 	const e = palette(errorColor);
-	const human = (text: string): void => {
-		if (!json) write(process.stdout, text);
-	};
 	const out = sink(process.stdout, color);
 	const err = sink(process.stderr, errorColor);
+	const bar = c.gray(clack.S_BAR);
+	const stepLine = (title: string): void =>
+		log(out, c, c.green(clack.S_STEP_SUBMIT), title, 1);
+	const successLine = (text: string): void =>
+		log(out, c, c.green(clack.S_SUCCESS), text, 1);
+	const errorLine = (text: string): void =>
+		log(err, e, e.red(clack.S_ERROR), text, 1);
+	const warn = (text: string): void =>
+		log(err, e, e.yellow(clack.S_WARN), text, 1);
+
+	if (json) {
+		const drop = (): void => {};
+		return {
+			json,
+			intro: drop,
+			outro: drop,
+			note: drop,
+			spinner: () => ({ start: drop, message: drop, stop: drop, error: drop }),
+			step: drop,
+			info: drop,
+			warn,
+			error: drop,
+			success: drop,
+			table: drop,
+			diff: drop,
+			result: (data) =>
+				write(process.stdout, `${JSON.stringify({ ok: true, data })}\n`),
+			fail: (error) => {
+				write(process.stdout, renderError(error, { json }));
+				return process.exit(error.exit);
+			},
+		};
+	}
 
 	return {
 		json,
-		intro: (title) => {
-			if (!json) clack.intro(title, { output: out });
-		},
-		outro: (text) => {
-			if (!json) clack.outro(text, { output: out });
-		},
-		note: (body, title) => {
-			if (!json) clack.note(body, title, { output: out });
-		},
+		intro: (title) => clack.intro(title, { output: out }),
+		outro: (text) => clack.outro(text, { output: out }),
+		note: (body, title) => clack.note(body, title, { output: out }),
 		spinner: () => {
-			if (json) return silentSpinner;
 			// clack's spinner redraws with cursor moves and puts stdin in raw mode, so it only runs on a terminal.
 			if (color && process.stdout.isTTY && process.stdin.isTTY)
 				return clack.spinner({ output: process.stdout });
 			return {
-				start: (message) => clack.log.step(message, { output: out }),
+				start: stepLine,
 				message: () => {},
-				stop: (message) => clack.log.success(message, { output: out }),
-				error: (message) => clack.log.error(message, { output: err }),
+				stop: successLine,
+				error: errorLine,
 			};
 		},
-		error: (text) => {
-			if (!json) clack.log.error(text, { output: err });
-		},
-		step: (title) => human(`\n${c.bold(`◆ ${title}`)}\n`),
-		info: (text) => human(`  ${text}\n`),
-		warn: (text) => write(process.stderr, `${e.yellow(`▲ ${text}`)}\n`),
-		success: (text) => human(`${c.green(`✓ ${text}`)}\n`),
-		table: (rows) => human(renderTable(rows)),
+		step: stepLine,
+		info: (text) => log(out, c, bar, text, 0),
+		warn,
+		error: errorLine,
+		success: successLine,
+		table: (rows) => log(out, c, bar, renderTable(rows), 0),
 		diff: (path, before, after) =>
-			human(`${renderFileDiff(before, after, path, { color })}\n`),
+			log(out, c, bar, renderFileDiff(before, after, path, { color }), 1),
 		result: (data) => {
-			if (json)
-				write(process.stdout, `${JSON.stringify({ ok: true, data })}\n`);
-			else if (typeof data === "string") write(process.stdout, `${data}\n`);
+			if (typeof data === "string") write(process.stdout, `${data}\n`);
 		},
 		fail: (error) => {
-			write(
-				json ? process.stdout : process.stderr,
-				renderError(error, { json, color: errorColor }),
-			);
+			errorLine(renderError(error, { json, color: errorColor }));
 			return process.exit(error.exit);
 		},
 	};

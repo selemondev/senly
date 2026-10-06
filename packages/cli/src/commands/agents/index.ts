@@ -57,6 +57,7 @@ export default defineCommand({
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
+		output.intro("Senly for coding agents");
 		const cwd = resolve(args.cwd ?? process.cwd());
 		const interactive =
 			!args.json &&
@@ -81,7 +82,7 @@ export default defineCommand({
 					required: true,
 				});
 				if (isCancel(picked)) {
-					output.info("Nothing written.");
+					output.outro("Nothing written.");
 					return;
 				}
 				agents = picked;
@@ -102,7 +103,7 @@ export default defineCommand({
 			(change) => change.before !== change.after,
 		);
 		if (changes.length === 0) {
-			output.success("Already set up");
+			output.outro("Already set up");
 			output.result({ agents, written: [] });
 			return;
 		}
@@ -125,7 +126,7 @@ export default defineCommand({
 				message: `Write ${changes.length} ${changes.length === 1 ? "file" : "files"}?`,
 			});
 			if (isCancel(ok) || !ok) {
-				output.info("Nothing written.");
+				output.outro("Nothing written.");
 				return;
 			}
 		}
@@ -136,8 +137,12 @@ export default defineCommand({
 			await writeFile(path, change.after);
 			output.success(change.path);
 		}
-		output.info(
-			`${agents.map((id) => AGENT_LABELS[id]).join(", ")} now follow the Senly rules.`,
+		output.note(
+			'npx @senly/cli ai "add a yearly plan"',
+			"Hand your agent a billing task",
+		);
+		output.outro(
+			`${agents.map((id) => AGENT_LABELS[id]).join(", ")} now ${agents.length === 1 ? "follows" : "follow"} the Senly rules.`,
 		);
 		output.result({ agents, written: changes.map((change) => change.path) });
 	},

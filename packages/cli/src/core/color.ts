@@ -1,36 +1,47 @@
+import { styleText } from "node:util";
+
 export type Paint = (text: string) => string;
 
 export interface Palette {
 	bold: Paint;
 	dim: Paint;
+	gray: Paint;
 	red: Paint;
 	green: Paint;
 	yellow: Paint;
+	blue: Paint;
 	cyan: Paint;
 }
 
+type Format = Parameters<typeof styleText>[0];
+
+// The caller decides whether to colour, so styleText must not second-guess it against process.stdout.
 const style =
-	(open: number, close: number): Paint =>
+	(format: Format): Paint =>
 	(text) =>
-		`\u001b[${open}m${text}\u001b[${close}m`;
+		styleText(format, text, { validateStream: false });
 
 const plain: Paint = (text) => text;
 
 const colored: Palette = {
-	bold: style(1, 22),
-	dim: style(2, 22),
-	red: style(31, 39),
-	green: style(32, 39),
-	yellow: style(33, 39),
-	cyan: style(36, 39),
+	bold: style("bold"),
+	dim: style("dim"),
+	gray: style("gray"),
+	red: style("red"),
+	green: style("green"),
+	yellow: style("yellow"),
+	blue: style("blue"),
+	cyan: style("cyan"),
 };
 
 const uncolored: Palette = {
 	bold: plain,
 	dim: plain,
+	gray: plain,
 	red: plain,
 	green: plain,
 	yellow: plain,
+	blue: plain,
 	cyan: plain,
 };
 

@@ -99,15 +99,26 @@ describe("createOutput json", () => {
 	});
 });
 
+// The text of each clack line without its leading glyph; bare guide lines drop out.
+const lines = (chunks: string[]): string[] =>
+	chunks
+		.join("")
+		.split("\n")
+		.map((line) => line.replace(/^\S {2}/u, ""))
+		.filter((line) => line.length > 1);
+
 describe("createOutput human", () => {
 	it("renders errors as three lines on stderr", () => {
 		const code = exitCodeOf(() =>
 			createOutput({ json: false, color: false }).fail(error),
 		);
 		expect(code).toBe(2);
-		expect(stderr.join("")).toBe(
-			"✗ No billing config found\n  Looked for src/billing.ts.\n  fix: npx @senly/cli init\n",
-		);
+		expect(lines(stderr)).toEqual([
+			"No billing config found",
+			"Looked for src/billing.ts.",
+			"fix: npx @senly/cli init",
+		]);
+		expect(stdout).toEqual([]);
 	});
 
 	it("prints a string result and ignores structured data", () => {
@@ -127,10 +138,15 @@ describe("createOutput human", () => {
 			["name", "status"],
 			["database", "ok"],
 		]);
-		expect(stdout.join("")).toBe(
-			"\n◆ Detecting\n  Next.js\n✓ Done\n  name      status\n  database  ok\n",
-		);
-		expect(stderr.join("")).toBe("▲ No secret\n");
+		expect(lines(stdout)).toEqual([
+			"Detecting",
+			"Next.js",
+			"Done",
+			"name      status",
+			"database  ok",
+		]);
+		expect(lines(stderr)).toEqual(["No secret"]);
+		expect(stdout.join("")).not.toContain("\u001b");
 	});
 
 	it("prints a file diff", () => {
@@ -139,7 +155,7 @@ describe("createOutput human", () => {
 			"one\n",
 			"one\ntwo\n",
 		);
-		expect(stdout.join("")).toBe("a.ts\n  one\n+ two\n");
+		expect(lines(stdout)).toEqual(["a.ts", "  one", "+ two"]);
 	});
 });
 
@@ -217,8 +233,9 @@ describe("createOutput colour detection", () => {
 		const output = createOutput({ json: false });
 		output.success("Done");
 		output.warn("Careful");
-		expect(stdout.join("")).toBe("✓ Done\n");
-		expect(stderr.join("")).toBe("\u001b[33m▲ Careful\u001b[39m\n");
+		expect(stdout.join("")).toContain("Done");
+		expect(stdout.join("")).not.toContain("\u001b");
+		expect(stderr.join("")).toContain("\u001b[33m");
 	});
 
 	it("colours stdout when only stdout is a terminal", () => {
@@ -226,8 +243,9 @@ describe("createOutput colour detection", () => {
 		const output = createOutput({ json: false });
 		output.success("Done");
 		output.warn("Careful");
-		expect(stdout.join("")).toBe("\u001b[32m✓ Done\u001b[39m\n");
-		expect(stderr.join("")).toBe("▲ Careful\n");
+		expect(stdout.join("")).toContain("\u001b[32m");
+		expect(stderr.join("")).toContain("Careful");
+		expect(stderr.join("")).not.toContain("\u001b");
 	});
 });
 

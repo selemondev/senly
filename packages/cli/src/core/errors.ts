@@ -26,6 +26,7 @@ export class CliError extends Error {
 	}
 }
 
+/** json: the error document line. Human: what failed, why and the fix as three lines, for Output to frame. */
 export const renderError = (
 	error: CliError,
 	opts: { json: boolean; color?: boolean },
@@ -35,7 +36,7 @@ export const renderError = (
 		return `${JSON.stringify({ ok: false, error: { code, message, why, fix } })}\n`;
 	}
 	const c = palette(opts.color ?? false);
-	return `${c.red(`✗ ${error.message}`)}\n  ${error.why}\n  ${c.dim("fix:")} ${error.fix}\n`;
+	return `${c.red(error.message)}\n${error.why}\n${c.dim("fix:")} ${error.fix}`;
 };
 
 /** Wraps anything a command threw that isn't already a CliError. */
