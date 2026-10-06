@@ -105,26 +105,40 @@ Every error prints what failed, why, and the exact command or edit that fixes it
 
 ## init
 
-Adds Senly billing to your app. `init` reads your `package.json` to find your framework and package manager, then plans every change and shows it as a diff before it writes anything.
+Adds Senly billing to your app. `init` reads your project to find your framework, package manager, language, database, Redis client and coding agent files, then plans every change and shows it as a diff before it writes anything.
 
 ```bash
 npx @senly/cli init
 ```
 
-| Flag               | Description                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `--framework <id>` | Framework to set up, when `init` can't tell or picks the wrong one. See the ids below.   |
-| `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.          |
-| `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead. |
+| Flag               | Description                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `--framework <id>` | Framework to set up, when `init` can't tell or picks the wrong one. See the ids below.             |
+| `--database <id>`  | Database to use: `postgres` or `mysql`.                                                            |
+| `--redis <id>`     | Redis client to use: `ioredis` or `upstash`.                                                       |
+| `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.                    |
+| `--agents <ids>`   | Coding agents to set up, comma-separated, such as `claude,codex`. Same ids as [`agents`](#agents). |
+| `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead.           |
+| `--no-migrate`     | Skip the database migration. `init` prints the `migrate` command to run later.                     |
 
 `init` writes:
 
-- **A billing file** that creates your Senly instance from `DATABASE_URL` and `REDIS_URL`.
+- **A billing file** that creates your Senly instance with the database and Redis client you picked, reading `DATABASE_URL` and your Redis keys.
 - **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
 - **`.env` keys** for your database, Redis, a freshly generated webhook secret, your payment provider and `SENLY_URL`, the address of your framework's dev server (for example `http://localhost:5173` for SvelteKit), with sandbox defaults filled in where they exist. Keys you already set are never touched. The preview shows each value as `•••`, so secrets stay out of your terminal and CI logs.
+- **Agent rules** for the coding agents you picked, the same files [`agents`](#agents) writes. Your choice is saved to `senly.json`.
 - **Packages**: `@senly/core`, `@senly/schema` and whatever the billing file imports, installed with your package manager.
 
-In a terminal, `init` asks for your database URL, your payment provider sandbox keys, and whether to add the tunnel. Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
+The Redis keys depend on the client:
+
+| Redis client | `.env` keys                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| ioredis      | `REDIS_URL`, set to `redis://localhost:6379` by default           |
+| Upstash      | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_URL` |
+
+With Upstash, set `REDIS_URL` to your Upstash database's TCP URL as well: the job queue connects over TCP, not REST.
+
+Each framework's id and where its billing file goes:
 
 | Framework      | `--framework`    | Billing file                |
 | -------------- | ---------------- | --------------------------- |
@@ -147,11 +161,33 @@ In a terminal, `init` asks for your database URL, your payment provider sandbox 
 
 For Next.js and the server frameworks, a project with a `src/` folder gets the billing file inside it, for example `src/billing.ts`. JavaScript projects get `.js` files.
 
-To set up a project from a script, name the framework and skip the prompts:
+### What init asks
+
+In a terminal, `init` starts by listing what it detected: framework, package manager, TypeScript or JavaScript, database, Redis client and agent files. It then asks only what it couldn't detect, in this order:
+
+1. **Framework**, when your `package.json` doesn't name one. Or pass `--framework`.
+2. **Database**: PostgreSQL or MySQL. Detected from the database driver you have installed or the scheme of `DATABASE_URL`. Or pass `--database postgres` or `--database mysql`.
+3. **Redis client**: ioredis or Upstash. Detected from the Redis package you have installed. Or pass `--redis ioredis` or `--redis upstash`.
+4. **`DATABASE_URL`**, when it isn't set.
+5. **Payment provider sandbox keys**, when they aren't set.
+6. **Dev tunnel**: yes or no. Or pass `--tunnel`.
+7. **Coding agents** to set up: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf. Agents whose files are already in your project start ticked. Or pass `--agents claude,codex`.
+
+Then `init` shows the preview and asks **Apply these changes?** Once the files are written, it installs the packages, unless you pass `--no-install`. When `DATABASE_URL` is set, it asks **Run the database migration now?** and runs the same migration as [`migrate`](#migrate), with the same refusals for data loss. Pass `--no-migrate` to skip it. If the billing file can't load yet, for example because you skipped the install, `init` skips the migration and prints the `migrate` command instead.
+
+Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
+
+With `--yes`, `init` asks nothing. It takes what it detected and uses the defaults for the rest: PostgreSQL, ioredis, no agents beyond the ones already in your project, and the migration runs when `DATABASE_URL` is set.
+
+### Run init from a script
+
+To set up a project from a script, pass a flag for each answer and skip the prompts:
 
 ```bash
-npx @senly/cli init --framework hono --tunnel --yes
+npx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
 ```
+
+With `--json`, `data` also reports the `database` and `redis` it set up, `agents` with the agent files it wrote, and `migrate`: `{ ran, statements, upToDate }` when it ran the migration, or `null` when it didn't.
 
 Without `--yes` and with no terminal to ask in, `init` refuses with exit code `3` and writes nothing. If it can't tell your framework and can't ask, it exits with `2` and suggests `--framework`.
 
