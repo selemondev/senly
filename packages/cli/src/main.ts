@@ -93,4 +93,7 @@ export const runCli = async (
 		}
 		output.fail(toCliError(error));
 	}
+	// The user's billing file may open clients (Redis, a database pool) at module scope that keep the event loop alive, so a
+	// finished command exits instead of waiting on them. Long-running commands never get here.
+	process.exit(EXIT.ok);
 };
