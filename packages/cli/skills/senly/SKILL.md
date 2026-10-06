@@ -1,0 +1,62 @@
+---
+name: senly
+description: Use when adding or changing billing in a project that uses Senly (@senly/core), such as checkouts, subscriptions, usage meters, seats, invoices, refunds or the billing config in billing.ts.
+---
+
+# Senly billing
+
+Senly runs billing inside this app. One instance, usually exported as `billing` from `src/billing.ts`, owns the
+database tables, the payment provider calls, webhooks and emails. The HTTP handler is mounted under `/api/billing`.
+
+## Rules
+
+- Call the flat SDK from server code: `billing.<resource>.<action>(params)`. Never call it from the browser.
+- Never read from or write to Senly tables with SQL, an ORM or a migration you wrote by hand. The SDK keeps the
+  ledger, events, invoices and webhooks consistent; a direct write breaks them.
+- Amounts are integers in the currency's minor unit (cents). `2500` is 25.00.
+- Pass an `idempotency_key` for anything that can be retried, such as meter events from a request handler.
+- After changing `billing.ts` (plugins, options, the schema it generates), run `npx @senly/cli migrate`.
+- Check the setup with `npx @senly/cli doctor` before you report the work as done.
+
+## Resources
+
+`customers`, `checkout.sessions`, `products`, `prices`, `subscriptions`, `subscriptionItems` (and `.seats`),
+`invoices`, `invoiceItems`, `paymentIntents`, `paymentMethods`, `refunds`, `discounts`, `benefits`, `licenseKeys`,
+`meters`, `meterEvents`, `usageRecords`, `webhooks`, `events`, `agents` (identities, policies, quotes, orders).
+
+Let TypeScript tell you the exact parameters; they use snake_case, like `customer_id` and `line_items`.
+
+## Examples
+
+```ts
+import { billing } from "./billing";
+
+// Start a subscription checkout and redirect the buyer to the URL.
+const checkout = await billing.checkout.sessions.create({
+	mode: "SUBSCRIPTION",
+	customer_id: customerId,
+	line_items: [{ price_id: priceId, quantity: 1 }],
+	success_url: "/welcome",
+	cancel_url: "/pricing",
+});
+
+// Read a customer's subscriptions to gate features.
+const { data } = await billing.subscriptions.list({ customer_id: customerId });
+
+// Record usage for a metered price.
+await billing.meterEvents.create({
+	external_customer_id: userId,
+	event_name: "api.call",
+	idempotency_key: requestId,
+});
+```
+
+## Commands
+
+- `npx @senly/cli migrate` applies schema changes to the database. `--dry-run` prints the plan only.
+- `npx @senly/cli doctor` checks the config, env keys, database and the mounted route.
+- `npx @senly/cli listen` streams payment events from the running dev app.
+- `npx @senly/cli trigger payment.succeeded` drives a sandbox checkout to an outcome.
+- `bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data.
+
+Docs: https://senly.app/docs
