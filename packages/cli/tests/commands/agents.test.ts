@@ -202,6 +202,14 @@ describe("agents", () => {
 		expect(error.message).toContain("vim");
 	});
 
+	it("suggests the fix with the project's runner for an unknown agent", async () => {
+		await put("bun.lock", "");
+		expect(await run("--agent", "vim", "--yes", "--json")).toBe(2);
+		expect(JSON.parse(stdout.join("")).error.fix).toMatch(
+			/^bunx @senly\/cli agents --agent /,
+		);
+	});
+
 	it("needs an agent when nothing is saved and it can't prompt", async () => {
 		expect(await run("--yes", "--json")).toBe(2);
 		expect(JSON.parse(stdout.join("")).error.fix).toContain("--agent");
