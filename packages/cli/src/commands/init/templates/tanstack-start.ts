@@ -8,7 +8,12 @@ export const tanstackStart: FrameworkTemplate = (ctx) => {
 	const billing = billingFile(ctx, `src/lib/billing.${ext}`);
 	const dir = routeDir(ctx.basePath);
 	const route = posix.join("src/routes", dir, `$.${ext}`);
-	const content = `import { createFileRoute } from "@tanstack/react-router";
+	// The legacy @tanstack/start was React-only.
+	const router =
+		"@tanstack/solid-start" in ctx.dependencies
+			? "@tanstack/solid-router"
+			: "@tanstack/react-router";
+	const content = `import { createFileRoute } from "${router}";
 import { billing } from "${importPath(route, billing.path)}";
 
 const handler = (${ctx.ts ? "{ request }: { request: Request }" : "{ request }"}) => billing.handler(request);

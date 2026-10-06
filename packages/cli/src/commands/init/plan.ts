@@ -80,20 +80,23 @@ const appNameFrom = (name: string | undefined): string => {
 };
 
 /**
- * The template settings for this project, pointed at its existing billing file when it has one: the template's own
- * path first, then the paths config discovery searches.
+ * The template settings for this project, pointed at its billing file: `config` (where the user keeps it, existing or
+ * not), else an existing one at the template's own path or a path config discovery searches.
  */
 export const inspectBilling = async (input: {
 	project: Project;
 	framework: FrameworkId;
 	basePath: string;
 	tunnel: boolean;
+	/** Project-relative billing file from --config. */
+	config?: string;
 }): Promise<{
 	ctx: TemplateContext;
 	existing: { path: string; source: string } | null;
 }> => {
 	const { project, framework } = input;
 	const { cwd } = project;
+	const pkg = await readManifest(join(cwd, "package.json"));
 	// Next.js serves a root app/ over src/app, so the layout follows whichever router folder is there.
 	const srcDir =
 		framework === "next"
@@ -104,9 +107,20 @@ export const inspectBilling = async (input: {
 		srcDir,
 		basePath: input.basePath,
 		ts: project.typescript,
-		appName: appNameFrom((await readManifest(join(cwd, "package.json"))).name),
+		appName: appNameFrom(pkg.name),
 		tunnel: input.tunnel,
+		dependencies: { ...pkg.devDependencies, ...pkg.dependencies },
 	};
+	if (input.config !== undefined) {
+		const source = await readText(join(cwd, input.config));
+		return {
+			ctx: { ...ctx, billing: input.config },
+			existing:
+				source?.includes("createSenly") === true
+					? { path: input.config, source }
+					: null,
+		};
+	}
 	const own = TEMPLATES[framework](ctx).files.find(
 		(file) => file.role === "billing",
 	)?.path;
@@ -177,6 +191,8 @@ export const planInit = async (input: {
 	basePath: string;
 	tunnel: boolean;
 	answers: EnvAnswers;
+	/** Project-relative billing file from --config. */
+	config?: string;
 }): Promise<InitPlan> => {
 	const { project, framework } = input;
 	const { cwd } = project;

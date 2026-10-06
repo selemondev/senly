@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { confirm, isCancel, select, text } from "@clack/prompts";
 import { defineCommand } from "citty";
 
+import { CANDIDATES } from "../../core/config";
 import { CliError, EXIT } from "../../core/errors";
 import { run } from "../../core/exec";
 import { sharedArgs } from "../../core/flags";
@@ -113,11 +114,16 @@ export default defineCommand({
 			});
 		}
 
+		const config =
+			args.config === undefined
+				? undefined
+				: relative(cwd, resolve(cwd, args.config)).split(sep).join("/");
 		const { existing } = await inspectBilling({
 			project,
 			framework,
 			basePath: BASE_PATH,
 			tunnel: false,
+			config,
 		});
 		let tunnel =
 			args.tunnel || (existing?.source.includes("cloudflare(") ?? false);
@@ -166,6 +172,7 @@ export default defineCommand({
 			basePath: BASE_PATH,
 			tunnel,
 			answers,
+			config,
 		});
 		const writes = plan.files.filter(
 			(file) => file.status === "create" || file.status === "update",
@@ -178,9 +185,17 @@ export default defineCommand({
 			command.length === 0
 				? null
 				: { command: command.join(" "), ran: install.length > 0 };
-		const runner = (command: string) =>
-			runCommand(project.packageManager, "@senly/cli", [command]).join(" ");
-		const next = [runner("migrate"), runner("agents")];
+		const runner = (argv: string[]) =>
+			runCommand(project.packageManager, "@senly/cli", argv).join(" ");
+		// Discovery finds the usual paths on its own; anywhere else, migrate needs to be told.
+		const configArgs =
+			config === undefined || CANDIDATES.includes(config)
+				? []
+				: [
+						"--config",
+						/^[\w@%+=:,./-]+$/.test(config) ? config : `'${config}'`,
+					];
+		const next = [runner(["migrate", ...configArgs]), runner(["agents"])];
 		const showManual = (): void => {
 			for (const file of manual) {
 				output.warn(`${file.path} exists, so add billing to it by hand.`);
