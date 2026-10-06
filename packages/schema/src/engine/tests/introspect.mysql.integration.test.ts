@@ -1,0 +1,192 @@
+// Runs introspect + diffSchema against a real MySQL, whose catalog spellings fakes can only guess at.
+// Skips with a stated reason without docker, like the other oracle suites.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { column } from "@/builder/column";
+import { foreignKey, immutable, index, unique } from "@/builder/constraints";
+import { defineTable } from "@/builder/table";
+import { buildSchema } from "@/engine/compiler";
+import type { MigrationPlan } from "@/engine/diff/plan";
+import { diffSchema } from "@/engine/diff/plan";
+import type { QueryFn } from "@/engine/introspect/index";
+import { introspect } from "@/engine/introspect/index";
+import { oracleUnavailableReason } from "@/harness/oracle/docker";
+import type { MysqlOracle } from "@/harness/oracle/mysql";
+import { startMysql } from "@/harness/oracle/mysql";
+
+const skip = oracleUnavailableReason();
+
+// A backslash label exercises both the COLUMN_TYPE and the CHECK_CLAUSE escaping.
+const Kind = { plain: "plain", slash: "a\\b" } as const;
+
+const schemaWith = (options: {
+	onDelete: "cascade" | "restrict";
+	emailKey: "email" | "email-kind";
+}) =>
+	buildSchema({
+		tables: {
+			owners: defineTable(
+				"owners",
+				{
+					id: column.id(),
+					email: column.string("email", { length: 64 }).notNull(),
+					kind: column.enumOf("kind", Kind).notNull(),
+					balance: column.decimal("balance", { precision: 12, scale: 2 }),
+					logins: column.integer("logins").default(0).notNull(),
+					verified: column.boolean("verified").default(false).notNull(),
+					settings: column.json("settings"),
+					createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+				},
+				(table) => ({
+					emailUnique:
+						options.emailKey === "email"
+							? unique("owners_email_unique").on(table.email)
+							: unique("owners_email_unique").on(table.email, table.kind),
+					createdIdx: index("owners_created_idx").on(table.createdAt),
+				}),
+			),
+			pets: defineTable(
+				"pets",
+				{
+					id: column.id(),
+					ownerId: column.bigint("owner_id").notNull(),
+					name: column.string("name", { length: 32 }),
+				},
+				(table) => ({
+					ownerFk: foreignKey("pets_owner_id_fk")
+						.columns(table.ownerId)
+						.references((schema) => schema.owners!.id!)
+						.onDelete(options.onDelete),
+				}),
+			),
+			ledgerEntries: defineTable(
+				"ledger_entries",
+				{
+					id: column.id(),
+					amount: column.integer("amount").notNull(),
+				},
+				() => ({ guard: immutable() }),
+			),
+		},
+	});
+
+const schema = schemaWith({ onDelete: "cascade", emailKey: "email" });
+
+let mysql: MysqlOracle;
+
+beforeAll(async () => {
+	if (skip) return;
+	mysql = await startMysql();
+}, 300_000);
+
+beforeEach(async () => {
+	if (skip) return;
+	await mysql.reset();
+});
+
+afterAll(async () => {
+	await mysql?.teardown();
+});
+
+const query: QueryFn = async (sql, params) => {
+	const [rows] = await mysql.connection.query(sql, params);
+	// SAFETY: a select returns an array of row objects; DDL returns a result header instead.
+	return {
+		rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+	};
+};
+
+const plan = async (
+	target: unknown = schema,
+	acceptDataLoss = false,
+): Promise<MigrationPlan> =>
+	diffSchema({
+		schema: target,
+		live: await introspect({ dialect: "mysql", query }),
+		dialect: "mysql",
+		acceptDataLoss,
+	});
+
+const apply = async (migration: MigrationPlan): Promise<void> => {
+	for (const sql of [
+		...migration.session,
+		...migration.statements.map((entry) => entry.sql),
+	]) {
+		await mysql.connection.query(sql);
+	}
+};
+
+const upToDate = {
+	statements: [],
+	refusals: [],
+	session: [],
+	upToDate: true,
+};
+
+describe.skipIf(skip !== undefined)(
+	"introspect + diffSchema against MySQL",
+	{ timeout: 60_000 },
+	() => {
+		it("applies the plan to an empty database, then reports up to date", async () => {
+			const first = await plan();
+			expect(first.refusals).toEqual([]);
+			expect(first.upToDate).toBe(false);
+
+			await apply(first);
+			expect(await plan()).toEqual(upToDate);
+		});
+
+		it("replaces a foreign key whose action changed and drops its emulation trigger", async () => {
+			await apply(await plan());
+			const restricted = schemaWith({
+				onDelete: "restrict",
+				emailKey: "email",
+			});
+
+			const migration = await plan(restricted);
+			expect(migration.refusals).toEqual([]);
+			expect(
+				migration.statements.map((entry) => [entry.kind, entry.table]),
+			).toEqual([
+				["drop", "pets"],
+				["drop", "pets"],
+				["alter", "pets"],
+			]);
+			await apply(migration);
+
+			const [rules] = await mysql.connection.query(
+				"select delete_rule as rule from information_schema.referential_constraints where constraint_schema = database() and constraint_name = 'pets_owner_id_fk'",
+			);
+			expect(rules).toEqual([{ rule: "RESTRICT" }]);
+			const [triggers] = await mysql.connection.query(
+				"select trigger_name from information_schema.triggers where trigger_schema = database() and trigger_name like 'senly\\_fk\\_%'",
+			);
+			expect(triggers).toEqual([]);
+			expect(await plan(restricted)).toEqual(upToDate);
+		});
+
+		it("keeps the old unique key when a stricter one fails to build", async () => {
+			const loose = schemaWith({ onDelete: "cascade", emailKey: "email-kind" });
+			await apply(await plan(loose));
+			// The applied session set NO_BACKSLASH_ESCAPES, so `a\b` is spelled as is.
+			await mysql.connection.query(
+				"insert into `owners` (`email`, `kind`) values ('a@example.com', 'plain'), ('a@example.com', 'a\\b')",
+			);
+
+			const stricter = await plan(schema, true);
+			expect(stricter.refusals).toEqual([]);
+			await expect(apply(stricter)).rejects.toThrow(/duplicate/i);
+
+			const [parts] = await mysql.connection.query(
+				"select column_name as name from information_schema.statistics where table_schema = database() and index_name = 'owners_email_unique' order by seq_in_index",
+			);
+			expect(parts).toEqual([{ name: "email" }, { name: "kind" }]);
+
+			await mysql.connection.query(
+				"delete from `owners` where `kind` <> 'plain'",
+			);
+			await apply(await plan(schema, true));
+			expect(await plan()).toEqual(upToDate);
+		});
+	},
+);

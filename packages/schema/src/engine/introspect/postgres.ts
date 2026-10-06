@@ -1,5 +1,6 @@
 import type {
 	LiveConstraint,
+	LiveForeignKey,
 	LiveIndex,
 	LiveSchema,
 	QueryFn,
@@ -21,12 +22,22 @@ from pg_indexes
 where schemaname = current_schema()
 order by tablename, indexname`;
 
+// Key columns come back as JSON text, which every driver hands over unparsed.
 const CONSTRAINTS_SQL = `select cl.relname as table_name, con.conname as constraint_name,
   con.contype::text as constraint_type,
-  case when con.contype = 'c' then pg_get_constraintdef(con.oid) end as definition
+  case when con.contype = 'c' then pg_get_constraintdef(con.oid) end as definition,
+  ref.relname as referenced_table,
+  con.confdeltype::text as delete_action, con.confupdtype::text as update_action,
+  (select json_agg(a.attname order by k.position)::text
+     from unnest(con.conkey) with ordinality k(attnum, position)
+     join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum) as key_columns,
+  (select json_agg(a.attname order by k.position)::text
+     from unnest(con.confkey) with ordinality k(attnum, position)
+     join pg_attribute a on a.attrelid = con.confrelid and a.attnum = k.attnum) as referenced_columns
 from pg_constraint con
 join pg_class cl on cl.oid = con.conrelid
 join pg_namespace n on n.oid = cl.relnamespace
+left join pg_class ref on ref.oid = con.confrelid
 where n.nspname = current_schema() and con.contype in ('p', 'u', 'f', 'c')
 order by cl.relname, con.conname`;
 
@@ -49,6 +60,37 @@ const CONSTRAINT_KINDS: Record<string, LiveConstraint["kind"]> = {
 	u: "unique",
 	f: "foreign-key",
 	c: "check",
+};
+
+// pg_constraint's confdeltype/confupdtype codes.
+const ACTIONS: Record<string, LiveForeignKey["onDelete"]> = {
+	a: "no_action",
+	r: "restrict",
+	c: "cascade",
+	n: "set_null",
+	d: "set_default",
+};
+
+const foreignKey = (row: Record<string, unknown>): LiveForeignKey => {
+	const action = (name: string) => {
+		const code = text(row, name);
+		const value = ACTIONS[code];
+		if (!value) throw new Error(`Unknown foreign key action "${code}".`);
+		return value;
+	};
+	// SAFETY: json_agg over pg_attribute.attname always yields a JSON array of strings.
+	const columns = JSON.parse(text(row, "key_columns")) as string[];
+	// SAFETY: as above, for the referenced table's key.
+	const referencedColumns = JSON.parse(
+		text(row, "referenced_columns"),
+	) as string[];
+	return {
+		columns,
+		referencedTable: text(row, "referenced_table"),
+		referencedColumns,
+		onDelete: action("delete_action"),
+		onUpdate: action("update_action"),
+	};
 };
 
 /** Spells the type the way `format_type` does, which is what the generator's types compare against. */
@@ -118,15 +160,13 @@ const indexColumns = (definition: string): string[] => {
 export const introspectPostgres = async (
 	query: QueryFn,
 ): Promise<LiveSchema> => {
-	const [current, columns, indexes, constraints, triggers, enumRows] =
-		await Promise.all([
-			query("select current_schema() as name"),
-			query(COLUMNS_SQL),
-			query(INDEXES_SQL),
-			query(CONSTRAINTS_SQL),
-			query(TRIGGERS_SQL),
-			query(ENUMS_SQL),
-		]);
+	// One client runs one query at a time; node-postgres deprecates overlapping them.
+	const current = await query("select current_schema() as name");
+	const columns = await query(COLUMNS_SQL);
+	const indexes = await query(INDEXES_SQL);
+	const constraints = await query(CONSTRAINTS_SQL);
+	const triggers = await query(TRIGGERS_SQL);
+	const enumRows = await query(ENUMS_SQL);
 	const enums = new Map<string, string[]>();
 	for (const row of enumRows.rows) {
 		const name = text(row, "type_name");
@@ -157,10 +197,11 @@ export const introspectPostgres = async (
 		constraints: constraints.rows.flatMap((row) => {
 			const kind = CONSTRAINT_KINDS[text(row, "constraint_type")];
 			if (!kind) return [];
-			const constraint = {
+			const constraint: LiveConstraint = {
 				name: text(row, "constraint_name"),
 				kind,
 				definition: optionalText(row, "definition"),
+				foreignKey: kind === "foreign-key" ? foreignKey(row) : null,
 			};
 			return [{ table: text(row, "table_name"), constraint }];
 		}),

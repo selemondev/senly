@@ -42,6 +42,7 @@ export type {
 	LiveColumn,
 	LiveConstraint,
 	LiveEnum,
+	LiveForeignKey,
 	LiveIndex,
 	LiveSchema,
 	LiveTable,
