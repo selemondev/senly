@@ -26,7 +26,7 @@ import {
 	type PackageManager,
 	runCommand,
 } from "../../core/project";
-import { invokingRunner } from "../../core/runner";
+import { invokingRunner, quote } from "../../core/runner";
 import {
 	AGENT_IDS,
 	AGENT_LABELS,
@@ -46,6 +46,7 @@ import {
 	readDependencies,
 	renderTree,
 } from "./plan";
+import { isValidAppName, needsScaffold, scaffoldApp } from "./scaffold";
 import {
 	DATABASE_IDS,
 	DATABASE_LABELS,
@@ -71,6 +72,12 @@ const NOT_DETECTED = "not detected";
 
 const isFramework = (value: string): value is FrameworkId =>
 	Object.hasOwn(TEMPLATES, value);
+
+const FRAMEWORK_OPTIONS = Object.entries(FRAMEWORK_LABELS).flatMap(
+	([value, label]) => (isFramework(value) ? [{ value, label }] : []),
+);
+
+const DEFAULT_APP_NAME = "my-app";
 
 /** Throws when the user cancels a prompt (Ctrl+C or Esc); `rerun` is the fix line, `why` says what was left alone. */
 const answer = <T>(
@@ -120,6 +127,19 @@ const CLACK_PROMPTS: InitPrompts = {
 	text,
 };
 
+/** What init reaches outside the project through; tests pass fakes for any of them. */
+export interface InitDeps {
+	prompts: InitPrompts;
+	scaffoldApp: typeof scaffoldApp;
+}
+
+/** The app init created because the folder had no package.json. */
+interface Scaffolded {
+	framework: FrameworkId;
+	name: string;
+	dir: string;
+}
+
 /** Whether `name` is in a node_modules folder that imports from `from` resolve through. */
 const resolvable = async (from: string, name: string): Promise<boolean> => {
 	for (let dir = from; ; dir = dirname(dir)) {
@@ -132,6 +152,7 @@ const resolvable = async (from: string, name: string): Promise<boolean> => {
 interface Choices {
 	packageManager?: PackageManager;
 	framework?: FrameworkId;
+	name?: string;
 	database?: DatabaseId;
 	redis?: RedisId;
 	agents?: AgentId[];
@@ -151,7 +172,10 @@ interface Migrated {
 	next: string[];
 }
 
-export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
+export const createInit = ({
+	prompts = CLACK_PROMPTS,
+	scaffoldApp: scaffold = scaffoldApp,
+}: Partial<InitDeps> = {}) =>
 	defineCommand({
 		meta: {
 			name: "init",
@@ -185,6 +209,11 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 				description: `Package manager to install with (${PACKAGE_MANAGERS.join(", ")})`,
 				valueHint: "name",
 			},
+			name: {
+				type: "string",
+				description: `Folder and package name for a new app, when there's no package.json yet (default ${DEFAULT_APP_NAME})`,
+				valueHint: "name",
+			},
 			tunnel: {
 				type: "boolean",
 				description:
@@ -208,18 +237,17 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 		},
 		run: async ({ args }) => {
 			const output = createOutput({ json: args.json });
-			const cwd = resolve(args.cwd ?? process.cwd());
+			const base = resolve(args.cwd ?? process.cwd());
 			const interactive =
 				!args.json &&
 				!args.yes &&
 				process.stdin.isTTY === true &&
 				process.stdout.isTTY === true;
 			output.intro("Set up Senly billing");
-			const project = await detectProject(cwd);
-			const detectedPm = await detectPackageManager(cwd);
-			project.packageManager = detectedPm ?? invokingRunner() ?? "npm";
+			const basePm = await detectPackageManager(base);
+			let packageManager: PackageManager = basePm ?? invokingRunner() ?? "npm";
 			const cli = (argv: string[]) =>
-				runCommand(project.packageManager, "@senly/cli", argv).join(" ");
+				runCommand(packageManager, "@senly/cli", argv).join(" ");
 
 			const flaggedPm = args["package-manager"];
 			if (flaggedPm !== undefined && !isPackageManager(flaggedPm)) {
@@ -227,11 +255,20 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 					code: "UNKNOWN_PACKAGE_MANAGER",
 					message: `Unknown package manager: ${flaggedPm}`,
 					why: `--package-manager takes one of: ${PACKAGE_MANAGERS.join(", ")}.`,
-					fix: cli(["init", "--package-manager", project.packageManager]),
+					fix: cli(["init", "--package-manager", packageManager]),
 					exit: EXIT.usage,
 				});
 			}
-			if (flaggedPm !== undefined) project.packageManager = flaggedPm;
+			if (flaggedPm !== undefined) packageManager = flaggedPm;
+			if (args.framework !== undefined && !isFramework(args.framework)) {
+				throw new CliError({
+					code: "UNKNOWN_FRAMEWORK",
+					message: `Unknown framework: ${args.framework}`,
+					why: `--framework takes one of: ${Object.keys(TEMPLATES).join(", ")}.`,
+					fix: cli(["init", "--framework", "next"]),
+					exit: EXIT.usage,
+				});
+			}
 			if (args.database !== undefined && !isDatabaseId(args.database)) {
 				throw new CliError({
 					code: "UNKNOWN_DATABASE",
@@ -250,6 +287,15 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 					exit: EXIT.usage,
 				});
 			}
+			if (args.name !== undefined && !isValidAppName(args.name)) {
+				throw new CliError({
+					code: "INVALID_APP_NAME",
+					message: `Invalid app name: ${args.name}`,
+					why: "--name becomes the new app's folder and package name, so it has to be a valid npm package name.",
+					fix: cli(["init", "--name", DEFAULT_APP_NAME]),
+					exit: EXIT.usage,
+				});
+			}
 			const flaggedAgents =
 				args.agents === undefined
 					? undefined
@@ -259,7 +305,12 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 						});
 
 			const chosen: Choices = {
-				packageManager: flaggedPm ?? detectedPm ?? undefined,
+				packageManager: flaggedPm ?? basePm ?? undefined,
+				framework:
+					args.framework !== undefined && isFramework(args.framework)
+						? args.framework
+						: undefined,
+				name: args.name,
 				database:
 					args.database !== undefined && isDatabaseId(args.database)
 						? args.database
@@ -271,13 +322,19 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 				agents: flaggedAgents,
 				tunnel: args.tunnel,
 			};
+			let scaffolded: Scaffolded | null = null;
+			// `cd` into the app init created, for next steps and fix lines; null when it set up an existing app.
+			let enter: string | null = null;
 			/** The command that repeats this run's answers, for cancel and confirmation fix lines. */
-			const rerun = (): string =>
-				cli([
+			const rerun = (): string => {
+				const command = cli([
 					"init",
 					...(chosen.framework === undefined
 						? []
 						: ["--framework", chosen.framework]),
+					...(chosen.name === undefined || enter !== null
+						? []
+						: ["--name", chosen.name]),
 					...(chosen.packageManager === undefined
 						? []
 						: ["--package-manager", chosen.packageManager]),
@@ -295,6 +352,113 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 					...(args.migrate ? [] : ["--no-migrate"]),
 					...(chosen.tunnel ? ["--tunnel"] : []),
 				]);
+				return enter === null ? command : `${enter} && ${command}`;
+			};
+			const askPackageManager = async (): Promise<PackageManager> =>
+				answer(
+					await prompts.select<PackageManager>({
+						message: "Which package manager do you use?",
+						options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
+						initialValue: packageManager,
+					}),
+					rerun(),
+				);
+
+			if (await needsScaffold(base)) {
+				let framework: FrameworkId;
+				if (chosen.framework === "remix") {
+					// Remix v2's docs send new projects to React Router, and a new app is detected as one anyway.
+					throw new CliError({
+						code: "FRAMEWORK_NOT_SCAFFOLDED",
+						message: "init doesn't create new Remix apps",
+						why: "New Remix projects start on React Router, which init can create.",
+						fix: cli([
+							"init",
+							"--framework",
+							"react-router",
+							"--name",
+							chosen.name ?? DEFAULT_APP_NAME,
+						]),
+						exit: EXIT.usage,
+					});
+				}
+				if (chosen.framework !== undefined) {
+					framework = chosen.framework;
+				} else if (interactive) {
+					framework = answer(
+						await prompts.select<FrameworkId>({
+							message: "Which framework do you want to start with?",
+							options: FRAMEWORK_OPTIONS.filter(
+								(option) => option.value !== "remix",
+							),
+						}),
+						rerun(),
+					);
+				} else {
+					throw new CliError({
+						code: "FRAMEWORK_REQUIRED",
+						message: "There's no app here to set up",
+						why: `${base} has no package.json, so init creates a new app first, and it needs --framework for that.`,
+						fix: cli([
+							"init",
+							"--framework",
+							"hono",
+							"--name",
+							DEFAULT_APP_NAME,
+							"--yes",
+						]),
+						exit: EXIT.usage,
+					});
+				}
+				chosen.framework = framework;
+				const name =
+					chosen.name ??
+					(interactive
+						? answer(
+								await prompts.text({
+									message: "Project name",
+									placeholder: DEFAULT_APP_NAME,
+									defaultValue: DEFAULT_APP_NAME,
+									validate: (value) =>
+										isValidAppName(value || DEFAULT_APP_NAME)
+											? undefined
+											: "Use a valid npm package name, like my-app.",
+								}),
+								rerun(),
+							)
+						: DEFAULT_APP_NAME);
+				chosen.name = name;
+				if (flaggedPm === undefined && basePm === null && interactive) {
+					packageManager = await askPackageManager();
+				}
+				chosen.packageManager = packageManager;
+				if (!args.yes && !interactive) {
+					throw new CliError({
+						code: "CONFIRM_REQUIRED",
+						message: "Not creating an app without confirmation",
+						why: "There's no terminal to ask in and --yes wasn't passed.",
+						fix: `${rerun()} --yes`,
+						exit: EXIT.refused,
+					});
+				}
+				const dir = await scaffold({
+					cwd: base,
+					name,
+					framework,
+					packageManager,
+					output,
+				});
+				scaffolded = { framework, name, dir };
+				enter = `cd ${quote(relative(process.cwd(), dir) || ".")}`;
+			}
+
+			const cwd = scaffolded?.dir ?? base;
+			const project = await detectProject(cwd);
+			// The new app's lockfile, when its create command wrote one, beats the answer that picked the manager.
+			const detectedPm =
+				scaffolded === null ? basePm : await detectPackageManager(cwd);
+			if (flaggedPm === undefined)
+				packageManager = detectedPm ?? packageManager;
 
 			const dependencies = await readDependencies(cwd);
 			const detected = {
@@ -338,41 +502,30 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 				"Detected",
 			);
 
-			if (flaggedPm === undefined && detectedPm === null && interactive) {
-				project.packageManager = answer(
-					await prompts.select<PackageManager>({
-						message: "Which package manager do you use?",
-						options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
-						initialValue: project.packageManager,
-					}),
-					rerun(),
-				);
+			if (
+				scaffolded === null &&
+				flaggedPm === undefined &&
+				detectedPm === null &&
+				interactive
+			) {
+				packageManager = await askPackageManager();
 			}
-			chosen.packageManager = project.packageManager;
+			project.packageManager = packageManager;
+			chosen.packageManager = packageManager;
 
 			let framework: FrameworkId;
-			if (args.framework !== undefined) {
-				if (!isFramework(args.framework)) {
-					throw new CliError({
-						code: "UNKNOWN_FRAMEWORK",
-						message: `Unknown framework: ${args.framework}`,
-						why: `--framework takes one of: ${Object.keys(TEMPLATES).join(", ")}.`,
-						fix: cli(["init", "--framework", "next"]),
-						exit: EXIT.usage,
-					});
-				}
-				framework = args.framework;
+			if (scaffolded !== null) {
+				framework = project.framework ?? scaffolded.framework;
+			} else if (chosen.framework !== undefined) {
+				framework = chosen.framework;
 			} else if (project.framework !== null) {
 				framework = project.framework;
 			} else if (interactive) {
 				framework = answer(
 					await prompts.select<FrameworkId>({
 						message: "Which framework does this app use?",
-						options: Object.entries(FRAMEWORK_LABELS).flatMap(
-							([value, label]) =>
-								isFramework(value) ? [{ value, label }] : [],
-						),
-						initialValue: project.packageManager === "bun" ? "bun" : "node",
+						options: FRAMEWORK_OPTIONS,
+						initialValue: packageManager === "bun" ? "bun" : "node",
 					}),
 					rerun(),
 				);
@@ -620,7 +773,7 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 						{
 							json: args.json,
 							yes: true,
-							cwd: args.cwd,
+							cwd: scaffolded === null ? args.cwd : cwd,
 							config: migrateConfig,
 							"accept-data-loss": false,
 						},
@@ -677,6 +830,7 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 				}
 			};
 			const nextSteps = (migrated: Migrated): string[] => [
+				...(enter === null ? [] : [enter]),
 				...(migrated.report === null ? [migrateStep] : []),
 				...(agents.length === 0 ? [agentsStep] : []),
 				...migrated.next,
@@ -691,6 +845,7 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 				);
 				output.result({
 					framework,
+					scaffolded,
 					database,
 					redis,
 					billing: plan.billing,
@@ -804,11 +959,13 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 						.map(
 							(step) =>
 								`${step.padEnd(width)}   ${
-									step === migrateStep
-										? "Create the billing tables"
-										: step === agentsStep
-											? "Teach your coding agents to use Senly"
-											: "Create Better Auth's tables"
+									step === enter
+										? "Go to your new app"
+										: step === migrateStep
+											? "Create the billing tables"
+											: step === agentsStep
+												? "Teach your coding agents to use Senly"
+												: "Create Better Auth's tables"
 								}`,
 						)
 						.join("\n"),
@@ -822,6 +979,7 @@ export const createInit = (prompts: InitPrompts = CLACK_PROMPTS) =>
 			);
 			output.result({
 				framework,
+				scaffolded,
 				database,
 				redis,
 				billing: plan.billing,
