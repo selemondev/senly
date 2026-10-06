@@ -14,12 +14,18 @@ const CLI = "npx @senly/cli";
 const withRunner = (text: string, pm: PackageManager): string =>
 	text.replaceAll(CLI, runCommand(pm, "@senly/cli", []).join(" "));
 
-/** The rules every agent gets, without the markers. */
-export const senlyBlock = (pm: PackageManager): string =>
+// The shipped skill names this path; each project gets its own billing file.
+const DEFAULT_BILLING = "src/billing.ts";
+
+/** The rules every agent gets, without the markers. `billingPath` is project-relative. */
+export const senlyBlock = (
+	pm: PackageManager,
+	billingPath = DEFAULT_BILLING,
+): string =>
 	withRunner(
 		`## Senly billing
 
-This project bills through Senly. The instance is exported as \`billing\` from the billing file (default \`src/billing.ts\`).
+This project bills through Senly. The instance is exported as \`billing\` from \`${billingPath}\`.
 
 - Call the flat SDK from server code: \`billing.<resource>.<action>(params)\`, for example \`billing.checkout.sessions.create(...)\` or \`billing.subscriptions.list({ customer_id })\`.
 - Never read from or write to Senly tables directly with SQL or an ORM. Go through the SDK.
@@ -51,9 +57,18 @@ const findSkill = (pm: PackageManager): string => {
 	}
 };
 
-/** The Senly skill shipped in this package, with CLI commands in the project's runner. */
-export const senlySkill = async (pm: PackageManager): Promise<string> =>
-	withRunner(await readFile(findSkill(pm), "utf8"), pm);
+/** The Senly skill shipped in this package, with CLI commands in the project's runner and its billing file path. */
+export const senlySkill = async (
+	pm: PackageManager,
+	billingPath = DEFAULT_BILLING,
+): Promise<string> =>
+	withRunner(
+		(await readFile(findSkill(pm), "utf8")).replaceAll(
+			DEFAULT_BILLING,
+			billingPath,
+		),
+		pm,
+	);
 
 /**
  * Puts `body` between the Senly markers in `existing`: replaces the marked region when there is one, otherwise appends

@@ -218,6 +218,47 @@ const planAgentFile = (change: FileChange): PlannedFile => ({
 	manual: "",
 });
 
+/** Whether a `.gitignore` line ignores the root file `name`; negations and folder-only patterns never match. */
+const ignores = (line: string, name: string): boolean => {
+	const pattern = line
+		.trim()
+		.replace(/^\//, "")
+		.replace(/^(\*\*\/)+/, "");
+	if (pattern === "" || pattern.startsWith("#") || pattern.startsWith("!"))
+		return false;
+	if (pattern.endsWith("/") || pattern.includes("/")) return false;
+	const source = pattern
+		.split("")
+		.map((char) =>
+			char === "*"
+				? "[^/]*"
+				: char === "?"
+					? "[^/]"
+					: char.replace(/[.+^${}()|[\]\\]/g, "\\$&"),
+		)
+		.join("");
+	return new RegExp(`^${source}$`).test(name);
+};
+
+/** Keeps the env file out of git: appends it to `.gitignore`, or creates one that also ignores node_modules. */
+const planGitignore = (before: string | null, envPath: string): PlannedFile => {
+	const ignored =
+		before?.split("\n").some((line) => ignores(line, envPath)) ?? false;
+	const after =
+		before === null
+			? `node_modules\n${envPath}\n`
+			: ignored
+				? before
+				: `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${envPath}\n`;
+	return {
+		path: ".gitignore",
+		before,
+		after,
+		status: before === null ? "create" : ignored ? "unchanged" : "update",
+		manual: "",
+	};
+};
+
 /** Works out every change init would make, without writing anything. */
 export const planInit = async (input: {
 	project: Project;
@@ -256,17 +297,26 @@ export const planInit = async (input: {
 			),
 		);
 	}
-	const agentFiles =
-		input.agents.length === 0
-			? []
-			: (await planAgentFiles(cwd, input.agents, project.packageManager)).map(
-					planAgentFile,
-				);
-	files.push(...agentFiles);
-
+	const billing =
+		template.files.find((file) => file.role === "billing")?.path ?? "";
 	const hasEnv = await exists(join(cwd, ".env"), "file");
 	const hasEnvLocal = await exists(join(cwd, ".env.local"), "file");
 	const envPath = !hasEnv && hasEnvLocal ? ".env.local" : ".env";
+	files.push(planGitignore(await readText(join(cwd, ".gitignore")), envPath));
+
+	const agentFiles =
+		input.agents.length === 0
+			? []
+			: (
+					await planAgentFiles(
+						cwd,
+						input.agents,
+						project.packageManager,
+						billing || undefined,
+					)
+				).map(planAgentFile);
+	files.push(...agentFiles);
+
 	const envBefore = await readText(join(cwd, envPath));
 	const env = appendEnv(
 		envBefore,
@@ -295,7 +345,7 @@ export const planInit = async (input: {
 
 	return {
 		framework,
-		billing: template.files.find((file) => file.role === "billing")?.path ?? "",
+		billing,
 		files,
 		env: {
 			path: envPath,
