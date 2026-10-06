@@ -54,3 +54,23 @@ export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
 	bun: "Bun",
 	deno: "Deno",
 };
+
+/** The port each framework's dev server (or the server file init writes) listens on by default. */
+export const DEV_PORTS: Record<FrameworkId, number> = {
+	next: 3000,
+	nuxt: 3000,
+	sveltekit: 5173,
+	astro: 4321,
+	"react-router": 5173,
+	remix: 5173,
+	"solid-start": 3000,
+	"tanstack-start": 3000,
+	waku: 3000,
+	express: 3000,
+	hono: 3000,
+	elysia: 3000,
+	nitro: 3000,
+	node: 3000,
+	bun: 3000,
+	deno: 8000,
+};
